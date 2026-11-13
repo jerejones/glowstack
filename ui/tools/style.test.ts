@@ -373,12 +373,18 @@ test('a native range says its value in words: aria-valuetext names the control\'
 });
 
 test('every URL the page writes is relative: none from the host\'s root, none of a host', () => {
-  tsPasses("const r = await fetch(apiURL(base, 'site'));");
+  assert.deepEqual(tsProblems('src/api/site.ts', "const r = await fetch(apiURL(base, 'site'));"), [], 'built where BUILT_URLS says why');
+  tsFails("const r = await fetch(apiURL(base, 'site'));", /a URL built from pieces/);
   tsPasses("const parts = path.split('/');");
   tsPasses("const re = /^\\/v2\\//;");
   tsFails("fetch('/api/ui/v1/site');", /from the host's root or of a host/);
   tsFails("new URL(`/v2/${path}`, location.href);", /from the host's root or of a host/);
   tsFails("const u = 'https://example.com/x';", /from the host's root or of a host/);
+  // review 1, finding 6: a protocol-relative URL passed (a comment to the old rule)
+  for (const url of ["fetch('//example.invalid/api')", "fetch(' //example.invalid/api')", "fetch('\\t//example.invalid')", "fetch('\\\\example.invalid')", "fetch('/\\example.invalid')", "fetch(`//example.invalid/${x}`)", "fetch('http:example.invalid')", "fetch('HTTPS://example.invalid')", "location.assign('javascript:void 0')", "const u = { href: '//cdn.example.invalid' };", "<a href='/root'>x</a>", "<img src=\"//example.invalid/i.png\" />"]) tsFails(url, /from the host's root or of a host/);
+  tsPasses("u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';");
+  tsPasses("const sep = '/'; fetch('site'); fetch('./site'); fetch(`site?gen=${g}`);");
+  for (const built of ['fetch(url)', 'fetch(`${base}/api`)', 'new WebSocket(where)', "new URL(x + '/y')", 'img.src = url;', 'location.href = to;', '<a href={to}>x</a>', "el.setAttribute('href', to);", 'navigator.sendBeacon(u, b);']) tsFails(built, /a URL built from pieces/);
   const tok = new Map([['--bg', '#000000']]);
   assert.match(pageProblems('<link rel="manifest" href="/manifest.webmanifest">', null, tok).join(''), /from the host's root/);
   assert.deepEqual(pageProblems('<link rel="manifest" href="manifest.webmanifest">', null, tok), []);
@@ -392,6 +398,24 @@ test('a touch listener is passive, unless its file says why, and every listener 
   tsFails("grip.addEventListener('touchstart', moved);", /pass \{ passive: true \}/);
   assert.deepEqual(tsProblems('src/kit/Settings.tsx', "el.addEventListener('touchmove', own, { passive: false }); el.addEventListener('touchend', f); el.addEventListener('touchcancel', f);"), [], 'the stepper\'s hold');
   tsFails("el.addEventListener(kind, moved, { passive: true });", /name the event in quotes/);
+  // review 1, finding 6: whitespace before the parenthesis, and a spread overriding passive
+  tsFails("el.addEventListener ('touchmove', e => e.preventDefault(), { passive: false });", /pass \{ passive: true \}/);
+  tsFails("el.addEventListener('touchmove', f, { passive: true, ...{ passive: false } });", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, { passive: true, passive: false });", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, { passive });", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, { ['pass' + 'ive']: false });", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, { passive: !0 });", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, opts);", /not an object written in/);
+  tsFails("el.addEventListener('touchmove', f, true);", /not an object written in/);
+  tsFails("el['addEventListener']('touchstart', f);", /pass \{ passive: true \}/);
+  tsFails("el?.addEventListener('touchstart', f);", /pass \{ passive: true \}/);
+  tsFails("(el.addEventListener)('touchstart', f);", /pass \{ passive: true \}/);
+  tsFails("el.addEventListener(`touchmove`, f);", /pass \{ passive: true \}/);
+  tsFails("const add = el.addEventListener.bind(el); add('touchmove', f);", /used other than called/);
+  tsFails("const { addEventListener: on } = el; on('touchmove', f);", /used other than called/);
+  tsFails("el.ontouchmove = (e) => e.preventDefault();", /listen with addEventListener/);
+  tsPasses("addEventListener('popstate', () => update('pop'));");
+  tsPasses("el.addEventListener('touchmove', f, { 'passive': true, capture: false });");
 });
 
 test('an import() loads its chunk only when used: returned or awaited by a function, never run as the module loads', () => {
@@ -540,14 +564,34 @@ test('the guard rule fails closed: a control in ui/src/kit it cannot read is a p
   one('export function Sheet() { return <dialog onCancel={() => {}}><button>Go</button></dialog>; }', /Sheet: <button> is a control with no guard/);
 });
 
-test('a kit timer\'s delay is a name or a call that reads a motion token, never a number written in', () => {
-  assert.match(tsProblems('src/kit/KitPage.tsx', 'setTimeout(() => setGone(true), 600);')[0] ?? '', /never a number written in/);
-  assert.match(tsProblems('src/kit/X.tsx', 'setInterval(tick, 2 * 80);')[0] ?? '', /never a number written in/);
-  assert.match(tsProblems('src/kit/X.tsx', 'setTimeout(go);')[0] ?? '', /no delay/);
-  assert.deepEqual(tsProblems('src/kit/KitPage.tsx', 'setTimeout(() => setGone(true), collapseMs());'), []);
-  assert.deepEqual(tsProblems('src/kit/X.ts', 'clock.setTimeout(() => { go(); hold(REPEAT_MS); }, wait);'), []);
-  assert.deepEqual(tsProblems('src/kit/X.ts', 'interface C { setTimeout(fn: () => void, ms: number): unknown }'), [], 'a declaration is not a call');
-  assert.deepEqual(tsProblems('src/phone/X.tsx', 'setTimeout(go, 1500);'), [], 'the rule is the kit\'s');
+test('a kit timer waits a call of styles/motion.ts, or a delay listed with why, never a number however it is named', () => {
+  const motion = "import { collapseMs } from '../styles/motion.ts';\n";
+  const kit = (src: string) => tsProblems('src/kit/X.tsx', src);
+  const fails = (src: string) => assert.match(kit(src).join('\n'), /a kit timer waits a call of styles\/motion\.ts/, src);
+  const passes = (src: string) => assert.deepEqual(kit(src), [], src);
+  passes(motion + 'setTimeout(() => setGone(true), collapseMs());');
+  passes(motion + 'const WAIT = collapseMs();\nsetTimeout(done, WAIT);');
+  passes("import * as m from '../styles/motion.ts';\nsetTimeout(done, m.collapseMs());");
+  passes(motion + 'const hold = (wait: number) => clock.setTimeout(go, wait);\nhold(collapseMs());\nhold(collapseMs());');
+  passes(motion + 'function hold(wait: number) { setTimeout(go, wait); }\nhold(collapseMs());');
+  passes('interface C { setTimeout(fn: () => void, ms: number): unknown }');
+  fails('setTimeout(() => setGone(true), 600);');
+  fails('setInterval(tick, 2 * 80);');
+  fails('setTimeout(go);');
+  // review 1, item 14: a name bound to a number passed for a token's
+  fails('const WAIT = 600;\nsetTimeout(done, WAIT);');
+  fails('const WAIT = 600;\nconst LATER = WAIT;\nsetTimeout(done, LATER);');
+  fails('let wait = collapseMs();\nwait = 600;\nsetTimeout(done, wait);');
+  fails("const collapseMs = () => 600;\nsetTimeout(done, collapseMs());");
+  fails("import { collapseMs } from './motion.ts';\nsetTimeout(done, collapseMs());");
+  fails("import { collapseMs } from '../styles/motion.ts';\nfunction f(collapseMs: () => number) { setTimeout(done, collapseMs()); }");
+  fails(motion + 'const hold = (wait: number) => setTimeout(go, wait);\nhold(collapseMs());\nhold(600);');
+  fails(motion + 'const hold = (wait: number) => setTimeout(go, wait);\nrun(hold);');
+  fails('window.setTimeout(done, 600);');
+  fails('clock.setTimeout(done, 600);');
+  fails('globalThis.setTimeout(done, 600);');
+  assert.deepEqual(tsProblems('src/kit/pressRepeat.ts', 'const HOLD_MS = 450;\nconst hold = (wait: number) => { clock.setTimeout(go, wait); };\nhold(HOLD_MS);'), [], 'listed in KIT_TIMERS, with why');
+  assert.deepEqual(tsProblems('src/phone/X.tsx', 'setTimeout(go, 1500);'), [], "the rule is the kit's");
 });
 
 test('a file listed as holding a touch holds one, and hears it end and be cancelled', () => {

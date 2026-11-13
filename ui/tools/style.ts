@@ -66,6 +66,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens, stripComments } from './tokens.ts';
+import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
 export const TOKENS_FILE = 'src/styles/tokens.css';
 
@@ -462,6 +463,36 @@ export const HOLDS_TOUCH: Record<string, string> = {
   'src/kit/Settings.tsx': "the stepper's hold: once a hold is claimed, the touch is the hold's until it lifts (F6, M8)",
 };
 
+/**
+ * Files that build a URL from pieces where a URL is used (fetch, new URL,
+ * a socket, an href or src), and why each is relative to the mount
+ * (sourceProblems). A URL written whole is checked wherever it is written.
+ */
+export const BUILT_URLS: Record<string, string> = {
+  'src/api/base.ts': "apiURL: every API path resolved against the page's <base> (the mount), its leading slashes stripped",
+  'src/api/site.ts': 'fetches apiURL(base(), …) only',
+  'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
+  'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
+  'src/api/commands.ts': 'fetch is handed in for tests; the URL is apiURL',
+  'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",
+  'src/app/paths.ts': 'paths are resolved against the mount, their leading slashes stripped',
+  'src/app/Link.tsx': "an href from paths.ts (hrefFor), under the mount",
+  'src/kit/KitPage.tsx': "/kit's demo link: an href from paths.ts",
+  'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
+  'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
+};
+
+/**
+ * The kit's timers whose delay is not a motion token's, and why reduced
+ * motion need not change it (sourceProblems), by file and the delay as
+ * written. Any other kit timer waits a call of styles/motion.ts.
+ */
+export const KIT_TIMERS: Record<string, string> = {
+  'src/kit/pressRepeat.ts:HOLD_MS': "a stepper's hold, the design's 450 ms: when a held press claims the touch, not motion drawn",
+  'src/kit/pressRepeat.ts:REPEAT_MS': "a stepper's repeat, the design's 80 ms: how fast a held press steps, not motion drawn",
+  'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
+};
+
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
 export const MOTION_FILE = 'src/styles/motion.ts';
 
@@ -478,60 +509,16 @@ export const LAYOUT_READS: Record<string, string> = {
 };
 const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
 
-/** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). */
-export function tsProblems(file: string, source: string): string[] {
+/** tsProblems checks a TypeScript file: no color written as a value, and no inline style but custom properties through vars(). tree: the file read (parseTree), when the caller has it. */
+export function tsProblems(file: string, source: string, tree: Tree = parseTree(file, source)): string[] {
   const problems: string[] = [];
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
   const lines = source.split('\n');
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
-  // Every URL the page uses is relative, so it works wherever the page is mounted, behind any
-  // proxy (uiapi sets <base>, F1a): no path from the host's root, and no address of a host.
-  for (const m of code.matchAll(/(['"`])(\/(?![/*])[^'"`\s]*|https?:\/\/[^'"`\s]*)/g)) {
-    if (m[2] === '/') continue; // a lone slash: a separator, not a URL
-    at(m.index ?? 0, `${m[2]}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
-  }
-  // A listener names its event, and one for a touch is passive: the browser's choice of a scroll
-  // stands (touch-action decides it, kitcss.test.ts), and no script cancels it, but where
-  // HOLDS_TOUCH says why (a wheel is never listened to, below).
-  const heard = new Map<string, string[]>(); // each event listened to, with its options as written
-  for (const m of code.matchAll(/\.addEventListener\(/g)) {
-    const open = (m.index ?? 0) + m[0].length - 1;
-    const args = code.slice(open, closeOf(code, open));
-    const kind = /^\(\s*(['"`])([\w-]+)\1/.exec(args)?.[2];
-    if (kind === undefined) at(m.index ?? 0, 'addEventListener: name the event in quotes, so the touch rule can read it');
-    else {
-      heard.set(kind, [...(heard.get(kind) ?? []), args]);
-      if (/^touch(start|move)$/.test(kind) && !/\bpassive:\s*true\b/.test(args) && HOLDS_TOUCH[file] === undefined) at(m.index ?? 0, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
-    }
-  }
-  // A file listed as holding a touch does hold one, and lets it go: a touchmove it may cancel
-  // ({ passive: false }), and the touch's end and cancel heard. A listing it no longer needs is a problem.
-  if (HOLDS_TOUCH[file] !== undefined) {
-    if (!(heard.get('touchmove') ?? []).some((a) => /\bpassive:\s*false\b/.test(a))) at(0, `HOLDS_TOUCH lists ${file}, but it holds no touch: no touchmove listener with { passive: false }`);
-    for (const end of ['touchend', 'touchcancel']) if (!heard.has(end)) at(0, `${file} holds a touch and never hears its ${end}: the hold would outlive the finger`);
-  }
-
-  // A kit timer never waits a number written in (kit M4): what it waits for is drawn by a stylesheet
-  // from a motion token, which reduced motion sets to 0s, so its delay is a name or a call that reads
-  // one (collapseMs(), styles/motion.ts), never a value that keeps waiting under reduced motion.
-  if (file.startsWith('src/kit/')) {
-    for (const m of code.matchAll(/\b(?:setTimeout|setInterval)\(/g)) {
-      const args = argsAt(code, (m.index ?? 0) + m[0].length - 1);
-      let depth = 0;
-      let comma = -1;
-      for (let i = 0; i < args.length && comma < 0; i++) {
-        const ch = args[i]!;
-        if ('([{'.includes(ch)) depth++;
-        else if (')]}'.includes(ch)) depth--;
-        else if (ch === ',' && depth === 0) comma = i;
-      }
-      const delay = comma < 0 ? '' : args.slice(comma + 1).trim();
-      if (/^[\w$]+\??\s*:/.test(delay)) continue; // a declaration's parameter (a clock's type), not a call
-      if (!/^[A-Za-z_$][\w$.]*(?:\(\))?$/.test(delay)) at(m.index ?? 0, `${m[0]}…, ${delay || 'no delay'}): a kit timer's delay is a name or a call that reads a motion token (collapseMs()), never a number written in`);
-    }
-  }
+  // URLs, touch listeners and the kit's timers: read from the tree (sourceProblems).
+  problems.push(...sourceProblems(file, tree));
 
   // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
   // steps (a number input, React Aria's NumberField). The native range ignores it.
@@ -632,6 +619,209 @@ export function tsProblems(file: string, source: string): string[] {
     }
   }
   return problems;
+}
+
+/** What a URL written whole may not be: from the host's root, or of a host (after the trimming a browser does). */
+export function nonRelative(url: string): boolean {
+  const u = url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  if (u === '/' || u === '\\') return false; // a lone slash: a separator, not a URL
+  if (/^[\\/]/.test(u)) return true; // /path, //host, \\host
+  if (/^[a-z][a-z\d+.-]*:[\\/]{2}/i.test(u)) return true; // scheme://host
+  if (/^[a-z][a-z\d+.-]*:$/i.test(u)) return false; // a scheme alone (u.protocol = 'wss:'): no address
+  return /^(?:https?|wss?|ftp|file|javascript|vbscript):/i.test(u); // a special scheme, with or without slashes
+}
+
+/** URL_ARG: where each kind of call takes its URL (sourceProblems). */
+const URL_CALLS: Record<string, number> = { fetch: 0, sendBeacon: 0, importScripts: 0, assign: 0, replace: -1 };
+const URL_NEWS = new Set(['URL', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request']);
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref']);
+const URL_PROPS = new Set(['href', 'src', 'action', 'location']);
+
+/**
+ * sourceProblems: the rules read from a file's tree (ast.ts), so a name is
+ * what it is bound to, not how it is spelled.
+ *
+ * URLs. Every URL the page uses is relative, so it works wherever the page
+ * is mounted, behind any proxy (uiapi sets <base>, F1a). Every string and
+ * template piece written in the code is held to nonRelative: no path from
+ * the host's root, no //host or \\host, no scheme://, no special scheme,
+ * whatever the whitespace around it. Where a URL is used (fetch, new URL,
+ * a socket, an event source, a worker, sendBeacon, location's assign,
+ * an href, src or action, set or assigned), one built from pieces (a name,
+ * a call, a template that starts with ${…}) is a problem unless the file
+ * is in BUILT_URLS with why it is relative.
+ *
+ * Touch listeners. Every addEventListener is a call this rule reads: its
+ * event a string written in, and for touchstart and touchmove, options an
+ * object written in with passive: true once (a spread, a shorthand, a key
+ * computed from a name, or passive twice is unreadable, so a problem), but
+ * in a file HOLDS_TOUCH lists, which must hold a touch (a touchmove with
+ * passive: false) and hear its end and cancel. addEventListener used any
+ * other way (taken, bound, renamed), and an ontouchstart or ontouchmove
+ * set, are problems.
+ *
+ * Kit timers (kit M4). In ui/src/kit, every call of setTimeout or
+ * setInterval (as a name, or a method of anything: a clock handed in)
+ * waits a call of a function imported from styles/motion.ts, which follows
+ * reduced motion; or a const bound to one; or a parameter of a function
+ * named in the file, every call of which passes such a delay; or a delay
+ * KIT_TIMERS lists. A number, a name bound to one, a function handed on
+ * (so its calls cannot be followed): problems.
+ */
+export function sourceProblems(file: string, t: Tree): string[] {
+  const out: string[] = [];
+  const at = (n: Node, text: string) => out.push(`${file}:${t.line(n)}: ${text}`);
+  const K = SyntaxKind;
+
+  // URLs written whole
+  for (const n of t.all) {
+    let text: string | null = null;
+    if (n.kind === K.StringLiteral || n.kind === K.NoSubstitutionTemplateLiteral || n.kind === K.TemplateHead) text = (n as unknown as { text: string }).text;
+    if (text === null) continue;
+    const p = n.parent;
+    if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference || p.kind === K.LiteralType)) continue; // a module's name, or a type
+    if (p?.kind === K.CallExpression && field(p, 'expression')?.kind === K.ImportKeyword) continue; // import('…')
+    if (nonRelative(text)) at(n, `${text.trim()}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+  }
+  // URLs built where they are used
+  const built = (e: Node | undefined): boolean => {
+    const x = unwrap(e);
+    if (!x) return false;
+    if (str(x) !== null) return false; // written whole: checked above
+    if (x.kind === K.TemplateExpression) return ((field<{ text: string }>(x, 'head')?.text) ?? '') === '';
+    if (x.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.PlusToken) return built(field(x, 'left'));
+    return true;
+  };
+  const sink = (n: Node, e: Node | undefined, what: string) => {
+    if (built(e) && BUILT_URLS[file] === undefined) at(n, `${what}: a URL built from pieces; build it with apiURL or paths.ts, relative to the mount, and say in BUILT_URLS (tools/style.ts) why it is relative`);
+  };
+  for (const n of t.all) {
+    if (n.kind === K.CallExpression) {
+      const callee = unwrap(field(n, 'expression'));
+      const name = idText(callee) ?? (callee?.kind === K.PropertyAccessExpression ? idText(field(callee, 'name')) : null);
+      const args = list(n, 'arguments');
+      if (name !== null && URL_CALLS[name] !== undefined && URL_CALLS[name] >= 0) sink(n, args[URL_CALLS[name]], `${name}()`);
+      if (name === 'setAttribute' && ['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'].includes(str(args[0]) ?? '')) sink(n, args[1], `setAttribute('${str(args[0])}')`);
+      if (name === 'open' && idText(field(callee, 'expression')) === 'window') sink(n, args[0], 'window.open()');
+    }
+    if (n.kind === K.NewExpression) {
+      const name = idText(field(n, 'expression'));
+      if (name && URL_NEWS.has(name)) sink(n, list(n, 'arguments')[0], `new ${name}()`);
+    }
+    if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
+      const left = unwrap(field(n, 'left'));
+      const prop = idText(left) ?? (left?.kind === K.PropertyAccessExpression ? idText(field(left, 'name')) : null);
+      if (prop && URL_PROPS.has(prop)) sink(n, field(n, 'right'), `${prop} =`);
+    }
+    if (n.kind === K.JsxAttribute) {
+      const name = idText(field(n, 'name'));
+      const init = field(n, 'initializer');
+      if (name && URL_ATTRS.has(name) && init?.kind === K.JsxExpression) sink(n, field(init, 'expression'), `${name}={…}`);
+    }
+  }
+
+  // Touch listeners
+  const heard = new Map<string, { passive: boolean | null }[]>();
+  for (const n of t.all) {
+    const isAddName = (n.kind === K.Identifier && (n as unknown as { text: string }).text === 'addEventListener') || (str(n) === 'addEventListener' && n.parent?.kind === K.ElementAccessExpression);
+    if (!isAddName) continue;
+    // the window's, called by its name alone (a free name: nothing here declares it)
+    const bare = n.kind === K.Identifier && !t.decl(n) && up(n)?.kind === K.CallExpression && unwrap(field(up(n)!, 'expression')) === n;
+    const access = bare ? n : n.parent;
+    const accessed = bare || (access && ((access.kind === K.PropertyAccessExpression && field(access, 'name') === n) || (access.kind === K.ElementAccessExpression && field(access, 'argumentExpression') === n)));
+    const call = accessed && access ? up(access) : undefined;
+    if (!accessed || !access || call?.kind !== K.CallExpression || unwrap(field(call, 'expression')) !== access) {
+      if (n.parent?.kind === K.MethodSignature || n.parent?.kind === K.PropertySignature) continue; // a type's member
+      at(n, 'addEventListener used other than called on its target: call it, so the touch rule can read it');
+      continue;
+    }
+    const [ev, , opts] = list(call, 'arguments');
+    const kind = str(ev);
+    if (kind === null) { at(call, 'addEventListener: name the event in quotes, so the touch rule can read it'); continue; }
+    let passive: boolean | null = null;
+    let readable = true;
+    const o = unwrap(opts);
+    if (o?.kind === K.ObjectLiteralExpression) {
+      let seen = 0;
+      for (const prop of list(o, 'properties')) {
+        if (prop.kind !== K.PropertyAssignment) { readable = false; continue; }
+        const key = keyName(field(prop, 'name'));
+        if (key === null) { readable = false; continue; }
+        if (key !== 'passive') continue;
+        seen++;
+        const v = unwrap(field(prop, 'initializer'));
+        passive = v?.kind === K.TrueKeyword ? true : v?.kind === K.FalseKeyword ? false : null;
+        if (passive === null) readable = false;
+      }
+      if (seen > 1) readable = false;
+    } else if (o !== undefined) readable = false;
+    heard.set(kind, [...(heard.get(kind) ?? []), { passive: readable ? passive : null }]);
+    if (!/^touch(start|move)$/.test(kind)) continue;
+    if (!readable) at(call, `addEventListener('${kind}'): its options are not an object written in with passive once as true or false; write { passive: true }`);
+    else if (passive !== true && HOLDS_TOUCH[file] === undefined) at(call, `addEventListener('${kind}'): pass { passive: true }, so no script can take a scroll from the browser, or say in HOLDS_TOUCH (tools/style.ts) why this one may`);
+  }
+  for (const n of t.all) {
+    if (n.kind === K.PropertyAccessExpression && /^ontouch(start|move)$/.test(idText(field(n, 'name')) ?? '') && up(n)?.kind === K.BinaryExpression && field(up(n)!, 'left') === n) at(n, `${idText(field(n, 'name'))} =: listen with addEventListener and { passive: true }`);
+  }
+  if (HOLDS_TOUCH[file] !== undefined) {
+    if (!(heard.get('touchmove') ?? []).some((h) => h.passive === false)) out.push(`${file}:1: HOLDS_TOUCH lists ${file}, but it holds no touch: no touchmove listener with { passive: false }`);
+    for (const end of ['touchend', 'touchcancel']) if (!heard.has(end)) out.push(`${file}:1: ${file} holds a touch and never hears its ${end}: the hold would outlive the finger`);
+  }
+
+  // Kit timers
+  if (file.startsWith('src/kit/')) {
+    const motion = (id: Node | undefined) => {
+      const imp = id && t.importOf(id);
+      return !!imp && /(^|\/)styles\/motion\.ts$/.test(imp.from);
+    };
+    const listed = (e: Node) => KIT_TIMERS[`${file}:${textOf(t, e)}`] !== undefined;
+    const fine = (e: Node | undefined, seen: Set<Node>): boolean => {
+      const x = unwrap(e);
+      if (!x || seen.has(x)) return false;
+      seen.add(x);
+      if (listed(x)) return true;
+      if (x.kind === K.CallExpression) {
+        const c = unwrap(field(x, 'expression'));
+        if (c?.kind === K.Identifier) return motion(c);
+        if (c?.kind === K.PropertyAccessExpression) { const base = unwrap(field(c, 'expression')); return base?.kind === K.Identifier && t.importOf(base)?.name === '*' && motion(base); }
+        return false;
+      }
+      if (x.kind !== K.Identifier) return false;
+      const d = t.decl(x);
+      if (!d) return false;
+      if (d.kind === K.VariableDeclaration) {
+        const list0 = d.parent;
+        if (!list0 || ((list0 as unknown as { flags: number }).flags & 2) === 0) return false; // const only (NodeFlags.Const)
+        return fine(field(d, 'initializer'), seen);
+      }
+      if (d.kind === K.Parameter) {
+        // the caller's delay: the function named in this file, each call of it passing a fine one
+        const fn = d.parent;
+        const index = list(fn, 'parameters').indexOf(d);
+        const fnName = fn?.kind === K.FunctionDeclaration ? field(fn, 'name') : up(fn!)?.kind === K.VariableDeclaration && field(up(fn!)!, 'initializer') && unwrap(field(up(fn!)!, 'initializer')) === fn ? field(up(fn!)!, 'name') : undefined;
+        if (!fnName || fnName.kind !== K.Identifier || index < 0) return false;
+        const decl = fn?.kind === K.FunctionDeclaration ? fn : up(fn!);
+        const uses = t.all.filter((u) => u.kind === K.Identifier && u !== fnName && t.decl(u) === decl);
+        if (!uses.length) return false;
+        for (const u of uses) {
+          const call = up(u);
+          if (call?.kind !== K.CallExpression || unwrap(field(call, 'expression')) !== u) return false; // handed on: its calls are not followed
+          if (!fine(list(call, 'arguments')[index], seen)) return false;
+        }
+        return true;
+      }
+      return false;
+    };
+    for (const n of t.all) {
+      if (n.kind !== K.CallExpression) continue;
+      const c = unwrap(field(n, 'expression'));
+      const name = idText(c) ?? (c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null);
+      if (name !== 'setTimeout' && name !== 'setInterval') continue;
+      const delay = list(n, 'arguments')[1];
+      if (!fine(delay, new Set())) at(n, `${name}(…, ${delay ? textOf(t, delay) : 'no delay'}): a kit timer waits a call of styles/motion.ts (collapseMs()), which follows reduced motion, or a const bound to one, or says in KIT_TIMERS (tools/style.ts) why not`);
+    }
+  }
+  return out;
 }
 
 /**
