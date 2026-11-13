@@ -30,7 +30,8 @@ import Studio from './Studio.tsx';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
-import { NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
+import { Message, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
+import { notAtDesk } from '../app/page.ts';
 import { Shape } from '../app/Shape.tsx';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -88,6 +89,9 @@ function Screen({ page }: { page: Page }) {
           <WorkshopPage title={page.heading} />
         </Suspense>
       );
+    case 'later':
+      // Not the studio: a link here says what it is and that its desk view is not built yet (review 1, S4).
+      return <Message {...notAtDesk(page.heading)} shell="desktop" />;
     default:
       // The studio, in whatever state (a row chosen, a try-on): the same screen.
       if (route.deskShape === 'studio') return <Studio match={page.match} title={page.heading} />;

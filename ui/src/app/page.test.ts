@@ -4,8 +4,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deskJob, notFound, pageOf, pageTitle } from './page.ts';
-import { documentTitle, match } from './routes.ts';
+import { deskJob, notAtDesk, notFound, pageOf, pageTitle } from './page.ts';
+import { documentTitle, match, ROUTES } from './routes.ts';
 
 const SITE = { places: [{ id: 'porch', name: 'Porch' }], strips: [{ id: 'porch-rail', name: 'Porch rail' }] };
 const at = (path: string, site: typeof SITE | null = SITE, shell: 'phone' | 'desktop' = 'phone') =>
@@ -112,4 +112,10 @@ test('a light, a light path and a look\'s list of places are named by what they 
   assert.equal(name('why/look/7', null), 'Why is it dark?');
   assert.equal(name('look/7/place', null), 'Change where it is');
   assert.equal(pageTitle(pageOf(match(['light', '40']), 'light/40', null, 'phone')), 'A light', 'before the site');
+});
+
+test('review 1, S4: a view a later package builds at the desk says so there, with the way back to the studio', () => {
+  const later = ROUTES.filter((r) => r.desk === 'later').map((r) => r.name).sort();
+  assert.deepEqual(later, ['device', 'dimmers', 'house-places', 'light', 'place', 'why-look', 'why-strip']);
+  assert.deepEqual(notAtDesk('Dimmers'), { title: 'Dimmers', line: 'This view is not built at the desk yet. A phone has it now.', to: '', action: 'Back to the studio' });
 });
