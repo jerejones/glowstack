@@ -249,7 +249,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       await alert.waitFor();
       await page.waitForFunction((was) => Number(document.querySelector('[data-part="bright"]')?.getAttribute('data-value')) === was, brightWas); // the strip, the server's again
       assert.equal((await held(page)).bright, brightWas, 'the refused brightness changed nothing');
+      // Then a step down taken, its answer held a moment: while it is unanswered, Put on waits (the deleted
+      // sentence case: putOnHeld's rule is putting.test.ts's, this is TryOn handing it the edits).
+      let answerChange;
+      const changeAnswered = new Promise((ok) => (answerChange = ok));
+      await page.route(/\/do\/tryon\.change$/, async (r) => { await changeAnswered; await r.continue(); }, { times: 1 });
       await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
+      const putOnWaits = await page.getByRole('button', { name: 'Put on the house', exact: true }).isDisabled();
+      answerChange();
+      assert.equal(putOnWaits, true, 'Put on waits while a change to the sentence is unanswered');
 
       // This screen only: the fakes, the house and the other screen are as they were.
       await new Promise((ok) => setTimeout(ok, 1500));
@@ -261,6 +269,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the sentence is the server\'s');
       const atPress = await shown(page);
       assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: `run:${PLACE}`, time: '10m', bright: true }, 'every part was changed');
+      // Put on refused once (the deleted sentence case): the server's words are shown, the page stays on the
+      // try-on, and every part can be changed again (refusedText and the settle are putting.test.ts's; this is
+      // TryOn drawing Put on's refusal). Then the real Put on below.
+      await page.route(/\/do\/tryon\.put_on$/, refuse, { times: 1 });
+      await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+      const refusedNotice = () => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].filter((e) => !e.closest('[data-sentence]')).map((e) => e.textContent.trim()).join(' | '));
+      // Settled once Put on is no longer putting: the press commits "Putting on…" before it returns, and the answer ends it.
+      await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].map((x) => x.textContent.trim()); return b.includes('Put on the house') && !b.some((t) => /^(Putting on|Checking)/.test(t)); });
+      const afterRefusal = { notice: await refusedNotice(), at: new URL(page.url()).pathname, free: await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => { const at = document.querySelector(`[data-part="${p}"]`); const c = at?.closest('button') ?? at?.querySelector('input'); return !!c && !c.disabled && c.getAttribute('aria-disabled') !== 'true'; })) };
+      assert.match(afterRefusal.notice, /That change came too late, so nothing changed\./, 'Put on refused: the server\'s words');
+      assert.match(afterRefusal.at, /\/try$/, 'Put on refused: still on the try-on');
+      assert.deepEqual(afterRefusal.free, [true, true, true, true], 'Put on refused: every part can be changed again');
       // From the press until its answer, every part's control is off (the deleted sentence cases, for each
       // part: each control is wired to the lock, lockedFor's rule is putting.test.ts's). The answer is held
       // until the four are read, then let go.
@@ -301,7 +321,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         // (the plan drawing's blob, by its URL (planBlobs): HouseStage's svgImage revokes it once decoded,
         // and Chrome reports that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
         assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
-        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.(change|put_on)$|status of 409 \(Conflict\)/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
       }
     } finally {
       await ctx.close();
@@ -335,6 +355,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           await live(page);
           const raise = page.locator('[data-dark] button');
           await raise.waitFor();
+          // One dimmer: the amber line's words and the raise's, as drawn (the deleted case; darkLine and
+          // raiseWords are tryon.test.ts's, this is TryOn drawing them), and nothing about what will light.
+          if (c.name === 'one') {
+            const words = await page.locator('[data-dark] p').innerText();
+            assert.match(words, /^Shed is at 0% now, so this won't show\./, 'the amber line, for the shed');
+            assert.doesNotMatch(words, /also lights/i, 'nothing says what will light');
+            assert.match(await raise.innerText(), /^Raise Shed to \d+%$/, 'the raise names the shed and its level');
+          }
           for (const width of [320, 390, 430]) {
             for (const text of [1, 1.3]) {
               await page.setViewportSize({ width, height: 844 });
