@@ -216,9 +216,10 @@ test('a prepared site is committed or released once; one released is never shown
     h.commit(q);
     assert.throws(() => h.commit(q), /committed or released once/);
     assert.equal(h.stats().lights, g.count);
-    const late = await h.prepare(site(9)[0], { kind: 'none' }, site(9)[1]);
+    const [scene, layers] = await model();
+    const late = await h.prepare(site(9)[0], scene, { ...site(9)[1], layers }); // built: a model to let go
     h.dispose();
-    h.commit(late); // nothing thrown, nothing shown
+    h.commit(late); // nothing thrown, nothing shown, its model let go
     assert.equal(h.stats().lights, g.count);
     assert.equal(w.waiting, 0, 'nothing asked to draw after dispose');
   }));
