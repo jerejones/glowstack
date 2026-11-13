@@ -729,15 +729,21 @@ export async function ready(T) {
  * reaches T.focusContrast against that. Behind a ring outside the element
  * (a positive offset, or an outer shadow) is its parent's background, made
  * opaque from the ancestors' fills over the page's; behind one inside it
- * (a negative offset, an inset shadow) is the element's own. A picture
- * behind (a canvas, an image, a gradient) is not read; its fill is. A
- * transition of the ring, outline or shadow, is waited for, so the ring is
- * read as it settles, never part way. An outline whose style is auto is
- * the browser's own ring, which it paints by its own rule (two tones at a
- * desk; on a phone, the platform's orange, under 3 to 1 on white): it shows
- * when its color has alpha. The app draws no such ring; base.css's is solid.
- * The sweep calls this on a route's first THRESHOLDS.tabStops stops;
- * kit.test.mjs on all of /kit's.
+ * (a negative offset, an inset shadow) is the element's own. That is a
+ * flat fill, not the ring's painted geometry: a ring that straddles the
+ * element's edge (a negative offset smaller than its width) is taken as
+ * inside, and a border, a sibling overlapping, a picture behind (a canvas,
+ * an image, a gradient) are not read; a picture's fill is. A transition of
+ * the ring, outline or shadow, is waited for, so the ring is read as it
+ * settles, never part way; a transition of the fill behind it is not, so
+ * a backdrop on its way to the ring's own color can read as shown. An
+ * outline whose style is auto is the browser's own ring, which it paints
+ * by its own rule (two tones at a desk; on a phone, the platform's orange,
+ * under 3 to 1 on white): it shows when its color has alpha, so an author's
+ * auto ring in the page's own color (outline: 2px auto white on white)
+ * passes. The app draws no such ring; base.css's is solid. The sweep calls
+ * this on a route's first THRESHOLDS.tabStops stops; kit.test.mjs on all of
+ * /kit's.
  */
 export async function focusState(T) {
   const e = document.activeElement;

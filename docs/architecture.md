@@ -890,7 +890,13 @@ Numbered by slice, so slices built side by side never collide.
       page, is none; a ring drawn as a box shadow is one; the browser's
       own ring (outline-style auto) is one while its color has alpha.
       Rows: `ring`, `ringClear`, `ringUnseen`, `ringAutoClear`,
-      `ringShadow`, `ring130`.
+      `ringShadow`, `ring130`. Its limits: an auto ring is held by its
+      alpha alone, so an author's auto ring in the page's own color
+      passes; what is behind a ring is a flat fill, the parent's (a ring
+      outside) or the element's own (a ring inside), so a ring that
+      straddles the element's edge, one over a sibling, an image or a
+      gradient is not read as drawn; and the read waits out a transition
+      of the ring itself, not one of the fill behind it.
   15. Under reduced motion, a running animation of anything outside
       `[data-light]`, a canvas included, is reported, at every screen
       measured under reduced motion. Rows: `moving`, `movingCanvas`,
