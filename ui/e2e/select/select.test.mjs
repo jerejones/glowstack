@@ -60,6 +60,12 @@ test('a CSS module rule needs one of its classes unless it names none outside pa
     '@keyframes spin { from { opacity: 0; } to { opacity: 1; } }',
     '.a { & .b { color: red; } &:hover { color: blue; } .c & { color: green; } }',
     '/* button { } */ .a { content: "button {"; }',
+    '.a :global .b { color: red; }',
+    ':global .x :local .a { color: red; }',
+    ':local(.a) { color: red; }',
+    ':global(.x) :local(.a), .b { color: red; }',
+    '.a { :global(.b) & { color: red; } }',
+    '.a { content: "}"; }',
   ];
   for (const css of scoped) assert.deepEqual(unscoped(css), [], css);
   const not = [
@@ -73,6 +79,24 @@ test('a CSS module rule needs one of its classes unless it names none outside pa
     ['@media (min-width: 1px) { [data-x] { color: red; } }', '[data-x]'],
     ['.a { :not(&) { color: red; } }', ':not(&)'],
     ['button { .a { color: red; } }', 'button'],
+    // review 1, finding 1: the bare form makes the rest of its branch global
+    [':global .existing { width: 5000px; }', ':global .existing'],
+    [':global ._page_155pg_5, :global ._page_7rter_7 { min-width: 5000px; }', ':global ._page_155pg_5, :global ._page_7rter_7'],
+    ['.a, :global .b { color: red; }', '.a, :global .b'],
+    [':global .b, .a { color: red; }', ':global .b, .a'],
+    [':GLOBAL .b { color: red; }', ':GLOBAL .b'],
+    [':global(.x) :global .a { }', ':global(.x) :global .a'],
+    ['.a { :global & { color: red; } }', ':global &'],
+    ['@keyframes :global(spin) { from { opacity: 0; } }', '@keyframes :global(spin)'],
+    ['#a { color: red; }', '#a'],
+    // outside the grammar: the whole file
+    ['.a\\:b { color: red; }', '.a\\:b'],
+    ['ns|a { color: red; }', 'ns|a'],
+    ['.a { color: red; ', '(unreadable: a { left open)'],
+    ['.a { color: red; } }', '(unreadable: a } with no {)'],
+    ['.a { content: "x; }', '(unreadable: a string left open)'],
+    ['.a { color: red; } /* open', '(unreadable: a comment left open)'],
+    ['@layer base;', '@layer base'],
   ];
   for (const [css, rule] of not) assert.ok(unscoped(css).includes(rule), `${css}: ${JSON.stringify(unscoped(css))}`);
 });

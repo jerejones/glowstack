@@ -75,24 +75,41 @@ export async function topDigest(path) {
 }
 
 /**
- * unscoped lists a CSS module's rules that need none of its own classes:
- * a style rule whose selector has, in some branch of its comma list, no
- * class outside a :global() or other parenthesis (a nested rule counts its
- * parent's, unless it names & only in parentheses), and every at-rule but
- * the ones that only wrap rules (@media, @supports, @container, @layer)
- * and @keyframes, whose names a CSS module makes its own.
+ * unscoped lists a CSS module's rules that need none of its own classes,
+ * and anything it cannot read, so the whole file is the input then:
+ *
+ *   - a style rule with a branch of its comma list that names no class of
+ *     the module's own. CSS Modules' scoping is followed: a class is the
+ *     module's own in local mode (the default), outside every parenthesis
+ *     but :local(…)'s. :global(…) is global inside; a bare :global makes
+ *     the rest of its branch global, until a bare :local. A class inside
+ *     :not(…), :is(…), :has(…) or [attr] does not count. A nested rule is
+ *     its parent's when its branch has no & or an & at its top level in
+ *     local mode;
+ *   - every at-rule but the ones that only wrap rules (@media, @supports,
+ *     @container, @layer with a block), and @keyframes with a name of its
+ *     own (one written :global(…) is not);
+ *   - anything outside this grammar: a selector with an escape, a
+ *     namespace, a character it does not know; a string or a comment left
+ *     open; braces that do not match. Unknown syntax widens what is taken,
+ *     never narrows it.
  */
 export function unscoped(css) {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
   const out = [];
-  const local = (sel) => /\.-?[_a-zA-Z]/.test(stripParens(sel));
+  let text;
+  try {
+    text = stripComments(css);
+  } catch {
+    return ['(unreadable: a comment left open)'];
+  }
   // scope: whether the enclosing rule is scoped (true), unscoped (false), or none (null)
-  const block = (i, scope) => {
+  const block = (i, scope, depth) => {
     let head = '';
     while (i < text.length) {
       const ch = text[i];
       if (ch === '"' || ch === "'") {
-        const j = text.indexOf(ch, i + 1);
+        const j = closeString(text, i);
+        if (j < 0) throw new Error('a string left open');
         head += text.slice(i, j + 1);
         i = j + 1;
         continue;
@@ -104,55 +121,165 @@ export function unscoped(css) {
         i++;
         continue;
       }
-      if (ch === '}') return i + 1;
+      if (ch === '}') {
+        if (!depth) throw new Error('a } with no {');
+        return i + 1;
+      }
       if (ch === '{') {
         const h = head.trim();
         head = '';
         if (h.startsWith('@')) {
           const name = /^@([\w-]+)/.exec(h)?.[1] ?? '';
-          if (/^(-\w+-)?keyframes$/.test(name)) { i = skip(i + 1); continue; }
+          if (/^(-\w+-)?keyframes$/.test(name) && /^@[\w-]+\s+-?[_a-zA-Z][\w-]*$/.test(h)) { i = skip(i + 1); continue; }
           if (!['media', 'supports', 'container', 'layer'].includes(name)) { out.push(h); i = skip(i + 1); continue; }
-          i = block(i + 1, scope);
+          i = block(i + 1, scope, depth + 1);
           continue;
         }
-        const branches = splitTop(h);
-        const scoped = branches.every((b) => {
-          if (local(b)) return true;
+        const scoped = scope !== false && splitTop(h).every((b) => {
+          const s = scanSelector(b);
+          if (!s.ok) return false;
+          if (s.local) return true;
           if (scope === null) return false;
-          // nested: scoped through its parent unless & appears only inside parentheses
-          const bare = stripParens(b);
-          return scope && (bare.includes('&') || !b.includes('&'));
+          // nested: its parent's unless it has an & only where it does not scope
+          return s.amp || !s.anyAmp;
         });
         if (!scoped) out.push(h);
-        i = block(i + 1, scoped);
+        i = block(i + 1, scoped, depth + 1);
         continue;
       }
       head += ch;
       i++;
     }
+    if (depth) throw new Error('a { left open');
+    if (head.trim()) throw new Error('text after the last rule');
     return i;
   };
   const skip = (i) => {
-    for (let depth = 1; i < text.length && depth; i++) {
+    for (let depth = 1; depth; i++) {
+      if (i >= text.length) throw new Error('a { left open');
+      if (text[i] === '"' || text[i] === "'") { i = closeString(text, i); if (i < 0) throw new Error('a string left open'); continue; }
       if (text[i] === '{') depth++;
       else if (text[i] === '}') depth--;
     }
     return i;
   };
-  block(0, null);
+  try {
+    block(0, null, 0);
+  } catch (e) {
+    out.push(`(unreadable: ${e.message})`);
+  }
   return out;
 }
 
-/** stripParens drops every parenthesized part of a selector (:global(…), :not(…), :is(…), [attr]). */
-function stripParens(sel) {
+/** stripComments drops CSS comments, leaving strings as they are; it throws on one left open. */
+function stripComments(css) {
   let out = '';
-  let depth = 0;
-  for (const ch of sel) {
-    if (ch === '(' || ch === '[') depth++;
-    else if (ch === ')' || ch === ']') depth--;
-    else if (!depth) out += ch;
+  for (let i = 0; i < css.length;) {
+    const ch = css[i];
+    if (ch === '"' || ch === "'") {
+      const j = closeString(css, i);
+      if (j < 0) return out + css.slice(i); // block() reports it
+      out += css.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === '/' && css[i + 1] === '*') {
+      const j = css.indexOf('*/', i + 2);
+      if (j < 0) throw new Error('a comment left open');
+      out += ' ';
+      i = j + 2;
+    } else {
+      out += ch;
+      i++;
+    }
   }
   return out;
+}
+
+/** closeString is where the string opened at i closes, or -1. A backslash escapes the next character. */
+function closeString(text, i) {
+  const q = text[i];
+  for (let j = i + 1; j < text.length; j++) {
+    if (text[j] === '\\') j++;
+    else if (text[j] === q) return j;
+    else if (text[j] === '\n') return -1;
+  }
+  return -1;
+}
+
+/** close is where the bracket opened at i closes (strings skipped), or -1. */
+function close(sel, i) {
+  const stack = [];
+  for (let j = i; j < sel.length; j++) {
+    const ch = sel[j];
+    if (ch === '"' || ch === "'") { j = closeString(sel, j); if (j < 0) return -1; continue; }
+    if (ch === '(' || ch === '[') stack.push(ch === '(' ? ')' : ']');
+    else if (ch === ')' || ch === ']') {
+      if (stack.pop() !== ch) return -1;
+      if (!stack.length) return j;
+    }
+  }
+  return -1;
+}
+
+const IDENT = /-?(?:[_a-zA-Z]|[^\x00-\x7f])[-\w]*|--[-\w]*/y;
+const ident = (s, i) => { IDENT.lastIndex = i; const m = IDENT.exec(s); return m ? m[0] : null; };
+
+/**
+ * scanSelector reads one branch of a selector list as CSS Modules scopes it:
+ * ok is false for anything outside the grammar unscoped accepts; local, a
+ * class of the module's own (see unscoped); amp, an & where it scopes (top
+ * level, local mode); anyAmp, an & anywhere.
+ */
+export function scanSelector(sel) {
+  const bad = { ok: false, local: false, amp: false, anyAmp: sel.includes('&') };
+  let mode = 'local';
+  let local = false, amp = false;
+  for (let i = 0; i < sel.length;) {
+    const ch = sel[i];
+    if (/[\s>+~*]/.test(ch)) { i++; continue; }
+    if (ch === '&') { if (mode === 'local') amp = true; i++; continue; }
+    if (ch === '.' || ch === '#') {
+      const name = ident(sel, i + 1);
+      if (!name) return bad;
+      if (ch === '.' && mode === 'local') local = true;
+      i += 1 + name.length;
+      continue;
+    }
+    if (ch === '[') {
+      const j = close(sel, i);
+      if (j < 0) return bad;
+      i = j + 1;
+      continue;
+    }
+    if (ch === ':') {
+      const colons = sel[i + 1] === ':' ? 2 : 1;
+      const name = ident(sel, i + colons);
+      if (!name) return bad;
+      i += colons + name.length;
+      const pseudo = colons === 1 ? name.toLowerCase() : '::' + name;
+      if (sel[i] === '(') {
+        const j = close(sel, i);
+        if (j < 0) return bad;
+        const inner = sel.slice(i + 1, j);
+        if (pseudo === 'local') {
+          const branches = splitTop(inner).map(scanSelector);
+          if (branches.some((b) => !b.ok)) return bad;
+          if (mode === 'local' && branches.length && branches.every((b) => b.local)) local = true;
+        } else if (pseudo === 'global') {
+          if (!splitTop(inner).every((b) => scanSelector(b).ok)) return bad;
+        }
+        // any other: what is inside does not scope the rule
+        i = j + 1;
+        continue;
+      }
+      if (pseudo === 'global') mode = 'global';
+      else if (pseudo === 'local') mode = 'local';
+      continue;
+    }
+    const type = ident(sel, i);
+    if (type) { i += type.length; continue; }
+    return bad;
+  }
+  return { ok: true, local, amp, anyAmp: sel.includes('&') };
 }
 
 /** splitTop splits a selector list at its top-level commas. */
