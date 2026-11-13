@@ -110,3 +110,9 @@ test('ties go to the first, and length counts letters, not bytes', () => {
   const src = normalize({ ...RAW, site: { ...RAW.site, places: [{ id: 'a', name: 'ää' }, { id: 'b', name: 'abc' }, { id: 'c', name: 'xyz' }] } });
   assert.ok(concretePaths(src).includes('place/b'));
 });
+
+test('a route whose query keys are all left out is listed once, never as "path?" (no page is at that URL)', () => {
+  const paths = concretePaths(SRC);
+  assert.deepEqual(paths.filter((p) => p.endsWith('?')), []);
+  assert.ok(paths.some((p) => p.startsWith('place/')), 'a place is still listed');
+});
