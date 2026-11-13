@@ -120,6 +120,10 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
 		}
+		hl.Values = f.values
+		if hl.Values == nil {
+			hl.Values = map[string]any{}
+		}
 		if zone, ok := strings.CutPrefix(l.Owner, stack.OwnerWLEDPrefix); ok {
 			hl.Device, _, _ = strings.Cut(zone, "/")
 		}
@@ -137,6 +141,9 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		L, err := v.Engine.Inspect(&l)
 		if err != nil {
 			L = nil
+		}
+		if L != nil {
+			hl.Pitch = L.Pitch
 		}
 		named, kind := travelOf(v, L, &l)
 		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
@@ -205,6 +212,8 @@ type facts struct {
 	pattern    string
 	brightness float64
 	travel     string
+	// values are the settings it plays with: its saved look's, with its own over them.
+	values map[string]any
 }
 
 // lookFacts reads a look's facts on the view v, naming its places as the
@@ -219,7 +228,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 		}
 		return out
 	}
-	f := facts{pattern: l.Effect, brightness: 1,
+	f := facts{pattern: l.Effect, brightness: 1, values: l.Params,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
 		for _, r := range frames.Ranges(pix) {
@@ -229,6 +238,9 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	}
 	if effect, params, err := v.Engine.Expand(&l); err == nil {
 		f.pattern = effect
+		if params != nil {
+			f.values = params
+		}
 		common, _ := render.SplitParams(params)
 		if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
 			f.brightness = float64(c.Brightness)

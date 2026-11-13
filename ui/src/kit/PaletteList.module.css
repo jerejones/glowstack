@@ -1,0 +1,83 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The palette list (p-controls): rows in the first column, their stars in
+ * the second, the two sharing the grid's rows so a star stays beside its
+ * row. A row is ChoiceList's row with a strip in it. */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--hit-phone);
+  grid-template-rows: repeat(var(--n), auto);
+  column-gap: var(--space-8);
+  row-gap: var(--space-4);
+  width: 100%;
+  min-width: min(280px, 100%);
+}
+
+.rows,
+.stars {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+
+.rows {
+  grid-column: 1;
+}
+
+.stars {
+  grid-column: 2;
+  z-index: 1;
+}
+
+.row {
+  composes: row from './ChoiceList.module.css';
+}
+
+/* The chosen fill reaches under the star beside the row, and the row's words
+ * stop short of the star's column. Inside .rows, so these win over the
+ * composed row's own padding whichever stylesheet loads last (review 2, S2). */
+.rows > .row {
+  margin-right: calc((var(--hit-phone) + var(--space-8)) * -1);
+  padding-right: calc(var(--hit-phone) + var(--space-16));
+  gap: var(--space-14);
+}
+
+.slot {
+  composes: slot from './ChoiceList.module.css';
+}
+
+.name {
+  composes: name from './ChoiceList.module.css';
+  /* The name takes what is left and wraps in it, so it never reaches the star's column, at any text size. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.star {
+  display: grid;
+  place-items: center;
+}
+
+/* On the chosen row's ivory fill, the star is drawn dark. */
+.onChosen {
+  color: var(--on-chosen);
+}
+
+.onChosen :global(button) {
+  color: var(--on-chosen);
+}
+
+/* The palette's strip gives up width before its name does. */
+.strip {
+  flex: 0 1 120px; /* shares the row with the name, which wraps; every strip the same width, so the names line up */
+  min-width: 40px;
+  display: flex;
+}
+
+.strip > span {
+  width: 100%;
+}

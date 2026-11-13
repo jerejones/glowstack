@@ -50,6 +50,8 @@ var looks = []look{
 	{"firefly-glitter", "Firefly glitter", "firefly-glitter", ""},
 	{"harbor-fireworks", "Harbor fireworks", "burst", `{ centers: [{ x: 20 m, y: 4 m, z: 12 m }, { x: 6 m, y: -2 m, z: 6 m }], scatter: 1 m, rate: 0.8 /s, speed: 5 m/s }`},
 	{"meadow-crawl", "Meadow crawl", "bands", `{ bands: [{ color: "#3cff00", width: 20 px }, { color: "#ff5a00", width: 3 px }], speed: 1 px/8s }`},
+	// A palette of its own, as stops: a look made so, not by a palette's name.
+	{"orchard-ember", "Orchard ember", "gradient", `{ palette: [[0, "#401000"], [0.5, "#ff6a00"], [1, "#ffd27a"]], span: 5 m, speed: 0.03 m/s }`},
 }
 
 type composite struct {

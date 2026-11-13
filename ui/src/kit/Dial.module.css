@@ -1,0 +1,161 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The dial (p-controls, p-states-2): a ring with twelve ticks, the number
+ * in the middle, a short arc from 0° to the thumb, and the thumb on the
+ * ring. --x and --y place the thumb, from the center, as a fraction of the
+ * ring's radius. */
+.field {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.dial {
+  --size: 168px;
+  --thumb: 32px;
+  --box: var(--hit-phone);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  touch-action: pan-y; /* the browser decides a touch: up and down scroll (usePointerDrag) */
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.face {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  color: var(--track); /* not text: the ring, 3 to 1 */
+}
+
+.tick {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  color: var(--t2); /* not text: the ticks */
+}
+
+/* The arc from 0° to the thumb, in ivory, on the ring. */
+.arc {
+  position: absolute;
+  inset: calc(var(--size) * 0.03);
+  border-radius: var(--radius-pill);
+  background: conic-gradient(var(--real) var(--deg), transparent var(--deg));
+  mask: radial-gradient(circle, transparent calc(var(--size) * 0.45 - 3px), var(--bg) calc(var(--size) * 0.45 - 2px)); /* a mask: its colors never show */
+  pointer-events: none;
+}
+
+.number {
+  position: absolute;
+  inset: 26%;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  cursor: text;
+}
+
+.number[data-hovered] {
+  background: var(--s2);
+}
+
+.number[data-pressed] {
+  background: var(--s3);
+}
+
+.number[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The thumb, on the ring: a 44 px box a finger hits and the keyboard
+ * focuses, with the ivory circle drawn in its middle (::after). The ring
+ * is the box's outline, drawn 3 px outside the circle and its dark ring. */
+.thumb {
+  position: absolute;
+  left: calc(50% + var(--x) * 45%);
+  top: calc(50% + var(--y) * 45%);
+  width: var(--box);
+  height: var(--box);
+  translate: -50% -50%;
+  border-radius: var(--radius-pill);
+  cursor: grab;
+}
+
+.thumb::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--box) - var(--thumb)) / 2);
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow: 0 0 0 3px var(--knob-ring), 0 2px 6px var(--shadow); /* not text: the thumb's ring and shadow */
+}
+
+.dial:hover .thumb::after,
+.thumb[data-demo='hover']::after {
+  background: var(--real-hover);
+}
+
+.thumb[data-dragging],
+.thumb[data-demo='pressed'] {
+  cursor: grabbing;
+}
+
+.thumb[data-dragging]::after,
+.thumb[data-demo='pressed']::after {
+  background: var(--real-press);
+}
+
+.thumb:focus-visible,
+.thumb[data-demo='focus'] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc((var(--thumb) - var(--box)) / 2 + 3px + var(--focus-offset));
+}
+
+.zero {
+  margin: 0;
+  max-width: 22ch;
+  color: var(--t2);
+  text-align: center;
+}
+
+/* Disabled or last known: a flat thumb, no arc, the number a step down. */
+.off .dial {
+  cursor: default;
+}
+
+.off .arc {
+  display: none;
+}
+
+.off .thumb {
+  cursor: default;
+}
+
+.off .thumb::after {
+  background: var(--dis-chosen-fill);
+  box-shadow: inset 0 0 0 1.5px var(--edge); /* not text: the flat thumb's edge */
+}
+
+.off .number {
+  color: var(--dis-chosen-text);
+  cursor: default;
+}
+
+:global(html[data-shell='desktop']) .dial {
+  --size: 136px;
+  --thumb: 26px;
+  --box: var(--h-chip);
+}
+

@@ -964,6 +964,8 @@ export interface HouseLook {
   travel: string;
   brightness: number;
   settings: Record<string, unknown> | null;
+  values: Record<string, unknown> | null;
+  pitch: number;
   until: string | null;
   owner: string;
   device?: string;
