@@ -303,12 +303,22 @@ export const PLANTS = {
     html: '<div><div style="height: 37px; overflow-y: auto; scrollbar-width: none; line-height: 18px"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: 0">Words under the panel</p></div>',
   },
   // A 4 px sliver of a line whose letters reach no higher than an "x" (the space above them): it shows none of the
-  // words, too little to read, so it is not read and the screen is measured (WP8, the stack's rows scrolled under
-  // the result row; before, its words never showed in a picture and the screen was incomplete). The gradient
-  // behind them is so that its pixels are read, not its styles (exactBackdrop).
+  // words in any picture, so it is not read and the screen is measured (WP8, the stack's rows scrolled under the
+  // result row; before, the screen was incomplete). Its ink decides, not its size (review 1, M2: scrolledInkLow).
+  // The gradient behind them is so that its pixels are read, not its styles (exactBackdrop).
   scrolledSliverTop: {
     expect: {},
     html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none; line-height: 18px; background: linear-gradient(#101010, #1c1c1c)"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">a woman sew a canoe</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
+  // Review 1, M2: light capitals cut by their box to their top 8 px, on a near-white gradient: what shows is ink,
+  // and it is read and fails (1.18 to 1), however little of the line is left. Its twin in dark ink reads well.
+  scrolledInkLow: {
+    expect: { contrast: EVERYWHERE },
+    html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #ddd">MMMMMMMM</span></div>',
+  },
+  scrolledInkGood: {
+    expect: {},
+    html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #222">MMMMMMMM</span></div>',
   },
   // The same words pulled up over the panel's painted part: an overlap, and words covered.
   scrolledAboveCrossed: {

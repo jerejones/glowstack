@@ -1072,7 +1072,7 @@ export function markTexts({ mode, T } = {}) {
     let l = Math.ceil(x0), t = Math.ceil(y0), r = Math.floor(x1), b = Math.floor(y1);
     if (r <= l) { l = Math.floor((x0 + x1) / 2); r = l + 1; }
     if (b <= t) { t = Math.floor((y0 + y1) / 2); b = t + 1; }
-    // cut: the window's edge cuts this line, so its words may not show.
+    // cut: the window's edge cuts this line, so its words may not show (markTexts also marks a line its ancestors' overflow cuts).
     const cut = l < 0 || t < 0 || r > vv.width || b > vv.height;
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
@@ -1132,12 +1132,12 @@ export function markTexts({ mode, T } = {}) {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what covers it (outside).
-        // A sliver a scroller's edge leaves shows too little of the words to read them by, as one beside a
-        // cover (outside): a trimmed piece is read only when more than 3 px across and 40% of the line's height.
+        // A line its ancestors' overflow cuts is cut as one the window's edge cuts: what shows of it may hold
+        // none of its ink (the space above its letters). The pictures decide (judgeContrast): words that show
+        // are read, words that never show in a cut line are not (WP8; review 1, M2: never its size).
         const shown = shownOf(e, q);
-        const trimmedW = shown && shown.width < q.width - 0.5, trimmedH = shown && shown.height < q.height - 0.5;
-        if ((trimmedW && shown.width <= T.sliverPx) || (trimmedH && (shown.height <= T.sliverPx || shown.height < q.height * T.sliverLine))) continue;
         const f = shown && inward(shown);
+        if (f && (shown.width < q.width - 0.5 || shown.height < q.height - 0.5)) f.cut = true;
         if (f) frags.push(...outside(f, e));
       }
     }

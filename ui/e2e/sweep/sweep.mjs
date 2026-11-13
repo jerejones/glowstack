@@ -220,8 +220,10 @@ export async function judgeContrast(page, texts) {
             unseen.set(x.t, r);
             left.push(x);
           }
-          // Words the window's edge cuts off may show in no picture: they
-          // are off the window, and keep their style estimate.
+          // Words the window's edge or a scroller's cuts off may show in no
+          // picture (only the space above their letters is left): they are
+          // not read, and keep their style estimate. Words that show in a
+          // cut line are read as any others (review 1, M2).
           else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
           else if (r && !r.consistent) left.push(x); // no evidence either way: an earlier unseen reading stands
           else {
