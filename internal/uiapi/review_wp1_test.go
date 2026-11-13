@@ -8,7 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -18,6 +17,7 @@ import (
 
 // R1. A refused tryon.start leaves the try-on it would have replaced.
 func TestARefusedStartKeepsTheTryOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
@@ -67,6 +67,7 @@ func (d *delayedReads) arm(file string, n int, late func()) {
 // the saved file, after the command's own checks) past its deadline is
 // refused and changes nothing; so is a try-on change held up past it.
 func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
+	t.Parallel()
 	var store *delayedReads
 	r := newRig(t, rigOptions{store: func(s storage.Store) storage.Store { store = &delayedReads{Store: s}; return store }})
 	sc := r.screen("")
@@ -89,9 +90,9 @@ func TestLateLibraryAndTryOnChangesAreRefused(t *testing.T) {
 
 	start := sc.do("tryon.start", "", map[string]any{"look": "glitter"}).must(t)
 	hold := func(string) { late() }
-	committing.Store(&hold)
+	r.uiOf().hooks.committing.Store(&hold)
 	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"brightness": 0.2}}).refused(t, "stale")
-	committing.Store(nil)
+	r.uiOf().hooks.committing.Store(nil)
 	back()
 	if l := sc.tryLooks(u); l[0].layer.Params["brightness"] != nil {
 		t.Fatalf("a late try-on change was made: %v", l[0].layer.Params)
@@ -106,6 +107,7 @@ func (sc *screen) tryLooks(u *ui) []tryItem {
 // R3. A frame being drawn when the try-on is cleared never comes back
 // as the screen's own once the house's frames have taken over.
 func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.watchMine("mine")
@@ -118,8 +120,8 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 			<-release
 		}
 	}
-	drawn.Store(&hook)
-	defer drawn.Store(nil)
+	r.uiOf().hooks.drawn.Store(&hook)
+	defer r.uiOf().hooks.drawn.Store(nil)
 	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
 	<-entered
 	s := u.sessions.get(sc.session.Session)
@@ -127,8 +129,13 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 	if u.tries.drawn() != 0 {
 		t.Fatalf("%d drawn after clear", u.tries.drawn())
 	}
+	done := make(chan bool, 1)
+	after := func(ok bool) { done <- ok }
+	u.hooks.published.Store(&after)
 	close(release)
-	time.Sleep(100 * time.Millisecond) // let the held drawing finish
+	if <-done { // the held drawing finished
+		t.Error("the cleared try-on's frame was published")
+	}
 	if fr, _ := u.feed.frames.Latest(tryStream(s)); fr != nil {
 		t.Fatalf("frame %d of a cleared try-on was published after it was dropped", fr.Seq)
 	}
@@ -137,6 +144,7 @@ func TestAClearedTryOnsLastFrameStaysGone(t *testing.T) {
 // R4. The mine topic is built while the try-on changes, and while it is
 // drawn: run under -race.
 func TestMineIsBuiltWhileTheTryOnChanges(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc := r.screen("")
@@ -163,7 +171,6 @@ func TestMineIsBuiltWhileTheTryOnChanges(t *testing.T) {
 		sc.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"for": []string{"10 min", "1 h"}[i%2]}}).must(t)
 	}
 	r.a.Stack.Remove(r.a.Stack.List()[0].ChangedBy, id)
-	time.Sleep(50 * time.Millisecond)
 	close(stop)
 	wg.Wait()
 }

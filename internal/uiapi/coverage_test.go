@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -21,6 +22,7 @@ import (
 // clock (further apart than a sparkle lasts, as the reread's are), so a
 // light a sparkle covers for a moment is not covered in every one.
 func TestSparkleOverSolidCoverage(t *testing.T) {
+	t.Parallel()
 	r := newAgreeRig(t, true)
 	a, u := r.a, r.u
 	seq := uint64(0)
@@ -78,6 +80,7 @@ func TestSparkleOverSolidCoverage(t *testing.T) {
 // A see-through look covers nothing: one at half strength, and one that
 // adds its light.
 func TestSeeThroughCoversNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("everything", "solid", map[string]any{"color": "#0000ff", "opacity": 0.5})
@@ -104,6 +107,7 @@ func columnOf(t *testing.T, s *Site, strip string) int {
 // of a strip has a "part" cell; a look partly covered is partly covered in
 // that column only.
 func TestCells(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	site := siteOf(t, r.a)
 	porch, eave := columnOf(t, site, "porch"), columnOf(t, site, "shed-eave")
@@ -141,6 +145,7 @@ func TestCells(t *testing.T) {
 // A look on an id the site document has no place for (a strip's own id)
 // still has its cells.
 func TestCellsOfAStripsOwnID(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	site := siteOf(t, r.a)
 	id := r.pushLook("run:fence-west", "solid", map[string]any{"color": "#ff0000"})
@@ -153,7 +158,8 @@ func TestCellsOfAStripsOwnID(t *testing.T) {
 // The house is not published again while nothing changes: the rereads
 // that rebuild it find it the same.
 func TestHouseNotResentWhileNothingChanges(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 	u := r.uiOf()
 	r.pushLook("everything", "solid", map[string]any{"color": "#ff0000"})
 	r.pushLook("porch", "sparkle", nil)

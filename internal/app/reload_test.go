@@ -29,6 +29,7 @@ func (r *rebuildRecorder) Rebuild(_ *config.Config, l *layout.Layout) error {
 }
 
 func TestReloadRebuildsOutputs(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	entries, err := os.ReadDir(exampleConfig)
 	if err != nil {

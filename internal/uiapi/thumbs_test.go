@@ -17,6 +17,7 @@ import (
 )
 
 func TestThumbnails(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	s := httpserver.New("", Mount(Options{Files: built}), api.Mount)
 	if err := s.Mount(a); err != nil {

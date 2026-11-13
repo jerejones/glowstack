@@ -13,6 +13,15 @@ import (
 )
 
 // churn puts n other looks on and takes them off, through the stack.
+//
+// R12 was a bound: the stack kept off looks' presence for the last 8,192
+// changes, so an undo after more lost its look. That record is gone
+// (undo now reads marks, which other activity sets only on what an undo
+// step covers), and nothing in the stack or the undo counts other
+// activity, so a few changes take every path many would: 8,193 of them
+// reached nothing in undo, stack or uiapi that three do not, only the
+// background work of the seconds they took (the hub's rereads, power and
+// health samples).
 func churn(t *testing.T, r *rig, n int) {
 	t.Helper()
 	for range n {
@@ -29,6 +38,7 @@ func churn(t *testing.T, r *rig, n int) {
 // After the same activity, a later take-off by B is still told apart:
 // asked about, naming B, and confirmed, put back.
 func TestUndoOutlivesOtherActivity(t *testing.T) {
+	t.Parallel()
 	for _, bTakesOffAgain := range []bool{false, true} {
 		r := newRig(t, rigOptions{})
 		r.a.Stack.SetFades(stack.Fades{})
@@ -41,7 +51,7 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 			r.do("POST", r.url+"/api/v1/undo", map[string]any{"id": mark.ID}, nil)
 			b.do("look.take_off", "", map[string]any{"look": id}).must(t)
 		}
-		churn(t, r, 8193)
+		churn(t, r, 3)
 		if !bTakesOffAgain {
 			a.do("undo", "", nil).must(t)
 			if _, on := r.a.Stack.Get(id); !on {
@@ -67,6 +77,7 @@ func TestUndoOutlivesOtherActivity(t *testing.T) {
 // put-on: its own undo is its own, so nothing is asked and the look goes.
 // B's own undo putting A's look back is someone else's: A is asked.
 func TestOwnUndoIsNotSomeoneElse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("A"), r.screen("B")
 	q := a.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t).IDs[0]

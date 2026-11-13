@@ -72,8 +72,16 @@ func newFixture(t *testing.T, edit func(dir string)) *fixture {
 	if edit != nil {
 		edit(f.config)
 	}
+	// Registered before the App starts, so a start that fails after
+	// app.New still closes it.
+	t.Cleanup(func() {
+		if f.app != nil {
+			if err := f.app.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	f.start()
-	t.Cleanup(func() { f.app.Close() })
 	return f
 }
 
@@ -99,7 +107,9 @@ func (f *fixture) start() {
 // restart closes the App (saving state) and starts a new one.
 func (f *fixture) restart() {
 	f.t.Helper()
-	if err := f.app.Close(); err != nil {
+	a := f.app
+	f.app = nil // closed here, not again by the cleanup
+	if err := a.Close(); err != nil {
 		f.t.Fatal(err)
 	}
 	f.start()

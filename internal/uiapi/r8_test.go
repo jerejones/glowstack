@@ -20,6 +20,7 @@ import (
 // step included: no "darkens" sentence, no blocking step, no fix. The
 // same for a strip.
 func TestOneAnswerOneMeasurement(t *testing.T) {
+	t.Parallel()
 	r := newAgreeRig(t, false)
 	g := r.u.gens.get(r.a)
 	r.put(t, "porch", "#ff0000", nil)
@@ -55,6 +56,7 @@ func TestOneAnswerOneMeasurement(t *testing.T) {
 // remembered at 0.2% is raised to 0.2%, and says so; the house at 40.4%
 // says 40.4%.
 func TestAFixSaysTheLevelItSets(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		remember float64
 		words    string
@@ -102,6 +104,7 @@ func g8(r *agreeRig) *genData { return r.u.gens.get(r.a) }
 // current, a white look on everything; the power step says how many of
 // its lights the limit has at 0%, never that it lets no light through.
 func TestPowerWordsSayHowMany(t *testing.T) {
+	t.Parallel()
 	edits := append(slicesClone(noDitherNoLimit), configEdit{"glowstack.yaml", `group: global`, "group: output"},
 		configEdit{"controllers.yaml", `count: 484, max_ma: 0`, "count: 484, max_ma: 400"})
 	r := newAgreeRigWith(t, edits...)
@@ -129,6 +132,7 @@ func slicesClone[T any](s []T) []T { return append([]T(nil), s...) }
 // porch's look as on the whole house, though the porch's own dimmer stays
 // at 0%.
 func TestAlsoOnIsWhereLooksAre(t *testing.T) {
+	t.Parallel()
 	r := newAgreeRig(t, false)
 	setLevels(t, r.a, 0, map[string]float64{"porch": 0})
 	shed := r.put(t, "shed", "#ffffff", nil)

@@ -68,6 +68,7 @@ var unchangedFrames = map[string]string{
 // changed, and every preset of the fictional site, and compares each
 // frame bit for bit with unchangedFrames.
 func TestUnchangedLooksDrawAsBefore(t *testing.T) {
+	t.Parallel()
 	if runtime.GOARCH != "amd64" {
 		t.Skip("the hashes are amd64's: other architectures may fuse multiply-adds")
 	}
