@@ -7,7 +7,7 @@
 // straight here, never through React.
 //
 //   createHouse(canvas, options): House
-//   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges)  house.setStrips(states)
+//   house.setSite(geometry, scene, site)  house.setFrame(rgb, ranges, still)  house.setStrips(states)
 //   house.prepare(geometry, scene, site) → prepared   house.commit(prepared)   house.release(prepared)
 //   house.setMode(live | tryOn | view)    house.setChosen(place)       house.setHighlight(place)
 //   house.setCamera(name | pose)          house.resetView()            house.resize()
@@ -44,6 +44,8 @@ import { merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Ve
 import { applyFrame, litStrips, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
+import { createPacer } from './pacer.ts';
+import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
 import { keyOf, sameLooks, stripLook, type Condition, type KeyEntry, type Mode, type StripLook } from './states.ts';
 
@@ -105,6 +107,8 @@ export interface HouseOptions {
   reducedMotion?: boolean;
   /** For tests: a pixel ratio instead of the device's (capped at 2 either way). */
   pixelRatio?: number;
+  /** For tests: what draws, instead of a WebGLRenderer on the canvas (house.test.ts counts its draws in Node). */
+  renderer?: (canvas: HTMLCanvasElement) => WebGLRenderer;
 }
 
 /** What the renderer has done, counted: the cost of a frame as work, not time. */
@@ -131,6 +135,8 @@ export interface HouseStats {
   stride: number;
   /** The WebGL renderer's name, as the browser reports it. */
   renderer: string;
+  /** Whether it was told reduced motion is asked for (at creation, or since by setReducedMotion): it then draws at most a frame every SLOW_MS. */
+  reducedMotion: boolean;
 }
 
 type Events = {
@@ -158,11 +164,12 @@ export interface House {
   /** release frees a prepared site that will not be shown. */
   release(prepared: Prepared): void;
   /**
-   * setFrame draws a frame. still, when given, is asked at the moment the
-   * frame is drawn (a frame held back under reduced motion is drawn
-   * later): if it says no, the frame is dropped.
+   * setFrame draws a frame. still is asked at the moment the frame is
+   * drawn (a frame held back under reduced motion is drawn later): if it
+   * says no, the frame is dropped. It is required: a caller says which
+   * picture its frame was taken for.
    */
-  setFrame(rgb: Uint8Array, ranges: readonly Range[], still?: () => boolean): void;
+  setFrame(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
   setChosen(place: string | null): void;
@@ -193,19 +200,19 @@ const DOT_PX = 3;
 const DOT_GAP_PX = 6;
 /** One dash and its gap, in CSS pixels. */
 const DASH_PX = 9;
-/** Under reduced motion, the least time between two frames drawn. */
-const SLOW_MS = 500;
 /** How bright the strips seen through the house are. */
 const BEHIND = 0.24;
 /** Mark bits on a light: chosen, under the pointer. */
 const CHOSEN = 1;
 const HIGHLIGHT = 2;
 
-/** A frame that may always be drawn: setFrame without a check of its own. */
-const ALWAYS = () => true;
-
 /** WebGLUnavailable is thrown by createHouse when the browser makes no WebGL context. */
 export class WebGLUnavailable extends Error {}
+
+/** whyNoHouse says why createHouse threw: the browser made no WebGL context, or something else failed. */
+export function whyNoHouse(err: unknown): 'webgl' | 'failed' {
+  return err instanceof WebGLUnavailable ? 'webgl' : 'failed';
+}
 
 type RGB = [number, number, number];
 
@@ -220,7 +227,7 @@ function token(el: Element, name: string): { rgb: RGB; a: number } {
 export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): House {
   let renderer: WebGLRenderer;
   try {
-    renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
+    renderer = options.renderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: 'low-power' });
   } catch {
     throw new WebGLUnavailable('This browser made no WebGL context.');
   }
@@ -271,12 +278,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let moved = false;
   let disposed = false;
   let raf = 0;
-  let slowTimer: ReturnType<typeof setTimeout> | null = null;
-  let held: { rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean } | null = null;
-  let lastApplied = -Infinity;
+  // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
+  const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
+    (f) => apply(f.rgb, f.ranges, f.still),
+    (f) => ({ ...f, rgb: f.rgb.slice() }),
+    { now: () => performance.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
+  );
   let projected: { xy: Float32Array; depth: Float32Array } | null = null;
   let stride = 1;
-  let siteCalls = 0;
   // Each dashed segment's start carries on from the one before (1) or starts afresh (0).
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
@@ -434,9 +443,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uDash.value = DASH_PX * pr;
     if (dashStale) measureDashes();
     // The outline's rings sit about a ring apart.
-    ringMat.uniforms['uSize']!.value = DOT_PX * 3.6 * pr;
-    ringMat.uniforms['uStride']!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
-    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms['uSize']!.value = 16 * pr;
+    ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
+    ringMat.uniforms.uStride!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
+    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
     renderer.render(scene, camera);
     stats.renders++;
     stats.drawCalls = renderer.info.render.calls;
@@ -623,7 +632,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       // A plan's material and texture are its own; the model's two materials are shared and kept.
       const m = (o as Mesh).material as ShaderMaterial | undefined;
       if (m && m !== faceMaterial && m !== edgeMaterial) {
-        (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+        (m.uniforms.uMap?.value as CanvasTexture | undefined)?.dispose();
         m.dispose();
       }
     });
@@ -988,21 +997,21 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
    * under reduced motion is dropped if that has changed. Colors already
    * written are drawn by the next animation frame (draw), even if a newer
    * load has begun meanwhile: a frame taken before then may be drawn once,
-   * on the picture it was taken for. A commit replaces the buffers.
+   * on the picture it was taken for. A commit replaces the buffers. It
+   * says whether it wrote the frame (the pacer's next wait starts then).
    */
-  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean) {
+  function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): boolean {
     if (disposed || link !== 'live' || !still()) {
       stats.framesIgnored++;
-      return;
+      return false;
     }
-    if (!geo) return;
+    if (!geo) return false;
     if (!applyFrame(colors, rgb, ranges)) {
       // Refused (another layout's) or the same as the last: not drawn.
       if (rgb.length === ranges.reduce((n, [a, b]) => n + b - a + 1, 0) * 3) stats.framesSame++;
       else stats.framesIgnored++;
-      return;
+      return false;
     }
-    lastApplied = performance.now();
     stats.framesApplied++;
     const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
     attr.clearUpdateRanges();
@@ -1013,15 +1022,21 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     litStrips(colors, geo.strip, geo.strips, lit);
     updateLooks();
     invalidate();
+    return true;
   }
 
+  // setSite's rule: the newest call's site goes on screen, an overtaken one is released (newest.ts).
+  const sites = createSites<[Geometry, SceneInput, SiteInfo], Prepared>({
+    prepare: ([g, sc, s]) => api.prepare(g, sc, s),
+    commit: (p) => api.commit(p),
+    release: (p) => api.release(p),
+    gone: () => disposed,
+  });
+
   const api: House = {
-    async setSite(g, sc, s) {
-      // prepare, then commit unless a newer call or dispose came first.
-      const mine = ++siteCalls;
-      const p = await api.prepare(g, sc, s);
-      if (disposed || mine !== siteCalls) api.release(p);
-      else api.commit(p);
+    setSite(g, sc, s) {
+      // prepare, then commit unless a newer call, a commit or dispose came first (newest.ts).
+      return sites.set([g, sc, s]);
     },
     async prepare(g, sc, s) {
       // Built off screen: the model group is not in the scene, and nothing
@@ -1049,11 +1064,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         return;
       }
       const { geometry: g, scene: sc, site: s, built } = p;
-      siteCalls++; // a setSite still preparing is older than this
+      sites.superseded(); // a setSite still preparing is older than this
       // A frame held back for the site that was on screen is not this one's.
-      held = null;
-      if (slowTimer) clearTimeout(slowTimer);
-      slowTimer = null;
+      pacer.drop();
       geo = g;
       site = s;
       projected = null;
@@ -1085,24 +1098,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       p.used = true;
       if (p.built) release(p.built.part);
     },
-    setFrame(rgb, ranges, still = ALWAYS) {
+    setFrame(rgb, ranges, still) {
       stats.framesIn++;
-      if (reduced) {
-        // Slowly: at most one frame every SLOW_MS, always the newest.
-        const wait = lastApplied + SLOW_MS - performance.now();
-        if (wait > 0) {
-          if (held) stats.framesHeld++;
-          held = { rgb: rgb.slice(), ranges, still };
-          slowTimer ??= setTimeout(() => {
-            slowTimer = null;
-            const h = held;
-            held = null;
-            if (h) apply(h.rgb, h.ranges, h.still);
-          }, wait);
-          return;
-        }
-      }
-      apply(rgb, ranges, still);
+      if (pacer.frame({ rgb, ranges, still }, reduced) === 'replaced') stats.framesHeld++;
     },
     setStrips(states) {
       stripStates = states;
@@ -1198,7 +1196,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
-      if (slowTimer) clearTimeout(slowTimer);
+      pacer.drop();
       if (down?.timer) clearTimeout(down.timer);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
@@ -1221,18 +1219,14 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (state === link) return;
       link = state;
       uGray.value = state === 'lost' ? 1 : 0;
-      if (state !== 'live') {
-        held = null;
-        if (slowTimer) clearTimeout(slowTimer);
-        slowTimer = null;
-      }
+      if (state !== 'live') pacer.drop();
       invalidate();
     },
     setReducedMotion(on) {
       reduced = on;
     },
     stats() {
-      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName };
+      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
     },
     looks: () => looks,
     key: () => key,

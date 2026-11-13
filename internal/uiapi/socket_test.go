@@ -125,8 +125,18 @@ func TestSessionAndFirstState(t *testing.T) {
 	}
 }
 
-// Two screens see the same versions of the house, in order, however fast
-// the changes come.
+// Two screens end up showing the same house, however fast the changes
+// come; wherever both were sent the house at the same v, it is the same
+// house; and each sees its versions in order.
+//
+// Not asserted: that the two were sent the house at some common v. A
+// message carries the hub's v when it is built, which other topics raise
+// too: the second screen's connection raises presence, so the two first
+// messages differ; and the house can be published an update before the
+// change that made it is listed (decision F3b.2), so one screen's writer
+// can send the house at the update that read it and the other's, built
+// after the next, an entry-only one, at that. Both hold the same house
+// at different versions (review 4, finding 9).
 func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
@@ -176,18 +186,23 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 		return out
 	}
 	va, vb := byV(a), byV(b)
-	shared := 0
 	for v, h := range va {
 		if hb, ok := vb[v]; ok {
-			shared++
 			if hb != h {
 				t.Errorf("v %d: the two screens hold different houses", v)
 			}
 		}
 	}
-	if shared == 0 {
-		t.Error("the screens share no version")
-	}
+	// Both end up showing the same house, the one with every look on
+	// (waited for: a reread can change the house, its amber lines, for one
+	// screen a moment before the other).
+	a.until(5*time.Second, "both screens showing the same house, with every look", func() bool {
+		ha, _ := last(a, house)
+		hb, _ := latest(b, house) // b's lock, inside a's: nothing takes them the other way round
+		ra, _ := json.Marshal(ha)
+		rb, _ := json.Marshal(hb)
+		return ha != nil && len(ha.Looks) == n && string(ra) == string(rb)
+	})
 	// Every change is reported once, in order, with the v that carried it.
 	for _, c := range []*client{a, b} {
 		c.mu.Lock()

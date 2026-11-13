@@ -11,8 +11,10 @@
 // without it). Browsers start through launch.mjs: the GPU by default,
 // software WebGL when $GLOWSTACK_GL=software or no GPU answers.
 // $GLOWSTACK_BIN is the binary to test; without it one is built.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { test as nodeTest } from 'node:test';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import dgram from 'node:dgram';
 import http from 'node:http';
 import net from 'node:net';
@@ -20,10 +22,15 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
+import { leases } from './leases.mjs';
 
 export { webkit };
 
 export const ROOT = resolve(import.meta.dirname, '../..');
+/** The frame rate a test's server runs at, unless the test asks for another (startGlowstack). */
+export const TEST_FPS = 1;
+/** The large site's own frame rate (its glowstack.yaml), for the tests that measure frames. */
+export const SITE_FPS = 40;
 // The site the tests run on: the large fictional site, the worst case.
 export const SITE = join(ROOT, 'examples/fictional-large');
 
@@ -44,9 +51,17 @@ export function chrome(pw, options) {
 }
 
 let builtBin;
-function binary(dir) {
+/**
+ * binary is $GLOWSTACK_BIN, or one built once for this process into a
+ * temporary directory of its own, removed when the process exits. Not a
+ * server's directory: a test that stops its first server (tryon's setup)
+ * removes that one, and every later server must still find the binary.
+ */
+function binary() {
   if (process.env.GLOWSTACK_BIN) return process.env.GLOWSTACK_BIN;
   if (!builtBin) {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-bin-'));
+    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
     builtBin = join(dir, 'glowstack');
     execFileSync('go', ['build', '-o', builtBin, './cmd/glowstack'], { cwd: ROOT, stdio: 'inherit' });
   }
@@ -79,15 +94,69 @@ async function free(port) {
   });
 }
 
-/** freeBlock finds n consecutive loopback ports free for TCP and UDP, as scripts/dev.sh does. */
+/**
+ * The ports the kernel hands out for a connection or a listen on port 0
+ * (every browser's and server's in a run): a fake's block is kept below
+ * them, so none of those can take a fake's port between its check and its
+ * bind.
+ */
+function ephemeralLow() {
+  try {
+    return Number(readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[0]) || 32768;
+  } catch {
+    return 32768;
+  }
+}
+
+/** This process's leases on blocks of fake ports (leases.mjs), so two test processes never pick the same block. */
+const blockLeases = leases();
+const claim = (b) => blockLeases.claim(b);
+const unclaim = (b) => blockLeases.release(b);
+
+/**
+ * freeBlock claims n consecutive loopback ports free for TCP and UDP, as
+ * scripts/dev.sh finds them: in whole blocks of n from 20000 up to the
+ * ephemeral range, claimed (claim) before they are checked. Resolves to
+ * the first port; release(port) gives the block back.
+ */
 async function freeBlock(n) {
+  const blocks = Math.floor((ephemeralLow() - 20000) / n);
   for (let tries = 0; tries < 200; tries++) {
-    const p = 20000 + Math.floor(Math.random() * 40000);
+    const b = Math.floor(Math.random() * blocks);
+    if (!claim(b)) continue;
+    const p = 20000 + b * n;
     let ok = true;
     for (let i = 0; i < n && ok; i++) ok = await free(p + i);
     if (ok) return p;
+    unclaim(b);
   }
   throw new Error('no free block of ports on loopback');
+}
+const release = (port, n) => unclaim((port - 20000) / n);
+
+/**
+ * fakesUp resolves once every fake the site starts answers on its port:
+ * the site's controllers (stand-ins have none), less those the flags
+ * skip, each named in a "fake WLED" line and taking connections there. It
+ * fails if fakewled exits first.
+ */
+async function fakesUp(url, fake, flags, said) {
+  const skip = new Set(flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(',')));
+  const site = await (await fetch(url + '/api/ui/v1/site')).json();
+  const want = site.controllers.filter((c) => !c.unassigned && !skip.has(c.id)).map((c) => c.id);
+  const exited = new Promise((_, fail) => fake.once('exit', (code) => fail(new Error(`fakewled exited ${code}:\n${said()}`))));
+  exited.catch(() => {});
+  const listens = async (port) => new Promise((ok) => {
+    const s = net.connect(port, '127.0.0.1').once('connect', () => { s.destroy(); ok(true); }).once('error', () => ok(false));
+  });
+  const up = (async () => {
+    for (;;) {
+      const at = new Map([...said().matchAll(/msg="fake WLED" name=(\S+) listen=127\.0\.0\.1:(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+      if (want.every((id) => at.has(id)) && (await Promise.all(want.map((id) => listens(at.get(id))))).every(Boolean)) return;
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+  })();
+  await Promise.race([up, exited]);
 }
 
 /**
@@ -103,7 +172,11 @@ async function freeBlock(n) {
  * { url, stop }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
-  const { bin, fakes = false } = opts;
+  // fps: the engine's frame rate. A test's server draws one frame a second
+  // unless the test measures frames (house, GL): a server rendering the large
+  // site's looks at its configured 40 costs eight times the CPU, and so does
+  // every page drawing the house from that stream.
+  const { bin, fakes = false, fps = TEST_FPS } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
   // listens there (the same port again) instead of on a free one.
@@ -112,17 +185,25 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let out = ['--output', 'none'];
   let fake = null;
   let base = null;
+  let fakeLog = '';
+  let fakeFlags = [];
+  let onExit = null;
   if (fakes) {
     base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
     const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
-    fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: 'ignore' });
-    process.once('exit', () => fake.kill('SIGKILL'));
+    fakeFlags = flags;
+    fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
+    fake.stderr.on('data', (chunk) => (fakeLog += chunk));
+    const b = base;
+    // At exit (a test that never stopped it): stop removes this once it has cleaned up.
+    onExit = () => { fake.kill('SIGKILL'); release(b, 64); };
+    process.once('exit', onExit);
     out = ['--loopback', String(base)];
   }
-  const child = spawn(bin ?? binary(tmp), [
+  const child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off',
+    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');
@@ -137,6 +218,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
     });
     child.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
   });
+  // The server sends to the fakes from its first frame, and a test reads them: neither before they listen.
+  if (fake) await fakesUp(url, fake, fakeFlags, () => fakeLog);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((ok) => child.once('exit', ok));
@@ -148,6 +231,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
       fake.kill('SIGTERM');
       await done;
     }
+    if (base !== null) release(base, 64);
+    if (onExit) process.off('exit', onExit);
     process.off('exit', orphan);
     rmSync(tmp, { recursive: true, force: true });
   };
@@ -162,6 +247,61 @@ export async function startGlowstack(site = SITE, opts = {}) {
   };
   // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
   return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base };
+}
+
+/**
+ * ownServers gives each test in a file a server of its own, so tests that
+ * change what the server holds can run side by side: start() starts one
+ * (startGlowstack, with the file's options). It returns { gs, test }:
+ * test is node:test's, with each test run beside its own server, started
+ * before it and stopped after; gs stands for the server of the test
+ * running now, so helpers written for one shared server (gs.url, gs.pid)
+ * work unchanged. A server starts in a tenth of a second.
+ */
+export function ownServers(start = () => startGlowstack()) {
+  const mine = new AsyncLocalStorage();
+  const gs = new Proxy({}, {
+    get(_, key) {
+      const s = mine.getStore();
+      if (!s) throw new Error(`gs.${String(key)} outside a test: each test has its own server`);
+      return s[key];
+    },
+  });
+  const test = (name, options, fn) => nodeTest(name, options, async (t) => {
+    if (options?.skip) return;
+    const s = await start();
+    try {
+      return await mine.run(s, () => fn(t));
+    } finally {
+      await s.stop();
+    }
+  });
+  return { gs, test };
+}
+
+/** prefixed puts a proxy under prefix (proxy()) in front of a server, as server.px; stopping the server closes it first. */
+export async function prefixed(server, prefix = '/prefix') {
+  const px = await proxy(server.url, prefix);
+  return { ...server, px, stop: async () => { await px.close(); await server.stop(); } };
+}
+
+/**
+ * stopClock stops the page's time where it is now (Playwright's clock,
+ * installed before the page loaded): from then on it moves only with
+ * clock.runFor and friends. pauseAt needs a moment still to come, and the
+ * page's time moves on while the request travels, so it aims a little
+ * ahead, and further if it missed.
+ */
+export async function stopClock(page) {
+  for (let ahead = 50; ; ahead *= 2) {
+    const now = await page.evaluate(() => Date.now());
+    try {
+      await page.clock.pauseAt(now + ahead);
+      return;
+    } catch (e) {
+      if (!/to the past/.test(String(e)) || ahead > 5000) throw e;
+    }
+  }
 }
 
 let builtCtl;
@@ -267,6 +407,13 @@ export async function proxy(target, prefix) {
       queue.forEach(([to, b], i) => setTimeout(() => { if (!to.destroyed) to.write(b); }, (i + 1) * intervalMs));
       return queue.length;
     },
+    /** unhold passes on what hold kept, in order, and passes everything from now on. */
+    unhold: () => {
+      holding = false;
+      const queue = held;
+      held = [];
+      for (const [to, b] of queue) if (!to.destroyed) to.write(b);
+    },
     /** delay passes every chunk ms later, each way. */
     delay: (ms) => { delayMs = ms; },
     /** cut drops every socket through the proxy at once, with no close frame. */
@@ -292,6 +439,34 @@ export function restFonts(requests) {
   return requests.filter((u) => /-rest-[\w-]+\.woff2$/.test(u));
 }
 
+/**
+ * touchActions is what the cascade made of touch-action on the page as
+ * it is now, read from the browser (getComputedStyle), not from the
+ * stylesheets: a declaration repeated, nested in an at-rule, in a later
+ * rule or spelled any other way is held by what it does, and so is a
+ * style a library adds at run time. It lists every element whose
+ * touch-action lets a touch do less than the page's own pan and pinch,
+ * and every range's grip (the element around an <input type="range">,
+ * rangeInput.ts's gripProps) whatever its value, each as what it is,
+ * sorted. The page's own pan and pinch are auto, and manipulation (pan-x
+ * pan-y pinch-zoom), which React Aria's usePress gives every pressable
+ * element in a style it adds to the page: only double-tap zoom is off.
+ * tools/kitcss.test.ts says what each listed one must be, and why.
+ */
+export function touchActions(page) {
+  return page.evaluate(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('*')) {
+      const v = getComputedStyle(el).touchAction;
+      const grip = [...el.children].some((c) => c.matches('input[type="range"]'));
+      if ((v === 'auto' || v === 'manipulation') && !grip) continue;
+      const words = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      out.push(`${grip ? "a range's grip" : el.localName === 'canvas' ? "the house's canvas" : `<${el.localName}> "${words}"`}: ${v}`);
+    }
+    return out.sort();
+  });
+}
+
 /** watch records a page's requests and every error it reports. */
 export function watch(page) {
   const requests = [];
@@ -304,6 +479,35 @@ export function watch(page) {
   page.on('requestfailed', (r) => errors.push('failed: ' + r.url() + ' ' + (r.failure()?.errorText ?? '')));
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()}: ${r.url()}`); });
   return { requests, errors };
+}
+
+/**
+ * planBlobs records, for a context (call it before the page loads), the URL
+ * of every SVG blob a page makes: only HouseStage's svgImage makes one, for
+ * the plan drawing, and revokes it once the image is decoded. Chrome may
+ * report that request aborted when the revoke comes first, so a test that
+ * reads the page's errors allows the abort of these URLs, and no other
+ * blob's (aborted(e, urls)). The URLs reach the test before the request
+ * does, and are read once the case is over.
+ */
+export async function planBlobs(ctx) {
+  const urls = new Set();
+  await ctx.exposeBinding('__glowstackPlanBlob', (_source, url) => { urls.add(url); });
+  await ctx.addInitScript(() => {
+    const make = URL.createObjectURL;
+    URL.createObjectURL = function (o) {
+      const url = make.call(URL, o);
+      if (o instanceof Blob && o.type === 'image/svg+xml') window.__glowstackPlanBlob(url);
+      return url;
+    };
+  });
+  return urls;
+}
+
+/** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */
+export function planAborted(e, urls) {
+  const m = /^failed: (blob:\S+) net::ERR_ABORTED$/.exec(e);
+  return !!m && urls.has(m[1]);
 }
 
 /**

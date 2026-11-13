@@ -259,6 +259,41 @@ func TestACommandPastItsDeadlineChangesNothing(t *testing.T) {
 	}
 }
 
+// F3b.10's figures, not the constant's: a command reaching the hub more
+// than 4 s after the pong it was stamped with is refused as stale, and
+// one within 4 s is done. (The other tests move the clock by
+// commandMaxAge itself, so a deadline changed in the code would move
+// them with it; ui/e2e's commands test was the only one that held 4 s.)
+// The server's clock stands still throughout, so the only time that
+// passes is what the test adds: a stalled scheduler moves nothing.
+func TestTheHubsDeadlineIsFourSecondsFromThePong(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	sc := r.screen("")
+	u := r.uiOf()
+	u.clock.freeze()
+	defer u.clock.thaw()
+	at := func(ms int64, name string, level float64) answer {
+		t.Helper()
+		req := sc.req(name)
+		u.clock.skew.Add(ms)
+		defer u.clock.skew.Add(-ms)
+		return r.send("dimmer.set", req, map[string]any{"zone": "porch", "level": level})
+	}
+	at(4001, "late-4s", 0.3).refused(t, "stale")
+	if r.level("porch") != 1 {
+		t.Fatalf("a command 4.001 s after its pong changed the porch to %v", r.level("porch"))
+	}
+	at(4100, "later-4s", 0.3).refused(t, "stale")
+	at(4000, "at-4s", 0.3).must(t)
+	if r.level("porch") != 0.3 {
+		t.Fatalf("a command 4 s after its pong: the porch at %v", r.level("porch"))
+	}
+	at(3900, "in-time-4s", 0.4).must(t)
+	if r.level("porch") != 0.4 {
+		t.Fatalf("a command 3.9 s after its pong: the porch at %v", r.level("porch"))
+	}
+}
+
 // Every way a command can be refused before it runs.
 func TestCommandRefusals(t *testing.T) {
 	t.Parallel()

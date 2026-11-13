@@ -20,6 +20,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
+import { followDialog } from './dialog.ts';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
 import { WORDS } from '../words.ts';
@@ -34,34 +35,18 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   const close = useRef(onClose);
   close.current = onClose;
 
+  // Open, focus, the route's close on cancel or the browser's own close, and focus back: followDialog.
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!d.open) d.showModal();
-    heading.current?.focus();
-    const cancel = (e: Event) => {
-      e.preventDefault(); // the route closes it, so Back and Escape are the same thing
-      close.current();
-    };
-    // The browser may close the dialog itself, without a cancel event (a
-    // close request with no user activation since the last one; Android's
-    // Back). The route is then still the sheet's, so close it the same way.
-    // A close event queued by an earlier close() (React's development mode
-    // mounts every effect twice) arrives when the dialog is open again: not
-    // a close request, so it is ignored.
-    const closed = () => {
-      if (!d.open) close.current();
-    };
-    d.addEventListener('cancel', cancel);
-    d.addEventListener('close', closed);
-    return () => {
-      d.removeEventListener('cancel', cancel);
-      d.removeEventListener('close', closed);
-      d.close();
-      const back = opener?.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>('[data-heading]');
-      back?.focus({ preventScroll: true });
-    };
+    return followDialog(d, {
+      title: heading.current,
+      opener,
+      page: document.body,
+      heading: () => document.querySelector<HTMLElement>('[data-heading]'),
+      close: () => close.current(),
+    });
   }, []);
 
   return (

@@ -4,306 +4,216 @@
 
 // The tokens, the type and the fonts as Chrome draws them (slice F1b): text
 // is drawn in the shipped fonts and no request leaves the host; a first load
-// fetches only the Latin font files; at 130% root size every type style
-// scales and nothing scrolls sideways; reduced motion zeroes the durations;
-// the manifest and its icons load from wherever the page is mounted.
-import { after, before, test } from 'node:test';
+// fetches only the Latin font files; bare elements draw on the type scale.
+import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, proxy, restFonts, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, restFonts, startGlowstack, watch } from './harness.mjs';
 
-const pw = playwright();
-const skip = pw ? false : 'PLAYWRIGHT is not set';
+// Its two tests read one page: /kit at a desk, which shows every type style (nothing in the type
+// styles asks for a width: tools/kitcss.test.ts), loaded once; the fonts first, as the first load
+// fetched them, then the bare elements put on it.
+describe('the styles tests', { concurrency: 1 }, () => {
+  const pw = playwright();
+  const skip = pw ? false : 'PLAYWRIGHT is not set';
 
-// The six styles, in px at the browser's default 16 px root.
-const SIZES = { d1: [30, 34], d2: [22, 28], h: [17, 22], b: [15, 20], m: [13, 18], cap: [12, 16] };
+  let gs, browser, kit;
+  before(async () => {
+    if (skip) return;
+    [gs, browser] = await Promise.all([startGlowstack(), chrome(pw)]);
+  });
+  after(async () => {
+    await kit?.ctx.close();
+    await browser?.close();
+    await gs?.stop();
+  });
 
-let gs, px, browser;
-before(async () => {
-  if (skip) return;
-  gs = await startGlowstack();
-  px = await proxy(gs.url, '/prefix');
-  browser = await chrome(pw);
-});
-after(async () => {
-  await browser?.close();
-  await px?.close();
-  await gs?.stop();
-});
-
-async function open(options, url) {
-  const ctx = await browser.newContext(options);
-  const page = await ctx.newPage();
-  const seen = watch(page);
-  await page.goto(url, { waitUntil: 'load' });
-  await page.evaluate(() => document.fonts.ready);
-  return { ctx, page, seen };
-}
-
-/** rendered names the font faces Chrome actually drew an element's text with. */
-async function rendered(page, selector) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('DOM.enable');
-  await cdp.send('CSS.enable');
-  const doc = await cdp.send('DOM.getDocument', { depth: -1 });
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
-  const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-  return fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (installed)'}`);
-}
-
-test('text is drawn in the shipped fonts, fetched from this host only', { skip }, async (t) => {
-  for (const vp of VIEWPORTS) {
-    for (const path of ['/v2/', '/v2/kit']) {
-      await t.test(`${vp.name}: ${path}`, async () => {
-        const { ctx, page, seen } = await open(vp, gs.url + path);
-        try {
-          if (path === '/v2/') await page.locator('main h1').waitFor();
-          else await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
-          assert.deepEqual(await rendered(page, 'h1'), ['Red Hat Display']);
-          assert.deepEqual(await rendered(page, 'p'), ['Inter']);
-          const fonts = seen.requests.filter((u) => /\.woff2$/.test(u));
-          assert.ok(fonts.length >= 2, 'fetched the fonts');
-          for (const u of fonts) {
-            assert.ok(u.startsWith(gs.url + '/v2/assets/'), `${u} is served by Glowstack`);
-            // An English page fetches the Latin files only; the rest files hold other scripts.
-            assert.match(u, /\/(Inter-(Regular|SemiBold)-latin|RedHatDisplay-Bold)-[\w-]+\.woff2$/);
-          }
-          assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
-          assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), [], 'no request leaves the host');
-          assert.deepEqual(seen.errors, []);
-          const features = await page.evaluate(() => getComputedStyle(document.querySelector('p')).fontFeatureSettings);
-          assert.match(features, /"tnum"/, 'tabular numbers survive the type styles');
-        } finally {
-          await ctx.close();
-        }
-      });
-    }
-  }
-});
-
-test('the design\'s symbols are in the Latin file; a character outside it fetches the rest file, from this host', { skip }, async () => {
-  const { ctx, page, seen } = await open(VIEWPORTS[1], gs.url + '/v2/kit');
-  try {
-    await page.evaluate(async () => {
-      const p = document.createElement('p');
-      p.id = 'symbols';
-      p.innerHTML = '✓ ✗ ⚠ ★ ☆ ⌘K ⇧ ⌥ ⌃ ⏎ ↵ ⌫ ⎋ ▲ ▼ ▶ ◀ ● ○ <b>✓ ⚠ ⌘K</b>';
-      document.body.append(p);
-      await document.fonts.ready;
-    });
-    assert.deepEqual((await rendered(page, '#symbols')).sort(), ['Inter', 'Inter SemiBold']);
-    assert.deepEqual(restFonts(seen.requests), [], 'the symbols come from the Latin files');
-    const fetched = page.waitForRequest(/\/Inter-Regular-rest-[\w-]+\.woff2$/);
-    await page.evaluate(() => {
-      const p = document.createElement('p');
-      p.id = 'greek';
-      p.textContent = 'Ωραία φώτα';
-      document.body.append(p);
-    });
-    await fetched;
+  /** open loads /kit once, and gives the same page to each test. */
+  async function open(options, url) {
+    if (kit) return kit;
+    const ctx = await browser.newContext(options);
+    const page = await ctx.newPage();
+    const seen = watch(page);
+    await page.goto(url, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
-    assert.deepEqual(await rendered(page, '#greek'), ['Inter']);
-    assert.ok(seen.requests.some((u) => /\/Inter-Regular-rest-[\w-]+\.woff2$/.test(u)));
-    assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), []);
-  } finally {
-    await ctx.close();
+    kit = { ctx, page, seen };
+    return kit;
   }
-});
 
-test('at 130% root size every type style scales, and nothing scrolls sideways', { skip }, async (t) => {
-  for (const vp of VIEWPORTS) {
-    await t.test(vp.name, async () => {
-      const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
-      try {
-        await page.getByText('d1, display: 30 px').waitFor();
-        for (const scale of [1, 1.3]) {
-          await page.evaluate((s) => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
-          const got = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-type]')].map((e) => {
-            const st = getComputedStyle(e);
-            return [e.dataset.type, [parseFloat(st.fontSize), parseFloat(st.lineHeight)]];
-          })));
-          for (const [name, [size, line]] of Object.entries(SIZES)) {
-            assert.deepEqual(got[name].map((n) => Math.round(n * 10) / 10), [size * scale, line * scale].map((n) => Math.round(n * 10) / 10), `${name} at ${scale * 100}%`);
+  /** rendered names the font faces Chrome actually drew an element's text with. */
+  async function rendered(page, selector) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const doc = await cdp.send('DOM.getDocument', { depth: -1 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (installed)'}`);
+  }
+
+  // One page: /kit, which shows every type style, at one width (nothing in the type styles asks for one:
+  // tools/kitcss.test.ts). That no other first load fetches a rest file is the sweep's, on every route.
+  test('text is drawn in the shipped fonts, fetched from this host only', { skip }, async (t) => {
+    for (const vp of [VIEWPORTS[1]]) {
+      for (const path of ['/v2/kit']) {
+        await t.test(`${vp.name}: ${path}`, async () => {
+          const { ctx, page, seen } = await open(vp, gs.url + path);
+          try {
+            if (path === '/v2/') await page.locator('main h1').waitFor();
+            else await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
+            assert.deepEqual(await rendered(page, 'h1'), ['Red Hat Display']);
+            assert.deepEqual(await rendered(page, 'p'), ['Inter']);
+            const fonts = seen.requests.filter((u) => /\.woff2$/.test(u));
+            assert.ok(fonts.length >= 2, 'fetched the fonts');
+            for (const u of fonts) {
+              assert.ok(u.startsWith(gs.url + '/v2/assets/'), `${u} is served by Glowstack`);
+              // An English page fetches the Latin files only; the rest files hold other scripts.
+              assert.match(u, /\/(Inter-(Regular|SemiBold)-latin|RedHatDisplay-Bold)-[\w-]+\.woff2$/);
+            }
+            assert.deepEqual(restFonts(seen.requests), [], 'a first load fetches no rest file');
+            assert.deepEqual(seen.requests.filter((u) => !u.startsWith(gs.url + '/')), [], 'no request leaves the host');
+            assert.deepEqual(seen.errors, []);
+            const features = await page.evaluate(() => getComputedStyle(document.querySelector('p')).fontFeatureSettings);
+            assert.match(features, /"tnum"/, 'tabular numbers survive the type styles');
+          } finally {
+            void ctx; // the page is the file's (after)
           }
-          // the readout follows the new size
-          await page.getByText(`d1, display: ${30 * scale} px`).waitFor();
-          const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-          assert.equal(wide, 0, `scrolls sideways at ${scale * 100}%`);
-        }
-        assert.deepEqual(seen.errors, []);
-      } finally {
-        await ctx.close();
+        });
       }
-    });
-  }
-});
-
-test('reduced motion makes every chrome transition instant', { skip }, async () => {
-  const read = async (reducedMotion) => {
-    const { ctx, page } = await open({ ...VIEWPORTS[0], reducedMotion }, gs.url + '/v2/kit');
-    try {
-      return await page.evaluate(() => {
-        const st = getComputedStyle(document.documentElement);
-        // The build's minifier writes 240ms as .24s, so read each as a number of ms.
-        const ms = (v) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000);
-        return [
-          ...['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path'].map((k) => ms(st.getPropertyValue(k).trim())),
-          parseFloat(st.getPropertyValue('--press-scale')),
-        ];
-      });
-    } finally {
-      await ctx.close();
     }
-  };
-  assert.deepEqual(await read('no-preference'), [240, 600, 200, 80, 500, 0.98]);
-  assert.deepEqual(await read('reduce'), [0, 0, 0, 0, 0, 1]);
-});
+  });
 
-test('the manifest and its icons load from wherever the page is mounted', { skip }, async (t) => {
-  for (const base of [gs.url + '/v2/look/12', px.url + '/prefix/v2/look/12/more']) {
-    await t.test(base, async () => {
-      const { ctx, page } = await open(VIEWPORTS[0], base);
-      try {
-        const found = await page.evaluate(async () => {
-          const link = document.querySelector('link[rel="manifest"]');
-          const res = await fetch(link.href);
-          const manifest = await res.json();
-          const icons = await Promise.all(manifest.icons.map(async (i) => {
-            const url = new URL(i.src, res.url).href;
-            const r = await fetch(url);
-            if (i.type !== 'image/png') return [url, r.status, i.sizes];
-            const img = await createImageBitmap(await r.blob());
-            return [url, r.status, `${img.width}x${img.height}`];
-          }));
-          const touch = await fetch(document.querySelector('link[rel="apple-touch-icon"]').href);
-          return { url: res.url, type: res.headers.get('content-type'), manifest, icons, touch: touch.status };
-        });
-        const mount = base.replace(/\/look\/.*$/, '/');
-        assert.equal(found.url, mount + 'manifest.webmanifest');
-        assert.equal(found.type, 'application/manifest+json');
-        assert.equal(new URL(found.manifest.start_url, found.url).href, mount);
-        for (const [url, status, size] of found.icons) {
-          assert.ok(url.startsWith(mount), url);
-          assert.equal(status, 200, url);
-          assert.match(size, /^(any|192x192|512x512)$/);
-        }
-        assert.equal(found.icons.find(([u]) => u.endsWith('icon-512.png'))?.[2], '512x512');
-        assert.equal(found.touch, 200);
-      } finally {
-        await ctx.close();
-      }
-    });
-  }
-});
+  // The design's symbols in the latin files, a character outside them in the rest files, and each
+  // face's unicode-range what its file holds: tools/fonts.test.ts, from the files' recorded code points
+  // and digests (fonts.py). That Chrome fetches a rest file only for a character in its range is the
+  // browser's. The command key left out of the latin range was red there and here.
 
-// Review 2 of F1b, M1: an element no component has styled yet still draws on
-// the type scale and in the tokens. Each is put on the page bare, and what
-// Chrome computes is checked: one of the six sizes, a shipped family and
-// weight, upright, a text or meaning token's color, fully opaque, and
-// (review 3, S4) a background, border and accent color from the tokens.
-test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
-  for (const vp of VIEWPORTS) {
-    await t.test(vp.name, async () => {
-      const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
-      try {
-        await page.getByText('d1, display: 30 px').waitFor();
-        const report = await page.evaluate(() => {
-          const markup = `
-            <small>small</small> <big>big</big> <sub>sub</sub> <sup>sup</sup>
-            <h1>h1</h1><h2>h2</h2><h3>h3</h3><h4>h4</h4><h5>h5</h5><h6>h6</h6>
-            <kbd>kbd</kbd> <code>code</code> <samp>samp</samp> <pre>pre</pre>
-            <table><caption>caption</caption><tr><th>th</th><td>td</td></tr></table>
-            <em>em</em> <i>i</i> <cite>cite</cite> <address>address</address> <dfn>dfn</dfn> <var>var</var> <q>q</q>
-            <b>b</b> <strong>strong</strong> <a href="#x">a</a> <mark>mark</mark> <abbr>abbr</abbr> <s>s</s> <u>u</u>
-            <ul><li>li</li></ul> <label>label</label> <fieldset><legend>legend</legend></fieldset>
-            <button>button</button> <button disabled>disabled button</button>
-            <input value="input"> <input disabled value="disabled input"> <textarea>textarea</textarea>
-            <input placeholder="Search looks"> <textarea placeholder="A line about it"></textarea>
-            <select><optgroup label="optgroup"><option>option</option></optgroup></select>
-            <select disabled><option>disabled select</option></select>
-            <dialog open>dialog</dialog>
-            <input type="range"> <input type="checkbox" checked> <input type="radio" checked> <input type="file">
-            <ruby>light<rt>rt</rt></ruby>`;
-          const box = document.createElement('section');
-          box.id = 'bare';
-          box.innerHTML = markup;
-          document.body.append(box);
-          // the colors a text may take: every text and meaning token, as computed
-          const probe = document.createElement('span');
-          document.body.append(probe);
-          const allowed = new Map();
-          for (const tk of ['--t1', '--t2', '--t3', '--dis-text', '--dis-chosen-text', '--step-t1', '--step-t2', '--real', '--screen', '--warn', '--bad', '--ok', '--on-real', '--on-chosen', '--on-warn']) {
-            probe.style.setProperty('color', `var(${tk})`);
-            const c = getComputedStyle(probe).color;
-            allowed.set(c, [...(allowed.get(c) ?? []), tk]); // several tokens share a value
+  // At 130% every type style scales: the six styles are in rem (tokens.test.ts, "six type styles, in
+  // rem…"), and nothing else sets a size (tools/style.ts, rule 2); nothing scrolls sideways at 130% is
+  // the sweep's, on every route. Reduced motion makes every chrome transition instant: every motion
+  // token is 0s under it (tokens.test.ts), and every transition and animation names one or is set to
+  // none under it (tools/style.ts, rule 4). A type token in px, and a motion token left moving, were
+  // each red here and in tokens.test.ts.
+
+  // Thumbnails follow reduced motion as it changes: thumbMotion.ts follows the page's setting itself
+  // (thumbMotion.test.ts, with a matchMedia stand-in), and Thumb gives it nothing of its own (the same
+  // test reads Thumb.tsx). The setting read once, and a follow of Thumb's own, were red there and here.
+
+  // The manifest and its icons from wherever the page is mounted: every URL relative (tools/style.ts),
+  // every icon shipped and each PNG the size the manifest says (tools/manifest.test.ts), the page and its
+  // files under a proxy's prefix Go's TestBehindProxy; an icon from the host's root, one not shipped and
+  // one said to be 256 px were red there (the last was green here, which read the PNG, not the manifest).
+
+  // Review 2 of F1b, M1: an element no component has styled yet still draws on
+  // the type scale and in the tokens. Each is put on the page bare, and what
+  // Chrome computes is checked: one of the six sizes, a shipped family and
+  // weight, upright, a text or meaning token's color, fully opaque, and
+  // (review 3, S4) a background, border and accent color from the tokens.
+  // At one width: base.css has no width rule (tools/kitcss.test.ts).
+  test('bare elements draw on the type scale, in the tokens', { skip }, async (t) => {
+    for (const vp of [VIEWPORTS[1]]) {
+      await t.test(vp.name, async () => {
+        const { ctx, page, seen } = await open(vp, gs.url + '/v2/kit');
+        try {
+          await page.getByText('d1, display: 30 px').waitFor();
+          const report = await page.evaluate(() => {
+            const markup = `
+              <small>small</small> <big>big</big> <sub>sub</sub> <sup>sup</sup>
+              <h1>h1</h1><h2>h2</h2><h3>h3</h3><h4>h4</h4><h5>h5</h5><h6>h6</h6>
+              <kbd>kbd</kbd> <code>code</code> <samp>samp</samp> <pre>pre</pre>
+              <table><caption>caption</caption><tr><th>th</th><td>td</td></tr></table>
+              <em>em</em> <i>i</i> <cite>cite</cite> <address>address</address> <dfn>dfn</dfn> <var>var</var> <q>q</q>
+              <b>b</b> <strong>strong</strong> <a href="#x">a</a> <mark>mark</mark> <abbr>abbr</abbr> <s>s</s> <u>u</u>
+              <ul><li>li</li></ul> <label>label</label> <fieldset><legend>legend</legend></fieldset>
+              <button>button</button> <button disabled>disabled button</button>
+              <input value="input"> <input disabled value="disabled input"> <textarea>textarea</textarea>
+              <input placeholder="Search looks"> <textarea placeholder="A line about it"></textarea>
+              <select><optgroup label="optgroup"><option>option</option></optgroup></select>
+              <select disabled><option>disabled select</option></select>
+              <dialog open>dialog</dialog>
+              <input type="range"> <input type="checkbox" checked> <input type="radio" checked> <input type="file">
+              <ruby>light<rt>rt</rt></ruby>`;
+            const box = document.createElement('section');
+            box.id = 'bare';
+            box.innerHTML = markup;
+            document.body.append(box);
+            // the colors a text may take: every text and meaning token, as computed
+            const probe = document.createElement('span');
+            document.body.append(probe);
+            const allowed = new Map();
+            for (const tk of ['--t1', '--t2', '--t3', '--dis-text', '--dis-chosen-text', '--step-t1', '--step-t2', '--real', '--screen', '--warn', '--bad', '--ok', '--on-real', '--on-chosen', '--on-warn']) {
+              probe.style.setProperty('color', `var(${tk})`);
+              const c = getComputedStyle(probe).color;
+              allowed.set(c, [...(allowed.get(c) ?? []), tk]); // several tokens share a value
+            }
+            // the surfaces a background or border may take: every token that is a color, or none
+            const surfaces = new Map([['rgba(0, 0, 0, 0)', 'transparent']]);
+            for (const name of getComputedStyle(document.documentElement)) {
+              if (!name.startsWith('--')) continue;
+              probe.style.setProperty('background-color', 'transparent');
+              probe.style.setProperty('background-color', `var(${name})`);
+              const c = getComputedStyle(probe).backgroundColor;
+              if (c !== 'rgba(0, 0, 0, 0)' && !surfaces.has(c)) surfaces.set(c, name);
+            }
+            const real = (() => { probe.style.setProperty('color', 'var(--real)'); return getComputedStyle(probe).color; })();
+            probe.remove();
+            const out = [];
+            const check = (label, st) => {
+              const family = st.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+              out.push({
+                label,
+                size: parseFloat(st.fontSize),
+                family,
+                weight: st.fontWeight,
+                style: st.fontStyle,
+                color: allowed.get(st.color)?.join(' ') ?? st.color,
+                opacity: st.opacity,
+                background: surfaces.get(st.backgroundColor) ?? st.backgroundColor,
+                border: ['Top', 'Right', 'Bottom', 'Left']
+                  .filter((side) => st[`border${side}Style`] !== 'none' && parseFloat(st[`border${side}Width`]) > 0)
+                  .map((side) => surfaces.get(st[`border${side}Color`]) ?? st[`border${side}Color`]),
+                accent: st.accentColor === real || st.accentColor === 'auto' ? (st.accentColor === real ? '--real' : 'auto') : st.accentColor,
+                tap: st.webkitTapHighlightColor,
+              });
+            };
+            for (const el of box.querySelectorAll('*')) {
+              if (el.tagName === 'TABLE' || el.tagName === 'TBODY' || el.tagName === 'TR' || el.tagName === 'UL') continue;
+              const label = el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? `[${el.type}]` : '') + (el.disabled ? ' disabled' : '');
+              check(label, getComputedStyle(el));
+              if (el.placeholder) check(label + '::placeholder', getComputedStyle(el, '::placeholder'));
+              if (el.type === 'file') check(label + '::file-selector-button', getComputedStyle(el, '::file-selector-button'));
+            }
+            return out;
+          });
+          const problems = [];
+          for (const r of report) {
+            if (![30, 22, 17, 15, 13, 12].includes(r.size)) problems.push(`${r.label}: ${r.size} px is not one of the six sizes`);
+            if (r.family !== 'Inter' && r.family !== 'Red Hat Display') problems.push(`${r.label}: family ${r.family}`);
+            const weights = r.family === 'Red Hat Display' ? ['700'] : ['400', '600'];
+            if (!weights.includes(r.weight)) problems.push(`${r.label}: weight ${r.weight} in ${r.family}`);
+            if (r.style !== 'normal') problems.push(`${r.label}: ${r.style}`);
+            if (!r.color.startsWith('--')) problems.push(`${r.label}: color ${r.color} is not a text or meaning token`);
+            if (r.opacity !== '1') problems.push(`${r.label}: opacity ${r.opacity}`);
+            if (!r.background.startsWith('--') && r.background !== 'transparent') problems.push(`${r.label}: background ${r.background} is not a token`);
+            for (const b of r.border) if (!b.startsWith('--')) problems.push(`${r.label}: border ${b} is not a token`);
+            if (r.accent !== '--real') problems.push(`${r.label}: accent-color ${r.accent}`);
+            if (r.tap !== undefined && r.tap !== 'rgba(0, 0, 0, 0)') problems.push(`${r.label}: the browser's tap highlight ${r.tap}`);
           }
-          // the surfaces a background or border may take: every token that is a color, or none
-          const surfaces = new Map([['rgba(0, 0, 0, 0)', 'transparent']]);
-          for (const name of getComputedStyle(document.documentElement)) {
-            if (!name.startsWith('--')) continue;
-            probe.style.setProperty('background-color', 'transparent');
-            probe.style.setProperty('background-color', `var(${name})`);
-            const c = getComputedStyle(probe).backgroundColor;
-            if (c !== 'rgba(0, 0, 0, 0)' && !surfaces.has(c)) surfaces.set(c, name);
-          }
-          const real = (() => { probe.style.setProperty('color', 'var(--real)'); return getComputedStyle(probe).color; })();
-          probe.remove();
-          const out = [];
-          const check = (label, st) => {
-            const family = st.fontFamily.split(',')[0].replace(/["']/g, '').trim();
-            out.push({
-              label,
-              size: parseFloat(st.fontSize),
-              family,
-              weight: st.fontWeight,
-              style: st.fontStyle,
-              color: allowed.get(st.color)?.join(' ') ?? st.color,
-              opacity: st.opacity,
-              background: surfaces.get(st.backgroundColor) ?? st.backgroundColor,
-              border: ['Top', 'Right', 'Bottom', 'Left']
-                .filter((side) => st[`border${side}Style`] !== 'none' && parseFloat(st[`border${side}Width`]) > 0)
-                .map((side) => surfaces.get(st[`border${side}Color`]) ?? st[`border${side}Color`]),
-              accent: st.accentColor === real || st.accentColor === 'auto' ? (st.accentColor === real ? '--real' : 'auto') : st.accentColor,
-              tap: st.webkitTapHighlightColor,
-            });
-          };
-          for (const el of box.querySelectorAll('*')) {
-            if (el.tagName === 'TABLE' || el.tagName === 'TBODY' || el.tagName === 'TR' || el.tagName === 'UL') continue;
-            const label = el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? `[${el.type}]` : '') + (el.disabled ? ' disabled' : '');
-            check(label, getComputedStyle(el));
-            if (el.placeholder) check(label + '::placeholder', getComputedStyle(el, '::placeholder'));
-            if (el.type === 'file') check(label + '::file-selector-button', getComputedStyle(el, '::file-selector-button'));
-          }
-          return out;
-        });
-        const problems = [];
-        for (const r of report) {
-          if (![30, 22, 17, 15, 13, 12].includes(r.size)) problems.push(`${r.label}: ${r.size} px is not one of the six sizes`);
-          if (r.family !== 'Inter' && r.family !== 'Red Hat Display') problems.push(`${r.label}: family ${r.family}`);
-          const weights = r.family === 'Red Hat Display' ? ['700'] : ['400', '600'];
-          if (!weights.includes(r.weight)) problems.push(`${r.label}: weight ${r.weight} in ${r.family}`);
-          if (r.style !== 'normal') problems.push(`${r.label}: ${r.style}`);
-          if (!r.color.startsWith('--')) problems.push(`${r.label}: color ${r.color} is not a text or meaning token`);
-          if (r.opacity !== '1') problems.push(`${r.label}: opacity ${r.opacity}`);
-          if (!r.background.startsWith('--') && r.background !== 'transparent') problems.push(`${r.label}: background ${r.background} is not a token`);
-          for (const b of r.border) if (!b.startsWith('--')) problems.push(`${r.label}: border ${b} is not a token`);
-          if (r.accent !== '--real') problems.push(`${r.label}: accent-color ${r.accent}`);
-          if (r.tap !== undefined && r.tap !== 'rgba(0, 0, 0, 0)') problems.push(`${r.label}: the browser's tap highlight ${r.tap}`);
+          assert.deepEqual(problems, []);
+          assert.ok(report.length >= 45, `checked ${report.length} elements`);
+          const by = Object.fromEntries(report.map((r) => [r.label, r]));
+          assert.match(by['button disabled'].color, /--dis-text/);
+          assert.equal(by['rt'].size, 12);
+          assert.match(by['select disabled'].color, /--dis-text/);
+          assert.match(by['input[text]::placeholder'].color, /--t3/);
+          assert.equal(by['button'].background, 'transparent');
+          assert.equal(by['input[range]'].accent, '--real');
+          assert.equal(by['button'].tap, 'rgba(0, 0, 0, 0)', 'no tap highlight: each control draws its own pressed state');
+          assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
+          assert.deepEqual(seen.errors, []);
+        } finally {
+          void ctx; // the page is the file's (after)
         }
-        assert.deepEqual(problems, []);
-        assert.ok(report.length >= 45, `checked ${report.length} elements`);
-        const by = Object.fromEntries(report.map((r) => [r.label, r]));
-        assert.match(by['button disabled'].color, /--dis-text/);
-        assert.equal(by['rt'].size, 12);
-        assert.match(by['select disabled'].color, /--dis-text/);
-        assert.match(by['input[text]::placeholder'].color, /--t3/);
-        assert.equal(by['button'].background, 'transparent');
-        assert.equal(by['input[range]'].accent, '--real');
-        assert.equal(by['button'].tap, 'rgba(0, 0, 0, 0)', 'no tap highlight: each control draws its own pressed state');
-        assert.deepEqual(restFonts(seen.requests), [], 'the bare elements draw from the Latin files');
-        assert.deepEqual(seen.errors, []);
-      } finally {
-        await ctx.close();
-      }
-    });
-  }
+      });
+    }
+  });
 });

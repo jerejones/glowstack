@@ -63,7 +63,7 @@ func newLookWorld(t *testing.T) *lookWorld {
 	}
 	// What a start finds: the house as it is now (the look fading out is
 	// not kept), before any library command.
-	if err := w.r.a.Stack.Save(w.r.a.Store); err != nil {
+	if err := w.r.a.SaveState(); err != nil {
 		t.Fatal(err)
 	}
 	w.twin = t.TempDir()
