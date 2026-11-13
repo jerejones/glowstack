@@ -3952,7 +3952,13 @@ layer owns.
   config as the write finds it. Nothing read before the lock goes into an
   inverse or decides whether a change may be made (WP19 review 2, M2;
   `TestM2ASavesInverseIsWhatItsWriteReplaced`, with a reload made as the
-  save asks for its write). `TestNoShowsWriterBypassesTheWatch` and
+  save asks for its write). Saving as a new show is its own intent
+  (`ShowChange.Create`): the write chooses the id under that same lock,
+  the one the name makes if no show, pattern or look has it, else the
+  next free one, and hands back the id written, so it never replaces a
+  show, even one a reload brought in after the press (WP19 review 3, M1;
+  `TestM1SavingAsNewNeverReplacesAShow`). Saving over the show a draft
+  was opened from stays a replacement. `TestNoShowsWriterBypassesTheWatch` and
   `TestEveryShowWriteRegistersAtTheMarkingPoint` fail if a writer
   bypasses either. So undo asks exactly when someone else changed the
   show since, or a reload happened
