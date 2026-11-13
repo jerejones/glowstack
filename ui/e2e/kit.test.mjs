@@ -264,6 +264,8 @@ describe('the controls kit', () => {
    *   - M4, the pointer and the keyboard draw what /kit draws with demo: a gray button pointed at,
    *     then pressed, then focused from the keyboard, against its demo cells; a chip pressed;
    *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
+   *   - the menu's Escape giving focus back to its button, a tip shown on keyboard focus with its
+   *     words, and a question opened from the keyboard, dismissed with Escape, focus back on its opener;
    *   - the type scale at 100% and 130% (typeScale);
    *   - motion with and without reduced motion, the card's pulse, and the sheet's slide and title
    *     with the link up and lost (reduced, with card).
@@ -315,6 +317,19 @@ describe('the controls kit', () => {
     if (line.style !== 'solid' || line.offset !== 3) problems.push(`a menu line with focus: ring ${line.style}, ${line.offset} px outside it, not solid and 3`);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
+    // Escape gives focus back to the menu's button (the deleted keyboard case): our Menu's trigger is our
+    // IconButton, inside the guard's span, and the menu's FocusScope restores focus to it.
+    await when(opener, (e) => e === document.activeElement);
+    // A tip shown on keyboard focus, with its words (the deleted case): Tip makes its one child the trigger.
+    const tipped = page.getByRole('button', { name: 'Lanterns drifting…', exact: true });
+    await tipped.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const tip = page.getByRole('tooltip');
+    await tip.waitFor();
+    if ((await tip.innerText()) !== 'Lanterns drifting past the far cart gate') problems.push(`the tip on keyboard focus says ${JSON.stringify(await tip.innerText())}`);
+    await page.keyboard.press('Escape');
+    await tip.waitFor({ state: 'detached' });
     // The question (ConfirmDialog) opened from the keyboard and dismissed with Escape: our onOpenChange
     // closes it (asking false), which React commits before the key returns (no exit animation), and
     // focus goes back to "Restore original", the control that opened it (the deleted case's last two waits).
