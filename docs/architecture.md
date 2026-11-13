@@ -1848,16 +1848,24 @@ Numbered by slice, so slices built side by side never collide.
     one of the kit's own gated components, sits inside a placed guard in
     a component that calls `useGated`, or is listed with why it changes no
     light (`UNGUARDED`, by component and element; `PARTS`, drawn only
-    inside a guard). A callback renamed, props not destructured, a guard
-    handed to another element or spread, and a control the rule cannot
-    read are problems.
+    inside a guard). It reads TypeScript's own tree with each name bound
+    by TypeScript's checker (`tools/ast.ts`), so a report is the one
+    `useGated` gives, not anything named `report`, and `useGated` is the
+    kit's. A callback renamed, used other than through that report,
+    props not destructured, a guard handed to another element, spread or
+    used elsewhere, and a control the rule cannot read are problems.
   - **A scroll never changes a value.** The browser decides a scroll from
     the touch-action around a part: only a range's grip declares one
     (`pan-y`), and nothing else in the kit may (`tools/kitcss.test.ts`);
     an inline style cannot set it (`tools/style.ts`). No script takes a
     scroll from the browser: a touch listener is passive, but where
     `HOLDS_TOUCH` says why (the stepper's claimed hold), and a wheel is
-    never listened to. A gesture the browser cancels clicks nothing
+    never listened to. Both are read as the browser reads them: every
+    `touch-action` declared anywhere, not each rule's first, with every
+    stylesheet held to a grammar with no `all`, no `!important`, no
+    escape and no property twice in a rule (`grammarProblems`); and
+    every `addEventListener` as a call on TypeScript's tree, its options
+    written in with `passive` once (`sourceProblems`). A gesture the browser cancels clicks nothing
     (`gestures.test.ts`). One real touch case stays in the browser:
     `kit.test.mjs`'s scroll or drag on a slider, which also guards the
     recorded traces the slider's unit tests replay.
@@ -3922,9 +3930,18 @@ map and `/api/v1/` unchanged.
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or
   loaded (V8's coverage, mapped through a twin build's source maps), the
-  CSS modules whose classes were on its pages, the environment its code
-  reads, and node's, Chrome's and Playwright's versions. The record is
-  kept in the repository's git folder, never committed.
+  CSS modules whose classes were on its pages (a module with a global
+  rule, or one outside the grammar read, whole), what the build reads
+  unnamed (env files there or not, the mode, the environment it can
+  read, what the config imports), the environment its code reads (any
+  form not recognized reads all of it), node's options as inherited (a
+  preload matches nothing later), the selector's own code, and node's,
+  Chrome's and Playwright's versions. A pass counts only if it holds
+  every input any pass of its test file has held; a file's passes of
+  the state it runs in are revoked before it runs, so a failure or an
+  unfinished run leaves none to fall back to; and when nothing runs, the
+  shipped build is checked to be this tree's. The record is kept in the
+  repository's git folder, never committed.
   `GLOWSTACK_E2E_ALL=1` runs everything, for the run before a branch
   lands; `run.mjs --plan` says what would run and why;
   `ui/e2e/select/holes.mjs` checks the records against a coverage of each
