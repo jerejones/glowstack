@@ -482,6 +482,35 @@ export function watch(page) {
 }
 
 /**
+ * planBlobs records, for a context (call it before the page loads), the URL
+ * of every SVG blob a page makes: only HouseStage's svgImage makes one, for
+ * the plan drawing, and revokes it once the image is decoded. Chrome may
+ * report that request aborted when the revoke comes first, so a test that
+ * reads the page's errors allows the abort of these URLs, and no other
+ * blob's (aborted(e, urls)). The URLs reach the test before the request
+ * does, and are read once the case is over.
+ */
+export async function planBlobs(ctx) {
+  const urls = new Set();
+  await ctx.exposeBinding('__glowstackPlanBlob', (_source, url) => { urls.add(url); });
+  await ctx.addInitScript(() => {
+    const make = URL.createObjectURL;
+    URL.createObjectURL = function (o) {
+      const url = make.call(URL, o);
+      if (o instanceof Blob && o.type === 'image/svg+xml') window.__glowstackPlanBlob(url);
+      return url;
+    };
+  });
+  return urls;
+}
+
+/** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */
+export function planAborted(e, urls) {
+  const m = /^failed: (blob:\S+) net::ERR_ABORTED$/.exec(e);
+  return !!m && urls.has(m[1]);
+}
+
+/**
  * socketSwitch puts the page's socket under the test's hand, for a context
  * (call it before the page loads): while up, the socket goes through to
  * Glowstack unchanged; down() closes every open one and refuses new ones,

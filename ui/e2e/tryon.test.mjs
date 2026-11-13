@@ -17,7 +17,7 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
@@ -78,8 +78,9 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   async function phone() {
     const ctx = await browser.newContext(VIEWPORTS[0]);
+    const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed
     const page = await ctx.newPage();
-    return { ctx, page };
+    return { ctx, page, plans };
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
 
@@ -138,7 +139,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
   c1.test('two phones under a prefix: a try-on built part by part reaches nothing; Put on reaches the fakes and the other phone; Undo takes it back', { skip }, async () => {
     const base = gs.px.url + '/prefix/v2/';
-    const { ctx, page } = await phone();
+    const { ctx, page, plans } = await phone();
     const other = await phone();
     const seen = watch(page);
     const otherSeen = watch(other.page);
@@ -267,12 +268,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await undo.click();
       await until(async () => (await layers()).length === stackBefore.length, 'the look is taken off');
       await until(async () => !warm(await ridge()), 'the eave is no longer lit');
-      for (const [who, w] of [['this phone', seen], ['the other phone', otherSeen]]) {
+      for (const [who, w, drawn] of [['this phone', seen, plans], ['the other phone', otherSeen, other.plans]]) {
         // (a blob: or data: URL is the page's own, made from what it fetched: the plan drawing's picture)
         assert.deepEqual(w.requests.filter((u) => !u.startsWith(gs.px.url + '/prefix/') && !/^(blob|data):/.test(u)), [], `${who}: every request stays under the prefix`);
-        // (the plan drawing's blob: HouseStage's svgImage revokes it once decoded, and Chrome reports
-        // that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
-        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e) && !/^failed: blob:\S+ net::ERR_ABORTED$/.test(e)), [], `${who}: no error but the refusal`);
+        // (the plan drawing's blob, by its URL (planBlobs): HouseStage's svgImage revokes it once decoded,
+        // and Chrome reports that request aborted when the revoke comes before its own bookkeeping; restart.test.mjs saw it)
+        assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
+        assert.deepEqual(w.errors.filter((e) => !/http 409: .*tryon\.change$|status of 409 \(Conflict\)/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
       }
     } finally {
       await ctx.close();
