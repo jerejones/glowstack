@@ -158,7 +158,6 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // The house is frozen and painted gray, and says when it was as shown.
     assert.equal(await colored(page), 0, 'nothing but gray while the server is gone');
     assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
-    const rendersLost = (await page.evaluate(() => window.glowstack.house().stats())).renders;
     // The screen is stale; the tabs are never disabled.
     assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
     assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).last().getAttribute('aria-disabled'), null, 'a tab is never disabled');
@@ -181,13 +180,27 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.locator('main h1').filter({ hasText: 'Looks' }).waitFor();
     await reach(page, () => page.getByRole('link', { name: 'Tonight' }).last().click({ timeout: 2_000 }), tonight, { needsLive: false });
 
+    // The house on screen as the server comes back, held by its canvas: each shell, and each
+    // screen opened, draws a stage of its own, so the house first drawn is not this one. Its counts
+    // while lost are what "drawn again" is measured from (another house's count, compared, failed
+    // whenever that one had happened to draw more often).
+    await page.waitForFunction(() => !!window.glowstack.house()?.stats());
+    const whenLost = await page.evaluate(() => {
+      window.__lostCanvas = document.querySelector('canvas[role="img"]');
+      const s = window.glowstack.house().stats();
+      return { renders: s.renders, applied: s.framesApplied };
+    });
+
     // Started again: the restart's lines.
     const said = link.sent.length;
     const posted = sent.length;
     gs = await startGlowstack(SMALL, { data: first.data, addr: new URL(first.url).host });
     await live(page, 40_000);
     // In color again, drawn again, without a reload, and nothing stale.
-    await page.waitForFunction((n) => window.glowstack.house().stats().renders > n && window.glowstack.house().stats().framesApplied > 0, rendersLost, { timeout: 30_000 });
+    await page.waitForFunction((n) => {
+      const s = window.glowstack.house()?.stats();
+      return document.querySelector('canvas[role="img"]') === window.__lostCanvas && !!s && s.renders > n.renders && s.framesApplied > n.applied;
+    }, whenLost, { timeout: 30_000 });
     await page.waitForFunction(() => !document.querySelector('[data-stale]'));
     assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
     const nothing = page.getByRole('button', { name: /^Nothing to undo/ });
