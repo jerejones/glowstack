@@ -7,6 +7,7 @@ export interface ServerInfo {
   gen: number;
   practice: boolean;
   started: string;
+  zone: string;
 }
 
 export interface ErrorReply {

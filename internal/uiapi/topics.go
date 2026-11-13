@@ -90,7 +90,8 @@ func (u *ui) buildTopic(name string) any {
 }
 
 func (u *ui) serverInfo() ServerInfo {
-	return ServerInfo{Version: u.version, Boot: u.boot, Gen: u.app.Current().Gen, Practice: u.practice, Started: u.started}
+	_, zone := u.siteZone()
+	return ServerInfo{Version: u.version, Boot: u.boot, Gen: u.app.Current().Gen, Practice: u.practice, Started: u.started, Zone: zone}
 }
 
 // house is the looks on the house, top first.

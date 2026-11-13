@@ -42,6 +42,7 @@ import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
 import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
+import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import { down, inert as swipeInert, lift, move, type Swipe } from './swipe.ts';
@@ -163,7 +164,8 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
 }
 
 export function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
-  const left = timeLeft(look.until, now, clock);
+  // An end past the next hours is said on the house's clock (app/wallEnd.ts), never the phone's.
+  const left = timeLeft(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms)));
   const form = cardForm(look);
   const mark = useMark('look', look.id);
   const inCard = useContext(InCard);
@@ -248,7 +250,8 @@ function ToAdjust({ look }: { look: HouseLook }) {
 
 /** A look in one line: folded under "on top of N more", or one that cannot show (not wired yet, hidden under newer looks). */
 export function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
-  const left = timeLeft(look.until, now, clock);
+  // An end past the next hours is said on the house's clock (app/wallEnd.ts), never the phone's.
+  const left = timeLeft(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms)));
   const form = cardForm(look);
   const mark = useMark('look', look.id);
   const inCard = useContext(InCard);

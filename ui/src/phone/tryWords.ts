@@ -36,6 +36,7 @@ export const WORDS = {
   itsSettings: 'Its settings',
   settingsOf: (name: string) => `Its settings, for ${name}: color, speed and the rest, tried on here`,
   untilATime: 'until a time',
+  houseClock: "Times here are on the house's clock, not this phone's.",
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',
   untilThen: 'Until then',

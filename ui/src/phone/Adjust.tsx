@@ -50,6 +50,7 @@ import { errorFor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { read, rowFor, sections, type Row } from '../kit/settings.ts';
 import { rowOf, rowWords } from '../kit/seeThrough.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
+import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { WORDS } from './tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from './tryon.ts';
@@ -412,7 +413,7 @@ function Rows({ d, look }: { d: LookScreen; look: HouseLook }) {
           {errorFor(d.errors, see)}
         </p>
       )}
-      <ListRow name={SAY.staysOn} value={stayWords(look.until, now, clock)} picture={<Icon name="clock" />} changesLights onPress={() => navigate(pathTo('look-time', { look: id }))} />
+      <ListRow name={SAY.staysOn} value={stayWords(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms)))} picture={<Icon name="clock" />} changesLights onPress={() => navigate(pathTo('look-time', { look: id }))} />
       <ListRow name={SAY.moreSettings} value={more ?? (d.site ? SAY.nothingMore : undefined)} picture={<Icon name="sliders" />} changesLights onPress={() => navigate(pathTo('look-more', { look: id }))} />
     </section>
   );
@@ -480,7 +481,7 @@ export function StaysOnRows({ id }: { id: string }) {
   if (!look) return <p className={cx(text.b, styles.sheetLine)}>{SAY.goneHere}</p>;
   return (
     <div className={styles.sheetBody}>
-      <p className={cx(text.m, styles.sheetLine)}>{SAY.nowStays(stayWords(look.until, now, clock))}</p>
+      <p className={cx(text.m, styles.sheetLine)}>{SAY.nowStays(stayWords(look.until, now, (ms) => (look.ends ? endWords(look.ends, phoneZone(), now) : clock(ms))))}</p>
       <ChoiceList
         label={SAY.staysOn}
         rows={TIMES.map((t) => ({ id: t.key, name: t.key === 'off' ? SAY.untilOff : SAY.forFromNow(t.label) }))}

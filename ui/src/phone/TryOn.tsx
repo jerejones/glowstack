@@ -64,8 +64,10 @@ import { WORDS } from './tryWords.ts';
 import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from './edits.ts';
 import { addTryOn, changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
-import { alsoLine, clockValue, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from './tryon.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
+import { endWords, houseTime, movedWords, phoneZone } from '../app/wallEnd.ts';
+import { serverNow } from '../api/serverClock.ts';
 import { settingsPart } from './settings/useTryScreen.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -132,11 +134,16 @@ export function TimeRows({ item }: { item?: string | undefined }) {
   const [at, setAt] = useState<string | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  // The house's zone, from the server, so the field says whose clock it is on before any end is set.
+  const siteZone = useTopic('server')?.zone || null;
   const sheet = timeSheet(shown?.looks, item, lost.name);
   if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
   if (sheet.kind === 'none') return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   const { look, chosen } = sheet;
-  const shownAt = at ?? clockValue(look.lifetime);
+  // The field holds the house's reading of the end, the same it sends back: confirming it unchanged keeps the moment.
+  const shownAt = at ?? look.ends?.clock ?? '';
+  const elsewhere = look.ends ? houseTime(look.ends, phoneZone()) : siteZone !== null && siteZone !== phoneZone();
+  const moved = look.ends ? movedWords(look.ends) : null;
   const setUntil = () => {
     const hhmm = atOf(shownAt);
     if (!hhmm) {
@@ -151,7 +158,7 @@ export function TimeRows({ item }: { item?: string | undefined }) {
     <div className={styles.sheetBody}>
       <ChoiceList
         label={WORDS.forHowLong}
-        rows={[...TIMES.map((t) => ({ id: t.key, name: t.label })), { id: UNTIL_KEY, name: WORDS.untilATime, says: chosen === UNTIL_KEY ? timeWords(look.lifetime, clock) : WORDS.untilATimeSays }]}
+        rows={[...TIMES.map((t) => ({ id: t.key, name: t.label })), { id: UNTIL_KEY, name: WORDS.untilATime, says: chosen === UNTIL_KEY ? endsWords(look) : WORDS.untilATimeSays }]}
         value={chosen}
         changesLights
         disabled={lock}
@@ -186,12 +193,19 @@ export function TimeRows({ item }: { item?: string | undefined }) {
             setWhy(null);
           }}
         />
+        {elsewhere && <p className={cx(text.m, styles.saveWhere)}>{WORDS.houseClock}</p>}
+        {moved && <p className={cx(text.m, styles.saveWhere)}>{moved}</p>}
         <Button tone="gray" size="md" block submit changesLights disabled={lock} reasonElsewhere>
           {WORDS.untilThen}
         </Button>
       </form>
     </div>
   );
+}
+
+/** endsWords is a sentence's time token: the house's reading of its end when it has one (app/wallEnd.ts), else how long. */
+function endsWords(look: TryOnLook): string {
+  return look.ends ? `until ${endWords(look.ends, phoneZone(), serverNow())}` : timeWords(look.lifetime, clock);
 }
 
 /** Hold to see what's on now: the house's own frames while held, the try-on again on release. */
@@ -332,7 +346,7 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
           <span className={cx(text.d2, styles.word)}>{WORDS.sFor}</span>
           <Token changesLights disabled={lock} reasonElsewhere onPress={() => navigate(pathTo('try-time', {}, q))}>
             <span data-part="time" data-time={timeKey(look.lifetime) ?? (look.lifetime?.until ? UNTIL_KEY : '')}>
-              {timeWords(look.lifetime, clock)}
+              {endsWords(look)}
             </span>
           </Token>
           <PartLine error={said.error(partOf('time', item))} />

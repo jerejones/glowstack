@@ -99,6 +99,10 @@ type ServerInfo struct {
 	Practice bool `json:"practice"`
 	// Started is when the server started.
 	Started time.Time `json:"started"`
+	// Zone is the house's zone (the schedule's site; an IANA name), "" when
+	// it is the server's own unnamed one: a time of day a screen sends is
+	// read on it, and the screen says so when its own zone is another.
+	Zone string `json:"zone"`
 }
 
 // ErrorReply is the body of every refused UI API request.

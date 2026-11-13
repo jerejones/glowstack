@@ -11,7 +11,7 @@ import type { CommandReply, StateMessage } from './types.gen.ts';
 
 const msg = (m: Partial<StateMessage>): StateMessage => ({ type: 'state', v: 1, gen: 0, epoch: 1, topics: {}, changes: [], ...m });
 const done = (v: number): Outcome => ({ kind: 'done', reply: { v, text: '', ids: [], undo: null, undo_step: null } as CommandReply });
-const server = (boot: string) => ({ version: '', boot, gen: 0, practice: false, started: '' });
+const server = (boot: string) => ({ version: '', boot, gen: 0, practice: false, started: '', zone: '' });
 const tick = () => new Promise((ok) => setTimeout(ok, 0));
 
 test('done settles only once the state at its version has come (reply before state)', async () => {
