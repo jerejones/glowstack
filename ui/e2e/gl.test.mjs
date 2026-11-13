@@ -103,8 +103,7 @@ describe('the GL modes', { concurrency: 3 }, () => {
   const MESA = '/usr/share/glvnd/egl_vendor.d/50_mesa.json';
   test('gpu mode whose only GL is a CPU renderer (Mesa\'s llvmpipe) falls back too', { skip: skip || (!existsSync(MESA) && 'no Mesa EGL vendor file') }, async () => {
     // Mesa as the only EGL, told to render on the CPU even where it has a GPU.
-    const env = { ...process.env, __EGL_VENDOR_LIBRARY_FILENAMES: MESA, LIBGL_ALWAYS_SOFTWARE: '1' };
-    const b = await launch(pw, { gl: 'gpu', backend: 'gl-egl', env, log: quiet });
+    const b = await launch(pw, { gl: 'gpu', backend: 'gl-egl', env: { __EGL_VENDOR_LIBRARY_FILENAMES: MESA, LIBGL_ALWAYS_SOFTWARE: '1' }, log: quiet });
     try {
       assert.equal(b.gl.mode, 'software', b.gl.line);
       assert.match(b.gl.fellBack ?? '', SOFTWARE_RENDERER);

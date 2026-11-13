@@ -97,13 +97,14 @@ export function executable() {
  *
  * gl is 'gpu', 'software' or 'off' (default $GLOWSTACK_GL, else 'gpu').
  * simulate: 'no-gpu' starts gpu mode as on a machine with no GPU (tests).
- * env is the browser's environment, args its other flags, log where the
- * line goes (default standard error).
+ * env holds variables added to the browser's environment (it has this
+ * process's otherwise), args its other flags, log where the line goes
+ * (default standard error).
  */
-export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backend = process.env.GLOWSTACK_GL_BACKEND || BACKEND, executablePath = executable(), args = [], env, simulate, log = (line) => console.error(line) } = {}) {
+export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backend = process.env.GLOWSTACK_GL_BACKEND || BACKEND, executablePath = executable(), args = [], env = {}, simulate, log = (line) => console.error(line) } = {}) {
   if (!['gpu', 'software', 'off'].includes(gl)) throw new Error(`GLOWSTACK_GL must be gpu or software, not ${JSON.stringify(gl)}`);
   if (!FLAGS[backend] || backend === 'software' || backend === 'off' || backend === 'no-gpu') throw new Error(`GLOWSTACK_GL_BACKEND must be gl-egl or vulkan, not ${JSON.stringify(backend)}`);
-  const start = (flags) => pw.chromium.launch({ headless: true, executablePath, args: [...flags, ...args], ...(env ? { env } : {}) });
+  const start = (flags) => pw.chromium.launch({ headless: true, executablePath, args: [...flags, ...args], env: { ...process.env, ...env } });
   let browser, found, fellBack = null, mode = gl;
   if (gl === 'gpu') {
     browser = await start([...FLAGS[backend], ...RASTER, ...(simulate === 'no-gpu' ? FLAGS['no-gpu'] : [])]);

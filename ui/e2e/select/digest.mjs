@@ -297,17 +297,24 @@ export function goDigest(name) {
  *
  *   process.env.NAME, process.env['NAME'], process.env?.NAME, 'NAME' in
  *   process.env, and const { NAME, OTHER: x } = process.env (no rest);
- *   process.env handed whole to a program it starts: the value of an env
- *   property ({ env: process.env }, { env: { ...process.env, X } }), or a
- *   const copied from it ({ ...process.env, X }) whose name is used only
- *   as such a value. That program's own reads count (its own trace, a Go
- *   program's goEnvNames, a shell script's shEnvNames).
+ *   process.env handed whole to a program it starts: the value of env
+ *   ({ env: process.env }, { env: { ...process.env, X } }) in an object
+ *   written directly as the options of a call that starts a program (the
+ *   last argument, after the command, of spawn, spawnSync, execFile,
+ *   execFileSync, exec, execSync or fork imported from child_process; or
+ *   the one argument of a Playwright browser type's launch: x.chromium,
+ *   x.webkit, x.firefox), or a const copied from it ({ ...process.env, X })
+ *   whose name is used only as such a value. That program's own reads count
+ *   (its own trace, a Go program's goEnvNames, a shell script's
+ *   shEnvNames; a browser's, not: what-cannot-see).
  *
  * Anything else is '?': process.env held under another name, passed to a
  * function, a key computed, a rest pattern, process itself held or passed,
  * node:process imported, a script that does not parse.
  */
 const GLOBALS = new Set(['globalThis', 'global', 'self', 'window']);
+/** child_process's functions that start a program and take options last. */
+const LAUNCHERS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']);
 
 export async function jsEnvNames(text, lang = 'js') {
   let ast;
@@ -343,8 +350,34 @@ export async function jsEnvNames(text, lang = 'js') {
       if (name === null) unsure(); else out.add(name);
     }
   };
+  // what is imported from child_process, by local name: a launcher, or the module (a namespace or default)
+  const cp = new Map();
+  for (const [n] of nodes) {
+    if (n.type !== 'ImportDeclaration' || !/^(node:)?child_process$/.test(literal(n.source) ?? '')) continue;
+    for (const sp of n.specifiers) cp.set(sp.local.name, sp.type === 'ImportSpecifier' ? (sp.imported.name ?? literal(sp.imported)) : '*');
+  }
+  /** launches says whether a call starts a program and takes obj as its options: a child_process launcher's last argument, or a Playwright browser type's launch(options). */
+  const launches = (call, obj) => {
+    if (call?.type !== 'CallExpression') return false;
+    const i = call.arguments.indexOf(obj);
+    if (i < 0) return false;
+    const c = call.callee;
+    let fn = null;
+    if (c.type === 'Identifier' && cp.has(c.name) && cp.get(c.name) !== '*') fn = cp.get(c.name);
+    else if (c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && cp.get(c.object.name) === '*') fn = c.property.name;
+    if (fn !== null) return LAUNCHERS.has(fn) && i >= 1 && i === call.arguments.length - 1;
+    // pw.chromium.launch({ …, env }): the browser is a program
+    return i === 0 && call.arguments.length === 1 && c.type === 'MemberExpression' && !c.computed && c.property.name === 'launch' &&
+      c.object.type === 'MemberExpression' && !c.object.computed && ['chromium', 'webkit', 'firefox'].includes(c.object.property.name);
+  };
+  /** isEnvValue: a node is the value of env in an object written directly as a launch's options. */
+  const isEnvValue = (n) => {
+    const { p, k } = up(n);
+    if (p?.type !== 'Property' || k !== 'value' || keyName(p) !== 'env' || p.kind !== 'init' || p.method) return false;
+    const obj = parentOf.get(p)?.p;
+    return obj?.type === 'ObjectExpression' && launches(parentOf.get(obj)?.p, obj);
+  };
   /** handedOn says whether an object holding a copy of the environment only goes to a program as its env. */
-  const isEnvValue = (n) => { const { p, k } = up(n); return p?.type === 'Property' && k === 'value' && keyName(p) === 'env'; };
   const handedOn = (obj) => {
     if (isEnvValue(obj)) return true;
     const { p, k } = up(obj);

@@ -165,8 +165,27 @@ test('a stylesheet that brings in a file is taken whole, with what it brings in,
 });
 
 test('the environment a script reads is named; any form not recognized reads all of it', async () => {
-  assert.deepEqual((await jsEnvNames("process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } }); process.env?.E; 'F' in process.env; process.env[`G`]; spawn(y, { env: process.env });")).sort(), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-  assert.deepEqual(await jsEnvNames("const env = { ...process.env, X: '1' };\nconst b = await launch(pw, { gl: 'gpu', env, log });\nspawn(c, { env: env });"), [], 'a copy handed on whole, as gl.test.mjs does');
+  const cp = "import { spawn, execFileSync as run } from 'node:child_process';\nimport * as child from 'child_process';\n";
+  assert.deepEqual((await jsEnvNames(cp + "process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } }); process.env?.E; 'F' in process.env; process.env[`G`]; spawn(y, [], { env: process.env });")).sort(), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+  assert.deepEqual(await jsEnvNames(cp + "const env = { ...process.env, X: '1' };\nspawn(c, { env: env });\nrun(c, ['a'], { env });\nchild.fork(m, [], { env });\npw.chromium.launch({ headless: true, env: { ...process.env, ...extra } });"), [], 'a copy handed whole to a program, as harness.mjs and launch.mjs do');
+  // Review 2, finding 4: an object with an env property was taken as handed to a program, whatever
+  // became of it. Only the options of a call that starts a program are: anything else reads it all.
+  for (const text of [
+    'const options = { env: process.env };\nconsole.log(options.env.FLAG);',
+    'const { env } = { env: process.env };\nconsole.log(env.FLAG);',
+    'const options = { env: { ...process.env } };\nconsole.log(options.env.FLAG);',
+    "const env = { ...process.env, X: '1' };\nconst b = await launch(pw, { gl: 'gpu', env, log });",
+    'spawn(c, { env: process.env });',
+    cp + 'const o = { env: process.env }; spawn(c, [], o);',
+    cp + 'spawn(c, [], { env: process.env }, extra);',
+    cp + 'spawn({ env: process.env });',
+    cp + 'spawn(c, [], { get env() { return process.env; } });',
+    cp + 'spawn(c, [], { ...{ env: process.env } });',
+    cp + 'spawn(c, [], [{ env: process.env }][0]);',
+    cp + 'other(c, [], { env: process.env });',
+    'pw.chromium.launch({ env: process.env }, more);',
+    'pw.chromium.start({ env: process.env });',
+  ]) assert.ok((await jsEnvNames(text)).includes('?'), text);
   assert.deepEqual(await jsEnvNames('process.argv; process.pid; x.process; ({ process: 1 });'), []);
   // Review 1: env-name discovery was lexical, so an alias read nothing.
   const unsure = [
