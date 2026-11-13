@@ -816,6 +816,12 @@ describe('the controls kit', () => {
         const recorded = fixture.traces[name];
         if (!record && shape(events) !== shape(recorded.events)) problems.push(`${name}: Chrome ${browser.version()} sent ${shape(events)}; touchTraces.json (Chrome ${fixture.chrome}) has ${shape(recorded.events)}: record it again (GLOWSTACK_RECORD_TOUCH=1)`);
       }
+      // Travels: six, one chosen, and a press chooses Ripple (the deleted kinds-of-setting case; the
+      // rule's source is tools/kitcss.test.ts's, this is TravelTiles drawing every one and its selection wired).
+      const travels = page.getByRole('radiogroup', { name: 'Travels' }).first();
+      if ((await travels.getByRole('radio').count()) !== 6) problems.push(`${await travels.getByRole('radio').count()} travels, not 6`);
+      await travels.getByRole('radio', { name: 'Ripple' }).click();
+      if ((await travels.getByRole('radio', { name: 'Ripple' }).getAttribute('aria-checked')) !== 'true') problems.push('Ripple pressed, and not chosen');
       // The swatches and the wheel fit one line at 390 px (layout).
       const colors = page.getByRole('radiogroup', { name: 'Color' }).first();
       const tops = await colors.locator('xpath=..').locator('button').evaluateAll((bs) => new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size);
