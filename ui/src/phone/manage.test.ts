@@ -48,3 +48,18 @@ test('the dialogs and the counts', () => {
   assert.equal(countLine(1, 0), '1 look');
   assert.equal(starLabel('Tide', true), 'Favorite, on: Tide');
 });
+
+test('the rows are one Tab stop: the arrow keys, Home and End move it, and it stays at the ends', async () => {
+  const { rove } = await import('./manage.ts');
+  const ids = ['a', 'b', 'c'];
+  assert.equal(rove(ids, 'a', 'ArrowDown'), 'b');
+  assert.equal(rove(ids, 'c', 'ArrowDown'), 'c');
+  assert.equal(rove(ids, 'b', 'ArrowUp'), 'a');
+  assert.equal(rove(ids, 'a', 'ArrowUp'), 'a');
+  assert.equal(rove(ids, 'b', 'End'), 'c');
+  assert.equal(rove(ids, 'c', 'Home'), 'a');
+  assert.equal(rove(ids, 'b', 'x'), 'b');
+  assert.equal(rove(ids, 'gone', 'ArrowDown'), 'b', 'a row no longer listed counts as the first');
+  assert.equal(rove(ids, null, 'ArrowDown'), 'b');
+  assert.equal(rove([], 'a', 'ArrowDown'), null);
+});

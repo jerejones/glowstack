@@ -99,3 +99,17 @@ export function restoreLine(on: readonly string[]): string {
 export function starLabel(name: string, on: boolean): string {
   return `Favorite, ${on ? 'on' : 'off'}: ${name}`;
 }
+
+/**
+ * rove is where the arrow keys take the list's one Tab stop (the roving
+ * pattern: the rows are one stop, the keys move inside it): Down and Up to
+ * the next and the one before (staying at the ends), Home and End to the
+ * first and the last; any other key leaves it where it is. A current row no
+ * longer listed (a search narrowed the list) counts as the first.
+ */
+export function rove(ids: readonly string[], current: string | null, key: string): string | null {
+  if (ids.length === 0) return null;
+  const at = Math.max(0, current === null ? 0 : ids.indexOf(current));
+  const to = key === 'ArrowDown' ? Math.min(ids.length - 1, at + 1) : key === 'ArrowUp' ? Math.max(0, at - 1) : key === 'Home' ? 0 : key === 'End' ? ids.length - 1 : at;
+  return ids[to] ?? null;
+}

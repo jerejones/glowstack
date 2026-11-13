@@ -3092,8 +3092,30 @@ Numbered by slice, so slices built side by side never collide.
   puts every sentence on as one step. The edits of `phone/edits.ts` are
   keyed by part and item (`partOf`).
 - **P9b.2. Until a time.** The time sheet's fourth row is a time of day:
-  a native time field and "Until then", sending `lifetime.until` at the
-  next moment the clock reads it (today, or tomorrow once it has passed).
+  a native time field and "Until then", sending `lifetime.at` ("23:30"),
+  the time the person chose. The server takes its next reading on its own
+  clock, in the site's zone (the schedule's), by `schedule.Wall` (a
+  repeated time is its first reading, a skipped one the moment the clock
+  jumps over it), and keeps it as `until`, which the sentence then shows
+  (`uiapi.nextAt`; WP7 review 1, R1). A phone whose date or zone is wrong
+  cannot set a deadline of its own reckoning. The sheet's states are
+  `timeSheet` (its sentence, the try-on lost, nothing tried on), every hook
+  drawn before any of them (R2).
+- **P9b.3. A try-on's settings** (WP7 review 1, N1): More settings and a
+  setting's own screen in their cool context, at `try/more?item=` and
+  `try/setting?item=&name=`, opened from "Its settings" under each
+  sentence. The same components as for a look that is on; what they send
+  is `phone/settings/subject.ts` (`changeOf`: `tryon.change` for a
+  try-on's sentence, `look.change` for a look that is on), and nothing
+  reaches the house until Put on. Each sentence of `mine.tryon` carries
+  `values`, `pitch` and `see_through`, as a look on the house does. The
+  try-on's own picture is pinned under the cool line. Saving the sentence
+  over its look ("Save the changes to …") keeps the settings in the library.
+- **P9a.3. One Tab stop for a long list.** The wall of Looks is a grid
+  list (React Aria's `GridList`, `layout="grid"`): one Tab stop, the arrow
+  keys from look to look, Enter tries it on. Manage looks' rows are one
+  stop too: the current row's button and star are in the Tab order, the
+  others not, and Up, Down, Home and End move it (`manage.ts`, `rove`).
 - **P10a.1. Practice mode** (`app/PracticeBar.tsx`): the cool bar,
   "Practice mode: the real lights are not connected", at the top of the
   phone's column on every route and under the card's first line; Eyes

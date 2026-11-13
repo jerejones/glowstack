@@ -310,7 +310,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
             changesLights
             disabled={lock}
             reasonElsewhere
-            onPress={() => navigate(pathTo('looks', {}, { swap: item }))}
+            onPress={() => navigate(pathTo('looks', {}, index === 0 ? {} : { swap: item }))}
             picture={<LookRibbon of={look.look ? { look: look.look } : look.pattern ? { pattern: look.pattern } : null} width={28} height={28} />}
           >
             <span data-part="look" data-look={look.look}>

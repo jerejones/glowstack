@@ -22,7 +22,7 @@
 // server sends it: a change made on another screen appears here at once,
 // and one made here appears on the others.
 
-import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act, useUndo } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { useMine } from '../api/mine.ts';
@@ -40,7 +40,7 @@ import { ConfirmDialog, TaskTop } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { WORDS } from './tryWords.ts';
 import { UndoButton } from './UndoButton.tsx';
-import { countLine, deleteLine, facts, order, reasonLine, restoreLine, starLabel, wherePlaces } from './manage.ts';
+import { countLine, deleteLine, facts, order, reasonLine, restoreLine, rove, starLabel, wherePlaces } from './manage.ts';
 import styles from './ManageLooks.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -97,9 +97,19 @@ export function ManageLooks() {
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete' | 'restore'; look: LibraryLook } | null>(null);
   const scrollTo = useRef<string | null>(null);
+  // The row whose button is the list's one Tab stop (rove): the open row's, else the one the keys last reached.
+  const [current, setCurrent] = useState<string | null>(null);
 
   const all = library?.looks ?? [];
   const list = order(all, house?.looks, query);
+  const stop = list.some((l) => l.id === current) ? current : list.some((l) => l.id === open) ? open : (list[0]?.id ?? null);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const next = rove(list.map((l) => l.id), stop, e.key);
+    if (next === stop || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    setCurrent(next);
+    document.querySelector<HTMLButtonElement>(`[data-opener="${CSS.escape(next ?? '')}"]`)?.focus();
+  };
   const onHouse = all.filter((l) => wherePlaces(l.id, house?.looks).length > 0).length;
   const close = () => closeTo(pathTo('looks'));
 
@@ -175,10 +185,15 @@ export function ManageLooks() {
             <Row
               key={l.id}
               look={l}
+              current={l.id === stop}
+              onKey={onKey}
               on={wherePlaces(l.id, house?.looks)}
               open={open === l.id}
               state={rows.get(l.id) ?? { busy: null, error: null }}
-              onToggle={() => setOpen((o) => (o === l.id ? null : l.id))}
+              onToggle={() => {
+                setCurrent(l.id);
+                setOpen((o) => (o === l.id ? null : l.id));
+              }}
               onFavorite={() => run(l.id, 'favorite', act('looks.favorite', { look: l.id, favorite: !l.favorite }).outcome)}
               onDuplicate={() =>
                 run(l.id, 'duplicate', act('looks.duplicate', { look: l.id }).outcome, (out) => {
@@ -211,6 +226,9 @@ export function ManageLooks() {
 
 interface RowProps {
   look: LibraryLook;
+  /** The list's one Tab stop is this row's (its button and its star); the arrow keys move it (rove). */
+  current: boolean;
+  onKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
   on: readonly string[];
   open: boolean;
   state: RowState;
@@ -221,7 +239,7 @@ interface RowProps {
   onDialog: (kind: 'rename' | 'delete' | 'restore') => void;
 }
 
-function Row({ look, on, open, state, onToggle, onFavorite, onDuplicate, onEdit, onDialog }: RowProps) {
+function Row({ look, current, onKey, on, open, state, onToggle, onFavorite, onDuplicate, onEdit, onDialog }: RowProps) {
   const f = facts(look);
   const reason = reasonLine(look, on);
   const body = `manage-${look.id}`;
@@ -237,7 +255,7 @@ function Row({ look, on, open, state, onToggle, onFavorite, onDuplicate, onEdit,
         <span className={styles.thumb} aria-hidden="true">
           <LookThumb of={{ url: look.thumb }} />
         </span>
-        <button type="button" className={styles.opener} aria-expanded={open} aria-controls={open ? body : undefined} aria-label={open ? SAY.close(look.name) : SAY.open(look.name)} onClick={onToggle}>
+        <button type="button" className={styles.opener} tabIndex={current ? 0 : -1} data-opener={look.id} onKeyDown={onKey} aria-expanded={open} aria-controls={open ? body : undefined} aria-label={open ? SAY.close(look.name) : SAY.open(look.name)} onClick={onToggle}>
           <span className={cx(text.h, styles.name)}>{look.name}</span>
           {(on.length > 0 || f.changed) && (
             <span className={styles.tags}>
@@ -248,7 +266,7 @@ function Row({ look, on, open, state, onToggle, onFavorite, onDuplicate, onEdit,
           {look.line && <span className={cx(text.b, styles.line)}>{look.line}</span>}
         </button>
         <span className={styles.star} data-star data-stays-live>
-          <IconButton icon="star" label={starLabel(look.name, look.favorite)} on={look.favorite} busy={state.busy === 'favorite'} changesLights reasonElsewhere onPress={onFavorite} />
+          <IconButton icon="star" label={starLabel(look.name, look.favorite)} on={look.favorite} busy={state.busy === 'favorite'} tabStop={current} changesLights reasonElsewhere onPress={onFavorite} />
         </span>
         <span className={styles.arrow} aria-hidden="true">
           <Icon name={open ? 'up' : 'down'} size={22} />

@@ -266,7 +266,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // A try-on of Candy stripes, then every part changed through its own control.
       await live(page);
-      await page.getByRole('link', { name: 'Try on Candy stripes' }).click();
+      await page.getByRole('row', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
       // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
       // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
@@ -302,8 +302,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent again');
       if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the look, from its token (a new look starts at its own brightness): Looks, and another
-      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
-      await reach(page, () => page.getByRole('link', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
+      // (the token is the sentence's first control named for the look; its settings' button follows it)
+      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).first().click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('row', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
       // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
       // the refusal is shown and the strip is the server's value again; then a step down taken
@@ -1209,8 +1210,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.locator('[data-item]').count(), 2);
       assert.match(await page.getByRole('button', { name: /^Put 2 looks on the house/ }).innerText(), /Put all 2 on \(practice\)/);
 
+      // The wall of looks and the list of Manage looks are each one Tab stop, the arrow keys moving inside (a
+      // computed value: the browser's own Tab order, read whole, as the sweep's walk now reads every stop of both).
+      const tabStops = async () => page.evaluate(async () => {
+        const order = [...document.querySelectorAll('a[href], button, input, [tabindex]')].filter((e) => e.tabIndex >= 0 && !e.closest('[inert]') && e.getClientRects().length && !e.matches(':disabled'));
+        return order.length;
+      });
+      await page.goto(`${gs.url}/v2/looks`);
+      await page.getByRole('grid', { name: 'Looks' }).waitFor();
+      const rows = await page.getByRole('row').count();
+      const looksStops = await tabStops();
+      assert.ok(rows > 100 && looksStops < 40, `the wall of ${rows} looks is one stop (${looksStops} on the page)`);
+      await page.getByRole('row').first().focus();
+      await page.keyboard.press('ArrowDown');
+      assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Try on /, 'the arrow keys move from look to look');
       // S1: Manage looks at 200% text: the open row's buttons each keep their words on one line.
       await page.goto(`${gs.url}/v2/looks/manage`);
+      await page.getByRole('button', { name: /show what you can do with it$/ }).first().waitFor();
+      const manageStops = await tabStops();
+      assert.ok(manageStops < 12, `the list of looks is one stop (${manageStops} on the page)`);
+      await page.getByRole('button', { name: /show what you can do with it$/ }).first().focus();
+      const firstRow = await page.evaluate(() => document.activeElement?.getAttribute('data-opener'));
+      await page.keyboard.press('ArrowDown');
+      assert.notEqual(await page.evaluate(() => document.activeElement?.getAttribute('data-opener')), firstRow, 'Down moves to the next row');
       await page.getByRole('textbox', { name: 'Search looks' }).fill('signal amber');
       await page.getByRole('button', { name: /^Signal amber: show what you can do with it$/ }).click();
       const row = page.locator('[data-manage="signal-amber"]');

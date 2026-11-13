@@ -29,9 +29,11 @@ export interface IconButtonProps extends Gated {
   demo?: Demo | undefined;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
+  /** Out of the Tab order (a row's control in a list whose rows are one stop, the keys moving in it). */
+  tabStop?: boolean;
 }
 
-export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, ...gate }: IconButtonProps) {
+export function IconButton({ icon, label, filled = false, on, dot = false, onPress, demo, className, buttonRef, tabStop = true, ...gate }: IconButtonProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
@@ -41,6 +43,7 @@ export function IconButton({ icon, label, filled = false, on, dot = false, onPre
           aria-label={label}
           {...defined({ ref: buttonRef, 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
           isDisabled={isDisabled}
+          excludeFromTabOrder={!tabStop}
           {...(on !== undefined ? { 'aria-pressed': on } : {})}
           {...demoAttrs(demo)}
         >
