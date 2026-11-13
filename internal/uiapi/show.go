@@ -63,6 +63,14 @@ type showDraft struct {
 
 // draftState is a draft as it stands. It is never changed once made.
 type draftState struct {
+	// life names this draft from its show.open to its show.close or the
+	// open that replaces it, and never another (draftLives): every
+	// command that changes, rehearses or closes a draft names the life it
+	// was pressed on, so one made for a draft since replaced is refused
+	// (decision 19; WP19 review 2, M1). Edits in a row on one draft name
+	// the same life, so they never refuse each other. Each version
+	// (version) is one of its states.
+	life    string
 	version uint64
 	// from is the saved show it was opened from ("" for a new one), source
 	// that show's source then ("config", "saved" or "new"), and opened its
@@ -91,7 +99,7 @@ type draftState struct {
 // to another draft or another screen's (decision 19; WP19 review 1, R1).
 // A press made on a draft since replaced is refused, never applied to
 // the draft there is now.
-var draftSerials, partKeys, draftRevisions atomic.Uint64
+var draftSerials, partKeys, draftRevisions, draftLives atomic.Uint64
 
 // newPartKey is a new cue's ("c") or act's ("a") key.
 func newPartKey(kind string) string { return kind + strconv.FormatUint(partKeys.Add(1), 10) }
@@ -233,7 +241,7 @@ func (st *draftState) effectID() string { return cmpOr(st.spec.ID, draftID) }
 // what taking the change back does. A spec that can't be drawn for a
 // reason other than having no cues is refused.
 func (x *run) changeDraft(d *showDraft, st *draftState, spec config.Show, cues, acts []string, undo string) (*draftState, *ErrorDetail) {
-	next := &draftState{from: st.from, source: st.source, opened: st.opened, spec: spec, cues: cues, acts: acts,
+	next := &draftState{life: st.life, from: st.from, source: st.source, opened: st.opened, spec: spec, cues: cues, acts: acts,
 		prev: st, undo: undo, depth: st.depth + 1}
 	if next.depth > maxDraftUndo {
 		// Forget the oldest: copy the chain up to the limit.
@@ -312,13 +320,34 @@ func (x *run) commitDraft(d *showDraft, next *draftState) {
 }
 
 // draftFor is the screen's draft for a command that changes it.
-func (x *run) draftFor() (*showDraft, *draftState, *ErrorDetail) {
+func (x *run) draftFor(life string) (*showDraft, *draftState, *ErrorDetail) {
 	d := x.s.draftOf()
 	st := d.load()
-	if st == nil {
-		return nil, nil, &errNoDraft
+	switch {
+	case life == "":
+		return nil, nil, &ErrorDetail{Code: "bad_request", Text: "Say which show this is for (draft), as the screen showed it."}
+	case st == nil || st.life != life:
+		// The one shared guard, inside the command's transaction: a
+		// press made on a draft since closed or replaced changes nothing
+		// of the draft there is now.
+		return nil, nil, &errDraftReplaced
 	}
 	return d, st, nil
+}
+
+// errDraftReplaced refuses a command made for a draft that is no longer
+// this screen's (decision 19).
+var errDraftReplaced = ErrorDetail{Code: "changed", Text: "That was for a show this screen no longer has open, so nothing changed.",
+	Fix: "Look at the show that is open now, and press again if you still want it."}
+
+// unsaved reports whether draft st differs from the show it was opened
+// from (a new show always does), as the library has it in cfg.
+func unsaved(cfg *config.Config, st *draftState) bool {
+	if st.from == "" {
+		return true
+	}
+	saved, ok := showsByID(cfg.ShowsInEffect())[st.from]
+	return !ok || showHash(withID(st.spec, st.from)) != showHash(withID(saved, st.from))
 }
 
 // showOpen is show.open: the draft becomes a copy of a saved show, or a
@@ -328,12 +357,18 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ShowOpen)
 	u := x.u
 	cfg := u.app.Current().Config
+	// Replacing a draft with changes not saved names it, as the screen
+	// showed it: a press made on another draft never discards this one.
+	if was := x.s.draftOf().load(); was != nil && c.Replace != was.life && unsaved(cfg, was) {
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "This screen's show has changes that aren't kept, and the press was made on another show, so nothing changed.",
+			Fix: "Look at the show that is open now: keep it, or open the other again."}
+	}
 	// Paused first, then the origin read: the draft's age is exactly 0
 	// when it opens (a clock read before the pause has moved on by it).
 	d := &showDraft{clock: clock.NewPreview(u.app.Clock)}
 	d.clock.Pause()
 	d.origin = d.clock.Now()
-	st := &draftState{source: "new"}
+	st := &draftState{source: "new", life: "d" + strconv.FormatUint(draftLives.Add(1), 10)}
 	if c.Show != "" {
 		all := showsByID(cfg.ShowsInEffect())
 		s, ok := all[c.Show]
@@ -382,10 +417,10 @@ func showOpen(x *run, a any) (CommandReply, *ErrorDetail) {
 }
 
 // showClose is show.close: the draft is put away, unsaved changes and all.
-func showClose(x *run, _ any) (CommandReply, *ErrorDetail) {
+func showClose(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
-	if x.s.draftOf().load() == nil {
-		return CommandReply{IDs: []string{}, Text: "No show was open here"}, nil
+	if _, _, bad := x.draftFor(a.(*ShowClose).Draft); bad != nil {
+		return CommandReply{}, bad
 	}
 	s := x.s
 	x.h.Also(func() { s.show.Store(nil) })
@@ -397,7 +432,7 @@ func showClose(x *run, _ any) (CommandReply, *ErrorDetail) {
 func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowSet)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -521,7 +556,7 @@ func (x *run) cuePlace(place string) *ErrorDetail {
 func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowCueAdd)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -608,7 +643,7 @@ func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowCueChange)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -736,7 +771,7 @@ func renamedAnchors(st *draftState, from, to string) *draftState {
 func showCueMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowCueMove)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -776,7 +811,7 @@ func showCueMove(x *run, a any) (CommandReply, *ErrorDetail) {
 func showPartRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowPart)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -851,7 +886,7 @@ func sortActs(acts []config.ShowAct, keys []string) {
 func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowActAdd)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -882,7 +917,7 @@ func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowActChange)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -933,9 +968,10 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 func showUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*ShowExpect)
-	d, st, bad := x.draftFor()
-	if bad != nil {
-		return CommandReply{}, bad
+	d := x.s.draftOf()
+	st := d.load()
+	if st == nil {
+		return CommandReply{}, &errNoDraft
 	}
 	if c.Expect == "" {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which version of the show this is for (expect), as the screen showed it."}

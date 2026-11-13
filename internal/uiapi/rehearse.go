@@ -27,7 +27,7 @@ import (
 func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*Rehearse)
-	d, st, bad := x.draftFor()
+	d, st, bad := x.draftFor(c.Draft)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
@@ -251,7 +251,7 @@ func (u *ui) rehearsalActive(d *showDraft, dst []stack.Active) []stack.Active {
 func (u *ui) draftTopic(s *session, d *showDraft, st *draftState) *ShowDraft {
 	v := u.app.Current()
 	cfg := v.Config
-	out := &ShowDraft{Version: draftVersion(st), Show: st.from, Source: st.source, Name: showName(st.spec),
+	out := &ShowDraft{Draft: st.life, Version: draftVersion(st), Show: st.from, Source: st.source, Name: showName(st.spec),
 		LengthSet: secs(st.spec.Length), Loop: st.spec.Loop, Hold: st.spec.Holds(), Speed: 1,
 		Acts: []ShowDraftAct{}, Cues: []ShowDraftCue{}}
 	if st.spec.Speed != nil {
@@ -267,7 +267,7 @@ func (u *ui) draftTopic(s *session, d *showDraft, st *draftState) *ShowDraft {
 			ver := u.app.ShowCopy(cfg, st.from).Version
 			out.Saved = &ShowSavedInfo{Version: ver, Name: showName(saved)}
 			out.Moved = ver != st.opened
-			out.Changed = showHash(withID(st.spec, st.from)) != showHash(withID(saved, st.from))
+			out.Changed = unsaved(cfg, st)
 		}
 	} else {
 		out.Changed = true

@@ -1776,6 +1776,11 @@ type CalPhoto struct {
 // changed, rehearsed in this screen's own frames and nowhere else, until
 // show.save keeps it in the library. Times are seconds of the show.
 type ShowDraft struct {
+	// Draft names this draft for as long as it is open: every command
+	// that changes, rehearses or closes it names it (draft), and is
+	// refused as "changed" when this screen's draft is another one
+	// (decision 19). It does not change as the draft is edited.
+	Draft string `json:"draft"`
 	// Version changes with every change to the draft; show.save and
 	// show.undo name the version the screen showed (decision 19).
 	Version string `json:"version"`
@@ -1876,13 +1881,23 @@ type RehearsalClock struct {
 // is "" (named Name). A draft already open is replaced. Nothing reaches
 // the house.
 type ShowOpen struct {
-	Show string `json:"show,omitempty"`
-	Name string `json:"name,omitempty"`
+	// Replace is the draft the screen showed open (ShowDraft.Draft), if
+	// any: a draft with changes not kept is replaced only when named.
+	Replace string `json:"replace,omitempty"`
+	Show    string `json:"show,omitempty"`
+	Name    string `json:"name,omitempty"`
+}
+
+// ShowClose is show.close: the draft the screen showed is put away,
+// changes not kept and all.
+type ShowClose struct {
+	Draft string `json:"draft"`
 }
 
 // ShowSet is show.set: the draft's own settings. Only the fields given
 // change, each obeying Seq. Length 0 is the end of the last timed cue.
 type ShowSet struct {
+	Draft  string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
 	Name   *string  `json:"name,omitempty"`
 	Length *float64 `json:"length,omitempty"`
 	Loop   *bool    `json:"loop,omitempty"`
@@ -1895,6 +1910,7 @@ type ShowSet struct {
 // an area ("" for the show's whole place); Settings are merged over the
 // look's. The reply's Item is the new cue's key.
 type ShowCueAdd struct {
+	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
 	Look     string         `json:"look,omitempty"`
 	Pattern  string         `json:"pattern,omitempty"`
 	Name     string         `json:"name,omitempty"`
@@ -1911,6 +1927,7 @@ type ShowCueAdd struct {
 // change, each obeying Seq on its own; a setting set to null goes back to
 // the pattern's own.
 type ShowCueChange struct {
+	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
 	Cue      string         `json:"cue"`
 	Name     *string        `json:"name,omitempty"`
 	At       *float64       `json:"at,omitempty"`
@@ -1927,29 +1944,33 @@ type ShowCueChange struct {
 
 // ShowCueMove is show.cue.move: the cue goes under Before (on top when "").
 type ShowCueMove struct {
+	Draft  string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
 	Cue    string `json:"cue"`
 	Before string `json:"before,omitempty"`
 }
 
 // ShowPart is show.cue.remove (Cue) and show.act.remove (Act).
 type ShowPart struct {
-	Cue string `json:"cue,omitempty"`
-	Act string `json:"act,omitempty"`
+	Draft string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Cue   string `json:"cue,omitempty"`
+	Act   string `json:"act,omitempty"`
 }
 
 // ShowActAdd is show.act.add: a new act. For 0 runs to the next act.
 type ShowActAdd struct {
-	Name string  `json:"name"`
-	At   float64 `json:"at"`
-	For  float64 `json:"for,omitempty"`
+	Draft string  `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Name  string  `json:"name"`
+	At    float64 `json:"at"`
+	For   float64 `json:"for,omitempty"`
 }
 
 // ShowActChange is show.act.change. Only the fields given change.
 type ShowActChange struct {
-	Act  string   `json:"act"`
-	Name *string  `json:"name,omitempty"`
-	At   *float64 `json:"at,omitempty"`
-	For  *float64 `json:"for,omitempty"`
+	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Act   string   `json:"act"`
+	Name  *string  `json:"name,omitempty"`
+	At    *float64 `json:"at,omitempty"`
+	For   *float64 `json:"for,omitempty"`
 }
 
 // ShowExpect is show.undo: take back the draft's newest change. Expect is
@@ -1993,6 +2014,7 @@ type ShowPutOn struct {
 // Loop loops the rehearsal; Speed is the clock's own speed. It changes
 // nothing but this screen's own frames.
 type Rehearse struct {
+	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
 	Play  *bool    `json:"play,omitempty"`
 	At    *float64 `json:"at,omitempty"`
 	Step  int      `json:"step,omitempty"`

@@ -954,6 +954,7 @@ export interface TryOn {
 }
 
 export interface ShowDraft {
+  draft: string;
   version: string;
   show: string;
   source: 'config' | 'saved' | 'new';
