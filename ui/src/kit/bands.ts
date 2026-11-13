@@ -137,10 +137,10 @@ export function readBands(raw: unknown, perMeter: number): { bands: Band[]; form
   let form: WidthForm | null = null;
   const bands = raw.map((e): Band => {
     const o = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
-    const l = readLength(o['width'], perMeter);
+    const l = readLength(o.width, perMeter);
     if (l && !form) form = { px: l.px, measure: l.measure };
     const width = Math.max(1, Math.round((l?.meters ?? 0) * perMeter));
-    return { color: typeof o['color'] === 'string' ? o['color'] : DARK, width, raw: o, read: width };
+    return { color: typeof o.color === 'string' ? o.color : DARK, width, raw: o, read: width };
   });
   return { bands, form: form ?? { px: true, measure: '' } };
 }
@@ -155,10 +155,10 @@ export function writeBands(bands: readonly Band[], perMeter: number, form: Width
   return bands.map((b) => {
     if (!b.raw) return { color: b.color, width: writeLength(b.width / perMeter, perMeter, form) };
     const out: Record<string, unknown> = { ...b.raw };
-    if (b.color !== b.raw['color']) out['color'] = b.color;
+    if (b.color !== b.raw.color) out.color = b.color;
     if (b.width !== b.read) {
-      const own = readLength(b.raw['width'], perMeter);
-      out['width'] = writeLength(b.width / perMeter, perMeter, own ? { px: own.px, measure: own.measure } : form);
+      const own = readLength(b.raw.width, perMeter);
+      out.width = writeLength(b.width / perMeter, perMeter, own ? { px: own.px, measure: own.measure } : form);
     }
     return out;
   });

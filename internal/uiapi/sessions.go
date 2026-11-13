@@ -74,6 +74,8 @@ type session struct {
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).
 	try atomic.Pointer[tryOn]
+	// show is its draft show and rehearsal, while one is open (show.go).
+	show atomic.Pointer[showDraft]
 	// state, life and stale are markMu's (marks.go): live, dropped or
 	// gone; how many times it was evicted; and whether it came back since
 	// its last command, whose undo then starts again.
@@ -333,7 +335,7 @@ func (t *sessions) connected() []ScreenInfo {
 // public name, if it is a screen of this server's run that is still known;
 // its session id is never recorded or sent.
 func (t *sessions) source(b journal.By) Source {
-	out := Source{Kind: string(b.Kind), Label: b.Name()}
+	out := Source{Kind: string(b.Kind), Label: b.Name(), Timed: b.Timed}
 	if screen, instance, ok := strings.Cut(b.Session, "@"); b.Kind == journal.KindScreen && ok && instance == t.instance {
 		t.mu.Lock()
 		if s := t.screens[screen]; s != nil {

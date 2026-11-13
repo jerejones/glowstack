@@ -46,8 +46,9 @@ import { changeTryOn, useLock } from './lock.ts';
 import { useShownTryOn } from './putting.ts';
 import { useEdits, partOf } from './edits.ts';
 import { WORDS } from './tryWords.ts';
-import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
+import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
+import { LOOK_GONE, lookIsOn } from '../app/page.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -59,8 +60,6 @@ const STRIP_WORDS = { working: null, not_wired: CONDITION_WORDS.not_wired, repai
 export type PickerForm = 'try' | 'look' | 'tonight';
 
 const SAY = {
-  lookIsOn: (name: string) => `${name} is on`,
-  noLook: 'That look is no longer on',
   noLookWhy: 'It ended or was taken off. Tonight shows what is on now.',
   unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
 };
@@ -87,20 +86,18 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
-  const chosen = form !== 'tonight' && subject && (subject.place.targets?.length ?? 0) === 1 && (subject.place.except?.length ?? 0) === 0 ? subject.place.targets?.[0]?.id : null;
+  const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
-  // The place that holds it with the fewest strips: the nearest, not Everything.
-  const parentOfChosen = chosen?.startsWith('run:')
-    ? (rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen)).sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null)
-    : null;
+  // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
+  const parent = parentOfChosen(rows, chosen);
   useEffect(() => {
     if (opened.current || !subject || rows.length === 0) return;
     opened.current = true;
-    if (parentOfChosen) setOpen(parentOfChosen);
+    if (parent) setOpen(parent);
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
-  }, [subject, rows.length, parentOfChosen]);
+  }, [subject, rows.length, parent]);
   const busy = form === 'try' ? edits.busy(partOf('place', look?.item ?? '')) : moving.busy;
   // The try-on's lock (phone/lock.ts) for its form. From Tonight a row only
   // opens a screen: it changes no lights, so it stays live.
@@ -128,7 +125,7 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
       });
     }
   };
-  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? SAY.lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
+  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
   const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
     const on = id === chosen;
@@ -210,7 +207,7 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
         <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
       ) : form === 'look' && !onHouse ? (
         <div className={styles.none}>
-          <p className={cx(text.h)}>{SAY.noLook}</p>
+          <p className={cx(text.h)}>{LOOK_GONE}</p>
           <p className={cx(text.b, styles.sub)}>{SAY.noLookWhy}</p>
         </div>
       ) : (

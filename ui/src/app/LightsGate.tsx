@@ -21,6 +21,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useLink } from '../api/connection.ts';
 import type { Shell } from './routes.ts';
+import { lostWords } from './lostWords.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import styles from './LightsGate.module.css';
@@ -56,7 +57,7 @@ export function LightsGate({ shell, children }: { shell: Shell; children: ReactN
   const value: Lights =
     link.kind === 'open'
       ? { live: true, stale: false, reason: null }
-      : { live: false, stale: link.kind === 'lost', reason: link.kind === 'lost' ? `${WORDS.reconnecting} ${link.tooMany ?? WORDS.reconnectingWhy(shell)}` : WORDS.connecting };
+      : { live: false, stale: link.kind === 'lost', reason: link.kind === 'lost' ? `${WORDS.reconnecting} ${lostWords(link, shell).why}` : WORDS.connecting };
   return <Gate.Provider value={value}>{children}</Gate.Provider>;
 }
 
@@ -83,14 +84,15 @@ export function GateRegion({ children }: { children: ReactNode }) {
  */
 export function ConnectionBar({ shell }: { shell: Shell }) {
   const link = useLink();
+  const { lookedAt, why } = lostWords(link, shell);
   return (
     <div className={styles.slot} data-shell={shell} role="status">
       {link.kind === 'lost' && (
         <p className={cx(text.b, styles.bar)}>
           <Icon name="retry" className={cx(styles.spin)} />
           <span>
-            <strong>{WORDS.reconnecting}</strong> {link.seen && link.since !== null && `${WORDS.lookedAt(link.since)} `}
-            {link.tooMany ?? WORDS.reconnectingWhy(shell)}
+            <strong>{WORDS.reconnecting}</strong> {lookedAt && `${lookedAt} `}
+            {why}
           </span>
         </p>
       )}

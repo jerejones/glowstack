@@ -38,7 +38,7 @@ import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import { InCard, LookCard, LookLine, outward, Over, thumbFor, useNow, useTakeOff, withLeaving, type Acts } from './Tonight.tsx';
-import { cardForm, favoritesRow, fold, onTheHouse, percent } from './tonight.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack } from './tonight.ts';
 import { UndoButton } from './UndoButton.tsx';
 import { useSite } from './useSite.ts';
 import styles from './DashCard.module.css';
@@ -84,7 +84,6 @@ export function DashCard() {
       </p>
     );
   } else {
-    const { full, folded } = fold(withLeaving(looks, leaving));
     const acts: Acts = { takeOff, errors };
     const one = (l: HouseLook, line: boolean) => {
       const props = { look: l, of: thumbFor(l, library?.looks), place: placeLine(l.place, { places: site?.places ?? null }), now, stale, acts, leaving: leaving.has(l.id) };
@@ -93,16 +92,10 @@ export function DashCard() {
     };
     body = (
       <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-        {full.map((l, i) => (
+        {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
           <li key={l.id} data-look={l.id}>
-            {i > 0 && <Over />}
-            {one(l, false)}
-          </li>
-        ))}
-        {folded.map((l, i) => (
-          <li key={l.id} data-look={l.id}>
-            {i === 0 && <Over more={folded.length} />}
-            {one(l, true)}
+            {over && <Over words={over} />}
+            {one(l, kind === 'line')}
           </li>
         ))}
       </ol>

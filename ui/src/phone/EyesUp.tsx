@@ -26,7 +26,6 @@ import { useHeldValue } from '../kit/useHeldValue.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
 import { restColors } from '../api/thumbs.ts';
-import { useLights } from '../app/LightsGate.tsx';
 import { closeTo } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -36,7 +35,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { Guarded, useGated, type Report } from '../kit/control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
-import { axisOf, brightnessAt, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
+import { axisOf, brightnessAt, problemLine, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
 import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
@@ -62,8 +61,6 @@ const SAY = {
   answerFirst: 'Answer the question first.',
   siteFailed: (why: string) => `Speed could not be read: the house's settings did not load. ${why}`,
   tryAgain: 'Try again',
-  atMost: 'It is at 100%',
-  atLeast: 'It is at 0%',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
 };
 
@@ -73,7 +70,29 @@ export function EyesUp({ id }: { id: string }) {
   useWakeLock();
   if (d.look === null) return <Gone />;
   if (d.look === undefined) return <Shape kind="task" />;
-  return <Dimmer d={d} look={d.look} />;
+  return <Screen d={d} look={d.look} />;
+}
+
+/**
+ * Screen is Eyes up's window: the surface, then Undo and Done. The two
+ * buttons are outside the surface, so Undo's question (a dialog drawn
+ * elsewhere in the page) is not under the surface in React's tree either,
+ * and the surface's guard judges only what is on it. While the question
+ * is open the surface is inert (asking).
+ */
+function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className={styles.screen}>
+      <div className={styles.frame}>
+        <Dimmer d={d} look={look} asking={asking} />
+        <div className={styles.buttons}>
+          <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />
+          <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** What a drag began with: where, and the values then. */
@@ -90,21 +109,30 @@ interface Grip {
   report: Report;
 }
 
-function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
-  const lights = useLights();
+function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: boolean }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
   // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
-  const [asking, setAsking] = useState(false);
   const gate = useGated({ changesLights: true, disabled: asking ? SAY.answerFirst : null });
   const library = useTopic('looks');
   const practice = useTopic('server')?.practice ?? false;
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
-  // What each shows: the server's value, except during its own gesture (useHeldValue, WP5.11); the
-  // link closing ends the gesture. A rate that goes only on release shows the drag and is sent on lift.
-  const hb = useHeldValue(Math.round(Number(d.values['brightness'] ?? look.brightness) * 100));
-  const hr = useHeldValue(rate ? rateValue(rate, d.values, d.schema) : null);
+  // What each shows, and what each sends: the gesture's one owner (kit/gesture.ts, through useHeldValue) shows
+  // the server's value except during its own gesture, sends its steps (a rate that goes only on release, its
+  // end alone), and retires what waits when the gesture is abandoned by any route: the link lost, the window
+  // blurred, the screen left, or Undo's question open (inert).
+  const hb = useHeldValue(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
+    send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
+    inert: asking,
+  });
+  const hr = useHeldValue<number | null>(rate ? rateValue(rate, d.values, d.schema) : null, {
+    send: (x, end) => {
+      if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
+    },
+    release: rate?.release ?? false,
+    inert: asking,
+  });
   const bright = hb.value;
   const rateNow = hr.value;
   const grip = useRef<Grip | null>(null);
@@ -112,31 +140,15 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const dragged = useRef(false);
   const shownRate = rateNow;
 
-  const setBright = (pct: number, end: boolean) => {
-    hb.move(pct);
-    d.set({ brightness: pct / 100 }, end);
-    if (end) hb.end();
-  };
-  const setRate = (r: MainRate, x: number, end: boolean) => {
-    hr.move(x);
-    if (!r.release || end) d.set({ [r.key]: writeRateValue(r, x) }, end);
-    if (end) hr.end();
-  };
+  const setBright = (pct: number, end: boolean) => (end ? hb.end(pct) : hb.move(pct));
+  const setRate = (_r: MainRate, x: number, end: boolean) => (end ? hr.end(x) : hr.move(x));
 
   const live = !gate.inert;
-  // The surface acts only by its own drags and keys, judged by permits taken when each began (take,
-  // report). Its guard records gestures but judges no click: a click under it belongs to a control with
-  // its own guard, or to Undo's question, which is drawn elsewhere in the page but under this surface
-  // in React's tree, and must stay answerable while the surface is inert.
-  const { onClickCapture: _click, onSubmitCapture: _submit, ...surfaceGuard } = gate.guard;
   // The link went while a finger was down: the drag ends, and nothing more is sent.
   // Inert (the link lost, or a question open): a drag under way ends, nothing more is sent, and the
   // values are the server's again.
   useEffect(() => {
-    if (live) return;
-    grip.current = null;
-    hb.cancel();
-    hr.cancel();
+    if (!live) grip.current = null;
   }, [live]);
 
   const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
@@ -163,7 +175,6 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const surface = {
     // In the capture phase: an arrow button (React Aria) stops its pointerdown from bubbling.
     onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
-      gate.guard.onPointerDownCapture(e);
       // Only the surface's own: a dialog's touches reach it through React's tree from elsewhere in the page.
       if (!own(e)) return;
       if (!live || grip.current || e.button > 0) return;
@@ -206,26 +217,28 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
   // and a look whose still frame is mostly dark (a sparkle) still shows its color.
-  const problem = d.errors['brightness'] ?? (rate ? d.errors[rate.key] : undefined) ?? null;
+  const problem = problemLine(d.errors, rate?.key ?? null);
   const colors = sprite ? restColors(sprite, 6).map(full).filter((c) => c !== null) : null;
   if (colors?.length === 1) colors.push(colors[0]!);
   const speedWords = rate && shownRate !== null ? rateWords(rate, shownRate) : null;
   return (
-    <div className={cx(styles.screen, !live && styles.off)}>
+    <Guarded guard={gate.guard}>
       <div
-        className={styles.surface}
+        className={cx(styles.surface, !live && styles.off)}
         tabIndex={0}
         role="group"
         aria-label={SAY.surface(look.name)}
         aria-describedby="eyes-now eyes-speed"
         onKeyDown={onKey}
-        {...surfaceGuard}
         {...surface}
         data-eyes-surface
       >
-        <Heading className={cx(text.cap, styles.title)}>
-          {look.name} · {look.place.name}
-        </Heading>
+        {/* The look's name is the screen's heading; its place is said beside it, on the same line. */}
+        <div className={cx(text.cap, styles.title)}>
+          <Heading className={cx(text.cap, styles.titleName)}>{look.name}</Heading>
+          <span aria-hidden="true">·</span>
+          <span>{look.place.name}</span>
+        </div>
         {/* Practice mode, in the night palette: this screen covers the column's cool bar (P10a.1). */}
         {practice && (
           <p className={cx(text.m, styles.title)} data-practice>
@@ -254,9 +267,9 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
         )}
         <div className={styles.middle}>
           <div className={styles.axis}>
-            <Arrow icon="up" label={SAY.brighter} disabled={bright >= 100 ? SAY.atMost : null} onPress={() => step('up')} />
+            <Arrow icon="up" label={SAY.brighter} onPress={() => step('up')} />
             <span className={styles.gap} />
-            <Arrow icon="down" label={SAY.dimmer} disabled={bright <= 0 ? SAY.atLeast : null} onPress={() => step('down')} below />
+            <Arrow icon="down" label={SAY.dimmer} onPress={() => step('down')} below />
           </div>
           <div data-eyes-column className={styles.column} style={vars({ '--at': `${bright}%`, '--look': colors?.length ? `linear-gradient(0deg, ${colors.map((c) => cssColor(...c)).join(', ')})` : 'var(--lit-warm)' })} aria-hidden="true">
             <span className={styles.lit} />
@@ -266,8 +279,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
             {rate && (
               <>
                 <div className={styles.pair}>
-                  <Arrow icon="left" label={SAY.slower} disabled={null} onPress={() => step('left')} bare />
-                  <Arrow icon="right" label={SAY.faster} disabled={null} onPress={() => step('right')} bare />
+                  <Arrow icon="left" label={SAY.slower} onPress={() => step('left')} bare />
+                  <Arrow icon="right" label={SAY.faster} onPress={() => step('right')} bare />
                 </div>
                 <span className={cx(text.h, styles.word)}>{SAY.speedName}</span>
                 <span id="eyes-speed" className={cx(text.h, styles.speed)} aria-live="polite">
@@ -283,12 +296,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
           <span className={styles.pct}>%</span>
         </p>
         {!live && !asking && <p className={cx(text.b, styles.reason)}>{gate.why}</p>}
-        <div className={styles.buttons}>
-          <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />
-          <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
-        </div>
       </div>
-    </div>
+    </Guarded>
   );
 }
 
@@ -310,17 +319,17 @@ function full(c: readonly [number, number, number]): [number, number, number] | 
 /**
  * An arrow of the screen: a button, so the keyboard and a screen reader
  * have each step. It changes the lights, so it reports through the kit's
- * guard and is inert with the link; its limit is a reason, said to
- * assistive technology (the screen has no room for a line under it).
+ * guard and is inert with the link. At a limit (100%, 0%) a press changes
+ * nothing; the arrow stays able, so nothing is disabled without its reason.
  */
-function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: { icon: IconName; label: string; disabled: string | null; onPress: () => void; below?: boolean; bare?: boolean }) {
-  const g = useGated({ changesLights: true, disabled });
+function Arrow({ icon, label, onPress, below = false, bare = false }: { icon: IconName; label: string; onPress: () => void; below?: boolean; bare?: boolean }) {
+  const g = useGated({ changesLights: true });
   return (
     <Guarded guard={g.guard}>
       <AriaButton
         className={cx(text.h, styles.arrow, bare && styles.bare)}
         isDisabled={g.isDisabled}
-        aria-label={g.why ? `${label}: ${g.why}` : label}
+        aria-label={label}
         onPress={g.report(onPress)}
       >
         {!below && <Icon name={icon} size={26} />}
@@ -335,26 +344,23 @@ function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: 
 function Retry({ onPress }: { onPress: () => void }) {
   const g = useGated({});
   return (
-    <span {...g.guard}>
+    <Guarded guard={g.guard}>
       <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={g.report(onPress)}>
         {SAY.tryAgain}
       </AriaButton>
-    </span>
+    </Guarded>
   );
 }
 
-/** Done: back to Adjust. It changes no light, so it stays usable with the link down (data-stays-live). */
+/** Done: back to Adjust. It changes no light, so it stays usable with the link down. */
 function Done({ onPress }: { onPress: () => void }) {
   const g = useGated({});
   return (
-    // The mark is outside its guard, as the kit's own (a palette's star): the surface's guard leaves it to this one.
-    <span className={styles.doneWrap} data-stays-live>
-      <span className={styles.doneWrap} {...g.guard}>
-        <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
-          {SAY.done}
-        </AriaButton>
-      </span>
-    </span>
+    <Guarded guard={g.guard}>
+      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
+        {SAY.done}
+      </AriaButton>
+    </Guarded>
   );
 }
 

@@ -46,10 +46,13 @@ import { Ladder } from '../kit/Ladder.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import type { PickEvent } from '../house/house.ts';
 import { WORDS } from './tryWords.ts';
-import { aboutPlace, lightAt, lookHere, placeLight, rungIndex, sample, stripOf, tapped, type PlaceLight, type StripMeasure } from './place.ts';
+import { aboutPlace, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
+import { CHECKING, useClaim } from './claim.ts';
+import { placeLine } from './why.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from './UndoButton.tsx';
 import { useSite } from './useSite.ts';
+import { lightTitle as lightName } from '../app/page.ts';
 import styles from './Place.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -65,14 +68,12 @@ const SAY = {
   quickOn: (color: string, place: string) => `${color} on ${place}`,
   chooseFor: (place: string) => `Choose a look for ${place}`,
   whyDark: 'Why is this dark?',
-  darkHere: (why: string | null) => (why ? `Dark here: ${why}` : 'Dark here.'),
-  partDark: (why: string | null) => (why ? `Part of this place is dark: ${why}` : 'Part of this place is dark.'),
-  notKnown: 'Whether it is lit is not known yet: nothing has been sent to it since the last change.',
+  whyUnknown: 'Why is this not known?',
+  underneath: (claim: string) => `Underneath · ${claim}`,
   light: 'Light',
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
   showLight: 'Show this light',
   noSuchLight: (n: number) => `This strip's lights are numbered 1 to ${n.toLocaleString('en-US')}.`,
-  lightTitle: (strip: string, n: number) => `${strip} · light ${n.toLocaleString('en-US')}`,
   details: 'Details',
   strip: 'Strip',
   place: 'Place',
@@ -126,67 +127,17 @@ function useLight(pixel: number | null, gen: number | undefined): Light | string
   return pixel === null ? null : got;
 }
 
-/** measureStrips names the strips whose measured light a place (or a light's strip) is made of. */
-function measureStrips(site: Site, place: string | undefined, light: Light | string | null): string[] {
-  if (light && typeof light === 'object') return light.strip >= 0 ? [site.strips?.[light.strip]?.id ?? ''].filter(Boolean) : [];
-  if (place === undefined) return [];
-  const p = site.places?.find((x) => x.id === place);
-  if (p) return [...new Set([...(p.strips ?? []), ...(p.partial ?? [])])].map((i) => site.strips?.[i]?.id ?? '').filter(Boolean);
-  const s = site.strips?.find((x) => x.place === place || x.id === place);
-  return s ? [s.id] : [];
-}
-
 /**
- * usePlaceLight is what WP2's light path measures for a place's strips
- * (GET /why?strip=, a claim with a frame behind it; decision 20), added
- * up (place.ts, placeLight). It is read again when a look, a dimmer or a
- * strip changes, and, while any light is not known yet, once a second for
- * a few seconds. null while it is first read.
+ * claimQuery is what the light path is asked about for a place's screen:
+ * one light, the place's lights exactly (part of a strip included), or a
+ * strip (WP4 review 2, R1). null while a light's details are on their way.
  */
-function usePlaceLight(ids: readonly string[]): PlaceLight | null {
-  const looks = useTopic('house')?.looks ?? [];
-  const dimmers = useTopic('dimmers');
-  const strips = useTopic('strips');
-  const key = JSON.stringify([
-    ids,
-    looks.map((l) => [l.id, l.brightness, l.place.spans, l.see_through]),
-    dimmers && [dimmers.house.level, (dimmers.zones ?? []).map((z) => z.level)],
-    (strips?.strips ?? []).map((x) => [x.condition, x.answers]),
-  ]);
-  const [got, setGot] = useState<{ key: string; light: PlaceLight } | null>(null);
-  useEffect(() => {
-    if (ids.length === 0) return;
-    let alive = true;
-    let tries = 0;
-    const read = async () => {
-      const ms = await Promise.all(
-        ids.map(async (id): Promise<StripMeasure | null> => {
-          const r = await fetch(apiURL(pageAPIBase(document), `why?strip=${encodeURIComponent(id)}`));
-          if (!r.ok) {
-            await r.text(); // read, or the request stays open
-            return null;
-          }
-          const w = (await r.json()) as Why & { unknown?: number };
-          const block = (w.steps ?? []).find((st) => st.status === 'blocking' && st.step !== 'house');
-          // A step that stops its light is a fact (not wired, a dimmer at 0%): with nothing lit, the strip is
-          // dark, though no light of it can be measured (an unwired strip's are all unknown).
-          const unknown = block && w.lit === 0 ? 0 : (w.unknown ?? 0);
-          return { id, lights: w.lights, lit: w.lit, unknown, block: block?.title ?? null };
-        }),
-      );
-      if (!alive) return;
-      const known = ms.filter((m): m is StripMeasure => m !== null);
-      const light = known.length === ms.length ? placeLight(known) : ({ kind: 'unknown' } as const);
-      setGot({ key, light });
-      // Not known yet (no frame since the change): read again shortly, a few times.
-      if (light.kind === 'unknown' && tries++ < 8) setTimeout(() => alive && void read().catch(() => undefined), 1000);
-    };
-    void read().catch(() => alive && setGot({ key, light: { kind: 'unknown' } }));
-    return () => {
-      alive = false;
-    };
-  }, [key]);
-  return got?.light ?? null;
+function claimQuery(site: Site, place: string | undefined, pixel: number | null, light: Light | string | null): string | null {
+  if (pixel !== null) return light && typeof light === 'object' ? `light=${pixel}` : null;
+  if (place === undefined) return null;
+  if (site.places?.some((x) => x.id === place)) return `place=${encodeURIComponent(place)}`;
+  const s = site.strips?.find((x) => x.place === place || x.id === place);
+  return s ? `strip=${encodeURIComponent(s.id)}` : null;
 }
 
 /** nameOf is a place's (or a strip's) name. */
@@ -210,11 +161,12 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const lightTitle = (() => {
     if (!site || typeof light !== 'object' || light === null || light.strip < 0) return null;
     const s = site.strips?.[light.strip];
-    return s ? SAY.lightTitle(s.name, light.number) : null;
+    return s ? lightName(s.name, light.number) : null;
   })();
   useTitle(typeof light === 'string' ? SAY.noLightTitle : lightTitle);
 
-  const measured = usePlaceLight(site ? measureStrips(site, asked, pixel === null ? null : light) : []);
+  // What the place gives is the server's claim for the house as it is now (claim.ts), never worked out here.
+  const claim = useClaim(site ? claimQuery(site, asked, pixel, light) : null);
   if (!site) return <Shape kind="list" />;
   // A light's details are on their way: the house stays (it was just pressed), the rest is its shape in gray.
   if (pixel !== null && light === null) {
@@ -253,7 +205,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const isStrip = !placeDoc && strip !== null && (strip.place === place || strip.id === place);
   const spans: [number, number][] = lightInfo ? [[lightInfo.pixel, lightInfo.pixel]] : (placeDoc?.spans ?? (strip && isStrip ? [[strip.first, strip.last]] : [])).map(([a, b]) => [a, b]);
   const name = nameOf(site, place);
-  const title = lightInfo && lightStrip ? SAY.lightTitle(lightStrip.name, lightInfo.number) : name;
+  const title = lightInfo && lightStrip ? lightName(lightStrip.name, lightInfo.number) : name;
   const zoneName = (id: string) => site.zones?.find((z) => z.id === id)?.name ?? null;
   const zoneOfPlace = placeDoc?.zone ?? (isStrip ? strip?.zone : undefined);
   const isZone = site.zones?.some((z) => z.place === place) ?? false;
@@ -261,8 +213,11 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null });
   const rows = sample(spans, house?.looks);
   const rung = strip ? rungIndex(strip, place) : -1;
-  // Dark, or part dark, as measured: the reason, and the strip whose light path explains it.
-  const dark = measured && (measured.kind === 'dark' || measured.kind === 'part') ? measured : null;
+  // Each look's line is its own claim over exactly these lights; the place's line is the claim over all of
+  // them, with the first step that stops its light and a dark strip whose light path explains it.
+  const why = claim.kind === 'ok' ? claim.why : null;
+  const lookClaim = (id: string) => (why?.looks ?? []).find((l) => l.id === id) ?? null;
+  const line = placeLine(claim);
 
   const go = (to: string) => navigate(to, { replace: true });
   const onPick = (e: PickEvent) => {
@@ -314,6 +269,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {strip && rung >= 0 && !lightInfo && (
         <div className={cx(styles.ladder)}>
           <Ladder
+            showChosen
             label={SAY.ladder}
             rungs={(strip.ladder ?? []).map((r) => ({ id: r.place, label: r.name }))}
             value={(strip.ladder ?? [])[rung]?.place ?? place}
@@ -328,11 +284,13 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
         <ul className={cx(styles.sample)} aria-label={WORDS.showingHere}>
           {rows.length === 0 && <li className={cx(text.b, styles.about)}>{SAY.nothing}</li>}
           {rows.map((r, i) => (
-            <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under)}>
+            <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under)} data-look={r.id}>
               <LookRibbon of={thumbFor({ look: r.look }, library?.looks)} width={i === 0 ? 44 : 36} height={i === 0 ? 30 : 24} />
               <span className={cx(styles.sampleWords)}>
                 <span className={cx(text.b, styles.sampleName)}>{r.name}</span>
-                <span className={cx(text.m, styles.sampleHere)}>{lookHere(r, i === 0, measured?.kind ?? null)}</span>
+                <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
+                  {i === 0 ? (lookClaim(r.id)?.text ?? CHECKING) : SAY.underneath(lookClaim(r.id)?.text ?? CHECKING)}
+                </span>
                 {offs.errors[r.id] && (
                   <span className={cx(text.m, styles.error)} role="alert">
                     {offs.errors[r.id]}
@@ -347,16 +305,26 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
             </li>
           ))}
         </ul>
-        {dark && (
-          <>
-            <p className={cx(text.b, styles.darkLine)}>{dark.kind === 'dark' ? SAY.darkHere(dark.why) : SAY.partDark(dark.why)}</p>
-            <Link to={pathTo('why-strip', { strip: dark.strip })} className={cx(text.b, styles.why)}>
-              <Icon name="alert" size={18} />
-              {SAY.whyDark}
-            </Link>
-          </>
+        {/* The place's own line: the server's sentence, with the first step that stops its light (why.ts, placeLine). */}
+        {line.kind === 'checking' ? (
+          <p className={cx(text.b, styles.about)} data-claim="checking">
+            {CHECKING}
+          </p>
+        ) : (
+          line.kind !== 'none' && (
+            <>
+              <p className={cx(text.b, line.kind === 'unknown' ? styles.about : styles.darkLine)} data-claim={line.kind} data-version={line.version}>
+                {line.says}
+              </p>
+              {line.why && (
+                <Link to={pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
+                  <Icon name="alert" size={18} />
+                  {line.why.asks === 'unknown' ? SAY.whyUnknown : SAY.whyDark}
+                </Link>
+              )}
+            </>
+          )
         )}
-        {measured?.kind === 'unknown' && <p className={cx(text.b, styles.about)}>{SAY.notKnown}</p>}
 
         {lightInfo && <Details light={lightInfo} site={site} />}
 

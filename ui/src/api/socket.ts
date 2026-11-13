@@ -54,9 +54,14 @@ export const CHECKING_MS = 1500;
  * pong on the same socket opens it again (a slow link's first answers).
  */
 export const RESTART_MS = 5000;
-/** How often the client checks; a check more than LATE_CHECK_MS after the last is an uncertainty. */
+/**
+ * How often the client checks. A check that runs late (a busy device, a
+ * throttled tab) is no uncertainty: the monotonic clock ran meanwhile, so
+ * the evidence's age is exact at every check and every press, and the 3 s
+ * rule shuts the gate if the evidence grew old. What a late check cannot
+ * show, a sleep the monotonic clock did not count, the tripwire shows.
+ */
 export const WATCHDOG_MS = 250;
-export const LATE_CHECK_MS = 1000;
 /**
  * The wall clock running this much further than the monotonic clock
  * between two checks means the device slept with its monotonic clock
@@ -251,8 +256,7 @@ export function connect(o: ConnectOptions): Connection {
     if (o.store.getSnapshot().status.kind === 'open') o.store.setStatus({ kind: 'checking' });
   };
 
-  // uncertain: a new socket, a resume, the page shown, a late check, the
-  // tripwire. The evidence no longer counts: the floor rises to the ping
+  // uncertain: a new socket, a resume, the page shown, the tripwire. The evidence no longer counts: the floor rises to the ping
   // sent now, and only its answer, or a later one's, opens the gate.
   const uncertain = (lv: Liveness, t: number) => {
     lv.floor = lv.next;
@@ -261,15 +265,17 @@ export function connect(o: ConnectOptions): Connection {
     ping(lv, t);
   };
 
-  // observe notes a check at t: late, or with the wall clock run ahead, it
-  // is an uncertainty.
+  // observe notes a check at t: with the wall clock run ahead of the
+  // monotonic one (a sleep it did not count, or the clock set forward), it
+  // is an uncertainty. A late check alone is not: it is the device's news,
+  // not the link's (see WATCHDOG_MS).
   const observe = (lv: Liveness, t: number) => {
     const w = wall();
     const gap = t - lv.checkMono;
-    const late = gap > LATE_CHECK_MS || w - lv.checkWall - gap > TRIPWIRE_MS;
+    const tripped = w - lv.checkWall - gap > TRIPWIRE_MS;
     lv.checkMono = t;
     lv.checkWall = w;
-    if (late) uncertain(lv, t);
+    if (tripped) uncertain(lv, t);
   };
 
   // pong: the hub answered. It counts only for a ping this socket sent at

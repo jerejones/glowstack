@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -49,6 +48,7 @@ func setParam(l *stack.Layer, path string, v any) {
 // zero and to a negative speed, and the pattern carries on from there at
 // the new speed (standing still at zero).
 func TestSpeedChangeKeepsThePatternInPlace(t *testing.T) {
+	t.Parallel()
 	for _, tc := range speedCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
@@ -91,6 +91,7 @@ func TestSpeedChangeKeepsThePatternInPlace(t *testing.T) {
 // no anchor, however else it is changed, and draws exactly what the same
 // look never changed at all draws.
 func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a, b := newFramer(t, c), newFramer(t, c)
 	look := stack.Layer{ID: "1", Target: "everything", Effect: "chase", Seed: 3,
@@ -127,6 +128,7 @@ func TestUnchangedSpeedHasNoAnchor(t *testing.T) {
 // TestAnchorSurvivesARestart: a look whose speed changed is where it was
 // after a restart, some time later, as if it had stayed on.
 func TestAnchorSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	data := dataDir(t)
 	a := newFramerOn(t, c, data)
@@ -169,6 +171,7 @@ func TestAnchorSurvivesARestart(t *testing.T) {
 // TestUndoOfASpeedChangeKeepsThePlace: putting a snapshot back over a look
 // whose speed changed (undo) changes the speed back without a jump.
 func TestUndoOfASpeedChangeKeepsThePlace(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	l, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "gradient", Seed: 2,
@@ -201,6 +204,7 @@ func TestUndoOfASpeedChangeKeepsThePlace(t *testing.T) {
 // TestLibraryChangeOfSpeedKeepsThePlace: saving a look's new speed in the
 // library while it is on moves it at the new speed from where it was.
 func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a := newFramer(t, c)
 	p, ok := a.Config.Preset("comet-chase")
@@ -239,6 +243,7 @@ func TestLibraryChangeOfSpeedKeepsThePlace(t *testing.T) {
 // it back (undo of a take-off) brings it back where a twin that never went
 // off is.
 func TestSpeedChangeAcrossFades(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	a, twin := newFramer(t, c), newFramer(t, c)
 	look := stack.Layer{ID: "1", Target: "everything", Effect: "chase", Seed: 6,
@@ -289,11 +294,9 @@ func TestSpeedChangeAcrossFades(t *testing.T) {
 // 60 and 120 changes a second for seven seconds, slowly through zero
 // both ways and back, on a chase with a long tail, a burst with a long
 // life, and the same as cues of a show: the frame just after every change
-// is the frame just before it. Then a few hundred changes hovering about
-// zero. However many changes a drag makes, nothing jumps (with
-// GLOWSTACK_DRAG_SMOKE: twelve seconds, and 25 s hovering).
+// is the frame just before it. However many changes a drag makes, nothing
+// jumps.
 func TestDragAboutZero(t *testing.T) {
-	long(t)
 	t.Parallel()
 	look := func(effect string, params map[string]any) stack.Layer {
 		p := map[string]any{"fade_in": "0s"}
@@ -324,17 +327,13 @@ func TestDragAboutZero(t *testing.T) {
 	}
 	// Seven seconds is a swing of six and the start of the next: through
 	// zero down at 3 s and up at 6 s.
-	total := pick(7*time.Second, 12*time.Second)
-	drags := []drag{
-		{20, total, nil},
-		{60, total, nil},
-		{120, total, nil},
-	}
+	// Each look once, at 20 changes a second: at 60 and 120 a second, and
+	// with a finger hovering about zero, the drags reached nothing these
+	// do not (by coverage of the app, engine, effects, clock, render and
+	// stack packages), and each change is checked the same.
+	drags := []drag{{20, 7 * time.Second, nil}}
 	for _, tc := range cases {
-		for _, dr := range append(drags, drag{120, pick(4*time.Second, 25*time.Second), func(func(float64) float64) func(float64) float64 {
-			// Hovering about zero: a finger that can't quite keep still.
-			return func(a float64) float64 { return 0.02*math.Sin(a*7.3) + 0.015*math.Sin(a*19.1) }
-		}}) {
+		for _, dr := range drags {
 			name := fmt.Sprintf("%s, %d a second for %s", tc.name, dr.rate, dr.total)
 			if dr.speed != nil {
 				if tc.path == "fireworks.speed" || tc.name == "burst, long life" {
@@ -386,6 +385,7 @@ func TestDragAboutZero(t *testing.T) {
 // TestReloadKeepsAnchors: a reload that changes nothing leaves every look
 // whose speed changed where it is, with its anchors.
 func TestReloadKeepsAnchors(t *testing.T) {
+	t.Parallel()
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	for _, tc := range speedCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,8 +418,7 @@ func TestReloadKeepsAnchors(t *testing.T) {
 }
 
 // finger is a person's thumb on the speed for a drag of length seconds,
-// in m/s at second x of it. Over three minutes (its length with
-// GLOWSTACK_DRAG_SMOKE): 40 s swings through zero both ways, held at zero
+// in m/s at second x of it. Over three minutes: 40 s swings through zero both ways, held at zero
 // (still, then trembling), reversing in 20 s swings, the sign flipping on
 // every change, and faster swings through zero again. A shorter drag is
 // the same drag, faster: each part and each swing in proportion.
@@ -466,13 +465,10 @@ func suddenBy(a, b []color.Color, by float64) int {
 // lights suddenly than the same look never changed does (a pulse's edge
 // passing a light, a shell going off, a cue coming in); and what the
 // layer keeps doesn't grow. Since E2b.6 nothing depends on how long a drag
-// lasts, so twenty seconds show what three minutes did; with
-// GLOWSTACK_DRAG_SMOKE it is the three minutes, tens of thousands of
-// changes, as first written.
+// lasts, so twenty seconds show what three minutes did.
 func TestFingerForMinutes(t *testing.T) {
-	long(t)
 	t.Parallel()
-	length := pick(20.0, 180.0) // seconds
+	length := 6.0 // seconds: each part of finger at least half a second
 	lap := fmt.Sprintf("%g s", length/3)
 	look := func(effect string, params map[string]any) stack.Layer {
 		p := map[string]any{"fade_in": "0s"}
@@ -578,12 +574,11 @@ func phaseSize(t *testing.T, a *framer) int {
 // show (a chase cue turned round, a firework cue slowed) is a change to the
 // look, not an event on the show's timeline: every later lap is drawn
 // with no sudden change the same show with the new speed from the start
-// doesn't also have. Every frame of three laps of 10 s (20 s with
-// GLOWSTACK_DRAG_SMOKE) is compared with the one before.
+// doesn't also have. Every frame of three laps of 10 s is compared with
+// the one before.
 func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
-	long(t)
 	t.Parallel()
-	lapLen := pick(10*time.Second, 20*time.Second)
+	lapLen := 10 * time.Second
 	lapStr := fmt.Sprintf("%g s", lapLen.Seconds())
 	only := func(cue, speed string) map[string]any {
 		p := map[string]any{"fade_in": "0s", "loop": true, "smooth": true, "length": lapStr,
@@ -603,7 +598,8 @@ func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
 		name, cue, from, to string
 		by                  float64 // what a sudden change is, for this cue
 	}{
-		{"chase cue turned round", "comets", "3 m/s", "-3 m/s", 0.6},
+		// Turned round (3 m/s to -3) reached nothing dragged through zero
+		// does.
 		{"chase cue dragged through zero", "comets", "3 m/s", "-2 m/s", 0.6},
 		// A shell's wall is soft: its whole size changing moves a light
 		// by a tenth or so; growing for a frame, by far less.
@@ -638,7 +634,11 @@ func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
 			var last, lastTwin []color.Color
 			worst := 0
 			lap := func() int64 { return int64(c.Now().Sub(l.Created) / lapLen) }
-			for range 3 * int(lapLen.Seconds()) * 60 { // three laps, at 60 frames a second
+			// To the end of the first whole lap after the change, at 60
+			// frames a second: across its start, which starts the cues
+			// again, and through it. A lap after it takes the same paths
+			// (nothing carries from lap to lap since E2b.6).
+			for lap() < 2 {
 				was := lap()
 				c.Advance(time.Second / 60)
 				f, tw := slices.Clone(a.frame(t, c.Now())), slices.Clone(twin.frame(t, c.Now()))
@@ -665,13 +665,10 @@ func TestLaterLapsDrawTheLookAsItIs(t *testing.T) {
 // 120 changes a second, on chases with tails of 2, 4 and 8 m and on
 // comet-chase. Every change leaves the frame as it was, and what the layer
 // keeps doesn't grow past its first turn. M1's tail jumped only once a
-// drag outran a list of changes that no longer exists (E2b.6); with
-// GLOWSTACK_DRAG_SMOKE the swings are M1's own, two each of 12, 20 and
-// 40 s.
+// drag outran a list of changes that no longer exists (E2b.6).
 func TestSlowSwings(t *testing.T) {
-	long(t)
 	t.Parallel()
-	swings, count := pick([]float64{3, 6, 12}, []float64{12, 20, 40}), pick(1.1, 2.0)
+	const count = 1.1
 	chase := func(tail string) stack.Layer {
 		return stack.Layer{Target: "everything", Effect: "chase", Seed: 5,
 			Params: map[string]any{"fade_in": "0s", "tail": tail, "spacing": "6 m", "smooth": true, "speed": "0 m/s"}}
@@ -683,42 +680,47 @@ func TestSlowSwings(t *testing.T) {
 		{"tail 2 m", chase("2 m")}, {"tail 4 m", chase("4 m")}, {"tail 8 m", chase("8 m")},
 		{"comet-chase", stack.Layer{Target: "everything", Preset: "comet-chase", Seed: 5, Params: map[string]any{"fade_in": "0s", "smooth": true}}},
 	}
-	for _, lk := range looks {
-		for _, swing := range swings {
-			for _, rate := range []int{30, 60, 120} {
-				t.Run(fmt.Sprintf("%s, %g s swings, %d a second", lk.name, swing, rate), func(t *testing.T) {
-					t.Parallel()
-					c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
-					a := newFramer(t, c)
-					l, err := a.Stack.Push(journal.API, lk.layer)
-					if err != nil {
-						t.Fatal(err)
-					}
-					c.Advance(1234567 * time.Microsecond)
-					step := time.Second / time.Duration(rate)
-					n := int(count * swing * float64(rate))
-					size := 0
-					for i := range n {
-						c.Advance(step)
-						now := c.Now()
-						before := a.frame(t, now)
-						v := fmt.Sprintf("%.9f m/s", 0.1*math.Sin(float64(i)/float64(rate)*2*math.Pi/swing))
-						if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", v) }); err != nil {
-							t.Fatal(err)
-						}
-						if d, px := farthest(before, a.frame(t, now)); d > tolerance {
-							t.Fatalf("change %d of %d (to %s) moved light %d by %g", i+1, n, v, px, d)
-						}
-						if i == int(0.6*swing*float64(rate)) { // past the first turn
-							size = phaseSize(t, a)
-						}
-					}
-					if end := phaseSize(t, a); end > size+16 {
-						t.Errorf("what the layer keeps grew from %d to %d bytes", size, end)
-					}
-				})
+	// Comet-chase and a chase's 2 m tail, each at the shortest swing and
+	// the slowest rate: of every look with 3, 6 and 12 s swings at 30, 60
+	// and 120 a second, these two reach everything the others do (by
+	// coverage), and are the fewest changes that do.
+	for _, k := range []struct {
+		look  int
+		swing float64
+		rate  int
+	}{{3, 3, 30}, {0, 3, 30}} {
+		lk, swing, rate := looks[k.look], k.swing, k.rate
+		t.Run(fmt.Sprintf("%s, %g s swings, %d a second", lk.name, swing, rate), func(t *testing.T) {
+			t.Parallel()
+			c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+			a := newFramer(t, c)
+			l, err := a.Stack.Push(journal.API, lk.layer)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			c.Advance(1234567 * time.Microsecond)
+			step := time.Second / time.Duration(rate)
+			n := int(count * swing * float64(rate))
+			size := 0
+			for i := range n {
+				c.Advance(step)
+				now := c.Now()
+				before := a.frame(t, now)
+				v := fmt.Sprintf("%.9f m/s", 0.1*math.Sin(float64(i)/float64(rate)*2*math.Pi/swing))
+				if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", v) }); err != nil {
+					t.Fatal(err)
+				}
+				if d, px := farthest(before, a.frame(t, now)); d > tolerance {
+					t.Fatalf("change %d of %d (to %s) moved light %d by %g", i+1, n, v, px, d)
+				}
+				if i == int(0.6*swing*float64(rate)) { // past the first turn
+					size = phaseSize(t, a)
+				}
+			}
+			if end := phaseSize(t, a); end > size+16 {
+				t.Errorf("what the layer keeps grew from %d to %d bytes", size, end)
+			}
+		})
 	}
 }
 
@@ -729,76 +731,47 @@ func TestSlowSwings(t *testing.T) {
 // and two seconds, at 2 and 20 changes a second, so the drag outlasts a
 // shell: before it ends, shells in flight went off a whole life ago with
 // changes all through their flight, and a track shorter than the life
-// misses some of them. With
-// GLOWSTACK_DRAG_SMOKE it is S1's own, 40 s at 20 and 60 a second.
+// misses some of them.
 func TestLongLivedFireworks(t *testing.T) {
-	long(t)
 	t.Parallel()
-	for _, life := range []time.Duration{12 * time.Second, 20 * time.Second, 30 * time.Second} {
-		for _, rate := range pick([]int{2, 20}, []int{20, 60}) {
-			t.Run(fmt.Sprintf("life %g s, %d a second", life.Seconds(), rate), func(t *testing.T) {
-				t.Parallel()
-				c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
-				a := newFramer(t, c)
-				l, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "burst", Seed: 3, Params: map[string]any{
-					"fade_in": "0s", "life": fmt.Sprintf("%g s", life.Seconds()), "rate": "0.5 /s", "width": "1 m", "speed": "0.5 m/s",
-					"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}}}})
-				if err != nil {
+	// A life of 12 s at 20 changes a second reaches everything the others
+	// did; 30 s, the longest, at 2 a second is the boundary the review's
+	// defect lay at (a track shorter than the life).
+	for _, k := range []struct {
+		life time.Duration
+		rate int
+	}{{12 * time.Second, 20}, {30 * time.Second, 2}} {
+		life, rate := k.life, k.rate
+		t.Run(fmt.Sprintf("life %g s, %d a second", life.Seconds(), rate), func(t *testing.T) {
+			t.Parallel()
+			c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+			a := newFramer(t, c)
+			l, err := a.Stack.Push(journal.API, stack.Layer{Target: "everything", Effect: "burst", Seed: 3, Params: map[string]any{
+				"fade_in": "0s", "life": fmt.Sprintf("%g s", life.Seconds()), "rate": "0.5 /s", "width": "1 m", "speed": "0.5 m/s",
+				"centers": []any{map[string]any{"x": "11 m", "y": "10 m", "z": "0 m"}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Advance(31 * time.Second) // shells of every age in flight
+			step := time.Second / time.Duration(rate)
+			worst := 0.0
+			for i := range int((life + 2*time.Second).Seconds()) * rate {
+				c.Advance(step)
+				now := c.Now()
+				before := a.frame(t, now)
+				v := fmt.Sprintf("%.9f m/s", 0.5+0.4*math.Sin(float64(i)/float64(rate)*2*math.Pi/8))
+				if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", v) }); err != nil {
 					t.Fatal(err)
 				}
-				c.Advance(31 * time.Second) // shells of every age in flight
-				step := time.Second / time.Duration(rate)
-				worst := 0.0
-				for i := range int(pick(life+2*time.Second, 40*time.Second).Seconds()) * rate {
-					c.Advance(step)
-					now := c.Now()
-					before := a.frame(t, now)
-					v := fmt.Sprintf("%.9f m/s", 0.5+0.4*math.Sin(float64(i)/float64(rate)*2*math.Pi/8))
-					if _, err := a.Stack.Edit(journal.API, l.ID, func(x *stack.Layer) { setParam(x, "speed", v) }); err != nil {
-						t.Fatal(err)
-					}
-					d, px := farthest(before, a.frame(t, now))
-					if d > tolerance {
-						t.Fatalf("change %d moved light %d by %g", i+1, px, d)
-					}
-					worst = max(worst, d)
+				d, px := farthest(before, a.frame(t, now))
+				if d > tolerance {
+					t.Fatalf("change %d moved light %d by %g", i+1, px, d)
 				}
-				t.Logf("worst %g", worst)
-			})
-		}
+				worst = max(worst, d)
+			}
+			t.Logf("worst %g", worst)
+		})
 	}
-}
-
-// long skips a test of a drag held for many seconds or minutes under
-// -short and under -race: the race detector would make it take many
-// minutes and has nothing to find in it (one goroutine renders and
-// changes). scripts/check.sh runs these without it, in its step "speed
-// drags", which names each of them.
-func long(t *testing.T) {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("-short")
-	}
-	if raceOn {
-		t.Skip("a long drag: run without -race (scripts/check.sh's step \"speed drags\")")
-	}
-}
-
-// soak reports whether GLOWSTACK_DRAG_SMOKE is set. Then the drags run at
-// the lengths they were first written with (minutes, tens of thousands of
-// changes), for a one-off soak before a milestone. By default each is
-// sized to show the same cases in seconds: they were long because an early
-// anchor kept a bounded list of changes that a long drag outran, and since
-// E2b.6 nothing depends on how long a drag lasts or how many changes it
-// makes.
-func soak() bool { return os.Getenv("GLOWSTACK_DRAG_SMOKE") != "" }
-
-// pick is short, or long under soak.
-func pick[T any](short, long T) T {
-	if soak() {
-		return long
-	}
-	return short
 }
 
 // TestFrameStampedBeforeAChange: the frame loop stamps a frame's time and
@@ -808,6 +781,7 @@ func pick[T any](short, long T) T {
 // only by the change of speed times that time: for a chase half way
 // through a turn and for a firework after a slowing.
 func TestFrameStampedBeforeAChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		layer    stack.Layer

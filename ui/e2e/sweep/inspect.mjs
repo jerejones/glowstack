@@ -41,6 +41,14 @@
 //   unreadColor text in a color the browser gives in a form nothing here reads
 //   motion      under reduced motion, an animation still running outside
 //               [data-light]
+//   undescribed a disabled control with no reason given by aria-describedby
+//   outsideGate the screen (main) or an open sheet's heading outside [data-gate]
+//   page        the document's title, the heading shown and every link
+//               that leaves the page, judged in sweep.mjs (title, heading,
+//               deadLinks) against what the route should show
+//
+// targets is stricter than measure.js's: it measures every control the
+// whole page down, disabled ones too.
 //
 // These say what each check looks at. What the sweep guarantees is
 // docs/architecture.md, F4c.2, each sentence with the rows of plants.mjs
@@ -68,8 +76,7 @@ export const THRESHOLDS = Object.freeze({
   clipMinBox: 2, //          px; a box this small or smaller is visually hidden, not clipped
   sidewaysSlack: 1, //       px the page may be wider than the window
   minBox: 1, //              px; a box narrower or shorter is not visible
-  tabStops: 60, //           Tab presses before the focus walk stops
-  settleMs: 2500, //         ms after load before measuring
+  tabStops: 60, //           Tab presses before the focus walk stops: a route's later stops are not read (kit.test.mjs walks all of /kit's)
   // the sweep's own
   fade: 0.995, //            an opacity product under this is faded text
   scale: 0.99, //            a drawn-to-computed size ratio under this is scaled text
@@ -77,7 +84,14 @@ export const THRESHOLDS = Object.freeze({
   overlapShare: 0.25, //     and the share of the smaller box it must cover
   readyStableMs: 300, //     ms a page's structure must hold still before it is first measured
   readyCapMs: 8000, //       ms the sweep waits for that before reporting the screen incomplete
+  shadowReach: 64, //        px a box shadow is taken to reach beyond its box, when deciding what paints under words
+  exactSlack: 1, //          channel steps a backdrop's pixels may differ from its styles by (rounding), when judging from styles
   checkRounds: 3, //         rounds of pictures before a text's pixels count as inconsistent and its screen incomplete
+  focusContrast: 3, //       to 1: a focus ring against what is behind it (the design's 3 to 1 for what is not text)
+  focusMinWidth: 1, //       px; a thinner outline is no ring
+  solidAlpha: 0.999, //      a background's alpha at or over this is opaque: it hides words under it (WP4 review 2, R3)
+  sliverPx: 3, //            px; a piece of words a cover leaves this narrow or narrower is not read
+  sliverLine: 0.4, //        and one under this share of its line's height (the tops of glyphs above a bar) is not read
   // where across a text's box to look for something painted behind it
   behindPoints: Object.freeze([Object.freeze([0.5, 0.5]), Object.freeze([0.1, 0.5]), Object.freeze([0.9, 0.5])]),
 });
@@ -219,7 +233,8 @@ export function inspect({ minTarget, viewport, T }) {
   const describe = (e) => {
     const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
     const text = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-    return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text };
+    // box: the planted row it is in, on a board of rows (sweep-planted.test.mjs), else null
+    return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null };
   };
   const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
 
@@ -350,7 +365,7 @@ export function inspect({ minTarget, viewport, T }) {
   // for markTexts, which leaves out exactly the regions they cover.
   const solidColor = (str) => {
     const c = resolve(str);
-    return !!c && c.a >= 0.999;
+    return !!c && c.a >= T.solidAlpha;
   };
   const solidImage = (cs) => {
     const img = cs.backgroundImage;
@@ -440,9 +455,76 @@ export function inspect({ minTarget, viewport, T }) {
     return cover;
   };
 
+  // The sweep's own: whether a text's backdrop is decided by its styles
+  // alone, exactly, so its pixels need not be read (sweep.mjs reads only
+  // the others). It is, when everything painted under its words is its
+  // ancestors' backgrounds down to an opaque one, solid colors laid over
+  // each other: no image, gradient, mask, filter, blend, transparency, inset
+  // shadow, border reaching the words, painting pseudo-element or running
+  // animation on that chain or above it, and no other element that paints
+  // (a background, a border, a shadow, an outline, a canvas, an image, an
+  // svg, a native control, a list marker, a pseudo-element) over any part
+  // of the words, a layer that takes no pointer events included. Then the
+  // picture under the words is one color, the one the styles give.
+  // SWEEP_VERIFY_STYLES=1 in sweep.mjs reads their pixels too, and fails on
+  // any text where the two disagree.
+  const solidBg = (cs) => { const c = resolve(cs.backgroundColor); return c && c.a > 0 ? c : null; };
+  const pseudoPaints = (n) => ['::before', '::after'].some((w) => {
+    const ps = getComputedStyle(n, w);
+    if (ps.content === 'none' || ps.content === 'normal') return false;
+    return ps.backgroundImage !== 'none' || !!solidBg(ps) || ps.boxShadow !== 'none' || ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(ps[`border${k}Width`]) > 0) || (ps.outlineStyle !== 'none' && parseFloat(ps.outlineWidth) > 0);
+  });
+  const PAINTS_ITSELF = /^(CANVAS|IMG|VIDEO|svg|IFRAME|OBJECT|EMBED|INPUT|SELECT|TEXTAREA|PROGRESS|METER)$/;
+  const paints = (n, cs) =>
+    PAINTS_ITSELF.test(n.tagName) || cs.display === 'list-item' || cs.backgroundImage !== 'none' || !!solidBg(cs) || cs.boxShadow !== 'none' ||
+    ['Top', 'Right', 'Bottom', 'Left'].some((k) => parseFloat(cs[`border${k}Width`]) > 0 && cs[`border${k}Style`] !== 'none') ||
+    (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || pseudoPaints(n);
+  let painters = null; // every element that paints, with its box: worked out once a screen
+  const paintersNow = () => {
+    painters ??= [...document.querySelectorAll('body *')].flatMap((n) => {
+      const cs = getComputedStyle(n);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || !paints(n, cs)) return [];
+      const r = n.getBoundingClientRect();
+      // an outline or a shadow reaches outside the box: count it in, generously
+      const reach = Math.max(0, parseFloat(cs.outlineWidth) || 0) + Math.max(0, parseFloat(cs.outlineOffset) || 0) + (cs.boxShadow !== 'none' ? T.shadowReach : 0);
+      return r.width || r.height || reach ? [{ n, l: r.left - reach, t: r.top - reach, r: r.right + reach, b: r.bottom + reach }] : [];
+    });
+    return painters;
+  };
+  const exactBackdrop = (e) => {
+    const words = textRects(e);
+    if (!words.length) return false;
+    let opaque = false;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (parseFloat(cs.opacity) < 1 || cs.filter !== 'none' || cs.backdropFilter !== 'none' || cs.mixBlendMode !== 'normal') return false;
+      if ((cs.maskImage && cs.maskImage !== 'none') || (cs.webkitMaskImage && cs.webkitMaskImage !== 'none')) return false; // a fade at a row's edge
+      if (n.getAnimations().some((a) => a.playState === 'running' || a.playState === 'paused')) return false;
+      if (opaque) continue; // above the opaque layer only what changes the whole of it counts
+      if (cs.backgroundImage !== 'none' || /inset/.test(cs.boxShadow) || pseudoPaints(n)) return false;
+      if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 && parseFloat(cs.outlineOffset) < 0) return false;
+      // a border may stand around the words, never under them
+      const bw = ['Top', 'Right', 'Bottom', 'Left'].map((k) => (cs[`border${k}Style`] === 'none' ? 0 : parseFloat(cs[`border${k}Width`]) || 0));
+      if (bw.some((w) => w > 0)) {
+        const r = n.getBoundingClientRect();
+        const inner = { l: r.left + bw[3], t: r.top + bw[0], r: r.right - bw[1], b: r.bottom - bw[2] };
+        if (words.some((w) => w.left < inner.l || w.top < inner.t || w.right > inner.r || w.bottom > inner.b)) return false;
+      }
+      const bg = solidBg(cs);
+      if (bg && bg.a === 1) opaque = true;
+    }
+    if (!opaque) return false;
+    for (const p of paintersNow()) {
+      if (p.n.contains(e)) continue; // an ancestor: its own background is the backdrop, judged above
+      if (words.some((w) => w.left < p.r && w.right > p.l && w.top < p.b && w.bottom > p.t)) return false;
+    }
+    return true;
+  };
+
   const out = {
     clipped: [], contrast: [], contrastUnknown: 0, textChecked: 0, smallText: [], targets: [], unnamed: [], controls: 0,
     faded: [], filtered: [], scaled: [], overlap: [], texts: [], unreadColor: [], motion: [], occluded: [], clipPath: [],
+    undescribed: [], outsideGate: [],
   };
   for (const e of document.querySelectorAll('body *')) {
     if (!ownText(e) || !visible(e, true)) continue;
@@ -537,16 +619,60 @@ export function inspect({ minTarget, viewport, T }) {
     // left out where it hides them, and only there (markTexts); the rest of
     // the words is read.
     const read = !underModal(e);
+    // read, but its backdrop one color its styles give: no picture is needed (exactBackdrop)
+    // and its verdict the same with the backdrop a rounding step nearer the words (T.exactSlack)
+    const near = bg && fg ? { r: bg.r + Math.sign(fg.r - bg.r) * T.exactSlack, g: bg.g + Math.sign(fg.g - bg.g) * T.exactSlack, b: bg.b + Math.sign(fg.b - bg.b) * T.exactSlack, a: 1 } : null;
+    const sure = !!style && !!near && (ratioOf(over(fg, near), near) >= need) === (style.ratio >= need);
+    const exact = read && sure && exactBackdrop(e);
     e.setAttribute('data-sweep-behind', String(out.texts.length));
-    out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, style });
+    out.texts.push({ ...describe(e), fg: fgAll, need, px: size, read, exact, style });
   }
 
   const controls = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=slider], [role=checkbox], [role=radio], [role=menuitem], [role=option], [role=link], [tabindex]:not([tabindex="-1"])';
+  // shown is visible without the window: drawn anywhere on the page, in no closed dialog.
+  const shown = (e) => {
+    if (e.closest('dialog:not([open])')) return false;
+    const r = e.getBoundingClientRect();
+    if (r.width < T.minBox || r.height < T.minBox) return false;
+    if (e.checkVisibility && !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    return true;
+  };
+  const disabled = (e) => e.disabled === true || e.getAttribute('aria-disabled') === 'true';
+  // The sweep's own, stricter than measure.js's: a control's size is measured the whole page
+  // down, and disabled ones too (a control is as large whether or not it is enabled, and the
+  // window is only where the page starts).
+  for (const e of document.querySelectorAll(controls)) {
+    if (!shown(e)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < minTarget - T.targetSlack || r.height < minTarget - T.targetSlack) out.targets.push({ ...describe(e), w: Math.round(r.width), h: Math.round(r.height) });
+  }
+  // The sweep's own: a disabled control says why to assistive technology, through
+  // aria-describedby naming elements with words in them. Any disabled control on the page
+  // counts, a visually hidden native input among them, and a disabled group; a control
+  // waiting for what it asked (data-pending, aria-busy) is busy, not disabled for a reason.
+  for (const e of document.querySelectorAll(controls + ', [aria-disabled="true"]')) {
+    if (!disabled(e) || e.closest('dialog:not([open])') || e.closest('[data-pending], [aria-busy="true"]')) continue;
+    if (e.checkVisibility && !e.checkVisibility({ checkVisibilityCSS: true })) continue;
+    const why = (e.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join(' ').trim();
+    if (!why) out.undescribed.push({ ...describe(e), html: e.outerHTML.replace(/\s+/g, ' ').slice(0, 160) });
+  }
+  // The sweep's own: what the page says it is, for sweep.mjs to judge against what its route
+  // should say (the document's title, the heading shown: an open sheet's, else the screen's),
+  // every link that leaves the page, and what the gate leaves out: the screen (main) and an
+  // open sheet's heading are inside [data-gate].
+  const headingEl = document.querySelector('dialog[open] h2') ?? document.querySelector('main h1');
+  out.page = {
+    title: document.title,
+    heading: headingEl ? headingEl.textContent : null,
+    links: [...new Set([...document.querySelectorAll('a[href]')].filter((a) => !a.hash).map((a) => new URL(a.href).pathname))],
+    // the links a person can follow: shown, with the words they say
+    ways: [...document.querySelectorAll('a[href]')].filter((a) => !a.hash && shown(a)).map((a) => ({ path: new URL(a.href).pathname, words: a.innerText.replace(/\s+/g, ' ').trim() })),
+  };
+  for (const e of document.querySelectorAll('main, dialog[open] h2')) if (!e.closest('[data-gate]')) out.outsideGate.push(describe(e));
+
   for (const e of document.querySelectorAll(controls)) {
     if (!visible(e) || e.disabled) continue;
     out.controls++;
-    const r = e.getBoundingClientRect();
-    if (r.width < minTarget - T.targetSlack || r.height < minTarget - T.targetSlack) out.targets.push({ ...describe(e), w: Math.round(r.width), h: Math.round(r.height) });
     const labelled = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') ||
       e.getAttribute('alt') || e.getAttribute('placeholder') || (e.innerText || '').trim() ||
       (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label') ||
@@ -582,7 +708,7 @@ export function inspect({ minTarget, viewport, T }) {
         }
         if (hit) {
           const a = describe(kids[i].k), b = describe(kids[j].k);
-          out.overlap.push({ el: a.el, text: a.text, with: b.el + (b.text ? ' "' + b.text + '"' : ''), by: Math.round(hit.w) + ' x ' + Math.round(hit.h) });
+          out.overlap.push({ el: a.el, text: a.text, box: a.box, with: b.el + (b.text ? ' "' + b.text + '"' : ''), by: Math.round(hit.w) + ' x ' + Math.round(hit.h) });
         }
       }
     }
@@ -620,6 +746,29 @@ export function inspect({ minTarget, viewport, T }) {
  * page that never settles is measured anyway and the screen is reported
  * incomplete, never passed as clean.
  */
+/**
+ * atRest runs in the page: whether it says it is ready to be measured,
+ * which the sweep waits for after a load instead of a fixed time (it was
+ * measure.js's settle time). Its fonts are loaded; its gate, where it has one,
+ * is live (the first state is in and a ping was answered); a house, where
+ * there is one, is past loading and, when drawn, has drawn a frame of the
+ * server's and has nothing more to draw. ready() then holds the page's
+ * structure still for T.readyStableMs, and each setting's own transitions
+ * are let finish as it is applied (sweep.mjs, settle). An animation is not
+ * waited out here: a page may run one for minutes, and is measured as it
+ * stands (plants.mjs, midAnimation).
+ */
+export function atRest() {
+  if (document.fonts.status !== 'loaded') return false;
+  for (const g of document.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return false;
+  if (document.querySelector('[data-house="loading"]')) return false;
+  if (document.querySelector('[data-house="drawn"]')) {
+    const s = window.glowstack?.house?.()?.stats?.();
+    if (!s || !s.renders || !(s.framesApplied || s.framesSame) || s.pending) return false; // a server frame on screen: drawn, or the same as what was
+  }
+  return true;
+}
+
 export async function ready(T) {
   const controls = 'a[href], button, input, select, textarea, [role=button], [tabindex]';
   const shape = () => {
@@ -647,15 +796,82 @@ export async function ready(T) {
   }
 }
 
-/** focusState runs in the page after each Tab: what has focus, and whether it shows (measure.js's rule). */
-export function focusState() {
+/**
+ * focusState runs in the page after each Tab: what has focus, and whether
+ * it shows. measure.js counts any outline style with a width, or any box
+ * shadow, as shown; that took a transparent ring for a ring (review 4,
+ * finding 5). Here an indicator shows only when it can be seen: an outline
+ * (not none or hidden) of at least T.focusMinWidth, or a box shadow with spread, blur
+ * or offset, whose color has alpha and, laid over what is behind it,
+ * reaches T.focusContrast against that. Behind a ring outside the element
+ * (a positive offset, or an outer shadow) is its parent's background, made
+ * opaque from the ancestors' fills over the page's; behind one inside it
+ * (a negative offset, an inset shadow) is the element's own. That is a
+ * flat fill, not the ring's painted geometry: a ring that straddles the
+ * element's edge (a negative offset smaller than its width) is taken as
+ * inside, and a border, a sibling overlapping, a picture behind (a canvas,
+ * an image, a gradient) are not read; a picture's fill is. A transition of
+ * the ring, outline or shadow, is waited for, so the ring is read as it
+ * settles, never part way; a transition of the fill behind it is not, so
+ * a backdrop on its way to the ring's own color can read as shown. An
+ * outline whose style is auto is the browser's own ring, which it paints
+ * by its own rule (two tones at a desk; on a phone, the platform's orange,
+ * under 3 to 1 on white): it shows when its color has alpha, so an author's
+ * auto ring in the page's own color (outline: 2px auto white on white)
+ * passes. The app draws no such ring; base.css's is solid. The sweep calls
+ * this on a route's first THRESHOLDS.tabStops stops; kit.test.mjs on all of
+ * /kit's.
+ */
+export async function focusState(T) {
   const e = document.activeElement;
   if (!e || e === document.body) return null;
+  await Promise.all(e.getAnimations().filter((a) => /^(?:outline|box-shadow|all)/.test(a.transitionProperty ?? '')).map((a) => a.finished.catch(() => {})));
   const cs = getComputedStyle(e);
-  const shown = (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== 'none');
+  const parse = (c) => {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(c ?? '');
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+  };
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+  const lum = (c) => {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const behind = (el) => {
+    const layers = [];
+    for (let x = el; x; x = x.parentElement) {
+      const c = parse(getComputedStyle(x).backgroundColor);
+      if (c && c.a > 0) layers.push(c);
+      if (c?.a === 1) break;
+    }
+    let out = parse(getComputedStyle(document.documentElement).backgroundColor);
+    if (!out || out.a < 1) out = over(out ?? { r: 0, g: 0, b: 0, a: 0 }, { r: 255, g: 255, b: 255, a: 1 }); // a page with no fill is drawn on white
+    for (const c of layers.reverse()) out = over(c, out);
+    return out;
+  };
+  const seen = (color, inside) => {
+    const c = parse(color);
+    if (!c || c.a === 0) return false;
+    const bg = behind(inside ? e : e.parentElement ?? e);
+    return ratio(over(c, bg), bg) >= T.focusContrast;
+  };
+  // outline-style auto is the browser's own ring, drawn as the browser draws it (two tones at a desk, the
+  // platform's color on a phone): shown when its color has alpha, not held to a contrast it does not paint by.
+  const auto = cs.outlineStyle === 'auto' && (parse(cs.outlineColor)?.a ?? 0) > 0;
+  const outline = auto || (!['none', 'hidden'].includes(cs.outlineStyle) && parseFloat(cs.outlineWidth) >= T.focusMinWidth && seen(cs.outlineColor, parseFloat(cs.outlineOffset) < 0));
+  // Each shadow of the list, as Chrome computes it: its color first, then its lengths, then inset.
+  const shadows = cs.boxShadow && cs.boxShadow !== 'none' ? cs.boxShadow.split(/,(?![^(]*\))/) : [];
+  const shadow = shadows.some((sh) => {
+    const color = /rgba?\([^)]*\)/.exec(sh)?.[0];
+    const lengths = (sh.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+    const [x = 0, y = 0, blur = 0, spread = 0] = lengths;
+    return (spread > 0 || blur > 0 || x !== 0 || y !== 0) && seen(color, /\binset\b/.test(sh));
+  });
   const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
   const text = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
-  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, shown: !!shown };
+  // box: the planted row it is in, on a board of rows (sweep-planted.test.mjs), else null
+  // outline: the outline as computed, for a caller that also holds its style and width (kit.test.mjs's whole walk)
+  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: outline || shadow, outline: { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) } };
 }
 
 /**
@@ -687,9 +903,41 @@ export function focusState() {
  * { shrunk: true } instead. Where a transition is running, paused or
  * waiting on a property hiding the words changes (their color, fill,
  * shadow or stroke), it changes nothing and returns { moving: [what, …] }:
- * the screen is reported incomplete (C3.2).
+ * the screen is reported incomplete (C3.2). With every result it returns
+ * where the words were as they were measured (places). Mode 'again'
+ * measures the marked texts once more, as they stand now, keeping their
+ * marks; mode 'places' only says where their words are now. T is
+ * THRESHOLDS (its sliver numbers), passed in, as the page has no import.
  */
-export function markTexts() {
+export function markTexts({ mode, T } = {}) {
+  // placesNow: where each marked text's words are, as the rectangles of its
+  // own text nodes to the half pixel; words an animation carries (on them or
+  // a box around them) move all the time and are read as they were pictured
+  // (C3.2), so theirs is 'carried'. Measured with the fragments, in the same
+  // look, and again after the pictures (mode 'places'): the sweep reads a
+  // text's pixels only from pictures taken while its words were where they
+  // were measured (judgeContrast).
+  const placesNow = () => {
+    const out = {};
+    const h = (v) => Math.round(v * 2) / 2;
+    const carried = new Set(document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.effect?.target).filter(Boolean));
+    for (const e of document.querySelectorAll('[data-sweep-behind]')) {
+      let by = e;
+      while (by && !carried.has(by)) by = by.parentElement;
+      const at = [];
+      if (!by) {
+        for (const n of e.childNodes) {
+          if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          for (const q of range.getClientRects()) at.push([h(q.left), h(q.top), h(q.width), h(q.height)].join(','));
+        }
+      }
+      out[e.getAttribute('data-sweep-behind')] = by ? 'carried' : at.join(' ');
+    }
+    return out;
+  };
+  if (mode === 'places') return { places: placesNow() };
   if (window.visualViewport && visualViewport.scale < 1) return { shrunk: true };
   // shownOf: the part of a box (a text's own fragment, or an element's
   // box) that its overflow clips leave painted, or null only when one of
@@ -797,7 +1045,7 @@ export function markTexts() {
     moving.push(`${target.tagName.toLowerCase()}${target.id ? '#' + target.id : ''}${cls} (${a.transitionProperty}, ${a.playState})`);
   }
   if (moving.length) return { moving };
-  const still = document.createElement('style');
+  const still = (mode === 'again' && document.getElementById('sweep-still')) || document.createElement('style');
   still.id = 'sweep-still';
   still.textContent = '[data-sweep-behind], [data-sweep-behind] *, [data-sweep-behind]::before, [data-sweep-behind]::after, [data-sweep-behind] *::before, [data-sweep-behind] *::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
   document.head.append(still);
@@ -863,7 +1111,7 @@ export function markTexts() {
     // them by: a piece is read only when it is more than 3 px across and
     // holds at least 40% of the line's height (the tops of the glyphs above
     // a tab bar are not the words).
-    return pieces.filter((p) => p === f || (p.width > 3 && p.height > 3 && p.height >= f.height * 0.4));
+    return pieces.filter((p) => p === f || (p.width > T.sliverPx && p.height > T.sliverPx && p.height >= f.height * T.sliverLine));
   };
   const rects = {};
   for (const e of document.querySelectorAll('[data-sweep-behind]')) {
@@ -883,7 +1131,7 @@ export function markTexts() {
   }
   // The screenshot is of the whole visible window: a clipped one came back
   // the wrong size after a touch browser's window was resized.
-  return { rects, any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
+  return { rects, places: placesNow(), any: Object.values(rects).some(Boolean), width: vv.width, height: vv.height };
 }
 
 /**
@@ -951,25 +1199,45 @@ export async function checkBehind({ before, shown, after, width, height, items }
   for (const p of [b, s, a]) if (Math.abs(p.width / width - p.height / height) > 0.02 || p.width !== a.width || p.height !== a.height) return { wrong: `${p.width} x ${p.height} for a ${Math.round(width)} x ${Math.round(height)} window` };
   const k = a.width / width; // device pixels per CSS pixel
   const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  // f of each whole channel value, worked out once: a picture's pixels are whole values
+  const F = Float64Array.from({ length: 256 }, (_, v) => f(v));
   const lum = (r, gg, bb) => 0.2126 * f(r) + 0.7152 * f(gg) + 0.0722 * f(bb);
+  const lumPx = (d, i) => 0.2126 * F[d[i]] + 0.7152 * F[d[i + 1]] + 0.0722 * F[d[i + 2]];
   const hex = (v) => Math.round(v).toString(16).padStart(2, '0');
   const differ = (p, q, i) => p[i] !== q[i] || p[i + 1] !== q[i + 1] || p[i + 2] !== q[i + 2];
   return { seen: items.map(({ rect: frags, fg }) => {
     let worst = Infinity, at = null, appeared = false, went = false;
+    // Opaque words are also judged by their own color: pixels of it (to a
+    // rounding step) under the words, in each picture. Over a backdrop that
+    // moves, every picture differs from the next whether the words came
+    // and went or not, so a picture that lags behind the words would pass
+    // on differences alone; the words' own pixels say whether they did.
+    const own = fg.a === 1 ? (d, i) => Math.abs(d[i] - fg.r) <= 2 && Math.abs(d[i + 1] - fg.g) <= 2 && Math.abs(d[i + 2] - fg.b) <= 2 : null;
+    let ownB = 0, ownS = 0, ownA = 0;
     for (const rect of frags) {
       const x = Math.floor(rect.x * k), y = Math.floor(rect.y * k);
       const w = Math.max(1, Math.min(a.width - x, Math.round(rect.width * k))), h = Math.max(1, Math.min(a.height - y, Math.round(rect.height * k)));
       const [db, ds, d] = [b, s, a].map((p) => p.g.getImageData(x, y, w, h).data);
+      // opaque words are one color over every pixel: their luminance once
+      const solid = fg.a === 1 ? lum(fg.r, fg.g, fg.b) : null;
       for (let i = 0; i < d.length; i += 4) {
         if (differ(db, ds, i)) appeared = true;
         if (differ(ds, d, i)) went = true;
-        const r = fg.r * fg.a + d[i] * (1 - fg.a), gg = fg.g * fg.a + d[i + 1] * (1 - fg.a), bb = fg.b * fg.a + d[i + 2] * (1 - fg.a);
-        const l1 = lum(r, gg, bb), l2 = lum(d[i], d[i + 1], d[i + 2]);
+        if (own) { if (own(db, i)) ownB++; if (own(ds, i)) ownS++; if (own(d, i)) ownA++; }
+        const l1 = solid ?? lum(fg.r * fg.a + d[i] * (1 - fg.a), fg.g * fg.a + d[i + 1] * (1 - fg.a), fg.b * fg.a + d[i + 2] * (1 - fg.a));
+        const l2 = lumPx(d, i);
         const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
         if (ratio < worst) { worst = ratio; at = [d[i], d[i + 1], d[i + 2]]; }
       }
     }
     if (!at) return null;
+    // words of their own color in the picture of them shown: they appeared only if that picture has more of it
+    // than the one before, and went only if more than the one after (with none at all, as thin words may draw,
+    // the differences stand alone)
+    if (own && ownS > 0) {
+      appeared &&= ownS > ownB;
+      went &&= ownS > ownA;
+    }
     // The ratio is returned whole: the caller compares, then rounds to show it.
     const read = { ratio: worst, on: '#' + at.map(hex).join(''), color: '#' + [fg.r, fg.g, fg.b].map(hex).join('') };
     if (appeared && went) return { consistent: true, ...read };

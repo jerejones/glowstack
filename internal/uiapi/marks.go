@@ -65,8 +65,14 @@ func footprint(it undoItem) []string {
 	if it.value != nil {
 		return it.value.things // a places value's (values.go)
 	}
+	if it.timed != nil {
+		return it.timed.things() // a timed look's, or the location's (schedule.go)
+	}
 	if it.dimmer != nil {
 		return []string{"dimmer:" + it.dimmer.zone}
+	}
+	if it.show != nil {
+		return []string{"show:" + it.show.id}
 	}
 	look := "look:" + it.look
 	if it.off != nil && !it.putOn {
@@ -95,7 +101,8 @@ func covers(c, f string) bool {
 	}
 	cl, ck, _ := strings.Cut(c, "/")
 	fl, fk, _ := strings.Cut(f, "/")
-	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:")) && (ck == "*" && fk != "" || fk == "*" && ck != "")
+	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:") || strings.HasPrefix(cl, "travel:")) &&
+		(ck == "*" && fk != "" || fk == "*" && ck != "")
 }
 
 // mark gives a command's new item its mark. It is registered with the
@@ -107,13 +114,20 @@ func (m *marks) mark(owner journal.By, s *session, it *undoItem) {
 }
 
 // extend is the mark of an item a group's later command joins: the old
-// mark as it is, set or not, with the command's footprint added. It is a
-// new mark, so the stored step keeps the old one until the command's
-// commit puts the new one in its place.
+// mark as it is, set or not, with what the command's footprint has that
+// it hasn't added. It is a new mark, so the stored step keeps the old one
+// until the command's commit puts the new one in its place. A footprint
+// is a set: a drag's thousandth change of a value adds nothing to it.
 func (m *marks) extend(old *itemMark, things []string) *itemMark {
 	markMu.Lock()
 	defer markMu.Unlock()
-	return &itemMark{owner: old.owner, sess: old.sess, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
+	grown := slices.Clone(old.things)
+	for _, th := range things {
+		if !slices.Contains(grown, th) {
+			grown = append(grown, th)
+		}
+	}
+	return &itemMark{owner: old.owner, sess: old.sess, things: grown, set: old.set, by: slices.Clone(old.by)}
 }
 
 // A session's state, for its marks (S10): live (in the sessions'
@@ -264,10 +278,27 @@ func (m *marks) reloaded(t touch) {
 	}
 }
 
+// reloadedShows marks every item of every screen whose footprint is a
+// show's: a reload marks them whatever it changed (WP19 review 1, R2).
+func (m *marks) reloadedShows(t touch) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if !slices.ContainsFunc(mk.things, func(f string) bool { return strings.HasPrefix(f, "show:") }) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
 // isPlacesThing reports whether a thing is a place's, a group's, an
-// order's or a mark's (values.go).
+// order's, a mark's or a travel's (values.go): one kept in the data
+// folder, which a reload reads again.
 func isPlacesThing(f string) bool {
-	for _, p := range []string{"name:", "group:", "order:", "mark:"} {
+	for _, p := range []string{"name:", "group:", "order:", "mark:", "travel:"} {
 		if strings.HasPrefix(f, p) {
 			return true
 		}
@@ -347,10 +378,12 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " put " + u.app.LookName(t.look) + " on"
 	case "put back on":
 		return who + " put " + u.app.LookName(t.look) + " back on"
-	case "places":
+	case "places", "schedule":
 		return who + " " + t.words
 	case "reloaded":
 		return "the config was reloaded"
+	case "show":
+		return who + " changed " + t.words
 	case "reordered":
 		return who + " changed the order of the looks"
 	case "ended":

@@ -22,7 +22,7 @@
 // every movement (a drag of the wheel or the strip), onChangeEnd once at
 // the end of each change; a press of a swatch is both.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
@@ -88,11 +88,13 @@ export interface ColorEditorProps extends Gated {
 
 export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
   const c = parseLed(value) ?? { rgb: [0, 0, 0] as RGB, w: null };
-  // The wheel keeps its own point while the color is on it, so a hue is not lost at the white middle.
-  const [point, setPoint] = useState<WheelPoint>(() => toWheel(c.rgb));
-  useEffect(() => {
-    setPoint((p) => (sameRGB(fromWheel(p), c.rgb) ? p : toWheel(c.rgb)));
-  }, [value]);
+  // The wheel's point is the value's, never a copy of its own (WP5 review 3): it shows what
+  // `value` says, which is the server's except while a gesture holds it. The one thing kept is
+  // the last hue, for the white middle, where a color has none.
+  const hue = useRef(0);
+  const at = toWheel(c.rgb);
+  if (at.sat > 0) hue.current = at.hue;
+  const point: WheelPoint = at.sat > 0 ? at : { hue: hue.current, sat: 0 };
   const send = (next: LedColor, end: boolean) => {
     const v = formatLed(next);
     onChange?.(v);
@@ -124,11 +126,11 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
         value={point}
         demo={demo}
         onChange={(p, rgb) => {
-          setPoint(p);
+          if (p.sat > 0) hue.current = p.hue;
           send({ rgb, w: c.w }, false);
         }}
         onChangeEnd={(p, rgb) => {
-          setPoint(p);
+          if (p.sat > 0) hue.current = p.hue;
           send({ rgb, w: c.w }, true);
         }}
         {...gate}

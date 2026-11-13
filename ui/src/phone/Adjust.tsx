@@ -39,7 +39,7 @@ import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { chosenSwatch, SWATCHES, wordsFor } from '../kit/ColorEditor.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { useGated } from '../kit/control.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { Button as AriaButton } from 'react-aria-components';
 import { parseLed } from '../kit/ledColor.ts';
 import { ListRow } from '../kit/ListRow.tsx';
@@ -52,7 +52,7 @@ import { rowOf, rowWords } from '../kit/seeThrough.ts';
 import { WORDS } from './tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from './tryon.ts';
-import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
+import { mainSettings, moreWords, settleCommand, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
@@ -148,11 +148,11 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
 function PlaceButton({ look }: { look: HouseLook }) {
   const g = useGated({});
   return (
-    <span {...g.guard}>
+    <Guarded guard={g.guard}>
       <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report(() => navigate(pathTo('look-place', { look: look.id })))}>
         {SAY.on(look.place.name)}
       </AriaButton>
-    </span>
+    </Guarded>
   );
 }
 
@@ -204,30 +204,28 @@ function Conflict({ id }: { id: string }) {
     setBusy(keep);
     setError(null);
     // "Put mine back" is a change of this visit's too: one step with the rest.
-    void act('conflict.settle', { look: id, keep, expect }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
+    void act('conflict.settle', settleCommand(id, keep, { version: expect }), keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
       setBusy(null);
       setError(outcomeWords(out));
     });
   };
+  // The notice's two ways on, directly under it.
+  const choices = (
+    <ButtonRow>
+      <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
+        {SAY.keepTheirs}
+      </Button>
+      <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
+        {SAY.putMineBack}
+      </Button>
+    </ButtonRow>
+  );
   return (
     <div className={styles.conflict}>
-      <Notice
-        tone="warn"
-        icon="alert"
-        live
-        action={
-          <ButtonRow>
-            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
-              {SAY.keepTheirs}
-            </Button>
-            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
-              {SAY.putMineBack}
-            </Button>
-          </ButtonRow>
-        }
-      >
+      <Notice tone="warn" icon="alert" live>
         <strong>{SAY.changedOn(c.by.label)}</strong> {SAY.changedSays}
       </Notice>
+      {choices}
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
           {error}
@@ -249,9 +247,11 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const now = Number(d.values['brightness'] ?? look.brightness);
-  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100));
-  const error = d.errors['brightness'];
+  const now = Number(d.values.brightness ?? look.brightness);
+  // The gesture's one owner (kit/gesture.ts through useHeldValue) sends its steps and its end, and retires what
+  // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
+  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
+  const error = d.errors.brightness;
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
       <BrightnessStrip
@@ -263,15 +263,9 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         limited={Boolean(mine?.held)}
         shows={mine?.held ? `the house shows ${Math.round(mine.delivered * 100)}%` : undefined}
         changesLights
-        onChange={(v) => {
-          h.move(v);
-          d.set({ brightness: v / 100 }, false);
-        }}
-        onChangeEnd={(v) => {
-          d.set({ brightness: v / 100 }, true);
-          h.end();
-        }}
-        action={
+        onChange={h.move}
+        onChangeEnd={(v) => h.end(v)}
+        aside={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}
           </Button>
@@ -378,9 +372,9 @@ function Travels({ d, look }: { d: LookScreen; look: HouseLook }) {
           if (t && t.id !== look.travel) d.set({ mapping: t.id }, true);
         }}
       />
-      {d.errors['mapping'] && (
+      {d.errors.mapping && (
         <p className={cx(text.m, styles.error)} role="alert">
-          {d.errors['mapping']}
+          {d.errors.mapping}
         </p>
       )}
     </section>

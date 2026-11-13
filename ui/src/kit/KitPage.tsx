@@ -14,15 +14,15 @@
 // Under the controls is the token and type specimen (F1b), measured from
 // the rendered page.
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button, ButtonRow } from './Button.tsx';
 import { IconButton } from './IconButton.tsx';
-import { Icon, TRAVELS } from './Icon.tsx';
-import { ICON_NAMES } from './iconShapes.ts';
+import { Icon, ICON_NAMES, TRAVELS } from './Icon.tsx';
 import { Sheet, SheetFrame } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { BrightnessStrip, type RGB } from './BrightnessStrip.tsx';
-import { Card, collapseMs } from './Card.tsx';
+import { Card } from './Card.tsx';
+import { collapseMs } from '../styles/motion.ts';
 import { Switch } from './Switch.tsx';
 import { Choice } from './Choice.tsx';
 import { Chip, ChipRow } from './Chip.tsx';
@@ -152,31 +152,23 @@ function Buttons() {
 /**
  * Waiting is a form whose submit button waits while what it sent is
  * answered (`busy`): a press begun while it waits, or held when it starts
- * to wait, never sends the form (F6 review 6, M12). The kit's walks make it
- * wait with the 'kit-pending' event (detail true or false) while they cut
- * the link, and data-pends tells them it should then be inert.
+ * to wait, never sends the form (F6 review 6, M12; gestures.test.ts holds
+ * the rule).
  */
 function Waiting() {
-  const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(0);
-  useEffect(() => {
-    const on = (e: Event) => setPending((e as CustomEvent<boolean>).detail);
-    addEventListener('kit-pending', on);
-    return () => removeEventListener('kit-pending', on);
-  }, []);
   return (
     <div className={s.example}>
       <h3 className={s.name}>A button that sends its form</h3>
       <p className={text.m}>While it waits for an answer it takes no press; one begun then does nothing when it is over.</p>
       <form
-        data-pends=""
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           heard(() => setSent((n) => n + 1))();
         }}
       >
-        <Button size="md" icon="save" submit busy={pending}>
-          {pending ? 'Sending…' : 'Send'}
+        <Button size="md" icon="save" submit>
+          Send
         </Button>
       </form>
       <p className={text.m} aria-live="polite">
@@ -847,7 +839,12 @@ function Cards() {
   );
 }
 
+/** KitPage draws the kit. */
 export default function KitPage() {
+  return <Kit />;
+}
+
+function Kit() {
   return (
     <main className={s.page}>
       <header className={s.head}>

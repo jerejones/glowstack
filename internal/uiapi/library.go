@@ -351,13 +351,15 @@ func (u *ui) newLookID(name string) string {
 		base = strings.Trim(base[:40], "-")
 	}
 	cfg := u.app.Current().Config
+	// Bounded: among one more candidate than there are looks, one is free.
 	id := base
-	for n := 2; ; n++ {
+	for n := 2; n <= len(cfg.Presets)+2; n++ {
 		if _, taken := cfg.Preset(id); !taken {
 			return id
 		}
 		id = base + "-" + strconv.Itoa(n)
 	}
+	return id
 }
 
 // looksRename is looks.rename. A look on the house that shows it is then
@@ -495,6 +497,9 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 			Fix: "Check what Undo says now."}
 	}
 	text := x.u.stepText(step)
+	if step.items[0].show != nil {
+		return showUndoStep(x, step, text)
+	}
 	var conflicts []string
 	for _, it := range step.items {
 		now, err := x.u.libNow(it.lib.id)

@@ -21,6 +21,7 @@ import (
 // lights do is not known (decision 20); after one, and the fix given
 // then, the record says what is lit, as the fakes show.
 func TestAFixHoldsAtItsVersion(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		from, to string

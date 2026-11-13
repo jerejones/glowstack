@@ -11,7 +11,6 @@
 // is loaded again (React keeps a lazy part's first answer).
 
 import { lazy, type ComponentType } from 'react';
-import { loadIcons } from '../kit/Icon.tsx';
 
 const loads: (() => Promise<unknown>)[] = [];
 let started = false;
@@ -30,16 +29,7 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, f
   loads.push(get);
   // A part registered after the preload began (one later part inside another) is fetched at once.
   if (started) void get().catch(() => undefined);
-  // A part arrives with the rest of the icon family, so nothing it draws waits for a shape.
-  return lazy(() =>
-    get().then(
-      async (c) => {
-        await loadIcons().catch(() => undefined);
-        return { default: c };
-      },
-      () => ({ default: failed }),
-    ),
-  );
+  return lazy(() => get().then((c) => ({ default: c }), () => ({ default: failed })));
 }
 
 /** preload fetches every later part once, when the page is idle after its first paint. */
@@ -47,7 +37,6 @@ export function preload(): void {
   if (started) return;
   started = true;
   const go = () => {
-    void loadIcons().catch(() => undefined);
     for (const load of loads) void load().catch(() => undefined);
   };
   if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 });

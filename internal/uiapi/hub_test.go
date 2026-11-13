@@ -15,6 +15,7 @@ import (
 // the history recording it and the other listeners hearing of it: the
 // order the app's listeners run in for one stack change.
 func TestChangeIsPublishedWithItsEffect(t *testing.T) {
+	t.Parallel()
 	content := map[string]string{}
 	for _, tp := range knownTopics {
 		content[tp] = "0"
@@ -26,7 +27,8 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 	}{
 		{journal.PutOn, topicHouse}, {journal.Expire, topicHouse}, {journal.Reinstate, topicHouse},
 		{journal.Dimmer, topicDimmers}, {journal.SaveLook, topicLooks}, {journal.UnpinLook, topicLooks},
-		{journal.Calibrate, topicCalibration},
+		{journal.Travel, topicServer},
+		{journal.Calibrate, topicCalibration}, {journal.Timed, topicSchedule}, {journal.SaveShow, topicLooks}, {journal.DeleteShow, topicLooks},
 	} {
 		st := sent{topics: map[string]uint64{}}
 		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1"})

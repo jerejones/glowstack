@@ -47,8 +47,9 @@ export function split(s: string): { num: string; unit: string } {
   return { num: t, unit: '' };
 }
 
+/** fixSlash moves a slash the number ends with ("2/" of "2/s") to the front of the unit. */
 function fixSlash(n: string, unit: string): { num: string; unit: string } {
-  return n.endsWith('/') ? { num: n.slice(0, -1).trim(), unit: '/' + unit } : { num: n, unit };
+  return n.endsWith('/') ? { num: n.slice(0, -1).trim(), unit: n.slice(-1) + unit } : { num: n, unit };
 }
 
 /** per reads a time unit with an optional count ("8s", "min") as seconds, or null. */

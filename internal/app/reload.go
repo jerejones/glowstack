@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -86,7 +85,7 @@ type ReloadResult struct {
 func (a *App) Reload() (*ReloadResult, error) {
 	// Data config writes include their reload and any rollback. A competing
 	// reload must never publish a file that has not committed yet.
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	return a.reload()
 }
@@ -140,15 +139,8 @@ func (a *App) prepareReload(over map[string][]byte) (*preparedReload, error) {
 	eng.Catalog = a.catalog
 	eng.OnError = a.Engine.OnError
 	pw := a.checkPresets(View{Config: cfg, Layout: lay, Mappings: ms, Palettes: pal, Engine: eng})
-	if hook := ReloadPrepared.Load(); hook != nil {
-		(*hook)()
-	}
 	return &preparedReload{a: a, cfg: cfg, lay: lay, ms: ms, pal: pal, eng: eng, pw: pw}, nil
 }
-
-// ReloadPrepared, when set (tests), is told each time a reload has read
-// and built its new config, before it is used.
-var ReloadPrepared atomic.Pointer[func()]
 
 // publish puts a prepared reload in use. It reads no file and cannot fail.
 func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult {
@@ -164,6 +156,9 @@ func (p *preparedReload) publish(by journal.By, preserve []string) *ReloadResult
 		a.Stack.FreezePreset(by, id, name, old.Engine.Expand)
 		a.Preview.FreezePreset(by, id, name, old.Engine.Expand)
 	}
+	// The shows in effect, registered again (E9b): a show on the house
+	// plays its own copy, so this changes nothing that is on.
+	a.syncShows(by, p.cfg)
 	res := p.swap(by)
 	p.settle(by, old, res, p.follow(old.Config))
 	return res

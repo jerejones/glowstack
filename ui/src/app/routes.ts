@@ -11,18 +11,12 @@
 // appears with the slice that builds the area's first screen.
 
 import { join } from './paths.ts';
-/**
- * routeSettingTitle names a setting's own screen in the route table: Color
- * for a band's color, else the setting's own name in words ("fade_in" is
- * "Fade in", "see-through" stays "See-through"). The screen itself, once
- * loaded, says the design's word for it (kit/labels.ts's settingTitle) and
- * sets the document's title to it; the label table stays out of the first
- * load (plan 3.4).
- */
-export function routeSettingTitle(name: string, band: string | undefined): string {
+import { labelFor } from '../kit/labels.ts';
+
+/** settingTitle names a setting's own screen: the setting's name, Color for a band's color, or with none named the route's own name. */
+export function settingTitle(name: string, band: string | undefined): string {
   if (band !== undefined) return 'Color';
-  const t = name.slice(name.lastIndexOf('.') + 1).replace(/_+/g, ' ').trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  return name ? labelFor(name) : 'A setting';
 }
 
 /** How the phone shows a route. */
@@ -198,9 +192,9 @@ export type Shell = 'phone' | 'desktop';
 
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
-  if (m.route.name === 'look-setting') return routeSettingTitle(m.query['name'] ?? '', m.query['band']);
+  if (m.route.name === 'look-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
-    const view = viewName(m.params['view'] ?? '');
+    const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;

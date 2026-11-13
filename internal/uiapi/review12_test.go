@@ -19,6 +19,7 @@ import (
 // up. (On 395ce8a4 the edit dropped the take-off: "Nothing was changed
 // back", the look left off, the step gone.)
 func TestAGroupKeepsItsTakeOffAfterARestore(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.a.Stack.SetFades(stack.Fades{})
 	under := r.push("porch", "#ffffff")

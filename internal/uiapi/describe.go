@@ -100,14 +100,13 @@ func (d *descriptions) set(store storage.Store, id string, to *config.Describe) 
 
 // about describes one look. l is the look as the engine resolves it (its
 // pattern, settings and common settings; nil when it does not resolve),
-// name its name, travel the travel it names ("" for its place's own) and
+// name its name, travel the name of the travel it names ("" for its
+// place's own, travelWord) and
 // kind the kind of the travel it moves along. given are the descriptions
 // set for it, most binding first.
 func about(l *render.Layer, name, travel, kind string, given ...*config.Describe) About {
 	look := lookdesc.Look{Name: name, TravelKind: kind}
-	if travel != "" {
-		look.Travel = names.Humanize(travel)
-	}
+	look.Travel = travel
 	if l != nil {
 		look.Def, look.Values, look.Common = l.Def, l.Params, l.Common
 	} else {
@@ -155,6 +154,15 @@ func about(l *render.Layer, name, travel, kind string, given ...*config.Describe
 	return out
 }
 
+// travelWord is the travel id as a sentence names it: the name given it
+// here, else its id in words; "" for none.
+func travelWord(cfg *config.Config, id string) string {
+	if id == "" {
+		return ""
+	}
+	return travelName(cfg, id)
+}
+
 // travelOf is the travel a look names and the kind of the travel it moves
 // along: the one it names (by id or inline), else its place's (the
 // engine's choice, Engine.Mapping).
@@ -189,8 +197,9 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 	name := ""
 	if p, ok := cfg.Preset(c.Look); ok {
 		name = cmpOr(p.Name, names.Humanize(p.ID))
-	} else if i := slices.IndexFunc(cfg.Shows, func(s config.Show) bool { return s.ID == c.Look }); i >= 0 {
-		name = cmpOr(cfg.Shows[i].Name, names.Humanize(c.Look))
+	} else if shows := cfg.ShowsInEffect(); slices.ContainsFunc(shows, func(s config.Show) bool { return s.ID == c.Look }) {
+		i := slices.IndexFunc(shows, func(s config.Show) bool { return s.ID == c.Look })
+		name = cmpOr(shows[i].Name, names.Humanize(c.Look))
 	} else {
 		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no look " + c.Look + "."}
 	}

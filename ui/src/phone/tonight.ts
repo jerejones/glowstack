@@ -19,6 +19,20 @@ export function fold<T>(looks: readonly T[]): { full: T[]; folded: T[] } {
   return { full: looks.slice(0, FULL), folded: looks.slice(FULL) };
 }
 
+/**
+ * stack is the cards as Tonight draws them, top first: each look, whether
+ * it is a full card or a folded line, and the words drawn above it, the
+ * stack's order said in place: "on top of" between full cards, "on top of
+ * N more" above the first folded line, and nothing above the first look.
+ */
+export function stack<T>(looks: readonly T[]): { look: T; kind: 'card' | 'line'; over: string | null }[] {
+  const { full, folded } = fold(looks);
+  return [
+    ...full.map((look, i) => ({ look, kind: 'card' as const, over: i > 0 ? 'on top of' : null })),
+    ...folded.map((look, i) => ({ look, kind: 'line' as const, over: i === 0 ? `on top of ${folded.length} more` : null })),
+  ];
+}
+
 /** timeLeft writes how long a look with an end has left: "9 min left", "1 h 20 min left", "ends at 11:30 pm". */
 export function timeLeft(until: string | null, now: number, clock: (ms: number) => string): string | null {
   if (!until) return null;

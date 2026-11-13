@@ -39,6 +39,7 @@ func gone(l *LibraryLook) bool { return l == nil }
 // Each library command and its undo, on a look from the config files and
 // on saved ones. None of them changes the house stack.
 func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	version := r.a.Stack.Version()
@@ -119,6 +120,7 @@ func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
 // Saving over a look that is on the house never changes the lights: the
 // look on keeps showing the look as it was, and the reply says so.
 func TestSavingNeverChangesTheLights(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("tryon.start", "", map[string]any{"look": "glitter", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
@@ -161,6 +163,7 @@ func TestSavingNeverChangesTheLights(t *testing.T) {
 // When a config look's original changes in its file after it was changed
 // here, the library says so.
 func TestTheOriginalChangedUnderneath(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	r := newRig(t, rigOptions{config: cfg})
@@ -185,6 +188,7 @@ func TestTheOriginalChangedUnderneath(t *testing.T) {
 
 // Someone else's change since asks first; the command line has no undo.
 func TestLibraryUndoAsksFirst(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)

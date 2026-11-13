@@ -30,14 +30,16 @@ func (m *Manager) Run(ctx context.Context) error {
 		return nil
 	}
 	defer m.running.Store(false)
-	t := time.NewTicker(500 * time.Millisecond)
+	m.mu.Lock()
+	t := m.timers.Every(500 * time.Millisecond)
+	m.mu.Unlock()
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			m.End()
 			return nil
-		case <-t.C:
+		case <-t.C():
 			if err := m.Keep(); err != nil {
 				m.app.Log.Warn("calibration", "err", err)
 			}

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride } from './shell.ts';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, OVERRIDE_KEY, readOverride } from './shell.ts';
 
 test('the phone shell below 900 px, the desktop from 900 px', () => {
   assert.equal(DESKTOP_MIN, 900);
@@ -21,4 +21,26 @@ test('?shell= overrides the width', () => {
   assert.equal(readOverride('?shell=auto'), null, 'auto clears it');
   assert.equal(readOverride(''), undefined, 'no word on it');
   assert.equal(readOverride('?shell=tablet'), undefined, 'an unknown shell is no word on it');
+});
+
+test('?shell= is kept for the tab\'s session: moving around and a reload keep it, auto forgets it, a refusing storage keeps it until a reload', () => {
+  const m = new Map<string, string>();
+  const tab = () => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+  assert.equal(keepOverride('', tab), null, 'nothing asked, nothing kept: the width decides');
+  assert.equal(keepOverride('?shell=phone', tab), 'phone');
+  assert.equal(m.get(OVERRIDE_KEY), 'phone', 'kept for the session');
+  assert.equal(keepOverride('', tab), 'phone', 'a reload, or another screen, without ?shell=');
+  assert.equal(keepOverride('?shell=tablet', tab), 'phone', 'an unknown shell changes nothing');
+  assert.equal(keepOverride('?shell=desktop', tab), 'desktop', 'a new word replaces it');
+  assert.equal(keepOverride('', tab), 'desktop');
+  assert.equal(keepOverride('?shell=auto', tab), null, 'auto goes back to the width');
+  assert.equal(m.has(OVERRIDE_KEY), false, 'and forgets it');
+  m.set(OVERRIDE_KEY, 'tablet');
+  assert.equal(keepOverride('', tab), null, 'a kept value that is no shell is none');
+  const refuses = () => ({ getItem: () => { throw new Error('refused'); }, setItem: () => { throw new Error('refused'); }, removeItem: () => { throw new Error('refused'); } });
+  assert.equal(keepOverride('?shell=desktop', refuses), 'desktop', 'storage that refuses: the word asked still counts');
+  assert.equal(keepOverride('?shell=auto', refuses), null);
+  assert.equal(keepOverride('', refuses), null);
+  const none = () => { throw new Error('no storage'); };
+  assert.equal(keepOverride('?shell=phone', none), 'phone', 'no storage at all: the same');
 });

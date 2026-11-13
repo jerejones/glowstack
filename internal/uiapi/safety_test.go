@@ -17,6 +17,7 @@ import (
 // which reach the lights only as frames; TestALateChangeNeverReachesTheLights
 // and TestEveryCommandSendsOnlyFrames watch the fakes.
 func TestNoHTTPClient(t *testing.T) {
+	t.Parallel()
 	client := regexp.MustCompile(`http\.(Get|Head|Post|PostForm|NewRequest|NewRequestWithContext|DefaultClient|Client\b|DefaultTransport|Transport\b)`)
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {

@@ -21,15 +21,25 @@
   color: var(--night-t2);
 }
 
-/* The surface: everything on the screen is one drag. Nothing scrolls, nothing zooms. */
-.surface {
+/* The window's column: the surface, then the two buttons. */
+.frame {
   display: flex;
   flex-direction: column;
-  align-items: center;
   height: 100%;
   max-width: var(--phone-column);
   margin: 0 auto;
-  padding: var(--space-48) var(--space-16) var(--space-24);
+  padding: 0 var(--space-16) var(--space-24);
+}
+
+/* The surface: everything on it is one drag, the arrows included. Nothing scrolls, nothing zooms. */
+.surface {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  /* Never shorter than what is on it (320 px wide, 130% text): the number never runs under the buttons. */
+  min-height: min-content;
+  padding: var(--space-48) 0 var(--space-12);
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -43,7 +53,17 @@
 
 .title {
   margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-6);
   text-align: center;
+  color: var(--night-t2);
+  overflow-wrap: anywhere;
+}
+
+.titleName {
+  margin: 0;
   color: var(--night-t2);
   overflow-wrap: anywhere;
 }
@@ -259,11 +279,6 @@
   border-radius: 26px;
   background: var(--night-s);
   color: var(--night-t1);
-}
-
-.doneWrap {
-  display: flex;
-  flex: 1;
 }
 
 .done {

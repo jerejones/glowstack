@@ -18,7 +18,7 @@
 
 import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
-import { checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
+import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -53,11 +53,21 @@ export const EDGE_SETTINGS = Object.freeze([
  * The settings a route is also loaded under from the start, at measure.js's
  * two widths: a screen that reads reduced motion or the text size once,
  * as it starts, is seen this way and not by a setting changed in place.
+ * The planted rows prove the sweep can (plants.mjs). Glowstack's own
+ * screens cannot be such a screen: they ask for reduced motion only
+ * through styles/motion.ts, whose answers follow it as it changes, and
+ * read layout only where they follow it (a ResizeObserver, or a reason in
+ * LAYOUT_READS); tools/style.ts holds both. So the sweep of Glowstack's
+ * routes makes none of these loads (NO_BOOT), and a route loaded under
+ * 130% and reduced motion is the same route with both set in place.
  */
 export const BOOT = Object.freeze([
   { width: 390, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
   { width: 1440, setting: { text: 1.3, motion: 'reduce', fromLoad: true } },
 ]);
+
+/** Glowstack's own routes need no loads under a setting from the start (BOOT, above). */
+export const NO_BOOT = Object.freeze([]);
 
 /** The checks that fail the sweep, in the order the report lists them. contrastUnknown is information. */
 export const CHECKS = Object.freeze([
@@ -78,6 +88,12 @@ export const CHECKS = Object.freeze([
   ['targets', 'Small controls'],
   ['unnamed', 'Controls with no accessible name'],
   ['noFocusRing', 'Tab stops with no visible focus'],
+  ['undescribed', 'Disabled controls that do not say why'],
+  ['title', "Titles that are not the route's name"],
+  ['heading', "Headings that are not the route's name"],
+  ['deadLinks', 'Links to a screen that is not built'],
+  ['noWayOn', 'Screens without the way on they need'],
+  ['outsideGate', 'Outside the gate'],
   ['motion', 'Moving under reduced motion'],
   ['restFonts', 'Font files outside the Latin set'],
 ]);
@@ -127,7 +143,10 @@ async function settle(page) {
  * lags behind the words, not a fault that keeps the same wrong tile under
  * them, C3.1); one where they did not is tried again, up to T.checkRounds
  * rounds, and then makes the screen incomplete and keeps its style
- * estimate. Nothing is held still: a backdrop that is moving is read as it
+ * estimate. Words seen in none of the pictures are tried again too, and
+ * reported low unless a later round reads them consistently. A text
+ * whose words moved between being measured and the last picture (the page
+ * reflowed) is measured again where it is and pictured again. Nothing is held still: a backdrop that is moving is read as it
  * was at that moment. Each consistent text's color is checked against
  * every pixel its words cover, unrounded. A text that is not read (under
  * an open modal sheet, covered, off the window, or on a page a touch
@@ -142,28 +161,37 @@ export async function judgeContrast(page, texts) {
   const low = [];
   const inconsistent = [];
   const byStyle = (t, why) => {
-    if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
+    if (t.style && t.style.ratio < t.need) low.push({ el: t.el, text: t.text, box: t.box, need: t.need, px: t.px, from: why, ...t.style, ratio: Math.floor(t.style.ratio * 100) / 100 });
   };
-  if (!texts.some((t) => t.read)) {
+  // A text whose backdrop its styles decide exactly (inspect.mjs, exactBackdrop) is judged from
+  // them; SWEEP_VERIFY_STYLES=1 reads its pixels too, and any disagreement is a finding.
+  const verify = !!process.env.SWEEP_VERIFY_STYLES;
+  const pictured = (t) => t.read && (!t.exact || verify);
+  if (!texts.some(pictured)) {
     await page.evaluate(showTexts);
     for (const t of texts) byStyle(t, 'styles');
     return { low, inconsistent };
   }
   try {
-    const marked = await page.evaluate(markTexts);
+    const marked = await page.evaluate(markTexts, { T });
     if (marked.moving || marked.shrunk || !marked.any) {
       await page.evaluate(showTexts);
       for (const t of texts) byStyle(t, 'styles');
       return { low, inconsistent, ...(marked.moving ? { moving: marked.moving } : {}) };
     }
-    const items = texts.map((t, id) => ({ t, rect: t.read ? marked.rects[id] : null })).filter((x) => x.rect);
+    const items = texts.map((t, id) => ({ t, id, rect: pictured(t) ? marked.rects[id] : null })).filter((x) => x.rect);
+    let places = marked.places; // in the same look as the rects
+    const placesNow = async () => (await page.evaluate(markTexts, { mode: 'places' })).places;
     const seen = new Map();
+    // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
+    // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
+    const cdp = await page.context().newCDPSession(page);
     try {
-      // Hiding the caret costs a frame, and no text is drawn here anyway.
-      const shot = async () => (await page.screenshot({ caret: 'initial', scale: 'css' })).toString('base64');
+      const shot = async () => (await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data;
       await page.evaluate(hideTexts, true);
       let before = await shot();
       let pending = items;
+      const unseen = new Map(); // a text read unseen and low, and not read consistently since
       for (let round = 0; round < T.checkRounds && pending.length; round++) {
         await page.evaluate(hideTexts, false);
         const shown = await shot();
@@ -171,29 +199,62 @@ export async function judgeContrast(page, texts) {
         const after = await shot();
         const read = await page.evaluate(checkBehind, { before, shown, after, width: marked.width, height: marked.height, items: pending.map((x) => ({ rect: x.rect, fg: x.t.fg })) });
         if (read.wrong) throw new Error('the screenshot was ' + read.wrong);
+        // A text whose words moved since they were measured was not read where it is: it is measured again and
+        // pictured again in the next round (the pictures do not say when, between the three, it moved).
+        const now = await placesNow();
+        const moved = new Set(pending.filter((x) => now[x.id] !== places[x.id]).map((x) => x.id));
         const left = [];
         pending.forEach((x, i) => {
+          if (moved.has(x.id)) {
+            unseen.delete(x.t); // read where it no longer is: that reading is void
+            left.push(x);
+            return;
+          }
           const r = read.seen[i];
           // Words that never showed are read only to be reported low: a
           // stuck picture can then only make a false alarm, never a pass.
-          if (r && r.unseen && r.ratio < x.t.need) seen.set(x.t, r);
+          // They are pictured again like any others first: words drawn in
+          // their backdrop's color stay unseen every round; a picture stuck
+          // for a moment (a busy GPU) is not stuck in the next.
+          if (r && r.unseen && r.ratio < x.t.need) {
+            unseen.set(x.t, r);
+            left.push(x);
+          }
           // Words the window's edge cuts off may show in no picture: they
           // are off the window, and keep their style estimate.
           else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
-          else if (r && !r.consistent) left.push(x);
-          else seen.set(x.t, r);
+          else if (r && !r.consistent) left.push(x); // no evidence either way: an earlier unseen reading stands
+          else {
+            unseen.delete(x.t);
+            seen.set(x.t, r);
+          }
         });
         pending = left;
         before = after;
+        if (moved.size) {
+          const again = await page.evaluate(markTexts, { mode: 'again', T });
+          if (!again.rects) break; // moving or shrunk now: those left are incomplete
+          for (const x of pending) if (moved.has(x.id)) x.rect = again.rects[x.id];
+          pending = pending.filter((x) => x.rect);
+          places = again.places;
+          before = await shot(); // the words still hidden, where they are now
+        }
       }
-      for (const x of pending) inconsistent.push({ el: x.t.el, text: x.t.text });
+      for (const x of pending) {
+        if (unseen.has(x.t)) seen.set(x.t, unseen.get(x.t)); // unseen, and never read consistently since: reported low
+        else inconsistent.push({ el: x.t.el, text: x.t.text });
+      }
     } finally {
       await page.evaluate(showTexts);
+      await cdp.detach().catch(() => {});
     }
     for (const t of texts) {
       const r = seen.get(t);
+      if (t.exact && !verify) { byStyle(t, 'styles'); continue; }
+      // verifying: the pixels decide, and must agree with the styles to a rounding step
+      if (t.exact && r && Math.abs(r.ratio - t.style.ratio) > 0.05) low.push({ el: t.el, text: t.text, box: t.box, need: null, px: t.px, ratio: null, unread: `styles say ${t.style.ratio.toFixed(2)} to 1 on ${t.style.on}, pixels ${r.ratio.toFixed(2)} on ${r.on}` });
       if (!r) { byStyle(t, 'styles'); continue; }
-      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, need: t.need, px: t.px, from: 'pixels', ratio: Math.floor(r.ratio * 100) / 100, on: r.on, color: r.color });
+      if (r.ratio < t.need) low.push({ el: t.el, text: t.text, box: t.box, need: t.need, px: t.px, from: 'pixels', ratio: Math.floor(r.ratio * 100) / 100, on: r.on, color: r.color });
     }
   } catch (e) {
     await page.evaluate(showTexts).catch(() => {});
@@ -230,14 +291,16 @@ function scrolls() {
 
 /**
  * measureLoad loads one route at one width and measures it in every
- * setting, each with its own focus walk. settleMs is measure.js's wait
- * unless a test of a static page shortens it. With boot, the page is
+ * setting, each with its own focus walk, once it says it is at rest
+ * (atRest). With boot, the page is
  * loaded under that one setting from the start and measured in it alone.
  * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
- * noFocusRing }], errors, restFonts, tabStops, failed? }; tabStops is the
+ * noFocusRing }], errors, restFonts, scripts, landmarks, tabStops, failed? };
+ * scripts is every script the load requested (paths from base); landmarks
+ * the counts expect's count asks for, as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, settleMs = T.settleMs, edges = true, boot = null } = {}) {
+export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -258,7 +321,11 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   page.on('requestfailed', (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) errors.push({ kind: 'request failed', text: r.url().replace(base, '') }); });
   page.on('response', (r) => { if (r.status() >= 400) errors.push({ kind: 'http ' + r.status(), text: r.url().replace(base, '') }); });
   page.on('request', (r) => { if (REST_FONT.test(r.url())) fonts.push({ text: r.url().replace(base, '') }); });
-  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, tabStops: 0, ...(boot ? { boot: true } : {}) };
+  // Every script this load requested, from before its navigation to its end (this load's own context
+  // and page): what a route fetches, for the caller's checks (sweep.test.mjs: no three.js on the show editor's page).
+  const scripts = [];
+  page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url().replace(base, '')); });
+  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, scripts, tabStops: 0, ...(boot ? { boot: true } : {}) };
   let walks = 0;
   const started = Date.now();
   // The focus walk, as measure.js does it, from the start of the page. Its
@@ -270,7 +337,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     const stops = [];
     for (let i = 0; i < T.tabStops; i++) {
       await page.keyboard.press('Tab');
-      const f = await page.evaluate(focusState);
+      const f = await page.evaluate(focusState, T);
       if (!f) break;
       if (stops.length && f.el === stops[0].el && f.text === stops[0].text) break; // wrapped around
       stops.push(f);
@@ -285,15 +352,24 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   };
   try {
     await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-    await page.waitForTimeout(settleMs); // let the first state and frames arrive, as measure.js does
-    // Then until the page shows something and holds still, within a bound:
-    // a screen measured before it has rendered is incomplete, never clean.
-    const shown = await page.evaluate(ready, T);
+    // Until the page says it is ready (atRest: its fonts, its first state and
+    // a ping answered, its house drawn, no animation under way), then until
+    // its structure holds still, within a bound: a screen measured before it
+    // has rendered is incomplete, never clean.
+    const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
+    const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
+    // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
+    // this load's width (before any setting or edge changes it), each counted by Playwright's own role and
+    // accessible-name locator, never by reading attributes (review 10, finding 5). Keyed "role" or "role:name".
+    entry.landmarks = {};
+    for (const l of expect(route, w.width).count ?? []) entry.landmarks[l.name === undefined ? l.role : `${l.role}:${l.name}`] = await page.getByRole(l.role, l.name === undefined ? {} : { name: l.name, exact: true }).count();
     const measure = async (width, minTarget, setting) => {
       await page.emulateMedia({ reducedMotion: setting.motion });
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
       await settle(page);
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
+      Object.assign(screen, judgePage(screen.page, expect(route, width)));
+      delete screen.page;
       screen.incomplete = [];
       if (!entry.screens.length && !shown.ready) screen.incomplete.push({ why: shown.why });
       else if (screen.textChecked + screen.contrastUnknown === 0 && screen.controls === 0) screen.incomplete.push({ why: 'no text and no control to measure' });
@@ -315,7 +391,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       delete screen.texts;
       const stops = await walk();
       if (walks === 1) entry.tabStops = stops.length;
-      screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text }) => ({ el, text }));
+      screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text, box }) => ({ el, text, box }));
       entry.screens.push(screen);
     };
     if (boot) await measure(w.width, w.minTarget, boot);
@@ -336,6 +412,27 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   return entry;
 }
 
+/**
+ * judgePage holds what a page says it is (inspect's page: its title, the
+ * heading shown, the links that leave it) against what its route should
+ * show (want, from the caller's expect: { title, heading, link, needs }):
+ * the title exactly; the heading exactly, unless want.heading is null;
+ * every link's path, which link(path) must accept; and for each of
+ * want.needs ({ path, words? }) a link shown on the page to that path,
+ * saying those words.
+ */
+export function judgePage(page, want) {
+  if (!want || typeof want.title !== 'string' || typeof want.link !== 'function' || !('heading' in want) || !Array.isArray(want.needs)) {
+    throw new Error(`sweep: expect gave ${JSON.stringify(want)}; it must give { title, heading, link, needs } for every screen`);
+  }
+  return {
+    title: page.title === want.title ? [] : [{ el: 'title', text: page.title, want: want.title }],
+    heading: want.heading === null || page.heading === want.heading ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
+    deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
+    noWayOn: want.needs.filter((n) => !page.ways.some((w) => w.path === n.path && (n.words === undefined || w.words === n.words))).map((n) => ({ el: 'a', text: n.words ? `${n.path} saying "${n.words}"` : n.path })),
+  };
+}
+
 /** pool runs jobs with at most n at once, keeping their order. */
 async function pool(jobs, n) {
   const out = new Array(jobs.length);
@@ -351,65 +448,93 @@ async function pool(jobs, n) {
 }
 
 /**
- * lanes gives the sweep n browsers, each to measure one page at a time:
- * on the GPU, the one it was given and n - 1 more started through the
- * launch helper in the same mode, each checked to have the same WebGL
- * renderer. Pages measured at once in one browser share its GPU process,
- * and there a screenshot can show tiles the page drew several changes
- * earlier, the same in every picture, so no sequence of pictures can
- * catch it (docs/architecture.md, C3.1). One page per browser never
- * showed it.
- * close() closes the ones it started.
+ * PAGES_PER_BROWSER is how many of the sweep's pages one browser holds at
+ * once when its pages are rasterized and composited on the CPU (C2.6): its
+ * compositor is one thread for all of them. Measured alone, eight pages on
+ * the planted pages (wall, CPU): in one browser 129 s, 173 s; in two 101 s,
+ * 180 s; in four 92 s, 189 s; in eight 91 s, 203 s. Two to a browser is as
+ * fast as one, for less CPU and half the browsers' memory on the card.
+ */
+export const PAGES_PER_BROWSER = 2;
+
+/**
+ * lanes gives the sweep a browser for each of n lanes, each lane measuring
+ * one page at a time, and close() closes the browsers it started.
+ *
+ * Where the pages are rasterized on the CPU (raster 'cpu', every mode the
+ * launch helper starts now), the lanes share browsers, PAGES_PER_BROWSER to
+ * each: the one it was given and more started through the launch helper in
+ * the same mode, each checked to have the same WebGL renderer. In software
+ * and with WebGL off, which are CPU-bound, all share the one, as before C3.
+ *
+ * A browser that rasterizes on the GPU (none the helper starts) gets a
+ * browser for each lane: with several pages measured at once in one such
+ * browser, a screenshot can show tiles a page drew several changes
+ * earlier, the same in every picture, so no sequence of pictures can catch
+ * it (docs/architecture.md, C3.1); one page per browser never showed it.
  */
 async function lanes(browser, n) {
-  // Software rendering has no GPU raster, and CPU-bound browsers are not
-  // multiplied: there the pages share the one browser, as before C3.
   if (n <= 1 || browser.gl?.mode === 'software' || browser.gl?.mode === 'off') return { all: Array(n).fill(browser), close: async () => {} };
   if (!browser.gl) throw new Error('sweep: the browser was not started by ui/e2e/launch.mjs, so no more like it can be started');
+  const per = browser.gl.raster === 'cpu' ? PAGES_PER_BROWSER : 1;
+  const count = Math.ceil(n / per);
   const pw = { chromium: browser.browserType() };
   const more = [];
   const close = () => Promise.all(more.map((b) => b.close().catch(() => {})));
   try {
-    for (let i = 1; i < n; i++) {
-      const b = await launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} });
-      more.push(b);
-      if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
-    }
+    // started together: each takes a second to come up, and they wait on nothing of each other's
+    const started = await Promise.allSettled(Array.from({ length: count - 1 }, () => launch(pw, { gl: browser.gl.mode, ...(browser.gl.backend ? { backend: browser.gl.backend } : {}), log: () => {} })));
+    for (const r of started) if (r.status === 'fulfilled') more.push(r.value);
+    for (const r of started) if (r.status === 'rejected') throw r.reason;
+    for (const b of more) if (b.gl.line !== browser.gl.line) throw new Error(`sweep: a browser came up unlike the first (${b.gl.line}; the first: ${browser.gl.line})`);
   } catch (e) {
     await close();
     throw e;
   }
-  return { all: [browser, ...more], close };
+  const all = [browser, ...more];
+  return { all: Array.from({ length: n }, (_, i) => all[Math.floor(i / per)]), close };
 }
 
 /**
  * The most pages the sweep, or a set of shots, holds open at once. A page
  * is a session to the server once the client holds a socket; F3b allows
  * sixteen, and eight leaves room for a developer's and a reviewer's own
- * browsers (docs/architecture.md, F4c.3). The sweep holds each in a
- * browser of its own (C3.1).
+ * browsers (docs/architecture.md, F4c.3). The sweep holds them
+ * PAGES_PER_BROWSER to a browser (lanes; C2.6, C3.1).
  */
 export const MAX_PAGES = 8;
 
-/** The pages measured at once: half the machine's threads, at least 2, never more than MAX_PAGES, or $SWEEP_JOBS within the same bounds. */
-export function parallel() {
+/**
+ * The pages measured at once: half the machine's threads, at least 2,
+ * never more than MAX_PAGES on each server measured (servers, default 1),
+ * or $SWEEP_JOBS within the same bounds.
+ */
+export function parallel(servers = 1) {
   const n = Number(process.env.SWEEP_JOBS) || Math.floor(availableParallelism() / 2);
-  return Math.max(2, Math.min(MAX_PAGES, n));
+  return Math.max(2, Math.min(MAX_PAGES * servers, n));
 }
 
 /**
  * sweep measures every route at every width. Routes are paths with the
- * mount ("/v2/looks"); base is the server. browser is one the launch
- * helper started; the sweep starts jobs - 1 more like it and closes them
- * after, so each page is measured in a browser of its own. Resolves to
- * { loads, ms, browser }.
+ * mount ("/v2/looks"); base is the server, or a list of servers showing
+ * the same site, among which the pages are spread, at most MAX_PAGES on
+ * each (a page is one of a server's sixteen screens). browser is one the
+ * launch helper started; the sweep starts more like it as its lanes need
+ * (lanes) and closes them after. Resolves
+ * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs = parallel(), settleMs = T.settleMs, edges = true, boots = BOOT } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
+  // What each screen should say it is: never left out, so a sweep cannot skip these checks unasked.
+  if (typeof expect !== 'function') throw new Error('sweep: expect(route, width) must say what each screen should show (title, heading, links)');
+  const bases = [base].flat();
+  jobs ??= parallel(bases.length);
+  // lane i measures on server i mod n, so no server holds more than its share
+  const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], base, route, w, { settings, settleMs, edges })),
-    ...boots.map((b) => (lane) => measureLoad(open.all[lane], base, route, WIDTHS.find((w) => w.width === b.width), { settleMs, boot: b.setting })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect })),
+    ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting, expect })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));
   let loads;
@@ -461,6 +586,12 @@ const DETAIL = {
   targets: (i) => `${who(i)} ${i.w} x ${i.h} px`,
   unnamed: (i) => who(i),
   noFocusRing: (i) => who(i),
+  undescribed: (i) => `${who(i)} is disabled and says no reason (aria-describedby): ${i.html}`,
+  title: (i) => `"${i.text}", not "${i.want}"`,
+  heading: (i) => `"${i.text}", not "${i.want}"`,
+  deadLinks: (i) => `to ${i.text}`,
+  noWayOn: (i) => `no link to ${i.text}`,
+  outsideGate: (i) => who(i),
   restFonts: (i) => i.text,
 };
 /** The key a finding is grouped by across widths and settings: what and where, without the numbers that move with the text size. */

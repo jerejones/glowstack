@@ -26,8 +26,11 @@ type House struct {
 	zones   map[string]float64
 	changes []DimmerChange
 	by      []journal.By
-	// places is the overlay the change leaves, written at the commit.
-	places *pendingPlaces
+	// places is the overlay the change leaves, written at the commit;
+	// travels, the travels file (one or the other: a change writes one
+	// file of the data folder).
+	places  *pendingPlaces
+	travels *pendingTravels
 	// also are changes to state beyond the house (a screen's try-on),
 	// made at the commit with the house's (Also).
 	also []func()
@@ -49,7 +52,7 @@ func (h *House) Also(commit func()) { h.also = append(h.also, commit) }
 // exactly once; on an error it does nothing.
 func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), err error) {
 	lv := &a.levels
-	lv.mu.Lock()
+	lv.lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
 	done := false
 	defer func() {
@@ -66,8 +69,15 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	}
 	// The overlay's replace is the commit's last step: after it nothing
 	// can refuse, and if it refuses nothing has changed.
-	if err == nil && h.places != nil {
+	switch {
+	case err != nil:
+	case h.places != nil && h.travels != nil:
+		// Two renames can't be one commit: no command stages both.
+		err = fmt.Errorf("%w: a change writes places.yaml or mappings.saved.yaml, not both", ErrTravelsWrite)
+	case h.places != nil:
 		err = a.writePlaces(h.places)
+	case h.travels != nil:
+		err = a.writeTravels(h.travels)
 	}
 	nothing := func() {}
 	if err != nil {
@@ -99,6 +109,9 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 		stackDone()
 		if h.places != nil {
 			a.placesWritten(h.places)
+		}
+		if h.travels != nil {
+			a.travelsWritten(h.travels)
 		}
 	}, nil
 }

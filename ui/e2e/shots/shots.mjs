@@ -16,7 +16,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { THRESHOLDS as T } from '../sweep/inspect.mjs';
+import { atRest } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
 
 /**
@@ -60,12 +60,22 @@ async function pool(jobs, n) {
   return out;
 }
 
+/** restState runs in the page: each part atRest (inspect.mjs) waits for, as it stands, for a shot that never got there. */
+function restState() {
+  return {
+    fonts: document.fonts.status,
+    gates: [...document.querySelectorAll('[data-gate]')].map((g) => g.getAttribute('data-live')),
+    house: document.querySelector('[data-house]')?.getAttribute('data-house') ?? null,
+    stats: window.glowstack?.house?.()?.stats?.() ?? null,
+  };
+}
+
 /**
  * takeShots writes a set: every route at every width into out, and
  * out/shots.json. label says what was shot (a commit). Resolves to the
  * list of shots.
  */
-export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS, settleMs = T.settleMs } = {}) {
+export async function takeShots(browser, base, routes, out, { mount = '/v2/', label = '', widths = WIDTHS } = {}) {
   const jobs = routes.flatMap((route) => widths.map((w) => async () => {
     const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
     await ctx.clock.setFixedTime(new Date(SHOT_TIME));
@@ -74,12 +84,16 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
     const shot = { route, width: w.width, file };
     try {
       await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
-      await page.waitForTimeout(settleMs);
-      await page.evaluate(() => document.fonts.ready);
+      // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames.
+      // The wait is Playwright's own, as every other wait in these tests: it only stops a page that never gets there.
+      // The sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is
+      // at rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
+      await page.waitForFunction(atRest, null, { polling: 50 });
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {
       shot.failed = String(e.message).split('\n')[0].slice(0, 200);
+      shot.state = await page.evaluate(restState).catch((x) => String(x).split('\n')[0]);
       delete shot.file;
     }
     await ctx.close();
@@ -87,7 +101,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
   }));
   const shots = await pool(jobs, parallel());
   mkdirSync(out, { recursive: true });
-  const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, line: browser.gl.line } : null;
+  const gl = browser.gl ? { mode: browser.gl.mode, backend: browser.gl.backend, renderer: browser.gl.renderer, raster: browser.gl.raster, line: browser.gl.line } : null;
   writeFileSync(join(out, 'shots.json'), JSON.stringify({ label, browser: 'Chromium ' + browser.version(), gl, taken: new Date().toISOString(), shots }, null, 2));
   return shots;
 }
@@ -173,6 +187,11 @@ export function modeProblem(before, after, beforeDir = 'before', afterDir = 'aft
   }
   if (before.gl.mode !== after.gl.mode) {
     return `shots: will not compare sets taken in different GL modes: ${beforeDir} in ${before.gl.mode} (${before.gl.renderer}), ${afterDir} in ${after.gl.mode} (${after.gl.renderer}). Take both in one mode (GLOWSTACK_GL).`;
+  }
+  // A gpu set that does not say was rasterized on the GPU (taken before C2.6), which rounds otherwise.
+  const raster = (set) => set.gl.raster ?? (set.gl.mode === 'gpu' ? 'gpu' : 'cpu');
+  if (raster(before) !== raster(after)) {
+    return `shots: will not compare sets whose pages were drawn differently: ${beforeDir} rasterized on the ${raster(before).toUpperCase()}, ${afterDir} on the ${raster(after).toUpperCase()}. Take both again with this checkout's scripts/shots.sh.`;
   }
   return null;
 }

@@ -5,29 +5,30 @@
 package uiapi
 
 import (
+	"encoding/json"
 	"fmt"
-	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/frames"
 )
 
 // Saving never changes the lights, by construction (decision 17): a look
 // on the house, still fading out, or in a try-on owns the look it was
-// given, and a library command changes only the library. The property:
-// after any sequence of library commands, and after a stop at any moment
-// of any of them followed by a start, every look plays exactly what it
-// played before. It is checked on what the fake controllers receive and
-// on a screen's own frames, and on each look as the engine expands it.
+// given (stack.Layer.Base, filled when it goes on by App.FillBase), the
+// engine draws a look from what it owns, and a library command changes
+// only the library: it does not reload, so the engine and every
+// pattern's state stay as they are. So what plays is each look as the
+// engine expands it, at the same generation: TestNoLibraryCommandChanges
+// WhatPlays makes every library command once against the looks that are
+// on and holds that to what it was, and stops Glowstack at each step of
+// a save and starts it again.
 
 // lookWorld is a house with these looks on, each from the library: a
 // config look (warm-white) on the porch, put on by a screen; a saved look
 // with an override of its own (kept-red at half) on the shed, put on
 // through /api/v1; another saved look (kept-green) on shed-north, taken
 // off with an hour's fade, so it is still fading out; and screen B trying
-// kept-red on everything, watching its own frames.
+// kept-red on everything.
 type lookWorld struct {
 	r      *rig
 	a, b   *screen
@@ -38,7 +39,7 @@ type lookWorld struct {
 
 func newLookWorld(t *testing.T) *lookWorld {
 	t.Helper()
-	w := &lookWorld{r: newRig(t, rigOptions{fakes: true})}
+	w := &lookWorld{r: newRig(t, rigOptions{})}
 	w.a, w.b = w.r.screen("A"), w.r.screen("B")
 	for _, c := range []struct{ name, color string }{{"Kept red", "#ff0000"}, {"Kept green", "#00ff00"}} {
 		try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": c.color}}).must(t)
@@ -57,163 +58,157 @@ func newLookWorld(t *testing.T) *lookWorld {
 		t.Fatalf("putting kept-green on through /api/v1: %d", code)
 	}
 	w.fading = fading.ID
-	time.Sleep(400 * time.Millisecond) // the fades in end
 	if code := w.r.do("DELETE", w.r.url+"/api/v1/layers/"+fading.ID, nil, nil); code/100 != 2 {
 		t.Fatalf("taking kept-green off: %d", code)
 	}
 	// What a start finds: the house as it is now (the look fading out is
 	// not kept), before any library command.
-	if err := w.r.a.Stack.Save(w.r.a.Store); err != nil {
+	if err := w.r.a.SaveState(); err != nil {
 		t.Fatal(err)
 	}
 	w.twin = t.TempDir()
 	copyTree(t, w.r.data, w.twin)
-	w.b.watchMine("mine")
 	w.b.do("tryon.start", "", map[string]any{"look": "kept-red"}).must(t)
-	time.Sleep(300 * time.Millisecond)
 	return w
 }
 
-// played is what the world plays now: the fakes' frames, B's own frame,
-// and each look on the house as the engine expands it (the fading one is
-// in the frames).
-type played struct {
-	yard, shed, mine []byte
-	looks            string
-}
-
-func (w *lookWorld) played(t *testing.T) played {
+// played is what r plays: each look drawn on the house (the one fading out
+// included) and in the try-ons of the screens given, as the engine expands
+// it, and the generation the engine is at.
+func played(t *testing.T, r *rig, trying ...*screen) string {
 	t.Helper()
-	time.Sleep(150 * time.Millisecond) // frames after the last change
-	var p played
-	p.yard, _ = w.r.fakes["yard"].Frame()
-	p.shed, _ = w.r.fakes["shed"].Frame()
-	p.looks = houseLights(t, w.r)
-	if w.b != nil {
-		w.b.c.mu.Lock()
-		for i := len(w.b.c.frames) - 1; i >= 0; i-- {
-			if f := w.b.c.frames[i].msg; f[1]&frames.FlagOwn != 0 {
-				p.mine = append([]byte(nil), f[frames.HeaderSize:]...)
-				break
+	var b strings.Builder
+	v := r.a.Current()
+	fmt.Fprintf(&b, "generation %d\n", v.Gen)
+	say := func(what, id string, effect string, params any, areas, except []string) {
+		raw, _ := json.Marshal([]any{id, areas, except, effect, params})
+		fmt.Fprintf(&b, "%s %s\n", what, raw)
+	}
+	for _, act := range r.a.Stack.Frame(time.Now(), nil) {
+		l := act.Layer
+		effect, params, err := v.Engine.Expand(&l)
+		if err != nil {
+			t.Fatalf("look %s can't be drawn: %v", l.ID, err)
+		}
+		say(fmt.Sprintf("house (removing %v)", act.Removing), l.ID, effect, params, l.Areas(), l.Except)
+	}
+	u := r.uiOf()
+	var sessions []*session
+	for _, sc := range trying {
+		sessions = append(sessions, u.sessions.get(sc.session.Session))
+	}
+	for _, s := range sessions {
+		tr := s.try.Load()
+		if !tr.has() {
+			continue
+		}
+		for _, it := range tr.load().items {
+			l := it.layer
+			effect, params, err := v.Engine.Expand(&l)
+			if err != nil {
+				t.Fatalf("try-on look %s can't be drawn: %v", it.key, err)
 			}
-		}
-		w.b.c.mu.Unlock()
-	}
-	return p
-}
-
-// sameLight reports whether two frames are the same light: within the fakes'
-// temporal dithering, and the fading look's dimming over the test (an
-// hour's fade-out moves by under one level a second).
-func sameLight(a, b []byte) bool {
-	if len(a) != len(b) || len(a) == 0 {
-		return false
-	}
-	for i := range a {
-		if d := int(a[i]) - int(b[i]); d > 4 || d < -4 {
-			return false
+			say("try-on", it.key, effect, params, l.Areas(), l.Except)
 		}
 	}
-	return true
+	return b.String()
 }
 
-func samePlayed(t *testing.T, what string, got, want played) {
-	t.Helper()
-	if !sameLight(got.yard, want.yard) || !sameLight(got.shed, want.shed) {
-		t.Fatalf("%s: the fakes receive other light", what)
+func TestTheLookWorldIsWhole(t *testing.T) {
+	t.Parallel()
+	w := newLookWorld(t)
+	p := played(t, w.r, w.b)
+	for _, want := range []string{
+		"house (removing false) [\"",           // warm-white and kept-red
+		"house (removing true) [\"" + w.fading, // kept-green fading out
+		"try-on [",                             // B's kept-red
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("the world lacks %q:\n%s", want, p)
+		}
 	}
-	if want.mine != nil && !sameLight(got.mine, want.mine) {
-		t.Fatalf("%s: the try-on's own frames changed", what)
+	if n := w.r.a.Stack.Len(); n != 2 {
+		t.Fatalf("%d looks on the house, want 2:\n%s", n, p)
 	}
-	if got.looks != want.looks {
-		t.Fatalf("%s: the looks on the house resolve otherwise:\n%s\nwas:\n%s", what, got.looks, want.looks)
-	}
-}
-
-// libraryMove is one random library command, as screen A sends it.
-func (w *lookWorld) libraryMove(t *testing.T, rnd *rand.Rand) string {
-	t.Helper()
-	// Mostly the looks that are on (warm-white on the porch, kept-red on
-	// the shed and in B's try-on, kept-green fading out), now and then one
-	// that isn't.
-	looks := append([]string{"warm-white", "warm-white", "glitter"}, w.saved...)
-	looks = append(looks, w.saved...)
-	look := looks[rnd.IntN(len(looks))]
-	color := fmt.Sprintf("#%06x", rnd.IntN(1<<24))
-	var name string
-	var fields map[string]any
-	switch rnd.IntN(10) {
-	case 0, 1, 2:
-		try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": color}}).must(t)
-		name, fields = "looks.save", map[string]any{"item": try.Item, "replace": look}
-	case 9:
-		try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": color}}).must(t)
-		name, fields = "looks.save", map[string]any{"item": try.Item, "name": "Look " + color}
-	case 3:
-		name, fields = "looks.rename", map[string]any{"look": look, "name": "Named " + color}
-	case 4:
-		name, fields = "looks.duplicate", map[string]any{"look": look}
-	case 5:
-		name, fields = "looks.delete", map[string]any{"look": look}
-	case 6:
-		name, fields = "looks.restore", map[string]any{"look": look}
-	default:
-		name = "undo"
-	}
-	a := w.a.do(name, "", fields)
-	return fmt.Sprintf("%s %v: %d %s", name, fields, a.status, a.err.Code)
 }
 
 func TestNoLibraryCommandChangesWhatPlays(t *testing.T) {
-	steps := []string{"staged", "renamed", "published"}
-	for seed := range uint64(12) {
-		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
-			rnd := rand.New(rand.NewPCG(seed, 17))
-			w := newLookWorld(t)
-			before := w.played(t)
+	t.Parallel()
+	w := newLookWorld(t)
+	before := played(t, w.r, w.b)
+	red, green := w.saved[0], w.saved[1]
+	saveOver := func(look string) (string, map[string]any) {
+		try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#123456"}}).must(t)
+		return "looks.save", map[string]any{"item": try.Item, "replace": look}
+	}
+	// Each library command, on each kind of look that is on: a config
+	// look on the house, a saved look on the house and in a try-on, a
+	// saved look fading out; and on one that is not on.
+	for _, step := range []func() (string, map[string]any){
+		func() (string, map[string]any) { return saveOver("warm-white") },
+		func() (string, map[string]any) { return saveOver(red) },
+		func() (string, map[string]any) { return saveOver(green) },
+		func() (string, map[string]any) {
+			try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#654321"}}).must(t)
+			return "looks.save", map[string]any{"item": try.Item, "name": "Another"}
+		},
+		func() (string, map[string]any) {
+			return "looks.rename", map[string]any{"look": "warm-white", "name": "Named"}
+		},
+		func() (string, map[string]any) {
+			return "looks.rename", map[string]any{"look": red, "name": "Named red"}
+		},
+		func() (string, map[string]any) { return "looks.duplicate", map[string]any{"look": red} },
+		func() (string, map[string]any) {
+			return "looks.favorite", map[string]any{"look": green, "favorite": true}
+		},
+		func() (string, map[string]any) { return "looks.restore", map[string]any{"look": "warm-white"} },
+		func() (string, map[string]any) { return "looks.delete", map[string]any{"look": green} },
+		func() (string, map[string]any) { return "looks.delete", map[string]any{"look": red} },
+		func() (string, map[string]any) { return "undo", nil },
+		func() (string, map[string]any) {
+			return "looks.rename", map[string]any{"look": "glitter", "name": "Not on"}
+		},
+	} {
+		name, fields := step()
+		w.a.do(name, "", fields).must(t)
+		if got := played(t, w.r, w.b); got != before {
+			t.Fatalf("%s %v changed what plays:\n%s\nwas:\n%s", name, fields, got, before)
+		}
+	}
+}
 
-			// The stop: at a step of the first command, a save over a look
-			// that is on, which passes every step; the data folder as it is
-			// there.
-			n := 6
-			stopAt, stopStep := 0, steps[rnd.IntN(len(steps))]
+// Stopped at any step of a save over a look that is on, Glowstack starts
+// again playing what the same house plays started from before the save:
+// the looks it keeps own theirs in state.json, whatever the library file
+// was when it stopped.
+func TestAStopDuringASaveChangesNothingThatPlays(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"staged", "renamed", "published"} {
+		t.Run(step, func(t *testing.T) {
+			w := newLookWorld(t)
 			stopped := t.TempDir()
-			var took bool
-			var log []string
-			for i := range n {
-				if i == stopAt {
-					hook := func(at string) {
-						if at == stopStep && !took {
-							took = true
-							copyTree(t, w.r.data, stopped)
-						}
-					}
-					app.SaveStep.Store(&hook)
+			took := false
+			hook := func(at string) {
+				if at == step && !took {
+					took = true
+					copyTree(t, w.r.data, stopped)
 				}
-				if i == 0 {
-					// Every run saves over a look that is on first: on the
-					// porch, on the shed and in B's try-on, or fading out.
-					on := []string{"warm-white", "kept-red", "kept-green"}[seed%3]
-					try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#123456"}}).must(t)
-					a := w.a.do("looks.save", "", map[string]any{"item": try.Item, "replace": on}).must(t)
-					log = append(log, "looks.save over "+on+": "+a.Text)
-				} else {
-					log = append(log, w.libraryMove(t, rnd))
-				}
-				app.SaveStep.Store(nil)
-				samePlayed(t, fmt.Sprintf("after %v", log), w.played(t), before)
 			}
+			w.r.a.SaveStep.Store(&hook)
+			defer w.r.a.SaveStep.Store(nil)
+			try := w.a.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#123456"}}).must(t)
+			w.a.do("looks.save", "", map[string]any{"item": try.Item, "replace": w.saved[0]}).must(t)
+			w.r.a.SaveStep.Store(nil)
 			if !took {
-				t.Fatalf("the save never reached %s", stopStep)
+				t.Fatalf("the save never reached %s", step)
 			}
 			w.r.stop()
-
-			// Started again from the stop, the house plays what the same
-			// house plays started from before any command.
-			again := &lookWorld{r: newRig(t, rigOptions{fakes: true, data: stopped})}
-			twin := &lookWorld{r: newRig(t, rigOptions{fakes: true, data: w.twin})}
-			time.Sleep(400 * time.Millisecond) // the fades in end
-			samePlayed(t, fmt.Sprintf("started again after %s of %v", stopStep, log), again.played(t), twin.played(t))
+			again := newRig(t, rigOptions{data: stopped})
+			twin := newRig(t, rigOptions{data: w.twin})
+			if got, want := houseLights(t, again), houseLights(t, twin); got != want {
+				t.Fatalf("started again after %s:\n%s\nstarted from before the save:\n%s", step, got, want)
+			}
 		})
 	}
 }

@@ -13,6 +13,7 @@ import { contrast, over, parseColor, type RGBA } from './color.ts';
 import s from './Specimen.module.css';
 import text from './type.module.css';
 import { vars } from './vars.ts';
+import { onReducedMotion } from './motion.ts';
 
 const SURFACES = ['bg', 's1', 's2', 's3'] as const;
 
@@ -119,13 +120,11 @@ export function Specimen() {
     // type sample changes size with it.
     const sizes = new ResizeObserver(update);
     for (const el of root.querySelectorAll('[data-type]')) sizes.observe(el);
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    motion.addEventListener('change', update);
-    update();
+    const unfollow = onReducedMotion(update);
     return () => {
       stop = true;
       sizes.disconnect();
-      motion.removeEventListener('change', update);
+      unfollow();
     };
   }, []);
 

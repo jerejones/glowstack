@@ -44,9 +44,9 @@ const (
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
 
 // knownTopics are every topic: allTopics, which a socket watches unless it
-// says otherwise, and the Workshop's (calibration, and health, decision
-// E5.1), which it watches only when it asks.
-var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth)
+// says otherwise, and the Workshop's (calibration, health, decision E5.1,
+// and the schedule), which it watches only when it asks.
+var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth, topicSchedule)
 
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
@@ -83,6 +83,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.healthTopic()
 	case topicCalibration:
 		return u.calibration()
+	case topicSchedule:
+		return u.scheduleTopic()
 	}
 	return nil
 }
@@ -113,7 +115,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl := HouseLook{
 			ID: l.ID, Name: u.app.LookName(shown), Look: shown.Preset, Pattern: f.pattern,
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
-			Place: f.where, Travel: f.travel,
+			Place: f.where, Travel: f.travel, Travels: u.layerTravels(v, l),
 		}
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
@@ -145,7 +147,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			hl.Pitch = L.Pitch
 		}
 		named, kind := travelOf(v, L, &l)
-		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		hl.About = about(L, hl.Name, travelWord(v.Config, named), kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
@@ -159,6 +161,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		names[c.id] = c.name
 	}
 	path := u.pathNow(g)
+	h.Version = path.ver.String()
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]
@@ -196,9 +199,9 @@ func describedAs(cfg *config.Config, saved map[string]config.Describe, look, pat
 	if p, ok := cfg.Preset(look); ok && look != "" {
 		out = append(out, p.Describe)
 	}
-	for i := range cfg.Shows {
-		if cfg.Shows[i].ID == pattern {
-			out = append(out, cfg.Shows[i].Describe)
+	for _, s := range cfg.ShowsInEffect() { // the app's version, where changed here
+		if s.ID == pattern {
+			out = append(out, s.Describe)
 		}
 	}
 	return out
@@ -339,10 +342,10 @@ func (u *ui) library() Library {
 		if p, ok := cfg.Preset(l.Preset); ok {
 			effect = p.Effect
 		}
-		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
+		return about(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
 	list := preset.New(cfg.Presets).List()
-	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows))}
+	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
 	for _, p := range list {
 		l := LibraryLook{ID: p.ID, Name: cmpOr(p.Name, names.Humanize(p.ID)), Pattern: p.Effect, Show: shows[p.Effect],
 			Favorite: cfg.PresetPins[p.ID], Source: api.SourceConfig}
@@ -357,6 +360,7 @@ func (u *ui) library() Library {
 		if m, ok := p.Params[render.ParamMapping].(string); ok {
 			l.Travel = m
 		}
+		l.Travels = u.libraryTravels(v, p.ID, "")
 		def, _ := json.Marshal(struct {
 			E string
 			P map[string]any
@@ -365,13 +369,13 @@ func (u *ui) library() Library {
 		l.About = describeLook(stack.Layer{Preset: p.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
-	for _, s := range cfg.Shows {
+	for _, s := range cfg.ShowsInEffect() { // saved here too (E9b)
 		if slices.ContainsFunc(list, func(p config.Preset) bool { return p.ID == s.ID }) {
 			continue
 		}
 		def, _ := json.Marshal(s)
 		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
-			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def)}
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}
@@ -420,8 +424,10 @@ func (o *others) note(e journal.Entry) {
 	if o.last == nil {
 		o.last = map[journal.By]time.Time{}
 	}
-	if e.At.After(o.last[e.By]) {
-		o.last[e.By] = e.At
+	by := e.By
+	by.Timed = "" // the schedule is one source, whichever timed look
+	if e.At.After(o.last[by]) {
+		o.last[by] = e.At
 	}
 }
 

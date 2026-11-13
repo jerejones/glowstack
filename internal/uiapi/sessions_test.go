@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 )
 
@@ -20,6 +22,7 @@ type fakeClock struct{ t time.Time }
 func (c *fakeClock) now() time.Time { return c.t }
 
 func TestSessionsAreKeptADayAndAtMost64(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	tb := newSessions(clk.now)
 	first := tb.create("phone", "")
@@ -90,6 +93,7 @@ func TestSessionRename(t *testing.T) {
 // The command gate: the id is checked before the epoch, and only a reply
 // to a command that took effect is remembered (plan 3.2, "Commands").
 func TestCommandGate(t *testing.T) {
+	t.Parallel()
 	tb := newSessions(time.Now)
 	s := tb.create("phone", "")
 	fresh := func() Freshness {
@@ -148,6 +152,7 @@ func TestCommandGate(t *testing.T) {
 // A screen's session id is never sent to another screen: changes carry
 // its public name.
 func TestSourceHidesTheSession(t *testing.T) {
+	t.Parallel()
 	tb := newSessions(time.Now)
 	s := tb.create("phone", "Hall phone")
 	got := tb.source(s.by())
@@ -165,7 +170,8 @@ func TestSourceHidesTheSession(t *testing.T) {
 // The state message is put together by hand from encoded topics; it must
 // be exactly StateMessage, every field known.
 func TestStateMessageIsTheType(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
 	r.push("porch", "#ff0000")
 	u := r.uiOf()
 	u.hub.update()
@@ -224,13 +230,13 @@ const testNow int64 = 100_000
 // socket c answers a ping 150 ms before, the screen pressed 100 ms after
 // sending it. The pong is put on c's record, as the writer does.
 func stampOn(c *conn, now int64) Freshness {
-	pongN++
+	n := pongN.Add(1)
 	at := max(1, now-150)
-	c.pong(pongN, at)
-	return Freshness{N: pongN, At: at, Ago: 100}
+	c.pong(n, at)
+	return Freshness{N: n, At: at, Ago: 100}
 }
 
-var pongN uint64
+var pongN atomic.Uint64
 
 // A command outside the gate's limits is refused, whatever its epoch: a
 // change is never applied late (review 2, S1; reviews 3 and 4; decision
@@ -240,6 +246,7 @@ var pongN uint64
 // pressed again, fresh, goes through; a command that did take effect
 // answers its repeat however late.
 func TestLateCommandIsRefused(t *testing.T) {
+	t.Parallel()
 	tb := newSessions(time.Now)
 	s := tb.create("phone", "")
 	c := &conn{}
@@ -298,5 +305,39 @@ func TestLateCommandIsRefused(t *testing.T) {
 	tb.remember(s, "late", []byte(`{"v":9}`))
 	if reply, _, _ := tb.admit(s, epoch2, "late", late, now); string(reply) != `{"v":9}` {
 		t.Errorf("a repeat of one that took effect: %s", reply)
+	}
+}
+
+// A screen brought up to date is sent nothing more until something
+// changes: its own topic (mine) included, which goes only when its
+// version moved past what the screen was sent.
+func TestAScreenUpToDateIsSentNothingMore(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	sc := r.screen("A")
+	u := r.uiOf()
+	s := u.sessions.get(sc.session.Session)
+	u.hub.markMine(s)
+	u.hub.update()
+	watched := append(slices.Clone(allTopics), topicMine)
+	st := sent{topics: map[string]uint64{}, sess: s}
+	var first StateMessage
+	if err := json.Unmarshal(u.hub.message(&st, watched, 1, &firstInfo{s.id, s.screen}), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Topics.Mine == nil {
+		t.Fatal("the first message has no mine")
+	}
+	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+		t.Errorf("sent again with nothing changed: %s", more)
+	}
+	// Its own topic changed: it is sent, and then nothing more.
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	var next StateMessage
+	if err := json.Unmarshal(u.hub.message(&st, watched, 1, nil), &next); err != nil || next.Topics.Mine == nil {
+		t.Fatalf("after its try-on began: %v, %+v", err, next.Topics)
+	}
+	if more := u.hub.message(&st, watched, 1, nil); more != nil {
+		t.Errorf("sent again with nothing changed: %s", more)
 	}
 }

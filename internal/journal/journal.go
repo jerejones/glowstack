@@ -14,9 +14,11 @@
 package journal
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -54,6 +56,10 @@ type By struct {
 	Label   string `json:"label,omitempty"`
 	Session string `json:"session,omitempty"`
 	Step    string `json:"step,omitempty"`
+	// Timed, for the schedule only, is the timed look that made the
+	// change (its id in schedule.json): the history says which run put a
+	// look on and which ended it. Is does not compare it.
+	Timed string `json:"timed,omitempty"`
 }
 
 // IsZero reports whether b names no source.
@@ -102,6 +108,13 @@ var (
 	HomeAutomation = By{Kind: KindAutomation, Label: "Home Assistant"}
 )
 
+// Schedule is the schedule's label: what a person reads for a change a
+// timed look made ("Schedule put Aurora on Porch").
+const Schedule = "Schedule"
+
+// ScheduleOf is the timed look id as the source of a change.
+func ScheduleOf(timed string) By { return By{Kind: KindSchedule, Label: Schedule, Timed: timed} }
+
 // CLIUserAgent starts the User-Agent glowctl sends, so the API records its
 // changes as the command line's (CLI) rather than the API's.
 const CLIUserAgent = "glowctl"
@@ -130,9 +143,13 @@ const (
 	DeleteLook What = "delete_look"  // a saved look was deleted
 	PinLook    What = "pin_look"     // a look was pinned
 	UnpinLook  What = "unpin_look"   // a look was unpinned
+	SaveShow   What = "save_show"    // a show was saved, changed or restored in the app
+	DeleteShow What = "delete_show"  // a show made in the app was deleted
 	Place      What = "place"        // a place was renamed or moved, or a group made, changed or deleted
+	Travel     What = "travel"       // a travel was saved, renamed, moved, restored or deleted in the app
 	MarkOff    What = "mark_off"     // a controller was marked, or no longer marked, as expected to be off
 	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
+	Timed      What = "timed"        // a timed look was added, changed, switched or removed, or where the house is set (E8)
 )
 
 // Entry is one change in the history.
@@ -147,6 +164,16 @@ type Entry struct {
 	IDs []string `json:"ids,omitempty"`
 	// Text is the change as a sentence: "Command line put Solid on Porch".
 	Text string `json:"text"`
+	// Run, on a timed look's put-on, is the run it put on: its start and
+	// end as the schedule worked them out then, which a later change to
+	// the timed look does not change.
+	Run *Run `json:"run,omitempty"`
+}
+
+// Run is a timed look's run (Entry.Run).
+type Run struct {
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
 }
 
 // Bounds of the history.
@@ -175,7 +202,8 @@ type file struct {
 type Journal struct {
 	mu       sync.Mutex
 	now      func() time.Time
-	entries  []Entry // oldest first
+	entries  ring // oldest first
+	max      int  // the most entries kept; 0 is MaxEntries
 	next     uint64
 	store    storage.Store
 	saver    *storage.Saver
@@ -218,9 +246,9 @@ func (j *Journal) Load() error {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.entries = f.Entries
+	j.entries.set(f.Entries)
 	j.next = f.Next
-	for _, e := range j.entries {
+	for _, e := range f.Entries {
 		j.next = max(j.next, e.Seq+1)
 	}
 	j.next = max(j.next, 1)
@@ -253,17 +281,21 @@ func (j *Journal) Record(e Entry) Entry {
 		e.At = j.now()
 	}
 	e.IDs = slices.Clone(e.IDs)
+	if e.Run != nil {
+		r := *e.Run
+		e.Run = &r
+	}
 	e.Seq = j.next
 	j.next++
 	if e.By.Step != "" {
-		for i := len(j.entries) - 1; i >= max(0, len(j.entries)-stepWindow); i-- {
-			if x := j.entries[i]; x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
-				j.entries = slices.Delete(j.entries, i, i+1)
+		for i := j.entries.len() - 1; i >= max(0, j.entries.len()-stepWindow); i-- {
+			if x := j.entries.at(i); x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
+				j.entries.remove(i)
 				break
 			}
 		}
 	}
-	j.entries = append(j.entries, e)
+	j.entries.push(e, j.bound())
 	j.trim()
 	fns := slices.Clone(j.onRecord)
 	j.mu.Unlock()
@@ -287,15 +319,34 @@ func (j *Journal) tell(fn func(Entry), e Entry) {
 	fn(e)
 }
 
+// SetMaxEntries is a setup seam for tests, which use it to hold a smaller
+// history full: from now on the history keeps at most n entries
+// (MaxEntries until it is called), dropping the oldest past it at once.
+// The trimmed history is saved with the next Record, not by this call.
+// n must be positive: zero or less panics (there is no unbounded history,
+// and no call to restore MaxEntries; SetMaxEntries(MaxEntries) does).
+func (j *Journal) SetMaxEntries(n int) {
+	if n < 1 {
+		panic(fmt.Sprintf("journal: SetMaxEntries(%d): the bound must be positive", n))
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.max = n
+	j.trim()
+}
+
+// bound is the most entries kept.
+func (j *Journal) bound() int { return cmp.Or(j.max, MaxEntries) }
+
 // trim drops entries past the bounds. Called with mu held.
 func (j *Journal) trim() {
-	cut := max(0, len(j.entries)-MaxEntries)
+	cut := max(0, j.entries.len()-j.bound())
 	oldest := j.now().Add(-MaxAge)
-	for cut < len(j.entries) && j.entries[cut].At.Before(oldest) {
+	for cut < j.entries.len() && j.entries.at(cut).At.Before(oldest) {
 		cut++
 	}
 	if cut > 0 {
-		j.entries = slices.Delete(j.entries, 0, cut)
+		j.entries.dropFront(cut)
 	}
 }
 
@@ -305,7 +356,7 @@ func (j *Journal) Entries() []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.trim()
-	return slices.Clone(j.entries)
+	return j.entries.from(0)
 }
 
 // After returns the entries recorded at t or later, oldest first: the
@@ -314,11 +365,11 @@ func (j *Journal) Entries() []Entry {
 func (j *Journal) After(t time.Time) []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	i := len(j.entries)
-	for i > 0 && !j.entries[i-1].At.Before(t) {
+	i := j.entries.len()
+	for i > 0 && !j.entries.at(i-1).At.Before(t) {
 		i--
 	}
-	return slices.Clone(j.entries[i:])
+	return j.entries.from(i)
 }
 
 // Backward calls fn with each entry, newest first, until it returns false.
@@ -326,8 +377,8 @@ func (j *Journal) After(t time.Time) []Entry {
 func (j *Journal) Backward(fn func(Entry) bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for i := len(j.entries) - 1; i >= 0; i-- {
-		if !fn(j.entries[i]) {
+	for i := j.entries.len() - 1; i >= 0; i-- {
+		if !fn(*j.entries.at(i)) {
 			return
 		}
 	}
@@ -338,26 +389,18 @@ func (j *Journal) Since(seq uint64) []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.trim()
-	i, _ := slices.BinarySearchFunc(j.entries, seq+1, func(e Entry, s uint64) int {
-		switch {
-		case e.Seq < s:
-			return -1
-		case e.Seq > s:
-			return 1
-		}
-		return 0
-	})
-	return slices.Clone(j.entries[i:])
+	i := sort.Search(j.entries.len(), func(i int) bool { return j.entries.at(i).Seq > seq })
+	return j.entries.from(i)
 }
 
 // Last returns the newest entry, and false if there is none.
 func (j *Journal) Last() (Entry, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if len(j.entries) == 0 {
+	if j.entries.len() == 0 {
 		return Entry{}, false
 	}
-	return j.entries[len(j.entries)-1], true
+	return *j.entries.at(j.entries.len() - 1), true
 }
 
 // marshal copies the history under the lock and encodes it outside, so a
@@ -365,7 +408,7 @@ func (j *Journal) Last() (Entry, bool) {
 func (j *Journal) marshal() ([]byte, error) {
 	j.mu.Lock()
 	j.trim()
-	f := file{Schema: SchemaVersion, Next: j.next, Entries: slices.Clone(j.entries)}
+	f := file{Schema: SchemaVersion, Next: j.next, Entries: j.entries.from(0)}
 	j.mu.Unlock()
 	if f.Entries == nil {
 		f.Entries = []Entry{}
@@ -387,6 +430,16 @@ func (j *Journal) Flush() error {
 		return nil
 	}
 	return j.saver.Flush()
+}
+
+// Settle waits until no save of the history's is armed or running (see
+// storage.Saver.Settle: the callbacks' work is done, though their
+// goroutines may not have exited yet). Tests call it after Flush to read
+// a settled state.
+func (j *Journal) Settle() {
+	if j.saver != nil {
+		j.saver.Settle()
+	}
 }
 
 // Close writes pending changes.

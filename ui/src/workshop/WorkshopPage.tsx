@@ -7,7 +7,7 @@
 // desktop shell). Slices W1 to W8 build them; until then each is the
 // placeholder in a Workshop page's shape.
 
-import { Placeholder } from '../app/Pages.tsx';
+import { Placeholder } from '../app/Screens.tsx';
 
 export default function WorkshopPage({ title }: { title: string }) {
   return <Placeholder title={title} shape="workshop" shell="desktop" />;

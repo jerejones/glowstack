@@ -22,6 +22,8 @@ import { defined, demoAttrs, Guarded, Reasoned, useGated, useSharedReason, type 
 import { vars } from '../styles/vars.ts';
 import styles from './Chip.module.css';
 import { cx } from '../styles/cx.ts';
+import { reducedMotion } from '../styles/motion.ts';
+import { moreOf, stepOf } from './chipRow.ts';
 
 export interface ChipProps extends Gated {
   children: ReactNode;
@@ -51,12 +53,20 @@ export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
  */
 export function ChipRow({ label, reason, children }: { label: string; reason?: string | null | undefined; children: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
   const measure = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    const left = el.scrollLeft > 1;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    const { left, right } = moreOf({ at: el.scrollLeft, shown: el.clientWidth, whole: el.scrollWidth });
+    // An arrow goes once its end is reached. One that has focus first hands it to the chip at that end, so
+    // focus never falls to the page (WP4 review 3, S1: a toolbar's Tab exit focuses its last chip, which
+    // scrolls the row to its end, and Tab then lands on More, which that scroll removes).
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && wrap.current?.contains(a) && !el.contains(a)) {
+      const isLeft = !!(a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if ((isLeft && !left) || (!isLeft && !right)) endChip(el, isLeft ? 'first' : 'last')?.focus();
+    }
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
   }, []);
   useEffect(() => {
@@ -70,12 +80,12 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
   }, [measure]);
   const step = (dir: 1 | -1) => {
     const el = scroller.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (el) el.scrollBy({ left: stepOf(el.clientWidth, dir), behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
   return (
     <Reasoned reason={reason ?? null} block>
       {(describedBy) => (
-        <div className={cx(styles.rowWrap)}>
+        <div ref={wrap} className={cx(styles.rowWrap)}>
           {more.left && <IconButton icon="left" label={`Earlier ${label.toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(-1)} />}
           <div
             ref={scroller}
@@ -93,4 +103,10 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
       )}
     </Reasoned>
   );
+}
+
+/** endChip is the first or last chip of a row that can take focus. */
+function endChip(row: HTMLElement, end: 'first' | 'last'): HTMLElement | null {
+  const chips = [...row.querySelectorAll<HTMLElement>('button, [role="radio"], [tabindex]')].filter((c) => !c.hasAttribute('disabled'));
+  return (end === 'first' ? chips[0] : chips.at(-1)) ?? null;
 }

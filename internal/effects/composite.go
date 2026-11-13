@@ -252,7 +252,7 @@ func RegisterComposites(r *render.Registry, comps []config.Composite) error {
 		}
 		def, err := Composite(c.ID, cmpOr(c.Name, c.ID), parts)
 		if err == nil {
-			def.WLED = &render.WLED{FX: nextFX(r), Name: def.Name, Bindings: autoBindings(def)}
+			BindWLED(r, def)
 			err = r.Register(def)
 		}
 		if err != nil {

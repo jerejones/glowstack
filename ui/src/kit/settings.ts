@@ -11,7 +11,7 @@
 //
 // Every setting has a row: a test walks the catalog and checks that each
 // setting of every pattern is covered by exactly one (settings.test.ts and
-// e2e/settings.test.mjs). Two settings share one row: a look's (or a
+// catalog.test.ts). Two settings share one row: a look's (or a
 // part's) blend and opacity are its See-through list.
 //
 // The names here are the design's words for the engine's settings; a
@@ -209,7 +209,29 @@ export type Read =
   | { kind: 'bool'; value: boolean }
   | { kind: 'list'; value: readonly unknown[] }
   | { kind: 'seeThrough'; blend: string; opacity: number }
+  /** A palette that is the look's own, as stops (its exact entries, never rewritten unless another palette is chosen). */
+  | { kind: 'stops'; stops: { at: number; color: string }[] }
   | { kind: 'unreadable'; raw: unknown };
+
+/** The name a look's own palette goes by: it has none of its own. */
+export const OWN_PALETTE = "This look's own colors";
+
+/**
+ * readStops reads a palette written as its stops, as the engine takes them
+ * (internal/palette's Parse): a list of [position 0 to 1, "#rrggbb"], at
+ * least one. Anything else is null.
+ */
+export function readStops(raw: unknown): { at: number; color: string }[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: { at: number; color: string }[] = [];
+  for (const s of raw) {
+    if (!Array.isArray(s) || s.length !== 2) return null;
+    const [at, color] = s as [unknown, unknown];
+    if (typeof at !== 'number' || at < 0 || at > 1 || typeof color !== 'string') return null;
+    out.push({ at, color });
+  }
+  return out;
+}
 
 /** valueOf is a setting's value: the look's own, else the pattern's default. */
 export function valueOf(name: string, values: Readonly<Record<string, unknown>>, schema: readonly Setting[]): unknown {
@@ -261,9 +283,13 @@ export function read(row: Row, values: Readonly<Record<string, unknown>>, schema
       return num(readNumber(raw));
     case 'bool':
       return typeof raw === 'boolean' ? { kind: 'bool', value: raw } : { kind: 'unreadable', raw };
+    case 'palette': {
+      if (typeof raw === 'string') return { kind: 'text', value: raw };
+      const stops = readStops(raw);
+      return stops ? { kind: 'stops', stops } : { kind: 'unreadable', raw };
+    }
     case 'color':
     case 'enum':
-    case 'palette':
       return typeof raw === 'string' ? { kind: 'text', value: raw } : { kind: 'unreadable', raw };
     case 'mapping':
       return typeof raw === 'string' ? { kind: 'text', value: raw } : { kind: 'unreadable', raw };

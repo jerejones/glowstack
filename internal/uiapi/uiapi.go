@@ -59,9 +59,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"regexp"
@@ -112,24 +114,32 @@ func Mount(opts Options) httpserver.Mount {
 			log:      cmp.Or(a.Log, slog.Default()),
 			sessions: newSessions(time.Now),
 		}
+		u.commandTable = maps.Clone(commandTable)
+		u.timers = clock.TimersOf(a.Clock)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
 		u.memory = sessionMemory{u.sessions}
-		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64)}
+		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64), frozen: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
-		// Before the hub, which builds the library topic at once.
+		a.WatchShows(u.watchShows)
+		// Before the hub, which builds the library and schedule topics at
+		// once.
 		u.loadLibrary()
+		u.loadSchedule(false)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
+		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
 		u.hub.everySecond = u.health.sample
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
 		s.Go(u.cal.Run)
+		u.startSchedule()
+		s.Go(u.schedRun)
 		// What presence lists: the history's recent sources, then each
 		// change as it is recorded.
 		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
@@ -166,7 +176,13 @@ func Mount(opts Options) httpserver.Mount {
 var mountHook func(*app.App, *ui)
 
 type ui struct {
-	app      *app.App
+	app *app.App
+	// commandTable is the commands this ui runs (commandTable, the
+	// package's, copied: a test may replace one on its own ui).
+	commandTable map[string]command
+	hooks        hooks
+	// timers are the app clock's: the system's, but for tests.
+	timers   clock.Timers
 	files    fs.FS
 	practice bool
 	boot     string
@@ -196,6 +212,8 @@ type ui struct {
 	described descriptions
 	// measured is what each look did to each light in the last samples.
 	measured claim.Store
+	// sched is the schedule and its runner (schedule.go).
+	sched schedState
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -224,6 +242,8 @@ func (u *ui) register(s *httpserver.Server) {
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
 	get("why", u.why)
+	get("schedule/night", u.scheduleNight)
+	s.HandleFunc("POST "+APIPath+"schedule/check", u.scheduleCheck)
 	get("lights/{pixel}", u.lights)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})

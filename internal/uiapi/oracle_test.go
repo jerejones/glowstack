@@ -14,10 +14,11 @@ import (
 // each broken undo is caught by the oracle alone (reviews 9 and 10). Each
 // sequence passes with the real undo, and fails with the mutation.
 func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
+	t.Parallel()
 	w := newModelWorld(t)
 	w.noModel = true
-	real := commandTable["undo"]
-	t.Cleanup(func() { commandTable["undo"] = real; putBackByPosition.Store(false) })
+	real := w.r.uiOf().commandTable["undo"]
+	t.Cleanup(func() { w.r.uiOf().commandTable["undo"] = real; w.r.uiOf().hooks.putBackByPosition.Store(false) })
 	for _, c := range []struct {
 		name   string
 		break_ func()
@@ -26,7 +27,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 		{"an undo that never asks", func() {
 			c := real
 			c.run = func(x *run, a any) (CommandReply, *ErrorDetail) { x.confirm = true; return undoRun(x, a) }
-			commandTable["undo"] = c
+			w.r.uiOf().commandTable["undo"] = c
 		}, [][]mop{
 			{"A dim", "B dim", "A undo"},
 			{"A color L1", "B color L1", "A undo"},
@@ -46,15 +47,15 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 				}
 				return out, err
 			}
-			commandTable["undo"] = c
+			w.r.uiOf().commandTable["undo"] = c
 		}, [][]mop{
 			{"A color L1", "B bright L1", "A undo"},
 		}},
-		{"R14's order", func() { putBackByPosition.Store(true) }, [][]mop{
+		{"R14's order", func() { w.r.uiOf().hooks.putBackByPosition.Store(true) }, [][]mop{
 			{"A off L1 @g", "A off L2 @g", "A undo"},
 		}},
 		// Review 10's three escapes.
-		{"a take-off's inverse that puts the look back holding the wrong color", after(func(x *run, out CommandReply) {
+		{"a take-off's inverse that puts the look back holding the wrong color", after(w.r.uiOf().commandTable, func(x *run, out CommandReply) {
 			for _, id := range out.IDs {
 				if l, ok := x.h.Stack.Get(id); ok {
 					_ = x.setValues(l, map[string]any{"settings/color": "#abcdef"})
@@ -63,7 +64,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 		}), [][]mop{
 			{"A off L1", "A undo"},
 		}},
-		{"an undo that takes off a look its step never touched", after(func(x *run, out CommandReply) {
+		{"an undo that takes off a look its step never touched", after(w.r.uiOf().commandTable, func(x *run, out CommandReply) {
 			for _, l := range x.h.Stack.List() {
 				if !slices.Contains(out.IDs, l.ID) {
 					_, _ = x.h.Stack.Remove(x.by, l.ID)
@@ -73,7 +74,7 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 		}), [][]mop{
 			{"A color L1", "A undo"},
 		}},
-		{"a confirmed undo that reverses the order", func() { putBackByPosition.Store(true) }, [][]mop{
+		{"a confirmed undo that reverses the order", func() { w.r.uiOf().hooks.putBackByPosition.Store(true) }, [][]mop{
 			{"A off L1 @g", "A off L2 @g", "A undo!"},
 		}},
 	} {
@@ -91,15 +92,15 @@ func TestTheLogOracleCatchesBrokenUndos(t *testing.T) {
 				t.Logf("%s: %s: %s", c.name, describe(seq), f)
 			}
 		}
-		commandTable["undo"] = real
-		putBackByPosition.Store(false)
+		w.r.uiOf().commandTable["undo"] = real
+		w.r.uiOf().hooks.putBackByPosition.Store(false)
 	}
 }
 
 // after is a broken undo: the real one, then fn in the same transaction.
-func after(fn func(x *run, out CommandReply)) func() {
+func after(table map[string]command, fn func(x *run, out CommandReply)) func() {
 	return func() {
-		c := commandTable["undo"]
+		c := table["undo"]
 		real := c.run
 		c.run = func(x *run, a any) (CommandReply, *ErrorDetail) {
 			out, err := real(x, a)
@@ -108,6 +109,6 @@ func after(fn func(x *run, out CommandReply)) func() {
 			}
 			return out, err
 		}
-		commandTable["undo"] = c
+		table["undo"] = c
 	}
 }

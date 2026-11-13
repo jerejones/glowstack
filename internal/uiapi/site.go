@@ -48,7 +48,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s := &Site{
 		Gen: v.Gen, Lights: len(l.Pixels), DefaultTravel: v.Mappings.Default,
 		Places: []Place{}, Zones: []Zone{}, Strips: []Strip{}, Controllers: []Controller{},
-		Travels: []Travel{}, Patterns: []Pattern{}, Palettes: []Palette{}, Cameras: []Camera{},
+		Travels: []Travel{}, Nodes: []SiteNode{}, Patterns: []Pattern{}, Palettes: []Palette{}, Cameras: []Camera{},
 		CommonSettings: settings(render.CommonParams),
 	}
 	g := newPlaceGraph(v.Config, l)
@@ -74,10 +74,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 		}
 		s.Controllers = append(s.Controllers, cj)
 	}
-	for _, id := range v.Mappings.IDs() {
-		mp, _ := v.Mappings.Get(id)
-		s.Travels = append(s.Travels, Travel{ID: id, Name: names.Humanize(id), Kind: mp.Kind})
-	}
+	s.Travels, s.Nodes = buildTravels(v)
 	for _, d := range effects.All() {
 		p := Pattern{ID: d.ID, Name: d.Name, Show: d.Extra != nil, Settings: settings(d.Params)}
 		p.Gaps, p.GapsWhen = d.GapsRule()

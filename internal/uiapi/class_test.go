@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
@@ -170,7 +171,8 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t}
-	w.r = newRig(t, rigOptions{store: func(s storage.Store) storage.Store { w.store = &opStore{Store: s}; return w.store }})
+	w.r = newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)),
+		store: func(s storage.Store) storage.Store { w.store = &opStore{Store: s}; return w.store }})
 	w.look = w.r.push("porch", "#ff0000")
 	w.sc = w.r.screen("")
 	w.u = w.r.uiOf()
@@ -295,6 +297,7 @@ func lastReadBeforeWrite(t *testing.T, c newCommand) int {
 }
 
 func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
+	t.Parallel()
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
@@ -320,18 +323,20 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 				case "admitted", "committing":
 					hook := func(string) { late() }
 					if point == "admitted" {
-						admitted.Store(&hook)
-						defer admitted.Store(nil)
+						w.u.hooks.admitted.Store(&hook)
+						defer w.u.hooks.admitted.Store(nil)
 					} else {
-						committing.Store(&hook)
-						defer committing.Store(nil)
+						w.u.hooks.committing.Store(&hook)
+						defer w.u.hooks.committing.Store(nil)
 					}
 					send()
 				case "the house's locks":
 					tx := w.r.a.Stack.Begin()
+					waits := contended(func(fn func()) { w.r.a.Stack.Contended.Store(&fn) })
 					done := make(chan struct{})
 					go func() { send(); close(done) }()
-					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					<-waits // it waits for the lock
+					w.r.a.Stack.Contended.Store(nil)
 					late()
 					tx.Abort()
 					<-done
@@ -343,9 +348,11 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					wrote := make(chan struct{})
 					go func() { _, _ = w.r.a.WriteDataConfig("held.yaml", []byte("x\n")); close(wrote) }()
 					<-held // the library's lock is held
+					waits := contended(func(fn func()) { w.r.a.OnContended(func(lock string) { onlyIf(lock == "library", fn) }) })
 					done := make(chan struct{})
 					go func() { send(); close(done) }()
-					time.Sleep(50 * time.Millisecond) // it waits for the lock
+					<-waits // it waits for the lock
+					w.r.a.OnContended(nil)
 					late()
 					close(freed)
 					<-done
@@ -466,6 +473,7 @@ func refusals() []refusalCase {
 }
 
 func TestEveryRefusalChangesNothing(t *testing.T) {
+	t.Parallel()
 	refusals := refusals()
 	// Every new command has a refusal here.
 	for _, c := range newCommands {
@@ -587,17 +595,31 @@ func afterwards(t *testing.T, w *world) string {
 // events (afterwards), and must end the same: the lights, the library,
 // this screen's own topic and every other screen never see the refused
 // work.
+//
+// Only a refusal that comes once the world is in a state for it (its
+// prep: a store that fails staging, a try-on cleared, a look gone, a
+// step another screen touched, a try-on full) can come after the command
+// began to change something. The others are refused while their request
+// is checked, before any change, and TestEveryRefusalChangesNothing holds
+// each of them to the whole world as it was.
 func TestARefusalLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	var behind []refusalCase
+	for _, rf := range refusals() {
+		if rf.prep != nil {
+			behind = append(behind, rf)
+		}
+	}
 	putOns.Store(0)
 	defer func() {
 		// Every world starts with a try-on; only the refusals whose prep
 		// clears it, or whose Put on is refused, have nothing to put on.
-		t.Logf("Put on ran in %d of %d worlds", putOns.Load(), 2*len(refusals()))
-		if n := putOns.Load(); n < int64(len(refusals())) {
-			t.Errorf("Put on ran %d times for %d refusals' worlds (twice each)", n, len(refusals()))
+		t.Logf("Put on ran in %d of %d worlds", putOns.Load(), 2*len(behind))
+		if n := putOns.Load(); n < int64(len(behind)) {
+			t.Errorf("Put on ran %d times for %d refusals' worlds (twice each)", n, len(behind))
 		}
 	}()
-	for _, rf := range refusals() {
+	for _, rf := range behind {
 		t.Run(rf.name+" "+rf.code, func(t *testing.T) {
 			run := func(refuse bool) string {
 				w := newWorld(t)

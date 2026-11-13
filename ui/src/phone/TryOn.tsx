@@ -61,7 +61,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
 import { WORDS } from './tryWords.ts';
-import { clearEdits, partOf, refuse, track, useEdits } from './edits.ts';
+import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from './edits.ts';
 import { addTryOn, changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
 import { alsoLine, clockValue, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, tryOnName, UNTIL_KEY, untilTime, unlit } from './tryon.ts';
@@ -84,20 +84,20 @@ function useSeed(query: Record<string, string>): { error: string | null; startin
   const key = JSON.stringify(query);
   const done = useRef<string | null>(null);
   const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
-  const wants = Boolean(query['look'] || query['pattern'] || query['edit']);
+  const wants = Boolean(query.look || query.pattern || query.edit);
   useEffect(() => {
     if (done.current === key || !wants || mine === undefined || !lights.live) return;
     done.current = key;
     const items = mine.tryon?.looks ?? [];
     // ?edit= is a look on the house, tried on as a change to it (This phone's "Try changes on screen first").
-    const what = query['look'] ? { look: query['look'] } : query['edit'] ? { edit: query['edit'] } : { pattern: query['pattern'] ?? '' };
-    const place = query['on'] ? { place: onPlace(query['on']) } : {};
+    const what = query.look ? { look: query.look } : query.edit ? { edit: query.edit } : { pattern: query.pattern ?? '' };
+    const place = query.on ? { place: onPlace(query.on) } : {};
     // A try-on is open: "Try another look with it" (?add=1) adds a sentence; a look chosen with
     // ?swap= (1 for the first sentence, or a sentence's item) takes the place of that sentence's look,
     // through the lock, which refuses it while Put on is unanswered; any other link leaves the try-on as it is.
     if (items.length > 0) {
-      const swap = query['swap'];
-      if (query['add'] === '1' || query['edit']) addTryOn({ ...what, ...place });
+      const swap = query.swap;
+      if (query.add === '1' || query.edit) addTryOn({ ...what, ...place });
       else if (swap) {
         const target = items.find((i) => i.item === swap) ?? items[0];
         if (target) changeTryOn(partOf('look', target.item), { item: target.item, ...what });
@@ -253,7 +253,7 @@ function useBrightness(look: TryOnLook | null): { value: number; set: (v: number
 function Sentence({ look, index, count, over, before }: { look: TryOnLook; index: number; count: number; over: readonly LookRef[] | null | undefined; before: readonly string[] }) {
   const site = useSite();
   const library = useTopic('looks');
-  const edits = useEdits();
+  const said = useEdits(); // this sentence's parts: their changes, and the answers that were not done
   const lock = useLock();
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
   const bright = useBrightness(look);
@@ -280,7 +280,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
             ].map((a) => (lock ? { ...a, disabled: lock } : a))}
             onAction={(id) => setSaving(id === 'replace' ? 'replace' : 'new')}
           />
-          {many && <IconButton icon="x" label={WORDS.dropSentence(look.name)} filled busy={edits.busy(`drop:${item}`)} changesLights disabled={lock} reasonElsewhere onPress={() => dropTryOn(item)} />}
+          {many && <IconButton icon="x" label={WORDS.dropSentence(look.name)} filled busy={said.busy(`drop:${item}`)} changesLights disabled={lock} reasonElsewhere onPress={() => dropTryOn(item)} />}
         </span>
       </div>
       <div className={styles.sentence} data-held={lock !== null || undefined} data-sentence>
@@ -297,7 +297,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
               {look.name}
             </span>
           </Token>
-          <PartLine error={edits.error(partOf('look', item))} />
+          <PartLine error={said.error(partOf('look', item))} />
         </div>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sOn}</span>
@@ -306,7 +306,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
               {where}
             </span>
           </Token>
-          <PartLine error={edits.error(partOf('place', item))} />
+          <PartLine error={said.error(partOf('place', item))} />
         </div>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sFor}</span>
@@ -315,14 +315,14 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
               {timeWords(look.lifetime, clock)}
             </span>
           </Token>
-          <PartLine error={edits.error(partOf('time', item))} />
+          <PartLine error={said.error(partOf('time', item))} />
         </div>
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sAt}</span>
           <span className={styles.strip} data-part="bright" data-value={bright.value}>
             <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={lock} reasonElsewhere onChange={bright.set} />
           </span>
-          <PartLine error={edits.error(partOf('bright', item))} />
+          <PartLine error={said.error(partOf('bright', item))} />
         </div>
         <div className={cx(text.b, styles.what)}>
           <Icon name="layers" size={22} className={styles.whatIcon} />
@@ -336,7 +336,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
             )}
           </p>
         </div>
-        <PartLine error={edits.error(`drop:${item}`)} />
+        <PartLine error={said.error(`drop:${item}`)} />
       </div>
       {saving && <SaveTryOnDialog look={look} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
     </section>
@@ -441,7 +441,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: practice ? (many ? WORDS.putAllOnPractice(looks.length) : WORDS.putOnPractice) : many ? WORDS.putAllOn(looks.length) : WORDS.putOnHouse, busy: false };
-  const wait = !main.busy && (edits.pending || lock) ? (lock ?? WORDS.waitForChange) : null;
+  const wait = putOnHeld(main.busy, edits, lock);
 
   return (
     <div className={styles.screen} data-sentences={looks.length}>

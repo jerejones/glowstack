@@ -29,6 +29,7 @@ export interface Site {
   common_settings: Setting[] | null;
   palettes: Palette[] | null;
   cameras: Camera[] | null;
+  nodes: SiteNode[] | null;
   scene: Scene;
   geometry_version: string;
 }
@@ -61,6 +62,7 @@ export interface StateMessage {
 
 export interface WorkshopTopics {
   health?: Health;
+  schedule?: ScheduleTopic;
 }
 
 export interface WatchingMessage {
@@ -177,9 +179,13 @@ export interface LooksDescribe {
 
 export interface Why {
   gen: number;
-  kind: 'look' | 'strip';
+  version: string;
+  kind: 'look' | 'strip' | 'place' | 'light';
   id: string;
   name: string;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  says: string;
+  looks: WhyLook[] | null;
   lights: number;
   lit: number;
   unknown: number;
@@ -212,6 +218,34 @@ export interface PlaceUngroup {
 export interface ControllerMarkOff {
   controller: string;
   off: boolean;
+}
+
+export interface TravelSave {
+  travel?: string;
+  name?: string;
+  def: Record<string, unknown> | null;
+  version?: string;
+  item?: string;
+}
+
+export interface TravelRename {
+  travel: string;
+  name: string;
+}
+
+export interface TravelID {
+  travel: string;
+  version?: string;
+}
+
+export interface TravelDuplicate {
+  travel: string;
+  name?: string;
+}
+
+export interface TravelMove {
+  travel: string;
+  before: string;
 }
 
 export interface TryOnLookSet {
@@ -266,6 +300,48 @@ export interface LookID {
 export interface LooksFavorite {
   look: string;
   favorite: boolean;
+}
+
+export interface ScheduleSave {
+  timed?: string;
+  expect?: string;
+  draft: TimedLookDraft;
+  on?: boolean;
+}
+
+export interface ScheduleSwitch {
+  timed: string;
+  on: boolean;
+  expect?: string;
+}
+
+export interface ScheduleRemove {
+  timed: string;
+  expect?: string;
+}
+
+export interface ScheduleLocate {
+  location: SiteLocation | null;
+}
+
+export interface ScheduleCheck {
+  timed?: string;
+  draft: TimedLookDraft;
+}
+
+export interface ScheduleCheckReply {
+  problems: string[] | null;
+  text: string;
+  first: TimedRun | null;
+  skips: TimedSkip[] | null;
+}
+
+export interface ScheduleNight {
+  date: string;
+  from: string;
+  to: string;
+  sunset: string | null;
+  runs: TimedRun[] | null;
 }
 
 export interface Light {
@@ -428,6 +504,14 @@ export interface Travel {
   id: string;
   name: string;
   kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+  source: 'builtin' | 'config' | 'saved';
+  changed_here?: boolean;
+  renamed?: boolean;
+  path: boolean;
+  version: string;
+  def: Record<string, unknown> | null;
+  handle: TravelHandle;
+  fallback?: TravelFallback;
 }
 
 export interface Pattern {
@@ -470,6 +554,11 @@ export interface Camera {
   fov: number;
 }
 
+export interface SiteNode {
+  id: string;
+  at: Point | null;
+}
+
 export interface Scene {
   kind: 'model' | 'plan' | 'none';
   url: string;
@@ -507,6 +596,16 @@ export interface Health {
   frames: HouseFrames;
 }
 
+export interface ScheduleTopic {
+  location: SiteLocation | null;
+  location_from: 'here' | 'config' | '';
+  time_zone: string;
+  problem: ErrorDetail | null;
+  timed: TimedLook[] | null;
+  night: ScheduleNight;
+  record_from: string | null;
+}
+
 export interface RaisedDimmer {
   zone: string;
   name: string;
@@ -530,6 +629,16 @@ export interface LifetimeSet {
   until?: string;
 }
 
+export interface WhyLook {
+  id: string;
+  name: string;
+  lights: number;
+  lit: number;
+  unknown: number;
+  shows: 'all' | 'part' | 'none' | 'unknown';
+  text: string;
+}
+
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   status: 'fine' | 'blocking' | 'not_applicable';
@@ -538,6 +647,38 @@ export interface WhyStep {
   text: string;
   lights: number;
   fix: WhyFix | null;
+}
+
+export interface TimedLookDraft {
+  look: string;
+  place: string;
+  start: TimedStart;
+  end: TimedEnd;
+  days: string[] | null;
+  brightness: number | null;
+}
+
+export interface SiteLocation {
+  latitude: number;
+  longitude: number;
+  time_zone?: string;
+}
+
+export interface TimedRun {
+  timed: string;
+  date: string;
+  start: string | null;
+  end: string | null;
+  status: 'upcoming' | 'on' | 'off' | 'missed' | 'does_not_run' | 'waiting' | 'switched_off' | 'unknown';
+  look?: string;
+  off?: TimedOff;
+  why?: string;
+}
+
+export interface TimedSkip {
+  from: string;
+  to: string;
+  why: string;
 }
 
 export interface FrameWatch {
@@ -607,6 +748,28 @@ export interface Point {
   z: number;
 }
 
+export interface TravelHandle {
+  kind: 'path' | 'arrow' | 'pin' | 'around' | 'route' | 'none';
+  start?: TravelPoint;
+  points?: TravelPoint[];
+  closed?: boolean;
+  lap?: number;
+  direction?: Point;
+  heading?: number;
+  upright?: boolean;
+  horizontal?: boolean;
+  angle?: number;
+  forward: string;
+  backward: string;
+  near?: TravelLight;
+  far?: TravelLight;
+}
+
+export interface TravelFallback {
+  kind: 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+  problem: string;
+}
+
 export interface WLEDEffect {
   fx: number;
   name: string;
@@ -635,6 +798,7 @@ export interface Plan {
 
 export interface House {
   looks: HouseLook[] | null;
+  version: string;
 }
 
 export interface Strips {
@@ -649,6 +813,7 @@ export interface Dimmers {
 
 export interface Library {
   looks: LibraryLook[] | null;
+  shows?: LibraryShow[];
 }
 
 export interface Presence {
@@ -659,10 +824,12 @@ export interface Presence {
 export interface Power {
   looks: LookPower[] | null;
   controllers: ControllerPower[] | null;
+  measured?: string;
 }
 
 export interface Mine {
   tryon: TryOn | null;
+  show: ShowDraft | null;
   undo: string | null;
   undo_step: string | null;
   conflict: Conflict | null;
@@ -672,6 +839,7 @@ export interface Source {
   kind: 'screen' | 'automation' | 'cli' | 'api' | 'schedule' | 'timer' | 'calibration' | 'system';
   label: string;
   screen?: string;
+  timed?: string;
 }
 
 export interface Need {
@@ -727,6 +895,24 @@ export interface HouseFrames {
   hour: MinuteFrames[] | null;
 }
 
+export interface TimedLook {
+  id: string;
+  rev: string;
+  look: string;
+  place: string;
+  start: TimedStart;
+  end: TimedEnd;
+  days: string[] | null;
+  brightness: number | null;
+  on: boolean;
+  armed: string;
+  look_name: string;
+  place_name: string;
+  text: string;
+  problem?: string;
+  next: TimedRun | null;
+}
+
 export interface WhyFix {
   text: string;
   command?: 'dimmer.raise';
@@ -735,6 +921,23 @@ export interface WhyFix {
   also_looks: LookRef[] | null;
   raises?: RaisedDimmer[];
   version?: string;
+}
+
+export interface TimedStart {
+  at?: string;
+  sunset?: number;
+}
+
+export interface TimedEnd {
+  at?: string;
+  for?: string;
+}
+
+export interface TimedOff {
+  at: string;
+  by: Source;
+  what: string;
+  text: string;
 }
 
 export interface Cursor {
@@ -852,6 +1055,17 @@ export interface Done {
   saved: boolean;
 }
 
+export interface TravelPoint {
+  node?: string;
+  at: Point | null;
+}
+
+export interface TravelLight {
+  light: number;
+  at: Point | null;
+  distance: number;
+}
+
 export interface HouseLook {
   id: string;
   name: string;
@@ -859,6 +1073,7 @@ export interface HouseLook {
   pattern: string;
   place: Where;
   travel: string;
+  travels?: string[];
   brightness: number;
   settings: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
@@ -913,6 +1128,7 @@ export interface LibraryLook {
   source: 'config' | 'saved';
   shadows?: boolean;
   travel: string;
+  travels?: string[];
   thumb: string;
   line: string;
   tags: string[] | null;
@@ -922,6 +1138,23 @@ export interface LibraryLook {
   see_through: SeeThrough;
   described: boolean;
   original_changed?: boolean;
+}
+
+export interface LibraryShow {
+  id: string;
+  name: string;
+  source: 'config' | 'saved';
+  shadows?: boolean;
+  original_changed?: boolean;
+  version: string;
+  length: number;
+  loop: boolean;
+  hold: boolean;
+  acts: number;
+  cues: number;
+  contains: string[] | null;
+  in: string[] | null;
+  problem?: string;
 }
 
 export interface ScreenInfo {
@@ -954,6 +1187,28 @@ export interface TryOn {
   also: LookRef[] | null;
   over: LookRef[] | null;
   too_many?: string;
+}
+
+export interface ShowDraft {
+  draft: string;
+  version: string;
+  show: string;
+  source: 'config' | 'saved' | 'new';
+  name: string;
+  changed: boolean;
+  gone?: boolean;
+  moved?: boolean;
+  length: number;
+  length_set: number;
+  loop: boolean;
+  hold: boolean;
+  speed: number;
+  acts: ShowDraftAct[] | null;
+  cues: ShowDraftCue[] | null;
+  undo: string | null;
+  clock: RehearsalClock;
+  saved: ShowSavedInfo | null;
+  problem: ShowDraftProblem | null;
 }
 
 export interface Conflict {
@@ -1107,6 +1362,53 @@ export interface TryOnLook {
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;
+}
+
+export interface ShowDraftAct {
+  key: string;
+  name: string;
+  at: number;
+  for: number;
+  end: number;
+}
+
+export interface ShowDraftCue {
+  key: string;
+  name: string;
+  pattern: string;
+  is_show: boolean;
+  at: number;
+  for: number;
+  end: number;
+  fade_in: number;
+  fade_out: number;
+  place: string;
+  place_name: string;
+  travel: string;
+  blend: string;
+  opacity: number;
+  reverse: boolean;
+  settings: Record<string, unknown> | null;
+  light: string[] | null;
+}
+
+export interface RehearsalClock {
+  playing: boolean;
+  at: number;
+  since: string;
+  rate: number;
+  speed: number;
+  loop: boolean;
+  too_many?: string;
+}
+
+export interface ShowSavedInfo {
+  version: string;
+  name: string;
+}
+
+export interface ShowDraftProblem {
+  text: string;
 }
 
 export interface OutputDraw {

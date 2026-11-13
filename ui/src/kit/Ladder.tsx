@@ -24,33 +24,40 @@ export interface LadderProps extends Gated {
   rungs: readonly Option[];
   value: string;
   onChange?: (id: string) => void;
+  /** Bring the chosen rung into the row's view (a place's screen, WP4's P5.2). */
+  showChosen?: boolean;
   demo?: Demo | undefined;
 }
 
-export function Ladder({ label, rungs, value, onChange, demo, ...gate }: LadderProps) {
+export function Ladder({ label, rungs, value, onChange, showChosen = false, demo, ...gate }: LadderProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <ChipRow label={label} reason={reason}>
       <Guarded guard={guard}>
-      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), demo })} />
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report(onChange), demo })} />
       </Guarded>
     </ChipRow>
   );
 }
 
 /** The rungs, inside the ChipRow so they are described by its reason line. */
-function Rungs({ label, rungs, value, isDisabled, onChange, demo }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; onChange?: (id: string) => void; demo?: Demo }) {
+function Rungs({ label, rungs, value, isDisabled, showChosen, onChange, demo }: { label: string; rungs: readonly Option[]; value: string; isDisabled: boolean; showChosen: boolean; onChange?: (id: string) => void; demo?: Demo }) {
   const why = useSharedReason();
-  // The chosen rung is scrolled into the row's view, clear of its fade.
+  // With showChosen, the chosen rung is scrolled into the row's view, clear of its fade: when it changes,
+  // and when the rungs' own size changes (the fonts arriving, the text size). Not when the row's size
+  // changes (its arrows come and go with its scroll, ChipRow), and never while focus is in the row. Only
+  // where asked (a place's screen): on /kit's demo ladders, scrolled so when they mount, /kit's Tab walk
+  // fell to the page at one of them (WP4, the merge of 2026-11-13; the cause is not found).
   const group = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const g = group.current;
     let row = g?.parentElement ?? null;
     while (row && !/auto|scroll/.test(getComputedStyle(row).overflowX)) row = row.parentElement;
-    if (!g || !row) return;
+    if (!showChosen || !g || !row) return;
     const scroller = row;
-    // Sideways only: the page itself never moves for it. Again whenever the row's size settles (fonts, text size).
+    // Sideways only: the page itself never moves for it.
     const show = () => {
+      if (scroller.parentElement?.contains(document.activeElement)) return;
       const rung = g.querySelector<HTMLElement>('[data-selected]');
       if (!rung) return;
       const r = rung.getBoundingClientRect();
@@ -60,11 +67,10 @@ function Rungs({ label, rungs, value, isDisabled, onChange, demo }: { label: str
       else if (r.right > v.right - fade) scroller.scrollLeft += Math.min(r.right - (v.right - fade), r.left - v.left);
     };
     show();
-    const ro = new ResizeObserver(show);
-    ro.observe(scroller);
-    ro.observe(g);
-    return () => ro.disconnect();
-  }, [value]);
+    const rungs = new ResizeObserver(show);
+    rungs.observe(g);
+    return () => rungs.disconnect();
+  }, [value, showChosen]);
   return (
       <ToggleButtonGroup
         ref={group}

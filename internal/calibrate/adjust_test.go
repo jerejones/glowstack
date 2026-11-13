@@ -80,6 +80,7 @@ func lengthWarnings(ws config.Errors) []string {
 // TestAcceptFarEndChange: three LEDs added at the tower's far end. The
 // anchor holds, one warning asks about it, and accept settles it.
 func TestAcceptFarEndChange(t *testing.T) {
+	t.Parallel()
 	dir, data := setTowerCount(t, "123"), towerData(t)
 	idx, ws := towerTop(t, dir, data)
 	if idx != 484+62 || len(lengthWarnings(ws)) != 1 {
@@ -101,6 +102,7 @@ func TestAcceptFarEndChange(t *testing.T) {
 // TestShiftDataInputChange: five LEDs added at the tower's data input.
 // The offset is now five short; shift moves it and settles the warning.
 func TestShiftDataInputChange(t *testing.T) {
+	t.Parallel()
 	dir, data := setTowerCount(t, "125"), towerData(t)
 	if _, ws := towerTop(t, dir, data); len(lengthWarnings(ws)) != 1 {
 		t.Fatalf("warnings %v", ws)
@@ -115,6 +117,7 @@ func TestShiftDataInputChange(t *testing.T) {
 
 // TestShiftSkipsEarlierOffsets: only offsets at or past At move.
 func TestShiftSkipsEarlierOffsets(t *testing.T) {
+	t.Parallel()
 	dir, data := setTowerCount(t, "125"), towerData(t)
 	if _, err := Adjust(dir, data, Adjustment{Op: AdjustShift, Run: "tower", At: 63, N: 5}); err != nil {
 		t.Fatal(err)
@@ -127,6 +130,7 @@ func TestShiftSkipsEarlierOffsets(t *testing.T) {
 // TestClearWhenTheConfigWontLoad: the tower cut to 50 LEDs leaves its
 // anchor outside the run, so nothing loads; clear still works.
 func TestClearWhenTheConfigWontLoad(t *testing.T) {
+	t.Parallel()
 	dir, data := setTowerCount(t, "50"), towerData(t)
 	if _, err := config.Load(dir, data); err == nil || !strings.Contains(err.Error(), "offset 62 outside run") {
 		t.Fatalf("load: %v", err)
@@ -141,6 +145,7 @@ func TestClearWhenTheConfigWontLoad(t *testing.T) {
 }
 
 func TestAdjustErrors(t *testing.T) {
+	t.Parallel()
 	dir, data := setTowerCount(t, "120"), towerData(t)
 	if _, err := Adjust(dir, data, Adjustment{Op: AdjustAccept, Run: "porch"}); err == nil || !strings.Contains(err.Error(), "no measurements for run porch") {
 		t.Errorf("no measurements: %v", err)
@@ -161,6 +166,7 @@ func TestAdjustErrors(t *testing.T) {
 // puts it shows a density check in the session state, until the next
 // target.
 func TestConfirmFlagsDensity(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-sw"}))
 	f.ok(f.m.Set(-1, 60))

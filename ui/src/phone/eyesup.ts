@@ -155,3 +155,12 @@ export function rateLine(r: MainRate, x: number): string {
   if (r.kind === 'speed') return x < 0 ? 'Moving backward. Right is forward' : 'Right is forward';
   return 'Right is faster';
 }
+
+/**
+ * problemLine is what Eyes up's large line says in place of its
+ * instructions (WP6 review 1, S1): the brightness's refusal, unconfirmed
+ * or restart, else the rate's; null when every change took.
+ */
+export function problemLine(errors: Readonly<Record<string, string>>, rateKey: string | null): string | null {
+  return errors.brightness ?? (rateKey === null ? undefined : errors[rateKey]) ?? null;
+}

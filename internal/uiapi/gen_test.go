@@ -16,6 +16,7 @@ import (
 )
 
 func TestNoneMatch(t *testing.T) {
+	t.Parallel()
 	tag := `"abc"`
 	for header, want := range map[string]bool{
 		`"abc"`: true, `W/"abc"`: true, `"x", W/"abc"`: true, `"x" ,"abc"`: true, `*`: true,
@@ -31,6 +32,7 @@ func TestNoneMatch(t *testing.T) {
 // drawing keeps the geometry's and the scene's versions, so a client can
 // keep what it has, though the generation and the geometry's bytes change.
 func TestVersionsSurviveAReload(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"fictional", "fictional-large"} {
 		a := newSiteApp(t, site)
 		srv := serve(t, a, Options{Files: built})
@@ -71,6 +73,7 @@ func TestVersionsSurviveAReload(t *testing.T) {
 // TestSiteThatCannotBeEncoded: a value JSON can't carry gives a 500 that
 // says why, logged once, not an empty 200.
 func TestSiteThatCannotBeEncoded(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional")
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))

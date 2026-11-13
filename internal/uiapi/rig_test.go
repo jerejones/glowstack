@@ -18,8 +18,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/httpserver"
@@ -51,6 +54,9 @@ type rig struct {
 	log   *logRecorder
 	stop  func()
 	data  string // its data folder, which a restart keeps
+	// sent is what the frames the test drew sent, with rigOptions.manual.
+	sent *recorder
+	seq  uint64
 
 	// shown is, by session, the undo_step its last reply told it: what an
 	// undo sent without a step names, as the page's Undo would.
@@ -76,6 +82,24 @@ type rigOptions struct {
 	services []app.Service
 	// live runs with practice mode off, so calibration saves.
 	live bool
+	// manual runs the services but not the frame loop: the test draws
+	// each frame it wants (rig.frame) at the time it chooses, on clock.
+	manual bool
+	// quiet runs nothing at all: no frame loop, no service and none of the
+	// server's workers (the schedule's runner, the hub's loop). The UI is
+	// mounted and served by a test server, and the commands run on the
+	// goroutine that serves them. A lock held while a command runs is then
+	// that command's, or a socket's (which takes none of the house's, the
+	// config's or the schedule's).
+	quiet bool
+	clock clock.Source
+	// keepAlive, with manual, runs the sockets' keep-alive on the clock the
+	// test advances. Without it a manual rig's sockets have none: a test
+	// that moves its clock on in steps would otherwise expire a ping
+	// whose pong is still on the network, and end a socket that is
+	// fine. Only a test about the keep-alive itself sets it, and then
+	// synchronizes each pong with the steps it takes. (None does yet.)
+	keepAlive bool
 }
 
 func newRig(t *testing.T, o rigOptions) *rig {
@@ -98,7 +122,7 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.config != "" {
 		cfgDir = o.config
 	}
-	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log),
+	opts := app.Options{ConfigDir: cfgDir, DataDir: o.data, Services: services, Log: slog.New(r.log), Clock: o.clock,
 		Effects: func(reg *render.Registry) error { return errors.Join(effects.Register(reg), calibrate.Register(reg)) }}
 	if o.fakes {
 		r.fakes = map[string]*fakewled.Device{}
@@ -113,6 +137,11 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	if o.sink != nil {
 		opts.NewSink = o.sink
 	}
+	var rec *recorder
+	if o.manual {
+		rec = &recorder{}
+		opts.NewSink = func(*app.App) (output.Sink, error) { return rec, nil }
+	}
 	a, err := app.New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -121,15 +150,58 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		a.Store = o.store(a.Store)
 	}
 	r.a = a
+	if o.quiet {
+		if err := srv.Mount(a); err != nil {
+			t.Fatal(err)
+		}
+		ts := httptest.NewServer(srv.Handler())
+		r.url = ts.URL
+		r.uiOf().hooks.noKeepAlive.Store(true)
+		r.uiOf().hub.update() // the hub's loop is not running: its first topics now
+		stopped := false
+		r.stop = func() {
+			if !stopped {
+				stopped = true
+				http.DefaultClient.CloseIdleConnections()
+				ts.CloseClientConnections()
+				ts.Close()
+				_ = a.Close()
+			}
+		}
+		t.Cleanup(r.stop)
+		return r
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = a.Run(ctx); close(done) }()
+	// done has Run's error, or Close's on a manual rig (whose services'
+	// errors are dropped).
+	done := make(chan error, 1)
+	if o.manual {
+		r.sent = rec
+		go func() {
+			var wg sync.WaitGroup
+			for _, svc := range services {
+				wg.Go(func() { _ = svc(ctx, a) })
+			}
+			wg.Wait()
+			done <- a.Close()
+		}()
+	} else {
+		go func() { done <- a.Run(ctx) }()
+	}
 	stopped := false
 	r.stop = func() {
 		if !stopped {
 			stopped = true
+			// Connections the client dialed and never used count as busy
+			// to the server's shutdown until they are five seconds old:
+			// closed here, the shutdown waits for none.
+			http.DefaultClient.CloseIdleConnections()
 			cancel()
-			<-done
+			// A test that wraps the store may fail its saves on purpose,
+			// and checks what it means to itself.
+			if err := <-done; err != nil && o.store == nil {
+				t.Errorf("stopping the app: %v", err)
+			}
 		}
 	}
 	t.Cleanup(r.stop)
@@ -140,18 +212,21 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		t.Fatal(err)
 	}
 	r.url = "http://" + addr.String()
+	if o.manual && !o.keepAlive {
+		r.uiOf().hooks.noKeepAlive.Store(true) // before any socket is opened
+	}
 	if o.wled {
-		deadline := time.Now().Add(10 * time.Second)
-		for len(r.wled) < len(a.Config.Zones) && time.Now().Before(deadline) {
+		// Each device logs that it listens: read the log at each record.
+		for len(r.wled) < len(a.Config.Zones) {
+			more := r.log.logged() // before reading, so no record is missed
 			for _, rec := range r.log.all() {
 				if m := wledRE.FindStringSubmatch(rec); m != nil {
 					r.wled[m[1]] = m[2]
 				}
 			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		if len(r.wled) < len(a.Config.Zones) {
-			t.Fatalf("WLED devices %v did not all start:\n%s", r.wled, strings.Join(r.log.all(), "\n"))
+			if len(r.wled) < len(a.Config.Zones) {
+				<-more
+			}
 		}
 	}
 	return r
@@ -278,8 +353,13 @@ func (r *rig) dial(session string, base ...string) *client {
 }
 
 func dialClient(t *testing.T, url string) (*client, error) {
+	return dialClientWith(t, url, nil)
+}
+
+// dialClientWith dials with opts (nil for the defaults).
+func dialClientWith(t *testing.T, url string, opts *websocket.DialOptions) (*client, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	ws, _, err := websocket.Dial(ctx, url, nil)
+	ws, _, err := websocket.Dial(ctx, url, opts)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -401,15 +481,37 @@ func (c *client) closeStatus() (websocket.StatusCode, string) {
 type logRecorder struct {
 	mu   sync.Mutex
 	recs []string
+	more chan struct{} // closed at the next record (logged)
+	// writing, when set, is told of each record as it is written, on the
+	// logging goroutine, before it is kept: a test holds the write there,
+	// as a stalled stderr would.
+	writing atomic.Pointer[func(slog.Record)]
+}
+
+// logged is closed when the next record is kept.
+func (l *logRecorder) logged() <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.more == nil {
+		l.more = make(chan struct{})
+	}
+	return l.more
 }
 
 func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
 func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
+	if w := l.writing.Load(); w != nil {
+		(*w)(r)
+	}
 	var b strings.Builder
 	h := slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})
 	_ = h.Handle(context.Background(), r)
 	l.mu.Lock()
 	l.recs = append(l.recs, strings.TrimSpace(b.String()))
+	if l.more != nil {
+		close(l.more)
+		l.more = nil
+	}
 	l.mu.Unlock()
 	return nil
 }
@@ -419,6 +521,13 @@ func (l *logRecorder) all() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]string(nil), l.recs...)
+}
+
+// uiFor is the ui mounted on a.
+func uiFor(a *app.App) *ui {
+	mountedMu.Lock()
+	defer mountedMu.Unlock()
+	return mounted[a]
 }
 
 // mounted is every ui the tests mounted, by app.
@@ -462,3 +571,39 @@ func (c *client) pongFor(n uint64) PongMessage {
 
 // dataFile is a file's path in the rig's data folder.
 func (r *rig) dataFile(name string) string { return filepath.Join(r.data, name) }
+
+// recorder is a sink that keeps the last frame sent to each controller.
+type recorder struct {
+	mu   sync.Mutex
+	last map[string][]byte
+}
+
+func (s *recorder) Send(f *output.Frame) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		s.last = map[string][]byte{}
+	}
+	s.last[f.ID] = append(s.last[f.ID][:0], f.Data...)
+	return nil
+}
+
+func (s *recorder) Close() error { return nil }
+
+// frame draws one frame at the app clock's time, with rigOptions.manual,
+// and returns what each controller was sent.
+func (r *rig) frame() map[string][]byte {
+	r.t.Helper()
+	r.seq++
+	now := r.a.Clock.Now()
+	if err := r.a.RenderFrame(clock.Frame{Seq: r.seq, Time: now, T: clock.Seconds(now), Dt: 0.025}); err != nil {
+		r.t.Fatal(err)
+	}
+	r.sent.mu.Lock()
+	defer r.sent.mu.Unlock()
+	out := map[string][]byte{}
+	for id, b := range r.sent.last {
+		out[id] = slices.Clone(b)
+	}
+	return out
+}
