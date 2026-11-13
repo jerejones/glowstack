@@ -51,3 +51,17 @@
   gap: var(--space-12);
   color: var(--t1);
 }
+
+/* A try-on's settings with nothing tried on: the way back, a 44 px target. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.back[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}

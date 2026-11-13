@@ -15,6 +15,8 @@ import { Shape } from '../../app/Shape.tsx';
 import { documentTitle } from '../../app/routes.ts';
 import { closeTo } from '../../app/router.ts';
 import { Heading, Message } from '../../app/Screens.tsx';
+import { Link } from '../../app/Link.tsx';
+import { cx } from '../../styles/cx.ts';
 import { ContextLine } from '../../kit/Notes.tsx';
 import { HouseStage } from '../../app/HouseStage.tsx';
 import { TaskTop } from '../../kit/Overlays.tsx';
@@ -54,9 +56,24 @@ export function Gone() {
   return <Message title={GONE} line="It ended, or it was taken off, so there is nothing here to change." to="" action="Back to Tonight" shell="phone" />;
 }
 
-/** TryGone is the screen for a try-on's sentence that is no longer there: put on, dropped, or the try-on lost. */
-export function TryGone() {
-  return <Message title="That look is no longer being tried on" line="It was put on, dropped, or the try-on ended. The try-on shows what is tried on now." to="try" action="Back to the try-on" shell="phone" />;
+/**
+ * TryGone is a try-on's settings screen with no sentence to set: put on, dropped, or the try-on lost. It
+ * keeps the screen's name, says so, and leads back to the try-on (which says what is tried on now).
+ */
+export function TryGone({ title }: { title: string }) {
+  return (
+    <div className={styles.screen}>
+      <div className={styles.top}>
+        <TaskTop close="down" onClose={() => closeTo('try')} title={<Heading className={text.h}>{title}</Heading>} />
+      </div>
+      <div className={styles.body}>
+        <p className={text.b}>Nothing is being tried on for these settings now: it was put on, dropped, or the try-on ended.</p>
+        <Link to="try" className={cx(text.b, styles.back)}>
+          Back to the try-on
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 /** Waiting is a settings screen's body until it can be drawn: its loading shape, or what failed and Try again. */

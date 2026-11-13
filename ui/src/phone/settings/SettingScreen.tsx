@@ -55,11 +55,11 @@ export function TrySettingScreen({ item, name, band }: { item?: string | undefin
 function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; subject: Subject; name: string; band?: string | undefined }) {
   const [favorites, setFavorites] = useState(loadFavorites);
   const cool = subject.kind === 'try';
-  if (d.look === null) return cool ? <TryGone /> : <Gone />;
+  const title = settingTitle(name, band);
+  if (d.look === null) return cool ? <TryGone title={title} /> : <Gone />;
   const at = placesOf(subject);
   const more = at.more;
   const bandAt = band === undefined ? null : Number(band);
-  const title = settingTitle(name, band);
   const back = bandAt !== null ? at.setting(name) : more;
   if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (

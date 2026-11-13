@@ -35,7 +35,7 @@ export function TryMoreSettings({ item }: { item?: string | undefined }) {
 
 function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Subject; hide: ReadonlySet<string> }) {
   const cool = subject.kind === 'try';
-  if (d.look === null) return cool ? <TryGone /> : <Gone />;
+  if (d.look === null) return cool ? <TryGone title="More settings" /> : <Gone />;
   const at = placesOf(subject);
   if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (
