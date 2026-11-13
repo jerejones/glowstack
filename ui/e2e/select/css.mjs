@@ -26,13 +26,19 @@ const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
  *
  * composes of the module's own classes, or `from global`, brings in
  * nothing. Any other way of writing composes, @import or @value (a name
- * not in quotes, a from that is not the last word) is unreadable.
+ * not in quotes, an @value alias, a from that is not the last word, a
+ * from with no space before its string) is unreadable, and so is a sheet
+ * css.ts cannot read: then what it brings in is not known (unfollowed),
+ * and it is followed no further: the closure is the whole app.
  */
 function read(css) {
   const sheet = parseCss(css);
   const unscoped = sheet.problems.map((p) => `(unreadable: ${p.text})`);
   const deps = [];
-  if (unscoped.length) return { unscoped, deps };
+  // a sheet css.ts cannot read may bring in anything; so may a form of bringing in not read
+  if (unscoped.length) return { unscoped, deps, unfollowed: true };
+  let unfollowed = false;
+  const unread = (what) => { unscoped.push(`(unreadable: ${what})`); unfollowed = true; };
   const quoted = (s) => /^(['"])([^'"]*)\1$/.exec(s.trim())?.[2] ?? null;
   // scope: whether the enclosing rule is scoped (true), unscoped (false), or none (null)
   const visit = (items, scope) => {
@@ -44,20 +50,21 @@ function read(css) {
         if (name === 'import') {
           const m = /^@import\s+(?:url\(\s*(?:(['"])([^'"]*)\1|([^\s'"()]+))\s*\)|(['"])([^'"]*)\4)/i.exec(it.text);
           const f = m && (m[2] ?? m[3] ?? m[5]);
-          if (f === null || f === undefined) unscoped.push('(unreadable: an @import not of a string or url())'); else deps.push(f);
+          if (f === null || f === undefined) unread('an @import not of a string or url()'); else deps.push(f);
         } else if (name === 'value' && /\bfrom\b/i.test(it.text)) {
           const f = quoted(/\bfrom\s+(.*)$/is.exec(it.text)?.[1] ?? '');
-          if (f === null) unscoped.push('(unreadable: an @value … from not of a string)'); else deps.push(f);
+          if (f === null) unread('an @value … from not of a string'); else deps.push(f);
         }
         continue;
       }
       if (it.kind === 'decl') {
         if (!/^compose(s|-with)$/i.test(it.name)) continue;
-        const m = /^(.*?)\s+from\s+(.*)$/is.exec(it.value);
-        if (!m) { if (/^[\w-]+(\s+[\w-]+)*$/.test(it.value)) continue; unscoped.push(`(unreadable: composes: ${it.value})`); continue; }
+        if (/^[\w-]+(\s+[\w-]+)*$/.test(it.value) && !/\bfrom\b/i.test(it.value)) continue; // its own classes
+        const m = /^([\w-]+(?:\s+[\w-]+)*)\s+from\s+(.*)$/is.exec(it.value);
+        if (!m) { unread(`composes: ${it.value}`); continue; }
         if (m[2].trim() === 'global') continue;
         const f = quoted(m[2]);
-        if (f === null) unscoped.push(`(unreadable: composes … from ${m[2]})`); else deps.push(f);
+        if (f === null) unread(`composes … from ${m[2]}`); else deps.push(f);
         continue;
       }
       const h = it.prelude;
@@ -81,7 +88,7 @@ function read(css) {
     }
   };
   visit(sheet.items, null);
-  return { unscoped, deps };
+  return { unscoped, deps, unfollowed };
 }
 
 /**
@@ -108,9 +115,10 @@ export function unscoped(css) {
   return read(css).unscoped;
 }
 
-/** cssDeps lists the files a stylesheet names as brought in, as written (read above). */
+/** cssDeps lists the files a stylesheet names as brought in, as written (read above); null when it may bring in one not read. */
 export function cssDeps(css) {
-  return read(css).deps;
+  const r = read(css);
+  return r.unfollowed ? null : r.deps;
 }
 
 /**
@@ -127,7 +135,9 @@ export function cssClosure(path, root = ROOT) {
     const p = todo.pop();
     let text;
     try { text = readFileSync(join(root, p), 'utf8'); } catch { return null; }
-    for (const d of cssDeps(text)) {
+    const deps = cssDeps(text);
+    if (deps === null) return null;
+    for (const d of deps) {
       if (!/^\.\.?\//.test(d)) return null;
       const abs = resolve(dirname(join(root, p)), d);
       const r = relative(root, abs);
@@ -154,7 +164,7 @@ export function cssDigest(path, root = ROOT) {
   const text = readFileSync(abs, 'utf8');
   const r = read(text);
   if (!r.unscoped.length && !r.deps.length) return 'scoped';
-  if (!r.deps.length) return 'whole:' + sha(text);
+  if (!r.deps.length && !r.unfollowed) return 'whole:' + sha(text);
   const deps = cssClosure(path, root);
   if (deps === null) return 'unreadable:brings in a file not followed:' + process.pid + ':' + performance.now();
   const h = createHash('sha256').update(text);

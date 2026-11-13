@@ -113,8 +113,10 @@ test('a stylesheet that brings in a file is taken whole, with what it brings in,
   assert.deepEqual(cssDeps(".a { compose-with: b from './x.module.css'; }"), ['./x.module.css']);
   assert.deepEqual(cssDeps('@import "./a.css";\n@import url(./b.css) screen;\n@import url("./c.css");\n@value w, h from "./d.module.css";'), ['./a.css', './b.css', './c.css', './d.module.css']);
   assert.deepEqual(cssDeps('.a { composes: b c; } .d { composes: e from global; } @media (x) { .f { color: red; } }'), [], 'its own classes, or global ones: nothing brought in');
-  for (const css of ['.a { composes: b from x.css; }', '.a { composes: b from "./x.css" extra; }', '@import x.css;', '@value a from b;', '.a { composes: b, c; }']) {
+  // found checking this fix with forms not written for: an @value alias, and from with no space
+  for (const css of ['.a { composes: b from x.css; }', '.a { composes: b from "./x.css" extra; }', '@import x.css;', '@value a from b;', '.a { composes: b, c; }', '@value colors: "./colors.css";\n@value primary from colors;', '.a { composes: b from"./z.css"; }', '.a { b: c(; }']) {
     assert.ok(unscoped(css).some((u) => u.startsWith('(unreadable')), `${css}: ${JSON.stringify(unscoped(css))}`);
+    assert.equal(cssDeps(css), null, `${css}: what it brings in is not known`);
   }
   const root = mkdtempSync(join(tmpdir(), 'select-css-'));
   const put = (f, text) => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), text); };
@@ -138,6 +140,9 @@ test('a stylesheet that brings in a file is taken whole, with what it brings in,
     assert.match(cssDigest('ui/src/app/House.module.css', root), /^unreadable:/, 'so it matches no later run');
     put('ui/src/app/Shared.module.css', '.shared { composes: x from "./Missing.module.css"; }\n');
     assert.equal(cssClosure('ui/src/app/House.module.css', root), null, 'nor one not there');
+    put('ui/src/app/Shared.module.css', '@value primary from colors;\n.shared { color: primary; }\n');
+    assert.equal(cssClosure('ui/src/app/House.module.css', root), null, 'nor one brought in by a form not read');
+    assert.match(cssDigest('ui/src/app/House.module.css', root), /^unreadable:/);
     put('ui/src/app/Shared.module.css', '.shared { composes: house from "./House.module.css"; }\n');
     assert.deepEqual(cssClosure('ui/src/app/House.module.css', root), ['ui/src/app/Shared.module.css'], 'a cycle ends');
   } finally {
