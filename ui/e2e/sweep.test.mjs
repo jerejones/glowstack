@@ -92,5 +92,5 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   // and 899 are its edges, reached by resizing a load, so a fresh mount there is not read (the ledger says so).
   const tonight = result.loads.filter((l) => l.route === '/v2/' && l.width < 900 && !l.boot);
   if (routes.includes('/v2/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
-  for (const l of tonight) assert.equal(l.navigation?.filter((n) => n === 'Tabs').length, 1, `Tonight loaded at ${l.width} px: navigation ${JSON.stringify(l.navigation)}, not one named Tabs`);
+  for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
 });

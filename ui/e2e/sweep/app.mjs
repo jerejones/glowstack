@@ -45,6 +45,8 @@ export function appExpect(site, mount = '/v2/') {
       title: documentTitle(pageTitle(page)),
       heading: kit ? KIT.heading : message ? message.title : page.heading,
       needs: message ? [{ path: mount + message.to, words: message.action }] : [],
+      // Counted on each fresh load as first drawn (sweep.mjs, landmarks): the navigation landmarks, and those named Tabs.
+      count: [{ role: 'navigation' }, { role: 'navigation', name: 'Tabs' }],
       link: (path) => path.startsWith(mount) && (BUILT.test(path.slice(mount.length)) || (kit && KIT.links.test(path.slice(mount.length)))),
     };
   };

@@ -288,9 +288,9 @@ function scrolls() {
  * (atRest). With boot, the page is
  * loaded under that one setting from the start and measured in it alone.
  * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
- * noFocusRing }], errors, restFonts, scripts, navigation, tabStops, failed? };
- * scripts is every script the load requested (paths from base); navigation
- * the names of the navigation landmarks as the page was first drawn; tabStops is the
+ * noFocusRing }], errors, restFonts, scripts, landmarks, tabStops, failed? };
+ * scripts is every script the load requested (paths from base); landmarks
+ * the counts expect's count asks for, as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
@@ -351,9 +351,11 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     // has rendered is incomplete, never clean.
     const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
     const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
-    // The navigation landmarks by name, as the page was first drawn at this load's width (before any setting
-    // or edge changes it): for the caller's checks (sweep.test.mjs: the phone's one named Tabs).
-    entry.navigation = await page.getByRole('navigation').evaluateAll((ns) => ns.map((n) => n.getAttribute('aria-label') ?? (n.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent.trim() ?? '').join(' ').trim()));
+    // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
+    // this load's width (before any setting or edge changes it), each counted by Playwright's own role and
+    // accessible-name locator, never by reading attributes (review 10, finding 5). Keyed "role" or "role:name".
+    entry.landmarks = {};
+    for (const l of expect(route, w.width).count ?? []) entry.landmarks[l.name === undefined ? l.role : `${l.role}:${l.name}`] = await page.getByRole(l.role, l.name === undefined ? {} : { name: l.name, exact: true }).count();
     const measure = async (width, minTarget, setting) => {
       await page.emulateMedia({ reducedMotion: setting.motion });
       await page.evaluate((s) => { document.documentElement.style.fontSize = s === 1 ? '' : `${s * 100}%`; }, setting.text);
