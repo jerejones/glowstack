@@ -292,29 +292,31 @@ describe('the controls kit', () => {
     const away = async () => { await page.mouse.up(); await page.mouse.move(2, 2); };
     // A gray button: pointer over it, then pressed, then focused from the keyboard.
     const live = page.getByRole('button', { name: 'Save as a look', exact: true }).first();
-    await live.scrollIntoViewIfNeeded();
-    await live.hover();
-    await when(live, (e) => e.hasAttribute('data-hovered'));
-    if ((await fill(live)) !== (await fill(demo('hover', 'Save as a look')))) problems.push(`"Save as a look" pointed at: filled ${await fill(live)}, its demo ${await fill(demo('hover', 'Save as a look'))}`);
-    await page.mouse.down();
-    await when(live, (e) => e.hasAttribute('data-pressed'));
-    if ((await fill(live)) !== (await fill(demo('pressed', 'Save as a look')))) problems.push(`"Save as a look" pressed: filled ${await fill(live)}, its demo ${await fill(demo('pressed', 'Save as a look'))}`);
-    await away();
-    await when(live, (e) => !e.hasAttribute('data-pressed') && !e.hasAttribute('data-hovered'));
-    await live.focus();
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Tab');
-    await when(live, (e) => e === document.activeElement && e.matches(':focus-visible'));
-    if ((await ring(live)) !== (await ring(demo('focus', 'Save as a look')))) problems.push(`"Save as a look" focused from the keyboard: ring ${await ring(live)}, its demo's ${await ring(demo('focus', 'Save as a look'))}`);
-    // A chip pressed by the pointer.
-    const calm = page.getByRole('button', { name: 'Calm', exact: true }).first();
-    await calm.scrollIntoViewIfNeeded();
-    await calm.hover();
-    await page.mouse.down();
-    await when(calm, (e) => e.hasAttribute('data-pressed'));
-    if ((await fill(calm)) !== (await fill(demo('pressed', 'Calm')))) problems.push(`"Calm" pressed: filled ${await fill(calm)}, its demo ${await fill(demo('pressed', 'Calm'))}`);
-    await away();
-    await when(calm, (e) => !e.hasAttribute('data-pressed'));
+    await paused(page, async () => {
+      await live.scrollIntoViewIfNeeded();
+      await live.hover();
+      await when(live, (e) => e.hasAttribute('data-hovered'));
+      if ((await fill(live)) !== (await fill(demo('hover', 'Save as a look')))) problems.push(`"Save as a look" pointed at: filled ${await fill(live)}, its demo ${await fill(demo('hover', 'Save as a look'))}`);
+      await page.mouse.down();
+      await when(live, (e) => e.hasAttribute('data-pressed'));
+      if ((await fill(live)) !== (await fill(demo('pressed', 'Save as a look')))) problems.push(`"Save as a look" pressed: filled ${await fill(live)}, its demo ${await fill(demo('pressed', 'Save as a look'))}`);
+      await away();
+      await when(live, (e) => !e.hasAttribute('data-pressed') && !e.hasAttribute('data-hovered'));
+      await live.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await when(live, (e) => e === document.activeElement && e.matches(':focus-visible'));
+      if ((await ring(live)) !== (await ring(demo('focus', 'Save as a look')))) problems.push(`"Save as a look" focused from the keyboard: ring ${await ring(live)}, its demo's ${await ring(demo('focus', 'Save as a look'))}`);
+      // A chip pressed by the pointer.
+      const calm = page.getByRole('button', { name: 'Calm', exact: true }).first();
+      await calm.scrollIntoViewIfNeeded();
+      await calm.hover();
+      await page.mouse.down();
+      await when(calm, (e) => e.hasAttribute('data-pressed'));
+      if ((await fill(calm)) !== (await fill(demo('pressed', 'Calm')))) problems.push(`"Calm" pressed: filled ${await fill(calm)}, its demo ${await fill(demo('pressed', 'Calm'))}`);
+      await away();
+      await when(calm, (e) => !e.hasAttribute('data-pressed'));
+    }, { live: true }); // what a control that changes the lights shows, read on a page that can act (review 10)
     // A menu opened from the keyboard, a line arrowed to: its ring 3 px outside it.
     const opener = page.getByRole('button', { name: 'More for Hearth glow' });
     await opener.focus();
@@ -479,8 +481,10 @@ describe('the controls kit', () => {
         const as = (v) => { const p = document.createElement('span'); p.style.color = v; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
         return { title: getComputedStyle(document.querySelector('dialog[open] h2')).color, t1: as('var(--t1)'), step: as('var(--step-t1)') };
       });
-      const up = await title();
-      if (up.title !== up.t1) problems.push(`at ${width} px: the sheet's title while the link is up: ${up.title}, not --t1 (${up.t1})`);
+      await paused(page, async () => {
+        const up = await title();
+        if (up.title !== up.t1) problems.push(`at ${width} px: the sheet's title while the link is up: ${up.title}, not --t1 (${up.t1})`);
+      }, { live: true }); // what a control that changes the lights shows, read on a page that can act (review 10)
       await link.down();
       await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.hasAttribute('data-stale'));
       const lost = await title();
@@ -718,11 +722,13 @@ describe('the controls kit', () => {
     if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Apply: ${await focusedName(page)}`);
     await trigger.click();
     // Out of range, Apply is off and says why, by the same line as its field (the deleted M2 case).
-    await field.fill('99');
-    await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
-    const line = await field.getAttribute('aria-describedby');
-    if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`at ${width} px: out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
-    else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`at ${width} px: out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
+    await paused(page, async () => {
+      await field.fill('99');
+      await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
+      const line = await field.getAttribute('aria-describedby');
+      if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`at ${width} px: out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
+      else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`at ${width} px: out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
+    }, { live: true }); // what a control that changes the lights shows, read on a page that can act (review 10)
     await field.fill('9');
     await page.keyboard.press('Escape');
     await leaves(page, field, problems, `at ${width} px: Escape in the length's field`);
@@ -821,13 +827,15 @@ describe('the controls kit', () => {
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-gate][data-stale]'));
     await frames();
     await kept('the link back');
-    // Live again: each Apply on, and no reason left under it (the deleted case of the first control that changes the lights).
-    for (const [field, what] of [[meters, 'the length'], [typed, 'the stepper']]) {
-      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
-      const line = await apply.getAttribute('aria-describedby');
-      const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
-      if ((await apply.isDisabled()) || /Reconnecting|Lost touch/.test(says)) problems.push(`at ${width} px: the link back, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}${says ? `, and says ${JSON.stringify(says)}` : ''}`);
-    }
+    await paused(page, async () => {
+      // Live again: each Apply on, and no reason left under it (the deleted case of the first control that changes the lights).
+      for (const [field, what] of [[meters, 'the length'], [typed, 'the stepper']]) {
+        const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+        const line = await apply.getAttribute('aria-describedby');
+        const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
+        if ((await apply.isDisabled()) || /Reconnecting|Lost touch/.test(says)) problems.push(`at ${width} px: the link back, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}${says ? `, and says ${JSON.stringify(says)}` : ''}`);
+      }
+    }, { live: true }); // what a control that changes the lights shows, read on a page that can act (review 10)
     if (await meters.count()) {
       await meters.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click();
       await leaves(page, meters, problems, `at ${width} px: the length's Cancel`);
@@ -857,11 +865,13 @@ describe('the controls kit', () => {
     if (took !== 'Band width, typed') problems.push(`the stepper's typed field opened, and focus is on ${JSON.stringify(took)}, not "Band width, typed"`);
     // Below its least, Apply is off and the line says why (the deleted S1 case typed 0; readWhole's words are
     // units.test.ts's, this is Stepper handing it its least and most).
-    await field.fill('0');
-    const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
-    const line = await field.getAttribute('aria-describedby');
-    const says = line ? await page.locator(`[id="${line}"]`).innerText() : null;
-    if (!(await apply.isDisabled()) || says !== '1 or more') problems.push(`0 typed in the stepper: Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and the line says ${JSON.stringify(says)}, not "1 or more"`);
+    await paused(page, async () => {
+      await field.fill('0');
+      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+      const line = await field.getAttribute('aria-describedby');
+      const says = line ? await page.locator(`[id="${line}"]`).innerText() : null;
+      if (!(await apply.isDisabled()) || says !== '1 or more') problems.push(`0 typed in the stepper: Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and the line says ${JSON.stringify(says)}, not "1 or more"`);
+    }, { live: true }); // what a control that changes the lights shows, read on a page that can act (review 10)
     const live = await field.elementHandle();
     await field.fill('24');
     await paused(page, async () => {
