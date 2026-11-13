@@ -332,6 +332,7 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
           label={row.label}
           palettes={site.palettes ?? []}
           value={v.kind === 'text' ? v.value : ''}
+          own={v.kind === 'stops' ? v.stops : undefined}
           favorites={favorites}
           onChange={heard((id) => onSet({ [row.key]: id }))}
           onFavorite={heard((id, on) => {

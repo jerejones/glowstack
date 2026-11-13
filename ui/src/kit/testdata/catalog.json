@@ -12152,6 +12152,29 @@
    }
   },
   {
+   "id": "orchard-ember",
+   "name": "Orchard ember",
+   "effect": "gradient",
+   "params": {
+    "palette": [
+     [
+      0,
+      "#401000"
+     ],
+     [
+      0.5,
+      "#ff6a00"
+     ],
+     [
+      1,
+      "#ffd27a"
+     ]
+    ],
+    "span": "5 m",
+    "speed": "0.03 m/s"
+   }
+  },
+  {
    "id": "amber-tide",
    "name": "Amber tide",
    "effect": "gradient",

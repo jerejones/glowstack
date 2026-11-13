@@ -610,6 +610,26 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('main h1', { hasText: 'See-through' }).waitFor();
       await api('PATCH', `/api/v1/layers/${id}`, { params: { blend: 'add', opacity: 0.7 } });
       await page.getByRole('radio', { name: /^Adds its light/, checked: true }).waitFor();
+      // A look whose palette is its own stops (review 4, N1): its row shows its strip and a plain name, the
+      // palette list offers the named ones, and a named one chosen, then Undo, gives back the exact stops
+      // (settings.test.ts holds the read).
+      const OWN = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
+      const own = (await api('POST', '/api/v1/layers', { effect: 'gradient', target: 'porch', params: { palette: OWN, span: '5 m' } })).id;
+      const palette = async () => (await layers()).find((l) => l.id === own).params.palette;
+      await page.goto(`${gs.url}/v2/look/${own}/more`);
+      const row = page.getByRole('button', { name: /^Palette/ });
+      await row.waitFor();
+      await live(page);
+      assert.match(await row.innerText(), /This look's own colors/, 'the row names the look\'s own palette');
+      await row.click();
+      await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
+      await page.getByRole('radio', { name: 'Ember', exact: true }).click();
+      await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
+      await page.goto(`${gs.url}/v2/`);
+      const back = page.waitForResponse((r) => r.url().includes('/do/undo'));
+      await page.getByRole('button', { name: /^Undo: / }).click();
+      await (await back).finished();
+      await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `Undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
       // the two answers staged above, each reported once as an error and once as a response
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/look\.change|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
     } finally {

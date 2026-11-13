@@ -115,6 +115,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
           label={row.label}
           palettes={d.site.palettes ?? []}
           value={v.kind === 'text' ? v.value : ''}
+          own={v.kind === 'stops' ? v.stops : undefined}
           favorites={favorites}
           onChange={(p) => set(p, true)}
           onFavorite={(p, on) => {

@@ -2067,7 +2067,13 @@ Numbered by slice, so slices built side by side never collide.
   (`glowstack.palettes.favorites`); it changes no light and stays live
   while the link is lost. A settings screen whose site document cannot be
   read says so with Try again, and reads it again when the config's
-  generation moves past it (review 1, S2).
+  generation moves past it (review 1, S2). A palette written as its own
+  stops (`[[0, "#401000"], …]`, as `internal/palette` takes it) reads as
+  the look's own: its row shows its strip and "This look's own colors",
+  and the palette list shows it first, chosen, above the named palettes.
+  Nothing rewrites the stops unless a named palette is chosen; Undo then
+  gives them back exactly (review 4, N1). An editor for stops is not
+  built.
 - **WP5.8. Lights are the renderer's.** `house`'s `HouseLook.pitch` is
   the meters a light of the look takes as the renderer resolves a length
   in lights (`render.Layer.Pitch`: the pitch of the run holding most of
@@ -2117,7 +2123,12 @@ Numbered by slice, so slices built side by side never collide.
   local value and, unless the gesture ended by being sent, tells the
   sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
   sends, pure) then forgets its memory of what the gesture last sent and
-  drops any value it still holds back. A pointer's gesture cancelled
+  retires every step of it not yet sent: the one its pacer holds back and
+  the one waiting behind the command in flight (`newest`'s `retire`; an
+  end the person let go of, pushed back by later steps, waits again in
+  its place). Leaving the screen retires the same way; a command already
+  sent is not undone, and abandoning sends nothing (review 4, M1). A
+  pointer's gesture cancelled
   sends nothing more, even an end it delivers late; the next pointer or
   key down starts a new one. A typed field's (Seed's) next change is
   taken at once, typed, pasted or dictated. A refusal arrives after its

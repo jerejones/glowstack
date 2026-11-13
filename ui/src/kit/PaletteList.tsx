@@ -27,6 +27,10 @@ import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from '.
 import { vars } from '../styles/vars.ts';
 import styles from './PaletteList.module.css';
 import { cx } from '../styles/cx.ts';
+import { OWN_PALETTE } from './settings.ts';
+
+/** The key of the look's own palette's row: no palette's id begins with #. */
+const OWN = '#own';
 
 /** paletteColors gives a palette's colors left to right, for its strip. */
 export function paletteColors(p: Pick<Palette, 'stops'>): RGB[] {
@@ -53,12 +57,20 @@ export interface PaletteListProps extends Gated {
   onFavorite?: (id: string, on: boolean) => void;
   /** Draws a state on one row (/kit only). */
   demo?: { id: string; state: Demo } | undefined;
+  /**
+   * The look's own palette, as its stops (review 4, N1): drawn first, with
+   * its strip and OWN_PALETTE for its name, chosen while the value names no
+   * palette, with no star. Choosing it changes nothing; choosing a palette
+   * below it does.
+   */
+  own?: readonly { at: number; color: string }[] | undefined;
 }
 
-export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, disabled, ...gate }: PaletteListProps) {
+export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, own, disabled, ...gate }: PaletteListProps) {
   const { isDisabled, reason, report, guard } = useGated({ disabled, ...gate });
-  const list = ordered(palettes, favorites);
-  const chosen = list.find((p) => isPalette(p, value))?.id ?? '';
+  const named = ordered(palettes, favorites);
+  const list: Palette[] = own ? [{ id: OWN, name: OWN_PALETTE, stops: [...own] }, ...named] : named;
+  const chosen = named.find((p) => isPalette(p, value))?.id ?? (own ? OWN : '');
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
@@ -73,7 +85,7 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             isDisabled={isDisabled}
             onSelectionChange={(keys: Set<Key>) => {
               const [k] = keys;
-              if (k !== undefined) report(onChange)(String(k));
+              if (k !== undefined && k !== OWN) report(onChange)(String(k));
             }}
             {...defined({ 'aria-describedby': describedBy })}
           >
@@ -90,7 +102,10 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             ))}
           </ToggleButtonGroup>
           <div className={styles.stars}>
-            {list.map((p) => (
+            {list.map((p) =>
+              p.id === OWN ? (
+                <span key={p.id} className={cx(styles.star, p.id === chosen && styles.onChosen)} aria-hidden="true" />
+              ) : (
               <span key={p.id} className={cx(styles.star, p.id === chosen && styles.onChosen)} data-stays-live>
                 <IconButton
                   icon="star"
@@ -101,7 +116,8 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
                   onPress={() => onFavorite?.(p.id, !favorites.has(p.id))}
                 />
               </span>
-            ))}
+              ),
+            )}
           </div>
         </div>
       )}

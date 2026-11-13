@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Setting } from '../api/types.gen.ts';
-import { covered, humanize, labelFor, lengthScale, read, releaseOnly, rowFor, scale, sections, speedScale, steady } from './settings.ts';
+import { covered, humanize, labelFor, lengthScale, read, readStops, releaseOnly, rowFor, scale, sections, speedScale, steady } from './settings.ts';
 
 // The settings every look has, and three patterns, as the large fictional
 // site's document gives them. catalog.test.ts walks the whole catalog,
@@ -113,6 +113,17 @@ test('reading a value: the look own, else the default; the form is kept', () => 
   assert.deepEqual(read(row('fade_in'), {}, schema, 60), { kind: 'number', value: 0, unset: true });
   assert.deepEqual(read(row('offset'), { offset: '6 px' }, schema, 60), { kind: 'length', value: { meters: 0.1, px: true, measure: '' } });
   assert.equal(read(row('speed'), { speed: 'fast' }, schema, 60).kind, 'unreadable');
+});
+
+test("a palette is a name, or the look's own stops, read exactly; anything else is unreadable (review 4, N1)", () => {
+  const rows = sections('Glitter', GLITTER, COMMON).flatMap((x) => x.rows);
+  const row = rows.find((r) => r.key === 'gradient.palette')!;
+  const schema = [...GLITTER, ...COMMON];
+  assert.deepEqual(read(row, { 'gradient.palette': 'Ember' }, schema, 60), { kind: 'text', value: 'Ember' });
+  const own = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
+  assert.deepEqual(read(row, { 'gradient.palette': own }, schema, 60), { kind: 'stops', stops: [{ at: 0, color: '#401000' }, { at: 0.5, color: '#ff6a00' }, { at: 1, color: '#ffd27a' }] });
+  for (const bad of [[], [[2, '#ff0000']], [[0, 7]], [[0]], { at: 0 }]) assert.equal(read(row, { 'gradient.palette': bad }, schema, 60).kind, 'unreadable', JSON.stringify(bad));
+  assert.deepEqual(readStops([[0.25, '#00ff40']]), [{ at: 0.25, color: '#00ff40' }]);
 });
 
 // Review 1, M1: a slider's scale is fixed for the length of a gesture. A
