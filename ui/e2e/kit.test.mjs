@@ -1324,7 +1324,13 @@ describe('the controls kit', () => {
         await page.mouse.move(bx + bw * 0.35, by);
         await page.mouse.up();
       }
-      await committed(page);
+      // the gesture lapses a turn after the release (gesture.ts, watchEnds): wait for the kit's value, then read
+      await bursts.evaluate((e, was) => new Promise((ok) => {
+        const done = () => e.getAttribute('aria-valuetext') === was && ok();
+        new MutationObserver(done).observe(e, { attributes: true });
+        done();
+        setTimeout(ok, 2000);
+      }), was);
       const after = { shown: await bursts.getAttribute('aria-valuetext'), heard: (await heardSoFar(page)) - heard };
       if (moved === was) problems.push(`Bursts, ${route}: the drag never moved it from ${was}`);
       if (after.shown !== was || after.heard !== 0) problems.push(`Bursts, ${route}: shows ${JSON.stringify(after.shown)} and reported ${after.heard} times, not the kit's ${JSON.stringify(was)} and none`);
@@ -1352,8 +1358,8 @@ describe('the controls kit', () => {
     await page.mouse.move(x0 + 3, y0);
     await page.mouse.up();
     const opened = page.locator('dialog[open]');
-    if (!(await opened.count())) problems.push('a click with a 3 px tremble on the chosen band did not open its color');
-    else await page.keyboard.press('Escape');
+    if (await opened.waitFor({ timeout: 2000 }).then(() => true, () => false)) await page.keyboard.press('Escape');
+    else problems.push('a click with a 3 px tremble on the chosen band did not open its color');
     await opened.waitFor({ state: 'detached' }).catch(() => problems.push('the band\'s color did not close on Escape'));
     if ((await order()) !== before) problems.push('a click on a band reordered the bands');
     const b0 = await band(0).boundingBox();
