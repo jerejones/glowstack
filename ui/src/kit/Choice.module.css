@@ -2,24 +2,29 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* The pill around the segments: 52 px on the phone (ui.css's .seg.lg), 36 at a desk (d-states). */
+/* The pill around the segments: 52 px on the phone (ui.css's .seg.lg), 36 at a desk (d-states). With large
+ * text the segments that do not fit go to a second row, whole, so no word breaks (review 2, S1); its corners
+ * stay a single row's, so two rows are a rounded box. */
 .group {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   padding: var(--space-4);
   gap: var(--space-2);
-  border-radius: var(--radius-pill);
+  border-radius: min(var(--radius-pill), 26px);
   background: var(--s2);
 }
 
 :global(html[data-shell='desktop']) .group {
   padding: 3px;
+  border-radius: min(var(--radius-pill), 18px);
 }
 
-/* A segment: 44 px on the phone, 30 at a desk. Its width comes from its words. */
+/* A segment: 44 px on the phone, 30 at a desk (its check's slot and padding make it at least that). Its width
+ * comes from its words, never narrower than its longest word. */
 .seg {
   flex: 1 1 auto;
-  min-width: var(--hit-phone);
+  min-width: min-content;
   min-height: var(--hit-phone);
   display: flex;
   align-items: center;
@@ -39,7 +44,6 @@
 
 :global(html[data-shell='desktop']) .seg {
   min-height: 30px;
-  min-width: var(--hit-desk);
 }
 
 .equal .seg {
@@ -48,7 +52,7 @@
 
 .words {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Every segment keeps room for the check, so the words do not jump. */
