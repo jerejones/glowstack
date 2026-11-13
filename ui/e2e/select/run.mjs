@@ -81,7 +81,8 @@
 //     environment inside node_modules: only the repo's own scripts' reads
 //     are read;
 //   - a build plugin's own reads (code in node_modules), beyond the
-//     lockfile, the tools' variables, and what Vite's loadEnv returns; and
+//     lockfile, the tools' variables, its config hooks' reads, and what
+//     Vite's resolveConfig for a build returns (buildenv.mjs); and
 //     a file Vite's config reads with fs rather than imports;
 //   - an asset a scoped CSS rule names by url(), until a page fetches it;
 //   - concurrent runs: of two at the same state, the last record written

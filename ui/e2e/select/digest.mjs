@@ -142,8 +142,10 @@ const buildMemo = new WeakMap();
  * environment, as loadEnv(mode, dir, '') does); each file the config imports,
  * as Vite reports them; every file at ui/'s top level; the tools' config
  * files (TOOL_CONFIG) in ui/src, ui/, the repo's top and each folder above
- * it; and node's version. Vite's part is read by buildenv.mjs in a process
- * started with env, never in this one's environment. Anything it cannot
+ * it; the NODE_ENV the build runs in; and node's version. Vite's part is
+ * read by buildenv.mjs in a process started with env, never in this one's
+ * environment, through Vite's own resolveConfig for a build (so the config
+ * is evaluated with NODE_ENV defaulted to production, as vite build does). Anything it cannot
  * read makes it a digest no later run matches.
  */
 export function buildDigest(env = process.env) {
@@ -179,6 +181,7 @@ export async function buildDigestFrom(vite, env, ui = UI, root = ROOT) {
     if (vite.envDir) h.update(listing(vite.envDir, (n) => n.startsWith('.env'), false, name(vite.envDir)));
     h.update('prefixes ' + JSON.stringify(vite.prefixes) + '\n');
     for (const [k, val] of Object.entries(vite.env).sort()) h.update(`page env ${k}=${val}\n`);
+    h.update('build NODE_ENV ' + JSON.stringify(vite.nodeEnv) + '\n');
     h.update('user NODE_ENV ' + JSON.stringify(vite.userNodeEnv) + '\n');
     const names = new Set();
     for (const d of vite.dependencies) {

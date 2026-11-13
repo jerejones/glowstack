@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
@@ -527,6 +527,42 @@ test('what a build reads without being named changes build:app: env files there 
     const unsure = await of();
     assert.match(unsure, /^unreadable:/, 'a config reading the environment in a form not recognized');
     assert.notEqual(await buildDigestOf({ ...env }, ui, repo), unsure, 'and it matches no later run');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+// Review 3, finding 3: buildenv.mjs evaluated the config with loadConfigFromFile alone, which skips
+// what vite build does first (NODE_ENV defaulted to production), so a config branching on NODE_ENV
+// was read on the other branch: two builds with different titles had one fingerprint.
+test('the build fingerprint is of the build vite build makes: NODE_ENV unset, a prefix only production uses', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'select-prod-'));
+  const ui = join(repo, 'ui');
+  mkdirSync(ui, { recursive: true });
+  writeFileSync(join(ui, 'vite.config.ts'), "export default { envPrefix: process.env.NODE_ENV === 'production' ? 'P_' : 'VITE_', logLevel: 'silent' };\n");
+  writeFileSync(join(ui, 'index.html'), '<!doctype html><title>%P_TITLE%</title>\n');
+  const { UI: realUI } = await import('./frontend.mjs');
+  const viteBin = join(realUI, 'node_modules/vite/bin/vite.js');
+  const env = (title) => ({ PATH: process.env.PATH, P_TITLE: title }); // no NODE_ENV, as a shell starts
+  /** built is the title a real vite build of the fixture put in its page, in a process started with env. */
+  const built = (e, out) => {
+    const r = spawnSync(process.execPath, [viteBin, 'build', '--outDir', out, '--emptyOutDir'], { cwd: ui, env: e, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return /<title>(.*)<\/title>/.exec(readFileSync(join(out, 'index.html'), 'utf8'))?.[1];
+  };
+  try {
+    const titles = ['first', 'second'].map((t) => built(env(t), join(repo, 'out-' + t)));
+    assert.deepEqual(titles, ['first', 'second'], 'the two builds differ');
+    const prints = [];
+    for (const t of ['first', 'second']) {
+      const read = viteRead(env(t), ui);
+      assert.deepEqual(read.prefixes, ['P_'], 'the config read on the build\'s branch');
+      assert.equal(read.nodeEnv, 'production');
+      assert.equal(read.env.P_TITLE, t, 'what the fingerprint holds is what the build put in the page');
+      prints.push(await buildDigestFrom(read, env(t), ui, repo));
+    }
+    for (const p of prints) assert.match(p, /^[0-9a-f]{20}$/);
+    assert.notEqual(prints[0], prints[1], 'and so do their fingerprints');
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
