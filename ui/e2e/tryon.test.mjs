@@ -491,7 +491,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing on the page says what will light');
             // The studio's settings panel draws the same line and raise from the same words (studio/Panel.tsx; WP8):
             // a desk, from the same link.
-            const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+            const desk = await browser.newContext({ viewport: { width: 1024, height: 768 } });
             try {
               const d = await desk.newPage();
               await d.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
@@ -500,6 +500,16 @@ describe('the try-on', { concurrency: 16 }, () => {
               assert.match(await d.locator('[data-panel="settings"] [data-dark] p').innerText(), /^Shed is at 0% now, so this won't show\./, 'the studio\'s amber line');
               assert.match(await deskRaise.innerText(), /^Raise Shed to \d+%$/, 'the studio\'s raise names the shed and its level');
               assert.equal(await d.getByText(/also lights/i).count(), 0, 'nothing in the studio says what will light');
+              // Review 1, M4: the consequence and the raise stay beside Put on, in view, with the settings scrolled to
+              // their end at 1024 x 768 (the foot never scrolls; Panel.tsx).
+              await d.locator('[data-panel="settings"] [data-setting]').last().scrollIntoViewIfNeeded();
+              const seen = await d.evaluate(() => {
+                const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
+                const inView = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= panel.top && r.bottom <= panel.bottom && r.bottom <= innerHeight; };
+                const scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
+              });
+              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
             } finally {
               await desk.close();
             }

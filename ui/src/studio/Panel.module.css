@@ -3,7 +3,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 /* The settings panel (d-travel's .panel.insp): 356 px on the right, the
- * sentence first, the settings scrolling between it and the buttons. */
+ * sentence first and the settings under it, scrolling together above the
+ * foot, which never scrolls: Put on, and the amber line's consequence and
+ * raise beside it (review 1, M4). */
 .panel {
   display: flex;
   flex-direction: column;
@@ -68,7 +70,7 @@
 
 .scroll {
   flex: 1 1 auto;
-  min-height: 120px; /* the settings always have room: the foot is the buttons and a notice at most */
+  min-height: 0; /* the foot (the buttons, the amber line's consequence and raise) is never pushed out of the panel */
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -151,13 +153,34 @@
 }
 
 .dark {
-  margin: var(--space-12) var(--space-14) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-10) var(--space-12);
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-14);
   background: var(--warn-bg);
+}
+
+/* The long part of the amber line, first in the scroll: what the raise sets, what else is on those dimmers. */
+.darkMore {
+  margin: var(--space-12) 18px 0;
+  padding-left: var(--space-10);
+  border-left: 2px solid var(--warn); /* not text: marks these lines as the amber line's */
+  color: var(--t2);
+}
+
+.darkMoreHead,
+.darkAlso {
+  margin: 0;
+}
+
+.darkAlso {
+  margin-top: var(--space-6);
+}
+
+.darkList {
+  margin: var(--space-4) 0 0;
+  padding-left: var(--space-16);
 }
 
 .darkWords {

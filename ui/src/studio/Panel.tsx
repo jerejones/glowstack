@@ -135,6 +135,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
   const cap = ready && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
   const dark = tryon?.dark ?? [];
+  const showDark = dark.length > 0 && (waiting || subject.kind !== 'house');
   const cannot = conditionLine(unlit(look.place.spans, site.strips));
 
   let body;
@@ -200,55 +201,50 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
 
   return (
     <section className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
-      <div className={styles.sentence} data-sentence>
-        <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
-        <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
-          <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />
-          <span className={styles.lookWords}>{look.name}</span>
-        </span>
-        <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
-        <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
-          <span data-part="place">{where}</span>
-        </Token>
-        {!isEdit && (
-          <>
-            <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
-            <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
-              <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
-            </Token>
-          </>
-        )}
-        {subject.kind === 'house' && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
-      </div>
-      {(edit.errors.place || edit.errors.time) && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {edit.errors.place ?? edit.errors.time}
-        </p>
-      )}
-
+      {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
+          amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
-        {/* The amber line, from P3a: why it won't show, then the raise, which says what it sets. First in the scroll, so a long one scrolls with the settings instead of squeezing them out. */}
-        {dark.length > 0 && (waiting || subject.kind !== 'house') && (
-          <div className={styles.dark} data-dark>
-            <p className={cx(text.m, styles.darkWords)}>
-              <Icon name="dimmer" size={18} className={styles.darkIcon} />
-              <span>
-                {darkLine(dark)} {alsoLine(dark, tryon?.also)}
-              </span>
-            </p>
-            <Button
-              tone="warn"
-              size="sm"
-              block
-              busy={edits.busy('raise')}
-              error={edits.error('raise')}
-              changesLights
-              disabled={edits.busy('raise') ? null : lock}
-              {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
-              onPress={() => raise(dark)}
-            >
-              {raiseWords(dark)}
-            </Button>
+        <div className={styles.sentence} data-sentence>
+          <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
+          <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
+            <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />
+            <span className={styles.lookWords}>{look.name}</span>
+          </span>
+          <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
+          <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
+            <span data-part="place">{where}</span>
+          </Token>
+          {!isEdit && (
+            <>
+              <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
+              <Token changesLights disabled={lock} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+                <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
+              </Token>
+            </>
+          )}
+          {subject.kind === 'house' && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+        </div>
+        {(edit.errors.place || edit.errors.time) && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {edit.errors.place ?? edit.errors.time}
+          </p>
+        )}
+
+        {/* What the raise sets and what else is on those dimmers: the long part of the amber line, first in the scroll
+            (review 1, M4); the consequence and the raise stay beside Put on, in the foot. */}
+        {showDark && (raiseList(dark).length > 0 || alsoLine(dark, tryon?.also)) && (
+          <div className={styles.darkMore} data-dark-more>
+            {raiseList(dark).length > 0 && (
+              <>
+                <p className={cx(text.m, styles.darkMoreHead)}>{WORDS.raiseSets}</p>
+                <ul className={cx(text.m, styles.darkList)}>
+                  {raiseList(dark).map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {alsoLine(dark, tryon?.also) && <p className={cx(text.m, styles.darkAlso)}>{alsoLine(dark, tryon?.also)}</p>}
           </div>
         )}
         {body ?? (
@@ -313,6 +309,29 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
               <Notice tone="bad" live>
                 {WORDS.restartedPending}
               </Notice>
+            )}
+            {/* The amber line, from P3a: why it won't show and the one-press raise, beside Put on whatever the settings
+                scroll to (review 1, M4); what the raise sets in full is first in the scroll (data-dark-more). */}
+            {showDark && (
+              <div className={styles.dark} data-dark>
+                <p className={cx(text.m, styles.darkWords)}>
+                  <Icon name="dimmer" size={18} className={styles.darkIcon} />
+                  <span>{darkLine(dark)}</span>
+                </p>
+                <Button
+                  tone="warn"
+                  size="sm"
+                  block
+                  busy={edits.busy('raise')}
+                  error={edits.error('raise')}
+                  changesLights
+                  disabled={edits.busy('raise') ? null : lock}
+                  {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
+                  onPress={() => raise(dark)}
+                >
+                  {raiseWords(dark)}
+                </Button>
+              </div>
             )}
             {notDone && (
               <p className={cx(text.m, styles.line)} role="status" data-not-done>
