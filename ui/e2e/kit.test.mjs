@@ -698,11 +698,11 @@ describe('the controls kit', () => {
       problems.push(`at ${width} px: six Tabs from the length's field do not reach its Apply (focus on ${JSON.stringify(await focusedName(page))})`);
       await field.focus(); // Escape in the field leaves the editor, so the rest of the case goes on
       await page.keyboard.press('Escape');
-      await field.waitFor({ state: 'detached' });
+      await leaves(page, field, problems, `at ${width} px: Escape in the length's field`);
       return problems;
     }
     await page.keyboard.press('Enter');
-    await field.waitFor({ state: 'detached' });
+    if (!(await leaves(page, field, problems, `at ${width} px: Enter on the length's Apply`))) return problems;
     const said = await slider.getAttribute('aria-valuetext');
     if (said !== PALETTE[value]) problems.push(`at ${width} px: Enter on Apply with ${value}: the slider says ${JSON.stringify(said)}, not "${PALETTE[value]}"`);
     if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Apply: ${await focusedName(page)}`);
@@ -715,7 +715,7 @@ describe('the controls kit', () => {
     else if (!/Between 50 cm and 20 m/.test(await page.locator(`[id="${line}"]`).innerText())) problems.push(`at ${width} px: out of range, the line says ${JSON.stringify(await page.locator(`[id="${line}"]`).innerText())}`);
     await field.fill('9');
     await page.keyboard.press('Escape');
-    await field.waitFor({ state: 'detached' });
+    await leaves(page, field, problems, `at ${width} px: Escape in the length's field`);
     if ((await slider.getAttribute('aria-valuetext')) !== PALETTE[value]) problems.push(`at ${width} px: Escape applied: ${await slider.getAttribute('aria-valuetext')}`);
     if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Escape: ${await focusedName(page)}`);
     return problems;
@@ -744,7 +744,7 @@ describe('the controls kit', () => {
     const feet = length.getByRole('textbox', { name: 'Palette repeats every, in feet' });
     await feet.fill('20');
     await feet.press('Enter');
-    await feet.waitFor({ state: 'detached' });
+    await leaves(page, feet, problems, `at ${width} px: Enter in feet`);
     const offered = await units.getByRole('radio').evaluateAll((rs) => rs.map((r) => r.textContent.trim()));
     for (const want of ['20 ft', '6.1 m']) if (!offered.includes(want)) problems.push(`at ${width} px: 20 typed in feet: the length offers ${JSON.stringify(offered)}, not "${want}"`);
     await unit(/ lights$/);
@@ -753,7 +753,7 @@ describe('the controls kit', () => {
     const keyboard = await lights.getAttribute('inputmode');
     if (keyboard !== 'numeric') problems.push(`at ${width} px: lights open the ${keyboard} keyboard, not the numeric one`);
     await lights.press('Escape');
-    await lights.waitFor({ state: 'detached' });
+    await leaves(page, lights, problems, `at ${width} px: Escape in lights`);
     await unit(/ m$/);
     return problems;
   }
@@ -817,7 +817,7 @@ describe('the controls kit', () => {
     }
     if (await meters.count()) {
       await meters.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click();
-      await meters.waitFor({ state: 'detached' });
+      await leaves(page, meters, problems, `at ${width} px: the length's Cancel`);
     }
     if ((await page.getByRole('textbox', { name: 'Band width, typed', exact: true }).count()) > 1) {
       await typed.press('Escape');
@@ -852,7 +852,13 @@ describe('the controls kit', () => {
     const live = await field.elementHandle();
     await field.fill('24');
     await field.press('Enter');
-    await page.waitForFunction((e) => !e.isConnected, live); // the live editor closed (the specimen's stays)
+    // the live editor closed (the specimen's stays): read by its element, once the key has committed
+    await committed(page);
+    if (await live.evaluate((e) => e.isConnected)) {
+      problems.push('24 and Enter in the stepper: the editor is still open');
+      await live.evaluate((e) => e.form?.querySelector('button[type="button"], button:not([type])')?.click());
+      await committed(page);
+    }
     await live.dispose();
     const back = await focusedName(page);
     if (back !== '24 lights. Type a number') problems.push(`24 applied to the stepper, and focus is on ${JSON.stringify(back)}, not its number button "24 lights. Type a number"`);
@@ -893,6 +899,23 @@ describe('the controls kit', () => {
   const committed = (page) => page.evaluate(async () => {
     for (let i = 0; i < 2; i++) await new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = () => ok(); c.port2.postMessage(0); });
   });
+
+  /**
+   * leaves holds that a key or press closed an editor (review 9, finding 5: not a wait for the very thing
+   * read). An editor closes in the commit of the key that closes it, which committed lets run; one still
+   * open is a problem, named, and is left by Escape in its field, else by its Cancel, so what follows finds
+   * it closed. Returns whether it closed by itself.
+   */
+  async function leaves(page, field, problems, what) {
+    await committed(page);
+    if ((await field.count()) === 0 || !(await field.evaluate((e) => e.isConnected))) return true;
+    problems.push(`${what}: the editor is still open`);
+    await field.press('Escape').catch(() => {});
+    await committed(page);
+    if (await field.count()) await field.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click().catch(() => {});
+    await committed(page);
+    return false;
+  }
 
   /** toucher sends CDP touch events to the page: send(type, x, y); send.detach() when done. */
   async function toucher(page) {
