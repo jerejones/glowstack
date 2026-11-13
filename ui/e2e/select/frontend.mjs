@@ -153,6 +153,12 @@ export function lineStarts(text) {
 export const langOf = (path) => (/\.tsx$/.test(path) ? 'tsx' : /\.ts$/.test(path) ? 'ts' : /\.jsx$/.test(path) ? 'jsx' : /\.m?js$/.test(path) ? 'js' : null);
 
 let parse;
+/** parseScript parses a script with Vite's parser (an ESTree tree, each node with start and end). */
+export async function parseScript(text, lang) {
+  parse ??= (await vite()).parseAst;
+  return parse(text, { lang });
+}
+
 /** functions lists a script's functions: each one's range, and where its body and parameters are ([start, end)). */
 export async function functions(text, lang) {
   parse ??= (await vite()).parseAst;

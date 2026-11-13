@@ -37,7 +37,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { ROOT, UI, functions, langOf, vite } from './frontend.mjs';
+import { ROOT, UI, functions, langOf, parseScript, vite } from './frontend.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
 
@@ -393,7 +393,7 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
         let text;
         try { text = readFileSync(d, 'utf8'); } catch { text = null; }
         h.update(`dep ${name(d)}\0${text === null ? 'absent' : sha(text)}\n`);
-        if (text !== null) for (const n of jsEnvNames(text)) names.add(n);
+        if (text !== null) for (const n of await jsEnvNames(text, langOf(d) ?? 'js')) names.add(n);
       }
       if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
       for (const [k, val] of Object.entries(env).sort()) {
@@ -493,37 +493,145 @@ export function goDigest(name) {
 }
 
 /**
- * The environment variables a script reads, by name; '*' when it reads one
- * by a name not written out. process.env handed whole to a program it
- * starts is not a read: that program's own reads count (its own trace, a
- * Go program's goEnvNames, a shell script's shEnvNames).
+ * The environment variables a script reads, by name, read from its syntax
+ * tree; '?' when it reads the environment in any form not recognized,
+ * which makes the whole environment the input. Recognized:
+ *
+ *   process.env.NAME, process.env['NAME'], process.env?.NAME, 'NAME' in
+ *   process.env, and const { NAME, OTHER: x } = process.env (no rest);
+ *   process.env handed whole to a program it starts: the value of an env
+ *   property ({ env: process.env }, { env: { ...process.env, X } }), or a
+ *   const copied from it ({ ...process.env, X }) whose name is used only
+ *   as such a value. That program's own reads count (its own trace, a Go
+ *   program's goEnvNames, a shell script's shEnvNames).
+ *
+ * Anything else is '?': process.env held under another name, passed to a
+ * function, a key computed, a rest pattern, process itself held or passed,
+ * node:process imported, a script that does not parse.
  */
-export function jsEnvNames(text) {
-  const out = new Set();
-  for (const m of text.matchAll(/\bprocess\.env(?:\.([A-Za-z_$][\w$]*)|\[\s*(['"`])([^'"`]+)\2\s*\]|(\s*\[))?/g)) {
-    if (m[1]) out.add(m[1]);
-    else if (m[3]) out.add(m[3]);
-    else if (m[4]) out.add('*');
+const GLOBALS = new Set(['globalThis', 'global', 'self', 'window']);
+
+export async function jsEnvNames(text, lang = 'js') {
+  let ast;
+  try {
+    ast = await parseScript(text, lang);
+  } catch {
+    return ['?'];
   }
-  for (const m of text.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)) {
-    for (const part of m[1].split(',')) {
-      const name = /^\s*([A-Za-z_$][\w$]*)/.exec(part)?.[1];
-      if (name) out.add(name);
+  const out = new Set();
+  const nodes = []; // [node, parent, key]
+  const walk = (n, parent, key) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { for (const x of n) walk(x, parent, key); return; }
+    if (typeof n.type !== 'string') return;
+    nodes.push([n, parent, key]);
+    for (const k in n) if (k !== 'type' && k !== 'start' && k !== 'end' && n[k] && typeof n[k] === 'object') walk(n[k], n, k);
+  };
+  walk(ast, null, null);
+  const parentOf = new Map(nodes.map(([n, p, k]) => [n, { p, k }]));
+  const up = (n) => {
+    let at = parentOf.get(n);
+    while (at?.p && (at.p.type === 'ParenthesizedExpression' || at.p.type === 'ChainExpression')) at = parentOf.get(at.p);
+    return at ?? { p: null, k: null };
+  };
+  const literal = (n) => (n?.type === 'Literal' && typeof n.value === 'string' ? n.value
+    : n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : null);
+  const keyName = (prop) => (prop.computed ? literal(prop.key) : prop.key.type === 'Identifier' ? prop.key.name : literal(prop.key));
+  const unsure = () => out.add('?');
+  const pattern = (pat) => {
+    if (pat.type !== 'ObjectPattern') return unsure();
+    for (const prop of pat.properties) {
+      const name = prop.type === 'Property' ? keyName(prop) : null;
+      if (name === null) unsure(); else out.add(name);
     }
+  };
+  /** handedOn says whether an object holding a copy of the environment only goes to a program as its env. */
+  const isEnvValue = (n) => { const { p, k } = up(n); return p?.type === 'Property' && k === 'value' && keyName(p) === 'env'; };
+  const handedOn = (obj) => {
+    if (isEnvValue(obj)) return true;
+    const { p, k } = up(obj);
+    if (p?.type !== 'VariableDeclarator' || k !== 'init' || p.id.type !== 'Identifier') return false;
+    const decl = parentOf.get(p)?.p;
+    if (decl?.type !== 'VariableDeclaration' || decl.kind !== 'const') return false;
+    const name = p.id.name;
+    for (const [n] of nodes) {
+      if (n.type !== 'Identifier' || n.name !== name || n === p.id) continue;
+      const at = parentOf.get(n);
+      if (at.p?.type === 'Property' && at.k === 'key' && !at.p.computed) continue; // a key ({ name: … }, or the key of { name })
+      if (at.p?.type === 'MemberExpression' && at.k === 'property' && !at.p.computed) continue; // x.name
+      if (!isEnvValue(n)) return false;
+    }
+    return true;
+  };
+  const env = (e) => {
+    const { p, k } = up(e);
+    if (p?.type === 'MemberExpression' && k === 'object') {
+      const name = p.computed ? literal(p.property) : p.property.name;
+      return name === null ? unsure() : out.add(name);
+    }
+    if (p?.type === 'VariableDeclarator' && k === 'init') return pattern(p.id);
+    if (p?.type === 'AssignmentExpression' && k === 'right' && p.operator === '=') return pattern(p.left);
+    if (p?.type === 'BinaryExpression' && p.operator === 'in' && k === 'right') {
+      const name = literal(p.left);
+      return name === null ? unsure() : out.add(name);
+    }
+    if (p?.type === 'SpreadElement' && k === 'argument') {
+      const obj = parentOf.get(p)?.p;
+      if (obj?.type === 'ObjectExpression' && handedOn(obj)) return;
+      return unsure();
+    }
+    if (isEnvValue(e)) return;
+    unsure();
+  };
+  for (const [n, p, k] of nodes) {
+    if ((n.type === 'ImportDeclaration' || n.type === 'ImportExpression' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') && /^(node:)?process$/.test(literal(n.source) ?? '')) unsure();
+    if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'require' && /^(node:)?process$/.test(literal(n.arguments[0]) ?? '')) unsure();
+    // process: the name, or the global object's (globalThis.process, global['process'])
+    let ref = null;
+    if (n.type === 'Identifier' && n.name === 'process') {
+      if (p?.type === 'Property' && k === 'key' && !p.computed) continue; // a key ({ process: … }; { process }'s value is checked)
+      if (p?.type === 'MemberExpression' && k === 'property' && !p.computed) {
+        if (!(p.object.type === 'Identifier' && GLOBALS.has(p.object.name))) continue; // x.process
+        ref = p;
+      } else ref = n;
+    } else if (n.type === 'MemberExpression' && n.computed && literal(n.property) === 'process' && n.object.type === 'Identifier' && GLOBALS.has(n.object.name)) ref = n;
+    if (!ref) continue;
+    const at = up(ref);
+    if (at.p?.type === 'MemberExpression' && at.k === 'object') {
+      const name = at.p.computed ? literal(at.p.property) : at.p.property.name;
+      if (name === 'env') env(at.p);
+      else if (name === null) unsure();
+      continue; // process.argv, process.pid, …
+    }
+    unsure(); // process itself held or passed
   }
   return [...out];
 }
 
-/** The environment variables a shell script names ($NAME, ${NAME…}), upper case only: its own variables are lower case. */
+/**
+ * The environment variables a shell script names ($NAME, ${NAME…}), upper
+ * case only: its own variables are lower case. '?' for a name it expands
+ * indirectly (${!name}), or the environment listed whole (env, printenv,
+ * export -p, declare -x): then the whole environment is the input.
+ */
 export function shEnvNames(text) {
-  return [...new Set([...text.matchAll(/\$\{?([A-Z_][A-Z0-9_]*)/g)].map((m) => m[1]))];
+  const out = new Set([...text.matchAll(/\$\{?([A-Z_][A-Z0-9_]*)/g)].map((m) => m[1]));
+  const code = text.split('\n').map((l) => l.replace(/(^|\s)#.*$/, '')).join('\n');
+  if (/\$\{!/.test(code) || /(^|[;&|(`]|\$\(|\s)(printenv|env)(?=$|[\s;&|)<>`])/m.test(code) || /\b(export\s+-p|declare\s+-[a-z]*x)/.test(code)) out.add('?');
+  return [...out];
 }
 
 /** The environment variables the run itself sets, which each say nothing about a result (NODE_OPTIONS as inherited is node:env). */
 export const RUN_ENV = new Set(['GLOWSTACK_E2E_TRACE', 'GLOWSTACK_E2E_FILE', 'GLOWSTACK_BIN', 'GLOWCTL_BIN', 'NODE_TEST_CONTEXT', 'NODE_OPTIONS']);
 
-/** envDigest is a variable's value, or "unset"; '*' digests every variable the project names (GLOWSTACK_, SWEEP_, PLANTS_). */
+/**
+ * envDigest is a variable's value, or "unset"; '*' digests every variable
+ * the project names (GLOWSTACK_, SWEEP_, PLANTS_: a Go program reading one
+ * by a name not written out); '?' the whole environment but what the run
+ * sets (a script reading it in a form not recognized).
+ */
 export function envDigest(name, env = process.env) {
+  if (name === '?') return sha(Object.entries(env).filter(([k]) => !RUN_ENV.has(k)).sort().map(([k, v]) => `${k}=${v}`).join('\n'));
   if (name === '*') return sha(Object.entries(env).filter(([k]) => /^(GLOWSTACK|SWEEP|PLANTS)_/.test(k) && !RUN_ENV.has(k)).sort().map(([k, v]) => `${k}=${v}`).join('\n'));
   return env[name] === undefined ? 'unset' : sha('=' + env[name]);
 }

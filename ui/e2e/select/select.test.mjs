@@ -101,10 +101,42 @@ test('a CSS module rule needs one of its classes unless it names none outside pa
   for (const [css, rule] of not) assert.ok(unscoped(css).includes(rule), `${css}: ${JSON.stringify(unscoped(css))}`);
 });
 
-test('the environment a script reads is named; a name not written out reads everything', () => {
-  assert.deepEqual(jsEnvNames("process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } });").sort(), ['A', 'B', 'C', 'D']);
-  assert.deepEqual(jsEnvNames('process.env[name]'), ['*']);
+test('the environment a script reads is named; any form not recognized reads all of it', async () => {
+  assert.deepEqual((await jsEnvNames("process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } }); process.env?.E; 'F' in process.env; process.env[`G`]; spawn(y, { env: process.env });")).sort(), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+  assert.deepEqual(await jsEnvNames("const env = { ...process.env, X: '1' };\nconst b = await launch(pw, { gl: 'gpu', env, log });\nspawn(c, { env: env });"), [], 'a copy handed on whole, as gl.test.mjs does');
+  assert.deepEqual(await jsEnvNames('process.argv; process.pid; x.process; ({ process: 1 });'), []);
+  // Review 1: env-name discovery was lexical, so an alias read nothing.
+  const unsure = [
+    'const env = process.env; env.CHROME;',
+    'let e; e = process.env; e.CHROME;',
+    'function f(env = process.env) { return env.CHROME; }',
+    'read(process.env);',
+    'const { CHROME, ...rest } = process.env; rest.OTHER;',
+    'process.env[name];',
+    "process.env['CH' + 'ROME'];",
+    'const { [k]: v } = process.env;',
+    "const e = { ...process.env }; e.CHROME;",
+    "const e = { ...process.env }; spawn(x, { env: e }); log(e.CHROME);",
+    'const p = process; p.env.CHROME;',
+    'const { env } = process; env.CHROME;',
+    'const g = globalThis.process; g.env.X;',
+    "const e = global['process'].env; e.X;",
+    "import { env } from 'node:process'; env.CHROME;",
+    "import p from 'process'; p.env.CHROME;",
+    "const { env } = require('process');",
+    "const { env } = await import('node:process');",
+    'Object.keys(process.env);',
+    'JSON.stringify(process.env);',
+    'for (const k in process.env) {}',
+    '(process).env.CHROME; (process.env).X; const e = (process.env); e.Y;',
+    'this is not a script',
+  ];
+  for (const text of unsure) assert.ok((await jsEnvNames(text)).includes('?'), text);
+  assert.deepEqual(await jsEnvNames('const x = (process.env).CHROME;'), ['CHROME'], 'parentheses change nothing');
+  assert.deepEqual((await jsEnvNames('process["env"].A; globalThis.process.env.B; global[\'process\'].env.C; window.process.env?.D;')).sort(), ['A', 'B', 'C', 'D'], 'process through the global object, env by a literal key');
   assert.deepEqual(shEnvNames('#!/bin/bash\necho "$GLOWCTL ${GLOWSTACK_URL:-x}" $lower'), ['GLOWCTL', 'GLOWSTACK_URL']);
+  for (const sh of ['#!/bin/bash\nn=CHROME; echo "${!n}"', '#!/bin/bash\nprintenv > x', '#!/bin/bash\nenv | grep X', '#!/bin/bash\nexport -p', '#!/bin/bash\ndeclare -px']) assert.ok(shEnvNames(sh).includes('?'), sh);
+  assert.ok(!shEnvNames('#!/bin/bash\n# printenv in a comment\nenv_file=x').includes('?'));
   assert.deepEqual(goEnvNames('os.Getenv("A"); os.LookupEnv("B"); os.Getenv(name)'), ['A', 'B', null]);
 });
 
@@ -364,6 +396,10 @@ test('what a build reads without being named changes build:app: env files there 
     differ.push(['a variable the config reads', await of({ ...env, MY_URL: 'x' })]);
     for (const [why, d] of differ) assert.notEqual(d, base, why);
     assert.equal(await of(), base, 'everything put back');
+    writeFileSync(join(ui, 'vite.config.ts'), 'const env = process.env;\nexport default { define: { X: env.MY_URL } };\n');
+    const unsure = await of();
+    assert.match(unsure, /^unreadable:/, 'a config reading the environment in a form not recognized');
+    assert.notEqual(await buildDigestOf({ ...env }, ui, repo), unsure, 'and it matches no later run');
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
@@ -529,4 +565,37 @@ test('a run that fails or does not finish leaves no pass of its state to fall ba
   } finally {
     f.done();
   }
+});
+
+/**
+ * The scripts a test process can run (anything the trace records), each
+ * reading the environment only in a form jsEnvNames names: a '?' would make
+ * its passes depend on the whole environment. The selector's own run-side
+ * code is not run by a test process; its code is select:code.
+ */
+const RUN_SIDE = {
+  'ui/e2e/select/digest.mjs': 'digests the environment it is handed (run.mjs)',
+  'ui/e2e/select/run.mjs': 'the step itself, not a test process',
+  'ui/e2e/select/trace.mjs': 'the trace: compares what a process hands a child with its own environment, to tell what it chose to start',
+  'ui/e2e/select/holes.mjs': 'the coverage check, run by hand',
+};
+
+test('every script a test process can run reads the environment in a form the selector names', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { ROOT } = await import('./frontend.mjs');
+  const scripts = [];
+  for (const dir of ['ui/e2e', 'ui/tools', 'scripts']) {
+    for (const f of readdirSync(join(ROOT, dir), { recursive: true }).map(String)) {
+      if (f.split('/').includes('node_modules') || !/\.(m?js|ts)$/.test(f) || /\.d\.ts$/.test(f)) continue;
+      if (statSync(join(ROOT, dir, f)).isFile()) scripts.push(`${dir}/${f}`);
+    }
+  }
+  assert.ok(scripts.includes('ui/e2e/harness.mjs') && scripts.includes('ui/e2e/gl.test.mjs'), 'the scripts are found');
+  const bad = [];
+  for (const s of scripts) {
+    if (RUN_SIDE[s]) continue;
+    if ((await jsEnvNames(readFileSync(join(ROOT, s), 'utf8'), s.endsWith('.ts') ? 'ts' : 'js')).includes('?')) bad.push(s);
+  }
+  assert.deepEqual(bad, [], 'read the environment as process.env.NAME, or hand it whole to a program as its env');
+  for (const s of Object.keys(RUN_SIDE)) assert.ok(scripts.includes(s), `${s} is listed but not there`);
 });

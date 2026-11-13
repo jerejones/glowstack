@@ -374,7 +374,7 @@ export async function inputsOf(trace, pages, { bins, sources, skipEnv = new Set(
   for (const s of scripts) {
     if (!existsSync(join(ROOT, s)) || !statSync(join(ROOT, s)).isFile()) continue;
     const text = readFileSync(join(ROOT, s), 'utf8');
-    if (/\.(m?js|ts)$/.test(s)) for (const e of jsEnvNames(text)) env.add(e);
+    if (/\.(m?js|ts)$/.test(s)) for (const e of await jsEnvNames(text, s.endsWith('.ts') ? 'ts' : 'js')) env.add(e);
     else if (/^#!.*\b(ba)?sh\b/.test(text)) for (const e of shEnvNames(text)) env.add(e);
   }
   for (const p of go) {
