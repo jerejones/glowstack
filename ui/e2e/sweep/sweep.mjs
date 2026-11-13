@@ -288,7 +288,8 @@ function scrolls() {
  * (atRest). With boot, the page is
  * loaded under that one setting from the start and measured in it alone.
  * It returns { route, width, boot?, screens: [{ width, setting, …inspect,
- * noFocusRing }], errors, restFonts, tabStops, failed? }; tabStops is the
+ * noFocusRing }], errors, restFonts, scripts, tabStops, failed? }; scripts
+ * is every script the load requested (paths from base); tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
@@ -312,7 +313,11 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   page.on('requestfailed', (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) errors.push({ kind: 'request failed', text: r.url().replace(base, '') }); });
   page.on('response', (r) => { if (r.status() >= 400) errors.push({ kind: 'http ' + r.status(), text: r.url().replace(base, '') }); });
   page.on('request', (r) => { if (REST_FONT.test(r.url())) fonts.push({ text: r.url().replace(base, '') }); });
-  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, tabStops: 0, ...(boot ? { boot: true } : {}) };
+  // Every script this load requested, from before its navigation to its end (this load's own context
+  // and page): what a route fetches, for the caller's checks (sweep.test.mjs: no three.js on the show editor's page).
+  const scripts = [];
+  page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url().replace(base, '')); });
+  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, scripts, tabStops: 0, ...(boot ? { boot: true } : {}) };
   let walks = 0;
   const started = Date.now();
   // The focus walk, as measure.js does it, from the start of the page. Its
