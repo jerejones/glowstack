@@ -34,7 +34,11 @@
 //   - the environment variables its scripts and programs read, node's,
 //     Chrome's and Playwright's versions;
 //   - the selector's own code (select:code), so a change to how inputs
-//     are recorded runs everything again.
+//     are recorded runs everything again;
+//   - what node is started with that the run did not set (node:env):
+//     NODE_OPTIONS as inherited, other NODE_* variables. An inherited
+//     option that loads code (--import, --require, …) matches nothing
+//     later, so every file runs while it is set.
 //
 // A file is skipped when one of its recorded passes has every input's
 // digest the same now. Anything else runs: no pass recorded, an input
@@ -64,7 +68,7 @@ export const JOBS = 3;
 /** Recorded passes kept per file or route: enough to go back and forth between a few branches. */
 const KEEP = 8;
 /** What every record holds, whatever its file used. */
-export const BASE = ['select:code', 'tool:node'];
+export const BASE = ['select:code', 'tool:node', 'node:env'];
 /** The sweep: recorded per route. */
 export const SWEEP = 'ui/e2e/sweep.test.mjs';
 /** Variables the run sets to choose what runs: not inputs of a result. */

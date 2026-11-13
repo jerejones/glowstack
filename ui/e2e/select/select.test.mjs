@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, line, merged, passed, plan, SWEEP } from './run.mjs';
+import { checkShipped, Digests, line, merged, passed, plan, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -356,5 +356,30 @@ test("every record holds the selector's own code, and a change to it is a change
     assert.equal(selectDigestOf(scratch), a, 'its tests are not how inputs are recorded');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+// Review 1, finding 4: a preload in an inherited NODE_OPTIONS made gl fail,
+// and the next plan, in the same environment, skipped gl on its earlier pass.
+test('what node is started with is an input; an inherited option that loads code matches nothing later', async () => {
+  const f = fixture();
+  const file = 'ui/e2e/gl.test.mjs';
+  try {
+    const at = async (env) => new Digests(env).record(['node:env', 'file:' + file]);
+    const plain = { PATH: '/usr/bin', NODE_OPTIONS: '--max-old-space-size=4096' };
+    const r = await at(plain);
+    f.put('files', file, r);
+    const run = async (env) => (await plan([file], { all: false, digests: new Digests(env), root: f.root })).run;
+    assert.deepEqual(await run(plain), [], 'the same options: unchanged');
+    assert.deepEqual(await run({ ...plain, NODE_OPTIONS: '--max-old-space-size=2048' }), [file], 'another option');
+    assert.deepEqual(await run({ ...plain, NODE_EXTRA_CA_CERTS: '/x.pem' }), [file], 'another NODE_ variable');
+    assert.deepEqual(await run({ ...plain, NODE_TEST_CONTEXT: 'child-v8' }), [], "node --test's own");
+    for (const opt of ['--import=/scratch/preload.mjs', '--import /scratch/preload.mjs', '--require=./x.cjs', '-r ./x.cjs', '--loader=./l.mjs', '--experimental-loader ./l.mjs', '--env-file=.env']) {
+      const env = { ...plain, NODE_OPTIONS: `--max-old-space-size=4096 ${opt}` };
+      f.put('files', file, await at(env));
+      assert.deepEqual(await run(env), [file], `${opt}: recorded under it, then the same again`);
+    }
+  } finally {
+    f.done();
   }
 });
