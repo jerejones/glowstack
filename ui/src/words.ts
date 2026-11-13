@@ -63,6 +63,14 @@ export const WORDS = {
   seeAllLooks: 'See all looks',
   chooseFavorites: 'Choose favorites',
   tryOnLook: (name: string) => `Try on ${name}`,
+  /** A card that cannot show (phone/Tonight.tsx; the design's "Why is it dark?"). */
+  notShowing: (why: string) => `Not showing: ${why}`,
+  notWiredYet: 'not wired yet',
+  why: 'Why?',
+  whyDark: (name: string) => `Why is ${name} dark?`,
+  whyTitle: 'Why is it dark?',
+  takeOff: 'Take off',
+  takeOffUnconfirmed: "We couldn't confirm it came off. The house shows what is on now.",
   /** Looks (phone/Looks.tsx). */
   looks: 'Looks',
   favorite: 'a favorite',
@@ -88,6 +96,8 @@ export const WORDS = {
   tryingOnBar: (name: string) => `Trying on ${name}`,
   tryingOnBarPut: 'Put on',
   /** The list of places (phone/PlacePicker.tsx). */
+  places: 'Places',
+  showingHere: 'What is on here, top first',
   changed: 'That changed.',
   changedNow: 'That changed. Here is what it is now.',
 

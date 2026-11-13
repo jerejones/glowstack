@@ -407,3 +407,119 @@ func plural(n int, one, many string) string {
 	}
 	return strconv.Itoa(n) + " " + many
 }
+
+// Why is why the claim's lights are not known: its reason when it knows
+// nothing, else the reason of the earliest of its lights not known; 0 when every
+// light is known.
+func (l Lights) Why() Reason {
+	if !l.known {
+		return l.Reason()
+	}
+	for _, r := range l.why {
+		if r != 0 {
+			return r
+		}
+	}
+	return 0
+}
+
+// Kind is what a claim says of a selection, as a screen draws it: "all"
+// of it lit, "part", "none", or "unknown" while nothing of it is known
+// to be lit and some of it is not known (decision 20: unknown is never
+// drawn as lit or dark).
+func Kind(l Lights) string {
+	lit, unknown := l.Lit(), l.NotKnown()
+	switch {
+	case l.n == 0:
+		return "none"
+	case !l.known || (lit == 0 && unknown > 0):
+		return "unknown"
+	}
+	switch DegreeOf(lit, l.n) {
+	case All:
+		return "all"
+	case Part:
+		return "part"
+	}
+	return "none"
+}
+
+// Checking is what a screen says while what some lights do is not known
+// (decision 20), with why: "Checking…" while a measurement is on its way
+// (nothing measured yet, or the house changed since), else that it is not
+// known and why (a controller not answering, a strip not working).
+func Checking(r Reason) string {
+	if r == 0 {
+		r = NoSample
+	}
+	if r == NoSample || r == Changed {
+		return "Checking… What it shows is not known: " + r.Text()
+	}
+	return "What it shows is not known: " + r.Text()
+}
+
+// LookHere is the sentence for one look over the lights of a selection it
+// is on (l, its claim over exactly those lights; covered, how many of them
+// the record has under looks above): where it shows, part, none, or not
+// known, by DegreeOf, with the counts.
+func LookHere(l Lights, covered int) string {
+	lit, unknown := l.Lit(), l.NotKnown()
+	tail := ""
+	if unknown > 0 && l.known {
+		tail = fmt.Sprintf(" %d of them %s not known: %s", unknown, map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
+	}
+	switch Kind(l) {
+	case "unknown":
+		return Checking(l.Why())
+	case "all":
+		return "Shows here."
+	case "part":
+		return fmt.Sprintf("Shows on %d of its %d lights here.", lit, l.n) + tail
+	}
+	if l.n == 0 {
+		return "No lights here."
+	}
+	if DegreeOf(covered, l.n) == All {
+		return "Hidden here under the looks above." + tail
+	}
+	return "Dark here." + tail
+}
+
+// Summary is the light path's opening line: what the lights asked about
+// did (l), at how many steps the light stops (blocking), and the first
+// of them (first, its title). A look on the house (look) says so first.
+func Summary(l Lights, blocking int, first string, look bool) string {
+	stops := ""
+	switch {
+	case blocking == 1:
+		stops = "The light stops at one step: " + first + "."
+	case blocking > 1:
+		stops = fmt.Sprintf("The light stops at %d steps, first: %s.", blocking, first)
+	}
+	lit, unknown := l.Lit(), l.NotKnown()
+	join := func(a, b string) string {
+		if b == "" {
+			return a
+		}
+		return a + " " + b
+	}
+	switch Kind(l) {
+	case "unknown":
+		return join(Checking(l.Why()), stops)
+	case "all":
+		return "It isn't dark: all of its lights are lit."
+	case "part":
+		s := fmt.Sprintf("%d of its %d lights are lit", lit, l.n)
+		if unknown > 0 {
+			s += fmt.Sprintf(", %d not known", unknown)
+		}
+		return join(s+".", stops)
+	}
+	if l.n == 0 {
+		return "It has no lights."
+	}
+	if look && stops != "" {
+		return "It's on the house, but none of its lights is lit. " + stops
+	}
+	return join("None of its lights is lit.", stops)
+}

@@ -245,6 +245,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
 	get("why", u.why)
+	get("lights/{pixel}", u.lights)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

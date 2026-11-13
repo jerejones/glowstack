@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookTakeOff, QuickLight, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LooksSave, LookTakeOff, QuickLight, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /** How long a command has to answer before it is "unconfirmed". */
@@ -59,6 +59,7 @@ export interface CommandArgs {
   'tryon.drop': TryOnItem;
   'tryon.clear': Record<string, never>;
   'tryon.put_on': TryOnPutOn;
+  'looks.save': LooksSave;
 }
 
 export type Outcome =

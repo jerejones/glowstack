@@ -61,6 +61,7 @@ var Wire = []any{
 	LooksDuplicate{},
 	LookID{},
 	LooksFavorite{},
+	Light{},
 	WatchMessage{},
 	AckMessage{},
 	CalibrationTopic{},
@@ -869,6 +870,11 @@ type Source struct {
 // House is the house topic: the looks on the house, top first.
 type House struct {
 	Looks []HouseLook `json:"looks"`
+	// Version is the house's version now (app.HouseVersion): it changes
+	// with every change to the looks or the dimmers, and only then. A
+	// screen showing a claim (GET /why) asks again when it or the power
+	// topic's Measured changes (decision 20).
+	Version string `json:"version"`
 }
 
 // Power is the power topic: what the power limit lets through, from one
@@ -887,6 +893,14 @@ type Power struct {
 	// document's controller order (stand-ins left out); null when not
 	// known.
 	Controllers []ControllerPower `json:"controllers"`
+	// Measured names the measurement the claims about light rest on: the
+	// newest sample's house version and the evidence of the samples drawn
+	// at it (claim.Window.Evidence, a digest of their distinct contents).
+	// It changes whenever the measured evidence changes, at most once a
+	// sample, and not while the house shows the same thing, so the topic
+	// is not sent again for nothing (WP4 review 3, R1). Left out before any
+	// sample.
+	Measured string `json:"measured,omitempty"`
 }
 
 // LookPower is one look's figures.
@@ -1803,17 +1817,36 @@ type AckMessage struct {
 	Frame uint32 `json:"frame"`
 }
 
-// Why is GET /why?look=ID or ?strip=ID: the light path (slice E3c). The
-// same six steps every time, in this order: the look, the dimmers, power,
-// controllers, strips and the house. Each is checked over every light of
-// the look (or the strip), whether or not a step above it stopped them.
+// Why is GET /why?look=ID, ?strip=ID, ?place=ID or ?light=PIXEL: the
+// light path (slice E3c). The same six steps every time, in this order:
+// the look, the dimmers, power, controllers, strips and the house. Each is
+// checked over every light of the look (or the strip, the place, the one
+// light), whether or not a step above it stopped them.
+//
+// Every claim in it about light is the record's at Version, the house
+// version it read (decision 20): measured, or not known with its reason.
+// It is an answer for that version only. A screen asks again whenever the
+// house topic's version or measured changes, and says nothing of light
+// from an answer for another version.
 type Why struct {
 	// Gen is the site generation the strips are named in.
 	Gen uint64 `json:"gen"`
-	// Kind is what was asked about, "look" or "strip"; ID and Name name it.
-	Kind string `json:"kind" ts:"'look' | 'strip'"`
+	// Version is the house version the answer is for (House.Version).
+	Version string `json:"version"`
+	// Kind is what was asked about; ID and Name name it. A place is its
+	// lights exactly (part of a strip included), a light one light.
+	Kind string `json:"kind" ts:"'look' | 'strip' | 'place' | 'light'"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Shows is what its lights did, as measured: "all" lit, "part",
+	// "none", or "unknown" while nothing of it is known lit and some is
+	// not known. Says is the path's opening line, from the same claim.
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Says  string `json:"says"`
+	// Looks are, for a strip, a place or a light, the looks on the house
+	// that have lights there, top first, each with its own claim over
+	// exactly those lights. Empty for a look.
+	Looks []WhyLook `json:"looks"`
 	// Lights are its lights; Lit is how many of them show, through every
 	// step, as measured from the composition (E3c.3). Unknown is how many
 	// are neither known to show nor known to be dark: on a controller that
@@ -1833,6 +1866,21 @@ type Why struct {
 	// UnknownStrips are the strips on which none of its lights is known
 	// to show and what some show is not known, in the same order.
 	UnknownStrips []string `json:"unknown_strips"`
+}
+
+// WhyLook is one look's claim over the lights asked about (Why.Looks).
+type WhyLook struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Lights is how many of its lights are there; Lit how many of those
+	// the record has lit, Unknown how many are not known.
+	Lights  int `json:"lights"`
+	Lit     int `json:"lit"`
+	Unknown int `json:"unknown"`
+	// Shows is Why.Shows for its lights there; Text says it ("Shows
+	// here.", "Dark here.", "Checking… …").
+	Shows string `json:"shows" ts:"'all' | 'part' | 'none' | 'unknown'"`
+	Text  string `json:"text"`
 }
 
 // WhyStep is one step of the light path.
@@ -1875,11 +1923,50 @@ type WhyFix struct {
 	// then sent.
 	Also      string    `json:"also,omitempty"`
 	AlsoLooks []LookRef `json:"also_looks"`
+	// Raises are exactly the dimmers the press raises, each from its level
+	// now to the level it goes to, as the house is when the path is read.
+	// A screen that shows the button sends these as dimmer.set at the
+	// press, so what changes is what was shown, whatever changes after.
+	Raises []RaisedDimmer `json:"raises,omitempty"`
 	// Version is the house's version the fix was worked out at (decision
 	// 19), with Command: send it as dimmer.raise's version, and the command
 	// is refused as "changed", raising nothing, if the house has moved
 	// since.
 	Version string `json:"version,omitempty"`
+}
+
+// Light is GET /api/ui/v1/lights/{pixel}: one light, by its global id, for
+// the sheet that press and hold on the house opens (and the list's "Light"
+// field). Everything here is the site's and changes only on a reload; what
+// shows on the light is read from the house topic by its id.
+type Light struct {
+	// Gen is the site generation the ids are in.
+	Gen   uint64 `json:"gen"`
+	Pixel int    `json:"pixel"`
+	// Strip is the strip's index in the site document, or -1 for a light
+	// on no strip; StripID names it. Number is the light's place along the
+	// strip in its own direction, from 1 to Of.
+	Strip   int    `json:"strip"`
+	StripID string `json:"strip_id"`
+	Number  int    `json:"number"`
+	Of      int    `json:"of"`
+	// Place is the smallest named place that holds the light (a place made
+	// of part of a strip included), "" when none but Everything does.
+	Place string `json:"place"`
+	Zone  string `json:"zone"`
+	// Controller is the controller's id, Output WLED's number of the output
+	// it is on (0 when the config names none), Index its index on the
+	// controller.
+	Controller string `json:"controller"`
+	Output     int    `json:"output"`
+	Index      int    `json:"index"`
+	// OutputLight is the light's place on its output, from 1 at the
+	// output's start (0 when the config names no output).
+	OutputLight int `json:"output_light"`
+	// Position is how its place in space is known: "measured" between two
+	// measured points (or at one), "estimated" from the drawing, "none".
+	Position string `json:"position" ts:"'measured' | 'estimated' | 'none'"`
+	Dead     bool   `json:"dead"`
 }
 
 // CalibrationTopic is the calibration topic (slice E6), under the name

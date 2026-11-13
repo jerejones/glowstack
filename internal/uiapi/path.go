@@ -783,6 +783,9 @@ func (h *pathHouse) raiseFix(lights []int32, lookID string) *WhyFix {
 	f := &WhyFix{Command: "dimmer.raise", Look: lookID, Version: h.ver.String()}
 	f.Text, f.Also, f.AlsoLooks = h.u.raiseWords(rs)
 	f.Text = "Raise " + f.Text
+	for _, ch := range rs.changes {
+		f.Raises = append(f.Raises, RaisedDimmer{Zone: ch.Zone, Name: h.u.dimmerName(ch.Zone), From: liveView{h.u.app}.Level(ch.Zone), To: ch.Level})
+	}
 	return f
 }
 

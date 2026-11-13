@@ -17,6 +17,7 @@ import type { Location } from './router.ts';
 import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
 import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
+import { useTopic } from '../api/useTopic.ts';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -37,7 +38,9 @@ export function usePage(loc: Location, shell: Shell): Page {
       live = false;
     };
   }, [wantSite, site]);
-  return pageOf(m, loc.parts.join('/'), site, shell);
+  // A look's light path and list of places are named by the look, from the house topic.
+  const looks = useTopic('house')?.looks ?? null;
+  return pageOf(m, loc.parts.join('/'), site, shell, looks);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
@@ -70,6 +73,18 @@ export function useScreenChange(key: string, title: string, loc: Location): void
     if (h) h.focus({ preventScroll: true });
     else focusWanted = true;
   }, [key, loc]);
+}
+
+/**
+ * useTitle names the document after a screen's own heading, where it says
+ * more than its route's name ("Why is Porch rail dark?", "Porch rail ·
+ * light 72"). The shell names it after the route first; the screen loads
+ * after that and its name wins.
+ */
+export function useTitle(name: string | null): void {
+  useEffect(() => {
+    if (name) document.title = documentTitle(name);
+  }, [name]);
 }
 
 /** Heading is a screen's h1: the place focus goes when the screen changes. */

@@ -18,31 +18,40 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { later } from './later.ts';
 import { useLink } from '../api/connection.ts';
-import { useUndo } from '../api/client.ts';
+import { act, useUndo } from '../api/client.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { Link } from '../app/Link.tsx';
+import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
+import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
+import { collapseMs } from '../styles/motion.ts';
+import { Guarded, useGated } from '../kit/control.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
-import { favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { down, inert as swipeInert, lift, move, type Swipe } from './swipe.ts';
+import { CardMenu, CardStrip } from './CardControls.tsx';
+import { tapped } from './place.ts';
+import { tagText } from './others.ts';
+import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-// The dialog Undo asks with loads only when it is needed: Tonight is the first load.
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
 const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
@@ -63,58 +72,182 @@ export function thumbFor(l: Pick<HouseLook, 'look'>, library: readonly LibraryLo
   return l.look ? { look: l.look } : null;
 }
 
-/** The look's brightness as a still picture: its dots, lit up to the level. P4a makes it the strip a thumb drags. */
-function Level({ of, value, off }: { of: ThumbOf | null; value: number; off: boolean }) {
-  return (
-    <span className={cx(styles.level)} aria-hidden="true">
-      <Icon name="sun" size={18} className={cx(styles.sun)} />
-      <span className={cx(styles.trough)}>
-        <span className={cx(styles.fill)} style={vars({ '--at': String(Math.max(0, Math.min(1, value))) })}>
-          <LookRibbon of={of} width={400} height={20} round off={off} />
-        </span>
-      </span>
-    </span>
-  );
+/** What a card needs from Tonight to act on its look. */
+interface Acts {
+  takeOff: (id: string) => void;
+  /** Taking it off was refused or not confirmed: the words, at the card. */
+  errors: ReadonlyMap<string, string>;
 }
 
-function LookCard({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
-  const left = timeLeft(look.until, now, clock);
+/**
+ * Swipeable is a card (or a line) a swipe to the left takes off, as the
+ * kit's controls are gestures (F6.11, F6.12; WP4 review 1, M1 and M2; the
+ * rule is swipe.ts's):
+ *
+ * - One touch is one thing, decided once. A touch that starts on a part
+ *   that owns its own touches (the card's brightness strip, its buttons
+ *   and links: `[data-own-touch]`) is never a swipe; one that starts on
+ *   the rest of the card is a swipe only once it has gone left, and is
+ *   given up for good as soon as it goes up or down (a scroll).
+ * - It needs a permit from its own gesture (useGated, placed on the
+ *   Guarded around the card): a touch that starts while the link is not
+ *   live gets none, and losing the link voids the permit of a swipe under
+ *   way and cancels it; lifting the finger after the link is back takes
+ *   nothing off. The controls inside keep their own gates and clicks
+ *   (data-stays-live).
+ */
+function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
+  const [dx, setDx] = useState(0);
+  const at = useRef<Swipe>(null);
+  const { inert, report, guard } = useGated({ changesLights: true });
+  // Inert while a swipe is under way: it is over, and nothing comes of it.
+  useEffect(() => {
+    at.current = swipeInert(at.current, inert);
+    if (inert) setDx(0);
+  }, [inert]);
   return (
-    <Card className={cx(styles.card)}>
-      <p className={cx(styles.title)}>
-        <span className={cx(text.h, styles.name)}>{look.name}</span> <span className={cx(text.b, styles.on)}>on {place}</span>
-        {left && (
-          <>
-            {' '}
-            <span className={cx(text.m, styles.left)}>{left}</span>
-          </>
+    <Guarded guard={guard}>
+      <div
+        className={cx(styles.swipe)}
+        data-swiping={dx < 0 || undefined}
+        data-pulse={pulse || undefined}
+        onPointerDown={(e: PointerEvent<HTMLElement>) => {
+          const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
+          at.current = down({ id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', owned, inert });
+        }}
+        onPointerMove={(e: PointerEvent<HTMLElement>) => {
+          const m = move(at.current, e.pointerId, e.clientX, e.clientY);
+          at.current = m.swipe;
+          if (m.began) e.currentTarget.setPointerCapture(e.pointerId);
+          if (m.swipe?.on) setDx(m.dx);
+        }}
+        onPointerUp={(e: PointerEvent<HTMLElement>) => {
+          const away = lift(at.current, e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
+          at.current = null;
+          setDx(0);
+          if (away) report(onAway)();
+        }}
+        onPointerCancel={() => {
+          at.current = null;
+          setDx(0);
+        }}
+      >
+        {dx < 0 && (
+          <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">
+            Take off {name}
+          </span>
         )}
-      </p>
-      <p className={cx(styles.bright)}>
-        <Level of={of} value={look.brightness} off={stale} />
-        <span className={cx(text.h, styles.pct)}>
-          <span className={cx(styles.hide)}>Brightness </span>
-          {percent(look.brightness)}
-        </span>
-      </p>
-    </Card>
+        <div className={cx(styles.swipeBody)} style={vars({ '--dx': `${dx}px` })}>
+          {children}
+        </div>
+      </div>
+    </Guarded>
   );
 }
 
-function LookLine({ look, of, place, now, stale }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean }) {
+function LookCard({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
   const left = timeLeft(look.until, now, clock);
+  const form = cardForm(look);
+  const mark = useMark('look', look.id);
+  const takeOff = () => acts.takeOff(look.id);
+  const error = acts.errors.get(look.id);
   return (
-    <div className={cx(styles.line)}>
-      <LookRibbon of={of} width={28} height={20} round={false} off={stale} />
-      <p className={cx(text.b, styles.lineWords)}>
-        <span className={cx(styles.lineName)}>{look.name}</span> on {place}
-        {left && ` · ${left}`}
-      </p>
-      <span className={cx(text.b, styles.linePct)}>
-        <span className={cx(styles.hide)}>Brightness </span>
-        {percent(look.brightness)}
-      </span>
-    </div>
+    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
+      {/* With the amber line in place of its place, the card's own name still says where it is. */}
+      <Card className={cx(styles.card)} pulse={mark.pulse} leaving={leaving} label={form.kind === 'amber' ? `${look.name} on ${place}` : undefined}>
+        <div className={cx(styles.top)}>
+          <p className={cx(styles.title)}>
+            <span className={cx(text.h, styles.name)}>{look.name}</span>{' '}
+            {form.kind !== 'amber' && <span className={cx(text.b, styles.on)}>on {place}</span>}
+            {left && (
+              <>
+                {' '}
+                <span className={cx(text.m, styles.left)}>{left}</span>
+              </>
+            )}
+            {look.see_through.mode !== 'off' && (
+              <>
+                {' '}
+                <span className={cx(text.m, styles.left, styles.seeThrough)}>See-through</span>
+              </>
+            )}
+          </p>
+          <span className={cx(styles.own)} data-own-touch data-stays-live>
+            <CardMenu look={look} onTakeOff={takeOff} />
+          </span>
+        </div>
+        {mark.tag && (
+          <p className={cx(styles.tagLine)}>
+            <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+          </p>
+        )}
+        {form.kind === 'amber' && (
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.amber)} data-stays-live>
+            <Icon name="alert" size={18} />
+            {WORDS.notShowing(form.text)}
+          </Link>
+        )}
+        {/* The strip owns every touch that starts on it: a brightness drag is never a swipe. */}
+        <div className={cx(styles.own)} data-own-touch data-stays-live>
+          <CardStrip look={look} of={of} />
+        </div>
+        {error && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {error}
+          </p>
+        )}
+      </Card>
+    </Swipeable>
+  );
+}
+
+/** A look in one line: folded under "on top of N more", or one that cannot show (not wired yet, hidden under newer looks). */
+function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseLook; of: ThumbOf | null; place: string; now: number; stale: boolean; acts: Acts; leaving: boolean }) {
+  const left = timeLeft(look.until, now, clock);
+  const form = cardForm(look);
+  const mark = useMark('look', look.id);
+  const takeOff = () => acts.takeOff(look.id);
+  const error = acts.errors.get(look.id);
+  return (
+    <Swipeable name={look.name} onAway={takeOff} pulse={mark.pulse}>
+      <div className={cx(styles.line, form.kind === 'unwired' && styles.unwired, mark.pulse && styles.linePulse, leaving && styles.lineLeaving)}>
+        <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
+        <p className={cx(text.b, styles.lineWords)}>
+          <span className={cx(styles.lineName)}>{look.name}</span> on {place}
+          {form.kind === 'unwired' && ` · ${WORDS.notWiredYet}`}
+          {form.kind === 'hidden' && ` · ${form.text}`}
+          {form.kind === 'amber' && <span className={cx(styles.amberWords)}> · {WORDS.notShowing(form.text)}</span>}
+          {left && ` · ${left}`}
+          {mark.tag && (
+            <>
+              {' '}
+              <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+            </>
+          )}
+        </p>
+        {form.kind === 'unwired' || form.kind === 'amber' ? (
+          <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)} data-stays-live>
+            {WORDS.why}
+          </Link>
+        ) : form.kind === 'hidden' ? (
+          <Button tone="quiet" size="sm" changesLights onPress={takeOff}>
+            {WORDS.takeOff}
+          </Button>
+        ) : (
+          <span className={cx(text.b, styles.linePct)} role="img" aria-label={`Brightness ${percent(look.brightness)}`}>
+            {percent(look.brightness)}
+          </span>
+        )}
+        <span className={cx(styles.own)} data-own-touch data-stays-live>
+          <CardMenu look={look} onTakeOff={takeOff} />
+        </span>
+      </div>
+      {error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {error}
+        </p>
+      )}
+    </Swipeable>
   );
 }
 
@@ -128,15 +261,21 @@ function Over({ words }: { words: string }) {
  * dimmer is at 0%. It opens nothing yet: the dimmers sheet is P4b's, so
  * until then it is words, not a button that leads to an unbuilt screen.
  */
-function DimmersLevel() {
+function DimmersButton() {
   const dimmers = useTopic('dimmers');
+  const mark = useMark('dimmer', '');
   const house = dimmers?.house.level ?? 1;
   const anyOff = house === 0 || (dimmers?.zones ?? []).some((z) => z.level === 0);
   return (
-    <p className={cx(text.m, styles.dimmers)} data-warn={anyOff || undefined}>
-      <Icon name="sun" size={18} />
-      {WORDS.dimmersPill(percent(house))}
-    </p>
+    <span className={cx(styles.pillWith)}>
+      <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
+        <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+          {WORDS.dimmersPill(percent(house))}
+        </Button>
+      </span>
+      {/* Who changed the whole house, for a minute; it waits while a thumb is down (useMark), so nothing moves under it. */}
+      {mark.tag && <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>}
+    </span>
   );
 }
 
@@ -187,6 +326,65 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
   );
 }
 
+/** Said at a card when Glowstack restarted before it answered its take-off (tryWords' sentence, kept here for the first load). */
+const RESTARTED_PENDING = "Glowstack restarted before it answered. This is what's on now.";
+
+/** A look being taken off here, kept on screen while its card collapses. */
+interface Leaving {
+  look: HouseLook;
+  index: number;
+}
+
+/** withLeaving puts back, where they were, the looks whose cards are still collapsing. */
+function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<string, Leaving>): HouseLook[] {
+  const out = [...looks];
+  for (const [id, l] of leaving) if (!out.some((x) => x.id === id)) out.splice(Math.min(l.index, out.length), 0, l.look);
+  return out;
+}
+
+/**
+ * useTakeOff takes a look off from its card: the card collapses at once,
+ * and stays collapsed until the house no longer has it; a refusal (or no
+ * answer) brings it back with the words at the card.
+ */
+function useTakeOff(looks: readonly HouseLook[] | null) {
+  const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const looksRef = useRef(looks);
+  looksRef.current = looks;
+  const drop = (id: string) =>
+    setLeaving((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+  const takeOff = (id: string) => {
+    // Built from the card pressed: its look, and nothing read later.
+    const all = looksRef.current ?? [];
+    const index = all.findIndex((l) => l.id === id);
+    const look = all[index];
+    if (!look) return;
+    setErrors((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+    setLeaving((m) => new Map(m).set(id, { look, index }));
+    const at = Date.now();
+    const sent = act('look.take_off', { look: id });
+    void sent.outcome.then((out) => {
+      if (out.kind === 'done') {
+        setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
+        return;
+      }
+      drop(id);
+      const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
+      setErrors((m) => new Map(m).set(id, words));
+    });
+  };
+  return { leaving, errors, takeOff };
+}
+
 export function Tonight() {
   const undo = useUndo();
   const house = useTopic('house');
@@ -198,6 +396,7 @@ export function Tonight() {
   const looks = house?.looks ?? null;
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
+  const { leaving, errors, takeOff } = useTakeOff(looks);
 
   let body;
   if (!house) {
@@ -210,23 +409,25 @@ export function Tonight() {
       </div>
     );
   } else {
+    const acts: Acts = { takeOff, errors };
+    const one = (l: HouseLook, line: boolean) => {
+      const props = { look: l, of: thumbFor(l, library?.looks), place: where(l), now, stale, acts, leaving: leaving.has(l.id) };
+      const k = cardForm(l).kind;
+      return line || k === 'unwired' || k === 'hidden' ? <LookLine {...props} /> : <LookCard {...props} />;
+    };
     body = (
       <section className={cx(styles.stack)} aria-labelledby="tonight-on">
         <div className={cx(styles.between)}>
           <h2 id="tonight-on" className={cx(text.cap, styles.cap)}>
             {onTheHouse(looks.length)}
           </h2>
-          <DimmersLevel />
+          <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {stack(looks).map(({ look: l, kind, over }) => (
+          {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
               {over && <Over words={over} />}
-              {kind === 'card' ? (
-                <LookCard look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
-              ) : (
-                <LookLine look={l} of={thumbFor(l, library?.looks)} place={where(l)} now={now} stale={stale} />
-              )}
+              {one(l, kind === 'line')}
             </li>
           ))}
         </ol>
@@ -244,7 +445,23 @@ export function Tonight() {
           </Suspense>
         ) : null}
       </header>
-      <HouseStage shell="phone" />
+      <HouseStage
+        shell="phone"
+        onPick={(e) => {
+          if (e.hold) {
+            navigate(pathTo('light', { pixel: String(e.pixel) }));
+            return;
+          }
+          if (!site) return;
+          const t = tapped(site.strips ?? [], e.strip, { strip: null, place: null });
+          if (t) navigate(pathTo('place', { place: t.place }, { strip: t.strip }));
+        }}
+        end={
+          <Button tone="quiet" size="sm" icon="places" onPress={() => navigate(pathTo('house-places'))}>
+            {WORDS.places}
+          </Button>
+        }
+      />
       {body}
       {house && <Favorites looks={library?.looks} onHouse={(looks?.length ?? 0) > 0} />}
     </div>
