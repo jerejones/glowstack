@@ -535,7 +535,10 @@ export const ALLOWED_SKIPS = new Map([
  * if it was started (launched: file → { code, signal }, when given),
  * exited 0, reported at least one test that ran (not a suite, not the
  * entry node writes for a file in which no test ran, not a skip or a
- * todo) and none that failed. Every other file queued is a problem: never
+ * todo), or skipped for a reason ALLOWED_SKIPS lists (mount.test.mjs's
+ * one test, with no WebKit), and none that failed. A line is the file's
+ * whose lane wrote it (lanes adds queued), not node's file, which is
+ * where test() was called (a helper's file, for a test a helper defines). Every other file queued is a problem: never
  * started, reported nothing, no test of it ran, or exited non-zero with no
  * failure reported. With full (a forced full run), a skip not on
  * ALLOWED_SKIPS and a todo are problems too. The sweep reports the routes
@@ -546,10 +549,10 @@ export const ALLOWED_SKIPS = new Map([
  * exactly those. Returns { passed: [file], problems: [text] }.
  */
 export function account(lines, files, { launched = null, full = false, chosen = null, traced = null } = {}) {
-  const per = new Map(files.map((f) => [f, { events: 0, ran: 0, failed: 0, skips: [], todo: 0, notes: [] }]));
+  const per = new Map(files.map((f) => [f, { events: 0, ran: 0, allowed: 0, failed: 0, skips: [], todo: 0, notes: [] }]));
   for (const text of lines.split('\n').filter(Boolean)) {
     const e = JSON.parse(text);
-    const f = e.file && relative(ROOT, e.file);
+    const f = e.queued ?? (e.file && relative(ROOT, e.file)); // the lane's file (lanes), else node's
     const r = f && per.get(f);
     if (!r) continue;
     r.events++;
@@ -559,7 +562,12 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     if (e.type === 'test:fail') { r.failed++; continue; }
     if (e.kind !== 'test') continue; // a suite: what ran is its tests
     if (e.nesting === 0 && typeof e.name === 'string' && resolve(ROOT, e.name) === e.file) continue; // the file's own entry: no test ran
-    if (e.skip) { r.skips.push(`${e.name}: ${e.skip === true ? 'skipped' : e.skip}`); continue; }
+    if (e.skip) {
+      const why = e.skip === true ? 'skipped' : String(e.skip);
+      r.skips.push(`${e.name}: ${why}`);
+      if (ALLOWED_SKIPS.has(why)) r.allowed++;
+      continue;
+    }
     r.ran++;
   }
   const passed = [];
@@ -569,7 +577,7 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     const run = launched?.get(f);
     if (launched && !run) mine.push('was never started');
     else if (!r.events) mine.push('reported nothing');
-    else if (!r.ran && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.join('; ')})` : ''}`);
+    else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.join('; ')})` : ''}`);
     if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
       for (const s of r.skips) if (!ALLOWED_SKIPS.has(s.slice(s.indexOf(': ') + 2))) mine.push(`skipped ${s}, which a full run does not allow (ALLOWED_SKIPS)`);
@@ -577,7 +585,7 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     }
     if (f === SWEEP && r.ran) mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
     for (const m of mine) problems.push(`${short(f)}: ${m}`);
-    if (!mine.length && r.ran && !r.failed) passed.push(f);
+    if (!mine.length && (r.ran || r.allowed) && !r.failed) passed.push(f);
   }
   return { passed, problems };
 }
@@ -643,7 +651,12 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
     child.stderr.on('data', (c) => chunks.push(c));
     child.on('close', (c, sig) => {
       print(Buffer.concat(chunks));
-      try { writeFileSync(results, existsSync(out) ? readFileSync(out) : '', { flag: 'a' }); } catch {}
+      // Each line is the file's whose lane it is: node names a test's file by where test() was called,
+      // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
+      let lines = '';
+      try { lines = existsSync(out) ? readFileSync(out, 'utf8') : ''; } catch {}
+      const mine = lines.split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
+      try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
       launched.set(f, { code: c, signal: sig });
       worst = Math.max(worst, sig ? 128 : c ?? 128);
       ok();
