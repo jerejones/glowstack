@@ -880,7 +880,11 @@ Numbered by slice, so slices built side by side never collide.
   13. A control with no name, a button or a link, is reported. Rows:
       `unnamed`, `unnamedLink`.
   14. A Tab stop with no visible ring is reported in every setting at
-      every width, and only at 130% when only 130% loses it. A ring is
+      every width, and only at 130% when only 130% loses it, among the
+      first 60 Tab stops of a route (`THRESHOLDS.tabStops`, as
+      `measure.js` walks them): a stop after the sixtieth is not read.
+      `/kit` has about 180, and its whole walk is `kit.test.mjs`'s, at
+      390 and 1440 px, by the same reading of a ring. A ring is
       visible only when its color has alpha and reaches 3 to 1 against
       what is behind it, so a transparent ring, or one the color of the
       page, is none; a ring drawn as a box shadow is one; the browser's
@@ -1030,7 +1034,8 @@ Numbered by slice, so slices built side by side never collide.
   follow it, both held by `ui/tools/style.ts`. So the sweep of Glowstack's
   routes makes no such loads (since the UI tests' second pass; before,
   all 68 were measured and each equalled its in-place twin).
-  The focus walk runs in every setting at every width: the first, at
+  The focus walk runs in every setting at every width, over a route's
+  first 60 Tab stops: the first, at
   100% with motion, is `measure.js`'s own (its count is the Tab stops
   reported); each later one starts from the top of the page or of the
   open modal sheet, and every scroll is put back after it. Eight pages
@@ -1874,7 +1879,10 @@ Numbered by slice, so slices built side by side never collide.
     rings of a range, a switch (its demo and the live one) and a menu
     line, the disabled token and chip, chosen and focused, edges and
     tracks at 3 to 1, a row of buttons, the pointer's and the keyboard's
-    states against their demos, and reduced motion's card and sheet. What
+    states against their demos, and reduced motion's card and sheet; and
+    it walks every Tab stop on `/kit` at both widths, each ring read by
+    the sweep's `focusState` and held solid or another drawn style, at
+    least 2 px (the sweep reads only a route's first 60). What
     `tools/kitcss.test.ts` reads of the source is a lint for pages no
     case loads: every `touch-action` declared anywhere in the tree is one
     of four. An inline style cannot set it (`tools/style.ts`). No script takes a

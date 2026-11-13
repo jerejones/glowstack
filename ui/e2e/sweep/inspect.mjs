@@ -76,7 +76,7 @@ export const THRESHOLDS = Object.freeze({
   clipMinBox: 2, //          px; a box this small or smaller is visually hidden, not clipped
   sidewaysSlack: 1, //       px the page may be wider than the window
   minBox: 1, //              px; a box narrower or shorter is not visible
-  tabStops: 60, //           Tab presses before the focus walk stops
+  tabStops: 60, //           Tab presses before the focus walk stops: a route's later stops are not read (kit.test.mjs walks all of /kit's)
   // the sweep's own
   fade: 0.995, //            an opacity product under this is faded text
   scale: 0.99, //            a drawn-to-computed size ratio under this is scaled text
@@ -736,6 +736,8 @@ export async function ready(T) {
  * the browser's own ring, which it paints by its own rule (two tones at a
  * desk; on a phone, the platform's orange, under 3 to 1 on white): it shows
  * when its color has alpha. The app draws no such ring; base.css's is solid.
+ * The sweep calls this on a route's first THRESHOLDS.tabStops stops;
+ * kit.test.mjs on all of /kit's.
  */
 export async function focusState(T) {
   const e = document.activeElement;
@@ -785,7 +787,8 @@ export async function focusState(T) {
   const cls = typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
   const text = (e.getAttribute('aria-label') || e.innerText || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
   // box: the planted row it is in, on a board of rows (sweep-planted.test.mjs), else null
-  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: outline || shadow };
+  // outline: the outline as computed, for a caller that also holds its style and width (kit.test.mjs's whole walk)
+  return { el: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + cls, text, box: e.closest('[data-plant]')?.getAttribute('data-plant') ?? null, shown: outline || shadow, outline: { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) } };
 }
 
 /**
