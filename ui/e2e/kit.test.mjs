@@ -1787,6 +1787,27 @@ describe('the controls kit', () => {
       } catch {
         problems.push('the chip row\'s arrow moved nothing');
       }
+      // Tab out of a row scrolled part way, both its arrows shown (WP4 review 3, S1): React Aria's toolbar
+      // focuses its last chip on the way out, which scrolls the row to its end, and Tab lands on More, which
+      // that end removes. Focus stays on the page's controls, never on the body, once the row has settled.
+      const part = page.getByRole('group', { name: 'Where, pointer over', exact: true });
+      await part.scrollIntoViewIfNeeded();
+      await part.evaluate((r) => { r.scrollLeft = 10; });
+      const settled = (more) => page.waitForFunction((src) => {
+        const moreOf = new Function(`return (${src})`)();
+        const r = document.querySelector('[role="group"][aria-label="Where, pointer over"]');
+        const want = moreOf({ at: r.scrollLeft, shown: r.clientWidth, whole: r.scrollWidth });
+        const has = (w) => [...r.parentElement.querySelectorAll('[aria-label]')].some((b) => b.getAttribute('aria-label') === `${w} where, pointer over`);
+        const a = document.activeElement;
+        return has('Earlier') === want.left && has('More') === want.right ? { both: want.left && want.right, active: !a || a === document.body ? 'the body' : `${a.tagName.toLowerCase()} "${(a.getAttribute('aria-label') ?? a.textContent).trim().slice(0, 30)}"`, connected: !!a?.isConnected } : null;
+      }, more, { polling: 'raf', timeout: 5000 }).then((h) => h.jsonValue());
+      const before = await settled(moreOf.toString());
+      if (!before.both) problems.push(`at 1440 px: the row "Where, pointer over" scrolled 10 px does not show both arrows (${JSON.stringify(before)})`);
+      await part.locator('[role="radio"]').first().focus();
+      await page.keyboard.press('Tab');
+      const out = await settled(moreOf.toString());
+      if (out.active === 'the body' || !out.connected) problems.push(`at 1440 px: Tab out of the row "Where, pointer over", scrolled part way, left focus on ${out.active}`);
+      await part.evaluate((r) => { r.scrollLeft = 0; });
       walks.push(await everyStop(page));
       // 179 stops at 390 px and 185 at 1440 when this was written: a page that loses controls is short. A walk
       // that ends early fails in everyStop (its end is a sentinel); the floor is a second defense.

@@ -2,28 +2,38 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The list of places in its first form (p-places): opened from the place
-// in a try-on's sentence. Titled "Put {look} on", with the try-on above it
-// in the cool frame and the cool line "Trying on · this screen only".
-// Everything first, then each zone with its places; a place made of more
-// than one strip opens to show them, so one strip can be chosen. Choosing
-// a row changes the try-on's place, on this screen only: nothing reaches
-// the house. The chosen place is the server's, filled with a check; a row
-// being chosen says so until the server holds it, and a refusal is said
-// under the list (phone/edits.ts). The down arrow closes it.
+// The list of places (p-places): the house in words, which does
+// everything tapping the house does. Everything first, then each zone with
+// its places; a place made of more than one strip opens to show them, so
+// one strip can be chosen. Three forms of the one list (the design's
+// table):
 //
-// Choosing by tapping the house is P5's (the ladder); until then the
-// list is the way, and the screen does not offer the picture.
+//   try      opened from the place in a try-on's sentence. "Put {look}
+//            on", the try-on above in the cool frame with the cool line
+//            "Trying on · this screen only". Choosing changes the try-on's
+//            place, on this screen only: nothing reaches the house. A row
+//            being chosen says so until the server holds it, and a
+//            refusal is said under the list (phone/edits.ts).
+//   look     opened from a card's "Change where it is" (slice P4a). "{look}
+//            is on", the live house with no frame and the warm line: one
+//            tap moves real light. Never the cool frame or the cool line.
+//   tonight  opened from "Places" under Tonight's house (slice P5).
+//            "Places", the live house, no line. A row opens that place's
+//            screen and changes nothing.
+//
+// The chosen place is the server's, filled with a check. The down arrow
+// closes it and loses nothing.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { useLights } from '../app/LightsGate.tsx';
-import { closeTo } from '../app/router.ts';
+import { closeTo, navigate } from '../app/router.ts';
+import { act } from '../api/client.ts';
 import { pathTo } from '../app/routes.ts';
-import { Heading } from '../app/Screens.tsx';
+import { Heading, useTitle } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -37,6 +47,7 @@ import { useEdits } from './edits.ts';
 import { WORDS } from './tryWords.ts';
 import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
+import { LOOK_GONE, lookIsOn } from '../app/page.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
 import text from '../styles/type.module.css';
@@ -45,7 +56,14 @@ import { cx } from '../styles/cx.ts';
 /** The words of a strip's own condition, when it cannot light. */
 const STRIP_WORDS = { working: null, not_wired: CONDITION_WORDS.not_wired, repair: CONDITION_WORDS.repair, replace: CONDITION_WORDS.replace } as const;
 
-export function PlacePicker() {
+export type PickerForm = 'try' | 'look' | 'tonight';
+
+const SAY = {
+  noLookWhy: 'It ended or was taken off. Tonight shows what is on now.',
+  unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
+};
+
+export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm; look?: string | undefined }) {
   const mine = useMine();
   const site = useSite();
   const house = useTopic('house');
@@ -58,28 +76,52 @@ export function PlacePicker() {
   const opened = useRef(false);
   const chosenRow = useRef<HTMLLIElement | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
-  const look = useShownTryOn()?.looks?.[0] ?? null;
-  const close = () => closeTo(pathTo('try'));
-  const chosen = chosenPlace(look?.place);
+  const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  // The try-on as shown (WP3's putting.ts: the sentence at the press while Put on is answered).
+  const shownTryOn = useShownTryOn();
+  const look = form === 'try' ? (shownTryOn?.looks?.[0] ?? null) : null;
+  const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
+  const subject = look ?? onHouse;
+  const close = () => closeTo(form === 'try' ? pathTo('try') : '');
+  const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
   // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
   const parent = parentOfChosen(rows, chosen);
   useEffect(() => {
-    if (opened.current || !look || rows.length === 0) return;
+    if (opened.current || !subject || rows.length === 0) return;
     opened.current = true;
     if (parent) setOpen(parent);
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
-  }, [look, rows.length, parent]);
-  const busy = edits.busy('place');
-  const why = !lights.live ? lights.reason : lock;
+  }, [subject, rows.length, parent]);
+  const busy = form === 'try' ? edits.busy('place') : moving.busy;
+  // The try-on's lock (phone/lock.ts) for its form. From Tonight a row only
+  // opens a screen: it changes no lights, so it stays live.
+  const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' ? lock : null;
+  const error = form === 'try' ? edits.error('place') : moving.error;
 
   const choose = (id: string) => {
-    if (!look || id === chosen) return;
+    if (form === 'tonight') {
+      navigate(pathTo('place', { place: id }));
+      return;
+    }
+    if (!subject || id === chosen) return;
     setAsked(id);
-    changeTryOn('place', { item: look.item, place: { targets: [id], except: [] } });
+    if (look) {
+      changeTryOn('place', { item: look.item, place: { targets: [id], except: [] } });
+      return;
+    }
+    if (onHouse) {
+      setMoving({ busy: true, error: null });
+      const sent = act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } });
+      void sent.outcome.then((out) => {
+        const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
+        setMoving({ busy: false, error: words });
+      });
+    }
   };
+  const heading: string = form === 'tonight' ? WORDS.places : form === 'look' ? (onHouse ? lookIsOn(onHouse.name) : WORDS.choosePlace) : look ? WORDS.putLookOn(look.name) : WORDS.choosePlace;
 
   const row = (id: string, name: string, sub: string, depth: number, extra?: { r: PlaceRow }) => {
     const on = id === chosen;
@@ -92,7 +134,7 @@ export function PlacePicker() {
           className={cx(styles.row, on && styles.chosen)}
           data-depth={depth}
           isDisabled={why !== null}
-          aria-pressed={on}
+          {...(form === 'tonight' ? {} : { 'aria-pressed': on })}
           aria-busy={waiting || undefined}
           onPress={() => choose(id)}
         >
@@ -117,14 +159,15 @@ export function PlacePicker() {
       </div>
     );
   };
+  useTitle(form === 'look' ? heading : null);
 
   return (
     <div className={styles.screen}>
       <div className={styles.top}>
         <IconButton icon="down" label={WORDS.close} filled onPress={close} />
         <div className={styles.title}>
-          <Heading className={cx(text.h, styles.heading)}>{look ? WORDS.putLookOn(look.name) : WORDS.choosePlace}</Heading>
-          <p className={cx(text.m, styles.sub)}>{WORDS.choosePlaceSub}</p>
+          <Heading className={cx(text.h, styles.heading)}>{heading}</Heading>
+          {form !== 'tonight' && <p className={cx(text.m, styles.sub)}>{WORDS.choosePlaceSub}</p>}
         </div>
         <span />
       </div>
@@ -136,18 +179,33 @@ export function PlacePicker() {
           <HouseStage shell="phone" show="mine" />
         </div>
       )}
+      {form !== 'try' && (
+        <div className={styles.frame}>
+          {form === 'look' && (
+            <div className={styles.warm}>
+              <ContextLine />
+            </div>
+          )}
+          <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} />
+        </div>
+      )}
       <div className={styles.search}>
         <TextField label={WORDS.searchPlaces} placeholder={WORDS.searchPlaces} icon="search" value={query} onChange={setQuery} />
       </div>
-      {edits.error('place') && (
+      {error && (
         <p className={cx(text.m, tryStyles.partError, styles.error)} role="alert">
-          {edits.error('place')}
+          {error}
         </p>
       )}
-      {!site || !mine ? (
+      {!site || (form === 'try' ? !mine : form === 'look' ? !house : false) ? (
         <Shape kind="list" />
-      ) : !look ? (
+      ) : form === 'try' && !look ? (
         <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
+      ) : form === 'look' && !onHouse ? (
+        <div className={styles.none}>
+          <p className={cx(text.h)}>{LOOK_GONE}</p>
+          <p className={cx(text.b, styles.sub)}>{SAY.noLookWhy}</p>
+        </div>
       ) : (
         <ul className={styles.list} aria-label={WORDS.places}>
           {rows.map((r) => (

@@ -433,8 +433,12 @@ func TestFrames(t *testing.T) {
 			c.pongFor(ping)
 		}
 	}
-	// The fade in over, the same frame drawn again and again.
-	clk.Advance(10 * time.Second)
+	// The clock moves less than pingEvery in all (3.3 s): the socket's
+	// keep-alive, on the same manual clock, never pings, so no step can
+	// end its wait before the client's pong has been read (a 10 s step
+	// once did, and the server closed the socket).
+	// The fade in (300 ms) over, the same frame drawn again and again.
+	clk.Advance(time.Second)
 	r.frame()
 	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
 	for range 3 {
@@ -457,7 +461,7 @@ func TestFrames(t *testing.T) {
 	}
 	// A change sends frames again.
 	r.push("everything", "#ff0000")
-	clk.Advance(10 * time.Second)
+	clk.Advance(time.Second)
 	r.frame()
 	c.until(5*time.Second, "a red frame", func() bool {
 		f := c.frames[len(c.frames)-1].msg

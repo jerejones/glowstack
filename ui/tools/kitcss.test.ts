@@ -197,7 +197,7 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
 // control, known by its fill and words, not its edge. What it cannot see:
 // which declaration wins, and a surface outside the tokens' list.
 test('lint: every opaque edge, outline and track names a token held at 3 to 1', () => {
-  const EDGE = ['--edge', '--track', '--focus', '--warn-line'];
+  const EDGE = ['--edge', '--track', '--focus', '--warn-line', '--lit']; // --lit: the light path's warm line (tokens.test.ts)
   const STRONG = ['--t1', '--t2', '--t3', '--real', '--screen', '--warn', '--bad', '--ok'];
   // a ring in the page's own color, cutting a dot out of the icon under it: not an edge
   const CUT = ['--bg'];
@@ -257,6 +257,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/kit/Dial.module.css .dial: pan-y',
     'src/kit/Slider.module.css .grip: pan-y',
     'src/kit/Wheel.module.css .disc: pan-y',
+    'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
   ]);
   // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above

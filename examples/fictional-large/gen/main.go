@@ -76,6 +76,7 @@ func generate(o options) map[string][]byte {
 	if !o.bare {
 		files["data/places.yaml"] = placesYAML()
 		files["data/schedule.json"] = scheduleJSON()
+		files["data/mappings.saved.yaml"] = travelsYAML()
 	}
 	return files
 }

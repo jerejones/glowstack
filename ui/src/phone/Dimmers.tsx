@@ -1,0 +1,84 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The dimmers sheet (p-dimmers; slice P4b): the whole house, then each
+// zone, on top of each look's own brightness. These are mostly moved by
+// the home-automation system, so they are one tap from Tonight rather than
+// on it. A dimmer at 0% says who set it and when. A drag is one step for
+// Undo; the thumb keeps its value until the house holds it. When someone
+// else moves a dimmer its row pulses once and carries a tag for a minute.
+// Nothing here is a power command: 0% is a dimmer, not off.
+
+import { press } from '../api/client.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { useLive } from '../app/useLive.ts';
+import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { Tag } from '../kit/Notes.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { clock } from '../words.ts';
+import { dimmerRows, type DimmerRow } from './dimmers.ts';
+import { tagText } from './others.ts';
+import { useMark } from './useOthers.ts';
+import { useSite } from './useSite.ts';
+import styles from './Dimmers.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+const SAY = {
+  lead: "These turn whole parts of the house up and down, on top of each look's own brightness.",
+  label: (name: string) => (name === 'Whole house' ? 'Whole house dimmer' : `${name} dimmer`),
+};
+
+function Row({ row }: { row: DimmerRow }) {
+  const mark = useMark('dimmer', row.zone);
+  const live = useLive(Math.round(row.level * 100), (v, group) => press('dimmer.set', { zone: row.zone, level: v / 100 }, { group }));
+  return (
+    <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
+      <div className={cx(styles.head)}>
+        <p className={cx(styles.words)}>
+          <span className={cx(text.h, styles.name)}>{row.name}</span>
+          {row.sub && (
+            <>
+              {' '}
+              <span className={cx(text.m, row.off ? styles.off : styles.sub)}>{row.sub}</span>
+            </>
+          )}
+          {mark.tag && (
+            <>
+              {' '}
+              <Tag>{tagText({ label: mark.tag })}</Tag>
+            </>
+          )}
+        </p>
+        <span className={cx(text.h, styles.pct)} aria-hidden="true">
+          {live.value}%
+        </span>
+      </div>
+      <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere onChange={live.set} onChangeEnd={live.end} />
+      {live.error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {live.error}
+        </p>
+      )}
+    </li>
+  );
+}
+
+export function Dimmers() {
+  const dimmers = useTopic('dimmers');
+  const house = useTopic('house');
+  const site = useSite();
+  if (!dimmers) return <Shape kind="list" />;
+  const rows = dimmerRows(dimmers, site, house?.looks, clock);
+  return (
+    <div className={cx(styles.sheet)}>
+      <p className={cx(text.b, styles.lead)}>{SAY.lead}</p>
+      <ul className={cx(styles.rows)}>
+        {rows.map((r) => (
+          <Row key={r.zone} row={r} />
+        ))}
+      </ul>
+    </div>
+  );
+}

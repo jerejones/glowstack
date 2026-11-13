@@ -42,15 +42,19 @@ export interface BrightnessStripProps extends RangeProps {
   heading?: string | undefined;
   /** The power supply is holding the lights back: the amber bolt beside the number. */
   limited?: boolean;
+  /** With limited, what the house shows, said after it ("the house shows 66%"): a sample up to half a second old. */
+  shows?: string | undefined;
   /** Leave out the sun (where the row's own label says brightness). */
   noSun?: boolean;
+  /** Leave out the number (where the row shows it above the strip: a dimmer's). */
+  noNumber?: boolean;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, noSun = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
-  const spoken = spokenPercent(pct, limited);
+  const spoken = spokenPercent(pct, limited, shows);
   const number = (
     <span className={cx(styles.pct)} aria-hidden="true">
       {limited && <Icon name="bolt" size={18} className={cx(styles.bolt)} />}
@@ -97,7 +101,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
           <div className={cx(styles.row, styles[size], isDisabled && styles.off)}>
             {sun}
             {strip(describedBy)}
-            {number}
+            {!noNumber && number}
           </div>
         )
       }

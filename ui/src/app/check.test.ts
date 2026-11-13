@@ -19,7 +19,7 @@ const SITE: Named = {
     { id: 'everything', name: 'Everything' },
     { id: 'porch', name: 'Porch' },
   ],
-  strips: [{ id: 'porch-rail', name: 'Porch rail' }],
+  strips: [{ id: 'porch-rail', name: 'Porch rail', place: 'run:porch-rail' }],
 };
 
 test('only places and strips need the site document', () => {
@@ -32,6 +32,7 @@ test('a place that exists gives its name; a strip is a place too', () => {
   assert.deepEqual(check(at('place/porch'), SITE), { ok: true, names: { place: 'Porch' } });
   assert.deepEqual(check(at('place/porch-rail'), SITE), { ok: true, names: { place: 'Porch rail' } });
   assert.deepEqual(check(at('why/strip/porch-rail'), SITE), { ok: true, names: { strip: 'Porch rail' } });
+  assert.deepEqual(check(at('place/run:porch-rail'), SITE), { ok: true, names: { place: 'Porch rail' } }, 'a strip by its own place id');
 });
 
 test('an id that does not exist says which', () => {

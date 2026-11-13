@@ -70,3 +70,25 @@ export function favoritesRow(looks: readonly LibraryLook[] | null | undefined): 
   if (favs.length > 0) return { title: 'Favorites', looks: favs, choose: false };
   return { title: 'Looks', looks: all.slice(0, 6), choose: true };
 }
+
+/**
+ * CardForm is how a look on the house is drawn (the design's "A look that
+ * cannot show says so in one line"):
+ *
+ *   card     its card, with its brightness
+ *   amber    its card, with one amber line in place of its place ("Not
+ *            showing: Porch is at 0%"), which opens the light path
+ *   unwired  one line: "… · not wired yet · Why?"
+ *   hidden   one line: "… · hidden under … · Take off"
+ *
+ * It keeps its place in the stack either way.
+ */
+export type CardForm = { kind: 'card' } | { kind: 'amber'; text: string } | { kind: 'unwired' } | { kind: 'hidden'; text: string };
+
+export function cardForm(l: { showing: string; not_showing: { step: string; cause: string; text: string } | null }): CardForm {
+  const ns = l.not_showing;
+  if (!ns) return { kind: 'card' };
+  if (ns.step === 'look' && ns.cause === 'covered') return l.showing === 'hidden' ? { kind: 'hidden', text: ns.text } : { kind: 'card' };
+  if (ns.step === 'strips' && ns.cause === 'not_wired') return { kind: 'unwired' };
+  return { kind: 'amber', text: ns.text };
+}

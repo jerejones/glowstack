@@ -85,6 +85,8 @@ hand-edited ones:
 |---|---|---|
 | `anchors.yaml` | Measured anchors from calibration; overrides `layout.yaml` | Calibration |
 | `presets.saved.yaml` | Presets saved through the API or HA; adds to `presets.yaml` | Saved from HA |
+| `places.yaml` | Places' names, order and groups, kept by the app | A place renamed, moved or grouped |
+| `mappings.saved.yaml` | Travels made, changed, named, ordered and deleted in the app; over `mappings.yaml` | A travel saved in the app |
 | `state.json` | The current stack | Every change (debounced) |
 | `brightness.json` | Master and zone brightness, so a restart doesn't jump to full | Every change (debounced) |
 | `dimmers.json` | Who last set the whole-house and each zone's brightness, and when | Every change (debounced) |
@@ -656,6 +658,56 @@ overwritten (the command is refused), and a reload reads it. An edit
 saved in the instant between that comparison and the replace can be
 lost, so edit the file with Glowstack stopped, or expect a refusal on its
 next write; the file each write replaced is kept as `places.yaml.prev`.
+
+#### Travels kept by the app
+
+A mapping is a "travel" in the interface. Travels made or changed in the
+app are kept in the data folder's `mappings.saved.yaml`, written by the
+`travel.*` commands (slice E4), and read over `mappings.yaml`, which is
+never written:
+
+```yaml
+schema: 1
+travels:                    # each takes a mappings.yaml entry's fields
+  - { id: falling, kind: axis, direction: [0, 0, -1] }   # made here
+  - { id: front-sweep, origin: gate-w }                   # a config travel changed here
+names: { falling: Falling from the tower, east-west: Across the yard }
+order: [falling, front-sweep]   # an id not listed keeps the config's order
+deleted: [old-spiral]           # made here and deleted
+```
+
+- **A look that is on follows its saved path.** Saving a travel, restoring
+  a config travel to its original or deleting one changes every look that
+  moves along it at once, on the house and inside a show (a cue that
+  names it), with its pattern carrying on; a screen's try-on follows too,
+  its pattern starting again. Nothing is
+  reloaded and no other look changes. So the command asks first when a
+  look uses the travel, naming every one, and says which are on the house
+  now.
+- **Deleted** is only for a travel made here. Its id stays in `deleted`: a
+  look that names it travels each strip by itself (a `local` mapping of
+  that id), is never dropped, and no new travel takes the id. A config
+  travel has no Delete; changed here, it has Restore original.
+- **The config stands on its own.** A zone's or a segment's travel, and
+  the default, name `mappings.yaml`'s travels. A saved travel that no
+  longer fits the layout (a node it names was removed) is used as the
+  config's travel of that id, or else as each strip by itself, with a
+  warning; it never stops the config loading.
+- **The file is yours too**, and is guarded as `places.yaml` is: one that
+  doesn't load is logged, the config's travels are used, and it is not
+  written until you fix it; an edit on disk at Glowstack's final
+  comparison is never overwritten (the command is refused); the file each
+  write replaced is kept as `mappings.saved.yaml.prev`.
+- **What the studio's handles need** comes with each travel in the site
+  document (`Travel.Handle`): a path's start node, an arrow's direction
+  (with its heading across the ground, and whether it points more up or
+  down than across), a pin, a middle and its lap, a route's points; the
+  two directions in words ("Away from the start" and "Toward the start",
+  "Down" and "Up"); the lights it reaches first and last, a tie going
+  to the light that comes first in the house's order. A saved travel that
+  no longer fits keeps its own definition and handle, says what it is
+  used as meanwhile and why (`Travel.Fallback`), and is repaired by saving
+  it again under its own id.
 
 ### Mappings
 
@@ -2116,7 +2168,10 @@ relative, so the app works behind a proxy under any prefix.
 | Screen | Path | Phone | Desktop |
 |---|---|---|---|
 | Tonight / the studio | `/` | Tonight | the studio |
-| A place | `/place/{place}` | a sheet over Tonight | the studio, that place chosen |
+| A place | `/place/{place}` (`?strip=` the strip it was reached from) | a screen, with the tab bar | the studio, that place chosen |
+| One light | `/light/{pixel}` | the place's screen, for that light | the studio |
+| The list of places | `/places` | a task screen | the studio |
+| Where a look is | `/look/{id}/place` | the list of places, for that look | the studio, that row chosen |
 | Looks | `/looks`, `/looks?for={place}` | Looks | the studio, its panel filtered |
 | Trying on | `/try` (`?look=…` or `?pattern=…`, `&on=…`, `&swap=1`) | a task screen | the studio with the panel |
 | The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
@@ -2162,8 +2217,20 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   a card ("Hearth glow on Shed and Porch steps", its time left, its
   brightness) joined by "on top of". Beyond three looks the newest two
   stay whole and the rest fold to one line each under "on top of N
-  more". Beside the heading, the whole house's dimmer level (the button
-  to the dimmers comes with them). With nothing
+  more". A card's brightness is its strip: a drag goes to the house as
+  it moves and is one step for Undo, and the thumb stays where it was
+  let go. An amber bolt says the power limit holds the look back. A
+  see-through look is tagged. A card's menu takes the look off, changes
+  where it is, or saves it as a look; a swipe to the left takes it off
+  too. A look that cannot show says so in one line ("… · not wired yet ·
+  Why?", "… · hidden under … · Take off"), or, for any other reason, its
+  card carries one amber line, "Not showing: Porch is at 0%", which opens
+  **Why is it dark?**. When someone else changes a look or a dimmer, its
+  card or row pulses once and says who for a minute ("Home Assistant ·
+  just now"). Beside the heading, **Dimmers** with the whole house's
+  level opens the dimmers: the whole house, then each zone, with who set
+  a dimmer at 0% and when. Under the house, **Places** opens the list of
+  places. With nothing
   on: "The house is dark" and the favorites. The favorites (or, with
   none, the first six looks) end the screen.
   Every change from anywhere (`glowctl`, a WLED device, another screen)
@@ -2186,6 +2253,29 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   moves to Tonight once Tonight can show it on.
   If the house does not answer, the screen says "We couldn't confirm …
   Checking…", then the truth, and "Try again" only when it did not go on.
+
+### A place, and why it is dark (the phone)
+
+- **Tap a strip** on the house: that strip is chosen and its screen opens.
+  Tap it again and the choice widens, rung by rung, to Everything; the
+  ladder under the house shows every rung, the current one filled.
+  **Press and hold** for the same screen on that one light, with its
+  details: strip and number, place, zone, controller and output, and
+  whether its position was measured or estimated.
+- **A place's screen** says what is showing there and what is underneath,
+  each look that shows with **Take off here** (it stays everywhere else,
+  and what was underneath shows); **Quick light** for 10 minutes, 1 hour
+  or until taken off, then White or Dark; and **Choose a look for
+  {place}**. A strip's screen has a "Light" number field, and, when the
+  strip is dark, **Why is this dark?**.
+- **The list of places** is the house in words: from Tonight a row opens
+  that place; from a card's "Change where it is" a row moves the look on
+  the house at once, under the warm line.
+- **Why is it dark?** is the light path's six steps, a warm line flowing
+  down to the step that blocks it. That step carries its one fix (raising
+  the dimmer) and what else it lights; steps below it are still checked.
+  After the fix the path turns warm with no reload. Nothing here is a
+  power command.
 
 ### Loading
 

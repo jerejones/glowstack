@@ -24,7 +24,7 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
 import { feed } from '../api/feed.ts';
@@ -32,7 +32,8 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, PickEvent, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
@@ -141,7 +142,21 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
  * own feed (its try-on) in the renderer's tried-on form; "house" (the
  * default) draws what is on the house.
  */
-export function HouseStage({ shell, show = 'house', className }: { shell: Shell; show?: 'mine' | 'house'; className?: string | undefined }) {
+export interface HouseStageProps {
+  shell: Shell;
+  show?: 'mine' | 'house';
+  className?: string | undefined;
+  /** A tap (or a press and hold) on a light of the house. */
+  onPick?: ((e: PickEvent) => void) | undefined;
+  /** What is chosen: a place's id, or exact lights (inclusive ranges of global ids). */
+  chosen?: string | readonly (readonly [number, number])[] | null | undefined;
+  /** At the right end of the key line: Tonight's "Places". */
+  end?: ReactNode;
+  /** Whether the key line is drawn under the picture (Why is it dark? has none: p-why). */
+  keyLine?: boolean;
+}
+
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
@@ -201,6 +216,8 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
   const showRef = useRef(show);
   showRef.current = show;
   const feedOff = useRef<(() => void) | null>(null);
@@ -255,6 +272,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
+          pickRef.current?.(e);
           if (picks.length > 32) picks.shift();
         }),
       );
@@ -357,6 +375,20 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
     houseRef.current?.setStrips(strips?.strips ?? null);
   }, [strips, renderer]);
 
+  // What is chosen: a place, or exact lights. Kept by value, so a new array with the same ranges draws nothing new.
+  const chosenKey = chosen === null ? '' : typeof chosen === 'string' ? chosen : JSON.stringify(chosen);
+  useEffect(() => {
+    const h = houseRef.current;
+    if (!h || view.kind !== 'drawn') return;
+    if (chosen === null || typeof chosen === 'string') {
+      h.setChosenSpans(null);
+      h.setChosen(chosen);
+    } else {
+      h.setChosen(null);
+      h.setChosenSpans(chosen);
+    }
+  }, [chosenKey, renderer, view]);
+
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
     if (feedOff.current) feed.show(feedOff.current, show);
@@ -389,7 +421,8 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
           </div>
         )}
       </div>
-      {drawn && (
+      {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
+      {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline}>
           <div className={styles.start}>
             {moved && (
@@ -398,7 +431,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
               </Button>
             )}
           </div>
-          <ul className={styles.key} aria-label={WORDS.key}>
+          <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.entry)}>
                 <KeyMark entry={k} />
@@ -406,7 +439,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
               </li>
             ))}
           </ul>
-          <div className={styles.end} />
+          <div className={styles.end}>{end}</div>
         </div>
       )}
     </section>

@@ -170,7 +170,7 @@ func entryTopic(what journal.What) string {
 		return topicLooks
 	case journal.MarkOff:
 		return topicHealth
-	case journal.Place:
+	case journal.Place, journal.Travel:
 		return topicServer // the reload it makes raises the generation; every topic is read again
 	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
 		journal.Reinstate, journal.Expire, journal.Drop, journal.Restore:
@@ -232,9 +232,9 @@ func (h *hub) run(ctx context.Context) error {
 	}
 }
 
-// rereadTopics are the topics the n-th reread marks: the strips and
-// presence once a second, and the house with them, whose amber lines
-// follow the controllers' health and the power limit (E3c). Each is
+// rereadTopics are the topics the n-th reread marks: the strips,
+// presence and health once a second, and the house with them, whose amber
+// lines follow the controllers' health and the power limit (E3c). Each is
 // published only when it changed. The power topic is marked by its
 // sample instead.
 func rereadTopics(n int) []string {

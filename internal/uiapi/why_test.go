@@ -90,6 +90,10 @@ func TestWhyEachCauseAlone(t *testing.T) {
 	if d.Title != "Dimmers: Porch is at 0%" || d.Fix == nil || d.Fix.Command != "dimmer.raise" || d.Fix.Look != lit || d.Fix.Text != "Raise Porch to 100%" {
 		t.Errorf("the dimmer step: %+v %+v", d, d.Fix)
 	}
+	// The fix carries exactly what the press changes, so a screen sends that.
+	if want := []RaisedDimmer{{Zone: "porch", Name: "Porch", From: 0, To: 1}}; !slices.Equal(d.Fix.Raises, want) {
+		t.Errorf("the fix raises %+v, want %+v", d.Fix.Raises, want)
+	}
 	if !slices.Equal(w.DarkStrips, []string{"porch"}) {
 		t.Errorf("dark strips %v", w.DarkStrips)
 	}

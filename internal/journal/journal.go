@@ -146,6 +146,7 @@ const (
 	SaveShow   What = "save_show"    // a show was saved, changed or restored in the app
 	DeleteShow What = "delete_show"  // a show made in the app was deleted
 	Place      What = "place"        // a place was renamed or moved, or a group made, changed or deleted
+	Travel     What = "travel"       // a travel was saved, renamed, moved, restored or deleted in the app
 	MarkOff    What = "mark_off"     // a controller was marked, or no longer marked, as expected to be off
 	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
 	Timed      What = "timed"        // a timed look was added, changed, switched or removed, or where the house is set (E8)

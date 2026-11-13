@@ -244,6 +244,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("why", u.why)
 	get("schedule/night", u.scheduleNight)
 	s.HandleFunc("POST "+APIPath+"schedule/check", u.scheduleCheck)
+	get("lights/{pixel}", u.lights)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
 	})

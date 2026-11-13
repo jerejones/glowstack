@@ -15,7 +15,8 @@ import { viewName, type Match, type Param } from './routes.ts';
 /** The part of the site document a check reads. */
 export interface Named {
   places: readonly { id: string; name: string }[] | null;
-  strips: readonly { id: string; name: string }[] | null;
+  /** A strip's lights are first to last, numbered along the strip in its own direction (reversed: from last). */
+  strips: readonly { id: string; name: string; place?: string; first?: number; last?: number; reversed?: boolean }[] | null;
 }
 
 export type Check =
@@ -24,7 +25,8 @@ export type Check =
 
 /** needsSite says whether checking a route's ids needs the site document. */
 export function needsSite(m: Match): boolean {
-  return Object.values(m.route.params ?? {}).some((p) => p === 'place' || p === 'strip');
+  // one light is named by its strip and its number along it (page.ts)
+  return m.route.name === 'light' || Object.values(m.route.params ?? {}).some((p) => p === 'place' || p === 'strip');
 }
 
 /** check looks up each id a route names. Without a site, only what needs none is checked. */
@@ -37,8 +39,8 @@ export function check(m: Match, site: Named | null): Check {
       if (!view) return { ok: false, param: kind, id };
       names[key] = view;
     } else if (kind === 'place' && site) {
-      // A look's place set can name a strip as well as a place, so a strip's id is a place too.
-      const found = site.places?.find((p) => p.id === id) ?? site.strips?.find((s) => s.id === id);
+      // A look's place set can name a strip as well as a place, so a strip's id is a place too, and so is its own place id (run:…).
+      const found = site.places?.find((p) => p.id === id) ?? site.strips?.find((s) => s.id === id || s.place === id);
       if (!found) return { ok: false, param: kind, id };
       names[key] = found.name;
     } else if (kind === 'strip' && site) {

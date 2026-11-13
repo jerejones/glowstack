@@ -29,7 +29,10 @@
   font-size: var(--type-b-size);
   line-height: var(--type-b-line);
   color: var(--t2);
-  white-space: nowrap;
+  /* A long place name wraps inside its rung rather than running past the row's fade. */
+  max-width: min(15em, calc(100vw - 140px)); /* clear of the row's fade, with room either side */
+  text-align: center;
+  text-wrap: balance;
   cursor: pointer;
   transition: background-color var(--dur-step);
 }

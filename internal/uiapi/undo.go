@@ -496,8 +496,12 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	// A places value can't be put back while places.yaml doesn't load
 	// (the app runs without it): the whole undo is refused, lights
 	// included, until the owner fixes the file.
-	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil }) {
+	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil && !isTravelKey(it.value.key) }) {
 		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+	}
+	// So with a travel and mappings.saved.yaml.
+	if err := x.u.app.Current().Config.TravelsErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return it.value != nil && isTravelKey(it.value.key) }) {
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrTravelsUnreadable, err))
 	}
 	// Orders go back last, once the groups and names are.
 	var positions []*valueItem
@@ -530,6 +534,7 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 	}
 	x.placesText = x.by.Name() + " undid: " + lowerFirst(text)
+	x.travelsText = x.placesText
 	if len(ids) == 0 && len(couldNot) > 0 {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
 	}

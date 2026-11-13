@@ -858,9 +858,25 @@ Numbered by slice, so slices built side by side never collide.
      text's own or a block's around inline words (how much it hides is not
      judged). Rows: `clipPath`, `clipPathAncestor`.
   5. Text something is drawn over as the page loads is reported: a bar
-     at the top of the window, a panel, another text. Rows: `stickyTop`,
-     `covered`, `overlap`.
+     at the top of the window, a panel, another text. Something is drawn
+     over words only where it hides them: other words' glyphs, or an
+     element that paints solid there (an opaque background color, or
+     gradients whose every stop is opaque) or blurs what is behind it
+     (a backdrop filter), with nothing up to the root making it
+     see-through. A transparent box over words is no cover. Rows:
+     `stickyTop`, `covered`, `overlap`, `clearOverTop`.
   6. Sibling texts that overlap are reported. Rows: `overlap`.
+     What is drawn above words removes from their reading exactly the
+     region where it hides them (item 5's test), in both dimensions; what
+     it does not hide is still read. So a narrow element over low-contrast
+     words leaves them reported, words whose foot runs under a tab bar
+     are read from the rest (WP4 review 1, M6), and a transparent or
+     partly transparent footer over low-contrast words leaves them read
+     and reported; an opaque one over all of them leaves nothing read
+     (review 2, R3). Paint that cannot be told (an image, a color not
+     parsed, a sized background) hides nothing, so the words are kept.
+     Rows: `narrowOver`, `cleanFootUnderBar`, `footerClear`,
+     `footerHalfClear`, `footerOverFoot`, `footerOverAll`.
   7. Text under 4.5 to 1, or 3 to 1 when large, is reported, judged
      against the pixels painted under its words with every text hidden,
      whatever painted them: a solid color, a color set by a script, a
@@ -2638,10 +2654,8 @@ Numbered by slice, so slices built side by side never collide.
   `restart.test.mjs` reads it as drawn, on a screen too short for the favorites to be pushed down). With no favorites the row is
   "Looks" and the first six (plan 3.7; "Choose favorites" comes with
   managing looks, P9a).
-- **P1.4. A card's brightness is a still picture until P4a** makes it the
-  strip a thumb drags: the look's dots at rest, lit to its level, and the
-  number. Nothing on a card is a control yet, so nothing links to Adjust
-  (a placeholder until P6a).
+- **P1.4. A card's brightness is its strip from the first paint**
+  (P4a.1). Nothing links to Adjust (a placeholder until P6a).
 - **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
   `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
   frame later, so the pattern's movement reads as it travels; one
@@ -2765,6 +2779,179 @@ Numbered by slice, so slices built side by side never collide.
     raise against the place changed meanwhile. Each checks the command named what was on screen,
     and that the house holds exactly that or nothing new, read from the
     server.
+
+- **P4a.1. A card's controls are in Tonight's first load**
+  (`phone/CardControls.tsx`): the strip and the menu draw with the card,
+  never a still picture swapped for them a moment later. They were loaded
+  after the first paint while the first load was held under 200 kB;
+  decision 23 made the size watched, not a limit, and they came back
+  (251.3 kB at WP4's tip after `main`'s merge of 2026-11-13). The house's
+  frame (`phone/LazyHouse.tsx`) stays out of the first load, as three.js
+  must, through WP3's `phone/later.ts` (a load that fails leaves the
+  house's gray outline).
+- **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
+  thumb's value is shown while it is down and until the store's version
+  holds the last change sent; at most one change is in flight, the
+  newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
+  drag is one undo group; a key's step is its own. A refusal or no answer
+  drops the local value at once and says why under the control. A drag
+  cut short (the control stops being live mid-drag: the link lost) ends
+  at once: nothing more is sent, a value waiting behind one in flight is
+  dropped, the server's value shows, and other hands' tags are no longer
+  held back for it (`live.cancel`; WP4 review 1, M3). The
+  delivered figure is not shown as a number: the bolt says the power
+  limit holds the look back, and its spoken value adds what the house
+  shows, a sample up to half a second old.
+- **P4a.3. A card's forms** (`phone/tonight.ts`, `cardForm`). From the
+  look's `not_showing`: covered and `showing: hidden` is one line,
+  "… · hidden under … · Take off"; strips not wired is one line with
+  "Why?"; any other cause (a dimmer, power, a controller) keeps the card
+  and puts one amber line, "Not showing: …", in place of its place,
+  which opens the light path. A look covered in part is a card. The
+  one-line forms count among the full cards when the fold is worked out;
+  the fold itself is P1.2's.
+- **P4a.4. Taking a look off from its card** is the menu's "Take off" or a
+  swipe to the left from anywhere on the card but its controls and the
+  screen's leftmost 24 px (the browser's Back). The swipe is a gesture as
+  the kit's are (F6.11, F6.12; WP4 review 1, M1 and M2): one touch is one
+  thing, decided once (a touch that starts on the card's brightness strip,
+  its menu or any control, all marked `data-own-touch`, is never a swipe;
+  one that goes up or down is a scroll for good), and it needs a permit
+  from its own gesture through the kit's `useGated`: none for a touch that
+  starts while the link is not live, and losing the link voids a swipe
+  under way, so lifting after the link is back takes nothing off
+  (`phone/swipe.ts`, unit-tested; the touch-action the browser computes
+  and one drag and one swipe on a card are `tryon.test.mjs`'s WP4 case).
+  The card collapses at
+  once and stays collapsed until the house no longer has the look; a
+  refusal brings it back with the words at the card. "Change where it
+  is" opens the list of places in its second form (`/look/{id}/place`);
+  "Save as a look" is the kit dialog with one text field (`looks.save`).
+  The card's arrow to Adjust waits for P6a.
+- **P4a.5. Built at the press** (decision 19). Every command these
+  screens send carries its whole meaning in its own arguments, taken
+  from what is on screen at the press: a card's look and value, a place
+  and the time chosen, and the light path's fix as the exact `dimmer.set`
+  of each dimmer the step shows (`WhyFix.raises`, from the same
+  calculation `dimmer.raise` makes). So nothing read or changed after the
+  press can change what it does, and no screen locks its editing while a
+  command is unanswered. Undo, which acts on what the server holds, is
+  WP3's button and names the step it shows (decision 19, item 1).
+- **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
+  listed change by anyone but this screen (`by.screen`) marks each look
+  or dimmer it names: `change`, `put_on` and `put_back` mark looks,
+  `dimmer` marks dimmers ("" is the whole house, whose change names no
+  zone). The whole house's mark tags the Dimmers pill on Tonight as well
+  as its row in the sheet (WP4 review 1, S2). The card or row with
+  that id pulses once (`--dur-pulse`) and carries "{Source} · just now"
+  for one minute; with no such card nothing happens. A tag waits while
+  any control on the screen is being dragged (`app/touching.ts`), so
+  nothing moves under the thumb; the pulse moves nothing, so it plays.
+- **P4b.2. The dimmers sheet** (`phone/Dimmers.tsx`, `phone/dimmers.ts`)
+  says who set a dimmer at 0% and when, and "who set it is not known"
+  when the server does not know, never a guess. A zone says how many
+  looks show in it (`showing` all or part, whose lights reach the zone's
+  place). Its under-screen is always its parent: opened from Looks it
+  shows Tonight under it and closes back to Looks, as F4a's router does.
+- **P5.1. A place is a screen with the tab bar,** not a sheet (p-place
+  draws the tab bar and its own house). `/place/{place}?strip=` is a
+  place, reached from the strip named; `/light/{pixel}` is one light.
+  Both close to Tonight with the down arrow. The route is one screen
+  while it widens (`screenKey`), so focus stays on the ladder, and
+  widening replaces the history entry, so Back returns to where it was
+  opened.
+- **P5.2. Tapping the house** (`phone/place.ts`, `tapped`). A tap chooses
+  the strip (its first rung); a tap on the same strip widens one rung of
+  the site document's ladder, and Everything stays Everything; another
+  strip starts again. Press and hold opens the light. The ladder is the
+  strip's as the site document gives it, any number of rungs, in a
+  scrolling row. A place reached from the list shows the ladder of the
+  first of its strips that has it as a rung; a place made of part of a
+  strip has none.
+- **P5.3. What is on here** is the server's, with its kind (WP4 review 2,
+  R1; decision 20). Which looks are on the place, top first, and whether
+  looks above cover one, is worked out from their exact lights (`spans`)
+  and see-through (`phone/place.ts`, `sample`): that is structure, and
+  says nothing of light. What each look gives there is its own claim over
+  exactly the place's lights (part of a strip included; for one light,
+  that light): `GET /why?place=` or `?light=` (`internal/uiapi/why.go`,
+  `whySelIn`) answers with each look's record of those lights alone
+  (`claim.LookRecord.Sub`, `claim.LookHere`: "Shows here.", "Shows on 12
+  of its 40 lights here.", "Dark here.", "Hidden here under the looks
+  above.", or "Checking…" and why it is not known), never the place's
+  count standing in for a look. The place's own line is the server's
+  summary (`claim.Summary`: lit, part lit, not lit, or not known, with the
+  first step that stops the light), with "Why is this dark?" (or "Why is
+  this not known?") on a dark strip's path. The screen asks again
+  whenever the house topic's `version` (every change to the looks or the
+  dimmers) or the power topic's `measured` (each sample that adds to what
+  is known; the house is never resent for a sample) changes,
+  or a strip's state does, and shows an answer only while it is for the
+  house as it is now (`phone/claim.ts`); between a change and its answer
+  every row says "Checking…". Nothing is worked out on the phone and
+  nothing is kept from before a change. Each look not wholly covered
+  there has "Take off here" (`look.take_off` with the place), which cuts
+  at once, as the engine does for part of a place, while taking a look
+  off entirely fades: this package keeps the engine's behavior (E0
+  review 1, S1). A refusal (a look put back inside a place it was taken
+  off) is said at the row.
+- **P5.4. Quick light** starts at 10 minutes and keeps the last time
+  chosen for the rest of the visit. White and Dark are `quick_light`.
+- **P5.5. One light** is `GET /lights/{pixel}` (`internal/uiapi/lights.go`):
+  its strip and number along it, the smallest named place that holds it
+  (a place made of part of a strip included), its zone, controller,
+  output, its number on that output (`output_light`, from 1 at the
+  output's start; WP4 review 1, S1) and its index on the controller, and whether its position is measured (between two
+  measured points, or at one) or estimated. Its screen is titled
+  "{strip} · light {n}", with the core sample of that one light and a
+  Details list. It offers nothing that changes the lights: no command acts
+  on one light, and what a screen acts on is what its heading names (WP4
+  review 1, M4). White, Dark, Take off here and choosing a look are its
+  strip's, one explicit step away ("Go to {strip}"). A strip's screen has a "Light"
+  field (1 to its count) that opens it, so the list reaches everything
+  press and hold does.
+- **P5.6. The list of places in three forms** (`phone/PlacePicker.tsx`):
+  `try` (P3a.2), `look` (from a card: "{look} is on", the live house and
+  the warm line, choosing moves the look at once) and `tonight` (from
+  "Places" at the right end of Tonight's key line: a row opens that
+  place and changes nothing, so it stays usable while the link is
+  checking). The key line keeps the key centered while both ends fit; a
+  key too wide for the line (the large site's six states) takes its own.
+- **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
+  as P5.3's claims are (`phone/claim.ts`): again whenever the house
+  topic's `version` or the power topic's `measured` changes, and shown only while it is for
+  the house as it is now (WP4 review 2, R2). So after its fix it says
+  "Checking…" until a measurement of the house after the fix arrives,
+  then what that measurement says, without a reload. Its opening line is
+  the server's (`Why.says`, from the same claim as the steps), never
+  inferred from the absence of a blocking step. The warm line flows only
+  on a measured answer, to the first step that blocks (to the house, when
+  nothing is lit and no step is to blame), once (`--dur-path`); below,
+  and while not known, the path is dashed. A
+  blocking step's fix sends exactly the `dimmer.set` of each dimmer it
+  shows (`WhyFix.raises`; decision 19, item 4), in one undo step, or is
+  words with no button. The last step ("The house") reports what came of
+  the others and is not drawn amber. Opened from a card's amber line or
+  "Why?", and from a place's screen ("Why is this dark?") when it is dark
+  or part dark as measured (P5.3). A look that has gone says so and leads
+  to Tonight, with a 44 px target (review 2, S1).
+- **P8.2. What the sweep reads, as these screens needed it**
+  (`ui/e2e/sweep/inspect.mjs`, `sweep.mjs`; C3's check unchanged). A
+  text's fragments are cut to what its ancestors' overflow leaves on
+  screen (WP3's `shownOf`, which this package first did its own way and
+  now uses), and whatever is drawn above the words removes exactly the
+  region where it hides them, in both dimensions: only where it paints
+  solid or blurs (F4c.2 items 5 and 6; words scrolling under the tab bar;
+  after WP4 review 1, M6, an element over one pixel no longer drops the
+  whole fragment; after review 2, R3, a transparent footer hides nothing.
+  The text's own cover test, `coverOf`, which `main` took from the first
+  element hit, uses the same rule); a piece a cover leaves 3 px
+  or less across, or under 40% of its line's height, is not read,
+  and a fragment keeps C3's mark that the window cuts it. `settle` also
+  waits for the fonts a new text size asks for, and `ready` waits while
+  anything says `aria-busy="true"` (the light path until its answer and
+  its faces are in). The light path is read once the first state is in,
+  and the key line under the house holds its 44 px while the house loads.
 
 ### Output-relative indices
 
@@ -4007,6 +4194,95 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     screens, with a reload that changes nothing (a look's item stays
     unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
     case.
+
+### Travels kept by the app (slice E4)
+
+`mappings.saved.yaml` in the data folder (`config.Travels`;
+`docs/design.md`, "Travels kept by the app"), the commands that write it
+(`internal/uiapi/travel.go`) and its write (`internal/app/travels.go`).
+
+- **E4.1. Over mappings.yaml, merged once the config stands on its own.**
+  `config.LoadOver` validates the config files first, then reads the
+  saved file (`DecodeTravelsFile`: one document, schema 1, no unknown
+  field, each travel's fields through the same decoder and checks as
+  `mappings.yaml`, ids unique and not built-in or deleted) and merges it
+  into `Flows` and `Mappings` (`mergeTravels`): a config travel changed
+  here takes its place, one made here is added, a deleted id the config
+  does not define is a `local` mapping of that id. A file that does not
+  load is a warning (`TravelsErr`), never a failed start; it is not used
+  and not written. `layout.SolveMappings` falls back, with a warning, for
+  a saved travel that no longer solves (the config's own of that id, else
+  `local`), so the data folder never stops a start or a reload
+  (`TestSavedTravelsGoOverTheConfigs`). `Mappings.Fallback` keeps why;
+  the site document's travel keeps its definition's kind, `def` and
+  handle and adds `fallback` (the kind in use and the problem in words),
+  and `travel.save` repairs it under its own id, which clears it
+  (`TestATravelThatFellBackIsRepairedUnderItsID`).
+- **E4.2. A look that is on follows its saved path** (M4's finding). A
+  travel command stages the file it leaves (`House.SetTravels`), written
+  at the commit as `places.yaml` is (E7.2, decision 16 in the records:
+  one replace, the final comparison, a `.prev`). Before the replace, the
+  travels whose definition the new file changes are solved
+  (`solveChanged`); after it, `layout.Mappings.Replace` gives a set with
+  those in place and every other mapping the same `*Mapping`, and
+  `engine.Engine.SetMappings` puts it in the engine in use, with a new
+  generation. `Engine.Resolve` resolves again each cached layer resolved
+  with another set: its effect instance is kept, and its geometry when
+  its mapping (and its show's cue mappings, by identity in `shape`) did
+  not change. A frame resolves with one set (`ResolveWith`, given the set
+  the frame loop's view was taken with, the same lock as its generation),
+  so a save landing mid-frame never draws two paths of one travel in one
+  frame (`TestAFrameUsesOneSetOfMappings`, review 1's forced
+  interleaving). So a look on the house and in `App.Preview` (the same
+  engine), and a cue of a show that names the travel, are drawn along
+  the new path from the next frame, with their patterns carrying on. A
+  screen's try-on feed and the old live map's preview make a new engine
+  at a new generation, so their stateful patterns start again on any
+  travel write, a rename included; left for D6 to keep or to judge
+  (review 1, N1). No reload, no other look changes
+  (`TestALookThatIsOnFollowsItsSavedPath`: a config travel saved and
+  restored under a show on the house, a travel made here saved, deleted
+  and undone under a gradient, read from the frames sent). The show code
+  is not touched: a cue names its mapping by id through `Def.Extra`.
+- **E4.3. Deleting keeps the id.** A travel made here and deleted stays
+  in `deleted`; its id is then `local`, so a look that names it (on the
+  house, in the library, in a show) travels each strip by itself and is
+  never dropped, and `newTravelID` never gives it again. Undoing the
+  making of a travel deletes it the same way.
+- **E4.4. Undo and marks as for places** (E7.7, decision 18). The values
+  are `travel/<id>` (the fields kept here, none, or deleted), `tname/<id>`
+  and `order/travel`; their things are `travel:<id>` (existence),
+  `travel:<id>/def`, `travel:<id>/name` and `order:travel`, and a reload
+  marks them as it marks a place's. A travel command never joins an undo
+  group (`run.discrete`), so no step holds a travel and a place, whose
+  files are written apart; `App.Change` refuses a change that stages
+  both.
+- **E4.5. Asks first, names the version** (decision 19). `travel.save`,
+  `.restore` and `.delete` carry the version of the travel the screen
+  showed (`Travel.Version`, `config.TravelVersion` of its fields), refused
+  `changed` when it moved; a screen must send it. When a look uses the
+  travel (`travelUses`), they answer `needs_confirm`, naming every look
+  and which are on the house now. Which travels a look draws with has one
+  answer, the renderer's: `engine.Engine.Travels` reports what the same
+  build chose (its own mapping, or its segment's, zone's or the global
+  default when it names none, `""` included; each mapping its show's cues
+  name; an inline one left out), and the question, the topics' `travels`
+  and the library all read it; the library leaves out only a default a
+  look reaches by its place (review 2, M2;
+  `TestTheQuestionCountsALookOnItsPlacesDefault`). A look on the house counts from what it
+  holds itself (its own copy, decision 17), named as the house names it;
+  a library entry stands for it only while it is exactly what the house
+  shows, so a deleted or since-changed library entry never hides the
+  copy that will change (review 1, M1;
+  `TestTheQuestionCountsALookOnTheHouseByItsOwnCopy`). Rename, move and duplicate change
+  no look and do not ask. `travel.save` with `item` makes a try-on look
+  that carries the travel unsaved (an inline mapping of the same fields)
+  travel along the saved one, at the same commit.
+- **E4.6. The handles' needs** are in the site document
+  (`Travel.Handle`, `Site.Nodes`), computed from the merged definition and
+  the solve (`travelHandle`); slice D6 draws them. Compass words are not
+  given: the config has no north, so an arrow across the ground reads
+  "The way the arrow points" and gives its heading in degrees.
 
 ### Shows drafted, rehearsed and saved (slices E9a, E9b)
 

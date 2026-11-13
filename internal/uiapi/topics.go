@@ -115,7 +115,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl := HouseLook{
 			ID: l.ID, Name: u.app.LookName(shown), Look: shown.Preset, Pattern: f.pattern,
 			Owner: l.Owner, Started: l.Created, Settings: l.Params, Brightness: f.brightness,
-			Place: f.where, Travel: f.travel,
+			Place: f.where, Travel: f.travel, Travels: u.layerTravels(v, l),
 		}
 		if hl.Settings == nil {
 			hl.Settings = map[string]any{}
@@ -146,7 +146,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			hl.Pitch = L.Pitch
 		}
 		named, kind := travelOf(v, L, &l)
-		hl.About = about(L, hl.Name, named, kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
+		hl.About = about(L, hl.Name, travelWord(v.Config, named), kind, describedAs(v.Config, saved, l.Preset, hl.Pattern)...)
 		cover = append(cover, coverLook{id: l.ID, name: hl.Name, lights: pix})
 		h.Looks = append(h.Looks, hl)
 	}
@@ -160,6 +160,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		names[c.id] = c.name
 	}
 	path := u.pathNow(g)
+	h.Version = path.ver.String()
 	paths := make([]lookPath, len(h.Looks))
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]
@@ -337,7 +338,7 @@ func (u *ui) library() Library {
 		if p, ok := cfg.Preset(l.Preset); ok {
 			effect = p.Effect
 		}
-		return about(L, name, named, kind, describedAs(cfg, saved, l.Preset, effect)...)
+		return about(L, name, travelWord(cfg, named), kind, describedAs(cfg, saved, l.Preset, effect)...)
 	}
 	list := preset.New(cfg.Presets).List()
 	out := Library{Looks: make([]LibraryLook, 0, len(list)+len(cfg.Shows)+len(cfg.SavedShows.Shows)), Shows: u.libraryShows(cfg)}
@@ -355,6 +356,7 @@ func (u *ui) library() Library {
 		if m, ok := p.Params[render.ParamMapping].(string); ok {
 			l.Travel = m
 		}
+		l.Travels = u.libraryTravels(v, p.ID, "")
 		def, _ := json.Marshal(struct {
 			E string
 			P map[string]any
@@ -369,7 +371,7 @@ func (u *ui) library() Library {
 		}
 		def, _ := json.Marshal(s)
 		l := LibraryLook{ID: s.ID, Name: cmpOr(s.Name, names.Humanize(s.ID)), Pattern: s.ID, Show: true, Source: api.SourceConfig,
-			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def)}
+			Thumb: "looks/" + url.PathEscape(s.ID) + "/thumb.png?v=" + version(def), Travels: u.libraryTravels(v, "", s.ID)}
 		l.About = describeLook(stack.Layer{Effect: s.ID}, l.Name)
 		out.Looks = append(out.Looks, l)
 	}

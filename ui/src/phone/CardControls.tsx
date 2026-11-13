@@ -1,0 +1,134 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The controls on a card on Tonight (slice P4a), in Tonight's first load:
+// a card draws with them, and its menu opens at once (decision 23; WP4
+// review 3, N1, which found no duplication in what they bring):
+//
+//   CardStrip  the look's brightness, the largest control on the screen.
+//              A drag sends as it moves (one change in flight, the newest
+//              waiting) and is one step for Undo; the thumb keeps its
+//              value until the house holds it (app/useLive.ts). The amber
+//              bolt says the power limit is holding the look back; how
+//              much it shows is said to a screen reader and on the look's
+//              own screen, as a sample up to half a second old, never as
+//              a number that moves with the thumb.
+//   CardMenu   the kit's menu: Take off, Change where it is, Save as a
+//              look. Take off is also a swipe; the menu is the way for the
+//              keyboard, a screen reader and a dashboard that swipes.
+//   SaveDialog the kit's dialog with one text field and a line saying
+//              where the look will appear. Saving changes no lights.
+
+import { useState } from 'react';
+import { act, press } from '../api/client.ts';
+import type { HouseLook } from '../api/types.gen.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { navigate } from '../app/router.ts';
+import { pathTo } from '../app/routes.ts';
+import { useSprite } from '../app/Thumb.tsx';
+import { useLive } from '../app/useLive.ts';
+import { restColors, type ThumbOf } from '../api/thumbs.ts';
+import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { ConfirmDialog, Menu, type MenuAction } from '../kit/Overlays.tsx';
+import { TextField } from '../kit/TextField.tsx';
+import { WORDS } from './tryWords.ts';
+import styles from './Tonight.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+const SAY = {
+  more: (name: string) => `More for ${name}`,
+  takeOff: 'Take off',
+  takeOffSays: 'What is underneath shows again.',
+  where: 'Change where it is',
+  whereSays: 'Moves it on the house as you choose.',
+  save: 'Save as a look',
+  saveSays: 'Keeps it in Looks. The lights stay as they are.',
+  saveTitle: 'Save as a look',
+  saveName: 'Name',
+  saveWhere: 'It will appear in Looks, with its settings as they are now.',
+  saveButton: 'Save',
+  saved: (name: string) => `Saved. ${name} is in Looks.`,
+  needName: 'Give it a name.',
+  shows: (pct: number) => `the house shows ${pct}%`,
+};
+
+export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null }) {
+  const power = useTopic('power');
+  const sprite = useSprite(of);
+  const mine = power?.looks?.find((p) => p.id === look.id);
+  const live = useLive(Math.round(look.brightness * 100), (v, group) => press('look.change', { look: look.id, settings: { brightness: v / 100 } }, { group }));
+  return (
+    <div className={cx(styles.stripRow)}>
+      <BrightnessStrip
+        label={WORDS.brightnessOf(look.name)}
+        value={live.value}
+        colors={sprite ? restColors(sprite, 8) : undefined}
+        limited={Boolean(mine?.held)}
+        shows={mine ? SAY.shows(Math.round(mine.delivered * 100)) : undefined}
+        changesLights
+        // Off while the link is not live: the reconnecting bar says why once, not on every card.
+        reasonElsewhere
+        onChange={live.set}
+        onChangeEnd={live.end}
+      />
+      {live.error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {live.error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const actions: MenuAction[] = [
+    { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x' },
+    { id: 'where', label: SAY.where, says: SAY.whereSays, icon: 'pin' },
+    { id: 'save', label: SAY.save, says: SAY.saveSays, icon: 'save' },
+  ];
+  return (
+    <>
+      <Menu
+        label={SAY.more(look.name)}
+        title={look.name}
+        actions={actions}
+        onAction={(id) => {
+          if (id === 'off') onTakeOff();
+          else if (id === 'where') navigate(pathTo('look-place', { look: look.id }));
+          else if (id === 'save') setSaving(true);
+        }}
+      />
+      {saving && <SaveDialog look={look} onDone={() => setSaving(false)} />}
+    </>
+  );
+}
+
+function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
+  const [name, setName] = useState(look.name);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = () => {
+    const n = name.trim();
+    if (!n) {
+      setError(SAY.needName);
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    void act('looks.save', { look: look.id, name: n }).outcome.then((out) => {
+      setBusy(false);
+      if (out.kind === 'done') onDone();
+      else if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
+      else setError("We couldn't confirm it was saved. Looks shows what is kept.");
+    });
+  };
+  return (
+    <ConfirmDialog open title={SAY.saveTitle} confirm={SAY.saveButton} onConfirm={save} onCancel={onDone}>
+      <TextField label={SAY.saveName} showLabel value={name} onChange={setName} error={error} />
+      <p className={cx(text.m, styles.saveWhere)}>{SAY.saveWhere}</p>
+    </ConfirmDialog>
+  );
+}
