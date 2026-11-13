@@ -4701,6 +4701,149 @@ map and `/api/v1/` unchanged.
   on a copy of the site's data folder in a temporary directory, so the
   tree stays clean. The end-to-end tests run on the large site too.
 
+### Looks that start themselves (slice E8)
+
+The schedule is `schedule.json` in the data folder: where the house is,
+if it was set from the page, and the timed looks. `internal/schedule`
+works out times and nothing else; `internal/uiapi/schedule.go` runs them.
+Where the house is may also be given in `glowstack.yaml` (`location:
+{latitude, longitude, time_zone}`, optional); the data folder's comes
+first. With neither, a sunset start waits and says why.
+
+- **E8.1. Wall time in the site's zone.** A time of day is read in the
+  location's IANA zone (the server's own when it has none). A start in the
+  hour a clock change skips goes on at the moment the clock jumps over it
+  (2:30 am on the spring night is 3:00 am); one in the hour a change
+  repeats goes on once, at the first. "For 3 h" is elapsed time from the
+  start; "until 6:00 am" is the next time the clock reads 6:00 after the
+  start (a clock skipping it: the jump). A start and an end that a clock
+  change makes the same moment do not run that day. Days are the days of
+  the week the start falls on; a sunset start's day is its sunset's. The
+  noon-to-noon day (a "night") is 23 or 25 hours long on a change.
+- **E8.2. Sunset, and the sunset rule.** Sunset is NOAA's (the sun's
+  center 0.833° below the horizon), the one in the date's noon-to-noon
+  day, to the minute; a start is the minute sunset plus its offset (±2 h,
+  steps of 5 min) falls in. A sunset start with an end at a time of day is
+  compared with that end inside its noon-to-noon day, before the "next
+  time the clock reads it" rule: on a day it is not before its end, it
+  does not run. `POST schedule/check` gives Save the stretches of the
+  coming year on which that happens. Where the sun does not set that day,
+  it does not run.
+- **E8.3. A run goes on as a person's look does.** At its start the
+  runner sends one command per run through the command transaction (no
+  session, as `journal.ScheduleOf(id)`: kind `schedule`, label "Schedule",
+  and the timed look's id), so the deadline is checked at the write, the
+  history and the hub hear it, and every screen's undo items it overlaps
+  are marked (decision 18). The look is the saved look as the library has
+  it then (the layer owns it, decision 17), on top, owned `schedule`, with
+  its brightness if the timed look sets one, for the run: a lifetime with
+  an end (`Until`). It is never refused for what else is on: a collision
+  is shown, not prevented.
+- **E8.4. Its end is the schedule's.** `stack.Layer.Timed` marks the
+  layer with its timed look and the end it was given, saved beside the
+  layer in `state.json`. When the lifetime ends at that moment the history
+  records the end as the schedule's; a lifetime someone changed since ends
+  as the timer's. A frame that ends layers of several sources sends one
+  event per source.
+- **E8.5. A run keeps its own lifetime.** Changing a timed look, switching
+  it off or removing it changes nothing on the house: a look a run put on
+  ends when it was going to, and a person can adjust it or take it off
+  sooner. Saving, or switching on, arms the timed look from that moment:
+  a start before it is neither run nor missed ("First runs …").
+- **E8.6. A missed start is not made up.** The runner wakes at the next
+  start and at least every 30 s, and ticks at the app's clock (a test's
+  manual clock). A tick puts on each run whose start fell after the latest
+  moment ticked and no later than now, if it is no more than a minute
+  late; one later than that (the clock set forward, the machine asleep) is
+  missed. The minute, both its ends, is checked again at the run's commit
+  by one reading of the clock then (E8.9): a run that waited past it is
+  missed, and one whose clock went back before its start is found again
+  when its time comes. The first tick of a run of Glowstack counts from its start, so
+  a start while it was down is missed and nothing lights after a restart
+  until the next start; a look a run put on before the restart comes back
+  with `state.json` and ends at its own end. A clock set back puts nothing
+  on twice: each run goes on at most once in a run of Glowstack. Two runs
+  in one tick go on in order of start, then of the schedule's order, each
+  its own command. A command from elsewhere in the same second is applied
+  in the order it arrives; nothing waits for the schedule, and a WLED
+  device editing a look it has does not move it. The runner sleeps on
+  the app clock's timers, so a test's manual clock drives it; one tick at
+  a time.
+- **E8.7. What ran is read from the record; what is to come is worked
+  out.** A run's put-on in the history carries the run's own start and
+  end (`journal.Entry.Run`, from `stack.Timed`), so a night lists each run
+  that went on as it went on, whatever has happened to its timed look
+  since (changed, removed, a restart), with whether the look it put on is
+  on (the `house` topic says whether it shows; no second coverage
+  calculation) or the change that took it off, by whom and when. Runs
+  that did not go on, and those to come, are worked out from the timed
+  looks as they are now: upcoming, missed, does_not_run, waiting,
+  switched_off, unknown. Why a start was missed is kept for the run of
+  Glowstack it happened in (and let go a week later); for a start before
+  this run began, it says it did not go on and that why was not kept. The
+  history keeps a week (at most 5,000 changes), which is how far back a
+  past night can be shown; beyond it a run reads `unknown`.
+- **E8.8. The schedule's commands change only `schedule.json`.**
+  `schedule.save`, `schedule.switch`, `schedule.remove` and
+  `schedule.locate` run outside the house transaction, as the library's
+  do: one replace (`storage.Replacer`), the deadline checked last before
+  it, a hand edit since the file was read refused (`schedule_changed`; a
+  reload reads it), a file that does not load never written over
+  (`schedule_unreadable`, and nothing in it runs). Each is a step of the
+  screen's undo of its own (never part of a group), with a sticky mark on
+  the timed look (`timed:<id>`) or the location; undo asks when another
+  source has changed it since, puts back only the fields the step changed,
+  and arms a timed look it brings back on from that moment. A screen's
+  change to a timed look names the `rev` it showed (decision 19). The
+  history records each (`what: "timed"`). Before any write, by a command
+  or an undo, the whole document it would leave is read as the loader
+  reads it: one that would not load (an undo putting back a start equal to
+  another screen's new end, a 201st timed look) is refused and nothing is
+  written. Each timed look keeps an order key (`order`), which the file
+  lists them by and which decides, of two starting in one minute, which
+  goes on top; undo brings one back at its own key, so collisions win as
+  before. A key is never given twice: the file keeps the largest given
+  (`order_mark`), raised at every write to cover the keys it replaces. Deleting a saved look does not remove the timed looks that name
+  it: each then reads that its look is not in the library, and its starts
+  are missed with that reason.
+- **E8.9. The data gate for the file, a published value for everyone
+  else** (decision 25 in the build's records). Everything that reads or
+  writes `schedule.json` holds the data gate (`App.LockData`): the
+  schedule's commands, their undo included (the command path takes it for
+  the whole of the command and lets it go before anyone is told), and
+  every reload (`loadSchedule`'s callers hold it at a reload). The one
+  read without it is the mount's, before anything is served and before
+  any of the schedule's goroutines start. The schedule's own
+  mutex is a publication lock: it guards the published document, the
+  bytes it was read from, its error, the site worked out with it (the
+  location and zone, published with the document), a generation, and
+  the runner's bookkeeping, and is held for memory work only, never
+  across a file read, write or sync; nothing but the marks' lock is taken
+  under it. A write, gate held throughout: read the published document
+  and decide from it (the version named, undo eligibility, validity, what
+  is replaced); `Replace` with the deadline last and no other lock held;
+  publish and mark other screens' items under the publication lock;
+  register its own undo item; let the gate go; then tell the history and
+  the hub. A reload reads the file under the gate alone, then publishes,
+  marks what changed (by value) and moves the generation. So a reload is
+  wholly before or wholly after a write and its mark. The frame loop's
+  history listener and a due start holding the house's locks wait on
+  memory only, never on a disk. A due start is worked out again from the
+  published schedule inside its transaction and goes on only if it is the
+  same run; its commit check, in the house guard after every wait and
+  with nothing after it that can wait on a disk, is the generation (else
+  `moved`: worked out again outside the house's locks, with its own
+  window and the arrival of its first attempt, at most three times), then
+  one reading of the app's clock: before its start is *early* (neither
+  fired nor missed; found again when its time comes), past its minute or
+  at or after its end is *late* (missed, with the reason). The command
+  deadline is from one arrival, never renewed by a retry; the look's end
+  is the run's own. The order of the locks is: the command lock, the data
+  gate, the dimmers', the stack's, the schedule's publication lock, the
+  marks'. A schedule command holds the command lock while it syncs, so
+  other commands can queue behind it; one queued past its deadline is
+  refused, never applied late.
+
 ### The socket
 
 The contract between the server (`internal/uiapi`: `sessions.go`,
@@ -4831,6 +4974,18 @@ socket whose watch names it; its type is `WorkshopTopics.health`. Every
 controller the config has, in one of four states, never dark because it
 stopped answering; the needs-you cards; frames; power; strips by
 condition. It changes about once a second.
+
+**7d. The Workshop's `schedule` topic** (E8.1 to E8.9). Sent only to a
+socket whose watch names it; its type is `WorkshopTopics.schedule`: where
+the house is and whose that is, the zone times are read in, the timed
+looks with their `rev`, sentence, next run and any problem, tonight's
+noon-to-noon day with its sunset and each run's status, and how far back
+the history goes. `GET schedule/night?date=` gives another night;
+`POST schedule/check` reads a draft for Save without changing anything.
+Commands: `schedule.save`, `schedule.switch`, `schedule.remove`,
+`schedule.locate`. A run's put-on and end are ordinary `put_on` and
+`expire` changes whose `by` is `{kind: "schedule", label: "Schedule",
+timed}`.
 
 **8. Time, and what proves the link is live** (`decisions.md`, section
 8, in the records). The only evidence that the link is live is the

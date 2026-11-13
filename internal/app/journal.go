@@ -72,6 +72,9 @@ func (a *App) recordStack(ev stack.Event) {
 		ls = off
 	}
 	e.Text = a.stackText(ev.By, ev.What, ls)
+	if ev.What == journal.PutOn && ev.By.Kind == journal.KindSchedule && len(on) == 1 && on[0].Timed != nil {
+		e.Run = &journal.Run{Start: on[0].Timed.Starts, End: on[0].Timed.Ends}
+	}
 	if ev.What == journal.Change && len(ev.Was) == 1 && len(on) == 1 {
 		if text, ok := a.placeChangeText(ev.By, ev.Was[0], on[0]); ok {
 			e.Text = text

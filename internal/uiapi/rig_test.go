@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,7 +85,14 @@ type rigOptions struct {
 	// manual runs the services but not the frame loop: the test draws
 	// each frame it wants (rig.frame) at the time it chooses, on clock.
 	manual bool
-	clock  clock.Source
+	// quiet runs nothing at all: no frame loop, no service and none of the
+	// server's workers (the schedule's runner, the hub's loop). The UI is
+	// mounted and served by a test server, and the commands run on the
+	// goroutine that serves them. A lock held while a command runs is then
+	// that command's, or a socket's (which takes none of the house's, the
+	// config's or the schedule's).
+	quiet bool
+	clock clock.Source
 	// keepAlive, with manual, runs the sockets' keep-alive on the clock the
 	// test advances. Without it a manual rig's sockets have none: a test
 	// that moves its clock on in steps would otherwise expire a ping
@@ -142,6 +150,27 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		a.Store = o.store(a.Store)
 	}
 	r.a = a
+	if o.quiet {
+		if err := srv.Mount(a); err != nil {
+			t.Fatal(err)
+		}
+		ts := httptest.NewServer(srv.Handler())
+		r.url = ts.URL
+		r.uiOf().hooks.noKeepAlive.Store(true)
+		r.uiOf().hub.update() // the hub's loop is not running: its first topics now
+		stopped := false
+		r.stop = func() {
+			if !stopped {
+				stopped = true
+				http.DefaultClient.CloseIdleConnections()
+				ts.CloseClientConnections()
+				ts.Close()
+				_ = a.Close()
+			}
+		}
+		t.Cleanup(r.stop)
+		return r
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	// done has Run's error, or Close's on a manual rig (whose services'
 	// errors are dropped).
@@ -453,6 +482,10 @@ type logRecorder struct {
 	mu   sync.Mutex
 	recs []string
 	more chan struct{} // closed at the next record (logged)
+	// writing, when set, is told of each record as it is written, on the
+	// logging goroutine, before it is kept: a test holds the write there,
+	// as a stalled stderr would.
+	writing atomic.Pointer[func(slog.Record)]
 }
 
 // logged is closed when the next record is kept.
@@ -467,6 +500,9 @@ func (l *logRecorder) logged() <-chan struct{} {
 
 func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
 func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
+	if w := l.writing.Load(); w != nil {
+		(*w)(r)
+	}
 	var b strings.Builder
 	h := slog.NewTextHandler(&b, &slog.HandlerOptions{Level: slog.LevelDebug})
 	_ = h.Handle(context.Background(), r)

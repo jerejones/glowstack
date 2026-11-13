@@ -65,6 +65,9 @@ func footprint(it undoItem) []string {
 	if it.value != nil {
 		return it.value.things // a places value's (values.go)
 	}
+	if it.timed != nil {
+		return it.timed.things() // a timed look's, or the location's (schedule.go)
+	}
 	if it.dimmer != nil {
 		return []string{"dimmer:" + it.dimmer.zone}
 	}
@@ -375,7 +378,7 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " put " + u.app.LookName(t.look) + " on"
 	case "put back on":
 		return who + " put " + u.app.LookName(t.look) + " back on"
-	case "places":
+	case "places", "schedule":
 		return who + " " + t.words
 	case "reloaded":
 		return "the config was reloaded"
