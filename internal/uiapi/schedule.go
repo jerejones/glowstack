@@ -81,9 +81,12 @@ const schedWake = 30 * time.Second
 //     a schedule command, undo included, from reading the published
 //     document, through its file work and its publication, to the
 //     registration of its undo item's mark, and lets it go before anyone
-//     is told), and every reload (loadSchedule; its callers hold it). So
-//     a reload comes wholly before or wholly after a write and its mark,
-//     and under the gate what is published is what the file holds.
+//     is told), and every reload (loadSchedule's callers at a reload hold
+//     it). So a reload comes wholly before or wholly after a write and its
+//     mark, and under the gate what is published is what the file holds.
+//     The one read made without it is the mount's, before anything is
+//     served and before any goroutine of the schedule is started: nothing
+//     else can read or write the schedule then.
 //   - mu is the publication lock. It guards the published document, the
 //     bytes it was read from, its error, the site worked out with it (the
 //     location and zone, published with the document so the two are never
@@ -166,11 +169,12 @@ type runNote struct {
 // runKey names one run of a timed look.
 func runKey(id string, start time.Time) string { return id + "@" + start.UTC().Format(time.RFC3339) }
 
-// loadSchedule reads schedule.json, at the mount (before anything is
-// served) and at each reload, with the data gate held by its caller: a
-// reload holds it, and a write of the places overlay, whose reload
-// listeners run after the house's locks are let go, holds it through
-// them. A missing file is an
+// loadSchedule reads schedule.json at the mount and at each reload. At a
+// reload its caller holds the data gate: a reload holds it, and a write of
+// the places overlay, whose reload listeners run after the house's locks
+// are let go, holds it through them. The mount's read is made without it,
+// before anything is served and before any of the schedule's goroutines
+// start, so nothing can read or write the schedule beside it. A missing file is an
 // empty schedule; one that does not load is kept as its error, runs
 // nothing, and is never written over. The file is read without mu; what
 // was read is then published under it, with its site. A reload that
@@ -486,17 +490,22 @@ func (u *ui) fire(d dueRun) {
 			break
 		}
 	}
-	st := &u.sched
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	switch {
-	case refused == nil:
+	id := ""
+	if refused == nil {
 		var out CommandReply
 		_ = json.Unmarshal(reply, &out)
-		id := ""
 		if len(out.IDs) > 0 {
 			id = out.IDs[0]
 		}
+	}
+	// Bookkeeping only under the publication lock: the log is written
+	// after it is let go (a logger can wait on its output, and the frame
+	// loop's history listener takes this lock).
+	missed := false
+	st := &u.sched
+	st.mu.Lock()
+	switch {
+	case refused == nil:
 		st.fired[key] = runNote{d.run.Start, id}
 		st.timedLooks[id] = true
 	case refused.Code == "changed":
@@ -506,6 +515,10 @@ func (u *ui) fire(d dueRun) {
 		}
 	default:
 		st.missed[key] = runNote{d.run.Start, refused.Text}
+		missed = true
+	}
+	st.mu.Unlock()
+	if missed {
 		u.log.Info("a timed look did not go on", "timed", d.entry.ID, "why", refused.Text)
 	}
 }
@@ -543,7 +556,9 @@ func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 		switch now := u.app.Clock.Now(); {
 		case now.Before(r.Start):
 			return &timedRefusal{"early", "Its start, " + schedule.Words(r.Start.In(zone)) + ", has not come"}
-		case now.Sub(r.Start) > schedGrace || !now.Before(r.End):
+		case !now.Before(r.End):
+			return &timedRefusal{"late", "Glowstack couldn't put it on until " + schedule.Words(now.In(zone)) + ", when its end, " + schedule.Words(r.End.In(zone)) + ", had come"}
+		case now.Sub(r.Start) > schedGrace:
 			return &timedRefusal{"late", "Glowstack couldn't put it on until " + schedule.Words(now.In(zone)) + ", past its minute"}
 		}
 		return nil

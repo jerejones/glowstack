@@ -65,16 +65,30 @@ func (a *App) HouseHeld() bool {
 	return a.Stack.Held()
 }
 
-// DataHeld reports whether someone holds the data gate now (tests).
+// DataHeld reports whether the data gate is held now, both its mutexes
+// (tests). It takes neither for longer than a moment.
 func (a *App) DataHeld() bool {
-	if !a.presetMu.TryLock() {
+	held := 0
+	if a.presetMu.TryLock() {
+		a.presetMu.Unlock()
+	} else {
+		held++
+	}
+	if a.reloadMu.TryLock() {
+		a.reloadMu.Unlock()
+	} else {
+		held++
+	}
+	return held == 2
+}
+
+// ConfigHeld reports whether someone holds the app's config lock now, to
+// read or to write (tests).
+func (a *App) ConfigHeld() bool {
+	if !a.mu.TryLock() {
 		return true
 	}
-	defer a.presetMu.Unlock()
-	if !a.reloadMu.TryLock() {
-		return true
-	}
-	a.reloadMu.Unlock()
+	a.mu.Unlock()
 	return false
 }
 

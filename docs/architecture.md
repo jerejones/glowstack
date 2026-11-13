@@ -4735,7 +4735,9 @@ first. With neither, a sunset start waits and says why.
   writes `schedule.json` holds the data gate (`App.LockData`): the
   schedule's commands, their undo included (the command path takes it for
   the whole of the command and lets it go before anyone is told), and
-  every reload (`loadSchedule`'s callers hold it). The schedule's own
+  every reload (`loadSchedule`'s callers hold it at a reload). The one
+  read without it is the mount's, before anything is served and before
+  any of the schedule's goroutines start. The schedule's own
   mutex is a publication lock: it guards the published document, the
   bytes it was read from, its error, the site worked out with it (the
   location and zone, published with the document), a generation, and

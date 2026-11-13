@@ -5,10 +5,12 @@
 package uiapi
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1078,37 +1080,112 @@ func (s *schedRig) onScheduleFile(fn func(step string)) {
 	})
 }
 
-// No file step of the schedule, a save's or a reload's, happens while the
-// dimmers', the stack's or the schedule's publication lock is held, and a
-// reload's read is made with the data gate held (decision 25). (Plants:
-// the publication lock held across the replace; a reload read under it.)
+// watchedStore is the data folder's store with each read and replace of
+// schedule.json told to see, on the goroutine that makes it, before it is
+// made: the real file boundary, whoever calls it.
+type watchedStore struct {
+	storage.Store
+	see func(op string)
+}
+
+func (w *watchedStore) Read(name string) ([]byte, error) {
+	if name == schedule.File {
+		w.see("read")
+	}
+	return w.Store.Read(name)
+}
+
+func (w *watchedStore) Replace(name string, data, want []byte, present bool, last func() error) (error, error) {
+	if name == schedule.File {
+		w.see("replace")
+	}
+	return w.Store.(storage.Replacer).Replace(name, data, want, present, last)
+}
+
+func (w *watchedStore) Stage(name string, data []byte) (storage.Staged, error) {
+	return w.Store.(storage.Stager).Stage(name, data)
+}
+
+// No read or replace of schedule.json is made while the dimmers', the
+// stack's, the app's config or the schedule's publication lock is held,
+// and each is made with the data gate held, both its mutexes (decision
+// 25). One case for each caller that reaches the file by its own code: a
+// command's write, undo's write, a reload, and the reload a places write
+// makes. The mount's read, before anything is served and while nothing
+// else runs, is the one made without the gate, and is not watched here.
+//
+// The rig is quiet: no frame loop, no runner, no hub loop and no service
+// run, and nothing here changes the house, so the app's savers have
+// nothing to write. A lock held at the file is then the writer's own: the
+// test's screen's socket takes none of these. The store is watched at its
+// real read and replace, and the replace's staging and rename too.
+// (Plants: the publication lock taken around the real read; the stack's
+// lock taken around the replace.)
 func TestTheScheduleFileIsNeverTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
-	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
-	a := s.screen("Phone")
-	var steps []string
-	check := func(step string) {
-		steps = append(steps, step)
-		if s.a.HouseHeld() {
-			t.Errorf("%s: a house lock is held", step)
+	// The rig, once made (the mount's read, before anything is served, is
+	// not watched), and what was seen, on the goroutines that serve the
+	// commands.
+	var rig atomic.Pointer[schedRig]
+	var mu sync.Mutex
+	var seen []string
+	see := func(op string) {
+		s := rig.Load()
+		if s == nil {
+			return
+		}
+		mu.Lock()
+		seen = append(seen, op)
+		mu.Unlock()
+		switch {
+		case s.a.HouseHeld():
+			t.Errorf("%s: a house lock is held", op)
+		case s.a.ConfigHeld():
+			t.Errorf("%s: the app's config lock is held", op)
+		case !s.a.DataHeld():
+			t.Errorf("%s: the data gate is not held", op)
 		}
 		if !s.u.sched.mu.TryLock() {
-			t.Errorf("%s: the schedule's publication lock is held", step)
+			t.Errorf("%s: the schedule's publication lock is held", op)
 		} else {
 			s.u.sched.mu.Unlock()
 		}
-		if !s.a.DataHeld() {
-			t.Errorf("%s: the data gate is not held", step)
-		}
 	}
-	s.onScheduleFile(check)
-	reading := func() { check("read") }
-	s.u.hooks.schedReading.Store(&reading)
-	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
-	s.reload()
-	s.u.hooks.schedReading.Store(nil)
-	if !slices.Equal(steps, []string{"staged", "renamed", "read"}) {
-		t.Errorf("steps %v", steps)
+	store := func(st storage.Store) storage.Store { return &watchedStore{Store: st, see: see} }
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{quiet: true, store: store})
+	s.onScheduleFile(see)
+	a := s.screen("Phone")
+	rig.Store(s)
+	took := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := seen
+		seen = nil
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		do   func()
+		want []string
+	}{
+		{"a command's write", func() {
+			s.send("schedule.switch", CommandRequest{}, map[string]any{"timed": "t1", "on": false}).must(t)
+		}, []string{"replace", "staged", "renamed"}},
+		{"undo's write", func() {
+			a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": s.timedLook("t1").Rev}).must(t)
+			took()
+			a.do("undo", "", nil).must(t)
+		}, []string{"replace", "staged", "renamed"}},
+		{"a reload", func() { s.reload() }, []string{"read"}},
+		{"the reload a places write makes", func() {
+			s.send("place.rename", CommandRequest{}, map[string]any{"place": "yard", "name": "Back garden"}).must(t)
+		}, []string{"read"}},
+	} {
+		took()
+		c.do()
+		if got := took(); !slices.Equal(got, c.want) {
+			t.Errorf("%s: the file was %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -1217,7 +1294,7 @@ func TestARunsCommitReadsTheClockOnce(t *testing.T) {
 		if on := s.timedOn(); len(on) != 0 {
 			t.Fatalf("on at its end: %+v", on)
 		}
-		if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" {
+		if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" || !strings.Contains(r[0].Why, "when its end, 6:01 pm, had come") {
 			t.Fatalf("%+v", r)
 		}
 	})
@@ -1281,5 +1358,44 @@ func TestARetryKeepsItsWindowAndDeadline(t *testing.T) {
 				t.Fatalf("%+v", r)
 			}
 		})
+	}
+}
+
+// A start refused and logged does not hold the frame loop while its log
+// line is written: the log is written after the publication lock is let
+// go, so an expiry frame drawn while the logger's write is held returns
+// (review 4, M1). (Plant: the log written with the lock held; the frame
+// then waits for it, and the test does not finish.)
+func TestAMissedStartsLogDoesNotHoldAFrame(t *testing.T) {
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, siteZone(t))
+	doc := docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h"))
+	s := newSchedRig(t, start.Add(-time.Minute), doc, rigOptions{})
+	s.tick(start)
+	on := s.timedOn()
+	if len(on) != 1 {
+		t.Fatalf("%d on", len(on))
+	}
+	// Its end has come, and the next day's run is handed to fire past its
+	// minute: missed, and logged.
+	s.mc.Set(start.Add(time.Hour))
+	next, _ := doc.Entries[0].RunOn(schedule.DateOf(start), s.u.published().site)
+	parked, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hold := func(r slog.Record) {
+		if r.Message == "a timed look did not go on" {
+			once.Do(func() { close(parked) })
+			<-release
+		}
+	}
+	s.log.writing.Store(&hold)
+	fired := make(chan struct{})
+	go func() { s.u.fire(dueRun{entry: doc.Entries[0], run: next}); close(fired) }()
+	<-parked
+	s.frame() // the frame loop, while the log line is being written
+	close(release)
+	<-fired
+	s.log.writing.Store(nil)
+	if h := s.history(); !slices.ContainsFunc(h, func(e journal.Entry) bool { return e.What == journal.Expire && slices.Contains(e.IDs, on[0].ID) }) {
+		t.Fatal("the look did not end at the frame")
 	}
 }
