@@ -359,43 +359,48 @@ type travelUse struct {
 	on   bool // on the house now
 }
 
-// travelUses are the looks that move along travel id, the library's
-// first (each look, then each show), then the looks on the house that
-// are no saved look; each saying whether it is on the house now. house
-// is the looks on the house (inside a command, its transaction's).
+// travelUses are the looks that move along travel id: each look on the
+// house that does, from what it holds itself (its own copy of its look,
+// decision 17, which outlives the library's entry and does not follow
+// it), named as the house names it; then each look and show of the
+// library that does and is not that copy. A library entry stands for a
+// look on the house only while it is exactly what the house shows
+// (app.Shown names it then), so a deleted or since-changed entry never
+// hides the copy that will change (WP11 review 1, M1). layers are the
+// looks on the house (inside a command, its transaction's).
 func (u *ui) travelUses(id string, layers []stack.Layer) []travelUse {
 	v := u.app.Current()
 	cfg := v.Config
-	onPreset, onEffect := map[string]bool{}, map[string]bool{}
-	var house []travelUse
+	var out []travelUse
+	livePreset, liveShow := map[string]bool{}, map[string]bool{}
 	for _, l := range layers {
 		if !slices.Contains(u.layerTravels(v, l), id) {
 			continue
 		}
-		if l.Preset != "" {
-			onPreset[l.Preset] = true
-			continue
+		shown := u.app.Shown(l)
+		effect, _, _ := v.Engine.Expand(&l)
+		switch {
+		case shown.Preset != "":
+			livePreset[shown.Preset] = true
+		case l.Preset == "" && u.showTravels(effect) != nil && slices.ContainsFunc(cfg.Shows, func(s config.Show) bool { return s.ID == effect }):
+			liveShow[effect] = true
+		default:
+			out = append(out, travelUse{name: u.app.LookName(shown), show: u.showTravels(effect) != nil, on: true})
 		}
-		onEffect[l.Effect] = true
-		house = append(house, travelUse{name: u.app.LookName(u.app.Shown(l)), show: u.showTravels(l.Effect) != nil, on: true})
 	}
-	var out []travelUse
+	var lib []travelUse
 	for _, p := range cfg.Presets {
-		if slices.Contains(u.lookTravels(p.Effect, p.Params, ""), id) || onPreset[p.ID] {
-			out = append(out, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.showTravels(p.Effect) != nil, on: onPreset[p.ID]})
+		// A copy on the house is what the library holds: its travels are the same.
+		if livePreset[p.ID] || slices.Contains(u.lookTravels(p.Effect, p.Params, ""), id) {
+			lib = append(lib, travelUse{name: cmpOr(p.Name, names.Humanize(p.ID)), show: u.showTravels(p.Effect) != nil, on: livePreset[p.ID]})
 		}
 	}
 	for _, s := range cfg.Shows {
 		if slices.Contains(u.showTravels(s.ID), id) {
-			out = append(out, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: onEffect[s.ID]})
+			lib = append(lib, travelUse{name: cmpOr(s.Name, names.Humanize(s.ID)), show: true, on: liveShow[s.ID]})
 		}
 	}
-	for _, h := range house {
-		if !slices.ContainsFunc(out, func(o travelUse) bool { return o.name == h.name && o.on }) {
-			out = append(out, h)
-		}
-	}
-	return out
+	return append(lib, out...)
 }
 
 // askFirst is the question a command that would change the looks on a

@@ -348,3 +348,54 @@ func TestTravelsWithNoSavedFile(t *testing.T) {
 		t.Errorf("travels %s", strings.Join(got, " "))
 	}
 }
+
+// A look on the house owns its copy of its look (decision 17), so the
+// travel's question counts it from what it holds, whether the library
+// still has the look or has it changed (WP11 review 1, M1): deleted from
+// the library, the copy on the house is still asked about; replaced in
+// the library by one on another travel, the question about each travel
+// says which look is on the house.
+func TestTheQuestionCountsALookOnTheHouseByItsOwnCopy(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	drift := sc.do("travel.save", "m", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+	saveLook := func(id, mapping, replace string) string {
+		item := sc.do("tryon.start", id+"t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
+			"settings": map[string]any{"mapping": mapping}}).must(t).Item
+		fields := map[string]any{"item": item, "name": "Glow"}
+		if replace != "" {
+			fields = map[string]any{"item": item, "replace": replace}
+		}
+		look := sc.do("looks.save", id+"s", fields).must(t).Look
+		sc.do("tryon.clear", id+"c", nil).must(t)
+		return look
+	}
+	glow := saveLook("a", drift, "")
+	var on struct{ ID string }
+	if code := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "yard", "preset": glow}, &on); code/100 != 2 {
+		t.Fatal(code)
+	}
+	question := func(cmd, travel string) ErrorDetail {
+		t.Helper()
+		a := sc.do(cmd, "", map[string]any{"travel": travel, "version": r.site().travel(t, travel).Version})
+		if a.status == 200 {
+			t.Fatalf("%s %s did not ask: %s", cmd, travel, a.raw)
+		}
+		return a.err
+	}
+	// Replaced in the library by one on east-west: the copy on the house
+	// is the one on Drift.
+	saveLook("b", "east-west", glow)
+	if q := question("travel.delete", drift); !strings.Contains(q.Text, "Glow is on the house now") {
+		t.Errorf("Drift's question with the library's Glow replaced: %s", q.Text)
+	}
+	// Deleted from the library: still asked about, as the house names it.
+	sc.do("looks.delete", "d", map[string]any{"look": glow}).must(t)
+	if _, live := r.a.Stack.Get(on.ID); !live {
+		t.Fatal("the look left the house with its library entry")
+	}
+	if q := question("travel.delete", drift); !strings.Contains(q.Text, "1 look travel along Drift: Glow.") || !strings.Contains(q.Text, "Glow is on the house now") {
+		t.Errorf("Drift's question with Glow deleted from the library: %s", q.Text)
+	}
+}
