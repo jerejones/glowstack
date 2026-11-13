@@ -14,7 +14,6 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/layout"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // Travels kept by the app (slice E4): the data folder's
@@ -26,7 +25,8 @@ import (
 // new path from its next frame, its pattern carrying on. Nothing is
 // reloaded, and no other look changes.
 //
-// The file is written as places.yaml is (decision 16 in the records): one
+// The file is written as places.yaml is (decision 16 in the records;
+// SetTravels, under the data gate, never in a house transaction): one
 // that does not load is never written; a hand edit that is on disk at the
 // app's final comparison is never overwritten (the command is refused,
 // the file left alone); each write keeps the file it replaced as
@@ -47,40 +47,24 @@ var (
 	ErrTravelFit = errors.New("that travel doesn't fit the house")
 )
 
-// pendingTravels is the travels file a change leaves, written at its
-// commit.
-type pendingTravels struct {
-	t    config.Travels
-	last func() error
-	by   journal.By
-	text string
-	ids  []string
-	// things and words are what the writer changed, for the watch.
-	things []string
-	words  string
-	note   string
-}
-
-// SetTravels makes t the travels this change leaves. It is written at
-// the commit, as places.yaml is (SetPlaces): everything that can fail
-// before one replace of mappings.saved.yaml (the travels it changes
-// solved, the new file and the previous generation written, last, and
-// the comparison with what Glowstack read); the rename is the commit.
-// Then the new travels are put in use, with a new generation, and every
-// look on a travel it changed follows it. by, text and ids are its
-// change for the history; things and words are what the writer says it
-// changed, for the watch (WatchPlaces). Call it with LockData held.
-func (h *House) SetTravels(t config.Travels, last func() error, by journal.By, text string, ids, things []string, words string) {
-	h.travels = &pendingTravels{t: t.Clone(), last: last, by: by, text: text, ids: ids, things: things, words: words}
-}
-
-// TravelsNote is, after a change that wrote mappings.saved.yaml, what
-// could not be done once it was replaced ("" for nothing).
-func (h *House) TravelsNote() string {
-	if h.travels == nil {
-		return ""
-	}
-	return h.travels.note
+// TravelsWrite is one write of mappings.saved.yaml: the travels as they
+// are to be, and its change for the history and the watch (the places'
+// watch, the data folder's one).
+type TravelsWrite struct {
+	Travels config.Travels
+	// Last is the command's last check before the rename (its deadline);
+	// nil for none. A refusal is returned as it is.
+	Last   func() error
+	By     journal.By
+	Text   string
+	IDs    []string
+	Things []string
+	Words  string
+	// Commit, if set, is called once the travels are published and the
+	// watch told, with the gate still held: the command registers its
+	// undo items there, and makes what goes with it (a try-on's look that
+	// now names the travel). It must not fail.
+	Commit func()
 }
 
 // SolveTravel solves a travel's definition on the layout in use, as the
@@ -154,76 +138,83 @@ func solveChanged(l *layout.Layout, cur, next *config.Config) (map[string]*layou
 	return out, nil
 }
 
-// writeTravels is the commit's replace of mappings.saved.yaml, and the
-// new travels put in use.
-func (a *App) writeTravels(w *pendingTravels) error {
+// SetTravels writes mappings.saved.yaml and puts the travels in use,
+// under the data gate and no house lock (the build's decision 25), as
+// places are written (SetPlaces). First everything that can fail: the
+// file must load (one that doesn't is never written over), the travels it
+// changes are solved on the layout in use, the file is encoded and read
+// back. Then one Keep: the deadline, the comparison with what Glowstack
+// read, the rename. Then the new travels are put in use with one pointer
+// swap, holding the stack's lock for it only (so a change to the house
+// reads one set of travels throughout): the engine is given the new
+// solves in place of the old, each look on a travel that changed is drawn
+// along the new one from its next frame, and the generation moves on.
+// Nothing is reloaded, and no other look changes.
+//
+// note is what could not be done once the file was in place ("" for
+// nothing). told, run once the change is recorded as made, records it in
+// the history and tells the reload listeners.
+func (h Held) SetTravels(w TravelsWrite) (note string, told func(), err error) {
+	a := h.a
 	if a.opts.DataDir == "" {
-		return fmt.Errorf("%w: no data folder: keeping travels needs --data", ErrTravelsWrite)
+		return "", nil, fmt.Errorf("%w: no data folder: keeping travels needs --data", ErrTravelsWrite)
 	}
 	cur := a.Current()
 	if cur.Config.TravelsErr != nil {
-		return fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrTravelsUnreadable, cur.Config.TravelsErr)
+		return "", nil, fmt.Errorf("%w (%v), so it wasn't written over: fix it, then reload", ErrTravelsUnreadable, cur.Config.TravelsErr)
 	}
-	data, err := config.EncodeTravelsFile(w.t)
+	data, err := config.EncodeTravelsFile(w.Travels.Clone())
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrTravelsWrite, err)
+		return "", nil, fmt.Errorf("%w: %v", ErrTravelsWrite, err)
 	}
 	// Read back as the loader reads it, so what is in use is what a
 	// restart reads.
 	t, err := config.DecodeTravelsFile(data)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrTravelsWrite, err)
+		return "", nil, fmt.Errorf("%w: %v", ErrTravelsWrite, err)
 	}
 	next := cur.Config.WithTravels(t, data)
 	solved, err := solveChanged(cur.Layout, cur.Config, next)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	r, ok := a.Store.(storage.Replacer)
-	if !ok {
-		return fmt.Errorf("%w: the data folder can't replace a file safely", ErrTravelsWrite)
+	publish := func() {
+		held := a.Stack.Begin()
+		defer held.Abort()
+		a.mu.Lock()
+		ms := a.Mappings.Replace(solved)
+		a.Config, a.Mappings = next, ms
+		// The same engine, so every pattern carries on; each look on a
+		// travel that changed is drawn along the new one from its next
+		// frame.
+		a.Engine.SetMappings(ms)
+		a.gen++
+		a.mu.Unlock()
 	}
-	last := func() error {
-		if w.last == nil {
-			return nil
+	commit := func() {
+		a.placesChanged(PlacesChange{By: w.By, Things: w.Things, Words: w.Words})
+		if w.Commit != nil {
+			w.Commit()
 		}
-		if err := w.last(); err != nil {
-			return errLast{err}
-		}
-		return nil
 	}
-	was := cur.Config.TravelsRead
-	after, err := r.Replace(config.TravelsFileName, data, was, was != nil, last)
-	var late errLast
+	after, err := h.Keep(config.TravelsFileName, cur.Config.TravelsRead, data, w.Last, publish, commit)
 	switch {
-	case errors.As(err, &late):
-		return late.err
-	case errors.Is(err, storage.ErrChanged):
-		return fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrTravelsChanged)
+	case errors.Is(err, ErrKeptChanged):
+		return "", nil, fmt.Errorf("%w, so it wasn't written over: reload the config to read it, then try again", ErrTravelsChanged)
 	case err != nil:
-		return fmt.Errorf("%w: %v", ErrTravelsWrite, err)
+		return "", nil, err
 	}
-	// Replaced: the commit. Nothing from here fails the change.
 	if after != nil {
-		w.note = strings.ReplaceAll(after.Error(), "\n", "; ")
+		note = strings.ReplaceAll(after.Error(), "\n", "; ")
 		a.Log.Warn("mappings.saved.yaml was replaced, but not all of it was kept safe", "problem", after)
 	}
-	a.mu.Lock()
-	ms := a.Mappings.Replace(solved)
-	a.Config, a.Mappings = next, ms
-	// The same engine, so every pattern carries on; each look on a travel
-	// that changed is drawn along the new one from its next frame.
-	a.Engine.SetMappings(ms)
-	a.gen++
-	a.mu.Unlock()
-	a.placesChanged(PlacesChange{By: w.by, Things: w.things, Words: w.words})
-	return nil
+	return note, func() { a.travelsWritten(w) }, nil
 }
 
 // travelsWritten tells the history and the reload listeners, once the
-// change is committed.
-func (a *App) travelsWritten(w *pendingTravels) {
-	a.Journal.Record(journal.Entry{By: w.by, What: journal.Travel, IDs: w.ids, Text: w.text})
+// change is recorded.
+func (a *App) travelsWritten(w TravelsWrite) {
+	a.Journal.Record(journal.Entry{By: w.By, What: journal.Travel, IDs: w.IDs, Text: w.Text})
 	a.obsMu.RLock()
 	fns := append([]func(){}, a.onReload...)
 	a.obsMu.RUnlock()

@@ -597,7 +597,7 @@ func (e *Engine) place(l *stack.Layer) (place, error) {
 		}
 		pitch, ok := e.pitch[area.ID]
 		if !ok { // an implicit run:<id>, controller:<id> or all area
-			pitch = e.areaPitch(area.Pixels)
+			pitch = e.implicitPitch(area.ID, area.Pixels)
 		}
 		return place{area.Pixels, pitch}, nil
 	}
@@ -723,6 +723,24 @@ func (e *Engine) CheckMapping(c render.Common) error {
 	}
 	_, err := e.mapping(nil, &c, e.mappings.Load())
 	return err
+}
+
+// implicitPitch is areaPitch of an implicit area (a strip's own, a
+// controller's, all of the house), worked out once per engine and kept
+// with the sets (Everything's, on a large house, is every light).
+func (e *Engine) implicitPitch(id string, pixels []int32) float64 {
+	key := "area\x00" + id
+	e.placeMu.Lock()
+	defer e.placeMu.Unlock()
+	if p, ok := e.places[key]; ok {
+		return p.pitch
+	}
+	p := &place{pixels: pixels, pitch: e.areaPitch(pixels)}
+	if len(e.places) >= MaxPlaces {
+		clear(e.places)
+	}
+	e.places[key] = p
+	return p.pitch
 }
 
 // areaPitch is the most common pitch among the runs of pixels: px

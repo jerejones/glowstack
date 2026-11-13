@@ -22,7 +22,20 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 )
+
+// Reading, when set (tests), is told the path of every file Load reads,
+// just before it reads it.
+var Reading atomic.Pointer[func(path string)]
+
+// readFile is os.ReadFile, told to Reading first.
+func readFile(path string) ([]byte, error) {
+	if hook := Reading.Load(); hook != nil {
+		(*hook)(path)
+	}
+	return os.ReadFile(path)
+}
 
 // File names in the config and data folders.
 const (
@@ -64,9 +77,13 @@ type Config struct {
 	// ones hide or shadow them (WithSaved).
 	ownPresets    []Preset
 	ownComposites []Composite
-	Presets       []Preset    // presets.yaml then presets.saved.yaml (Saved set)
-	Composites    []Composite // presets.yaml then presets.saved.yaml
-	Shows         []Show      // presets.yaml
+	Presets       []Preset // presets.yaml then presets.saved.yaml (Saved set)
+	// SavedPresetsRead is presets.saved.yaml's bytes as Load read them
+	// (nil: there was no file), so a write can tell that it changed on
+	// disk since (the build's decision 16).
+	SavedPresetsRead []byte
+	Composites       []Composite // presets.yaml then presets.saved.yaml
+	Shows            []Show      // presets.yaml
 	// SavedShows is the data folder's shows.saved.yaml (slice E9b): shows
 	// made or changed in the app. SavedShowsRead is its bytes as Load read
 	// them (nil: there was no file), so a write can tell that it changed on
@@ -120,24 +137,25 @@ func Load(dir, dataDir string) (*Config, error) { return LoadOver(dir, dataDir, 
 func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c := &Config{Dir: dir, DataDir: dataDir}
 	var errs Errors
-	load := func(base, name string, required bool, out any) {
+	load := func(base, name string, required bool, out any) []byte {
 		if base == "" {
-			return
+			return nil
 		}
 		if data, ok := over[name]; ok && base == dataDir {
 			errs = append(errs, decodeFile(name, data, out)...)
-			return
+			return data
 		}
 		path := filepath.Join(base, name)
-		data, err := os.ReadFile(path)
+		data, err := readFile(path)
 		if errors.Is(err, fs.ErrNotExist) && !required {
-			return
+			return nil
 		}
 		if err != nil {
 			errs = append(errs, &Error{Pos: Pos{File: name}, Msg: err.Error()})
-			return
+			return nil
 		}
 		errs = append(errs, decodeFile(name, data, out)...)
+		return data
 	}
 
 	var settings SettingsFile
@@ -156,7 +174,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	load(dir, PalettesFileName, false, &palettes)
 	load(dir, PresetsFileName, false, &presets)
 	load(dataDir, AnchorsFileName, false, &anchors)
-	load(dataDir, SavedPresetsFileName, false, &saved)
+	savedRead := load(dataDir, SavedPresetsFileName, false, &saved)
 	if len(errs) > 0 {
 		return nil, errs
 	}
@@ -169,6 +187,9 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Palettes = palettes.Palettes
 	c.ownPresets, c.ownComposites = presets.Presets, presets.Composites
 	c.setSaved(&saved)
+	if savedRead != nil {
+		c.SavedPresetsRead = savedRead
+	}
 	c.Shows = presets.Shows
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
@@ -243,10 +264,21 @@ func (c *Config) setSaved(saved *PresetsFile) {
 }
 
 // WithSaved is c with saved as the data folder's saved looks in place of
-// the ones it was loaded with, and nothing else changed: the library a
-// library command publishes, without a reload.
-func (c *Config) WithSaved(saved *PresetsFile) *Config {
+// the ones it was loaded with, read from read (the file's bytes as now
+// written), and nothing else changed: the library a library command
+// publishes, without a reload.
+func (c *Config) WithSaved(saved *PresetsFile, read []byte) *Config {
 	out := *c
 	out.setSaved(saved)
+	out.SavedPresetsRead = read
 	return &out
+}
+
+// SavedFile is presets.saved.yaml as Load read it (or a library write
+// left it): an empty file when there was none.
+func (c *Config) SavedFile() (*PresetsFile, error) {
+	if c.SavedPresetsRead == nil {
+		return &PresetsFile{Schema: 1}, nil
+	}
+	return DecodePresetsFile(SavedPresetsFileName, c.SavedPresetsRead)
 }

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
@@ -103,7 +102,7 @@ func (c *Config) loadSavedShows() {
 	if c.DataDir == "" {
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(c.DataDir, SavedShowsFileName))
+	data, err := readFile(filepath.Join(c.DataDir, SavedShowsFileName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}

@@ -66,8 +66,7 @@ func TestARefusedUndoLeavesTheOwnersEdit(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
-	sc.r.send("place.rename", sc.reqGroup("r1", "mixed"), map[string]any{"place": "shed", "name": "Barn"}).must(t)
-	sc.r.send("quick_light", sc.reqGroup("q1", "mixed"), map[string]any{"place": "shed", "color": "white"}).must(t)
+	sc.do("place.rename", "r1", map[string]any{"place": "shed", "name": "Barn"}).must(t)
 	u := r.uiOf()
 	edit := "schema: 1\nnames: [the owner is typing\n"
 	hold := func(string) {
@@ -168,7 +167,7 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 // just before First.
 func TestUndoKeepsAnOrderMadeSince(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
 	first := c.do("place.group", "c1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
 	second := c.do("place.group", "c2", map[string]any{"name": "Second choice", "places": []string{"porch-posts", "tower"}}).must(t).IDs[0]

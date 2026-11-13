@@ -24,7 +24,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { chrome, playwright } from './harness.mjs';
+import { chrome, playwright, goto } from './harness.mjs';
 import { inspect, ready, THRESHOLDS as T } from './sweep/inspect.mjs';
 import { judgeContrast } from './sweep/sweep.mjs';
 
@@ -165,7 +165,7 @@ async function measure(browser, path, w) {
   const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
   const p = await ctx.newPage();
   try {
-    await p.goto(base + path, { waitUntil: 'load' });
+    await goto(p, base + path, { waitUntil: 'load' });
     await p.evaluate(ready, T);
     const out = [];
     for (const motion of ['no-preference', 'reduce']) {
@@ -190,7 +190,7 @@ test('measuring contrast changes no transition or animation, and reads each as i
     const ctx = await browser.newContext({ viewport: { width: SCREEN.width, height: TALL } });
     try {
       const p = await ctx.newPage();
-      await p.goto(base + ROUTES[0].path);
+      await goto(p, base + ROUTES[0].path);
       return await p.evaluate(() => document.documentElement.scrollHeight);
     } finally {
       await ctx.close();

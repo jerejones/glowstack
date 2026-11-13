@@ -47,8 +47,9 @@ func (lv *levels) lock() {
 
 // OnContended has fn told (tests) each time a caller finds one of the
 // app's locks held and waits for it: "dimmers" (the levels, which a
-// change of the house takes first) or "library" (the data folder's
-// config, which a reload and a library write take). nil stops it.
+// change of the house takes first), "library" (the data gate's first
+// mutex, which a reload and every kept file's writer take) or "config"
+// (a.mu, read by the frame loop and Current). nil stops it.
 //
 // fn runs on the waiting caller's goroutine, before it waits, and that
 // caller may already hold other locks (a change of the house holds the
@@ -58,11 +59,25 @@ func (a *App) OnContended(fn func(lock string)) {
 	if fn == nil {
 		a.levels.contended.Store(nil)
 		a.presetsContended.Store(nil)
+		a.configContended.Store(nil)
 		return
 	}
-	dimmers, library := func() { fn("dimmers") }, func() { fn("library") }
+	dimmers, library, config := func() { fn("dimmers") }, func() { fn("library") }, func() { fn("config") }
 	a.levels.contended.Store(&dimmers)
 	a.presetsContended.Store(&library)
+	a.configContended.Store(&config)
+}
+
+// rlockConfig takes a.mu to read (the frame loop's view, Current),
+// telling the hook first when it must wait (OnContended, "config").
+func (a *App) rlockConfig() {
+	if a.mu.TryRLock() {
+		return
+	}
+	if f := a.configContended.Load(); f != nil {
+		(*f)()
+	}
+	a.mu.RLock()
 }
 
 // lockPresets locks the data folder's config (presetMu), telling the

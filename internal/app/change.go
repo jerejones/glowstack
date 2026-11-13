@@ -16,7 +16,10 @@ import (
 // docs/architecture.md): its stack and its dimmers, read and changed as
 // they are at the write. Change holds the dimmers' lock and the stack's
 // lock (in that order, which no other path reverses) from the first read
-// to the commit, so another writer comes wholly before or after it.
+// to the commit, so another writer comes wholly before or after it. The
+// frame loop takes the same two locks, so a change does no file work: a
+// file the app keeps is written under the data gate, before or without
+// the house's locks (kept.go).
 type House struct {
 	a *App
 	// Stack is the stack's transaction: read and change the layers here.
@@ -26,11 +29,6 @@ type House struct {
 	zones   map[string]float64
 	changes []DimmerChange
 	by      []journal.By
-	// places is the overlay the change leaves, written at the commit;
-	// travels, the travels file (one or the other: a change writes one
-	// file of the data folder).
-	places  *pendingPlaces
-	travels *pendingTravels
 	// also are changes to state beyond the house (a screen's try-on),
 	// made at the commit with the house's (Also).
 	also []func()
@@ -67,18 +65,6 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	if err == nil && guard != nil && (h.Stack.Changed() || len(h.changes) > 0 || len(h.also) > 0) {
 		err = guard()
 	}
-	// The overlay's replace is the commit's last step: after it nothing
-	// can refuse, and if it refuses nothing has changed.
-	switch {
-	case err != nil:
-	case h.places != nil && h.travels != nil:
-		// Two renames can't be one commit: no command stages both.
-		err = fmt.Errorf("%w: a change writes places.yaml or mappings.saved.yaml, not both", ErrTravelsWrite)
-	case h.places != nil:
-		err = a.writePlaces(h.places)
-	case h.travels != nil:
-		err = a.writeTravels(h.travels)
-	}
 	nothing := func() {}
 	if err != nil {
 		h.Stack.Abort()
@@ -107,12 +93,6 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	return func() {
 		dimmersDone()
 		stackDone()
-		if h.places != nil {
-			a.placesWritten(h.places)
-		}
-		if h.travels != nil {
-			a.travelsWritten(h.travels)
-		}
 	}, nil
 }
 

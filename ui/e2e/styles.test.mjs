@@ -7,7 +7,7 @@
 // fetches only the Latin font files; bare elements draw on the type scale.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, restFonts, startGlowstack, watch } from './harness.mjs';
+import { VIEWPORTS, chrome, playwright, restFonts, startGlowstack, watch, goto } from './harness.mjs';
 
 // Its two tests read one page: /kit at a desk, which shows every type style (nothing in the type
 // styles asks for a width: tools/kitcss.test.ts), loaded once; the fonts first, as the first load
@@ -33,7 +33,7 @@ describe('the styles tests', { concurrency: 1 }, () => {
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     const seen = watch(page);
-    await page.goto(url, { waitUntil: 'load' });
+    await goto(page, url, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
     kit = { ctx, page, seen };
     return kit;

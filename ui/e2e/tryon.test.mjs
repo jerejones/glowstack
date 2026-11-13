@@ -17,7 +17,7 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
 
 /**
  * topics opens one socket to a server as a screen of its own and keeps the newest copy of every topic:
@@ -212,7 +212,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The other phone loads at a deep path behind the proxy (a sheet over Tonight: the Dimmers sheet; a
       // place is a screen of its own, WP4's P5.1, read in the WP4 case below), and asks for a phone's session.
       const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
-      await other.page.goto(`${base}dimmers`, { waitUntil: 'load' });
+      await goto(other.page, `${base}dimmers`, { waitUntil: 'load' });
       assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
       await other.page.locator('dialog[open] h2').filter({ hasText: 'Dimmers' }).waitFor();
       // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
@@ -238,7 +238,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(!warm(before));
 
       // This phone moves by its tabs: no reload, the title and aria-current follow, focus on the new heading, Back and Forward.
-      await page.goto(base, { waitUntil: 'load' });
+      await goto(page, base, { waitUntil: 'load' });
       await live(page);
       await page.evaluate(() => (window.__stayed = true));
       const tabs = page.getByRole('navigation', { name: 'Tabs' });
@@ -254,13 +254,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.title(), 'Looks · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Looks', 'focus is on the new heading');
       assert.equal(await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current'), 'page');
-      await page.goBack();
+      await leave(page, () => page.goBack());
       await page.waitForURL(base);
       assert.equal(await page.title(), 'Tonight · Glowstack');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Tonight');
       // Tonight's tab is current on Tonight, and Looks' is not (the deleted case read Tonight's: its path is the mount's, '').
       assert.deepEqual([await tabs.getByRole('link', { name: 'Tonight', exact: true }).getAttribute('aria-current'), await tabs.getByRole('link', { name: 'Looks', exact: true }).getAttribute('aria-current')], ['page', null], 'on Tonight, Tonight\'s tab is the current one');
-      await page.goForward();
+      await leave(page, () => page.goForward());
       await page.waitForURL(base + 'looks');
       assert.equal(await page.evaluate(() => window.__stayed), true, 'no reload');
 
@@ -458,7 +458,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const ctx = await browser.newContext({ viewport: { width: 320, height: 844 }, hasTouch: true, isMobile: true });
         try {
           const page = await ctx.newPage();
-          await page.goto(`${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+          await goto(page, `${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
           await live(page);
           const raise = page.locator('[data-dark] button');
           await raise.waitFor();
@@ -602,7 +602,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       if (!hold) await touch('touchEnd');
     };
     try {
-      await page.goto(g.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, g.url + '/v2/', { waitUntil: 'load' });
       await live(page);
       const card = page.locator(`li[data-look="${id}"]`);
       const strip = card.getByRole('slider', { name: /^Brightness of / });
@@ -837,7 +837,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The site document refused: the screen says so, and comes with Try again.
       // Brightness, the look's main settings and See-through are Adjust's (WP6); More settings has the rest.
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await page.goto(`${gs.url}/v2/look/${id}`);
+      await goto(page, `${gs.url}/v2/look/${id}`);
       await page.getByText("The house's settings could not be read").waitFor();
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
@@ -857,7 +857,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
       await bright.waitFor();
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
       await (await undone).finished(); // its answer read before the screen moves on, so the request is not cut off
@@ -867,7 +867,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, 'one undo restores the color and the brightness');
 
       // A second visit: a change from elsewhere shows; a refusal is said at its control, which shows the house's value.
-      await page.goto(`${gs.url}/v2/look/${id}`);
+      await goto(page, `${gs.url}/v2/look/${id}`);
       await bright.waitFor();
       await live(page);
       await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
@@ -900,7 +900,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.move(b.x + b.width * 0.75, y, { steps: 3 });
         await page.clock.runFor(100); // the pacer hands the last step on: it waits behind the first
         await page.evaluate(() => dispatchEvent(new Event('blur')));
-        await page.clock.runFor(1); // the blur is judged a turn later: the gesture lapses
+        await page.clock.runFor(1); // the blur ends the gesture at once (decision 27); the clock moved on anyway
         await until(async () => /^40 percent/.test(await says()), "the abandoned drag shows the house's value");
         await page.mouse.up();
         assert.equal(posts.length, 1, 'only the first step was sent');
@@ -942,7 +942,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const probe = await topics(gs.url);
       const main = probe.get('house')?.looks?.find((l) => l.id === own)?.main ?? [];
       probe.close();
-      await page.goto(`${gs.url}/v2/look/${own}${main.includes('palette') ? '' : '/more'}`);
+      await goto(page, `${gs.url}/v2/look/${own}${main.includes('palette') ? '' : '/more'}`);
       const row = page.getByRole('button', { name: /^Palette/ });
       await row.waitFor();
       await live(page);
@@ -951,7 +951,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('radio', { name: "This look's own colors", checked: true }).waitFor();
       await answered(() => page.getByRole('radio', { name: 'Ember', exact: true }).click());
       await until(async () => (await palette()) === 'ember' || (await palette()) === 'Ember', 'Ember on the house');
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       const back = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
       await (await back).finished();
@@ -1005,7 +1005,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     try {
       // A visit from Tonight's card arrow, then one Undo (E3, E6).
       const { id } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch-rail', params: { speed: '0.6 m/s', brightness: 0.5 } });
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       await live(page);
       await page.locator(`a[href$="look/${id}"]`).first().click();
       await onAdjust(id);
@@ -1033,7 +1033,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Put mine back names the conflict shown (R2).
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
-      await page.goto(`${gs.url}/v2/look/${solid}`);
+      await goto(page, `${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
       await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await api('PATCH', `/api/v1/layers/${solid}`, { params: { color: '#0000ff' } });
@@ -1046,7 +1046,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
-      await page.goto(`${gs.url}/v2/look/${eyes}/eyes-up`);
+      await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
       const surface = page.locator('[data-eyes-surface]');
       await page.getByText('Drag anywhere on the screen.').waitFor();
       await live(page);
@@ -1099,14 +1099,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       const { id: sparkle } = await api('POST', '/api/v1/layers', { effect: 'sparkle', target: 'porch', params: { decay: '2 s' } });
       const cancelled = [];
       const listen = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && cancelled.push(r.postData());
-      await page.goto(`${gs.url}/v2/look/${sparkle}`);
+      await goto(page, `${gs.url}/v2/look/${sparkle}`);
       await onAdjust(sparkle);
       const decay = page.locator('[data-setting="decay"]').getByRole('slider');
       await decay.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const db = await decay.boundingBox();
       page.on('request', listen);
       await touchDrag(db.x + db.width * 0.3, db.y + db.height / 2, db.x + db.width * 0.8, db.y + db.height / 2, { cancel: true });
-      await page.goto(`${gs.url}/v2/look/${sparkle}/eyes-up`);
+      await goto(page, `${gs.url}/v2/look/${sparkle}/eyes-up`);
       await page.getByText('Right is faster').waitFor();
       await live(page);
       await touchDrag(120, 450, 330, 455, { cancel: true });
@@ -1160,7 +1160,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The wheel (R3-M1): a mouse drag, a second color waiting, then a system cancel; the reply comes before
       // anything else can run. The owner hears the cancel in its own task: the waiting color is never sent.
       const { id: hue } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
-      await page.goto(`${gs.url}/v2/look/${hue}/setting?name=color`);
+      await goto(page, `${gs.url}/v2/look/${hue}/setting?name=color`);
       const wheel = page.getByRole('slider', { name: 'Color wheel' });
       await wheel.waitFor();
       await wheel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -1186,11 +1186,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Leaving Tonight mid-drag (R3-M2): a card's brightness dragged by a finger that stays down, the first
       // step in flight and the next waiting; a link to another screen (a card's arrow, to Adjust). Nothing is
       // sent on the next screen.
-      // What the next screen loads is let finish before the case moves on, so no load of its is cut off.
-      const loading = new Set();
-      const began = (r) => !['websocket', 'eventsource'].includes(r.resourceType()) && loading.add(r);
-      const ended = (r) => loading.delete(r);
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
       await card.waitFor();
       await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -1208,9 +1204,6 @@ describe('the try-on', { concurrency: 16 }, () => {
         await finger('touchMove', cb.x + cb.width * 0.7, cy);
         await page.clock.runFor(40);
         assert.equal((await sent()).length, 1, 'one step sent, the next waiting');
-        page.on('request', began);
-        page.on('requestfinished', ended);
-        page.on('requestfailed', ended);
         await page.locator('a[href*="/v2/look/"]').first().click({ force: true });
         await page.waitForURL(/\/v2\/look\/[^/]+$/);
         await first.answer();
@@ -1219,15 +1212,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, { live: true });
       await cdp.detach();
       await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
-      await until(async () => loading.size === 0, 'Adjust has loaded');
-      page.off('request', began);
-      page.off('requestfinished', ended);
-      page.off('requestfailed', ended);
 
       // A stepper held through a window blur (R3-M3), on the paused clock: the first step taken and answered,
       // the window blurs, the hold's time passes: no further step.
       const { id: striped } = await api('POST', '/api/v1/layers', { effect: 'bands', target: 'porch', params: { bands: [{ color: '#ff0000', width: '20 px' }, { color: '#00ff00', width: '20 px' }] } });
-      await page.goto(`${gs.url}/v2/look/${striped}/setting?name=bands`);
+      await goto(page, `${gs.url}/v2/look/${striped}/setting?name=bands`);
       await page.getByRole('button', { name: /Red/ }).first().click();
       const more = page.getByRole('button', { name: /One more/ }).first();
       await more.waitFor();
@@ -1248,22 +1237,18 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // The site document refused (S2), a look not on, and "Try it on this screen first".
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await page.goto(`${gs.url}/v2/look/${eyes}`);
+      await goto(page, `${gs.url}/v2/look/${eyes}`);
       await page.getByText("The house's settings could not be read").waitFor();
-      await page.goto(`${gs.url}/v2/look/${eyes}/eyes-up`);
+      await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
       await page.getByText('Speed could not be read').waitFor();
       assert.equal(await page.getByText('This look has no speed to change.').count(), 0, 'not read is not "no speed"');
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByText('Right is forward').waitFor();
-      // The page's own fetch of the site document (Adjust asks for it whether or not the look is on) is
-      // answered before the next full load, which would otherwise cut it off.
-      const siteRead = page.waitForResponse((r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url()));
-      await page.goto(`${gs.url}/v2/look/no-such-look/time`);
+      await goto(page, `${gs.url}/v2/look/no-such-look/time`);
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
       assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over a look not on');
-      await (await siteRead).finished();
-      await page.goto(`${gs.url}/v2/look/${solid}`);
+      await goto(page, `${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
       await page.getByRole('button', { name: /^More for/ }).click();
       await answered(() => page.getByRole('menuitem', { name: /^Try it on this screen first/ }).click(), 'tryon.start');

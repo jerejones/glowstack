@@ -35,16 +35,14 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 		seen = append(seen, fmt.Sprint(c.By.Kind, ":", c.Reload, c.Things, c.Words, ":", a.Config.Places.Names["yard"]))
 	})
 	// A command's write.
-	unlock := a.LockData()
-	notify, err := a.Change(nil, func(h *House) error {
-		h.SetPlaces(config.Places{Names: map[string]string{"yard": "Garden"}}, nil, journal.API, "API renamed Yard", []string{"yard"}, []string{"name:yard"}, "renamed Yard")
-		return nil
-	})
+	h, unlock := a.LockData()
+	_, told, err := h.SetPlaces(PlacesWrite{Places: config.Places{Names: map[string]string{"yard": "Garden"}}, By: journal.API,
+		Text: "API renamed Yard", IDs: []string{"yard"}, Things: []string{"name:yard"}, Words: "renamed Yard"})
+	unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	notify()
-	unlock()
+	told()
 	// A reload of the same file: watched, with nothing changed.
 	if _, err := a.Reload(); err != nil {
 		t.Fatal(err)
@@ -63,7 +61,9 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 
 // No writer of the overlay can bypass the watch: in this package, every
 // function that puts a config in place (a.Config = …) after New, or
-// replaces places.yaml, also tells the watch (placesChanged). One kind is
+// replaces places.yaml (a Replace or a Keep not named as another kept
+// file; Keep itself is the shared replace, its callers are checked),
+// also tells the watch (placesChanged). One kind is
 // not a writer of places: a library save (SetSavedLook), which puts in
 // place the current config with only its library changed
 // (Config.WithSaved), read and published under the data lock a places
@@ -89,7 +89,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 		}
 		for _, d := range file.Decls {
 			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Body == nil || fn.Name.Name == "New" {
+			if !ok || fn.Body == nil || fn.Name.Name == "New" || fn.Name.Name == "Keep" {
 				continue
 			}
 			writes, replaces, tells, library, shows := false, false, false, false, false
@@ -104,9 +104,14 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 				case *ast.CallExpr:
 					if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
 						switch sel.Sel.Name {
-						case "Replace":
+						case "Replace", "Keep":
 							if x, ok := sel.X.(*ast.SelectorExpr); ok && x.Sel.Name == "Effects" {
 								break // the registry's
+							}
+							if len(n.Args) > 0 {
+								if f, ok := n.Args[0].(*ast.SelectorExpr); ok && f.Sel.Name != "PlacesFileName" {
+									break // another kept file, named
+								}
 							}
 							writes, replaces = true, true
 						case "placesChanged":
@@ -131,7 +136,7 @@ func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
 			}
 		}
 	}
-	if checked < 2 { // writePlaces and swap
+	if checked < 2 { // SetPlaces and swap
 		t.Errorf("found %d writers; the check finds nothing", checked)
 	}
 }

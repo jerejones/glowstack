@@ -106,7 +106,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	site := u.gens.get(u.app).site
 	layers := u.app.Stack.List()
 	h := House{Looks: make([]HouseLook, 0, len(layers))}
-	saved := u.described.all(u.app.Store)
+	saved := u.described.all()
 	cover := make([]coverLook, 0, len(layers))
 	for _, l := range layers {
 		f := u.lookFacts(v, site, l)
@@ -329,7 +329,7 @@ func (u *ui) library() Library {
 	for _, p := range g.site.Patterns {
 		shows[p.ID] = p.Show
 	}
-	saved := u.described.all(u.app.Store)
+	saved := u.described.all()
 	// A look is described as it would be put on Everything.
 	describeLook := func(l stack.Layer, name string) About {
 		l.Target = g.site.Everything
