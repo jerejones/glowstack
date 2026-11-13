@@ -763,6 +763,15 @@ test('a report is the one useGated gives, however a stand-in is named or bound',
   one(sw('', 'report.call(null, onChange)'), without);
   ok(sw('', '() => report(onChange)(!on)'));
   ok(sw('', 'onChange && report(onChange)'));
+  // Review 2, finding 6: (onChange ?? (() => {}))(!on) in Switch ran the callback without the gate:
+  // || and ?? were taken as tests, but they hand their left on. A callback is used only as listed.
+  for (const press of ['() => (onChange ?? (() => {}))(!on)', '() => (onChange || (() => {}))(!on)', 'onChange ?? (() => {})', 'onChange || undefined',
+    '(on ? onChange : undefined)', '() => (0, onChange)(!on)', '() => [onChange][0](!on)', '() => report(() => { saved = onChange; })', '() => report(() => keep(onChange))',
+    '() => report(() => onChange.call(null, !on))', 'Boolean(onChange) ? report(onChange) : undefined', '() => { const f = onChange!; f(!on); }', '`${onChange}`']) one(sw('let saved: unknown; const keep = (x: unknown) => x;', press), without);
+  ok(sw('', '() => report(() => onChange(!on))'));
+  ok(sw('', 'onChange ? report(onChange) : undefined'));
+  ok(sw('', '() => { if (!onChange) return; report(onChange)(!on); }'));
+  ok(sw('', "typeof onChange === 'function' ? report(onChange) : undefined"));
   ok(sw('const g = useGated(gate);', 'g.report(onChange)').replace('<Reasoned reason={reason} guard={guard}>', '<Reasoned reason={reason} guard={guard}><Guarded guard={g.guard}>').replace('</Reasoned>', '</Guarded></Reasoned>'));
   ok(sw('', 'rep(onChange)', "import { useGated as gated } from './control.tsx';\n").replace('useGated(gate)', 'gated(gate)').replace('const { isDisabled, reason, report, guard }', 'const { isDisabled, reason, report: rep, guard }'));
   // useGated is the kit's: a local one of that name holds nothing

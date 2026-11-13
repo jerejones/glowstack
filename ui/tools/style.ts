@@ -1093,10 +1093,12 @@ export function gatedComponents(source: string, t: Tree = parseTree('x.tsx', sou
  * In each component that calls useGated (a function declaration):
  *  - its props are destructured, and each callback (on…) is taken by its
  *    own name, never renamed; the rest of its props goes only to useGated;
- *  - each use of a callback is a test of it being there (&&, ?:, !, a
- *    comparison, typeof, if), or an argument of a report, or inside a
- *    function a report is handed, or a value of the object handed to
- *    useRangeInput with the report beside it. A report is useGated's:
+ *  - each use of a callback is one of these, and nothing else: a test of
+ *    it being there (the left of &&, the condition of ?:, the operand of
+ *    !, typeof or a comparison, an if's condition; not || or ??, which
+ *    hand it on); an argument of a report; the function called, inside a
+ *    function a report is handed (report(() => onChange(x))); or a value
+ *    of the object handed to useRangeInput with the report beside it. A report is useGated's:
  *    the report its result is destructured into, or gate.report on a
  *    gate bound to it, or the first parameter of the step handed to
  *    usePressRepeat with a gate's take. A callback that may run while
@@ -1239,8 +1241,9 @@ export function guardProblems(file: string, source: string, gated?: ReadonlySet<
         for (const r of refsTo(cbEl, fn)) {
           const p = up(r);
           const op = p?.kind === K.BinaryExpression ? field(p, 'operatorToken')?.kind : undefined;
+          // a test of it being there: the value is asked about, never handed on (|| and ?? hand on their left)
           const tested =
-            (op !== undefined && [K.AmpersandAmpersandToken, K.BarBarToken, K.QuestionQuestionToken].includes(op) && unwrap(field(p!, 'left')) === r) ||
+            (op === K.AmpersandAmpersandToken && unwrap(field(p!, 'left')) === r) ||
             (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken].includes(op)) ||
             (p?.kind === K.ConditionalExpression && unwrap(field(p, 'condition')) === r) ||
             (p?.kind === K.PrefixUnaryExpression && (p as unknown as { operator: number }).operator === K.ExclamationToken) ||
@@ -1248,8 +1251,9 @@ export function guardProblems(file: string, source: string, gated?: ReadonlySet<
             (p?.kind === K.IfStatement && unwrap(field(p, 'expression')) === r);
           if (tested) continue;
           if (p?.kind === K.CallExpression && isReport(field(p, 'expression')) && list(p, 'arguments').some((x) => unwrap(x) === r)) continue;
-          // inside a function a report is handed
-          const wrapped = ancestorsOf(r).some((a) => (a.kind === K.ArrowFunction || a.kind === K.FunctionExpression) && up(a)?.kind === K.CallExpression && isReport(field(up(a)!, 'expression')) && list(up(a)!, 'arguments').some((x) => unwrap(x) === a));
+          // called, inside a function a report is handed (report(() => onChange(x)))
+          const calledHere = p?.kind === K.CallExpression && unwrap(field(p, 'expression')) === r;
+          const wrapped = calledHere && ancestorsOf(r).some((a) => (a.kind === K.ArrowFunction || a.kind === K.FunctionExpression) && up(a)?.kind === K.CallExpression && isReport(field(up(a)!, 'expression')) && list(up(a)!, 'arguments').some((x) => unwrap(x) === a));
           if (wrapped) continue;
           // a value of the object handed to useRangeInput beside the report
           const obj = p?.kind === K.ShorthandPropertyAssignment || p?.kind === K.PropertyAssignment ? up(p) : undefined;
