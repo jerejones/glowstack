@@ -9,7 +9,9 @@
 //   node ui/e2e/select/run.mjs [--all] [--plan] [--jobs N] [--summary FILE] [FILE…]
 //
 //   --all      run every file and every route, whatever passed before
-//              (also GLOWSTACK_E2E_ALL=1): the run before a branch lands
+//              (also GLOWSTACK_E2E_ALL=1): the run before a branch lands.
+//              It refuses to start while anything would narrow it
+//              (NARROWING, node's test filters, FILE…), naming it
 //   --plan     say what would run and why, and run nothing
 //   --jobs N   test files run at once, longest first (by each one's last
 //              pass); default JOBS, or GLOWSTACK_E2E_JOBS
@@ -599,6 +601,31 @@ function args(argv) {
   return a;
 }
 
+/**
+ * What narrows a run, which a forced full run (--all, GLOWSTACK_E2E_ALL=1)
+ * refuses rather than inherits: the landing run is the one the selection
+ * stands behind, so it must not be partial because a setting from the
+ * inner loop was left in the shell. Each is something a test file or the
+ * sweep honors (grep their process.env reads to check the list):
+ * SWEEP_ROUTES (sweep.test.mjs, sweep/cli.mjs), PLANTS_ONLY
+ * (sweep-planted.test.mjs), GLOWSTACK_RECORD_TOUCH (kit.test.mjs records
+ * Chrome's touch events instead of comparing them), and node's own test
+ * filters in NODE_OPTIONS. The test files named on the command line are
+ * the run's other filter.
+ */
+export const NARROWING = ['SWEEP_ROUTES', 'PLANTS_ONLY', 'GLOWSTACK_RECORD_TOUCH'];
+const NODE_TEST_FILTER = /(^|\s)(--test-name-pattern|--test-skip-pattern|--test-only|--test-shard)(=|\s|$)/;
+
+/** fullRunProblems lists, for a forced full run, each setting that would narrow it (empty: none). */
+export function fullRunProblems(env, files) {
+  const out = [];
+  for (const k of NARROWING) if (env[k] !== undefined) out.push(`${k} is set (${JSON.stringify(env[k])}): it narrows what runs`);
+  const m = NODE_TEST_FILTER.exec(env.NODE_OPTIONS ?? '');
+  if (m) out.push(`NODE_OPTIONS holds ${m[2]}: node runs only some tests`);
+  if (files.length) out.push(`test files are named (${files.join(', ')}): a full run is every file`);
+  return out;
+}
+
 /** line is the step's last line: what ran, what was skipped as unchanged, how to run it all. */
 export function line(p, { all, ran = true }) {
   const list = (xs) => xs.map(short).join(', ');
@@ -617,6 +644,10 @@ async function main() {
   if (!process.env.PLAYWRIGHT) throw new Error('run.mjs: set PLAYWRIGHT (see scripts/check.sh)');
   if (process.env.GLOWSTACK_JS_COVERAGE) throw new Error('run.mjs: GLOWSTACK_JS_COVERAGE is set; a coverage run is measured with node --test directly, and records nothing');
   const files = a.files.length ? a.files : readdirSync(join(ROOT, 'ui/e2e')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'ui/e2e/' + f);
+  if (a.all) {
+    const problems = fullRunProblems(process.env, a.files);
+    if (problems.length) throw new Error(`run.mjs: a full run (--all, GLOWSTACK_E2E_ALL=1) is the landing check and is never narrowed; unset what narrows it:\n  ${problems.join('\n  ')}`);
+  }
   const root = store();
   const userFilter = process.env.SWEEP_ROUTES !== undefined;
   const digests = new Digests(START_ENV);

@@ -8,6 +8,7 @@
 // directions: what must count as a change, and what may not. Runs without
 // a browser, from scripts/check.sh.
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
+import { checkShipped, Digests, fullRunProblems, IO, keep, line, merged, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -845,4 +846,37 @@ test('a record is digested in the environment the plan read, whatever a build se
     if (was === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = was;
   }
+});
+
+test('a forced full run refuses whatever would narrow it, naming it', () => {
+  // Review 3, finding 1: GLOWSTACK_E2E_ALL=1 with an inherited SWEEP_ROUTES swept one route and said it swept all.
+  const plain = { PATH: '/usr/bin', NODE_OPTIONS: '--max-old-space-size=4096', SWEEP_OUT: '/x/sweep', SWEEP_VERIFY_STYLES: '1', GLOWSTACK_GL: 'software' };
+  assert.deepEqual(fullRunProblems(plain, []), [], 'what changes no choice of tests is not a filter');
+  const narrows = [
+    [{ SWEEP_ROUTES: 'kit' }, /SWEEP_ROUTES/],
+    [{ SWEEP_ROUTES: '' }, /SWEEP_ROUTES/],
+    [{ PLANTS_ONLY: 'faded' }, /PLANTS_ONLY/],
+    [{ GLOWSTACK_RECORD_TOUCH: '1' }, /GLOWSTACK_RECORD_TOUCH/],
+    [{ NODE_OPTIONS: '--test-name-pattern=touch' }, /--test-name-pattern/],
+    [{ NODE_OPTIONS: '--no-warnings --test-skip-pattern sweep' }, /--test-skip-pattern/],
+    [{ NODE_OPTIONS: '--test-only' }, /--test-only/],
+    [{ NODE_OPTIONS: '--test-shard=1/3' }, /--test-shard/],
+  ];
+  for (const [env, named] of narrows) {
+    const p = fullRunProblems({ ...plain, ...env }, []);
+    assert.equal(p.length, 1, JSON.stringify(env));
+    assert.match(p[0], named);
+  }
+  assert.match(fullRunProblems(plain, ['ui/e2e/kit.test.mjs'])[0], /kit\.test\.mjs/, 'files named on the command line');
+});
+
+test('a forced full run with SWEEP_ROUTES set stops before anything runs, saying why', () => {
+  // The real entry point, as a plan (so that, were the refusal gone, nothing would be built or run).
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), '--plan'], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT: '/nonexistent', GLOWSTACK_E2E_ALL: '1', SWEEP_ROUTES: 'kit', GLOWSTACK_E2E_CACHE: join(tmpdir(), 'glowstack-e2e-never-made') },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /never narrowed[\s\S]*SWEEP_ROUTES is set \("kit"\)/);
+  assert.equal(r.stdout, '', 'nothing planned or run');
 });

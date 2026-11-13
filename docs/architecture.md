@@ -3965,7 +3965,9 @@ map and `/api/v1/` unchanged.
   shipped build is checked to be this tree's. The record is kept in the
   repository's git folder, never committed.
   `GLOWSTACK_E2E_ALL=1` runs everything: required once before a branch
-  lands; `run.mjs --plan` says what would run and why;
+  lands, and it refuses to start while anything would narrow it
+  (`SWEEP_ROUTES`, `PLANTS_ONLY`, `GLOWSTACK_RECORD_TOUCH`, node's test
+  filters in `NODE_OPTIONS`, test files named), naming it; `run.mjs --plan` says what would run and why;
   `ui/e2e/select/holes.mjs` checks the records against a coverage of each
   file. The last line says what ran, what was skipped as unchanged, what
   else it skipped and what is not installed. `scripts/check-each.sh BASE`
