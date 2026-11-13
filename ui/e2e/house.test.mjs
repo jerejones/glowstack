@@ -114,6 +114,9 @@ describe('the house', { concurrency: 1 }, () => {
       await reset.click();
       await reset.waitFor({ state: 'detached' });
       await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });
+      // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
+      assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
+      assert.deepEqual(await page.locator('ul[aria-label="Key"] li').allInnerTexts(), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
       const looks = await diag(page, (d) => d.looks());
       const { clearance } = await onScreen(page);
       const room = site.strips.map((_, i) => clearance(i));
@@ -468,7 +471,7 @@ describe('the house', { concurrency: 1 }, () => {
       await page.waitForFunction(() => { const c = document.querySelector('canvas[role="img"]'); return c && window.glowstack.house()?.state === 'drawn' && c.clientWidth > 600 && c.width === Math.round(c.clientWidth * devicePixelRatio); }, null, { timeout: 10_000 });
       await settled(page);
       const wide = await surfaces(page);
-      assert.ok(wide.roofs > 500, `at a desk's width: ${JSON.stringify(wide)}`);
+      assert.ok(wide.roofs > 500 && wide.walls > 50, `at a desk's width: ${JSON.stringify(wide)}`);
       // Back on the phone: Tonight with twelve looks on, then five, two and none (the deleted Tonight cases).
       await page.setViewportSize(opts.viewport);
       await page.locator('[data-shell="phone"]').first().waitFor();
