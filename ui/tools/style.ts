@@ -832,24 +832,6 @@ export const STAYS_LIVE: Record<string, string> = {
   'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
 };
 
-/** callsAround lists the calls whose parentheses enclose index, innermost first: each callee's name and its arguments' text. */
-function callsAround(code: string, from: number, index: number): { name: string; args: string }[] {
-  const out: { name: string; args: string }[] = [];
-  let depth = 0;
-  for (let i = index - 1; i >= from; i--) {
-    const c = code[i];
-    if (c === ')' || c === '}' || c === ']') depth++;
-    else if (c === '(' || c === '{' || c === '[') {
-      if (depth > 0) depth--;
-      else if (c === '(') {
-        const name = /([\w$]+(?:\(\))?)\s*$/.exec(code.slice(Math.max(from, i - 40), i))?.[1] ?? '';
-        out.push({ name, args: code.slice(i, closeOf(code, i)) });
-      }
-    }
-  }
-  return out;
-}
-
 /**
  * Controls in kit components that take no guard (useGated), by component
  * and element, and why each changes no light whatever its state
@@ -861,6 +843,8 @@ export const UNGUARDED: Record<string, string> = {
   'ConfirmDialog.ModalOverlay': 'Escape and a press outside only close it; its answers are Buttons, each with its own guard',
   'Sheet.dialog': "its cancel and close events (Escape, a phone's Back) only close the sheet",
   'Waiting.form': "/kit's demo of a form: its submit counts what reached the page, behind its Button's own guard",
+  'Guarded.span': "the guard itself: what it spreads is the guard's capture handlers (control.tsx), which hold the control inside it",
+  'Reasoned.span': "the guard itself, with the reason's words: what it spreads is the guard's capture handlers (control.tsx)",
 };
 
 /**
@@ -879,188 +863,319 @@ export const ARIA_PASSIVE = new Set(['Dialog', 'DialogTrigger', 'Heading', 'Moda
 /** The native elements that are controls whatever their attributes. */
 const NATIVE_CONTROLS = new Set(['button', 'input', 'select', 'textarea']);
 
-/** A top-level declaration: a function, or a const, let or class, by name, from where it starts to where the next one does. */
-function topLevel(code: string): { name: string; kind: string; start: number; head: number; end: number }[] {
-  const starts = [...code.matchAll(/^(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|const|let|class)\s+(\w+)/gm)];
-  return starts.map((m, k) => ({ name: m[2] ?? '', kind: m[1] ?? '', start: m.index ?? 0, head: (m.index ?? 0) + m[0].length, end: starts[k + 1]?.index ?? code.length }));
+/** A top-level declaration: a function, or a const, let or class, by name, and its node. */
+interface Top { name: string; kind: 'function' | 'const' | 'let' | 'class'; node: Node }
+
+/** topLevel lists a file's top-level declarations. */
+function topLevel(t: Tree): Top[] {
+  const out: Top[] = [];
+  for (const st of list(t.sf, 'statements')) {
+    if (st.kind === SyntaxKind.FunctionDeclaration || st.kind === SyntaxKind.ClassDeclaration) {
+      const name = idText(field(st, 'name'));
+      if (name) out.push({ name, kind: st.kind === SyntaxKind.FunctionDeclaration ? 'function' : 'class', node: st });
+    } else if (st.kind === SyntaxKind.VariableStatement) {
+      const dl = field(st, 'declarationList');
+      const kind = ((dl as unknown as { flags: number }).flags & 2) ? 'const' : 'let';
+      for (const d of list(dl, 'declarations')) {
+        const name = idText(field(d, 'name'));
+        if (name) out.push({ name, kind, node: d });
+      }
+    }
+  }
+  return out;
 }
 
+/** within lists the nodes inside a node, in order (a node's range holds its children's). */
+function within(t: Tree, n: Node): Node[] {
+  return t.all.filter((x) => x !== n && x.pos >= n.pos && x.end <= n.end && x.end > x.pos);
+}
+const ancestorsOf = (n: Node) => { const out: Node[] = []; for (let p = n.parent; p; p = p.parent) out.push(p); return out; };
+
+/** isHook says whether a call's callee is the kit's own hook of that name: imported from its module, this file's own, or free (nothing here declares it). */
+function isHook(t: Tree, call: Node | undefined, name: string, module: RegExp): boolean {
+  if (call?.kind !== SyntaxKind.CallExpression) return false;
+  const c = unwrap(field(call, 'expression'));
+  if (c?.kind !== SyntaxKind.Identifier) return false;
+  const imp = t.importOf(c);
+  if (imp) return imp.name === name && module.test(imp.from);
+  const d = t.decl(c);
+  if (!d) return idText(c) === name;
+  return d.kind === SyntaxKind.FunctionDeclaration && idText(field(d, 'name')) === name && d.parent === t.sf;
+}
+const isGateCall = (t: Tree, n: Node | undefined) => isHook(t, unwrap(n), 'useGated', /(^|\/)control(\.tsx)?$/);
+
 /** kitComponents names every top-level function, const and class in source: drawn elsewhere, each is checked where it is defined. */
-export function kitComponents(source: string): Set<string> {
-  return new Set(topLevel(source).map((d) => d.name));
+export function kitComponents(source: string, t: Tree = parseTree('x.tsx', source)): Set<string> {
+  return new Set(topLevel(t).map((d) => d.name));
 }
 
 /** gatedComponents names the components in source that call useGated: each holds its own guard, wherever it is drawn. */
-export function gatedComponents(source: string): Set<string> {
-  return new Set(topLevel(source).filter((d) => d.kind === 'function' && /\buseGated\(/.test(source.slice(d.head, d.end))).map((d) => d.name));
+export function gatedComponents(source: string, t: Tree = parseTree('x.tsx', source)): Set<string> {
+  return new Set(topLevel(t).filter((d) => d.kind === 'function' && within(t, d.node).some((n) => isGateCall(t, n))).map((d) => d.name));
 }
 
 /**
  * guardProblems: every kit control reports through its guard (F6, the
  * "wiring gap" no walk could see), and nothing in ui/src/kit draws a
- * control any other way. It fails closed: a control it does not
+ * control any other way. It reads TypeScript's tree (ast.ts), each name
+ * bound to its declaration, and fails closed: a form it does not
  * recognize is a problem until it is given a guard or listed.
  *
+ * useGated is the kit's (imported from control.tsx, control.tsx's own, or
+ * named and declared nowhere here); a local binding of that name is not.
  * A control is a JSX element that is a native button, input, select or
  * textarea, a component of react-aria-components that draws one (any but
- * ARIA_PASSIVE, under whatever name it is imported), or any element with
- * an on… handler or type="range". Each must be one of:
+ * ARIA_PASSIVE, under whatever name it is imported), any element with an
+ * on… attribute, type="range", or a spread of attributes (what it spreads
+ * is not read). Each must be one of:
  *  - one of the kit's own gated components (gated: those that call
  *    useGated, in any kit file), which hold their own guard;
  *  - in a component with no guard, one of the kit's own components (own:
  *    every top-level name in a kit file), checked where it is defined;
  *  - inside a Reasoned or Guarded that carries guard={…}, in a component
- *    that calls useGated;
+ *    that calls useGated, or built in a const of the component that is
+ *    drawn inside one;
  *  - listed in UNGUARDED by its component and element, with why it
  *    changes no light;
  *  - in a part listed in PARTS, which is itself drawn only inside a
  *    placed guard in a component that calls useGated.
  * A listed component that takes a guard, or draws no control, is a
  * problem too, so the lists stay true.
- * In each component that calls useGated:
+ * In each component that calls useGated (a function declaration):
  *  - its props are destructured, and each callback (on…) is taken by its
- *    own name, never renamed;
- *  - each callback is only tested for being there, or reaches the caller
- *    through report(…) (or a take()'s report, or useRangeInput given the
- *    report), or is called inside a function that report(…) wraps; a
- *    callback that may run while the control is inert is in STAYS_LIVE,
- *    with its reason;
- *  - each guard useGated gives is placed on a Reasoned or Guarded
- *    (guard={…}: the guard, or what is left of it after taking a handler
- *    out by destructuring), and nowhere else.
+ *    own name, never renamed; the rest of its props goes only to useGated;
+ *  - each use of a callback is a test of it being there (&&, ?:, !, a
+ *    comparison, typeof, if), or an argument of a report, or inside a
+ *    function a report is handed, or a value of the object handed to
+ *    useRangeInput with the report beside it. A report is useGated's:
+ *    the report its result is destructured into, or gate.report on a
+ *    gate bound to it, or the first parameter of the step handed to
+ *    usePressRepeat with a gate's take. A callback that may run while
+ *    the control is inert is in STAYS_LIVE, with its reason;
+ *  - each guard useGated gives (or what is left of it after taking a
+ *    handler out by destructuring) is placed as guard={…} on a Reasoned or
+ *    Guarded, and used nowhere else.
  * React Aria's own refusal and the guard's capture handlers then hold
  * every way an event reaches the control; gestures.test.ts holds the
  * guard's rule.
  */
-export function guardProblems(file: string, source: string, gated: ReadonlySet<string> = gatedComponents(source), own: ReadonlySet<string> = kitComponents(source)): string[] {
+export function guardProblems(file: string, source: string, gated?: ReadonlySet<string>, own?: ReadonlySet<string>, tree?: Tree): string[] {
+  const t = tree ?? parseTree(file, source);
+  gated ??= gatedComponents(source, t);
+  own ??= kitComponents(source, t);
+  const K = SyntaxKind;
   const problems: string[] = [];
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, (m, a: string) => a + m.slice(a.length).replace(/[^\n]/g, ' '));
-  const lineOf = (index: number) => code.slice(0, index).split('\n').length;
-  const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
+  const at = (n: Node, text: string) => problems.push(`${file}:${t.line(n)}: ${text}`);
   const kit = /(^|\/)src\/kit\//.test(file) && file.endsWith('.tsx');
   // what each name imported from react-aria-components is there (Button as AriaButton: AriaButton is Button)
   const aria = new Map<string, string>();
-  for (const imp of code.matchAll(/^import\s+(?!type\b)\{([^}]*)\}\s+from\s+'react-aria-components'/gm)) {
-    for (const part of (imp[1] ?? '').split(',')) {
-      const m = /^\s*(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(part);
-      if (m && !/^\s*type\s/.test(part)) aria.set(m[2] ?? m[1] ?? '', m[1] ?? '');
+  for (const st of list(t.sf, 'statements')) {
+    if (st.kind !== K.ImportDeclaration || str(field(st, 'moduleSpecifier')) !== 'react-aria-components') continue;
+    const clause = field(st, 'importClause');
+    if (!clause || (clause as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+    for (const spec of list(field(clause, 'namedBindings'), 'elements')) {
+      if ((spec as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+      const local = idText(field(spec, 'name')) ?? '';
+      aria.set(local, idText(field(spec, 'propertyName')) ?? local);
     }
   }
-  /** isControl says whether an element (its tag and its attributes' text) draws a control. */
-  const isControl = (tag: string, attrs: string) =>
-    /\bon[A-Z]\w*\s*[=:]|type="range"/.test(attrs) || NATIVE_CONTROLS.has(tag) || (aria.has(tag) && !ARIA_PASSIVE.has(aria.get(tag) ?? ''));
+  const tagOf = (el: Node) => textOf(t, field(el, 'tagName')!);
+  const attrsOf = (el: Node) => list(field(el, 'attributes'), 'properties');
+  const attrName = (a: Node) => (a.kind === K.JsxAttribute ? textOf(t, field(a, 'name')!) : null);
+  const isControl = (el: Node) => {
+    const tag = tagOf(el);
+    if (NATIVE_CONTROLS.has(tag) || (aria.has(tag) && !ARIA_PASSIVE.has(aria.get(tag) ?? ''))) return true;
+    return attrsOf(el).some((a) => (a.kind === K.JsxSpreadAttribute && mayHandle(field(a, 'expression'))) || /^on[A-Z]/.test(attrName(a) ?? '') || (attrName(a) === 'type' && str(field(a, 'initializer')) === 'range'));
+  };
+  /** mayHandle: whether spread attributes can carry a handler. Read where written: an object (on… keys), a choice of two, defined(…) of one; demoAttrs(…) gives data attributes only. Anything else may. */
+  const mayHandle = (e: Node | undefined): boolean => {
+    const x = unwrap(e);
+    if (!x) return true;
+    if (x.kind === K.ObjectLiteralExpression) {
+      return list(x, 'properties').some((prop) => {
+        if (prop.kind === K.SpreadAssignment) return mayHandle(field(prop, 'expression'));
+        const key = keyName(field(prop, 'name'));
+        return key === null || /^on[A-Z]/.test(key);
+      });
+    }
+    if (x.kind === K.ConditionalExpression) return mayHandle(field(x, 'whenTrue')) || mayHandle(field(x, 'whenFalse'));
+    if (isHook(t, x, 'defined', /(^|\/)control(\.tsx)?$/)) return mayHandle(list(x, 'arguments')[0]);
+    if (isHook(t, x, 'demoAttrs', /(^|\/)control(\.tsx)?$/)) return false;
+    return true;
+  };
+  const elements = (n: Node) => within(t, n).filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement);
+  /** guardedAround: the Reasoned or Guarded with guard={…} an element sits in, if any. */
+  const guardedAround = (n: Node) => ancestorsOf(n).some((a) => a.kind === K.JsxElement && /^(Reasoned|Guarded)$/.test(tagOf(field(a, 'openingElement')!)) && attrsOf(field(a, 'openingElement')!).some((x) => attrName(x) === 'guard'));
+  const refsTo = (decl: Node, inside: Node) => within(t, inside).filter((x) => x.kind === K.Identifier && t.decl(x) === decl && x !== field(decl, 'name'));
   const listedUsed = new Set<string>();
-  for (const d of topLevel(code)) {
+  const tops = topLevel(t);
+  for (const d of tops) {
     const name = d.name;
-    const isFn = d.kind === 'function';
-    const open = isFn ? code.indexOf('(', d.head) : d.head;
-    const paramsEnd = isFn ? closeOf(code, open) : d.head;
-    const end = d.end;
-    const body = code.slice(paramsEnd, end);
-    const usesGate = /\buseGated\(/.test(body);
-    if (usesGate && !isFn) {
-      at(d.start, `${name}: a control that calls useGated is a function declaration, so this rule can read it`);
+    const usesGate = within(t, d.node).some((n) => isGateCall(t, n));
+    if (usesGate && d.kind !== 'function') {
+      at(d.node, `${name}: a control that calls useGated is a function declaration, so this rule can read it`);
       continue;
     }
     if (usesGate) {
+      const fn = d.node;
       // the callbacks it takes: on… names in its destructured props, each by its own name
-      const params = code.slice(open + 1, paramsEnd - 1);
-      const dm = /^\s*\{([\s\S]*?)\}\s*:/.exec(params);
-      if (!dm) at(open, `${name}: a control's props are destructured ({ onChange, … }: Props), so this rule can follow each callback`);
-      const destructured = dm?.[1] ?? '';
-      for (const r of destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\s*:\s*(\w+)/g)) at(open, `${name}: ${r[1]} is renamed to ${r[2]}: take a callback by its own name, so this rule can follow it`);
-      const callbacks = [...destructured.matchAll(/(?:^|,)\s*(on[A-Z]\w*)\b/g)].map((x) => x[1] ?? '');
-      for (const cb of callbacks) {
+      const props = list(fn, 'parameters')[0];
+      const pattern = field(props, 'name');
+      const callbacks: Node[] = [];
+      if (pattern?.kind !== K.ObjectBindingPattern) at(props ?? fn, `${name}: a control's props are destructured ({ onChange, … }: Props), so this rule can follow each callback`);
+      for (const el of list(pattern, 'elements')) {
+        const local = field(el, 'name');
+        if (field(el, 'dotDotDotToken')) {
+          // the rest of the props goes only to useGated
+          for (const r of refsTo(el, fn)) {
+            const p = up(r);
+            const toGate = ancestorsOf(r).some((a) => isGateCall(t, a)) && p?.kind !== K.CallExpression || isGateCall(t, p);
+            if (!toGate) at(r, `${name}: the rest of its props (${textOf(t, r)}) goes elsewhere than useGated: take each callback by name, so this rule can follow it`);
+          }
+          continue;
+        }
+        const key = keyName(field(el, 'propertyName')) ?? idText(local);
+        if (!key || !/^on[A-Z]/.test(key)) continue;
+        if (field(el, 'propertyName') && idText(local) !== key) { at(el, `${name}: ${key} is renamed to ${local ? textOf(t, local) : '?'}: take a callback by its own name, so this rule can follow it`); continue; }
+        callbacks.push(el);
+      }
+      // the gates: what each useGated call's result is bound to
+      const reports = new Set<Node>();
+      const takes = new Set<Node>();
+      const gateObjs = new Set<Node>();
+      const gates: { call: Node; guard: Node | null; obj: Node | null }[] = [];
+      for (const n of within(t, fn)) {
+        if (!isGateCall(t, n)) continue;
+        const v = up(n);
+        if (v?.kind !== K.VariableDeclaration || unwrap(field(v, 'initializer')) !== n) { at(n, `${name}: useGated's result is not bound by a const, so this rule cannot follow its guard and report`); continue; }
+        const bind = field(v, 'name');
+        if (bind?.kind === K.Identifier) { gateObjs.add(v); gates.push({ call: n, guard: null, obj: v }); continue; }
+        let guard: Node | null = null;
+        for (const el of list(bind, 'elements')) {
+          if (field(el, 'dotDotDotToken')) { at(el, `${name}: the rest of useGated's result is not followed: take guard and report by name`); continue; }
+          const key = keyName(field(el, 'propertyName')) ?? idText(field(el, 'name'));
+          if (key === 'report') reports.add(el);
+          if (key === 'take') takes.add(el);
+          if (key === 'guard') guard = el;
+        }
+        gates.push({ call: n, guard, obj: null });
+      }
+      const gateProp = (e: Node | undefined, prop: string) => {
+        const x = unwrap(e);
+        if (x?.kind !== K.PropertyAccessExpression || idText(field(x, 'name')) !== prop) return null;
+        const base = unwrap(field(x, 'expression'));
+        const dd = base && base.kind === K.Identifier ? t.decl(base) : null;
+        return dd && gateObjs.has(dd) ? dd : null;
+      };
+      const isReport = (callee: Node | undefined): boolean => {
+        const c = unwrap(callee);
+        if (!c) return false;
+        if (gateProp(c, 'report')) return true;
+        if (c.kind !== K.Identifier) return false;
+        const dd = t.decl(c);
+        if (!dd) return false;
+        if (reports.has(dd)) return true;
+        // the step handed to usePressRepeat with a gate's take: its first parameter is that take's report
+        if (dd.kind !== K.Parameter) return false;
+        const step = dd.parent;
+        if (list(step, 'parameters')[0] !== dd || (step?.kind !== K.ArrowFunction && step?.kind !== K.FunctionExpression)) return false;
+        const call = up(step);
+        if (call?.kind !== K.CallExpression || unwrap(list(call, 'arguments')[0]) !== step || !isHook(t, call, 'usePressRepeat', /(^|\/)Settings(\.tsx)?$/)) return false;
+        const take = unwrap(list(call, 'arguments')[2]);
+        return !!(take && (gateProp(take, 'take') || (take.kind === K.Identifier && takes.has(t.decl(take)!))));
+      };
+      for (const cbEl of callbacks) {
+        const cb = idText(field(cbEl, 'name')) ?? '';
         if (STAYS_LIVE[`${name}.${cb}`]) continue;
-        for (const use of code.slice(paramsEnd, end).matchAll(new RegExp(`(?<![\\w$.])${cb}(?![\\w$])`, 'g'))) {
-          const i = paramsEnd + (use.index ?? 0);
-          const after = code.slice(i + cb.length, i + cb.length + 6);
-          if (/^\s*(?:=(?![=>])|:)/.test(after)) continue; // a JSX attribute's or an object's key, not the callback
-          if (/^\s*(?:&&|\?(?!\.)|!==|===)/.test(after)) continue; // only tested for being there
-          if (/(?:typeof|\bif\s*\()\s*$/.test(code.slice(Math.max(paramsEnd, i - 12), i)) && !/^\s*\??\.?\(/.test(after)) continue;
-          const reported = callsAround(code, paramsEnd, i).some((c) =>
-            c.name === 'report' || c.name === 'take()' || c.name === 'r' || (c.name === 'useRangeInput' && /\breport\b/.test(c.args)));
-          if (!reported) at(i, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
+        for (const r of refsTo(cbEl, fn)) {
+          const p = up(r);
+          const op = p?.kind === K.BinaryExpression ? field(p, 'operatorToken')?.kind : undefined;
+          const tested =
+            (op !== undefined && [K.AmpersandAmpersandToken, K.BarBarToken, K.QuestionQuestionToken].includes(op) && unwrap(field(p!, 'left')) === r) ||
+            (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken].includes(op)) ||
+            (p?.kind === K.ConditionalExpression && unwrap(field(p, 'condition')) === r) ||
+            (p?.kind === K.PrefixUnaryExpression && (p as unknown as { operator: number }).operator === K.ExclamationToken) ||
+            p?.kind === K.TypeOfExpression ||
+            (p?.kind === K.IfStatement && unwrap(field(p, 'expression')) === r);
+          if (tested) continue;
+          if (p?.kind === K.CallExpression && isReport(field(p, 'expression')) && list(p, 'arguments').some((x) => unwrap(x) === r)) continue;
+          // inside a function a report is handed
+          const wrapped = ancestorsOf(r).some((a) => (a.kind === K.ArrowFunction || a.kind === K.FunctionExpression) && up(a)?.kind === K.CallExpression && isReport(field(up(a)!, 'expression')) && list(up(a)!, 'arguments').some((x) => unwrap(x) === a));
+          if (wrapped) continue;
+          // a value of the object handed to useRangeInput beside the report
+          const obj = p?.kind === K.ShorthandPropertyAssignment || p?.kind === K.PropertyAssignment ? up(p) : undefined;
+          const ri = obj?.kind === K.ObjectLiteralExpression ? up(obj) : undefined;
+          if (ri && isHook(t, ri, 'useRangeInput', /(^|\/)rangeInput(\.ts)?$/) && unwrap(list(ri, 'arguments')[0]) === obj) {
+            const rep = list(obj, 'properties').find((x) => keyName(field(x, 'name')) === 'report');
+            const v = rep?.kind === K.ShorthandPropertyAssignment ? field(rep, 'name') : field(rep, 'initializer');
+            if (v && (isReport(v) || gateProp(v, 'report'))) continue;
+          }
+          at(r, `${name}: ${cb} reaches the caller without the guard: pass it through report(${cb}) (useGated), so an inert control reports nothing`);
         }
       }
       // each guard placed on a Reasoned or Guarded, and nowhere else
-      const gates = [...body.matchAll(/(?:const|let)\s+(?:\{[^}]*\bguard\b[^}]*\}|(\w+))\s*=\s*useGated\(/g)];
-      const refs = gates.map((g) => (g[1] ? `${g[1]}.guard` : 'guard'));
-      // what is left of a guard after a handler is taken out of it: const { onClickCapture: _c, ...rest } = guard;
-      for (const r of [...refs]) for (const x of body.matchAll(new RegExp(`\\.\\.\\.(\\w+)\\s*\\}\\s*=\\s*${r.replace('.', '\\.')}\\s*;`, 'g'))) refs.push(x[1] ?? '');
-      const esc = (r: string) => r.replace('.', '\\.');
-      const placedOn = (r: string) => [...body.matchAll(new RegExp(`\\bguard=\\{\\s*${esc(r)}\\b`, 'g'))].map((u) => {
-        const tagStart = body.lastIndexOf('<', u.index ?? 0);
-        return /^<(\w+)/.exec(body.slice(tagStart))?.[1] ?? '';
-      });
-      gates.forEach((g, k) => {
-        const r = refs[k] ?? 'guard';
-        const derived = refs.slice(gates.length);
-        const places = [r, ...derived].flatMap(placedOn);
-        if (!places.some((t) => t === 'Reasoned' || t === 'Guarded')) at(paramsEnd + (g.index ?? 0), `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${r}})`);
-        for (const t of places) if (t !== 'Reasoned' && t !== 'Guarded') at(paramsEnd + (g.index ?? 0), `${name}: the guard is handed to <${t}>: place it on a Reasoned or Guarded only, so this rule can see what it holds`);
-      });
-      for (const u of body.matchAll(/\{\.\.\.(\w+(?:\.guard)?)\}/g)) if (refs.includes(u[1] ?? '')) at(paramsEnd + (u.index ?? 0), `${name}: the guard is spread onto an element: place it on a Reasoned or Guarded (guard={…})`);
+      for (const g of gates) {
+        const uses: Node[] = [];
+        if (g.guard) uses.push(...refsTo(g.guard, fn));
+        if (g.obj) uses.push(...within(t, fn).filter((x) => x.kind === K.PropertyAccessExpression && gateProp(x, 'guard') === g.obj));
+        let placed = false;
+        const label = g.obj ? `${idText(field(g.obj, 'name'))}.guard` : 'guard';
+        for (let k = 0; k < uses.length; k++) {
+          const u = uses[k]!;
+          const p = up(u);
+          if (p?.kind === K.JsxExpression && p.parent?.kind === K.JsxAttribute && attrName(p.parent) === 'guard') {
+            const el = p.parent.parent?.parent;
+            const tag = el ? tagOf(el) : '';
+            if (tag === 'Reasoned' || tag === 'Guarded') placed = true;
+            else at(u, `${name}: the guard is handed to <${tag}>: place it on a Reasoned or Guarded only, so this rule can see what it holds`);
+            continue;
+          }
+          if (p?.kind === K.JsxSpreadAttribute) { at(u, `${name}: the guard is spread onto an element: place it on a Reasoned or Guarded (guard={…})`); continue; }
+          // what is left of a guard after a handler is taken out of it: const { onClickCapture: _c, ...rest } = guard;
+          if (p?.kind === K.VariableDeclaration && field(p, 'name')?.kind === K.ObjectBindingPattern) {
+            const rest = list(field(p, 'name'), 'elements').find((x) => field(x, 'dotDotDotToken'));
+            if (rest) { uses.push(...refsTo(rest, fn)); continue; }
+          }
+          at(u, `${name}: the guard is used other than placed (guard={…} on a Reasoned or Guarded), so this rule cannot see what it holds`);
+        }
+        if (!placed) at(g.call, `${name}: the guard useGated gives is not placed: put it on the Reasoned or Guarded around the control (guard={${label}})`);
+      }
     }
     if (!usesGate && !kit) continue;
     // every control: one of the kit's own gated components, inside a placed guard, or in a listed component
-    const spans: [number, number][] = [];
-    for (const t of body.matchAll(/<(Reasoned|Guarded)\b/g)) {
-      const s0 = t.index ?? 0;
-      const e0 = tagEnd(body, s0);
-      if (!/\bguard=\{/.test(body.slice(s0, e0))) continue;
-      let depth = 1;
-      let close = body.length;
-      for (const x of body.slice(e0).matchAll(new RegExp(`<(/?)${t[1]}\\b`, 'g'))) {
-        if (x[1]) depth--;
-        else if (!/\/>\s*$/.test(body.slice(e0 + (x.index ?? 0), tagEnd(body, e0 + (x.index ?? 0))))) depth++;
-        if (depth === 0) {
-          close = e0 + (x.index ?? 0);
-          break;
-        }
-      }
-      spans.push([s0, close]);
-    }
-    const inside = (i: number) => spans.some(([a, b]) => i > a && i < b);
-    for (const t of body.matchAll(/<([A-Za-z][\w.]*)\b/g)) {
-      const s0 = t.index ?? 0;
-      const tag = t[1] ?? '';
+    for (const el of elements(d.node)) {
+      const tag = tagOf(el);
       if (tag === 'Reasoned' || tag === 'Guarded') continue;
-      const attrs = body.slice(s0, tagEnd(body, s0));
-      if (!isControl(tag, attrs)) continue;
+      if (!isControl(el)) continue;
       if (!aria.has(tag) && gated.has(tag)) continue; // the kit's own gated control: its guard is inside it
       const part = !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && PARTS[tag] !== undefined;
       if (!part && !usesGate && !aria.has(tag) && !NATIVE_CONTROLS.has(tag) && own.has(tag)) continue; // the kit's own component: checked where it is defined
       if (!usesGate) {
         if (part) {
-          at(paramsEnd + s0, `${name}: <${tag}> is drawn with no guard: it has none of its own (PARTS), so draw it inside a Reasoned or Guarded with guard={…} in a component that calls useGated`);
+          at(el, `${name}: <${tag}> is drawn with no guard: it has none of its own (PARTS), so draw it inside a Reasoned or Guarded with guard={…} in a component that calls useGated`);
           continue;
         }
         if (UNGUARDED[`${name}.${tag}`] !== undefined || PARTS[name] !== undefined) {
           listedUsed.add(PARTS[name] !== undefined ? name : `${name}.${tag}`);
           continue;
         }
-        at(paramsEnd + s0, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name}.${tag} in UNGUARDED (tools/style.ts) with why it changes no light`);
+        at(el, `${name}: <${tag}> is a control with no guard: give ${name} useGated and put the control inside its guard, or list ${name}.${tag} in UNGUARDED (tools/style.ts) with why it changes no light`);
         continue;
       }
+      if (guardedAround(el)) continue;
       // built in a const of the component's (const strip = (…) => <…>) that is drawn inside a guarded element
-      const holder = [...body.slice(0, s0).matchAll(/\bconst\s+(\w+)\s*=\s*/g)].reverse().find((h) => {
-        const from = (h.index ?? 0) + h[0].length;
-        let i = from;
-        while (i < body.length && body[i] !== ';') i = /[({[]/.test(body[i] as string) ? closeOf(body, i) : i + 1;
-        return s0 < i;
-      });
-      const drawnInside = holder?.[1] !== undefined && [...body.matchAll(new RegExp(`\\b${holder[1]}\\b`, 'g'))].some((u) => (u.index ?? 0) !== holder.index && inside(u.index ?? 0));
-      if (!inside(s0) && !drawnInside) at(paramsEnd + s0, `${name}: <${tag}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
+      const holder = ancestorsOf(el).find((a) => a.kind === K.VariableDeclaration && ancestorsOf(a).includes(d.node));
+      if (holder && refsTo(holder, d.node).some((u) => guardedAround(u))) continue;
+      at(el, `${name}: <${tag}> acts outside the guard: put it inside the Reasoned or Guarded that carries guard={…}`);
     }
   }
   // the lists stay true: a listed component defined here draws a control of its own and takes no guard
   for (const listed of [...Object.keys(UNGUARDED), ...Object.keys(PARTS)]) {
     const component = listed.split('.')[0] ?? '';
-    const d = topLevel(code).find((x) => x.name === component);
+    const d = tops.find((x) => x.name === component);
     if (!kit || !d) continue;
-    if (gatedComponents(source).has(component)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but ${component} calls useGated: take it off the list`);
-    else if (!listedUsed.has(listed)) at(d.start, `${listed} is listed in UNGUARDED or PARTS but draws no such control: take it off the list`);
+    if (gated.has(component) || within(t, d.node).some((n) => isGateCall(t, n))) at(d.node, `${listed} is listed in UNGUARDED or PARTS but ${component} calls useGated: take it off the list`);
+    else if (!listedUsed.has(listed)) at(d.node, `${listed} is listed in UNGUARDED or PARTS but draws no such control: take it off the list`);
   }
   return problems;
 }
@@ -1101,10 +1216,13 @@ function main(ui: string): number {
     for (const m of text.matchAll(/(['"`])(--[\w-]+)\1/g)) if (m[2]) fromTS.add(m[2]);
   }
   // the kit's own gated controls, in every kit file: each holds its own guard wherever it is drawn
-  const kitFiles = [...texts].filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
-  const gated = new Set(kitFiles.flatMap(([, t]) => [...gatedComponents(t)]));
-  const own = new Set(kitFiles.flatMap(([, t]) => [...kitComponents(t)]));
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...grammarProblems(f, text), ...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text, gated, own)]));
+  // every script read at once (ast.ts: one round trip to TypeScript's process)
+  const scripts = [...texts].filter(([f]) => !f.endsWith('.css'));
+  const trees = new Map(parseTrees(scripts).map((t) => [t.file, t]));
+  const kitFiles = scripts.filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
+  const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
+  const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...grammarProblems(f, text), ...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))]));
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {

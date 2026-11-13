@@ -623,3 +623,66 @@ test('grammarProblems: a stylesheet stays in the grammar its readers accept', ()
   ];
   for (const [css, why] of bad) assert.match(grammarProblems('a.css', css).join('\n'), why, css);
 });
+
+// Review 1, finding 6: a local identity function named r stood in for the guard's report, and
+// passed, because the rule authorized the name. Each report is now the one useGated gives.
+test('a report is the one useGated gives, however a stand-in is named or bound', () => {
+  const one = (src: string, why: RegExp) => {
+    const p = guardProblems('src/kit/X.tsx', src);
+    assert.ok(p.length >= 1, `${src}\npassed`);
+    assert.match(p.join('\n'), why, src);
+  };
+  const ok = (src: string) => assert.deepEqual(guardProblems('src/kit/X.tsx', src), [], src);
+  const sw = (before: string, press: string, extra = '') => `${extra}export function Switch({ on, onChange, ...gate }: SwitchProps) {
+  const { isDisabled, reason, report, guard } = useGated(gate);
+  ${before}
+  return <Reasoned reason={reason} guard={guard}>{() => <AriaSwitch isSelected={on} onPress={${press}} />}</Reasoned>;
+}`;
+  const without = /onChange reaches the caller without the guard/;
+  one(sw('', 'r(onChange)', 'const r = (fn: () => void) => fn;\n'), without); // the reviewer's
+  one(sw('const r = (fn: () => void) => fn;', 'r(onChange)'), without);
+  one(sw('const again = report;', 'again(onChange)'), without);
+  one(sw('const f = (report: (x: unknown) => unknown) => report(onChange);', 'f((x) => x)'), without);
+  one(sw('const cb = onChange;', 'report(cb)'), without);
+  one(sw('', '() => onChange?.(!on)'), without);
+  one(sw('', '{ ...{ onChange } }.onChange'), without);
+  one(sw('const { report: rep } = useOther();', 'rep(onChange)'), without);
+  one(sw('', 'report.call(null, onChange)'), without);
+  ok(sw('', '() => report(onChange)(!on)'));
+  ok(sw('', 'onChange && report(onChange)'));
+  ok(sw('const g = useGated(gate);', 'g.report(onChange)').replace('<Reasoned reason={reason} guard={guard}>', '<Reasoned reason={reason} guard={guard}><Guarded guard={g.guard}>').replace('</Reasoned>', '</Guarded></Reasoned>'));
+  ok(sw('', 'rep(onChange)', "import { useGated as gated } from './control.tsx';\n").replace('useGated(gate)', 'gated(gate)').replace('const { isDisabled, reason, report, guard }', 'const { isDisabled, reason, report: rep, guard }'));
+  // useGated is the kit's: a local one of that name holds nothing
+  one(sw('', 'report(onChange)', 'const useGated = (g: unknown) => ({ isDisabled: false, reason: null, report: (f: unknown) => f, guard: {} });\n'), /<AriaSwitch> is a control with no guard/);
+  one(sw('', 'report(onChange)', "import { useGated } from './fake.ts';\n"), /<AriaSwitch> is a control with no guard/);
+  // the stepper's: the step handed to usePressRepeat with a gate's take
+  const stepper = (take: string) => `export function Stepper({ onChange, ...gate }: StepperProps) {
+  const { report, guard } = useGated(gate);
+  const lessGate = useGated({ disabled: null });
+  const less = usePressRepeat((r) => r(onChange)(1), lessGate.inert, ${take});
+  return <Reasoned reason={null} guard={guard}><Guarded guard={lessGate.guard}><AriaButton {...less} /></Guarded></Reasoned>;
+}`;
+  ok(stepper('lessGate.take'));
+  one(stepper('other.take'), without);
+  one(stepper('() => (f: unknown) => f'), without);
+  // useRangeInput, with the gate's report beside the callbacks
+  const range = (args: string) => `export function Slider({ onChange, ...gate }: SliderProps) {
+  const { report, guard } = useGated(gate);
+  const { gripProps } = useRangeInput(${args});
+  return <Reasoned reason={null} guard={guard}><div {...gripProps} /></Reasoned>;
+}`;
+  ok(range('{ report, onChange }'));
+  one(range('{ onChange }'), without);
+  one(range('{ report: (f: unknown) => f, onChange }'), without);
+  one(range('{ report, onChange }').replace('useRangeInput(', 'useOtherInput('), without);
+  // the guard: placed, and used nowhere else
+  one(sw('const g = guard;', 'report(onChange)').replace('guard={guard}', 'guard={g}'), /used other than placed/);
+  one(sw('keep(guard);', 'report(onChange)'), /used other than placed/);
+  // the rest of the props goes only to useGated
+  one(sw('', 'report(onChange)').replace('<AriaSwitch isSelected={on}', '<AriaSwitch {...gate} isSelected={on}'), /the rest of its props \(gate\) goes elsewhere/);
+  // a spread the rule cannot read is a control
+  one(`export function Plain({ more }: P) { return <div {...more} />; }`, /Plain: <div> is a control with no guard/);
+  assert.deepEqual(guardProblems('src/kit/X.tsx', "export function Plain({ live }: P) { return <div {...(live ? { role: 'status' } : {})} />; }"), [], 'a spread read where written, with no handler');
+  one("export function Plain({ f }: P) { return <div {...{ onClick: f }} />; }", /Plain: <div> is a control with no guard/);
+  one("export function Plain({ f }: P) { return <div {...{ ['on' + 'Click']: f }} />; }", /Plain: <div> is a control with no guard/);
+});
