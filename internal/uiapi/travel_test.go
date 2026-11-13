@@ -7,6 +7,7 @@ package uiapi
 import (
 	"bytes"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,17 +79,20 @@ func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
 		sc.do("travel.save", "c"+k.name, map[string]any{"travel": id, "def": k.now, "version": tr.Version}).must(t)
 		sc.do("travel.rename", "r"+k.name, map[string]any{"travel": id, "name": k.name + " " + string(rune('A'+i))}).must(t)
 	}
-	// One is deleted; a look on it stays on.
-	gone := ids["Ripple"]
+	// Two are deleted, a flow and another kind (the code differs: a
+	// flow's id leaves the flows for a mapping of each strip by itself); a
+	// look on one stays on.
+	gone, goneFlow := ids["Ripple"], ids["Roof wave"]
 	look := r.pushLook("yard", "gradient", map[string]any{"mapping": gone})
 	sc.yes("travel.delete", "d", map[string]any{"travel": gone, "version": r.site().travel(t, gone).Version}).must(t)
+	sc.do("travel.delete", "e", map[string]any{"travel": goneFlow, "version": r.site().travel(t, goneFlow).Version}).must(t)
 	r.stop()
 
 	r2 := newRig(t, rigOptions{data: r.data})
 	s := r2.site()
 	for i, k := range kinds {
 		id := ids[k.name]
-		if id == gone {
+		if id == gone || id == goneFlow {
 			if s.hasTravel(id) {
 				t.Errorf("deleted %s is listed after a restart", id)
 			}
@@ -99,8 +103,10 @@ func TestATravelOfEachKindSurvivesARestart(t *testing.T) {
 			t.Errorf("%s after a restart: %+v", k.name, tr)
 		}
 	}
-	if mp, ok := r2.a.Current().Mappings.Get(gone); !ok || mp.Kind != config.KindLocal {
-		t.Errorf("the deleted travel's id after a restart: %+v", mp)
+	for _, id := range []string{gone, goneFlow} {
+		if mp, ok := r2.a.Current().Mappings.Get(id); !ok || mp.Kind != config.KindLocal {
+			t.Errorf("the deleted travel %s's id after a restart: %+v", id, mp)
+		}
 	}
 	if _, on := r2.a.Stack.Get(look); !on {
 		t.Error("a look on a deleted travel was dropped at the restart")
@@ -146,6 +152,9 @@ func TestALookThatIsOnFollowsItsSavedPath(t *testing.T) {
 	f1 := r.frame()
 	if bytes.Equal(f1["shed"], f0["shed"]) {
 		t.Error("the show's cue on the saved travel did not follow it")
+	}
+	if !bytes.Equal(f1["yard"], f0["yard"]) {
+		t.Error("a look on another travel changed when front-sweep was saved")
 	}
 	if !r.site().travel(t, "front-sweep").ChangedHere {
 		t.Error("a config travel saved here is not Changed here")
@@ -291,6 +300,7 @@ func TestTravelHandles(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	down := sc.do("travel.save", "d", map[string]any{"name": "Falling", "def": map[string]any{"kind": "axis", "direction": []any{0, 0, -1}}}).must(t).IDs[0]
+	around := sc.do("travel.save", "a", map[string]any{"name": "Round", "def": map[string]any{"kind": "angular", "center": []any{5, 5}, "lap": "20 m", "angle": "90 deg"}}).must(t).IDs[0]
 	route := sc.do("travel.save", "r", map[string]any{"name": "Walk", "def": map[string]any{"kind": "route", "points": []any{"shed-se", []any{0, 0}}, "closed": false}}).must(t).IDs[0]
 	s := r.site()
 	flow := s.travel(t, "front-sweep").Handle
@@ -314,6 +324,11 @@ func TestTravelHandles(t *testing.T) {
 	pin := s.travel(t, "around-gate").Handle
 	if pin.Kind != "pin" || pin.Start == nil || pin.Start.Node != "gate-w" || pin.Forward != "Out from the pin" {
 		t.Errorf("a pin's handle: %+v", pin)
+	}
+	round := s.travel(t, around).Handle
+	if round.Kind != "around" || round.Start == nil || round.Start.At == nil || round.Start.At.X != 5 || round.Start.At.Y != 5 ||
+		round.Lap != 20 || round.Angle != 90 || round.Forward != "Counter-clockwise, seen from above" {
+		t.Errorf("an angular travel's handle: %+v", round)
 	}
 	walk := s.travel(t, route).Handle
 	if walk.Kind != "route" || len(walk.Points) != 2 || walk.Points[0].Node != "shed-se" || walk.Points[1].At == nil || walk.Closed || walk.Lap <= 0 {
@@ -430,5 +445,44 @@ func TestATravelThatFellBackIsRepairedUnderItsID(t *testing.T) {
 	}
 	if mp, _ := r.a.Current().Mappings.Get("lost"); mp.Kind != config.KindRadial {
 		t.Errorf("repaired, it is drawn as %s", mp.Kind)
+	}
+}
+
+// Duplicate makes a travel made here with the same definition, which no
+// look uses; move puts it in the lists' order; undo takes each back: the
+// order as it was, and the copy deleted (its id travels each strip by
+// itself).
+func TestTravelDuplicateAndMove(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	order := func() []string {
+		var ids []string
+		for _, tr := range r.site().Travels {
+			ids = append(ids, tr.ID)
+		}
+		return ids
+	}
+	before := order()
+	copyID := sc.do("travel.duplicate", "d", map[string]any{"travel": "front-sweep"}).must(t).IDs[0]
+	c, orig := r.site().travel(t, copyID), r.site().travel(t, "front-sweep")
+	if c.Name != "Front sweep 2" || c.Source != "saved" || c.Version != orig.Version {
+		t.Errorf("the copy: %+v", c)
+	}
+	duplicated := order()
+	sc.do("travel.move", "m", map[string]any{"travel": copyID, "before": "front-sweep"}).must(t)
+	if got := order(); slices.Index(got, copyID) != slices.Index(got, "front-sweep")-1 {
+		t.Errorf("moved before front-sweep, the order is %v", got)
+	}
+	sc.do("undo", "u1", nil).must(t)
+	if got := order(); strings.Join(got, " ") != strings.Join(duplicated, " ") {
+		t.Errorf("the move undone, the order is %v, was %v", got, duplicated)
+	}
+	sc.do("undo", "u2", nil).must(t)
+	if got := order(); strings.Join(got, " ") != strings.Join(before, " ") {
+		t.Errorf("both undone, the order is %v, was %v", got, before)
+	}
+	if mp, _ := r.a.Current().Mappings.Get(copyID); mp == nil || mp.Kind != config.KindLocal {
+		t.Errorf("the undone copy's id: %+v", mp)
 	}
 }
