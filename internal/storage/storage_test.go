@@ -5,6 +5,8 @@
 package storage
 
 import (
+	"github.com/jerejones/glowstack/internal/clock"
+
 	"errors"
 	"os"
 	"path/filepath"
@@ -49,30 +51,80 @@ func TestWriteFileAtomicFailureKeepsOld(t *testing.T) {
 	}
 }
 
+// A saver saves at once, then at most once an interval: triggers in
+// between are one save, when the interval has passed on its clock. Close
+// saves what is pending, and nothing is saved after it.
+//
+// When a save is due is read off the clock's timers, not off the saves:
+// a timer the clock has reached is gone from it when Advance returns,
+// while its save runs in a goroutine of its own, so the absence of a save
+// a moment later would prove nothing.
 func TestSaverDebounces(t *testing.T) {
-	var saves atomic.Int32
-	s := NewSaver(50*time.Millisecond, func() error { saves.Add(1); return nil }, nil)
-	for range 20 {
-		s.Trigger()
-		time.Sleep(time.Millisecond)
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	saved := make(chan struct{}, 4)
+	s := NewSaver(50*time.Millisecond, func() error { saved <- struct{}{}; return nil }, nil).On(clk)
+	waiting := func(want int, what string) {
+		t.Helper()
+		if n := clk.Waiting(); n != want {
+			t.Fatalf("%s: %d saves waiting, want %d", what, n, want)
+		}
 	}
-	time.Sleep(150 * time.Millisecond)
-	// The first trigger saves immediately; the rest collapse into one.
-	if n := saves.Load(); n < 1 || n > 2 {
-		t.Errorf("saves = %d, want 1–2", n)
-	}
-	before := saves.Load()
 	s.Trigger()
+	<-saved // the first, at once
+	for range 19 {
+		s.Trigger()
+	}
+	waiting(1, "19 triggers within the interval")
+	clk.Advance(49 * time.Millisecond)
+	waiting(1, "a moment before the interval had passed")
+	clk.Advance(time.Millisecond)
+	waiting(0, "the interval passed")
+	<-saved // the other 19, as one
+	s.Trigger()
+	waiting(1, "a trigger within the next interval")
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if saves.Load() != before+1 {
-		t.Errorf("close didn't flush: %d → %d", before, saves.Load())
+	waiting(0, "closed")
+	<-saved // close saved the pending change
+	s.Trigger()
+	waiting(0, "a trigger after close")
+	select {
+	case <-saved:
+		t.Fatal("saved after close")
+	default:
 	}
-	s.Trigger() // after close: ignored
-	time.Sleep(60 * time.Millisecond)
-	if saves.Load() != before+1 {
-		t.Errorf("saved after close")
+}
+
+// Settle returns only once no timer of the saver's is armed and each one
+// that fired has run its callback to the end: a save due at once, a timer
+// Flush stopped, and one the clock reached.
+func TestSaverSettles(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	var saves atomic.Int32
+	s := NewSaver(time.Hour, func() error { saves.Add(1); return nil }, nil).On(clk)
+	s.Settle() // nothing armed
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"a save due at once", func() {}},
+		{"a timer Flush stopped", func() {
+			if err := s.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a timer the clock reached", func() { clk.Advance(time.Hour) }},
+	} {
+		n := saves.Load()
+		s.Trigger()
+		step.do()
+		s.Settle()
+		if saves.Load() != n+1 || clk.Waiting() != 0 {
+			t.Fatalf("%s: settled with %d saves of %d, %d timers armed", step.what, saves.Load(), n+1, clk.Waiting())
+		}
 	}
 }
 
@@ -84,21 +136,22 @@ func TestSaverFlushNothingToDo(t *testing.T) {
 	}
 }
 
+// A save that fails is reported, and the change is saved by the next
+// flush.
 func TestSaverRetriesAfterError(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
 	var fail atomic.Bool
 	fail.Store(true)
-	var errs atomic.Int32
+	errs := make(chan error, 1)
 	s := NewSaver(0, func() error {
 		if fail.Load() {
 			return errors.New("disk full")
 		}
 		return nil
-	}, func(error) { errs.Add(1) })
+	}, func(err error) { errs <- err }).On(clk)
 	s.Trigger()
-	time.Sleep(20 * time.Millisecond)
-	if errs.Load() != 1 {
-		t.Fatalf("errors = %d", errs.Load())
-	}
+	<-errs
 	fail.Store(false)
 	if err := s.Flush(); err != nil {
 		t.Errorf("flush after error: %v", err)

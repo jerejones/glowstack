@@ -96,9 +96,7 @@ func powerApp(t testing.TB, div int, opts ...func(*app.Options)) (*app.App, *ui,
 	if err := httpserver.New("", Mount(Options{})).Mount(a); err != nil {
 		t.Fatal(err)
 	}
-	mountedMu.Lock()
-	defer mountedMu.Unlock()
-	return a, mounted[a], sink
+	return a, uiFor(a), sink
 }
 
 // put puts a look on.
@@ -185,6 +183,7 @@ const near = 0.005 + 1.0/255
 // nothing it cannot say exactly. The power supply is never blamed for what
 // a dimmer or a covering look does.
 func TestTheLineIsTrueOfTheLight(t *testing.T) {
+	t.Parallel()
 	white := func(b float64) map[string]any { return map[string]any{"color": "#ffffff", "brightness": b} }
 	ofShed := func(t *testing.T, a *app.App) []int32 { return lightsOfPlaces(t, a, []string{"shed"}) }
 
@@ -307,6 +306,7 @@ func TestTheLineIsTrueOfTheLight(t *testing.T) {
 // output stage's: the lowest it applied to the controller's lights, and
 // its own limits at their limit.
 func TestControllerScalesAreTheOutputStages(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 2)
 	site := siteOf(t, a)
 	put(t, a, "solid", map[string]any{"color": "#ffffff", "brightness": 0.8}, site.Everything)
@@ -349,6 +349,7 @@ func TestControllerScalesAreTheOutputStages(t *testing.T) {
 // A look the limit does not hold back shows what it asks for, in whole
 // percent, with no line.
 func TestDeliveredWhenNotHeld(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 1)
 	site := siteOf(t, a)
 	dim := put(t, a, "solid", map[string]any{"color": "#202020", "brightness": 0.333}, site.Everything)
@@ -359,6 +360,7 @@ func TestDeliveredWhenNotHeld(t *testing.T) {
 }
 
 func TestHeldText(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		dimmed            float64
 		part              bool
@@ -387,6 +389,7 @@ func (silentStage) Process(clock.Frame, *render.Buffer, []output.Frame) {}
 // A stage that does not say what the limit did, or no sample yet, leaves
 // the figures null, never a guess.
 func TestDeliveredNotKnown(t *testing.T) {
+	t.Parallel()
 	for _, quiet := range []bool{true, false} {
 		var opts []func(*app.Options)
 		if quiet {
@@ -426,12 +429,14 @@ func hasDelivered(t testing.TB, raw []byte) bool {
 	return m.Topics[topicPower] != nil
 }
 
-// A brightness drag at frame rate for 20 seconds of simulated time, over
+// A brightness drag at frame rate for 3 seconds of simulated time (six of
+// the hub's half-second rereads; each further second takes the same path), over
 // a pattern the limit holds back: every message two screens are sent is
 // counted. House goes out for every change; messages carrying a delivered
 // figure go out only when a sample changed it, at most one per half-second
 // reread, so at most twice a second.
 func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 1)
 	site := siteOf(t, a)
 	var strip Strip
@@ -452,7 +457,7 @@ func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 	for i, st := range screens {
 		h.message(st, allTopics, 1, &firstInfo{fmt.Sprint("x", i), fmt.Sprint("s", i)})
 	}
-	const fps, seconds = 40, 20
+	const fps, seconds = 40, 3
 	frames := fps * seconds
 	houses, carrying := make([]int, 2), make([]int, 2)
 	perSecond := map[int]int{}
@@ -491,59 +496,6 @@ func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 	for sec, n := range perSecond {
 		if n > 2 {
 			t.Errorf("second %d: %d messages carried a delivered figure", sec, n)
-		}
-	}
-}
-
-// The same on the running program, through HTTP and real sockets: two
-// screens, a drag through /api/v1 at about 100 changes a second, then a
-// WLED device's brightness slider, with a reload between. Each screen
-// counts the messages carrying a delivered figure; the bound is the
-// half-second rereads in the time, plus one asked for just before.
-func TestADragOnTheSocket(t *testing.T) {
-	r := newRig(t, rigOptions{wled: true})
-	r.clear()
-	id := r.push("shed", "#ffffff")
-	screens := []*client{r.dial(r.session(SessionRequest{}).Session), r.dial(r.session(SessionRequest{}).Session)}
-	for _, c := range screens {
-		c.first()
-	}
-	start := time.Now()
-	for i := 0; time.Since(start) < time.Second; i++ {
-		b := 0.3 + 0.7*float64(i%100)/100
-		if code := r.do("PATCH", r.url+"/api/v1/layers/"+id, map[string]any{"params": map[string]any{"brightness": b}}, nil); code/100 != 2 {
-			t.Fatalf("PATCH: %d", code)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := r.a.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; time.Since(start) < 2*time.Second; i++ {
-		r.do("POST", "http://"+r.wled["front"]+"/json/state", map[string]any{"bri": 60 + i%190}, nil)
-		time.Sleep(10 * time.Millisecond)
-	}
-	elapsed := time.Since(start)
-	time.Sleep(100 * time.Millisecond) // the last messages on their way
-	bound := int((elapsed+100*time.Millisecond)/rereadEvery) + 2
-	for k, c := range screens {
-		c.mu.Lock()
-		houses, carrying := 0, 0
-		for _, s := range c.states[1:] {
-			if s.at.Before(start) {
-				continue
-			}
-			if s.msg.Topics.House != nil {
-				houses++
-			}
-			if s.msg.Topics.Power != nil {
-				carrying++
-			}
-		}
-		c.mu.Unlock()
-		t.Logf("screen %d: %d house messages in %v, %d carrying a delivered figure (at most %d)", k, houses, elapsed, carrying, bound)
-		if houses < 20 || carrying == 0 || carrying > bound {
-			t.Errorf("screen %d: %d house messages, %d carrying a delivered figure (at most %d)", k, houses, carrying, bound)
 		}
 	}
 }

@@ -16,33 +16,14 @@ import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
 import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
 import { Shape } from './Shape.tsx';
-import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, readOverride, TOUCH_QUERY, type Device, type Override } from './shell.ts';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, TOUCH_QUERY, type Device } from './shell.ts';
 import styles from './App.module.css';
 
 const DesktopShell = lazy(() => import('../studio/DesktopShell.tsx'));
 const KitPage = lazy(() => import('../kit/KitPage.tsx'));
 
-const OVERRIDE_KEY = 'glowstack.shell';
-
-/**
- * readShellOverride takes ?shell= from the address the app was opened at
- * and keeps it for the tab's session, so it survives moving around and a
- * reload. Storage that refuses is not an error: the override then lasts
- * until the page is reloaded.
- */
-function readShellOverride(): Override {
-  const asked = readOverride(location.search);
-  try {
-    if (asked === null) sessionStorage.removeItem(OVERRIDE_KEY);
-    else if (asked) sessionStorage.setItem(OVERRIDE_KEY, asked);
-    const kept = sessionStorage.getItem(OVERRIDE_KEY);
-    return kept === 'phone' || kept === 'desktop' ? kept : null;
-  } catch {
-    return asked ?? null;
-  }
-}
-
-const override = readShellOverride();
+// ?shell= is kept for the tab's session (app/shell.ts, keepOverride).
+const override = keepOverride(location.search, () => sessionStorage);
 const wide = matchMedia(DESKTOP_QUERY);
 const touch = matchMedia(TOUCH_QUERY);
 

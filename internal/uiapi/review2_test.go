@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"sync"
 	"testing"
-	"time"
 )
 
 // F5a review 2's four findings, each as a test.
@@ -18,6 +17,7 @@ import (
 // id, so it is older than the records; the same id with a newer seq is
 // not the same id, and is refused.
 func TestAForgottenScreenIDNeverRunsAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	first := sc.req("first")
@@ -41,6 +41,7 @@ func TestAForgottenScreenIDNeverRunsAgain(t *testing.T) {
 // R1, no session. A forgotten id stays forgotten for the whole boot: past
 // what can be kept, a new id is refused, never an old one run again.
 func TestAForgottenScriptIDNeverRunsAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	first := CommandRequest{ID: "script-first"}
 	r.send("quick_light", first, map[string]any{"place": "porch", "color": "white"}).must(t)
@@ -61,6 +62,7 @@ func TestAForgottenScriptIDNeverRunsAgain(t *testing.T) {
 // color in G. A's undo asks first: B changed a value A set, whoever changed
 // the look last.
 func TestALaterEditHidesNoConflict(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	a, b := r.screen("A"), r.screen("B")
@@ -94,14 +96,16 @@ func TestALaterEditHidesNoConflict(t *testing.T) {
 // R3. A command with no session is judged from its arrival: one that waits
 // for the command lock past its 4 s is refused, and changes nothing.
 func TestAScriptsDeadlineCountsFromArrival(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	u.commands.Lock()
+	waits := contended(func(fn func()) { u.hooks.commandsContended.Store(&fn) })
 	done := make(chan answer)
 	go func() {
 		done <- r.send("quick_light", CommandRequest{}, map[string]any{"place": "porch", "color": "white"})
 	}()
-	time.Sleep(100 * time.Millisecond) // it arrived, and waits for the lock
+	<-waits // it arrived, and waits for the lock
 	u.clock.skew.Add(commandMaxAge.Milliseconds() + 100)
 	u.commands.Unlock()
 	(<-done).refused(t, "stale")
@@ -114,6 +118,7 @@ func TestAScriptsDeadlineCountsFromArrival(t *testing.T) {
 // the name each command records is read safely, and every change is
 // recorded under one of the names it had.
 func TestARenameDuringCommands(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 	reqs := make([]CommandRequest, 20)

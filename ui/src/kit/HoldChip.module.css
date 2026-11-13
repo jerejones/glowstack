@@ -18,7 +18,6 @@
   font-weight: var(--weight-semibold);
   cursor: pointer;
   user-select: none;
-  touch-action: manipulation; /* a finger that moves scrolls the page, as from any control */
   transition: background-color var(--dur-step);
 }
 

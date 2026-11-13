@@ -16,6 +16,7 @@ import (
 // On examples/fictional the front zone is everything (so it is named
 // "Everything") and the porch zone the porch.
 func TestDimmerRaise(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	shed := r.push("shed", "#ff0000")
 	yard := r.push("yard", "#00ff00")
@@ -87,6 +88,7 @@ func TestDimmerRaise(t *testing.T) {
 // The rule on its own, for any lights: what the try-on form and the light
 // path use.
 func TestRaiseFor(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	porch, _ := r.a.Current().Layout.Area("porch")

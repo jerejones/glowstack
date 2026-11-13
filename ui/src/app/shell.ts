@@ -39,6 +39,28 @@ export function readOverride(search: string): Override | undefined {
   return undefined;
 }
 
+/** OVERRIDE_KEY is where the tab's session keeps ?shell=. */
+export const OVERRIDE_KEY = 'glowstack.shell';
+
+/**
+ * keepOverride takes ?shell= from the address the app was opened at and
+ * keeps it for the tab's session (storage, sessionStorage), so it survives
+ * moving around and a reload; ?shell=auto forgets it. Storage that refuses
+ * is not an error: the override then lasts until the page is reloaded.
+ */
+export function keepOverride(search: string, storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): Override {
+  const asked = readOverride(search);
+  try {
+    const kept = storage();
+    if (asked === null) kept.removeItem(OVERRIDE_KEY);
+    else if (asked) kept.setItem(OVERRIDE_KEY, asked);
+    const v = kept.getItem(OVERRIDE_KEY);
+    return v === 'phone' || v === 'desktop' ? v : null;
+  } catch {
+    return asked ?? null;
+  }
+}
+
 /** PHONE_SIDE: a touch device whose shorter side is under this, in CSS px, is a phone at any rotation. */
 export const PHONE_SIDE = 600;
 

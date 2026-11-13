@@ -115,3 +115,22 @@ export function placeSub(r: PlaceRow, flat: boolean): string {
   if (r.showing && !r.condition) parts.push(r.showing.name);
   return parts.join(' · ');
 }
+
+/** chosenPlace is the one place a look is on, when its place is exactly one target with nothing excepted; else null. */
+export function chosenPlace(place: { targets?: readonly { id: string }[] | null; except?: readonly unknown[] | null } | null | undefined): string | null {
+  if (!place || (place.targets?.length ?? 0) !== 1 || (place.except?.length ?? 0) !== 0) return null;
+  return place.targets?.[0]?.id ?? null;
+}
+
+/**
+ * parentOfChosen is the row the list of places opens when it is reopened
+ * on a chosen strip (run:<strip id>): of the rows that hold that strip,
+ * the one with the fewest strips, the nearest, not Everything (the first
+ * of them in the list on a tie). Null for a chosen place, or a strip no
+ * row holds.
+ */
+export function parentOfChosen(rows: readonly { id: string; strips: readonly { id: string }[] }[], chosen: string | null): string | null {
+  if (!chosen?.startsWith('run:')) return null;
+  const holding = rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen));
+  return [...holding].sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null;
+}

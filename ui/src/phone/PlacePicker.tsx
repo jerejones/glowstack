@@ -35,7 +35,7 @@ import { changeTryOn, useLock } from '../app/lock.ts';
 import { useShownTryOn } from '../app/putting.ts';
 import { useEdits } from '../app/edits.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
+import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
 import { useSite } from '../app/useSite.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
@@ -60,20 +60,18 @@ export function PlacePicker() {
   const [asked, setAsked] = useState<string | null>(null);
   const look = useShownTryOn()?.looks?.[0] ?? null;
   const close = () => closeTo(pathTo('try'));
-  const chosen = look && (look.place.targets?.length ?? 0) === 1 && (look.place.except?.length ?? 0) === 0 ? look.place.targets?.[0]?.id : null;
+  const chosen = chosenPlace(look?.place);
   const rows = site ? placeRows(site, house?.looks, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
-  // The place that holds it with the fewest strips: the nearest, not Everything.
-  const parentOfChosen = chosen?.startsWith('run:')
-    ? (rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen)).sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null)
-    : null;
+  // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
+  const parent = parentOfChosen(rows, chosen);
   useEffect(() => {
     if (opened.current || !look || rows.length === 0) return;
     opened.current = true;
-    if (parentOfChosen) setOpen(parentOfChosen);
+    if (parent) setOpen(parent);
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
-  }, [look, rows.length, parentOfChosen]);
+  }, [look, rows.length, parent]);
   const busy = edits.busy('place');
   const why = !lights.live ? lights.reason : lock;
 

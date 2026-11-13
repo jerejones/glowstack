@@ -60,7 +60,7 @@ import { Menu } from '../kit/Overlays.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { clearEdits, refuse, track, useEdits } from '../app/edits.ts';
+import { clearEdits, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
 import { useBrightness } from '../app/useBrightness.ts';
 import { useSeed } from '../app/useSeed.ts';
@@ -190,7 +190,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
-  const wait = !main.busy && (edits.pending || lock) ? (lock ?? WORDS.waitForChange) : null;
+  const wait = putOnHeld(main.busy, edits, lock);
 
   return (
     <div className={styles.screen}>

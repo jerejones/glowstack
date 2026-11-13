@@ -95,13 +95,20 @@ export function closeTo(parent: string): void {
   else navigate(parent, { replace: true });
 }
 
+/** currentLocation is where the app is now. */
+export function currentLocation(): Location {
+  return loc;
+}
+
+/** onLocation calls fn whenever the app moves, until the function it returns is called. */
+export function onLocation(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 /** useLocation reads where the app is, and redraws when it moves. */
 export function useLocation(): Location {
-  return useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
-    () => loc,
-  );
+  return useSyncExternalStore(onLocation, currentLocation);
 }

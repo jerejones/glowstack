@@ -29,17 +29,17 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
   const key = JSON.stringify(query);
   const done = useRef<string | null>(null);
   const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
-  const wants = Boolean(query['look'] || query['pattern']);
+  const wants = Boolean(query.look || query.pattern);
   useEffect(() => {
     if (done.current === key || !wants || mine === undefined || !lights.live) return;
     done.current = key;
     const item = mine.tryon?.looks?.[0];
-    const what = query['look'] ? { look: query['look'] } : { pattern: query['pattern'] ?? '' };
-    const place = query['on'] ? { place: onPlace(query['on']) } : {};
+    const what = query.look ? { look: query.look } : { pattern: query.pattern ?? '' };
+    const place = query.on ? { place: onPlace(query.on) } : {};
     // A try-on is open: a look chosen with ?swap=1 (the look in the sentence) takes its place, through
     // the lock, which refuses it while anything is unresolved; any other link leaves the try-on as it is.
     if (item) {
-      if (query['swap'] === '1') changeTryOn('look', { item: item.item, ...what });
+      if (query.swap === '1') changeTryOn('look', { item: item.item, ...what });
       navigate(pathTo('try'), { replace: true });
       return;
     }

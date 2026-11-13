@@ -69,14 +69,14 @@ export function usePointerDrag(o: PointerDragOptions) {
   };
 
   // The first touchmove is the moment the browser decides.
-  const onTouchMove = useCallback(() => feed({ type: 'touchmove' }, last.current), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const touchMove = useCallback(() => feed({ type: 'touchmove' }, last.current), []); // eslint-disable-line react-hooks/exhaustive-deps
   const ref = useCallback(
     (node: HTMLElement | null) => {
-      el.current?.removeEventListener('touchmove', onTouchMove);
+      el.current?.removeEventListener('touchmove', touchMove);
       el.current = node;
-      node?.addEventListener('touchmove', onTouchMove, { passive: true });
+      node?.addEventListener('touchmove', touchMove, { passive: true });
     },
-    [onTouchMove],
+    [touchMove],
   );
 
   const at = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });

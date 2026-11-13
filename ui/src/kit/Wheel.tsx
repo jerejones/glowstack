@@ -177,6 +177,7 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
             drag.ref(node);
           }}
           className={cx(styles.disc, isDisabled && styles.off)}
+          data-drag
           style={vars({ '--size': `${size}px`, '--x': tx, '--y': ty, '--c': cssColor(...rgb) })}
           onPointerDown={drag.onPointerDown}
           onPointerMove={drag.onPointerMove}

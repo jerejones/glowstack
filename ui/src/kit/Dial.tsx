@@ -129,6 +129,7 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
               drag.ref(node);
             }}
             className={styles.dial}
+            data-drag
             style={vars({ '--x': Math.sin(rad), '--y': -Math.cos(rad), '--deg': `${deg}deg` })}
             onPointerDown={(e) => {
               if ((e.target as Element).closest('button')) return; // the number types it

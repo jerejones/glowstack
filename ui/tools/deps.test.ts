@@ -10,15 +10,15 @@ const list = (names: string[]) => Object.fromEntries(names.map((n) => [n, '1.0.0
 const pkg = { dependencies: list(RUNTIME), devDependencies: list(DEV) };
 const lock = { packages: { '': pkg } };
 
-test('the four and the six pass', () => {
+test('the listed dependencies pass', () => {
   assert.deepEqual(manifestProblems(pkg, lock), []);
 });
 
-test('a fifth runtime dependency fails, in package.json or the lockfile', () => {
+test('a runtime dependency not on the list fails, in package.json or the lockfile', () => {
   const more = { ...pkg, dependencies: list([...RUNTIME, 'clsx']) };
   assert.equal(manifestProblems(more, lock).length, 1);
   assert.equal(manifestProblems(pkg, { packages: { '': more } }).length, 1);
-  assert.match(manifestProblems(more, lock)[0] ?? '', /clsx is not allowed/);
+  assert.match(manifestProblems(more, lock)[0] ?? '', /clsx is not on the list/);
 });
 
 test('a missing or extra dev dependency fails', () => {
@@ -62,7 +62,13 @@ test('CSS @import counts', () => {
   assert.deepEqual(specifiers(`@import "./tokens.css"; @import url('some-pkg/x.css');`), ['./tokens.css', 'some-pkg/x.css']);
 });
 
-test('only the four and their subpaths may be imported', () => {
+test('a test file may import a dev dependency; product code may not', () => {
+  assert.deepEqual(importProblems('src/kit/x.test.tsx', `import { Window } from 'vite';`), []);
+  assert.equal(importProblems('src/kit/x.tsx', `import { Window } from 'vite';`).length, 1);
+  assert.equal(importProblems('src/kit/x.test.tsx', `import { y } from 'clsx';`).length, 1);
+});
+
+test('only the runtime dependencies and their subpaths may be imported', () => {
   assert.deepEqual(importProblems('a.tsx', `import { x } from 'react-aria-components'; import 'three/addons/x.js';`), []);
   for (const bad of ['react-aria', 'react-stately', '@internationalized/date', 'react-aria-components-extra']) {
     assert.equal(importProblems('a.tsx', `import { x } from '${bad}';`).length, 1, bad);

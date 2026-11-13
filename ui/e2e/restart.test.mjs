@@ -2,16 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The phone with the server stopped and started again (package WP3; the
-// build's decisions, section 11, item 5). A try-on left for Tonight stays
+// The phone with the server stopped and started again (R1; package WP3,
+// the build's decisions, section 11, item 5; slices F3b, F4b): the one
+// chain for "the server gone and back". A try-on left for Tonight stays
 // as the cool bar above the tabs and comes back whole. With the server
-// stopped the house grays, the bar says it is reconnecting and no control
-// that changes the lights can be used. After the restart, Undo reads
+// stopped the house freezes and is painted gray, the screen goes stale,
+// the bar says it is reconnecting and stays in view when the screen is
+// scrolled, no control that changes the lights can be used (Undo says
+// the gate's reason), and the tabs still move, to a screen loaded after
+// the first paint too. Widened to a desk's width while the server answers,
+// a Workshop page has the top bar, its skip link first, and its last
+// button where the mockup puts it, and a page that is not there says so
+// and leads back; on the phone, at each width, one navigation named Tabs,
+// and a page that is not there and a desk job each say so and lead back
+// (what the shells file held; every other way a shell draws a page is the
+// sweep's). After the restart the house is in color again
+// without a reload, nothing that changes the lights is sent, Undo reads
 // "Nothing to undo" with the restart's line, and the try-on says it was
-// lost.
+// lost. The reconnecting bar says nothing while connected, says in full
+// how the house looked and why while lost, and gives the server's own
+// words when it comes back serving as many screens as it can (the deleted
+// socket case's sixteen others); the page reports no error of its own.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEWPORTS, chrome, playwright, startGlowstack } from './harness.mjs';
+import { join } from 'node:path';
+import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch } from './harness.mjs';
+
+// On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
+const SMALL = join(ROOT, 'examples/fictional');
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -25,6 +43,14 @@ after(async () => {
   await browser?.close();
 });
 
+const until = async (fn, what, ms = 15_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+  assert.fail(`timed out: ${what}`);
+};
 const live = (page, timeout = 20_000) =>
   page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 
@@ -48,55 +74,286 @@ async function reach(page, press, url, { needsLive = true } = {}) {
 }
 const tonight = (u) => u.pathname.endsWith('/v2/');
 
+/**
+ * wayBack moves the page, in the same document (as Forward would), to path, a screen with one way on
+ * (Message: a page that is not there, or a desk job on the phone), and holds what the deleted shells
+ * cases read there: the heading, the words in main (the rule's are page.test.ts's; this is Message
+ * rendering them), and that pressing the way back leads to the mount, whose heading is home. The router moves in the press
+ * itself (React Aria's RouterProvider), so where the page is after the click is settled. A way back
+ * that leads nowhere fails here, after the page is put back at the mount for what follows.
+ */
+async function wayBack(page, path, heading, line, way, home) {
+  await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, path);
+  await page.locator('main h1').filter({ hasText: heading }).waitFor();
+  const words = await page.locator('main').innerText();
+  await page.getByRole('link', { name: way, exact: true }).click();
+  const at = await page.evaluate(() => location.pathname);
+  if (!at.endsWith('/v2/')) await page.evaluate(() => { history.pushState(null, '', '/v2/'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.locator('main h1').filter({ hasText: home }).waitFor();
+  assert.match(words, line, `${path}: the words in main`);
+  assert.ok(at.endsWith('/v2/'), `${path}: "${way}" pressed, and the page is at ${at}, not the mount`);
+}
+
+/** colored counts the pixels of the house's picture that are not gray: lit light, as a person sees it. */
+async function colored(page) {
+  const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
+  return page.evaluate(async (src) => {
+    const img = new Image();
+    await new Promise((ok) => { img.onload = ok; img.src = 'data:image/png;base64,' + src; });
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    let n = 0;
+    for (let k = 0; k < d.length; k += 4) if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 40) n++;
+    return n;
+  }, png);
+}
+
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
-  let gs = await startGlowstack();
+  let gs = await startGlowstack(SMALL);
   const first = gs;
   const ctx = await browser.newContext(VIEWPORTS[0]);
+  const link = await socketSwitch(ctx); // what the page sends on its socket
+  const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed below
   try {
     const page = await ctx.newPage();
+    const seen = watch(page); // the page's own errors, read at the end
+    // The reconnecting bar (ConnectionBar: the phone's column has one, a sheet another).
+    const connBar = page.locator('[role="status"][data-shell]').first();
+    const sent = [];
+    page.on('request', (r) => { if (r.method() !== 'GET') sent.push(new URL(r.url()).pathname); });
     // Put one look on, so Undo has a step.
-    await page.goto(gs.url + '/v2/try?look=hearth-glow&on=porch', { waitUntil: 'load' });
+    await page.goto(gs.url + '/v2/try?look=warm-white&on=porch', { waitUntil: 'load' });
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
-    const undo = page.getByRole('button', { name: /^Undo: Take Hearth glow off Porch/ });
+    const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Porch/ });
     await undo.waitFor();
 
     // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.
-    await page.goto(gs.url + '/v2/try?look=signal-amber&on=shed', { waitUntil: 'load' });
+    await page.goto(gs.url + '/v2/try?look=candy-stripes&on=shed', { waitUntil: 'load' });
     await page.getByRole('button', { name: /^Shed/ }).waitFor();
     await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
     await page.goBack(); // to Tonight, keeping the try-on
-    const bar = page.getByRole('link', { name: /^Trying on Signal amber/ });
+    const bar = page.getByRole('link', { name: /^Trying on Candy stripes/ });
     await bar.waitFor();
     await reach(page, () => bar.click({ timeout: 2_000 }), /\/try$/);
-    await page.getByRole('button', { name: /^Signal amber/ }).waitFor();
+    await page.getByRole('button', { name: /^Candy stripes/ }).waitFor();
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await undo.waitFor();
+    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().framesApplied > 0, null, { timeout: 30_000 });
+    const lit = await colored(page);
+    assert.ok(lit > 20, `the house is lit in color: ${lit} pixels`);
+    await page.evaluate(() => { window.__sameDocument = true; });
+
+    // The shells' widths and Tonight's gap, as drawn (the deleted shells and Tonight cases; review
+    // 4, finding 4): the phone is a centered column at most 480 px wide, and the favorites start at
+    // least 16 px below the last card (read below, on a screen too short for the favorites to be
+    // pushed down: one card here leaves room). Read once the layout holds still for two frames in a row.
+    const column = () => page.locator('[data-column]').evaluate((c) => { const r = c.getBoundingClientRect(); return { width: Math.round(r.width), left: Math.round(r.left) }; });
+    const gap = () => page.evaluate(async () => {
+      const read = () => {
+        const looks = [...document.querySelectorAll('main [data-look]')];
+        const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
+        return looks.length && favs ? favs.getBoundingClientRect().top - looks.at(-1).getBoundingClientRect().bottom : null;
+      };
+      for (let was = read(); ;) {
+        await new Promise((ok) => requestAnimationFrame(ok));
+        const now = read();
+        if (now === was) return now;
+        was = now;
+      }
+    });
+    assert.deepEqual(await column(), { width: 390, left: 0 }, '390 px: the column is the window');
+    // and at the deleted case's widths: 320, 768 and 899 px.
+    for (const width of [320, 768, 899]) {
+      await page.setViewportSize({ width, height: VIEWPORTS[0].viewport.height });
+      await page.locator('[data-shell="phone"]').first().waitFor();
+      assert.deepEqual(await column(), { width: Math.min(width, 480), left: Math.round((width - Math.min(width, 480)) / 2) }, `${width} px: the column is at most 480 px, centered`);
+      // The phone's one navigation landmark, by its name (the deleted case's "is the phone", which loaded
+      // the page at each width). A width inside the phone's range renders nothing again by itself, so
+      // it is read as resized, then the current tab is tapped, as a person may: the app goes where it is
+      // (navigate replaces the entry) and draws the shell again at this width. The press commits before it returns.
+      const tabs = page.getByRole('navigation', { name: 'Tabs' });
+      assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs`);
+      // Where the page is in its history: the entries, and this entry's place (a push after a Back replaces the
+      // forward entry, so the count alone can stay the same; the router numbers each entry it makes).
+      const entry = () => page.evaluate(() => [history.length, history.state?.glowstack?.idx]);
+      const entries = await entry();
+      await tabs.getByRole('link', { name: 'Tonight', exact: true }).click();
+      assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs, drawn again at this width`);
+      // A tap on the current tab adds no entry to the history (the deleted shells case; router.ts replaces it).
+      assert.deepEqual(await entry(), entries, `${width} px: the current tab tapped, and the history moved on ([entries, this entry's place])`);
+    }
+
+    // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('[data-shell="desktop"]').first().waitFor();
+    // At a desk, on a Workshop page: the top bar and no tab bar; the skip link is the first Tab stop, on
+    // screen while it has the keyboard, and Enter puts the keyboard on the screen; the last button leads
+    // home, 156 px at the right edge (real Tab order and flex layout).
+    // (the desk's top bar has no way there: moved as Forward would move it, in the same document)
+    await page.evaluate(() => { history.pushState(null, '', 'workshop'); dispatchEvent(new PopStateEvent('popstate')); });
+    await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
+    assert.equal(await page.getByRole('banner').count(), 1);
+    assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
+    // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1280, 1279 and 900 below.
+    const brand = page.getByRole('banner').getByText('Glowstack', { exact: true });
+    assert.ok((await brand.count()) === 1 && (await brand.isVisible()), '1440 px: the brand\'s name shows');
+    await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
+    await page.keyboard.press('Tab');
+    const skipLink = page.getByRole('link', { name: 'Skip to the screen' });
+    assert.equal(await skipLink.evaluate((a) => a === document.activeElement), true, 'the skip link is the first Tab stop');
+    assert.ok((await skipLink.boundingBox()).y >= 0, 'and it is on screen while it has the keyboard');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
+    const last = page.getByRole('link', { name: 'The house' });
+    assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
+    const lb = await last.boundingBox();
+    assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    // A page that is not there, at a desk: its words in main, and its way back works (the deleted not-found case).
+    await wayBack(page, 'nope/at/all', 'There’s no page here', /no page at “\/nope\/at\/all”/, 'Go to the studio', 'Studio');
+    // and at the deleted case's widths: the mark alone at 900 and 1279 px, the name from 1280.
+    for (const [width, word] of [[1280, true], [1279, false], [900, false]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('[data-shell="desktop"]').first().waitFor();
+      await page.getByRole('banner').waitFor();
+      assert.ok((await brand.count()) === 1 && (await brand.isVisible()) === word, `${width} px: ${word ? 'the brand\'s name shows' : 'the mark alone, no name'}`);
+    }
+    await page.setViewportSize(VIEWPORTS[0].viewport);
+    await page.locator('[data-shell="phone"]').first().waitFor();
+    // On the phone: a place that is not there, and a desk job (the deleted not-found and desk-job cases).
+    await wayBack(page, 'place/no-such-place', 'There’s no such place', /“no-such-place” isn’t a place on this house/, 'Go to Tonight', 'Tonight');
+    await wayBack(page, 'shows/1', 'Show editor', /This is done at a desk\./, 'Back to Tonight', 'Tonight');
+    await undo.waitFor();
+    assert.equal(await connBar.innerText(), '', 'the reconnecting bar says nothing while connected');
 
     // Stopped: the house grays, the bar says so, and Undo cannot be used.
     await gs.kill();
     await page.getByText('Reconnecting to Glowstack…', { exact: false }).first().waitFor({ timeout: 15_000 });
+    // In full: when the house was as shown (this page has had it), and the phone's words for why.
+    assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Nothing can be changed from this phone until it is back\.$/, 'the bar while the server is gone');
     await page.waitForSelector('[data-house][data-link="lost"]');
     assert.equal(await undo.isDisabled(), true, 'Undo is off while the server is gone');
+    // and says why: the gate's reason, linked to it
+    const why = await undo.getAttribute('aria-describedby');
+    assert.ok(why, 'the reason is linked to Undo');
+    assert.match(await page.locator(`[id="${why}"]`).innerText(), /Reconnecting to Glowstack…/);
+    // The house is frozen and painted gray, and says when it was as shown.
+    assert.equal(await colored(page), 0, 'nothing but gray while the server is gone');
+    assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
+    // The screen is stale; the tabs are never disabled.
+    assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
+    // and its words step down a level, as the cascade gives them (kitcss.test.ts read the rule; the
+    // deleted sheet case read the color): the gate's own color, and --t1 and --t2 inside it.
+    const stepped = await page.evaluate(() => {
+      const gate = document.querySelector('[data-gate][data-stale]');
+      const as = (where, value) => { const p = document.createElement('span'); p.style.color = value; where.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+      return { gate: getComputedStyle(gate).color, t1: as(gate, 'var(--t1)'), t2: as(gate, 'var(--t2)'), step1: as(document.body, 'var(--step-t1)'), step2: as(document.body, 'var(--step-t2)') };
+    });
+    assert.deepEqual([stepped.gate, stepped.t1, stepped.t2], [stepped.step1, stepped.step1, stepped.step2], 'a stale screen\'s words step down: its color and --t1 are --step-t1, --t2 is --step-t2');
+    assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).last().getAttribute('aria-disabled'), null, 'a tab is never disabled');
+    // The bar stays in view on a screen scrolled down (its ancestors leave sticky to work), in each
+    // shell: the desktop's chain of ancestors is its own (an overflow planted there was red only there).
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 500 });
+      await page.locator(`[data-shell="${width < 900 ? 'phone' : 'desktop'}"]`).first().waitFor();
+      if (width < 900) {
+        // Taller than the window, so nothing but the favorites' own room is between them and the last card.
+        assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight > innerHeight), 'Tonight is taller than 500 px');
+        const below = await gap();
+        assert.ok(below !== null && below >= 16, `the favorites start ${below} px below the last card, not 16 or more`);
+      }
+      await page.evaluate(() => window.scrollTo(0, 400));
+      assert.ok(await page.evaluate(() => scrollY > 0), `${width} px: the screen scrolled`);
+      const top = await page.getByRole('status').filter({ hasText: 'Reconnecting' }).first().boundingBox();
+      assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await page.setViewportSize(VIEWPORTS[0].viewport);
+    await page.locator('[data-shell="phone"]').first().waitFor();
     // Moving between screens still works, a screen loaded after the first paint included: it was
     // fetched while the server answered, so opening it now does not wait on one that cannot.
     await reach(page, () => page.getByRole('link', { name: 'Looks', exact: true }).last().click({ timeout: 2_000 }), /\/looks$/, { needsLive: false });
     await page.locator('main h1').filter({ hasText: 'Looks' }).waitFor();
     await reach(page, () => page.getByRole('link', { name: 'Tonight' }).last().click({ timeout: 2_000 }), tonight, { needsLive: false });
 
+    // The house on screen as the server comes back, held by its canvas: each shell, and each
+    // screen opened, draws a stage of its own, so the house first drawn is not this one. Its counts
+    // while lost are what "drawn again" is measured from (another house's count, compared, failed
+    // whenever that one had happened to draw more often).
+    await page.waitForFunction(() => !!window.glowstack.house()?.stats());
+    const whenLost = await page.evaluate(() => {
+      window.__lostCanvas = document.querySelector('canvas[role="img"]');
+      const s = window.glowstack.house().stats();
+      return { renders: s.renders, applied: s.framesApplied };
+    });
+
     // Started again: the restart's lines.
-    gs = await startGlowstack(undefined, { data: first.data, addr: new URL(first.url).host });
-    await live(page, 40_000);
+    const said = link.sent.length;
+    const posted = sent.length;
+    // It comes back serving as many screens as it can (the deleted socket case): the page's tries
+    // are held off while sixteen other screens take every place, then let through. The bar says so
+    // in the server's words; one screen leaves, and this one gets in on its next try.
+    await link.down();
+    gs = await startGlowstack(SMALL, { data: first.data, addr: new URL(first.url).host });
+    const others = [];
+    try {
+      for (let i = 0; i < 16; i++) {
+        const s = await (await fetch(gs.url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: '' }) })).json();
+        const ws = new WebSocket(gs.url.replace('http', 'ws') + '/api/ui/v1/ws?session=' + s.session);
+        await new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = fail; });
+        others.push(ws);
+      }
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online'))); // try now rather than at the end of the wait
+      // The refusal arrives as the gate's reason under Undo (LightsGate), the same words.
+      await page.waitForFunction(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => /^Undo/.test(x.getAttribute('aria-label') ?? x.textContent));
+        const id = b?.getAttribute('aria-describedby');
+        return !!id && /already open on 16 screens/.test(document.getElementById(id)?.textContent ?? '');
+      }, null, { timeout: 15_000 });
+      assert.match(await connBar.innerText(), /^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Glowstack is already open on 16 screens, the most it serves at once\. Close it on another screen; this one keeps trying\.$/, 'the bar at the server\'s limit of screens');
+      assert.equal(await page.locator('[data-gate]').first().getAttribute('data-live'), 'false', 'controls stay off');
+      others.pop().close();
+      await page.evaluate(() => dispatchEvent(new Event('online'))); // and again, now that a place is free
+      await live(page, 40_000);
+    } finally {
+      for (const ws of others) ws.close();
+    }
+    // In color again, drawn again, without a reload, and nothing stale.
+    await page.waitForFunction((n) => {
+      const s = window.glowstack.house()?.stats();
+      return document.querySelector('canvas[role="img"]') === window.__lostCanvas && !!s && s.renders > n.renders && s.framesApplied > n.applied;
+    }, whenLost, { timeout: 30_000 });
+    await page.waitForFunction(() => !document.querySelector('[data-stale]'));
+    // The bar reads the same link as the stale mark, in the same render: gone with it.
+    assert.equal(await connBar.innerText(), '', 'the reconnecting bar is gone once the link is back');
+    assert.equal(await page.evaluate(() => window.__sameDocument), true, 'no reload');
     const nothing = page.getByRole('button', { name: /^Nothing to undo/ });
     await nothing.waitFor({ timeout: 10_000 });
     assert.equal(await nothing.isDisabled(), true);
     await page.getByText("Glowstack restarted. Undo can't take back changes made before that.").waitFor();
     // The look that was put on is still on (the stack survives a restart); the try-on does not.
-    await page.getByText('Hearth glow on Porch').waitFor();
+    await page.getByText('Warm white on Porch').waitFor();
     assert.equal(await page.getByRole('link', { name: /^Trying on/ }).count(), 0);
-    await page.getByText('Your try-on of Signal amber was lost', { exact: false }).waitFor({ timeout: 10_000 });
+    await page.getByText('Your try-on of Candy stripes was lost', { exact: false }).waitFor({ timeout: 10_000 });
+    await until(async () => (await colored(page)) > 20, 'the house is in color again');
+    // On the way back the page asked for its session, said what it watches and pinged; nothing that changes the lights.
+    assert.deepEqual(sent.slice(posted).filter((u) => !u.endsWith('/api/ui/v1/sessions')), [], 'nothing posted');
+    assert.deepEqual([...new Set(link.sent.slice(said).map((m) => m.type))].filter((t) => !['watch', 'ack', 'ping'].includes(t)), [], 'nothing on the socket either');
+    // The page's own errors (the deleted socket case's): none but its socket's, the requests the
+    // stopped server refused (thumbnails, the session, the icon), each an ordinary network failure,
+    // and the plan drawing's own blob, by its URL (planBlobs): HouseStage's svgImage revokes it once the
+    // image is decoded, and Chrome reports that request aborted when the revoke comes before its own bookkeeping.
+    const refused = (e) => / net::ERR_CONNECTION_REFUSED$/.test(e) || e === 'console: Failed to load resource: net::ERR_CONNECTION_REFUSED';
+    assert.ok(plans.size > 0, 'the page drew its plan from a blob, whose abort alone is allowed');
+    const revoked = (e) => planAborted(e, plans);
+    assert.deepEqual(seen.errors.filter((e) => !refused(e) && !revoked(e) && !/websocket|ws\?session/i.test(e)), [], 'no error of the page\'s own');
   } finally {
     await ctx.close();
     await gs.stop();

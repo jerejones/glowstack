@@ -24,6 +24,7 @@ import { Ribbon } from './Ribbon.tsx';
 import { SeeThrough } from './SeeThrough.tsx';
 import { NumberEditor } from './Settings.tsx';
 import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
+import type { Phase } from './gesture.ts';
 import { Sheet } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { Skeleton } from './Parts.tsx';
@@ -45,6 +46,8 @@ const PALETTES: Palette[] = [
   { id: 'ember', name: 'Ember', stops: [{ at: 0, color: led(48, 0, 0) }, { at: 0.5, color: led(255, 48, 0) }, { at: 1, color: led(255, 176, 64) }] },
   { id: 'lagoon', name: 'Lagoon', stops: [{ at: 0, color: led(0, 48, 64) }, { at: 0.5, color: led(0, 192, 160) }, { at: 1, color: led(160, 255, 224) }] },
   { id: 'dusk', name: 'Dusk', stops: [{ at: 0, color: led(32, 0, 64) }, { at: 0.4, color: led(160, 32, 96) }, { at: 0.8, color: led(255, 128, 48) }] },
+  // A long name: it wraps beside its strip and ends before its star.
+  { id: 'tide', name: 'Slow tide under a violet evening sky', stops: [{ at: 0, color: led(0, 32, 96) }, { at: 0.5, color: led(96, 0, 160) }, { at: 1, color: led(255, 96, 160) }] },
 ];
 
 const FIVE: Band[] = [
@@ -283,7 +286,7 @@ export function GeneratedSettings() {
             underneath="Hearth glow"
             zero="0° points at the shed"
             changesLights
-            onSet={heard(set)}
+            onSet={(v: Record<string, unknown>, phase: Phase) => phase !== 'cancel' && heard(set)(v)}
             onOpen={setOpened}
           />
         </div>
@@ -307,7 +310,7 @@ export function GeneratedSettings() {
                 setValues({});
                 setOpened(null);
               }}
-              onSet={heard(set)}
+              onSet={(v: Record<string, unknown>, phase?: Phase) => phase !== 'cancel' && heard(set)(v)}
             />
           </div>
         </Sheet>
@@ -317,7 +320,7 @@ export function GeneratedSettings() {
 }
 
 /** What a row of the generated screen opens, in a sheet. */
-function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>) => void }) {
+function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>, phase?: Phase) => void }) {
   if (row.key === '#pattern') return <ChoiceList label="Pattern" rows={(site.patterns ?? []).map((x) => ({ id: x.id, name: x.name }))} value={patternID} onChange={heard(onPattern)} changesLights />;
   const v = read(row, values, schema, 60);
   switch (row.kind) {
@@ -329,6 +332,7 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
           label={row.label}
           palettes={site.palettes ?? []}
           value={v.kind === 'text' ? v.value : ''}
+          own={v.kind === 'stops' ? v.stops : undefined}
           favorites={favorites}
           onChange={heard((id) => onSet({ [row.key]: id }))}
           onFavorite={heard((id, on) => {

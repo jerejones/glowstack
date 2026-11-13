@@ -57,6 +57,7 @@ func dataDir(t *testing.T) string {
 }
 
 func TestEndToEnd(t *testing.T) {
+	t.Parallel()
 	data := dataDir(t)
 	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
 	sink := &recorder{}
@@ -64,6 +65,21 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a is closed below, before the restart; this cleanup closes it if
+	// the test fails first.
+	aClosed := false
+	closeA := func() error {
+		if aClosed {
+			return nil
+		}
+		aClosed = true
+		return a.Close()
+	}
+	t.Cleanup(func() {
+		if err := closeA(); err != nil {
+			t.Error(err)
+		}
+	})
 	var observed int
 	a.OnFrame(func(f clock.Frame, buf *render.Buffer) { observed++ })
 
@@ -95,8 +111,11 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// Close saves state.json; a new App restores it.
-	if err := a.Close(); err != nil || !sink.closed {
+	if err := closeA(); err != nil {
 		t.Fatal(err)
+	}
+	if !sink.closed {
+		t.Fatal("Close did not close the sink")
 	}
 	if _, err := os.Stat(filepath.Join(data, "state.json")); err != nil {
 		t.Fatal(err)
@@ -105,12 +124,18 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if ls := b.Stack.List(); len(ls) != 1 || ls[0].Target != "porch" || len(b.Restored) != 0 {
 		t.Errorf("restored %+v %v", ls, b.Restored)
 	}
 }
 
 func TestRunStopsServices(t *testing.T) {
+	t.Parallel()
 	a, err := New(Options{ConfigDir: exampleConfig, FPS: 200})
 	if err != nil {
 		t.Fatal(err)

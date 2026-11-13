@@ -213,9 +213,9 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
         )}
         {subject.kind === 'house' && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
       </div>
-      {(edit.errors['place'] || edit.errors['time']) && (
+      {(edit.errors.place || edit.errors.time) && (
         <p className={cx(text.m, styles.error)} role="alert">
-          {edit.errors['place'] ?? edit.errors['time']}
+          {edit.errors.place ?? edit.errors.time}
         </p>
       )}
 
@@ -227,9 +227,9 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
               <HeldValue server={Math.round(edit.brightness * 100)} send={(v: number, phase: Phase) => edit.set({ brightness: v / 100 }, phase)}>
                 {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={lock} onChange={h.move} onChangeEnd={h.end} />}
               </HeldValue>
-              {edit.errors['brightness'] && (
+              {edit.errors.brightness && (
                 <p className={cx(text.m, styles.error)} role="alert">
-                  {edit.errors['brightness']}
+                  {edit.errors.brightness}
                 </p>
               )}
             </div>

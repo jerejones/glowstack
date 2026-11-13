@@ -56,6 +56,7 @@ func (f *fixture) atZero() {
 // at their own brightness. Aimed and idle it lights nothing; stopped, the
 // house is dark again. Only the strip being measured lights.
 func TestItsLightIsOutsideTheDimmers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.atZero()
 	op := f.m.As(screenA)
@@ -82,7 +83,7 @@ func TestItsLightIsOutsideTheDimmers(t *testing.T) {
 		t.Errorf("no flash at 0%%: %v %v", f.px("shed", at-2), f.px("shed", at+2))
 	}
 	f.clock.Advance(time.Second)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	if err := f.m.Keep(); err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +117,9 @@ func TestItsLightIsOutsideTheDimmers(t *testing.T) {
 // to idle by itself; the time left is reported, and a touch starts it
 // again. The target is kept.
 func TestItStopsByItself(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	st := f.ok(f.m.As(screenA).Start(&eaveMid))
 	if st.StopsIn != Lease.Seconds() {
 		t.Errorf("stops in %v", st.StopsIn)
@@ -144,6 +146,7 @@ func TestItStopsByItself(t *testing.T) {
 // The walk is never longer than the nearest-neighbor tour from the same
 // first point, on random points and on the large site.
 func TestTheWalkIsNoLongerThanNearestNeighbor(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 20 {
 		var pts []WalkStep
@@ -179,6 +182,7 @@ func TestTheWalkIsNoLongerThanNearestNeighbor(t *testing.T) {
 // A skipped step comes round once more after the rest; skipped again it is
 // left to do. Undo takes back a skip.
 func TestSkippedStepsComeRoundOnce(t *testing.T) {
+	t.Parallel()
 	f := newLarge(t)
 	op := f.m.As(screenA)
 	st := f.ok(op.Start(nil))
@@ -205,8 +209,9 @@ func TestSkippedStepsComeRoundOnce(t *testing.T) {
 // The pass's state machine. After every transition: the saved file, the
 // held points, the ruler's target, the lights and Undo.
 func TestMeasureAllAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
-	f.m.SetClock(f.clock.Now)
+	f.m.SetClock(f.clock)
 	op := f.m.As(screenA)
 	body := func(s string) string {
 		var out []string
@@ -334,6 +339,7 @@ func isCode(err error, code string) bool {
 // One corner measured alone stops one light short of its measured
 // neighbors, with the reason.
 func TestBoundsComeFromNeighbors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	op := f.m.As(screenA)
 	st := f.ok(op.Aim(eaveMid, AimOptions{}))
@@ -358,6 +364,7 @@ func TestBoundsComeFromNeighbors(t *testing.T) {
 // end leave the strip, and its estimates are worked out again. On a strip
 // on two outputs, the second output is the one with dark lights.
 func TestShorteningAStrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	op := f.m.As(screenA)
 	sw, nw := f.anchor("shed-eave", "shed-sw"), f.anchor("shed-eave", "shed-nw")
@@ -405,6 +412,7 @@ func TestShorteningAStrip(t *testing.T) {
 // comes out right. A measured gap can be measured again, put back to the
 // config's figure, and Undo restores the value and where it came from.
 func TestGapsByTheirRealEnds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	op := f.m.As(screenA)
 	st := f.ok(op.Aim(gate, AimOptions{}))
@@ -453,6 +461,7 @@ func gapOf(st State, t Target) GapProgress {
 // A gap whose point is a corner inside a strip lights that corner's
 // light, measured at its center: never the strip's last light.
 func TestAGapThatEndsInsideAStrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", func(dir string) {
 		p := filepath.Join(dir, config.LayoutFileName)
 		b, _ := os.ReadFile(p)
@@ -473,6 +482,7 @@ func TestAGapThatEndsInsideAStrip(t *testing.T) {
 // Undo takes back the session's last step whoever made it, a light
 // recorded as out included; a measurement changed since asks first.
 func TestUndoIsTheSessions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	a, b := f.m.As(screenA), f.m.As(screenB)
 	saved := f.file()

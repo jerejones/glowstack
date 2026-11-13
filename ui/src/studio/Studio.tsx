@@ -89,6 +89,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const putOnRef = useRef<HTMLButtonElement>(null);
   const wantPutOn = useRef(false);
 
+  // A hold ends when the link is lost (the chip's own end goes through the kit's guard, which then reports nothing).
+  useEffect(() => {
+    if (!lights.live) studio.setHolding(false);
+  }, [lights.live]);
+
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
@@ -96,7 +101,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   const items = (shown?.looks ?? []).filter((l) => !l.gone);
   const waiting = items.length > 0;
-  const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params['look'] ?? null) : null;
+  const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params.look ?? null) : null;
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
   // A link to a look that is no longer on the house (it ended, or was taken off): the studio says so.
   const gone = chosenID !== null && house !== undefined && chosen === null;
@@ -108,7 +113,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
   }
   const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
-  const forPlace = match.route.name === 'looks' ? (match.query['for'] ?? null) : null;
+  const forPlace = match.route.name === 'looks' ? (match.query.for ?? null) : null;
   const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? forPlace) : null;
 
   const model = useMemo(

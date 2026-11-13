@@ -18,6 +18,7 @@ import (
 // TestSceneFlatSite is the flat site: /scene is its plan drawing, never a
 // 404.
 func TestSceneFlatSite(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newSiteApp(t, "fictional"), Options{Files: built})
 	want, err := os.ReadFile("../../examples/fictional/config/plan.svg")
 	if err != nil {
@@ -38,6 +39,7 @@ func TestSceneFlatSite(t *testing.T) {
 }
 
 func TestSceneModel(t *testing.T) {
+	t.Parallel()
 	srv := serve(t, newSiteApp(t, "fictional-large"), Options{Files: built})
 	res, body := get(t, srv.URL+"/api/ui/v1/scene?gen=0")
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "model/gltf-binary" || !strings.HasPrefix(body, "glTF") {
@@ -51,6 +53,7 @@ func TestSceneModel(t *testing.T) {
 // TestSceneNone is a site whose lights have no positions: the site says
 // so, and /scene says why.
 func TestSceneNone(t *testing.T) {
+	t.Parallel()
 	v := app.View{Config: &config.Config{}, Layout: &layout.Layout{}, Gen: 4}
 	if sc := sceneInfo(v); sc.Kind != "none" || sc.URL != "" || sc.Layers == nil || sc.Plans == nil {
 		t.Errorf("scene %+v", sc)

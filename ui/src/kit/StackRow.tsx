@@ -48,7 +48,7 @@ export function StackRow({ name, percent, place, sheer = false, editing = false,
           {...(rowKey ? { 'data-row': rowKey } : {})}
           {...(chosen ? { 'aria-current': 'true' as const } : {})}
           {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
-          {...(onHover ? { onHoverStart: () => onHover(true), onHoverEnd: () => onHover(false) } : {})}
+          {...(onHover ? { onHoverStart: report(() => onHover(true)), onHoverEnd: report(() => onHover(false)) } : {})}
           {...demoAttrs(demo)}
         >
           <span className={styles.line1}>

@@ -180,8 +180,8 @@ const percentOf = (b: number) => Math.round(b * 100);
 
 /** sheerOf says whether a look rides over what is under it (its See-through is not Off). */
 export function sheerOf(values: Readonly<Record<string, unknown>> | null | undefined, gaps: boolean | null): boolean {
-  const blend = typeof values?.['blend'] === 'string' ? (values['blend'] as string) : 'replace';
-  const opacity = typeof values?.['opacity'] === 'number' ? (values['opacity'] as number) : 1;
+  const blend = typeof values?.blend === 'string' ? (values.blend as string) : 'replace';
+  const opacity = typeof values?.opacity === 'number' ? (values.opacity as number) : 1;
   return rowOf(blend, opacity, { leavesGaps: gaps }) !== 'off';
 }
 

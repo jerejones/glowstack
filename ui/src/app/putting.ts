@@ -129,8 +129,11 @@ export function refusedText(p: Extract<Putting, { kind: 'refused' }>, now: TryOn
  * known, null when there is none).
  */
 export function useShownTryOn(): TryOn | null | undefined {
-  const mine = useMine();
-  const p = usePutting();
+  return shownTryOn(usePutting(), useMine());
+}
+
+/** shownTryOn is useShownTryOn's rule: the try-on pressed while Put on is unanswered, else the server's. */
+export function shownTryOn(p: Putting, mine: { tryon?: TryOn | null } | null | undefined): TryOn | null | undefined {
   if (frozen(p)) return p.held;
   return mine === undefined ? undefined : (mine?.tryon ?? null);
 }

@@ -34,6 +34,7 @@ import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
+import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { nextZoneStart, pillCounts } from './stack.ts';
 import { WORDS } from './words.ts';
@@ -262,17 +263,15 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
     const ro = new ResizeObserver(() => scrollTo(at.current));
     ro.observe(f);
     if (body.current?.firstElementChild) ro.observe(body.current.firstElementChild);
-    // A wheel or a trackpad moving sideways moves the columns; up and down scroll the rows.
-    const wheel = (e: WheelEvent) => {
-      const dx = e.shiftKey && Math.abs(e.deltaX) < 1 ? e.deltaY : e.deltaX;
-      if (Math.abs(dx) <= Math.abs(e.deltaY) && !e.shiftKey) return;
-      e.preventDefault();
-      scrollTo(at.current + dx);
+    // A window scrolled by the browser itself (a wheel, a trackpad, a scrollbar) takes the others with it.
+    const scrolled = (e: Event) => {
+      const w = e.target as HTMLElement;
+      if (w.hasAttribute?.('data-win') && w.scrollLeft !== at.current) scrollTo(w.scrollLeft);
     };
-    f.addEventListener('wheel', wheel, { passive: false });
+    f.addEventListener('scroll', scrolled, true);
     return () => {
       ro.disconnect();
-      f.removeEventListener('wheel', wheel);
+      f.removeEventListener('scroll', scrolled, true);
     };
   }, [scrollTo, rows.length]);
 
@@ -282,7 +281,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
     if (!win) return;
     const target = nextZoneStart(zoneLefts, at.current, side) ?? width;
     const from = at.current;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (reducedMotion()) {
       scrollTo(target);
       return;
     }

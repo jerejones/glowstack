@@ -164,6 +164,7 @@ func unmeasureNW(dir string) {
 }
 
 func TestConfirmWritesAnchorsAndReestimatesNeighbors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", unmeasureNW)
 	nw := f.anchor("shed-eave", "shed-nw")
 	sw := f.anchor("shed-eave", "shed-sw")
@@ -222,6 +223,7 @@ func TestConfirmWritesAnchorsAndReestimatesNeighbors(t *testing.T) {
 }
 
 func TestSessionLightsTheGuessAndEndRestoresTheStack(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	if _, err := f.app.Stack.Push(journal.API, stack.Layer{Owner: stack.OwnerAPI, Target: "everything", Effect: "solid",
 		Params: map[string]any{"color": "#123456", "fade_in": "0s"}}); err != nil {
@@ -287,6 +289,7 @@ func TestSessionLightsTheGuessAndEndRestoresTheStack(t *testing.T) {
 }
 
 func TestReversedRunRulerFollowsTheRun(t *testing.T) {
+	t.Parallel()
 	// The porch is wired from its east end (indices 479 → 390), so +1
 	// moves to a lower index and "after" marks are below the focus.
 	f := newFixture(t, exampleDir+"/data", nil)
@@ -318,6 +321,7 @@ func TestReversedRunRulerFollowsTheRun(t *testing.T) {
 }
 
 func TestCalibrationLayerStaysOnTop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.ok(f.m.Start(nil))
 	st := f.m.State()
@@ -345,6 +349,7 @@ func TestCalibrationLayerStaysOnTop(t *testing.T) {
 }
 
 func TestAnchorsYAMLOverridesLayoutOnReloadAndRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	if a := f.anchor("shed-eave", "shed-nw"); a.Index != 305 {
 		t.Fatalf("layout.yaml's shed-nw = %+v", a)
@@ -395,6 +400,7 @@ func gapEdge(t *testing.T, l *layout.Layout, from, to string) layout.Edge {
 }
 
 func TestLinkGapAndDead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	top, mid := f.anchor("tower", "tower-top"), f.anchor("shed-eave", "shed-eave-mid")
 
@@ -468,6 +474,7 @@ dead:
 }
 
 func TestCornerStopsAtItsMeasuredNeighbor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	before := f.file()
 	// shed-sw can't pass the measured shed-nw (305): it stops one short,
@@ -484,6 +491,7 @@ func TestCornerStopsAtItsMeasuredNeighbor(t *testing.T) {
 }
 
 func TestBandsAndErrors(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	f.ok(f.m.Select(Target{Kind: KindBands, Controller: "yard"}))
 	f.frame()
@@ -516,6 +524,7 @@ func TestBandsAndErrors(t *testing.T) {
 }
 
 func TestNoDataFolder(t *testing.T) {
+	t.Parallel()
 	f := &fixture{t: t, clock: clock.NewManual(t0), config: exampleDir + "/config"}
 	a, err := app.New(app.Options{ConfigDir: f.config, Clock: f.clock, Effects: registerAll, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
@@ -530,6 +539,7 @@ func TestNoDataFolder(t *testing.T) {
 }
 
 func TestEffectIsInternal(t *testing.T) {
+	t.Parallel()
 	r := render.NewRegistry()
 	if err := registerAll(r); err != nil {
 		t.Fatal(err)
@@ -545,6 +555,7 @@ func TestEffectIsInternal(t *testing.T) {
 }
 
 func TestCalibrationIgnoresMappingDomain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", func(dir string) {
 		p := filepath.Join(dir, config.MappingsFileName)
 		b, err := os.ReadFile(p)
@@ -578,6 +589,7 @@ func TestCalibrationIgnoresMappingDomain(t *testing.T) {
 }
 
 func TestKeepRestoresEditedCalibrationEffect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", nil)
 	st := f.ok(f.m.Start(nil))
 	// A normal layer edit can switch effects. The stay-on-top tick must
@@ -598,6 +610,7 @@ func TestKeepRestoresEditedCalibrationEffect(t *testing.T) {
 }
 
 func TestConfirmDoesNotWriteWhenSavedPresetsCannotBeRead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	before := f.file()
 	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-eave-mid"}))
@@ -616,6 +629,7 @@ func TestConfirmDoesNotWriteWhenSavedPresetsCannotBeRead(t *testing.T) {
 }
 
 func TestForgetRejectsInvalidTargets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	for _, end := range []string{EndFirst, EndLast} {
 		f.ok(f.m.Select(Target{Kind: KindEnd, Run: "porch", End: end}))
@@ -637,6 +651,7 @@ func TestForgetRejectsInvalidTargets(t *testing.T) {
 }
 
 func TestSessionSurvivesTargetRemovedDuringStackChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", nil)
 	reloaded := false
 	f.app.Stack.OnChange(func() {
@@ -674,6 +689,7 @@ func TestSessionSurvivesTargetRemovedDuringStackChange(t *testing.T) {
 }
 
 func TestConfirmRollsBackIfReloadFailsAfterValidation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	before := f.file()
 	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-eave-mid"}))
@@ -716,6 +732,7 @@ func TestConfirmRollsBackIfReloadFailsAfterValidation(t *testing.T) {
 }
 
 func TestConfirmAdvancesAndResumesOnNextAnchor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", unmeasureNW)
 	f.ok(f.m.Select(Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-nw"}))
 	st := f.ok(f.m.Confirm(ConfirmOptions{Next: true}))
@@ -733,6 +750,7 @@ func TestConfirmAdvancesAndResumesOnNextAnchor(t *testing.T) {
 // from its measured value, and confirming again replaces that value without
 // changing how many points are measured.
 func TestReopenTheLastConfirmedPointAndCorrectIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "", unmeasureNW)
 	nw := Target{Kind: KindAnchor, Run: "shed-eave", Node: "shed-nw"}
 	st := f.ok(f.m.Select(nw))

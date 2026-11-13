@@ -44,6 +44,10 @@ var claimExempt = map[string]string{
 	// in it; membership, not light.
 	"would show nothing on":          "F5a: the place holds none of the look's lights",
 	"so it would show nothing there": "F5a: the place holds none of the look's lights",
+	`json:"shows,omitempty"`:         "E9b: the looks topic's shows (the noun)",
+	"so shows can't be kept":         "E9b: shows, the noun",
+	" out of the shows":              "E9b: shows, the noun",
+	" back to the shows":             "E9b: shows, the noun",
 }
 
 // No string in the package says what the lights do except through package
@@ -53,6 +57,7 @@ var claimExempt = map[string]string{
 // may match nothing on this branch: some are for the branches it is
 // merged with (WP1's try-on feed).
 func TestEveryLightSentenceIsAClaim(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

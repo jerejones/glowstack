@@ -8,9 +8,10 @@
 // shows only while holding Space does the same (the studio's rule 4);
 // otherwise the hand.
 //
-// A hold begun is the chip's gesture: it reports through the kit's guard,
-// so a press that starts while the chip is inert never shows anything, and
-// its end always comes.
+// A hold begun is the chip's gesture: its start and end report through the
+// kit's guard, so a press that starts while the chip is inert shows
+// nothing. A hold the chip cannot end (it became inert while held) is
+// ended by its screen (the studio ends a hold when the link is lost).
 
 import { Button as AriaButton } from 'react-aria-components';
 import { demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
@@ -29,7 +30,7 @@ export function HoldChip({ cap = false, onHold, demo, ...gate }: Gated & { cap?:
           isDisabled={isDisabled}
           data-hold
           {...(describedBy ? { 'aria-describedby': describedBy } : {})}
-          {...(onHold ? { onPressStart: report(() => onHold(true)), onPressEnd: () => onHold(false) } : {})}
+          {...(onHold ? { onPressStart: report(() => onHold(true)), onPressEnd: report(() => onHold(false)) } : {})}
           {...demoAttrs(demo)}
         >
           {cap ? (

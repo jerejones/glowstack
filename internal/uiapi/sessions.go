@@ -74,6 +74,8 @@ type session struct {
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).
 	try atomic.Pointer[tryOn]
+	// show is its draft show and rehearsal, while one is open (show.go).
+	show atomic.Pointer[showDraft]
 	// state, life and stale are markMu's (marks.go): live, dropped or
 	// gone; how many times it was evicted; and whether it came back since
 	// its last command, whose undo then starts again.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -38,9 +39,11 @@ const keepChanges = 256
 // changes at once may reach listeners in either order). The look a change
 // names may since have changed again or gone (decision F3b.2).
 type hub struct {
-	build func(string) any
-	gen   func() uint64
-	src   func(journal.By) Source
+	// timers pace the rereads (the system's, but for tests).
+	timers clock.Timers
+	build  func(string) any
+	gen    func() uint64
+	src    func(journal.By) Source
 	// reread, when set, is called at every reread (rereadEvery): it asks
 	// for a new sample of the power figures, which marks the power topic when
 	// it is taken.
@@ -52,6 +55,10 @@ type hub struct {
 	// healthWatchers counts the sockets watching health (E5.1): the reread
 	// reads it only while one does.
 	healthWatchers atomic.Int64
+	// published, when set (tests), is told of each new v with the topics
+	// that changed at it, as they now stand. It runs under the hub's lock,
+	// so it must only take note.
+	published atomic.Pointer[func(v uint64, topics map[string]json.RawMessage)]
 
 	updating sync.Mutex // one update at a time
 
@@ -154,7 +161,7 @@ func entryTopic(what journal.What) string {
 		return topicDimmers
 	case journal.Calibrate:
 		return topicCalibration
-	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook:
+	case journal.SaveLook, journal.DeleteLook, journal.PinLook, journal.UnpinLook, journal.SaveShow, journal.DeleteShow:
 		return topicLooks
 	case journal.MarkOff:
 		return topicHealth
@@ -191,14 +198,14 @@ func (h *hub) poke() {
 // it reads the topics nothing tells it about: the controllers' health,
 // and presence as sources age out of it.
 func (h *hub) run(ctx context.Context) error {
-	tick := time.NewTicker(rereadEvery)
+	tick := h.timers.Every(rereadEvery)
 	defer tick.Stop()
 	for n := 0; ; {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-h.wake:
-		case <-tick.C:
+		case <-tick.C():
 			n++
 			if h.reread != nil {
 				h.reread()
@@ -320,6 +327,13 @@ func (h *hub) update() uint64 {
 	}
 	if n := len(h.changes); n > keepChanges {
 		h.changes = slices.Clone(h.changes[n-keepChanges:])
+	}
+	if f := h.published.Load(); f != nil {
+		at := make(map[string]json.RawMessage, len(changed))
+		for _, t := range changed {
+			at[t] = built[t]
+		}
+		(*f)(h.v, at)
 	}
 	close(h.ready)
 	h.ready = make(chan struct{})

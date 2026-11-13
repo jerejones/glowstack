@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
 )
 
@@ -66,6 +67,9 @@ type conn struct {
 	watch chan WatchMessage // the newest watch not yet acted on
 	acked atomic.Uint32     // the last frame the client acknowledged
 	ackCh chan struct{}
+	// acks is told of each acknowledgment, for a takeover waiting for
+	// the frame on its way (answers); ackCh is the writer's.
+	acks chan struct{}
 	// inFlight is the frame on its way (0 for none) until the client
 	// acknowledges it. quiet holds frames back while a newcomer pings this
 	// socket (claim), so the ping isn't stuck behind frames on a slow link.
@@ -101,19 +105,31 @@ func (c *conn) sentPong(n uint64, at int64) bool {
 // clock since the server started. It is never a time of day, so no
 // adjustment of the wall clock moves it (docs/architecture.md, "The
 // socket", section 8). It starts at 1, so a zero stamp is never valid.
-// Tests move it on with skew, so a deadline can pass without waiting.
+// Tests move it on with skew, so a deadline can pass without waiting,
+// and can hold it still with frozen, so a boundary is not raced by the
+// scheduler.
 type serverClock struct {
-	start time.Time
-	skew  *atomic.Int64 // ms added; nil for none
+	start  time.Time
+	skew   *atomic.Int64 // ms added; nil for none
+	frozen *atomic.Int64 // when above 0, the ms it stands at (before skew); nil for never
 }
 
 func (c serverClock) ms() int64 {
 	ms := time.Since(c.start).Milliseconds() + 1
+	if c.frozen != nil {
+		if f := c.frozen.Load(); f > 0 {
+			ms = f
+		}
+	}
 	if c.skew != nil {
 		ms += c.skew.Load()
 	}
 	return ms
 }
+
+// freeze holds the clock at the ms it reads now (tests); thaw lets it run.
+func (c serverClock) freeze() { c.frozen.Store(c.ms() - c.skew.Load()) }
+func (c serverClock) thaw()   { c.frozen.Store(0) }
 
 // sessionsHandler is POST /sessions.
 func (u *ui) sessionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +153,7 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(1 << 16)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1)}
+	c := &conn{ws: ws, ui: u, watch: make(chan WatchMessage, 1), ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
 	// Read from the start, so a ping to this socket is answered while it
 	// waits for its session.
 	go c.read(ctx, cancel)
@@ -157,12 +173,18 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		u.tries.want(s, c, false)
 		u.sessions.detach(s, c)
+		if hook := u.hooks.detached.Load(); hook != nil {
+			(*hook)(s.id)
+		}
 		u.hub.mark(topicPresence)
 	}()
 	u.hub.mark(topicPresence)
 	u.hub.markMine(s)
 	u.hub.update() // so the first message has this screen in presence, and its own topic
-	go c.keepAlive(ctx, cancel)
+	if !u.hooks.noKeepAlive.Load() {
+		// Armed here, before the first message, so it is there by then.
+		go c.keepAlive(ctx, cancel, u.timers.Every(pingEvery))
+	}
 	err = c.write(ctx)
 	switch {
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
@@ -221,24 +243,28 @@ func (c *conn) answers(ctx context.Context) bool {
 		default:
 		}
 	}()
-	deadline := time.Now().Add(frameClearWait)
-	for {
-		f := c.inFlight.Load()
-		if f == 0 || c.acked.Load() >= f {
-			break
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
+	expired := make(chan struct{})
+	t := c.ui.timers.AfterFunc(frameClearWait, func() { close(expired) })
+	defer t.Stop()
+	for !c.frameThrough() {
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(20 * time.Millisecond):
+		case <-expired:
+			return false
+		case <-c.acks:
 		}
 	}
-	pctx, done := context.WithTimeout(ctx, takeoverWait)
+	pctx, done := withTimeout(ctx, c.ui.timers, takeoverWait)
 	defer done()
 	return c.ws.Ping(pctx) == nil
+}
+
+// frameThrough reports whether no frame is on its way: none was sent, or
+// the client has acknowledged the last one sent.
+func (c *conn) frameThrough() bool {
+	f := c.inFlight.Load()
+	return f == 0 || c.acked.Load() >= f
 }
 
 // read takes the client's messages: watch and ack. Anything else is
@@ -293,6 +319,10 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 			}
 			c.acked.Store(a.Frame)
 			select {
+			case c.acks <- struct{}{}:
+			default:
+			}
+			select {
 			case c.ackCh <- struct{}{}:
 			default:
 			}
@@ -302,18 +332,23 @@ func (c *conn) read(ctx context.Context, cancel context.CancelFunc) {
 
 // keepAlive pings the client now and then, and ends the socket when it
 // stops answering: a phone that left the Wi-Fi without a close.
-func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc) {
-	t := time.NewTicker(pingEvery)
+func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc, t clock.Every) {
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-t.C():
 		}
-		pctx, done := context.WithTimeout(ctx, pingWait)
+		pctx, done := withTimeout(ctx, c.ui.timers, pingWait)
+		if hook := c.ui.hooks.pinging.Load(); hook != nil {
+			(*hook)() // its deadline is armed; the ping goes now
+		}
 		err := c.ws.Ping(pctx)
 		done()
+		if hook := c.ui.hooks.pinged.Load(); hook != nil {
+			(*hook)(err)
+		}
 		if err != nil {
 			cancel()
 			return
@@ -363,9 +398,7 @@ func (c *conn) write(ctx context.Context) error {
 		buf     []byte
 		last    []byte // the last frame sent, without its number and time
 		pending *WatchMessage
-		timer   = time.NewTimer(time.Hour)
 	)
-	defer timer.Stop()
 	defer func() { u.feed.wantChange(sub.fps, 0) }()
 	watching := func() error {
 		b, _ := json.Marshal(c.watching(topics, &sub))
@@ -439,16 +472,18 @@ func (c *conn) write(ctx context.Context) error {
 				}
 			}
 		}
-		if f := c.inFlight.Load(); f != 0 && c.acked.Load() >= f {
+		if c.frameThrough() {
 			c.inFlight.Store(0)
 		}
 		var wait time.Duration
 		if fr != nil && c.inFlight.Load() == 0 {
 			var due bool
-			due, wait = pace.Due(fr, time.Now())
+			// Paced by the app's clock, the time frames are stamped with
+			// (the real one, but for tests).
+			due, wait = pace.Due(fr, u.app.Clock.Now())
 			if due {
 				buf = frames.Encode(buf[:0], fr, sub.ranges)
-				pace.Sent(fr, time.Now(), sub.fps)
+				pace.Sent(fr, u.app.Clock.Now(), sub.fps)
 				// The same lights and flags as the last frame sent: not
 				// sent again. Bytes 4 to 15 are its number and time.
 				if last != nil && buf[1] == last[0] && bytes.Equal(buf[frames.HeaderSize:], last[1:]) {
@@ -467,14 +502,17 @@ func (c *conn) write(ctx context.Context) error {
 				continue
 			}
 		}
-		var wake <-chan time.Time
+		// The next frame's time, on the app's clock, as the pacing is.
+		var wake chan struct{}
+		var timer clock.Timer
 		if wait > 0 {
-			timer.Reset(wait)
-			wake = timer.C
+			w := make(chan struct{})
+			wake, timer = w, u.timers.AfterFunc(wait, func() { close(w) })
 		}
+		var done error
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			done = ctx.Err()
 		case <-ready:
 		case <-feedReady:
 		case <-wake:
@@ -482,11 +520,11 @@ func (c *conn) write(ctx context.Context) error {
 		case w := <-c.watch:
 			pending = &w // acted on at the top, after any state
 		}
-		if wake != nil && !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
+		if timer != nil { // on every way out, the socket's end included
+			timer.Stop()
+		}
+		if done != nil {
+			return done
 		}
 	}
 }
@@ -547,4 +585,12 @@ func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
 		w.Ranges = append(w.Ranges, [2]int32(r))
 	}
 	return w
+}
+
+// withTimeout is context.WithTimeout on timers: a ping's wait is the
+// clock's, so a test moves it on instead of waiting it out.
+func withTimeout(ctx context.Context, timers clock.Timers, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	t := timers.AfterFunc(d, cancel)
+	return ctx, func() { t.Stop(); cancel() }
 }
