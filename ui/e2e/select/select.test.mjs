@@ -186,7 +186,27 @@ test('a stylesheet that brings in a file is taken whole, with what it brings in,
 test('the environment a script reads is named; any form not recognized reads all of it', async () => {
   const cp = "import { spawn, execFileSync as run } from 'node:child_process';\nimport * as child from 'child_process';\n";
   assert.deepEqual((await jsEnvNames(cp + "process.env.A; process.env['B']; const { C, D: d } = process.env; spawn(x, { env: { ...process.env } }); process.env?.E; 'F' in process.env; process.env[`G`]; spawn(y, [], { env: process.env });")).sort(), ['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-  assert.deepEqual(await jsEnvNames(cp + "const env = { ...process.env, X: '1' };\nspawn(c, { env: env });\nrun(c, ['a'], { env });\nchild.fork(m, [], { env });\npw.chromium.launch({ headless: true, env: { ...process.env, ...extra } });"), [], 'a copy handed whole to a program, as harness.mjs and launch.mjs do');
+  assert.deepEqual(await jsEnvNames(cp + "const env = { ...process.env, X: '1' };\nspawn(c, { env: env });\nrun(c, ['a'], { env });\nchild.fork(m, [], { env });\n"), [], 'a copy handed whole to a program, as harness.mjs does');
+  const pwBound = "import { createRequire } from 'node:module';\nconst PLAYWRIGHT = process.env.PLAYWRIGHT ? createRequire(import.meta.url)(process.env.PLAYWRIGHT) : null;\n";
+  assert.deepEqual(await jsEnvNames(pwBound + 'PLAYWRIGHT.chromium.launch({ headless: true, env: { ...process.env, ...extra } });'), ['PLAYWRIGHT'], 'and to a browser from the Playwright package, as launch.mjs binds it');
+  assert.deepEqual(await jsEnvNames("import { createRequire } from 'node:module';\nconst P = createRequire(import.meta.url)(process.env.PLAYWRIGHT);\nP.webkit.launch({ env: process.env });"), ['PLAYWRIGHT']);
+  // Review 3, finding 4: a launch was known by its name. A parameter named spawn, and a wrapper object
+  // with a chromium.launch, were taken for the real ones, and a variable read through them was missed.
+  // A launch is known by its binding: the name it starts from bound once, to the import.
+  for (const text of [
+    cp + "function start(spawn) {\n  return spawn('unused', { env: process.env });\n}\nstart((_cmd, options) => assert.equal(options.env.REVIEW_HANDOFF, 'pass'));",
+    "const wrapper = { chromium: { launch: (opts) => opts.env.FLAG } };\nwrapper.chromium.launch({ env: process.env });",
+    'function go(pw) { return pw.chromium.launch({ headless: true, env: { ...process.env } }); }',
+    'pw.chromium.launch({ env: process.env });',
+    pwBound + 'function go(PLAYWRIGHT) { return PLAYWRIGHT.chromium.launch({ env: process.env }); }',
+    "const PLAYWRIGHT = { chromium: { launch: (o) => o.env.FLAG } };\nPLAYWRIGHT.chromium.launch({ env: process.env });",
+    "const createRequire = () => () => ({ chromium: { launch: (o) => o.env.FLAG } });\nconst P = createRequire(import.meta.url)(process.env.PLAYWRIGHT);\nP.chromium.launch({ env: process.env });",
+    cp + "const f = (spawn) => spawn(c, [], { env: process.env });",
+    cp + "{ const spawn = fake; spawn(c, [], { env: process.env }); }",
+    cp + "try { x(); } catch (spawn) { spawn(c, [], { env: process.env }); }",
+    cp + "function g({ child }) { child.spawn(c, [], { env: process.env }); }",
+    cp + "function g(...[run]) { run(c, [], { env: process.env }); }",
+  ]) assert.ok((await jsEnvNames(text)).includes('?'), text);
   // Review 2, finding 4: an object with an env property was taken as handed to a program, whatever
   // became of it. Only the options of a call that starts a program are: anything else reads it all.
   for (const text of [

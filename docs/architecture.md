@@ -3957,11 +3957,13 @@ map and `/api/v1/` unchanged.
   rule, one outside the grammar read, or one that brings in a file by
   `composes`, `@import` or `@value`, whole, with what it brings in), what
   the build reads unnamed (env files there or not, the mode, the page's
-  variables as Vite loads and expands them, in a process started with
-  the step's starting environment, the environment its tools read, what
-  the config imports), the environment its code reads (any form not
-  recognized reads all of it; it is handed whole to a program only as
-  the options of a call that starts one), node's options as inherited
+  variables as Vite's own resolveConfig for a build gives them, in a
+  process started with the step's starting environment, the environment
+  its tools read, what the config imports), the environment its code
+  reads (any form not recognized reads all of it; it is handed whole to a
+  program only as the options of a call that starts one, known by what
+  its callee is bound to: child_process's import, or the Playwright
+  package `launch.mjs` binds), node's options as inherited
   (only plainly written options known to load nothing are cacheable),
   the selector's own code, and node's,
   Chrome's and Playwright's versions. A pass counts only if it holds

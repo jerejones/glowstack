@@ -322,11 +322,26 @@ export function goDigest(name) {
  *   written directly as the options of a call that starts a program (the
  *   last argument, after the command, of spawn, spawnSync, execFile,
  *   execFileSync, exec, execSync or fork imported from child_process; or
- *   the one argument of a Playwright browser type's launch: x.chromium,
- *   x.webkit, x.firefox), or a const copied from it ({ ...process.env, X })
- *   whose name is used only as such a value. That program's own reads count
- *   (its own trace, a Go program's goEnvNames, a shell script's
- *   shEnvNames; a browser's, not: what-cannot-see).
+ *   the one argument of a Playwright browser type's launch, P.chromium,
+ *   P.webkit or P.firefox, P the Playwright package as launch.mjs binds
+ *   it), or a const copied from it ({ ...process.env, X }) whose name is
+ *   used only as such a value. That program's own reads count (its own
+ *   trace, a Go program's goEnvNames, a shell script's shEnvNames; a
+ *   browser's, not: what-cannot-see).
+ *
+ * A call is a launch by what its callee is bound to, not by its name (review
+ * 3, finding 4: a parameter named spawn, and a wrapper object with a
+ * chromium.launch, were taken for the real ones). The name the call starts
+ * from must have one binding in the whole file, and that binding must be
+ * the import from child_process (the function, or the module as a
+ * namespace or default), or, for Playwright, a top-level const written
+ *
+ *   const P = createRequire(import.meta.url)(process.env.PLAYWRIGHT);
+ *   const P = process.env.PLAYWRIGHT ? createRequire(import.meta.url)(process.env.PLAYWRIGHT) : null;
+ *
+ * A name bound anywhere else too (a parameter, a local, a catch clause, a
+ * second import) is not resolved here, and the call is not a launch: its
+ * environment is '?'.
  *
  * Anything else is '?': process.env held under another name, passed to a
  * function, a key computed, a rest pattern, process itself held or passed,
@@ -370,11 +385,50 @@ export async function jsEnvNames(text, lang = 'js') {
       if (name === null) unsure(); else out.add(name);
     }
   };
+  // How many times each name is bound in the file, anywhere: a launch's callee must be bound once.
+  const bound = new Map();
+  const bind = (pat) => {
+    if (!pat) return;
+    if (pat.type === 'Identifier') bound.set(pat.name, (bound.get(pat.name) ?? 0) + 1);
+    else if (pat.type === 'ObjectPattern') for (const prop of pat.properties) bind(prop.type === 'RestElement' ? prop.argument : prop.value);
+    else if (pat.type === 'ArrayPattern') for (const el of pat.elements) bind(el);
+    else if (pat.type === 'AssignmentPattern') bind(pat.left);
+    else if (pat.type === 'RestElement') bind(pat.argument);
+    else if (pat.type === 'TSParameterProperty') bind(pat.parameter);
+  };
+  for (const [n] of nodes) {
+    if (n.type === 'ImportSpecifier' || n.type === 'ImportDefaultSpecifier' || n.type === 'ImportNamespaceSpecifier') bind(n.local);
+    else if (n.type === 'VariableDeclarator') bind(n.id);
+    else if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') { bind(n.id); for (const x of n.params) bind(x); }
+    else if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression') bind(n.id);
+    else if (n.type === 'CatchClause') bind(n.param);
+  }
+  const once = (name) => bound.get(name) === 1;
   // what is imported from child_process, by local name: a launcher, or the module (a namespace or default)
   const cp = new Map();
   for (const [n] of nodes) {
     if (n.type !== 'ImportDeclaration' || !/^(node:)?child_process$/.test(literal(n.source) ?? '')) continue;
     for (const sp of n.specifiers) cp.set(sp.local.name, sp.type === 'ImportSpecifier' ? (sp.imported.name ?? literal(sp.imported)) : '*');
+  }
+  // createRequire, imported from node:module
+  const fromModule = new Map();
+  for (const [n] of nodes) {
+    if (n.type !== 'ImportDeclaration' || !/^(node:)?module$/.test(literal(n.source) ?? '')) continue;
+    for (const sp of n.specifiers) if (sp.type === 'ImportSpecifier') fromModule.set(sp.local.name, sp.imported.name ?? literal(sp.imported));
+  }
+  // the Playwright package, as launch.mjs binds it: a top-level const, by one of the two forms above
+  const envRead = (e, name) => e?.type === 'MemberExpression' && !e.computed && e.property.name === name && e.object.type === 'MemberExpression' && !e.object.computed && e.object.property.name === 'env' && e.object.object.type === 'Identifier' && e.object.object.name === 'process';
+  const required = (e) => e?.type === 'CallExpression' && e.arguments.length === 1 && envRead(e.arguments[0], 'PLAYWRIGHT') &&
+    e.callee.type === 'CallExpression' && e.callee.callee.type === 'Identifier' && fromModule.get(e.callee.callee.name) === 'createRequire' && once(e.callee.callee.name) &&
+    e.callee.arguments.length === 1 && e.callee.arguments[0].type === 'MemberExpression' && e.callee.arguments[0].object.type === 'MetaProperty' && e.callee.arguments[0].property.name === 'url';
+  const playwright = new Set();
+  for (const st of ast.body ?? []) {
+    if (st.type !== 'VariableDeclaration' || st.kind !== 'const') continue;
+    for (const d of st.declarations) {
+      if (d.id.type !== 'Identifier') continue;
+      const i = d.init;
+      if (required(i) || (i?.type === 'ConditionalExpression' && envRead(i.test, 'PLAYWRIGHT') && required(i.consequent) && i.alternate.type === 'Literal' && i.alternate.value === null)) playwright.add(d.id.name);
+    }
   }
   /** launches says whether a call starts a program and takes obj as its options: a child_process launcher's last argument, or a Playwright browser type's launch(options). */
   const launches = (call, obj) => {
@@ -383,12 +437,13 @@ export async function jsEnvNames(text, lang = 'js') {
     if (i < 0) return false;
     const c = call.callee;
     let fn = null;
-    if (c.type === 'Identifier' && cp.has(c.name) && cp.get(c.name) !== '*') fn = cp.get(c.name);
-    else if (c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && cp.get(c.object.name) === '*') fn = c.property.name;
+    if (c.type === 'Identifier' && cp.has(c.name) && cp.get(c.name) !== '*' && once(c.name)) fn = cp.get(c.name);
+    else if (c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && cp.get(c.object.name) === '*' && once(c.object.name)) fn = c.property.name;
     if (fn !== null) return LAUNCHERS.has(fn) && i >= 1 && i === call.arguments.length - 1;
-    // pw.chromium.launch({ …, env }): the browser is a program
+    // P.chromium.launch({ …, env }), P the Playwright package bound as above: the browser is a program
     return i === 0 && call.arguments.length === 1 && c.type === 'MemberExpression' && !c.computed && c.property.name === 'launch' &&
-      c.object.type === 'MemberExpression' && !c.object.computed && ['chromium', 'webkit', 'firefox'].includes(c.object.property.name);
+      c.object.type === 'MemberExpression' && !c.object.computed && ['chromium', 'webkit', 'firefox'].includes(c.object.property.name) &&
+      c.object.object.type === 'Identifier' && playwright.has(c.object.object.name) && once(c.object.object.name);
   };
   /** isEnvValue: a node is the value of env in an object written directly as a launch's options. */
   const isEnvValue = (n) => {

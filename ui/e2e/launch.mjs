@@ -25,8 +25,25 @@
 // it exists, else Playwright's own.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { recordPages, recordTool, recordUnwatched } from './select/pages.mjs';
+
+/**
+ * Playwright, the package $PLAYWRIGHT names, bound here once: Chromium
+ * starts from it, so the end-to-end selector can tell that the
+ * environment handed to its launch goes to a browser (select/digest.mjs,
+ * jsEnvNames, which knows a launch by its binding, not its name). A
+ * caller hands in the same package (harness.mjs's playwright(), or its
+ * chromium), and launch checks that it did.
+ */
+const PLAYWRIGHT = process.env.PLAYWRIGHT ? createRequire(import.meta.url)(process.env.PLAYWRIGHT) : null;
+
+/** samePlaywright throws unless pw is the package $PLAYWRIGHT names. */
+function samePlaywright(pw) {
+  if (!PLAYWRIGHT) throw new Error('launch.mjs: PLAYWRIGHT is not set: it names the Playwright package browsers start from');
+  if (pw?.chromium !== PLAYWRIGHT.chromium) throw new Error(`launch.mjs: the Playwright handed in is not the package PLAYWRIGHT names (${process.env.PLAYWRIGHT}); hand in that one, by an absolute path`);
+}
 
 /**
  * The ANGLE backend gpu mode asks for, chosen by measuring a full sweep
@@ -104,7 +121,8 @@ export function executable() {
 export async function launch(pw, { gl = process.env.GLOWSTACK_GL || 'gpu', backend = process.env.GLOWSTACK_GL_BACKEND || BACKEND, executablePath = executable(), args = [], env = {}, simulate, log = (line) => console.error(line) } = {}) {
   if (!['gpu', 'software', 'off'].includes(gl)) throw new Error(`GLOWSTACK_GL must be gpu or software, not ${JSON.stringify(gl)}`);
   if (!FLAGS[backend] || backend === 'software' || backend === 'off' || backend === 'no-gpu') throw new Error(`GLOWSTACK_GL_BACKEND must be gl-egl or vulkan, not ${JSON.stringify(backend)}`);
-  const start = (flags) => pw.chromium.launch({ headless: true, executablePath, args: [...flags, ...args], env: { ...process.env, ...env } });
+  samePlaywright(pw);
+  const start = (flags) => PLAYWRIGHT.chromium.launch({ headless: true, executablePath, args: [...flags, ...args], env: { ...process.env, ...env } });
   let browser, found, fellBack = null, mode = gl;
   if (gl === 'gpu') {
     browser = await start([...FLAGS[backend], ...RASTER, ...(simulate === 'no-gpu' ? FLAGS['no-gpu'] : [])]);
