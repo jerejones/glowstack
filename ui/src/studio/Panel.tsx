@@ -45,7 +45,7 @@ import { Token } from '../kit/Settings.tsx';
 import { sections } from '../kit/settings.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 import { clock } from '../words.ts';
-import { enterHint, type Context } from './keys.ts';
+import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
@@ -61,6 +61,8 @@ export interface PanelProps {
   /** The look on the house this one changes, for See-through's reading and what is under it. */
   onHouse: HouseLook | null;
   context: Omit<Context, 'holding'>;
+  /** Put on's key was pressed while it could not be: nothing was put on (review 1, M1). */
+  notDone: boolean;
   /** Drop what is waiting. */
   onDiscard: () => void;
   /** Let go of the chosen row. */
@@ -83,7 +85,7 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClose, putOnRef }: PanelProps) {
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onDiscard, onClose, putOnRef }: PanelProps) {
   const edit = useTryEdit(subject);
   const put = usePutting();
   const edits = useEdits();
@@ -118,7 +120,9 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
   else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
-  const wait = !main.busy && (edits.pending || lock) ? (lock ?? WORDS.waitForChange) : null;
+  // Put on's one rule (keys.ts, putOnReady), as its key and its cap read it: not ready and not busy, it is disabled and says why.
+  const ready = putOnReady(context);
+  const wait = !main.busy && !ready ? (lock ?? (edits.pending ? WORDS.waitForChange : null)) : null;
   const press = () => {
     if (!tryon) return;
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
@@ -126,7 +130,7 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
   const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
-  const cap = lights.live && !main.busy && wait === null && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
+  const cap = ready && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
   const dark = tryon?.dark ?? [];
   const cannot = conditionLine(unlit(look.place.spans, site.strips));
 
@@ -306,6 +310,11 @@ export function Panel({ subject, site, tryon, onHouse, context, onDiscard, onClo
               <Notice tone="bad" live>
                 {WORDS.restartedPending}
               </Notice>
+            )}
+            {notDone && (
+              <p className={cx(text.m, styles.line)} role="status" data-not-done>
+                {WORDS.notPutOn}
+              </p>
             )}
             <div className={styles.buttons}>
               <span className={styles.discard}>

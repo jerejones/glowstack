@@ -32,7 +32,7 @@ import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { leave, useLock } from '../app/lock.ts';
-import { forget, putOn, putting as puttingNow, usePutting, useShownTryOn } from '../app/putting.ts';
+import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
 import { navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -128,16 +128,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
     }
   });
 
-  // A key can press Put on while a change to the try-on is still unanswered: the press waits for the answers, then puts on what the screen shows then (below).
+  // Put on's one rule (keys.ts, putOnReady): its key, its button and its Enter cap ask the same facts. A press
+  // while it cannot be pressed does nothing, now or later (review 1, M1); if its cap was showing, the panel says so.
   const canPutOn = waiting && lights.live && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
-  const [deferred, setDeferred] = useState(false);
-  useEffect(() => {
-    if (!deferred || edits.pending) return;
-    setDeferred(false);
-    const p = puttingNow();
-    if (shown && lights.live && p.kind !== 'putting' && p.kind !== 'checking') putOn(shown, false);
-  }, [deferred, edits.pending, shown, lights.live]);
-  const context = { waiting, canPutOn, sub: st.sub !== null, chosen: chosenID !== null };
+  const context = { waiting, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null };
+  const [notDone, setNotDone] = useState(false);
+  useEffect(() => setNotDone(false), [waiting, put.kind]);
 
   const onTry = useCallback(
     (look: LibraryLook, place: string | null = forPlace, pointer = true) => {
@@ -174,10 +170,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   useKeys(context, {
     putOn: () => {
-      if (!shown) return;
-      if (edits.pending) setDeferred(true);
-      else putOn(shown, false);
+      if (shown) putOn(shown, false);
     },
+    // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
+    notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
     undo: () => void pressUndo(),
     discard,
     closeSub: () => studio.open(null),
@@ -255,7 +251,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         </div>
         {panelOpen && subject && site && (
           <div className={styles.right}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} onDiscard={discard} onClose={() => navigate('')} putOnRef={putOnRef} />
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onDiscard={discard} onClose={() => navigate('')} putOnRef={putOnRef} />
           </div>
         )}
       </div>

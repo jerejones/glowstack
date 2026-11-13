@@ -55,6 +55,7 @@ export const WORDS = {
   chooseFor: 'Choose for how long',
   lookGone: 'That look is no longer on the house. It may have ended, or been taken off.',
   triedFirst: 'Changes here are tried on this screen first. Put on sends them to the house.',
+  notPutOn: 'Nothing was put on: your last change had not reached Glowstack. Press again when it has.',
   /** The key on the house while trying on. */
   shownAsItWillLook: 'Not wired yet, shown as it will look',
 } as const;

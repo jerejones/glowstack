@@ -921,6 +921,34 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'mine');
       await page.keyboard.up(' ');
 
+      // Review 1, M1: Enter while a change to the try-on is unanswered does nothing, now or when the answer comes
+      // (keys.ts, putOnReady; the pending cells of keys.test.ts). The change is held at the network, Enter pressed
+      // on its slider, then the change answered: once done, once refused. Neither answer sends tryon.put_on.
+      const range = page.locator('[data-panel="settings"] input[type=range]').first();
+      for (const answer of ['done', 'refused']) {
+        let held;
+        const arrived = new Promise((ok) => page.route(/\/do\/tryon\.change$/, (r) => { held = r; ok(); }, { times: 1 }));
+        await range.focus();
+        await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
+        await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await arrived;
+        await page.waitForFunction(() => !document.querySelector('[data-put-on] [data-cap="enter"]'));
+        const from = sent.length;
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Control+Enter');
+        if (answer === 'done') await held.continue();
+        else await held.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
+        // Settled: Put on can be pressed again, and its cap is back with the keyboard on the slider. A press kept
+        // for the answer would go out as it settled; the page's own request after that marks the end of the read.
+        await page.waitForFunction(() => document.querySelector('[data-put-on] [data-cap="enter"]') || !window.glowstack.mine()?.tryon);
+        const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?m1'));
+        await page.evaluate(() => fetch('/api/ui/v1/site?m1'));
+        await marker;
+        assert.deepEqual(sent.slice(from).filter((c) => c === 'tryon.put_on'), [], `${answer}: the keys pressed while the change was unanswered put nothing on`);
+        assert.equal(await waiting(), true, `${answer}: still trying on`);
+      }
+      assert.deepEqual((await layers()).map((l) => l.id), before, 'the house never changed');
+
       // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
       // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
       // Escape drops both.
@@ -957,6 +985,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.[0]?.edit === id, second.id);
       await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
       assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
+      // Enter once the change is answered: Put on shows its cap only then (a press before does nothing, M1).
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
       const after = await layers();
@@ -985,7 +1015,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-look="quiet-blue"]').dragTo(page.locator('[data-house] canvas'), { targetPosition: { x: target.x, y: target.y } });
       await page.waitForFunction((p) => window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets?.[0]?.id === p, want);
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
-      assert.deepEqual(seen.errors, [], 'no error on the page');
+      // The one refusal planted for M1, as the browser logs it, and nothing else.
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusal');
     } finally {
       await ctx.close();
     }

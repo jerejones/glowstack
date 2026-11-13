@@ -23,7 +23,10 @@
 //   3. The house changes only through an enabled control whose words say
 //      so, or a resolved command shown in full: never because a try-on is
 //      waiting. (Enter puts on what is waiting only where the key has no
-//      other job, and Put on's own button says what it does.)
+//      other job, and Put on's own button says what it does.) A key, the
+//      button and its Enter cap ask one rule whether Put on can be pressed
+//      now (putOnReady): a press while it cannot does nothing, now or later
+//      (review 1, M1: no press is kept for when a change is answered).
 //   4. A key hint is shown only while the key does that from where the
 //      keyboard is. Space held shows what is on now only with the
 //      keyboard on the house or on no control (holdHint says when).
@@ -49,6 +52,7 @@ export type Key = 'Enter' | 'CtrlEnter' | 'CtrlZ' | 'Escape' | 'Space' | 'SpaceU
 export type Action =
   | 'native' //   nothing here: the focused control or the browser does what it does
   | 'putOn' //    put on what is waiting (the warm button's press)
+  | 'notNow' //   a press of Put on's key while it cannot be pressed: nothing is done, and nothing kept for later
   | 'undo' //     the house's Undo: this screen's newest step
   | 'discard' //  drop what is waiting (nothing reached the house)
   | 'closeSub' // the panel's open setting goes back to the list of settings
@@ -60,14 +64,25 @@ export type Action =
 export interface Context {
   /** A try-on or an edit is waiting (the cool frame is up). */
   waiting: boolean;
-  /** Put on can be pressed now (enabled, not busy). */
+  /** Put on could be pressed if no change were unanswered: the lights live, no lock, not putting or checking. */
   canPutOn: boolean;
+  /** A change to what is waiting is unanswered: Put on waits for it, and so do its keys. */
+  pending: boolean;
   /** The settings panel has one setting open (a palette, a color). */
   sub: boolean;
   /** A row of the stack is chosen (its settings in the panel). */
   chosen: boolean;
   /** Space is held and the house shows what is on now. */
   holding: boolean;
+}
+
+/**
+ * putOnReady is the one rule for Put on: its key (keyFor), its button
+ * (enabled) and its Enter cap (enterHint) all ask it. Something is waiting,
+ * Put on can be pressed, and no change to it is unanswered.
+ */
+export function putOnReady(c: Pick<Context, 'waiting' | 'canPutOn' | 'pending'>): boolean {
+  return c.waiting && c.canPutOn && !c.pending;
 }
 
 /**
@@ -80,14 +95,17 @@ export function keyFor(key: Key, where: Where, c: Context): Action {
       // A control's own Enter wins (rule 2); in a field or a menu it is theirs (rule 1).
       // Elsewhere it has no other job, so it puts on what is waiting: the
       // warm button's press, and only while that button can be pressed.
-      if (where === 'value' || where === 'house' || where === 'none') return c.waiting && c.canPutOn ? 'putOn' : 'native';
+      // Not ready (a change unanswered, busy, locked): nothing, and nothing kept for later (rule 3).
+      if (where === 'value' || where === 'house' || where === 'none') return !c.waiting ? 'native' : putOnReady(c) ? 'putOn' : 'notNow';
       return 'native';
     case 'CtrlEnter':
       // From anywhere but an open menu or dialog, which is the innermost thing.
       if (where === 'menu') return 'native';
-      return c.waiting && c.canPutOn ? 'putOn' : 'native';
+      return !c.waiting ? 'native' : putOnReady(c) ? 'putOn' : 'notNow';
     case 'CtrlZ':
-      // In a field it takes back typing (rule 6: undo follows the keyboard).
+      // In a field it takes back typing (rule 6: undo follows the keyboard). The house's Undo is the
+      // house's newest step, not the try-on's: a change to the try-on unanswered does not hold it (the
+      // Undo button's own rules do, undoing.ts).
       if (where === 'text' || where === 'menu') return 'native';
       return 'undo';
     case 'Escape':
