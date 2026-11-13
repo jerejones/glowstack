@@ -302,6 +302,14 @@ export const PLANTS = {
     expect: {},
     html: '<div><div style="height: 37px; overflow-y: auto; scrollbar-width: none; line-height: 18px"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: 0">Words under the panel</p></div>',
   },
+  // A 4 px sliver of a line whose letters reach no higher than an "x" (the space above them): it shows none of the
+  // words, too little to read, so it is not read and the screen is measured (WP8, the stack's rows scrolled under
+  // the result row; before, its words never showed in a picture and the screen was incomplete). The gradient
+  // behind them is so that its pixels are read, not its styles (exactBackdrop).
+  scrolledSliverTop: {
+    expect: {},
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none; line-height: 18px; background: linear-gradient(#101010, #1c1c1c)"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">a woman sew a canoe</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
   // The same words pulled up over the panel's painted part: an overlap, and words covered.
   scrolledAboveCrossed: {
     expect: { overlap: EVERYWHERE, occluded: EVERYWHERE },

@@ -1132,7 +1132,11 @@ export function markTexts({ mode, T } = {}) {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what covers it (outside).
+        // A sliver a scroller's edge leaves shows too little of the words to read them by, as one beside a
+        // cover (outside): a trimmed piece is read only when more than 3 px across and 40% of the line's height.
         const shown = shownOf(e, q);
+        const trimmedW = shown && shown.width < q.width - 0.5, trimmedH = shown && shown.height < q.height - 0.5;
+        if ((trimmedW && shown.width <= T.sliverPx) || (trimmedH && (shown.height <= T.sliverPx || shown.height < q.height * T.sliverLine))) continue;
         const f = shown && inward(shown);
         if (f) frags.push(...outside(f, e));
       }

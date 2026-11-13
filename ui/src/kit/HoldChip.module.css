@@ -4,12 +4,12 @@
 
 /* A chip on the picture of the house (ui.css .chip.o): the page's dark
  * fill under it (opaque, so its words read the same over any light), the
- * control's edge around it. */
+ * control's edge around it. 44 px on the phone, 32 at a desk, as a chip. */
 .hold {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: 32px;
+  min-height: var(--hit-phone);
   padding: 0 var(--space-12) 0 var(--space-6);
   border-radius: var(--radius-pill);
   background: var(--bg);
@@ -19,6 +19,10 @@
   cursor: pointer;
   user-select: none;
   transition: background-color var(--dur-step);
+}
+
+:global(html[data-shell='desktop']) .hold {
+  min-height: var(--h-chip);
 }
 
 .hold[data-hovered],

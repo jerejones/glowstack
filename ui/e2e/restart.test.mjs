@@ -113,9 +113,10 @@ async function colored(page) {
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
   let gs = await startGlowstack(SMALL);
   const first = gs;
-  // A touch device with a tablet's screen, so widened to a desk's width it is the desk (decision 6, app/shell.ts:
-  // a phone's screen keeps the phone shell at any width, which tryon.test.mjs's C1 reads).
-  const ctx = await browser.newContext({ ...VIEWPORTS[0], screen: { width: 1440, height: 900 } });
+  // A touch laptop: touch, a desk's screen, the phone's window to start. Narrowed it is the phone by its width,
+  // widened the desk, whatever the window's height (decision 6, app/shell.ts: a phone's screen keeps the phone
+  // shell at any width, which tryon.test.mjs's C1 reads; a mobile context's screen is its window, so not one).
+  const ctx = await browser.newContext({ viewport: VIEWPORTS[0].viewport, hasTouch: true, screen: { width: 1440, height: 900 } });
   const link = await socketSwitch(ctx); // what the page sends on its socket
   const plans = await planBlobs(ctx); // the plan drawing's blobs, whose abort is allowed below
   try {
