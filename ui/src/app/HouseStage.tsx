@@ -87,20 +87,6 @@ async function sceneInput(site: Site): Promise<SceneInput> {
   return { kind: 'plan', image: await svgImage(await bytes), viewBox: plan.view_box, scale: plan.scale, z: plan.z };
 }
 
-/** probeIn reads one light's color from a frame, by its global id, or null when the frame does not hold it. */
-function probeIn(rgb: Uint8Array, ranges: readonly (readonly [number, number])[], pixel: number | null): [number, number, number] | null {
-  if (pixel === null) return null;
-  let at = 0;
-  for (const [lo, hi] of ranges) {
-    if (pixel >= lo && pixel <= hi) {
-      const o = (at + pixel - lo) * 3;
-      return [rgb[o] ?? 0, rgb[o + 1] ?? 0, rgb[o + 2] ?? 0];
-    }
-    at += hi - lo + 1;
-  }
-  return null;
-}
-
 /** The mark beside each word of the key: the shape the house draws for it. */
 function KeyMark({ entry }: { entry: KeyEntry }) {
   const dots = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={1.6} />);
@@ -228,7 +214,6 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
     const offs: (() => void)[] = [];
     const log: FrameNote[] = [];
     const picks: { strip: number | null; pixel: number; hold: boolean }[] = [];
-    let probe: number | null = null;
     setHouseDiag({
       get state() {
         return onScreen.current.kind;
@@ -242,9 +227,6 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
       key: () => house?.key() ?? [],
       frames: () => log.slice(),
       picks: () => picks.slice(),
-      probe: (i) => {
-        probe = i;
-      },
       scene: () => sceneKind.current,
       colorAt: (i) => house?.colorAt(i) ?? null,
       project: (pts) => house?.project(pts) ?? [],
@@ -280,7 +262,7 @@ export function HouseStage({ shell, show = 'house', className }: { shell: Shell;
         FPS,
         (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
-          log.push({ seq: frame.seq, time: frame.time, probe: probeIn(frame.rgb, watching.ranges ?? [], probe) });
+          log.push({ seq: frame.seq, time: frame.time });
           if (log.length > 128) log.shift();
         },
         showRef.current,
