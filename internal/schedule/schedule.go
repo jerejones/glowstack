@@ -73,9 +73,10 @@ type Doc struct {
 	Schema   int       `json:"schema"`
 	Location *Location `json:"location,omitempty"`
 	Entries  []Entry   `json:"entries"`
-	// OrderMark is the largest order key ever given, so a removed timed
-	// look's key is never given to another while an undo may bring it
-	// back (as a look's order key, the build's decision 18, addendum).
+	// OrderMark is the largest serial ever given, as an order key or in a
+	// generated id ("t12"), so a removed timed look's key and id are never
+	// given to another while an undo may bring it back (as a look's order
+	// key, the build's decision 18, addendum).
 	OrderMark int64 `json:"order_mark,omitempty"`
 }
 

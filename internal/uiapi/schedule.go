@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -644,11 +645,11 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if !ok {
 		return &ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so a schedule can't be kept.", Fix: "Start it with --data."}
 	}
-	// The keys of the timed looks it replaces stay given, so one this
-	// change removes is never given to another while an undo may bring it
-	// back.
+	// The keys and ids of the timed looks it replaces stay given, so one
+	// this change removes is never given to another while an undo may
+	// bring it back.
 	for _, e := range append(slices.Clone(st.doc.Entries), next.Entries...) {
-		next.OrderMark = max(next.OrderMark, e.Order)
+		next.OrderMark = max(next.OrderMark, e.Order, idSerial(e.ID))
 	}
 	data := schedule.Encode(next)
 	if _, err := schedule.Decode(data); err != nil {
@@ -695,14 +696,28 @@ func (x *run) current() (schedule.Doc, *ErrorDetail) {
 	return st.doc.Clone(), nil
 }
 
-// newTimedID is an id no timed look has.
-func newTimedID(doc schedule.Doc) string {
-	for n := len(doc.Entries) + 1; ; n++ {
-		id := fmt.Sprintf("t%d", n)
+// newTimed gives a new timed look its order key and its id, "t" and the
+// same key: a serial never given before (schedule.Doc.NextOrder), so a
+// removed timed look's id, like its key, is never given to another while
+// an undo or the history may still name it. A key whose id a timed look
+// already has (one written by hand) is passed over.
+func newTimed(doc *schedule.Doc) (id string, order int64) {
+	for {
+		order = doc.NextOrder()
+		id = fmt.Sprintf("t%d", order)
 		if _, i := doc.Find(id); i < 0 {
-			return id
+			return id, order
 		}
 	}
+}
+
+// idSerial is the serial in a generated id ("t12" is 12), 0 for another.
+func idSerial(id string) int64 {
+	n, err := strconv.ParseInt(strings.TrimPrefix(id, "t"), 10, 64)
+	if err != nil || !strings.HasPrefix(id, "t") || n < 0 {
+		return 0
+	}
+	return n
 }
 
 func entryValue(e schedule.Entry, ok bool) any {
@@ -729,7 +744,8 @@ func scheduleSave(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("A schedule holds at most %d timed looks.", schedule.MaxEntries)}
 		}
 		on := c.On == nil || *c.On
-		e = toEntry(newTimedID(doc), doc.NextOrder(), c.Draft, on, now)
+		id, order := newTimed(&doc)
+		e = toEntry(id, order, c.Draft, on, now)
 	} else {
 		var cur schedule.Entry
 		if cur, i = doc.Find(c.Timed); i < 0 {
@@ -1206,11 +1222,11 @@ func (u *ui) scheduleCheck(w http.ResponseWriter, r *http.Request) {
 	site, _ := u.site(doc)
 	st.mu.Unlock()
 	now := u.app.Clock.Now()
-	id := c.Timed
-	if id == "" {
-		id = newTimedID(doc)
+	id, order := newTimed(&doc)
+	if c.Timed != "" {
+		id = c.Timed
 	}
-	e := toEntry(id, doc.NextOrder(), c.Draft, true, now)
+	e := toEntry(id, order, c.Draft, true, now)
 	out := ScheduleCheckReply{Problems: u.draftProblems(e), Skips: []TimedSkip{}}
 	if out.Problems == nil {
 		out.Problems = []string{}

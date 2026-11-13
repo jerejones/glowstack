@@ -1005,21 +1005,32 @@ func TestAStartThatWaitedPastItsMinuteIsMissed(t *testing.T) {
 	}
 }
 
-// A new timed look never takes a removed one's order key, so Undo can
-// bring the removed one back at its own (review 2, S1). (Plant: keys from
-// the timed looks present only.)
-func TestAnOrderKeyIsNeverGivenTwice(t *testing.T) {
+// A new timed look never takes a removed one's order key or id, so Undo
+// can bring the removed one back at its own (review 2, S1; review 3, S1).
+// The ids are the ones the save command returns: two made, the second
+// removed, another screen adds one, the first screen undoes. (Plants:
+// keys, or ids, from the timed looks present only.)
+func TestAKeyAndAnIDAreNeverGivenTwice(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
-	s := newSchedRig(t, now, docOf(&fictionalSite, timed("a", "aurora-drift", "porch", "18:00", "1 h"), timed("b", "glitter", "yard", "18:00", "1 h")), rigOptions{})
+	s := newSchedRig(t, now, docOf(&fictionalSite), rigOptions{})
 	a, b := s.screen("A"), s.screen("B")
-	a.do("schedule.remove", "", map[string]any{"timed": "b", "expect": s.timedLook("b").Rev}).must(t)
-	b.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "yard", "20:00", "1 h"))}).must(t)
+	save := func(sc *screen, at string) string {
+		t.Helper()
+		rep := sc.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", at, "1 h"))}).must(t)
+		return rep.IDs[0]
+	}
+	first, second := save(a, "18:00"), save(a, "19:00")
+	a.do("schedule.remove", "", map[string]any{"timed": second, "expect": s.timedLook(second).Rev}).must(t)
+	third := save(b, "20:00")
+	if third == second {
+		t.Fatalf("the removed %s's id was given again", second)
+	}
 	a.do("undo", "", nil).must(t)
 	var ids []string
 	for _, e := range s.file().Entries {
 		ids = append(ids, e.ID)
 	}
-	if !slices.Equal(ids, []string{"a", "b", "t2"}) {
-		t.Fatalf("the schedule's order: %v", ids)
+	if !slices.Equal(ids, []string{first, second, third}) {
+		t.Fatalf("the schedule's order: %v, want %v", ids, []string{first, second, third})
 	}
 }
