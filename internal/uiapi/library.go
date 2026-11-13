@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -52,70 +52,127 @@ import (
 // whose schema stays as it is.
 const libraryFile = "library.json"
 
-// library is libraryFile: for each config look changed here, the hash of
-// its original as it was when first changed.
+// library is libraryFile as published: for each config look changed
+// here, the hash of its original as it was when first changed. It is a
+// kept file like any other (the build's decision 25): read at the start
+// and at each reload under the data gate, published whole (never changed
+// in place), and written with the library's change, compared with the
+// bytes last read (app.Companion).
 type library struct {
-	mu        sync.Mutex
+	cur atomic.Pointer[libraryDoc]
+}
+
+// libraryDoc is libraryFile as read or written: the hashes, the bytes they
+// were read from (nil: there is no file), and why it does not load, or
+// why Glowstack no longer knows what it holds (nil when it does). A file
+// that does not load says nothing of the originals, is kept as it is, and
+// is not written over until it is fixed and the config reloaded.
+type libraryDoc struct {
+	originals map[string]string
+	read      []byte
+	err       error
+}
+
+// libraryFileDoc is libraryFile's content.
+type libraryFileDoc struct {
 	Schema    int               `json:"schema"`
 	Originals map[string]string `json:"originals"`
 }
 
-// loadLibrary reads libraryFile, with the data gate held; a missing or
-// unreadable one is empty (it says only whether an original changed).
-func (u *ui) loadLibrary(h app.Held) {
-	u.lib = &library{Schema: 1, Originals: map[string]string{}}
+// decodeLibrary reads libraryFile's content.
+func decodeLibrary(b []byte) (map[string]string, error) {
+	var f libraryFileDoc
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	if f.Schema != 1 {
+		return nil, fmt.Errorf("schema %d, want 1", f.Schema)
+	}
+	if f.Originals == nil {
+		f.Originals = map[string]string{}
+	}
+	return f.Originals, nil
+}
+
+// encodeLibrary is libraryFile's content for originals.
+func encodeLibrary(originals map[string]string) []byte {
+	b, _ := json.MarshalIndent(libraryFileDoc{Schema: 1, Originals: originals}, "", "  ")
+	return append(b, '\n')
+}
+
+// load reads libraryFile with the data gate held and publishes it: a
+// missing one is empty; one that can't be read or does not load is
+// published with its error.
+func (l *library) load(h app.Held) {
+	doc := &libraryDoc{originals: map[string]string{}}
 	b, err := h.Read(libraryFile)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			u.log.Warn("reading "+libraryFile, "err", err)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		doc.read, doc.err = []byte{}, err
+	default:
+		doc.read = b
+		if o, err := decodeLibrary(b); err != nil {
+			doc.err = err
+		} else {
+			doc.originals = o
 		}
-		return
 	}
-	if err := json.Unmarshal(b, u.lib); err != nil {
-		u.log.Warn(libraryFile+" doesn't read; what it said about changed originals is forgotten", "err", err)
+	l.cur.Store(doc)
+}
+
+// now is the published document.
+func (l *library) now() *libraryDoc {
+	if d := l.cur.Load(); d != nil {
+		return d
 	}
-	if u.lib.Originals == nil {
-		u.lib.Originals = map[string]string{}
-	}
+	return &libraryDoc{originals: map[string]string{}}
 }
 
 // original is the hash kept for id ("" for none).
-func (l *library) original(id string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.Originals[id]
+func (l *library) original(id string) string { return l.now().originals[id] }
+
+// published is app.Companion.Published for a write made from was: what
+// the file holds now, or that it is no longer known, with the hashes as
+// they were before the write.
+func (l *library) published(was *libraryDoc, data []byte, err error) {
+	if err != nil {
+		l.cur.Store(&libraryDoc{originals: was.originals, read: was.read, err: err})
+		return
+	}
+	o, derr := decodeLibrary(data)
+	if derr != nil {
+		o = map[string]string{}
+	}
+	l.cur.Store(&libraryDoc{originals: o, read: data, err: derr})
 }
 
-// withOriginal is libraryFile's content with id's hash set (forgotten,
-// with ""), to be written with the change it goes with.
-func (u *ui) withOriginal(id, hash string) []byte {
-	l := u.lib
-	l.mu.Lock()
-	next := maps.Clone(l.Originals)
-	l.mu.Unlock()
+// companion is libraryFile's write that goes with id's entry becoming
+// hash ("" forgets it): nil when it would change nothing, a refusal when
+// the file does not load.
+func (l *library) companion(id, hash string) (*app.Companion, *ErrorDetail) {
+	cur := l.now()
+	if cur.originals[id] == hash {
+		return nil, nil
+	}
+	if cur.err != nil {
+		return nil, &ErrorDetail{Code: "library_unreadable", Text: "That couldn't be saved (" + libraryFile + ": " + cur.err.Error() + "), so nothing changed.",
+			Fix: "Fix " + libraryFile + " in the data folder if it needs it, then reload the config."}
+	}
+	next := maps.Clone(cur.originals)
 	if hash == "" {
 		delete(next, id)
 	} else {
 		next[id] = hash
 	}
-	b, _ := json.MarshalIndent(struct {
-		Schema    int               `json:"schema"`
-		Originals map[string]string `json:"originals"`
-	}{1, next}, "", "  ")
-	return append(b, '\n')
-}
-
-// setOriginal keeps (or with "", forgets) id's hash, once the change it
-// goes with is made (its file is written with it).
-func (u *ui) setOriginal(id, hash string) {
-	l := u.lib
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if hash == "" {
-		delete(l.Originals, id)
-	} else {
-		l.Originals[id] = hash
+	back := cur.read
+	if back == nil {
+		back = encodeLibrary(cur.originals)
 	}
+	// A hash kept goes in before the saved file changes, so it is there
+	// whenever the saved entry is; one forgotten goes only after.
+	return &app.Companion{Name: libraryFile, Read: cur.read, Data: encodeLibrary(next), Back: back, Before: hash != "",
+		Published: func(data []byte, err error) { l.published(cur, data, err) }}, nil
 }
 
 // presetHash names a look's definition: its name, pattern and settings.
@@ -180,6 +237,10 @@ func (x *run) libSet(id string, _, s libState, what journal.What, text string) *
 	}
 	if err := x.u.libChange(x, id, s, what, text, commit); err != nil {
 		x.undo = x.undo[:n]
+		var bad refusedAt
+		if errors.As(err, &bad) {
+			return bad.detail
+		}
 		if errors.Is(err, errTooLate) {
 			return &errLateAtChange
 		}
@@ -203,23 +264,20 @@ func (x *run) libSet(id string, _, s libState, what journal.What, text string) *
 // is left to the command (x.told), which runs it once the command is
 // recorded as done.
 func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string, commit func(was libState)) error {
-	// A hash kept goes in before the saved file changes, so it is there
-	// whenever the saved entry is; one forgotten goes only after.
-	meta := map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}
-	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard,
-		Commit: func(was, _ app.SavedLook) {
-			before := libState{saved: was.Preset, pinned: was.Pinned, orig: u.lib.original(id)}
-			u.setOriginal(id, s.orig)
-			commit(before)
-		}}
-	if s.orig != "" {
-		change.Before = meta
-	} else {
-		change.After = meta
+	comp, bad := u.lib.companion(id, s.orig)
+	if bad != nil {
+		return refusedAt{bad}
 	}
-	told, err := x.held.SetSavedLook(x.by, change)
+	// The original's hash as it was before this change, read under the gate.
+	orig := u.lib.original(id)
+	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard,
+		Companion: comp,
+		Commit: func(was, _ app.SavedLook) {
+			commit(libState{saved: was.Preset, pinned: was.Pinned, orig: orig})
+		}}
+	told, note, err := x.held.SetSavedLook(x.by, change)
 	if err == nil {
-		x.told = told
+		x.told, x.savedNote = told, note
 	}
 	return err
 }

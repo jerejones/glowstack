@@ -268,7 +268,29 @@ func (w *watchedStore) Replace(name string, data, want []byte, present bool, las
 
 func (w *watchedStore) Stage(name string, data []byte) (storage.Staged, error) {
 	w.look("stage", name)
-	return w.Store.(storage.Stager).Stage(name, data)
+	st, err := w.Store.(storage.Stager).Stage(name, data)
+	if err != nil {
+		return nil, err
+	}
+	return watchedStaged{st, w, name}, nil
+}
+
+// watchedStaged is a staged write whose commit and discard (a rename, a
+// folder's sync, a removal) are watched too.
+type watchedStaged struct {
+	storage.Staged
+	w    *watchedStore
+	name string
+}
+
+func (s watchedStaged) Commit(guard func() error) error {
+	s.w.look("commit", s.name)
+	return s.Staged.Commit(guard)
+}
+
+func (s watchedStaged) Discard() {
+	s.w.look("discard", s.name)
+	s.Staged.Discard()
 }
 
 // No file the app keeps is read, written, staged or replaced while the
@@ -369,7 +391,7 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 	}{
 		{"looks.describe", func() { a.do("looks.describe", "", map[string]any{"look": "glitter", "line": "Sparkles"}).must(t) }, written(descriptionsFile), nil},
 		{"looks.rename", func() { a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t) },
-			append(written(config.SavedPresetsFileName), "stage "+libraryFile), nil},
+			append(written(config.SavedPresetsFileName), written(libraryFile)...), nil},
 		{"the library's undo", undo, written(config.SavedPresetsFileName), nil},
 		{"show.save", func() { a.do("show.save", "", map[string]any{"expect": a.expect()}).must(t) }, written(config.SavedShowsFileName), nil},
 		{"a show's undo", undo, written(config.SavedShowsFileName), nil},
@@ -454,4 +476,114 @@ func TestADescriptionsFileThatDoesNotLoadIsNeverWrittenOver(t *testing.T) {
 			}
 		})
 	}
+}
+
+// library.json is a kept file like any other (K1 review 1, M3): an edit a
+// reload read is kept by the next write, which adds to it; one not yet
+// read is never written over (library_changed); one that does not load
+// refuses every write that would change it (library_unreadable). Written
+// before the saved file (a hash kept: renaming a config look), it is put
+// back if the saved file is then refused, only if it is still what was
+// written; written after (a hash forgotten: restoring), an edit made
+// meanwhile is kept, and the reply says it wasn't changed.
+//
+// Not parallel: it sets the storage package's hooks.
+func TestLibraryJSONIsAKeptFile(t *testing.T) {
+	edited := "{\"schema\": 1, \"originals\": {\"by-hand\": \"abc\"}}\n"
+	rename := func(sc *screen, name string) answer {
+		return sc.r.send("looks.rename", sc.req(""), map[string]any{"look": "glitter", "name": name})
+	}
+	setup := func(t *testing.T) (*rig, *screen, string) {
+		r := newRig(t, rigOptions{quiet: true})
+		return r, r.screen(""), filepath.Join(r.data, libraryFile)
+	}
+	t.Run("an edit a reload read is kept", func(t *testing.T) {
+		r, sc, path := setup(t)
+		writeFile(t, path, edited)
+		if _, err := r.a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		rename(sc, "Sparkles").must(t)
+		if got := readFile(t, path); !strings.Contains(got, "by-hand") || !strings.Contains(got, "glitter") {
+			t.Fatalf("library.json: %s", got)
+		}
+	})
+	t.Run("an edit not yet read is not written over", func(t *testing.T) {
+		_, sc, path := setup(t)
+		writeFile(t, path, edited)
+		rename(sc, "Sparkles").refused(t, "library_changed")
+		if got := readFile(t, path); got != edited {
+			t.Fatalf("written over: %s", got)
+		}
+	})
+	t.Run("a file that does not load is not written over", func(t *testing.T) {
+		r, sc, path := setup(t)
+		writeFile(t, path, "{\"schema\": 1, \"originals\": {")
+		if _, err := r.a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		rename(sc, "Sparkles").refused(t, "library_unreadable")
+		if got := readFile(t, path); got != "{\"schema\": 1, \"originals\": {" {
+			t.Fatalf("written over: %s", got)
+		}
+	})
+	// The saved file changed by hand while it is written: refused there.
+	editSaved := func(r *rig, also func()) {
+		saved := filepath.Join(r.data, config.SavedPresetsFileName)
+		hook := func(p string) {
+			if p == saved {
+				writeFile(t, saved, "schema: 1\n")
+				if also != nil {
+					also()
+				}
+			}
+		}
+		storage.Replacing.Store(&hook)
+	}
+	t.Cleanup(func() { storage.Replacing.Store(nil) })
+	t.Run("written first, put back when the saved file is refused", func(t *testing.T) {
+		r, sc, path := setup(t)
+		was, _ := os.ReadFile(path)
+		editSaved(r, nil)
+		rename(sc, "Sparkles").refused(t, "library_changed")
+		storage.Replacing.Store(nil)
+		if got, _ := os.ReadFile(path); string(got) != string(was) && !(len(was) == 0 && !strings.Contains(string(got), "glitter")) {
+			t.Fatalf("not put back: %q, was %q", got, was)
+		}
+	})
+	t.Run("written first, an edit made meanwhile is not put back over", func(t *testing.T) {
+		r, sc, path := setup(t)
+		editSaved(r, func() { writeFile(t, path, edited) })
+		rename(sc, "Sparkles").refused(t, "library_changed")
+		storage.Replacing.Store(nil)
+		if got := readFile(t, path); got != edited {
+			t.Fatalf("written over: %s", got)
+		}
+		// Not known now: refused until a reload reads it.
+		rename(sc, "Shiny").refused(t, "library_unreadable")
+		if _, err := r.a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		rename(sc, "Shiny").must(t)
+	})
+	t.Run("written after, an edit made meanwhile is kept and said", func(t *testing.T) {
+		r, sc, path := setup(t)
+		rename(sc, "Sparkles").must(t) // warm-white's hash is kept now; glitter's too
+		sc.do("looks.save", "", map[string]any{"look": "", "replace": "warm-white", "name": "Warm"})
+		saved := filepath.Join(r.data, config.SavedPresetsFileName)
+		hook := func(p string) {
+			if p == saved {
+				writeFile(t, path, edited)
+			}
+		}
+		storage.Replacing.Store(&hook)
+		a := sc.r.send("looks.restore", sc.req(""), map[string]any{"look": "glitter"}).must(t)
+		storage.Replacing.Store(nil)
+		if !strings.Contains(a.Text, libraryFile) {
+			t.Errorf("the reply doesn't say %s wasn't changed: %q", libraryFile, a.Text)
+		}
+		if got := readFile(t, path); got != edited {
+			t.Fatalf("written over: %s", got)
+		}
+	})
 }

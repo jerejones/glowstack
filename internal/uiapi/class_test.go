@@ -254,6 +254,12 @@ type newCommand struct {
 	name    string
 	fields  map[string]any
 	library bool // writes the library: blocks on its lock and its file
+	// first is set when library.json is written before the saved file (a
+	// hash kept for a config look first changed here): late there, the
+	// command is refused. A command whose hash is unchanged writes no
+	// library.json, and one that forgets a hash writes it after the saved
+	// file, once the change is made (app.Companion).
+	first bool
 }
 
 var newCommands = []newCommand{
@@ -265,7 +271,7 @@ var newCommands = []newCommand{
 	{name: "tryon.put_on"},
 	{name: "dimmer.raise", fields: map[string]any{"tryon": true}},
 	{name: "looks.save", fields: map[string]any{"item": "t1", "name": "Kept look"}, library: true},
-	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true},
+	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true, first: true},
 	{name: "looks.duplicate", fields: map[string]any{"look": "glitter"}, library: true},
 	{name: "looks.delete", fields: map[string]any{"look": "glitter-copy"}, library: true},
 	{name: "looks.favorite", fields: map[string]any{"look": "glitter", "favorite": true}, library: true},
@@ -278,8 +284,10 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
-			points = []string{"admitted", "the library's lock", "staging the saved file",
-				"staging " + libraryFile, "putting the saved file in place"}
+			points = []string{"admitted", "the library's lock", "staging the saved file", "putting the saved file in place"}
+			if c.first {
+				points = append(points, "staging "+libraryFile)
+			}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {

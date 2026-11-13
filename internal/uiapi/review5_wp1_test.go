@@ -178,7 +178,7 @@ func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
 			}
 			red := config.Preset{Effect: "solid", Params: map[string]any{"color": "#ff0000"}}
 			h, unlock := a.LockData()
-			_, err = h.SetSavedLook(journal.API, app.LibraryChange{ID: "warm-white", Look: app.SavedLook{Preset: &red}})
+			_, _, err = h.SetSavedLook(journal.API, app.LibraryChange{ID: "warm-white", Look: app.SavedLook{Preset: &red}})
 			unlock()
 			if err == nil {
 				t.Fatal("a save was accepted")

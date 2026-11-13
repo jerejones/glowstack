@@ -12,6 +12,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -282,14 +283,9 @@ type LibraryChange struct {
 	// Guard, if set, is the last check before the change is made (a
 	// command's deadline). A refusal makes nothing.
 	Guard func() error
-	// Before and After are other data-folder files written with it (the
-	// UI's library.json), put in place just before presets.saved.yaml and
-	// just after it: a file that must hold something whenever the saved
-	// file does (an original's hash for a look changed here) goes before,
-	// one that must lose something only once the saved file has (the hash
-	// of a look restored) after. They are staged with it, and a stop
-	// between the renames leaves each as safe as it can be.
-	Before, After map[string][]byte
+	// Companion, if set, is another kept file written with it (the UI's
+	// library.json), compared with what was last read like any kept file.
+	Companion *Companion
 	// Commit, if set, is called once the change is made, published and
 	// the watch told, with the data gate still held, with the entry the
 	// write replaced (was) and the one it left (now), was read under the
@@ -297,6 +293,30 @@ type LibraryChange struct {
 	// there, so no change can come between the write and its item or its
 	// marks (the build's decisions 18 and 25). It must not fail.
 	Commit func(was, now SavedLook)
+}
+
+// Companion is a kept file written with a library change, through Keep:
+// put in place just before presets.saved.yaml (Before) or just after it.
+// A file that must hold something whenever the saved file does (an
+// original's hash for a look changed here) goes before; one that must
+// lose something only once the saved file has (the hash of a look
+// restored) after. So a stop between the two renames leaves each as safe
+// as it can be.
+type Companion struct {
+	Name string
+	// Read is the file as last read or written (nil: there is none); Data
+	// is what it is to be.
+	Read, Data []byte
+	// Back, for one put in place before, is what puts it back if the
+	// change is then refused at the saved file: written only if the file
+	// is still Data.
+	Back   []byte
+	Before bool
+	// Published is told, memory only, what the file now holds (data), or
+	// that Glowstack no longer knows (err: a write after the saved file's,
+	// or a putting back, was refused or failed; the file is left as it is,
+	// and its writes are refused until a reload reads it again).
+	Published func(data []byte, err error)
 }
 
 // SavedLooksChange is a change of presets.saved.yaml the watch is told of:
@@ -342,46 +362,51 @@ func (a *App) libraryChanged(c SavedLooksChange) {
 // wrote it (the published config), never the disk read again: a hand edit
 // made since is not taken in, and the write refuses rather than write
 // over it (decision 16). First everything that can fail: the new version
-// checked, the new library made (config.WithSaved), the files that go
-// with it staged beside the old ones. Then Guard, and the files that go
-// before; then one Keep of presets.saved.yaml (the deadline, the
-// comparison with what was read, the rename); then the files that go
-// after, the new library published in memory, the watch told and Commit
-// called, with the gate still held. A refusal, a failed check or a
-// failed write leave nothing behind.
+// checked, the new library made (config.WithSaved). Then a companion that
+// goes first, through Keep at the deadline; then one Keep of
+// presets.saved.yaml (the deadline, the comparison with what was read,
+// the rename, the new library published in memory, the watch told and
+// Commit called); then a companion that goes after, through Keep. All of
+// it with the gate held, and every write compared with what was last
+// read. A refusal at the saved file puts a companion that went first
+// back, only if it is still what was written; one that can't be is left
+// as it is and published as not known (Companion.Published), so nothing
+// anyone wrote is lost and the next write that needs it waits for a
+// reload.
 //
 // On success it returns told, which the caller runs once it has recorded
 // the change as made (decision F5a.11): it records the change in the
-// history, which tells the listeners.
-func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), err error) {
+// history, which tells the listeners; and note, what could not be done
+// once the saved file was in place ("" for nothing), for the reply.
+func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), note string, err error) {
 	a := h.a
 	if a.libraryBlocked != nil {
-		return nil, a.libraryBlocked
+		return nil, "", a.libraryBlocked
 	}
 	id, s := c.ID, c.Look
 	if !presetID.MatchString(id) {
-		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
+		return nil, "", fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
 	if a.opts.DataDir == "" {
-		return nil, ErrNoDataDir
+		return nil, "", ErrNoDataDir
 	}
 	v := a.Current()
 	read := v.Config.SavedPresetsRead
 	f, err := v.Config.SavedFile()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// What this replaces, read here, under the gate the write holds.
 	was, err := savedLookIn(v.Config, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	i := slices.IndexFunc(f.Presets, func(q config.Preset) bool { return q.ID == id })
 	if s.Preset != nil {
 		p := *s.Preset
 		p.ID, p.Pos, p.Saved = id, config.Pos{}, false
 		if err := preset.CheckSpec(preset.Expand(p, nil), a.Effects, v.Palettes, v.Layout.Pitch, v.Engine.CheckMapping); err != nil {
-			return nil, fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
+			return nil, "", fmt.Errorf("%w %s: %v", ErrBadPreset, id, err)
 		}
 		if i >= 0 {
 			f.Presets[i] = p
@@ -402,80 +427,40 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	}
 	data, err := config.EncodePresetsFile(f)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// The library as it will be, read back as the loader reads it.
 	saved, err := config.DecodePresetsFile(config.SavedPresetsFileName, data)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	next := v.Config.WithSaved(saved, data)
 	warnings := a.checkPresets(View{Config: next, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: v.Engine})
-	stage := func(files map[string][]byte) ([]storage.Staged, error) {
-		var out []storage.Staged
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			st, err := storage.Stage(a.Store, name, files[name])
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, st)
-		}
-		return out, nil
-	}
-	before, err := stage(c.Before)
-	for _, st := range before {
-		defer st.Discard()
-	}
-	if err != nil {
-		return nil, err
-	}
-	// And what puts them back as they are, should the change be refused at
-	// its own rename after they are in place.
-	prior := map[string][]byte{}
-	for name := range c.Before {
-		prior[name], _ = h.Read(name) // none reads back as empty
-	}
-	undoBefore, err := stage(prior)
-	for _, st := range undoBefore {
-		defer st.Discard()
-	}
-	if err != nil {
-		return nil, err
-	}
-	after, err := stage(c.After)
-	for _, st := range after {
-		defer st.Discard()
-	}
-	if err != nil {
-		return nil, err
-	}
 	a.saveStep("staged")
+	comp := c.Companion
 	// What must hold whenever the saved file does goes first, at the
-	// deadline; a failure to put it in place refuses the change.
-	if len(before) > 0 && c.Guard != nil {
-		if err := c.Guard(); err != nil {
-			return nil, err
-		}
-	}
-	for _, st := range before {
-		if err := st.Commit(nil); err != nil {
-			return nil, fmt.Errorf("writing what goes with the look: %w", err)
-		}
-	}
-	putBack := func() {
-		for _, st := range undoBefore {
-			if err := st.Commit(nil); err != nil {
-				a.Log.Warn("putting back what goes with a look not saved", "err", err)
+	// deadline, compared with what was read; a refusal refuses the change.
+	if comp != nil && comp.Before {
+		if _, err := h.Keep(comp.Name, comp.Read, comp.Data, c.Guard, func() { comp.Published(comp.Data, nil) }, nil); err != nil {
+			if errors.Is(err, ErrKeptChanged) {
+				return nil, "", fmt.Errorf("%w: %s changed on disk since Glowstack read it, so it wasn't written over: reload the config to read it, then try again", ErrLibraryChanged, comp.Name)
 			}
+			return nil, "", err
+		}
+	}
+	// And what puts it back, should the saved file then be refused: only
+	// over what was just written, never over an edit made since.
+	putBack := func() {
+		if comp == nil || !comp.Before {
+			return
+		}
+		if _, err := h.Keep(comp.Name, comp.Data, comp.Back, nil, func() { comp.Published(comp.Back, nil) }, nil); err != nil {
+			comp.Published(nil, fmt.Errorf("%s couldn't be put back after a look wasn't saved: %w", comp.Name, err))
+			a.Log.Warn("putting back what goes with a look not saved", "file", comp.Name, "err", err)
 		}
 	}
 	publish := func() {
 		a.saveStep("renamed")
-		for _, st := range after {
-			if err := st.Commit(nil); err != nil {
-				a.Log.Warn("saved a look, but not what goes with it", "err", err)
-			}
-		}
 		a.mu.Lock()
 		a.Config, a.presetWarnings = next, warnings
 		a.mu.Unlock()
@@ -497,17 +482,34 @@ func (h Held) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	switch {
 	case errors.Is(err, ErrKeptChanged):
 		putBack()
-		return nil, fmt.Errorf("%w: %s changed on disk since Glowstack read it, so it wasn't written over: reload the config to read it, then try again", ErrLibraryChanged, config.SavedPresetsFileName)
+		return nil, "", fmt.Errorf("%w: %s changed on disk since Glowstack read it, so it wasn't written over: reload the config to read it, then try again", ErrLibraryChanged, config.SavedPresetsFileName)
 	case err != nil:
 		putBack()
-		return nil, err
+		return nil, "", err
 	}
+	// The change is made. What follows is said, never a refusal.
+	var notes []string
 	if problem != nil {
+		notes = append(notes, strings.ReplaceAll(problem.Error(), "\n", "; "))
 		a.Log.Warn("saved a look, but not all of it was kept safe", "file", config.SavedPresetsFileName, "problem", problem)
+	}
+	// What must lose something only once the saved file has goes after it,
+	// compared with what was read like the rest.
+	if comp != nil && !comp.Before {
+		after, err := h.Keep(comp.Name, comp.Read, comp.Data, nil, func() { comp.Published(comp.Data, nil) }, nil)
+		switch {
+		case err != nil:
+			comp.Published(nil, fmt.Errorf("%s wasn't written with the look: %w", comp.Name, err))
+			notes = append(notes, comp.Name+" wasn't changed with it ("+err.Error()+")")
+			a.Log.Warn("saved a look, but not what goes with it", "file", comp.Name, "err", err)
+		case after != nil:
+			notes = append(notes, strings.ReplaceAll(after.Error(), "\n", "; "))
+			a.Log.Warn("saved a look, but not all of what goes with it was kept safe", "file", comp.Name, "problem", after)
+		}
 	}
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
-	}, nil
+	}, strings.Join(notes, "; "), nil
 }
 
 // ErrLibraryChanged: presets.saved.yaml changed on disk since Glowstack

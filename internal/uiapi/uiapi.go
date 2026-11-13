@@ -135,11 +135,12 @@ func Mount(opts Options) httpserver.Mount {
 		func() {
 			h, unlock := a.LockData()
 			defer unlock()
-			u.loadLibrary(h)
+			u.lib.load(h)
 			u.described.load(h)
 			u.loadSchedule(h, false)
 		}()
 		a.OnReloadHeld(u.described.load)
+		a.OnReloadHeld(u.lib.load)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
@@ -214,7 +215,7 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib     *library
+	lib     library
 	marks   marks         // the undo steps' marks (marks.go)
 	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 	// described are the looks' descriptions saved here (looks.describe).
