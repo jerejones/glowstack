@@ -1041,8 +1041,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
       assert.notEqual(after[1].params?.brightness, stack[1].params?.brightness, 'its brightness changed');
       await blur();
+      const undone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo')); // answered before the page is loaded again (S3)
       await page.keyboard.press('Control+z');
       await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back');
+      await undone;
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+
+      // Review 1, S3: a setting open in the panel is in the address (subRoute.ts, its unit test): loaded straight, it
+      // opens; closed (Enter on Back, then Escape), the address follows and the keyboard is back on its row.
+      const settingAt = `/v2/look/${second.id}/setting?name=see-through`;
+      await page.goto(`${gs.url}${settingAt}`, { waitUntil: 'load' });
+      await live(page);
+      await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-panel="settings"]') !== null);
+      await page.keyboard.press('Enter'); // Back to the settings, where the editor put the keyboard
+      await page.waitForFunction((id) => location.pathname.endsWith(`/look/${id}`), second.id);
+      await page.waitForFunction(() => document.activeElement?.closest('[data-setting="see-through"]') !== null);
+      await page.keyboard.press('Enter'); // open it again from its row
+      await page.waitForFunction(() => location.search === '?name=see-through' && /\/setting$/.test(location.pathname));
+      await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction((id) => location.pathname.endsWith(`/look/${id}`), second.id);
+      await page.waitForFunction(() => document.activeElement?.closest('[data-setting="see-through"]') !== null);
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
 

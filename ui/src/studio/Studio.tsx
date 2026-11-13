@@ -33,7 +33,7 @@ import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { leave, useLock } from '../app/lock.ts';
 import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
-import { navigate } from '../app/router.ts';
+import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -49,6 +49,7 @@ import { Panel } from './Panel.tsx';
 import { Stack } from './Stack.tsx';
 import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
+import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
 import { useKeys } from './useKeys.ts';
 import type { Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
@@ -57,7 +58,7 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 /** The routes that choose a look's row: its settings open in the panel. */
-const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'eyes-up']);
+const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'eyes-up']);
 
 
 export default function Studio({ match, title }: { match: Match; title: string }) {
@@ -114,10 +115,25 @@ export default function Studio({ match, title }: { match: Match; title: string }
     [site, house, strips, shown, now],
   );
 
-  // A setting open in the panel belongs to its look: another look, and it closes.
+  // What the panel has open is in the address (subRoute.ts; review 1, S3): a link, a reload or Back opens or
+  // closes it, and opening or closing one in the panel moves the address. Each way is a no-op when they agree.
+  const urlSub = subOf(match);
+  const base = baseOf(match);
+  const urlKey = JSON.stringify(urlSub);
+  useEffect(() => {
+    if (!sameSub(urlSub, studio.get().sub)) studio.open(urlSub);
+  }, [urlKey]);
+  useEffect(() => {
+    // The store's own value, not this render's: the effect above may have just taken the address's.
+    const now = studio.get().sub;
+    if (sameSub(now, urlSub)) return;
+    const to = base ? pathOfSub(now, base) : null;
+    if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
+  }, [st.sub]);
+  // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one).
   const subjectKey = subject?.kind === 'item' ? subject.item.item : (subject?.look.id ?? null);
   useEffect(() => {
-    studio.open(null);
+    studio.open(urlSub);
   }, [subjectKey]);
 
   // The keyboard goes to Put on once the try-on a pointer started is in the panel.
@@ -145,7 +161,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       void act('tryon.start', { look: look.id, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome.then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
         else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
-        if (out.kind === 'done' && match.route.name !== 'try') navigate(pathTo('try'));
+        if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));
         if (out.kind !== 'done') wantPutOn.current = false;
       });
     },

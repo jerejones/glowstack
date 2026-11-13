@@ -20,7 +20,7 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { useEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -116,6 +116,20 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
   const rows = secs.flatMap((s) => s.rows);
   const sub = st.sub;
   const close = () => studio.open(null);
+  // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
+  // opened it, its row in the list or its part of the sentence, never to the page (review 1, S3).
+  const panelRef = useRef<HTMLElement>(null);
+  const was = useRef(sub);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = sub;
+    if (!before || sub) return;
+    const p = panelRef.current;
+    const at = before.kind === 'setting' ? p?.querySelector(`[data-setting="${CSS.escape(before.key)}"]`) : p?.querySelector(`[data-part="${before.kind}"]`)?.closest('button');
+    const target = at?.matches('button, input, [tabindex]') ? at : at?.querySelector<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])');
+    const now = document.activeElement;
+    if (target instanceof HTMLElement && (!now || now === document.body || p?.contains(now))) target.focus();
+  }, [sub]);
 
   // Put on: the warm button, or Try again; it waits for every change to settle.
   let main: { words: string; busy: boolean };
@@ -200,7 +214,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
   }
 
   return (
-    <section className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
+    <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
