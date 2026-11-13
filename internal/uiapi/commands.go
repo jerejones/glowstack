@@ -100,6 +100,12 @@ func init() {
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, data: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, data: true},
 		"controller.mark_off": {args: func() any { return &ControllerMarkOff{} }, run: controllerMarkOff, data: true},
+		"travel.save":         {args: func() any { return &TravelSave{} }, run: travelSave, data: true},
+		"travel.rename":       {args: func() any { return &TravelRename{} }, run: travelRename, data: true},
+		"travel.delete":       {args: func() any { return &TravelID{} }, run: travelDelete, data: true},
+		"travel.restore":      {args: func() any { return &TravelID{} }, run: travelRestore, data: true},
+		"travel.duplicate":    {args: func() any { return &TravelDuplicate{} }, run: travelDuplicate, data: true},
+		"travel.move":         {args: func() any { return &TravelMove{} }, run: travelMove, data: true},
 		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
 		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
@@ -162,6 +168,13 @@ type run struct {
 	// for the watch (touches).
 	placesThings []string
 	placesSaid   []string
+	// travels, when set, is the travels file this command leaves (E4),
+	// with its sentence and the ids it names: written at the commit, as
+	// one file, or not at all. Its things and words for the watch are
+	// placesThings and placesSaid, the data folder's one watch.
+	travels     *config.Travels
+	travelsText string
+	travelsIDs  []string
 	// then, if set, is run once the command is done, before the hub
 	// publishes: what follows from it that is not state (the try-ons'
 	// drawers started or stopped). It must not fail the command.
@@ -497,6 +510,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if x.places != nil {
 				h.SetPlaces(*x.places, x.guard, x.by, x.placesText, x.placesIDs, x.placesThings, joinAnd(x.placesSaid))
 			}
+			if x.travels != nil {
+				h.SetTravels(*x.travels, x.guard, x.by, cmpOr(x.travelsText, x.placesText), x.travelsIDs, x.placesThings, joinAnd(x.placesSaid))
+			}
 			if hold := u.hooks.committing.Load(); hold != nil {
 				(*hold)(name)
 			}
@@ -550,9 +566,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		}
 		x.s.steps = steps
 	}
-	if x.h != nil && x.h.PlacesNote() != "" { // x.h is nil for a library or calibration command
+	if x.h != nil && cmpOr(x.h.PlacesNote(), x.h.TravelsNote()) != "" { // x.h is nil for a library or calibration command
 		// Committed all the same: the reply says what is not yet safe.
-		out.Text += ". It was saved, but " + x.h.PlacesNote() + ", so it may not survive a power cut"
+		out.Text += ". It was saved, but " + cmpOr(x.h.PlacesNote(), x.h.TravelsNote()) + ", so it may not survive a power cut"
 	}
 	out.V = v0
 	kept, _ := json.Marshal(out)
@@ -720,7 +736,9 @@ type hooks struct {
 // isPlacesErr reports whether a change was refused at the overlay's write.
 func isPlacesErr(err error) bool {
 	return errors.Is(err, app.ErrPlacesChanged) || errors.Is(err, app.ErrPlacesUnreadable) ||
-		errors.Is(err, app.ErrPlacesShadow) || errors.Is(err, app.ErrPlacesWrite)
+		errors.Is(err, app.ErrPlacesShadow) || errors.Is(err, app.ErrPlacesWrite) ||
+		errors.Is(err, app.ErrTravelsChanged) || errors.Is(err, app.ErrTravelsUnreadable) ||
+		errors.Is(err, app.ErrTravelsWrite) || errors.Is(err, app.ErrTravelFit)
 }
 
 // notSaved is the refusal for an overlay write that was not made.
@@ -736,6 +754,12 @@ func notSaved(err error) *ErrorDetail {
 		e.Code, e.Fix = "places_unreadable", "Fix places.yaml in the data folder, then reload the config."
 	case errors.Is(err, app.ErrPlacesShadow):
 		e.Code = "id_taken"
+	case errors.Is(err, app.ErrTravelsChanged):
+		e.Code, e.Fix = "travels_changed", "Reload the config to read mappings.saved.yaml again, then try again."
+	case errors.Is(err, app.ErrTravelsUnreadable):
+		e.Code, e.Fix = "travels_unreadable", "Fix mappings.saved.yaml in the data folder, then reload the config."
+	case errors.Is(err, app.ErrTravelFit):
+		e.Code = "doesnt_fit"
 	}
 	return e
 }

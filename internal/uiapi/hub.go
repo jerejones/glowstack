@@ -165,7 +165,7 @@ func entryTopic(what journal.What) string {
 		return topicLooks
 	case journal.MarkOff:
 		return topicHealth
-	case journal.Place:
+	case journal.Place, journal.Travel:
 		return topicServer // the reload it makes raises the generation; every topic is read again
 	case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack,
 		journal.Reinstate, journal.Expire, journal.Drop, journal.Restore:
