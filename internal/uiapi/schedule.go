@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -26,7 +27,7 @@ import (
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
-// Looks that start themselves (slice E8; decisions E8.1 to E8.8 in
+// Looks that start themselves (slice E8; decisions E8.1 to E8.9 in
 // docs/architecture.md). The schedule is schedule.json in the data
 // folder, read strictly at the start and at each reload. Its times are
 // internal/schedule's; this file runs them.
@@ -53,10 +54,10 @@ import (
 // The schedule's own commands (schedule.save, switch, remove, locate)
 // change only schedule.json: one replace, the deadline checked last
 // before it (storage.Replacer), a hand edit since it was read refused.
-// They run outside the house transaction, as the library's do, and each is
-// a step of the screen's undo with a sticky mark (decision 18): another
-// source's change to the same timed look, or to where the house is,
-// marks it.
+// They run outside the house transaction, under the data gate (decision
+// 25; schedState), and each is a step of the screen's undo with a sticky
+// mark (decision 18): another source's change to the same timed look, or
+// to where the house is, marks it.
 
 // topicSchedule is the schedule topic, sent only to screens that watch it.
 const topicSchedule = "schedule"
@@ -68,38 +69,49 @@ const schedGrace = time.Minute
 // back is noticed within it.
 const schedWake = 30 * time.Second
 
-// schedState is the schedule: the file as read, and what this run of
-// Glowstack did with it.
+// schedState is the schedule: the file as last read or written, and what
+// this run of Glowstack did with it (decisions E8.9 and 25).
 //
-// mu covers everything that decides what a start puts on and when: the
-// document (its timed looks and where the house is) and the generation
-// gen, which goes up whenever any of it, or the config's location or
-// zone, changes (decision E8.9). The command path holds mu for a schedule
-// command from reading the document, through its write, to the
-// registration of its undo item's mark, so a reload, which takes mu to
-// read the file again and mark what it changed, comes wholly before or
-// after; a due start works its run out again under mu and is refused at
-// its commit if gen moved meanwhile.
+// The order of the locks is: the command lock, the data gate
+// (App.LockData), the dimmers', the stack's, mu, then markMu. Each is
+// taken only after the ones before it.
 //
-// The order of the locks: the command lock, then the house's (the
-// dimmers', then the stack's), then mu, then markMu. mu is taken after
-// the house's locks by a run's commit guard and by a reload that a
-// places write starts, and nothing done while holding mu takes the
-// command lock or the house's locks: the tick looks at the stack only
-// after letting mu go. Under mu only the app's config (its read lock, for
-// a moment), the marks and the data folder are read or written.
+//   - The data gate serializes everything that reads or writes
+//     schedule.json: the schedule's commands (do holds it for the whole of
+//     a schedule command, undo included, from reading the published
+//     document, through its file work and its publication, to the
+//     registration of its undo item's mark, and lets it go before anyone
+//     is told), and every reload (loadSchedule; its callers hold it). So
+//     a reload comes wholly before or wholly after a write and its mark,
+//     and under the gate what is published is what the file holds.
+//   - mu is the publication lock. It guards the published document, the
+//     bytes it was read from, its error, the site worked out with it (the
+//     location and zone, published with the document so the two are never
+//     from different moments), the generation, and the runner's
+//     bookkeeping (since, fired, missed, timedLooks). It is held for memory
+//     work only, never across a file read, write or sync, and nothing but
+//     markMu is taken under it. The frame loop's history listener and a due
+//     start holding the house's locks take it, and so wait on memory, never
+//     on a disk.
+//   - gen goes up with every publication that changes what the schedule
+//     says (a write, or a reload that changed a timed look, the location or
+//     the zone). A due start reads it with the published document and is
+//     refused at its commit if it moved.
 type schedState struct {
 	mu sync.Mutex
-	// doc is schedule.json as last read or written; read its bytes (nil:
-	// no file), for the replace's comparison; err why it does not load.
+	// doc is schedule.json as published; read its bytes (nil: no file),
+	// for the replace's comparison; err why it does not load.
 	doc  schedule.Doc
 	read []byte
 	err  error
-	// gen is the generation of the schedule's inputs; siteKey is where
-	// the house is and its zone as last read, to tell when a reload moved
-	// them.
-	gen     uint64
-	siteKey string
+	// site is where the house is and its zone, as published with doc;
+	// siteFrom whose the location is ("here", "config" or ""); siteKey
+	// the two as a key, to tell when a reload moved them.
+	site     schedule.Site
+	siteFrom string
+	siteKey  string
+	// gen is the generation (written under mu, read anywhere).
+	gen atomic.Uint64
 	// boot is when this run of Glowstack began; since is the moment the
 	// runner has ticked through.
 	boot, since time.Time
@@ -111,11 +123,37 @@ type schedState struct {
 	// one marks the topic; a look no longer on is let go at the next tick.
 	timedLooks map[string]bool
 	// tick holds one tick at a time, from working out its runs to putting
-	// the last on, so the runner's tick and a test's never interleave.
+	// the last on, so the runner's tick and a test's never interleave. It
+	// is taken before the command lock, and only by a tick.
 	tick sync.Mutex
 	// timers are the runner's: the app clock's, taken at the mount (as
 	// the hub takes its own), so nothing set on the ui later reaches it.
 	timers clock.Timers
+}
+
+// schedView is the published schedule, as one reading of it.
+type schedView struct {
+	doc  schedule.Doc
+	read []byte
+	err  error
+	site schedule.Site
+	from string
+	gen  uint64
+}
+
+// published is the schedule as published now: memory only.
+func (u *ui) published() schedView {
+	st := &u.sched
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return schedView{doc: st.doc.Clone(), read: st.read, err: st.err, site: st.site, from: st.siteFrom, gen: st.gen.Load()}
+}
+
+// publish makes doc, read from (or written as) read with err, the
+// schedule, with its site worked out now. Called with mu held.
+func (st *schedState) publish(doc schedule.Doc, read []byte, err error, site schedule.Site, from string) {
+	st.doc, st.read, st.err = doc, read, err
+	st.site, st.siteFrom, st.siteKey = site, from, siteKey(site)
 }
 
 // runNote is what came of a run this boot: its start, and the look it put
@@ -128,48 +166,54 @@ type runNote struct {
 // runKey names one run of a timed look.
 func runKey(id string, start time.Time) string { return id + "@" + start.UTC().Format(time.RFC3339) }
 
-// loadSchedule reads schedule.json, at the mount and at each reload (and
-// each write of the places overlay, which reloads). A missing file is an
+// loadSchedule reads schedule.json, at the mount (before anything is
+// served) and at each reload, with the data gate held by its caller: a
+// reload holds it, and a write of the places overlay, whose reload
+// listeners run after the house's locks are let go, holds it through
+// them. A missing file is an
 // empty schedule; one that does not load is kept as its error, runs
-// nothing, and is never written over. A reload that changed a timed look,
-// or where the house is or its zone (the file's or the config's), marks
-// every screen's undo items on it (decision 18) and moves the generation;
-// it holds mu, so no command or start is between its reading and its
-// marking.
+// nothing, and is never written over. The file is read without mu; what
+// was read is then published under it, with its site. A reload that
+// changed a timed look, or where the house is or its zone (the file's or
+// the config's), marks every screen's undo items on it (decision 18) and
+// moves the generation, in the same hold of mu as the publication.
 func (u *ui) loadSchedule(reload bool) {
+	if hook := u.hooks.schedReading.Load(); hook != nil {
+		(*hook)()
+	}
+	doc, read := schedule.Doc{Schema: schedule.SchemaVersion, Entries: []schedule.Entry{}}, []byte(nil)
+	data, err := u.app.Store.Read(schedule.File)
+	switch {
+	case storage.IsNotExist(err):
+		err = nil
+	case err != nil:
+		u.log.Warn("reading "+schedule.File+"; no timed look runs until it reads", "err", err)
+	default:
+		d, derr := schedule.Decode(data)
+		if derr != nil {
+			err = derr
+			u.log.Warn(schedule.File+" doesn't load; no timed look runs until it is fixed and the config reloaded", "err", err)
+			break
+		}
+		doc, read = d, data
+	}
+	site, from := u.siteOf(doc)
 	st := &u.sched
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	was, wasErr, wasKey := st.doc, st.err, st.siteKey
-	st.doc, st.read, st.err = schedule.Doc{Schema: schedule.SchemaVersion, Entries: []schedule.Entry{}}, nil, nil
-	data, err := u.app.Store.Read(schedule.File)
-	switch {
-	case storage.IsNotExist(err):
-	case err != nil:
-		st.err = err
-		u.log.Warn("reading "+schedule.File+"; no timed look runs until it reads", "err", err)
-	default:
-		doc, err := schedule.Decode(data)
-		if err != nil {
-			st.err = err
-			u.log.Warn(schedule.File+" doesn't load; no timed look runs until it is fixed and the config reloaded", "err", err)
-			break
-		}
-		st.doc, st.read = doc, data
-	}
-	site, _ := u.site(st.doc)
-	st.siteKey = siteKey(site)
+	st.publish(doc, read, err, site, from)
 	if !reload {
 		return
 	}
-	things := changedTimed(was, st.doc)
+	things := changedTimed(was, doc)
 	if st.siteKey != wasKey {
 		things = append(things, "location")
 	}
-	if len(things) == 0 && (wasErr == nil) == (st.err == nil) {
+	if len(things) == 0 && (wasErr == nil) == (err == nil) {
 		return
 	}
-	st.gen++
+	st.gen.Add(1)
 	if len(things) > 0 {
 		u.marks.touched(touch{by: journal.Reload, what: "schedule", words: "read schedule.json again"}, things)
 	}
@@ -218,11 +262,14 @@ func (u *ui) startSchedule() {
 			st.timedLooks[l.ID] = true
 		}
 	}
+	// Called with the data gate held (every reload holds it).
 	u.app.OnReload(func() {
 		u.loadSchedule(true)
 		u.hub.mark(topicSchedule)
 	})
-	// Any change to a look a run put on changes that run's status.
+	// Any change to a look a run put on changes that run's status. This
+	// runs on the recording goroutine (the frame loop's, for an expiry): it
+	// waits on mu, memory only.
 	u.app.Journal.OnRecord(func(e journal.Entry) {
 		st.mu.Lock()
 		hit := false
@@ -259,10 +306,12 @@ func (u *ui) schedRun(ctx context.Context) error {
 	}
 }
 
-// site is what working out the schedule's times needs: the zone, and
-// where the house is (the schedule's own, else glowstack.yaml's), with
-// whose it is.
-func (u *ui) site(doc schedule.Doc) (schedule.Site, string) {
+// siteOf is what working out a document's times needs: the zone, and
+// where the house is (the document's own, else glowstack.yaml's), with
+// whose it is. It reads the config as it is now: a schedule's site is
+// worked out when it is published, and a reload, which may change the
+// config's, publishes again.
+func (u *ui) siteOf(doc schedule.Doc) (schedule.Site, string) {
 	where, from := doc.Location, "here"
 	if where == nil {
 		if c := u.app.Current().Config.Settings.Location; c != nil {
@@ -280,16 +329,13 @@ func (u *ui) site(doc schedule.Doc) (schedule.Site, string) {
 
 // nextStart is the earliest start after now of any timed look that is on.
 func (u *ui) nextStart(now time.Time) time.Time {
-	st := &u.sched
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	site, _ := u.site(st.doc)
+	v := u.published()
 	next := now.Add(schedWake)
-	for _, e := range st.doc.Entries {
+	for _, e := range v.doc.Entries {
 		if !e.On {
 			continue
 		}
-		if r, ok := e.Next(now.Add(time.Second), site); ok && r.Start.Before(next) {
+		if r, ok := e.Next(now.Add(time.Second), v.site); ok && r.Start.Before(next) {
 			next = r.Start
 		}
 	}
@@ -305,9 +351,9 @@ type dueRun struct {
 // schedTick puts on every run whose start fell after the last tick and
 // no later than now, in order of start and then of the schedule's order
 // (its key); a run more than schedGrace late is missed. The runs are
-// worked out under the schedule's lock, then each is put on as its own
-// command without it (the command lock comes first), and works itself out
-// again there.
+// worked out from the published schedule, under mu (memory only), then
+// each is put on as its own command without it, and worked out again
+// there.
 func (u *ui) schedTick(now time.Time) {
 	st := &u.sched
 	st.tick.Lock()
@@ -323,7 +369,7 @@ func (u *ui) schedTick(now time.Time) {
 	// so a tick with nothing to say raises no version.
 	moved := false
 	if st.err == nil && now.After(since) {
-		site, _ := u.site(st.doc)
+		site := st.site
 		// Runs further back than the history keeps are not looked for: a
 		// clock that jumps a month is a month of nothing.
 		from := since
@@ -353,7 +399,7 @@ func (u *ui) schedTick(now time.Time) {
 					st.missed[key] = runNote{r.Start, fmt.Sprintf("Glowstack didn't get to it until %s", schedule.Words(now.In(site.Zone)))}
 					continue
 				}
-				due = append(due, dueRun{entry: e, run: r})
+				due = append(due, dueRun{entry: e.Clone(), run: r})
 			}
 		}
 		moved = moved || schedule.NightOf(since, site.Zone).Date != schedule.NightOf(now, site.Zone).Date
@@ -400,21 +446,42 @@ type schedFireArgs struct {
 // sent from outside.
 var fireCommand = command{run: schedFire}
 
-// errScheduleMoved refuses a run at its commit: the schedule's inputs
-// changed since it was worked out (schedFire), so it is worked out again.
+// errScheduleMoved refuses a run at its commit: the schedule was
+// published again since the run was worked out (schedFire), so it is
+// worked out again.
 var errScheduleMoved = errors.New("the schedule changed while the run went on")
 
+// timedRefusal refuses a run at its commit by the clock then: "early"
+// (the clock is before its start) or "late" (past its minute, or at or
+// after its end).
+type timedRefusal struct{ code, text string }
+
+func (e *timedRefusal) Error() string { return e.text }
+
+// schedTries is how many times a run is worked out again when the
+// schedule moves under it.
+const schedTries = 3
+
 // fire puts one run on through the command transaction, as the schedule,
-// and keeps what came of it. A run refused because the schedule moved
-// under it is tried again (a few times), and goes on only if it is still
-// the same run.
+// and keeps what came of it. Every attempt carries the one arrival read
+// before the first (so a retry never renews the command's deadline) and
+// the run's own start and end (so never its minute).
+//
+//   - moved: worked out again from the published schedule, outside the
+//     house's locks, and put on only if it is still the same run;
+//   - early (the clock went back): neither fired nor missed, and since
+//     goes back to before its start, so the tick finds it again when its
+//     time comes (fired stops a second firing);
+//   - late, or moved every time: missed, with why;
+//   - changed: no longer this run (a later start is the tick's).
 func (u *ui) fire(d dueRun) {
 	key := runKey(d.entry.ID, d.run.Start)
+	arrived := u.clock.ms()
 	var reply []byte
 	var refused *ErrorDetail
-	for range 3 {
+	for range schedTries {
 		reply, refused = u.do("schedule.fire", fireCommand, CommandRequest{}, &schedFireArgs{entry: d.entry.ID, run: d.run}, "",
-			journal.ScheduleOf(d.entry.ID), u.clock.ms())
+			journal.ScheduleOf(d.entry.ID), arrived)
 		if refused == nil || refused.Code != "moved" {
 			break
 		}
@@ -433,53 +500,51 @@ func (u *ui) fire(d dueRun) {
 		st.fired[key] = runNote{d.run.Start, id}
 		st.timedLooks[id] = true
 	case refused.Code == "changed":
-		// No longer this run (the timed look, where the house is or its
-		// zone changed at its start): a later start is the tick's, and a
-		// change is armed from the moment it was saved.
+	case refused.Code == "early":
+		if !st.since.Before(d.run.Start) {
+			st.since = d.run.Start.Add(-time.Nanosecond)
+		}
 	default:
 		st.missed[key] = runNote{d.run.Start, refused.Text}
 		u.log.Info("a timed look did not go on", "timed", d.entry.ID, "why", refused.Text)
 	}
 }
 
-// schedFire is a run's command. Under the command lock it works the run
-// out again from the schedule as it is now, and goes on only if that is
-// still the run that was due, at the same start and to the same end; its
-// commit is refused if anything the run depends on changes before it
-// (the generation, checked at the deadline's guard).
+// schedFire is a run's command. Inside the house transaction it works the
+// run out again from the published schedule (memory only) and goes on
+// only if that is still the run that was due, at the same start and to
+// the same end. Its commit check, in the house guard after every wait the
+// command makes and with nothing after it that can wait on a disk, is:
+// the generation it was worked out from (else moved); then one reading of
+// the app's clock: before its start is early, past its minute or at or
+// after its end is late. The look's end is the run's own end.
 func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 	f := a.(*schedFireArgs)
 	u := x.u
 	x.noUndo = true
-	st := &u.sched
-	st.mu.Lock()
-	e, i := st.doc.Find(f.entry)
-	site, _ := u.site(st.doc)
-	gen := st.gen
-	st.mu.Unlock()
+	v := u.published()
 	changed := &ErrorDetail{Code: "changed", Text: "The timed look, or where the house is, changed at its start."}
-	if i < 0 || !e.On {
+	e, i := v.doc.Find(f.entry)
+	if v.err != nil || i < 0 || !e.On {
 		return CommandReply{}, changed
 	}
-	r, ok := e.RunOn(f.run.Date, site)
+	r, ok := e.RunOn(f.run.Date, v.site)
 	if !ok || !r.Runs || !r.Start.Equal(f.run.Start) || !r.End.Equal(f.run.End) || r.Start.Before(e.Armed) {
 		return CommandReply{}, changed
 	}
 	if bad := u.timedProblem(e); bad != "" {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_run", Text: bad}
 	}
-	// At the commit: the run still in its minute, and before its end, by
-	// the clock then (a start that waited behind a slow write, or was
-	// tried again, is not made new by waiting), and the schedule not
-	// changed under it.
+	st, zone := &u.sched, v.site.Zone
 	x.check = func() error {
-		if late := lateFor(r, u.app.Clock.Now(), site.Zone); late != "" {
-			return &lateRun{late}
-		}
-		st.mu.Lock()
-		defer st.mu.Unlock()
-		if st.gen != gen {
+		if st.gen.Load() != v.gen {
 			return errScheduleMoved
+		}
+		switch now := u.app.Clock.Now(); {
+		case now.Before(r.Start):
+			return &timedRefusal{"early", "Its start, " + schedule.Words(r.Start.In(zone)) + ", has not come"}
+		case now.Sub(r.Start) > schedGrace || !now.Before(r.End):
+			return &timedRefusal{"late", "Glowstack couldn't put it on until " + schedule.Words(now.In(zone)) + ", past its minute"}
 		}
 		return nil
 	}
@@ -495,20 +560,6 @@ func schedFire(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	return CommandReply{IDs: []string{put.ID}, Text: u.app.StackText(x.by, journal.PutOn, put)}, nil
 }
-
-// lateFor is why run r can no longer go on at now: its minute has passed
-// ("" while it may).
-func lateFor(r schedule.Run, now time.Time, z *time.Location) string {
-	if now.Sub(r.Start) > schedGrace || !now.Before(r.End) {
-		return "Glowstack couldn't put it on until " + schedule.Words(now.In(z)) + ", past its minute"
-	}
-	return ""
-}
-
-// lateRun refuses a run at its commit, past its minute.
-type lateRun struct{ text string }
-
-func (e *lateRun) Error() string { return e.text }
 
 // timedProblem is why a timed look can't go on now: its look is not in
 // the library, or its place is gone; "" when it can.
@@ -628,18 +679,25 @@ const errNotValid = "not_valid"
 // schedChange makes the schedule next, at the command's deadline or not at
 // all, records each item for undo and marks every other screen's items it
 // overlaps. It is the one way the schedule is written (the marking point
-// for schedule.json). The whole document it would leave is first read as
-// the loader reads it: a change that would leave a file Glowstack can't
-// load is refused, and nothing is written. Called with the command lock
-// and the schedule's lock held (do takes it for a schedule command).
+// for schedule.json). Called with the command lock and the data gate held
+// (do takes the gate for a schedule command), so what is published is
+// what the file holds and nobody else can publish until the gate goes.
+// In order: what it replaces is read from the published schedule; the
+// whole document it would leave is read as the loader reads it, and one
+// Glowstack can't load is refused; the file is replaced (the deadline,
+// then decision 16's comparison, then the rename) with no lock but the
+// gate held; then, under mu, memory only, the new schedule is published
+// and the items of other screens it overlaps are marked. The command's own
+// undo item is registered by do, still under the gate.
 func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids []string) *ErrorDetail {
 	u := x.u
 	st := &u.sched
 	if hook := u.hooks.schedWriting.Load(); hook != nil {
 		(*hook)()
 	}
-	if st.err != nil {
-		return scheduleUnreadable(st.err)
+	v := u.published()
+	if v.err != nil {
+		return scheduleUnreadable(v.err)
 	}
 	r, ok := u.app.Store.(storage.Replacer)
 	if !ok {
@@ -648,14 +706,14 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	// The keys and ids of the timed looks it replaces stay given, so one
 	// this change removes is never given to another while an undo may
 	// bring it back.
-	for _, e := range append(slices.Clone(st.doc.Entries), next.Entries...) {
+	for _, e := range append(v.doc.Entries, next.Entries...) {
 		next.OrderMark = max(next.OrderMark, e.Order, idSerial(e.ID))
 	}
 	data := schedule.Encode(next)
 	if _, err := schedule.Decode(data); err != nil {
 		return &ErrorDetail{Code: errNotValid, Text: "That would leave a schedule Glowstack can't load (" + strings.TrimPrefix(err.Error(), schedule.File+": ") + "), so nothing changed."}
 	}
-	after, err := r.Replace(schedule.File, data, st.read, st.read != nil, x.guard)
+	after, err := r.Replace(schedule.File, data, v.read, v.read != nil, x.guard)
 	switch {
 	case errors.Is(err, errTooLate):
 		return &errLateAtChange
@@ -669,16 +727,17 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if after != nil {
 		u.log.Warn(schedule.File+" was replaced, but not all of it was kept safe", "problem", after)
 	}
-	st.doc, st.read = next, data
-	site, _ := u.site(next)
-	st.siteKey = siteKey(site)
-	st.gen++
+	site, from := u.siteOf(next)
 	var things []string
 	for _, it := range items {
 		things = append(things, it.things()...)
 		x.undo = append(x.undo, undoItem{timed: &it})
 	}
+	st.mu.Lock()
+	st.publish(next, data, nil, site, from)
+	st.gen.Add(1)
 	u.marks.touched(touch{by: x.by, what: "schedule", words: lowerFirst(text)}, things)
+	st.mu.Unlock()
 	by := x.by
 	x.told = func() {
 		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + lowerFirst(text)})
@@ -686,14 +745,14 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	return nil
 }
 
-// current is the schedule as it is now, a copy, or why it can't be
-// changed. Called with the schedule's lock held (do takes it for a schedule command).
+// current is the published schedule, a copy, or why it can't be changed.
+// Under the data gate it is what the file holds.
 func (x *run) current() (schedule.Doc, *ErrorDetail) {
-	st := &x.u.sched
-	if st.err != nil {
-		return schedule.Doc{}, scheduleUnreadable(st.err)
+	v := x.u.published()
+	if v.err != nil {
+		return schedule.Doc{}, scheduleUnreadable(v.err)
 	}
-	return st.doc.Clone(), nil
+	return v.doc, nil
 }
 
 // newTimed gives a new timed look its order key and its id, "t" and the
@@ -777,9 +836,10 @@ func scheduleSave(x *run, a any) (CommandReply, *ErrorDetail) {
 }
 
 // firstRuns says when a timed look first runs: "First runs Fri at 5:32
-// pm", or why it does not. Called without the schedule's lock.
+// pm", or why it does not, for the document doc (worked out with the
+// config as it is now: under the data gate, as it will be published).
 func (u *ui) firstRuns(doc schedule.Doc, e schedule.Entry) string {
-	site, _ := u.site(doc)
+	site, _ := u.siteOf(doc)
 	if !e.On {
 		return "It is switched off"
 	}
@@ -911,9 +971,9 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 // item's mark, decision 18). A timed look brought back switched on is
 // armed from now: a start while it was off or gone is not missed.
 func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
-	// The command path holds the schedule's lock from here to the
-	// registration of the marks (do): a reload's marking comes wholly
-	// before (and is asked about) or after.
+	// The command path holds the data gate from here to the registration
+	// of the marks (do): a reload, which needs the gate, and its marking
+	// come wholly before (and are asked about) or after.
 	x.noUndo = true
 	step := x.s.lastStep()
 	switch want := a.(*Undo).Step; {
@@ -1031,11 +1091,8 @@ func sameLocation(a, b *schedule.Location) bool {
 
 // scheduleTopic is the schedule topic now.
 func (u *ui) scheduleTopic() ScheduleTopic {
-	st := &u.sched
-	st.mu.Lock()
-	doc, loadErr := st.doc.Clone(), st.err
-	site, from := u.site(doc)
-	st.mu.Unlock()
+	v := u.published()
+	doc, loadErr, site, from := v.doc, v.err, v.site, v.from
 	now := u.app.Clock.Now()
 	out := ScheduleTopic{LocationFrom: from, TimeZone: site.Zone.String(), Timed: []TimedLook{}}
 	if w := site.Where; w != nil {
@@ -1199,12 +1256,8 @@ func (u *ui) scheduleNight(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: upperFirst(err.Error()) + "."})
 		return
 	}
-	st := &u.sched
-	st.mu.Lock()
-	doc := st.doc.Clone()
-	site, _ := u.site(doc)
-	st.mu.Unlock()
-	writeJSON(w, http.StatusOK, u.night(d, doc, site, u.app.Clock.Now(), u.app.Journal.Entries()))
+	v := u.published()
+	writeJSON(w, http.StatusOK, u.night(d, v.doc, v.site, u.app.Clock.Now(), u.app.Journal.Entries()))
 }
 
 // scheduleCheck is POST schedule/check: what Save is told before it saves.
@@ -1216,11 +1269,8 @@ func (u *ui) scheduleCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "The check isn't a draft: " + err.Error()})
 		return
 	}
-	st := &u.sched
-	st.mu.Lock()
-	doc := st.doc.Clone()
-	site, _ := u.site(doc)
-	st.mu.Unlock()
+	v := u.published()
+	doc, site := v.doc, v.site
 	now := u.app.Clock.Now()
 	id, order := newTimed(&doc)
 	if c.Timed != "" {

@@ -4246,8 +4246,10 @@ first. With neither, a sunset start waits and says why.
   manual clock). A tick puts on each run whose start fell after the latest
   moment ticked and no later than now, if it is no more than a minute
   late; one later than that (the clock set forward, the machine asleep) is
-  missed. The minute is checked again at the run's commit, by the clock
-  then (E8.9). The first tick of a run of Glowstack counts from its start, so
+  missed. The minute, both its ends, is checked again at the run's commit
+  by one reading of the clock then (E8.9): a run that waited past it is
+  missed, and one whose clock went back before its start is found again
+  when its time comes. The first tick of a run of Glowstack counts from its start, so
   a start while it was down is missed and nothing lights after a restart
   until the next start; a look a run put on before the restart comes back
   with `state.json` and ends at its own end. A clock set back puts nothing
@@ -4295,26 +4297,41 @@ first. With neither, a sunset start waits and says why.
   (`order_mark`), raised at every write to cover the keys it replaces. Deleting a saved look does not remove the timed looks that name
   it: each then reads that its look is not in the library, and its starts
   are missed with that reason.
-- **E8.9. One lock and one generation for what decides a start.** The
-  document (timed looks, where the house is) and the config's location
-  and zone are covered by the schedule's lock and a generation number. The
-  command path holds the lock for a schedule command, undo included, from
-  reading the document, through its write, to the registration of its
-  undo item's mark, and lets it go before anyone is told. A reload takes
-  the lock to read `schedule.json` again, compares the timed looks and the
-  effective location by value, marks every screen's undo items on what
-  changed (decision 18), and moves the generation. So a reload comes
-  wholly before a command (which then compares with the file it read and
-  refuses a hand edit) or wholly after it (and finds its item to mark). A
-  due start is worked out again under the command lock from the document
-  and location as they are then and goes on only if it is the same run
-  (start and end); at its commit, with the house's locks held, it is
-  refused if the generation moved (it is then worked out once more), and
-  if by the app's clock then its minute or its end has passed (it is then
-  missed, and says so). Waiting never renews a start. The order of the
-  locks is the command lock, the house's (dimmers', then the stack's), the
-  schedule's, then the marks'; nothing holding the schedule's lock takes
-  an earlier one (`schedState`).
+- **E8.9. The data gate for the file, a published value for everyone
+  else** (decision 25 in the build's records). Everything that reads or
+  writes `schedule.json` holds the data gate (`App.LockData`): the
+  schedule's commands, their undo included (the command path takes it for
+  the whole of the command and lets it go before anyone is told), and
+  every reload (`loadSchedule`'s callers hold it). The schedule's own
+  mutex is a publication lock: it guards the published document, the
+  bytes it was read from, its error, the site worked out with it (the
+  location and zone, published with the document), a generation, and
+  the runner's bookkeeping, and is held for memory work only, never
+  across a file read, write or sync; nothing but the marks' lock is taken
+  under it. A write, gate held throughout: read the published document
+  and decide from it (the version named, undo eligibility, validity, what
+  is replaced); `Replace` with the deadline last and no other lock held;
+  publish and mark other screens' items under the publication lock;
+  register its own undo item; let the gate go; then tell the history and
+  the hub. A reload reads the file under the gate alone, then publishes,
+  marks what changed (by value) and moves the generation. So a reload is
+  wholly before or wholly after a write and its mark. The frame loop's
+  history listener and a due start holding the house's locks wait on
+  memory only, never on a disk. A due start is worked out again from the
+  published schedule inside its transaction and goes on only if it is the
+  same run; its commit check, in the house guard after every wait and
+  with nothing after it that can wait on a disk, is the generation (else
+  `moved`: worked out again outside the house's locks, with its own
+  window and the arrival of its first attempt, at most three times), then
+  one reading of the app's clock: before its start is *early* (neither
+  fired nor missed; found again when its time comes), past its minute or
+  at or after its end is *late* (missed, with the reason). The command
+  deadline is from one arrival, never renewed by a retry; the look's end
+  is the run's own. The order of the locks is: the command lock, the data
+  gate, the dimmers', the stack's, the schedule's publication lock, the
+  marks'. A schedule command holds the command lock while it syncs, so
+  other commands can queue behind it; one queued past its deadline is
+  refused, never applied late.
 
 ### The socket
 

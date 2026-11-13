@@ -566,10 +566,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
-	case errors.As(err, new(*lateRun)):
-		var late *lateRun
-		errors.As(err, &late)
-		return nil, &ErrorDetail{Code: "late", Text: late.text}
+	case errors.As(err, new(*timedRefusal)):
+		var tr *timedRefusal
+		errors.As(err, &tr)
+		return nil, &ErrorDetail{Code: tr.code, Text: tr.text}
 	case errors.Is(err, errScheduleMoved):
 		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case isPlacesErr(err):
@@ -732,6 +732,9 @@ type hooks struct {
 	// schedWritten is told when a schedule command has written, before
 	// its undo item's mark is registered: a test lands a reload there.
 	schedWritten atomic.Pointer[func()]
+	// schedReading is told when schedule.json is about to be read (at a
+	// reload): a test holds the read there.
+	schedReading atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]

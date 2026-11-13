@@ -706,6 +706,16 @@ func ramp(elapsed, d time.Duration) float32 {
 	return float32(elapsed.Seconds() / d.Seconds())
 }
 
+// Held reports whether someone holds the stack's lock now (tests). It
+// takes it for no longer than a moment.
+func (s *Stack) Held() bool {
+	if !s.mu.TryLock() {
+		return true
+	}
+	s.mu.Unlock()
+	return false
+}
+
 // hasID includes removed layers until their fade-out has finished.
 func (s *Stack) hasID(id string) bool { return hasIDIn(s.entries, id) }
 

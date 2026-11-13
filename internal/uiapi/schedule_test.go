@@ -176,6 +176,22 @@ func (s *schedRig) handEdit(d *schedule.Doc) {
 	}
 }
 
+// publish is a reload's part in the schedule, from a goroutine of its
+// own with the data gate held, as a reload has it, while the caller (a
+// hook inside a command) waits: schedule.json read again and published.
+// The rest of a reload (its settling of the stack) can't run while a
+// start holds the house's locks.
+func (s *schedRig) publish() {
+	done := make(chan struct{})
+	go func() {
+		unlock := s.a.LockData()
+		s.u.loadSchedule(true)
+		unlock()
+		close(done)
+	}()
+	<-done
+}
+
 func (s *schedRig) reload() {
 	s.t.Helper()
 	if _, err := s.a.Reload(); err != nil {
@@ -644,7 +660,7 @@ func TestUndoNeverLeavesAScheduleThatDoesNotLoad(t *testing.T) {
 // lands while the command is preparing its write waits for it, so the
 // command's comparison is with the file it read, the hand edit is not
 // written over, and the reload then reads it. (Plant: the command without
-// the schedule's lock; the reload then lands inside it.)
+// the data gate; the reload then lands inside it.)
 func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
 	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
@@ -652,23 +668,27 @@ func TestAReloadComesWhollyBeforeOrAfterACommand(t *testing.T) {
 	rev := s.timedLook("t1").Rev
 	s.handEdit(docOf(&fictionalSite, timed("t1", "glitter", "yard", "20:00", "2 h")))
 	var waited atomic.Bool
+	reloaded := make(chan error, 1)
 	land := func() {
 		// The reload, at the moment the command is about to write: it
-		// lands now if the schedule's lock lets it, and waits otherwise.
-		if s.u.sched.mu.TryLock() {
-			s.u.sched.mu.Unlock()
-			s.u.loadSchedule(true)
+		// lands now if the data gate lets it, and waits otherwise.
+		if !s.a.DataHeld() {
+			_, err := s.a.Reload()
+			reloaded <- err
 			return
 		}
 		waited.Store(true)
+		go func() { _, err := s.a.Reload(); reloaded <- err }()
 	}
 	s.u.hooks.schedWriting.Store(&land)
 	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": rev}).refused(t, "schedule_changed")
 	s.u.hooks.schedWriting.Store(nil)
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
 	if !waited.Load() {
 		t.Error("the reload landed inside the command")
 	}
-	s.reload()
 	if got := s.file().Entries[0]; got.Look != "glitter" || !got.On {
 		t.Fatalf("the hand edit was written over: %+v", got)
 	}
@@ -720,7 +740,7 @@ func TestADueStartIsWorkedOutAgainAtItsCommand(t *testing.T) {
 		hold := func(command string) {
 			if command == "schedule.fire" {
 				s.handEdit(later)
-				s.u.loadSchedule(true) // the reload's part in the schedule
+				s.publish() // a reload's part in the schedule
 			}
 		}
 		s.u.hooks.committing.Store(&hold)
@@ -880,7 +900,7 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.Contains(line, "schedule.File") && (strings.Contains(line, "Replace(") || strings.Contains(line, "Write(")) {
 				n++
-				if f != "schedule.go" || !strings.Contains(line, "r.Replace(schedule.File, data, st.read") {
+				if f != "schedule.go" || !strings.Contains(line, "r.Replace(schedule.File, data, v.read") {
 					t.Errorf("%s writes the schedule: %s", f, strings.TrimSpace(line))
 				}
 			}
@@ -895,7 +915,7 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 // registration of its undo item's mark: one that tries then waits for
 // the mark, and then marks it, so Undo of a newly added timed look asks
 // instead of deleting what the reload read (review 2, M1). (Plant: the
-// schedule's lock let go before the mark is registered.)
+// data gate let go before the mark is registered.)
 func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
 	s := newSchedRig(t, now, docOf(&fictionalSite), rigOptions{})
@@ -908,8 +928,7 @@ func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
 		d := s.file()
 		d.Entries[0].Look = "glitter"
 		s.handEdit(&d)
-		if s.u.sched.mu.TryLock() {
-			s.u.sched.mu.Unlock()
+		if !s.a.DataHeld() {
 			_, err := s.a.Reload()
 			reloaded <- err
 			return
@@ -1032,5 +1051,235 @@ func TestAKeyAndAnIDAreNeverGivenTwice(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{first, second, third}) {
 		t.Fatalf("the schedule's order: %v, want %v", ids, []string{first, second, third})
+	}
+}
+
+// onScheduleFile runs fn at each of a schedule write's file steps on this
+// rig's schedule.json: once it is staged (written and synced), and just
+// after its rename.
+func (s *schedRig) onScheduleFile(fn func(step string)) {
+	path := s.dataFile(schedule.File)
+	staged := func(p string) {
+		if p == path {
+			fn("staged")
+		}
+	}
+	renamed := func(p string) error {
+		if p == path {
+			fn("renamed")
+		}
+		return nil
+	}
+	storage.Replacing.Store(&staged)
+	storage.Renamed.Store(&renamed)
+	s.t.Cleanup(func() {
+		storage.Replacing.Store(nil)
+		storage.Renamed.Store(nil)
+	})
+}
+
+// No file step of the schedule, a save's or a reload's, happens while the
+// dimmers', the stack's or the schedule's publication lock is held, and a
+// reload's read is made with the data gate held (decision 25). (Plants:
+// the publication lock held across the replace; a reload read under it.)
+func TestTheScheduleFileIsNeverTouchedUnderAHouseOrPublicationLock(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	a := s.screen("Phone")
+	var steps []string
+	check := func(step string) {
+		steps = append(steps, step)
+		if s.a.HouseHeld() {
+			t.Errorf("%s: a house lock is held", step)
+		}
+		if !s.u.sched.mu.TryLock() {
+			t.Errorf("%s: the schedule's publication lock is held", step)
+		} else {
+			s.u.sched.mu.Unlock()
+		}
+		if !s.a.DataHeld() {
+			t.Errorf("%s: the data gate is not held", step)
+		}
+	}
+	s.onScheduleFile(check)
+	reading := func() { check("read") }
+	s.u.hooks.schedReading.Store(&reading)
+	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
+	s.reload()
+	s.u.hooks.schedReading.Store(nil)
+	if !slices.Equal(steps, []string{"staged", "renamed", "read"}) {
+		t.Errorf("steps %v", steps)
+	}
+}
+
+// A save held at its rename does not hold the frame loop: an expiry frame
+// drawn then, whose history listener reads the schedule, returns (review
+// 3, F1). (Plant: the publication lock held across the replace; the frame
+// then waits for it, and the test does not finish.)
+func TestASaveAtItsRenameDoesNotHoldAFrame(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	a := s.screen("Phone")
+	s.tick(start)
+	on := s.timedOn()
+	if len(on) != 1 {
+		t.Fatalf("%d on", len(on))
+	}
+	s.mc.Set(start.Add(time.Hour)) // its end
+	framed := false
+	s.onScheduleFile(func(step string) {
+		if step == "renamed" {
+			s.frame() // the frame loop, while the save is at its rename
+			framed = true
+		}
+	})
+	a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": false, "expect": s.timedLook("t1").Rev}).must(t)
+	if !framed {
+		t.Fatal("no frame was drawn at the rename")
+	}
+	if h := s.history(); !slices.ContainsFunc(h, func(e journal.Entry) bool { return e.What == journal.Expire && slices.Contains(e.IDs, on[0].ID) }) {
+		t.Fatal("the look did not end at the frame")
+	}
+}
+
+// A reload held at its read of schedule.json, with the data gate held,
+// does not hold a due start or the frame loop: the start commits, and a
+// frame drawn then returns (review 3, F1). (Plant: the publication lock
+// taken before the read.)
+func TestAStartCommitsWhileAReloadReads(t *testing.T) {
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, siteZone(t))
+	s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+	parked, release := make(chan struct{}), make(chan struct{})
+	hold := func() {
+		close(parked)
+		<-release
+	}
+	s.u.hooks.schedReading.Store(&hold)
+	reloaded := make(chan error, 1)
+	go func() { _, err := s.a.Reload(); reloaded <- err }()
+	<-parked
+	s.tick(start)
+	s.frame()
+	on := s.timedOn()
+	close(release)
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
+	s.u.hooks.schedReading.Store(nil)
+	if len(on) != 1 {
+		t.Fatalf("the start did not commit while the reload read: %d on", len(on))
+	}
+}
+
+// A run's commit reads the app's clock once, after every wait: a clock
+// set back before its start at the commit is early, neither fired nor
+// missed, and the run goes on once when its time comes; a commit exactly
+// at its end is late, and missed (decision 25, item 5). (Plants: since
+// not set back after an early refusal; the end not checked as reached.)
+func TestARunsCommitReadsTheClockOnce(t *testing.T) {
+	z := siteZone(t)
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, z)
+	t.Run("early", func(t *testing.T) {
+		s := newSchedRig(t, start.Add(-time.Hour), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+		first := true
+		back := func(command string) {
+			if command == "schedule.fire" && first {
+				first = false
+				s.mc.Set(start.Add(-time.Minute))
+			}
+		}
+		s.u.hooks.committing.Store(&back)
+		s.tick(start)
+		s.u.hooks.committing.Store(nil)
+		if on := s.timedOn(); len(on) != 0 {
+			t.Fatalf("on before its start: %+v", on)
+		}
+		if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "upcoming" {
+			t.Fatalf("early: %+v", r)
+		}
+		s.tick(start)
+		s.tick(start.Add(10 * time.Second))
+		if on := s.timedOn(); len(on) != 1 {
+			t.Fatalf("when its time came: %d on", len(on))
+		}
+	})
+	t.Run("at its end", func(t *testing.T) {
+		s := newSchedRig(t, start.Add(-time.Hour), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 min")), rigOptions{})
+		end := func(command string) {
+			if command == "schedule.fire" {
+				s.mc.Set(start.Add(time.Minute))
+			}
+		}
+		s.u.hooks.committing.Store(&end)
+		s.tick(start)
+		s.u.hooks.committing.Store(nil)
+		if on := s.timedOn(); len(on) != 0 {
+			t.Fatalf("on at its end: %+v", on)
+		}
+		if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" {
+			t.Fatalf("%+v", r)
+		}
+	})
+}
+
+// A run refused because the schedule was published again while it went
+// on is worked out again, with its own window and the arrival of its
+// first attempt: it goes on, to its own end, when nothing else changed;
+// it is missed when its minute has passed by then, or its deadline
+// (never renewed by the retry). (Plant: a new arrival for each attempt.)
+func TestARetryKeepsItsWindowAndDeadline(t *testing.T) {
+	start := time.Date(2026, 11, 11, 18, 0, 0, 0, siteZone(t))
+	for _, c := range []struct {
+		name    string
+		also    func(s *schedRig)
+		goesOn  bool
+		missing string
+	}{
+		{"nothing else changed", func(*schedRig) {}, true, ""},
+		{"past its minute", func(s *schedRig) { s.mc.Set(start.Add(2 * time.Minute)) }, false, "past its minute"},
+		{"past its deadline", func(s *schedRig) {
+			// The first attempt is still within its deadline (by a
+			// millisecond); the retry, admitted two milliseconds later,
+			// is past the first attempt's.
+			s.u.clock.skew.Add(commandMaxAge.Milliseconds() - 1)
+			later := func(command string) {
+				if command == "schedule.fire" {
+					s.u.clock.skew.Add(2)
+				}
+			}
+			s.u.hooks.admitted.Store(&later)
+		}, false, errLateAtChange.Text},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSchedRig(t, start.Add(-time.Minute), docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{})
+			other := docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h"), timed("t2", "glitter", "yard", "21:00", "1 h"))
+			first := true
+			publish := func(command string) {
+				if command == "schedule.fire" && first {
+					first = false
+					s.handEdit(other)
+					s.publish() // another timed look added: the generation moves
+					c.also(s)
+				}
+			}
+			s.u.hooks.committing.Store(&publish)
+			s.tick(start)
+			s.u.hooks.committing.Store(nil)
+			s.u.hooks.admitted.Store(nil)
+			on := s.timedOn()
+			if c.goesOn {
+				if len(on) != 1 || !on[0].Lifetime.Until.Equal(start.Add(time.Hour)) {
+					t.Fatalf("after the retry: %+v", on)
+				}
+				return
+			}
+			if len(on) != 0 {
+				t.Fatalf("on: %+v", on)
+			}
+			if r := s.runs("2026-11-11")["t1"]; len(r) != 1 || r[0].Status != "missed" || !strings.Contains(r[0].Why, c.missing) {
+				t.Fatalf("%+v", r)
+			}
+		})
 	}
 }

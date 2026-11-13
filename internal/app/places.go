@@ -54,6 +54,30 @@ func (a *App) LockData() (unlock func()) {
 	}
 }
 
+// HouseHeld reports whether someone holds the dimmers' or the stack's
+// lock now (tests: a file's read or write must never happen with either
+// held, decision 25). It takes neither for longer than a moment.
+func (a *App) HouseHeld() bool {
+	if !a.levels.mu.TryLock() {
+		return true
+	}
+	a.levels.mu.Unlock()
+	return a.Stack.Held()
+}
+
+// DataHeld reports whether someone holds the data gate now (tests).
+func (a *App) DataHeld() bool {
+	if !a.presetMu.TryLock() {
+		return true
+	}
+	defer a.presetMu.Unlock()
+	if !a.reloadMu.TryLock() {
+		return true
+	}
+	a.reloadMu.Unlock()
+	return false
+}
+
 // ErrPlacesWrite: places.yaml could not be written; nothing changed.
 var ErrPlacesWrite = errors.New("places.yaml couldn't be written")
 
