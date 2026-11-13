@@ -2,22 +2,42 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The dependency limit (plan section 1, and decision 5): the front end's
-// runtime dependencies are exactly react, react-dom, react-aria-components
-// and three, its dev dependencies exactly the six below, there is no other
-// dependency list, and nothing under src/ or in index.html imports any other
-// package or reaches into node_modules by path. That includes packages npm
-// installs beside them (react-aria, react-stately, @internationalized/date, …),
-// which would otherwise type-check, build and run.
+// The dependency lists (plan section 1, and decision 5): the front end's
+// dependencies are exactly the ones listed below, each with what it earns,
+// there is no other dependency list, and nothing under src/ or in
+// index.html imports any package but the runtime ones, nor reaches into
+// node_modules by path. That includes packages npm installs beside them
+// (react-aria, react-stately, @internationalized/date, …), which would
+// otherwise type-check, build and run. A test file (*.test.ts, *.test.tsx)
+// may also import the dev dependencies.
 //
 //   node tools/deps.ts [path/to/ui]
 //
-// Run by scripts/check.sh. Changing either list is a plan change: say why.
+// Run by scripts/check.sh. A dependency is added when it earns its place:
+// add it here with what it earns. A runtime one ships to every screen, so
+// it needs a strong case.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const RUNTIME = ['react', 'react-aria-components', 'react-dom', 'three'];
-export const DEV = ['@types/react', '@types/react-dom', '@types/three', '@vitejs/plugin-react', 'typescript', 'vite'];
+/** What ships to the browser, and why. */
+export const RUNTIME_WHY: Record<string, string> = {
+  react: 'the screens',
+  'react-aria-components': 'accessible controls, overlays and focus',
+  'react-dom': 'the screens, in the page',
+  three: 'the picture of the house',
+};
+/** What builds and tests the front end, and why. */
+export const DEV_WHY: Record<string, string> = {
+  '@types/react': 'types',
+  '@types/react-dom': 'types',
+  '@types/three': 'types',
+  '@vitejs/plugin-react': 'the build',
+  typescript: 'the type check',
+  vite: 'the build; its transform also runs .tsx under node --test (tools/tsx.ts)',
+  'monocart-coverage-reports': 'statement coverage of ui/src under the unit and browser tests together (tools/coverage.mjs)',
+};
+export const RUNTIME = Object.keys(RUNTIME_WHY).sort();
+export const DEV = Object.keys(DEV_WHY).sort();
 
 /** packageOf is the package a bare specifier names, or null for a relative or absolute one. */
 export function packageOf(specifier: string): string | null {
@@ -99,7 +119,7 @@ function listProblems(what: string, got: Record<string, string> | undefined, wan
   const extra = names.filter((n) => !want.includes(n));
   const absent = want.filter((n) => !names.includes(n));
   return [
-    ...extra.map((n) => `${what}: ${n} is not allowed (the list is exactly ${want.join(', ')})`),
+    ...extra.map((n) => `${what}: ${n} is not on the list in tools/deps.ts (${want.join(', ')}); add it there with what it earns`),
     ...absent.map((n) => `${what}: ${n} is missing`),
   ];
 }
@@ -131,16 +151,17 @@ export function manifestProblems(pkg: Manifest, lock: Manifest): string[] {
 
 /** importProblems checks one source file's imports, and that it names no path into node_modules at all. */
 export function importProblems(file: string, source: string): string[] {
+  const test = /\.test\.tsx?$/.test(file);
   const problems = specifiers(source).flatMap((s) => {
     if (/(^|[\\/])node_modules([\\/]|$)/.test(s)) return [`${file}: imports ${s}; name a package, never a path into node_modules`];
     if (offHost(s)) return [`${file}: imports ${s}; everything the page loads comes from this host`];
     const p = packageOf(s);
-    if (p === null || RUNTIME.includes(p)) return [];
+    if (p === null || RUNTIME.includes(p) || (test && DEV.includes(p))) return [];
     return [`${file}: imports ${s}; only ${RUNTIME.join(', ')} (and their subpaths) may be imported`];
   });
   // new URL('../../node_modules/…', import.meta.url), a CSS url() into it, …
   if (!problems.length && /node_modules[\\/]/.test(source)) {
-    problems.push(`${file}: names a path into node_modules; name a package from the four instead`);
+    problems.push(`${file}: names a path into node_modules; name a listed package instead`);
   }
   // a stylesheet's url() on another host: a font, an image, an @import
   if (file.endsWith('.css')) {
@@ -162,7 +183,7 @@ function main(ui: string): number {
     console.error('dependencies:\n  ' + problems.join('\n  '));
     return 1;
   }
-  console.log(`dependencies: the four runtime and six dev dependencies; index.html and ${sources.length} files under src/ import nothing else`);
+  console.log(`dependencies: the ${RUNTIME.length} runtime and ${DEV.length} dev dependencies listed; index.html and ${sources.length} files under src/ import nothing else`);
   return 0;
 }
 

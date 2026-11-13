@@ -14,6 +14,7 @@ import (
 // nothing; confirmed, it applies A's inverse to what is there: the look
 // goes back on as it was before A's step.
 func TestUndoLeavesALaterTakeOff(t *testing.T) {
+	t.Parallel()
 	for _, colorFirst := range []bool{false, true} {
 		r := newRig(t, rigOptions{})
 		id := r.push("porch", "#ff0000")

@@ -11,21 +11,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { loadSite } from '../api/site.ts';
 import type { Site } from '../api/types.gen.ts';
 import { WORDS } from '../words.ts';
-import { check, needsSite } from './check.ts';
+import { needsSite } from './check.ts';
 import { Link } from './Link.tsx';
 import type { Location } from './router.ts';
-import { documentTitle, heading, match, screenKey, type Match, type Param, type Shape as Kind, type Shell } from './routes.ts';
+import { deskJob, notFound, pageOf, type Message as MessageWords, type Page } from './page.ts';
+import { documentTitle, match, type Shape as Kind, type Shell } from './routes.ts';
 import { Shape } from './Shape.tsx';
 import styles from './Screens.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export type Page =
-  | { kind: 'page'; match: Match; heading: string }
-  | { kind: 'missing'; match: Match; param: Param; id: string }
-  | { kind: 'unknown'; path: string };
+export { pageKey, pageTitle, type Page } from './page.ts';
 
-/** usePage says which page a location is, looking up the ids it names. */
+/** usePage says which page a location is, looking up the ids it names (pageOf). */
 export function usePage(loc: Location, shell: Shell): Page {
   const m = useMemo(() => match(loc.parts, loc.search), [loc.parts, loc.search]);
   const wantSite = m !== null && needsSite(m);
@@ -39,23 +37,7 @@ export function usePage(loc: Location, shell: Shell): Page {
       live = false;
     };
   }, [wantSite, site]);
-
-  if (m === null) return { kind: 'unknown', path: loc.parts.join('/') };
-  const c = check(m, site);
-  if (!c.ok) return { kind: 'missing', match: m, param: c.param, id: c.id };
-  const name = m.route.name === 'place' && c.names['place'] ? c.names['place'] : heading(m, shell);
-  return { kind: 'page', match: m, heading: name };
-}
-
-/** pageKey names the screen a page shows (a sheet's is its parent's). */
-export function pageKey(page: Page, loc: Location): string {
-  return page.kind === 'page' ? screenKey(page.match, loc.path) : 'not-found:' + loc.path;
-}
-
-/** pageTitle is the page's name for the document title. */
-export function pageTitle(page: Page): string {
-  if (page.kind === 'page') return page.heading;
-  return 'Not found';
+  return pageOf(m, loc.parts.join('/'), site, shell);
 }
 
 // Focus moves to the new screen's heading when the screen changes, never
@@ -126,7 +108,7 @@ export function Placeholder({ title, shape, shell, lead, picture }: { title: str
 }
 
 /** Message is one screen with a name, a line and one way on: "a desk job" and "not found". */
-function Message({ title, line, to, action, shell }: { title: string; line: string; to: string; action: string; shell: Shell }) {
+function Message({ title, line, to, action, shell }: MessageWords & { shell: Shell }) {
   return (
     <div className={cx(styles.screen, styles.message)} data-shell={shell}>
       <Heading className={text.d1}>{title}</Heading>
@@ -138,18 +120,12 @@ function Message({ title, line, to, action, shell }: { title: string; line: stri
   );
 }
 
-/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back. */
+/** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back (page.ts, deskJob). */
 export function DeskJob({ title }: { title: string }) {
-  return <Message title={title} line={WORDS.deskJob} to="" action={WORDS.backToTonight} shell="phone" />;
+  return <Message {...deskJob(title)} shell="phone" />;
 }
 
-/** NotFound is an unknown path, or an id that no longer exists: what happened, and a way to Tonight. */
+/** NotFound is a page that is not there: what is missing, and the way back (page.ts, notFound). */
 export function NotFound({ page, shell }: { page: Exclude<Page, { kind: 'page' }>; shell: Shell }) {
-  let title: string = WORDS.noPage;
-  let line = '';
-  if (page.kind === 'unknown') line = WORDS.noPageWhy(page.path);
-  else if (page.param === 'place') [title, line] = [WORDS.noPlace, WORDS.noPlaceWhy(page.id)];
-  else if (page.param === 'strip') [title, line] = [WORDS.noStrip, WORDS.noStripWhy(page.id)];
-  else if (page.param === 'view') [title, line] = [WORDS.noView, WORDS.noViewWhy(page.id)];
-  return <Message title={title} line={line} to="" action={WORDS.goTo(shell)} shell={shell} />;
+  return <Message {...notFound(page, shell)} shell={shell} />;
 }

@@ -14,6 +14,7 @@ import (
 // A place reads the same in the site document, a look's place in the
 // house topic and the history's sentence: the app's one rule.
 func TestPlaceWordsAreTheSites(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"fictional", "fictional-large"} {
 		a := newSiteApp(t, site)
 		s := siteOf(t, a)
@@ -40,6 +41,7 @@ func TestPlaceWordsAreTheSites(t *testing.T) {
 
 // The history's sentence uses the site's names: never "Run:…" or "All".
 func TestSentencesSayTheSitesNames(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional")
 	for _, c := range []struct {
 		targets, except []string

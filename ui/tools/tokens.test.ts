@@ -11,7 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contrast, over, parseColor, resolve, rootTokens, stripComments, tokenColor, type RGBA } from './tokens.ts';
+import { contrast, over, parseColor, resolve, rootTokens, tokenColor, type RGBA } from './tokens.ts';
+import { readCss, walk, type CssBlock } from './css.ts';
 
 const css = readFileSync(join(import.meta.dirname, '../src/styles/tokens.css'), 'utf8');
 const tokens = rootTokens(css);
@@ -170,10 +171,21 @@ test('six type styles, in rem, none under 12 px, three weights', () => {
 test('every motion token is 0s under reduced motion', () => {
   const durations = [...tokens].filter(([k]) => k.startsWith('--dur-')).map(([k]) => k);
   assert.ok(durations.length >= 5);
-  const reduced = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(stripComments(css))?.[1] ?? '';
-  for (const d of durations) assert.match(reduced, new RegExp(`${d}:\\s*0s;`), d);
-  assert.match(reduced, /--press-scale:\s*1;/);
+  const reduced = reducedRoot();
+  for (const d of durations) assert.equal(reduced.get(d), '0s', d);
+  assert.equal(reduced.get('--press-scale'), '1');
 });
+
+/** reducedRoot: the custom properties tokens.css's :root sets under @media (prefers-reduced-motion: reduce), read from css.ts's tree. */
+function reducedRoot(): Map<string, string> {
+  const media = readCss(css).filter((it): it is CssBlock => it.kind === 'block' && it.prelude === '@media (prefers-reduced-motion: reduce)');
+  assert.equal(media.length, 1, 'one reduced-motion block');
+  const roots = media[0]!.items.filter((it): it is CssBlock => it.kind === 'block' && it.prelude === ':root');
+  assert.equal(roots.length, 1, 'one :root inside it');
+  const out = new Map<string, string>();
+  for (const d of roots[0]!.items) if (d.kind === 'decl') out.set(d.name, d.value);
+  return out;
+}
 
 test('parseColor and contrast', () => {
   assert.deepEqual(parseColor('#fff'), { r: 255, g: 255, b: 255, a: 1 });
@@ -191,26 +203,16 @@ test('parseColor and contrast', () => {
 // Review 2 of F1b, S1: the file holds the one :root block and the reduced-motion
 // block and nothing else, and the type is exactly what the design names.
 test('tokens.css holds the tokens and nothing else', () => {
-  const text = stripComments(css);
-  // the top-level blocks, by their selector or at-rule
-  const blocks: string[] = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') {
-      if (depth === 0) blocks.push(text.slice(from, i).trim());
-      depth++;
-    } else if (text[i] === '}') {
-      depth--;
-      if (depth === 0) from = i + 1;
-    }
-  }
-  assert.deepEqual(blocks, [':root', '@media (prefers-reduced-motion: reduce)']);
-  // every declaration in the file is a custom property
-  for (const m of text.matchAll(/(?:^|[{;])\s*([-\w]+)\s*:/g)) assert.match(m[1] ?? '', /^--/, `${m[1]} in tokens.css`);
+  const items = readCss(css);
+  // the top-level blocks, by their selector or at-rule, and nothing else at the top
+  assert.deepEqual(items.map((it) => (it.kind === 'block' ? it.prelude : `${it.kind} at line ${it.line}`)), [':root', '@media (prefers-reduced-motion: reduce)']);
+  // every declaration in the file is a custom property, and nothing else is in a block
+  walk(items, (it) => {
+    if (it.kind === 'decl') assert.match(it.name, /^--/, `${it.name} in tokens.css`);
+    assert.notEqual(it.kind, 'statement', `line ${it.line} of tokens.css is not a declaration`);
+  });
   // the reduced-motion block sets only durations and the pressed scale
-  const reduced = /@media[^{]*\{\s*:root\s*\{([^}]*)\}/.exec(text)?.[1] ?? '';
-  for (const m of reduced.matchAll(/(--[\w-]+)\s*:/g)) assert.match(m[1] ?? '', /^--(?:dur-[\w-]+|press-scale)$/, `${m[1]} under reduced motion`);
+  for (const k of reducedRoot().keys()) assert.match(k, /^--(?:dur-[\w-]+|press-scale)$/, `${k} under reduced motion`);
   // exactly six sizes, six lines, three weights, two families, and nothing else of the type
   const type = [...tokens.keys()].filter((k) => /^--(?:type-|weight-|text$|display$)/.test(k));
   assert.deepEqual(type.sort(), [

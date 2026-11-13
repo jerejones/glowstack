@@ -38,6 +38,7 @@ func (b *slowBody) Read(p []byte) (int, error) {
 // point where the command can wait, in turn, past its 4 s, makes it
 // refused, and nothing changes.
 func TestADelayAnywhereIsLate(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	past := func() { u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
@@ -54,10 +55,10 @@ func TestADelayAnywhereIsLate(t *testing.T) {
 		req := CommandRequest{ID: "late-" + strconv.Itoa(n)}
 		arrived := make(chan struct{})
 		signal := func(int64) { close(arrived) }
-		arrivedAt.Store(&signal)
+		r.uiOf().hooks.arrivedAt.Store(&signal)
 		go func() { done <- r.send("quick_light", req, map[string]any{"place": "porch", "color": "white"}) }()
 		<-arrived // its arrival is read; the lock held, it waits behind it
-		arrivedAt.Store(nil)
+		r.uiOf().hooks.arrivedAt.Store(nil)
 		past()
 		unlock()
 		if a := <-done; a.status == 200 || a.err.Code != "stale" {

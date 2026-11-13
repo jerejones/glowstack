@@ -11,7 +11,18 @@ declare module 'node:test' {
   type Fn = () => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
   export default test;
+  /** Node's fake timers: setInterval and Date under the test's hand. */
+  export const mock: {
+    timers: {
+      enable(options: { apis: ('setInterval' | 'setTimeout' | 'Date')[]; now?: number }): void;
+      tick(ms: number): void;
+      reset(): void;
+    };
+  };
 }
+
+/** The event loop's next turn, after every promise settled now. */
+declare function setImmediate(fn: () => void): unknown;
 
 declare module 'node:assert/strict' {
   interface Assert {
@@ -31,7 +42,7 @@ declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
   export function readFileSync(path: string): Uint8Array;
   export function existsSync(path: string): boolean;
-  export function readdirSync(path: string, options: { recursive: true }): string[];
+  export function readdirSync(path: string, options?: { recursive: true }): string[];
   export function statSync(path: string): { size: number };
 }
 
@@ -42,6 +53,10 @@ declare module 'node:path' {
 
 declare module 'node:child_process' {
   export function execFileSync(file: string, args: string[], options: { cwd?: string; encoding: 'utf8' }): string;
+}
+
+declare module 'node:crypto' {
+  export function createHash(algorithm: 'sha256'): { update(data: Uint8Array | string): { digest(encoding: 'hex'): string } };
 }
 
 declare module 'node:zlib' {

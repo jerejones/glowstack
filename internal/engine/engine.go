@@ -70,6 +70,12 @@ type Engine struct {
 	// its base) takes its look from. The library changes without a new
 	// engine (a new-UI library command), so this is not cfg's.
 	Catalog func() *config.Config
+	// RebuildGeometry, when set (tests), builds a layer's geometry afresh
+	// at every change, as before an edit of a value kept it (E2c.1): a
+	// test holds the kept geometry to the one built again. Set it before
+	// the engine first draws: it is read unlocked on the frame loop. A
+	// reload makes a new engine, without it.
+	RebuildGeometry bool
 }
 
 type cached struct {
@@ -387,7 +393,7 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	} else {
 		L.Effect = def.New()
 	}
-	if was != nil && prev.shape.same(sh) {
+	if was != nil && prev.shape.same(sh) && !e.RebuildGeometry {
 		L.Geometry = was.Geometry
 		return L, sh, nil
 	}

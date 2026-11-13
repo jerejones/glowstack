@@ -9,8 +9,8 @@
 // selected card): a firmer hairline, no check. `pulse` runs the one pulse
 // of a card someone else changed (--dur-pulse; off under reduced motion).
 // `leaving` collapses a card taken off (--dur-collapse); the screen removes
-// it after collapseMs(), which is 0 under reduced motion, so nothing waits
-// for a transitionend that never comes.
+// it after collapseMs() (styles/motion.ts), which is 0 under reduced
+// motion, so nothing waits for a transitionend that never comes.
 
 import type { ReactNode } from 'react';
 import styles from './Card.module.css';
@@ -39,10 +39,4 @@ export function Card({
       {children}
     </div>
   );
-}
-
-/** collapseMs is how long a card takes to collapse here: --dur-collapse as computed, 0 under reduced motion. */
-export function collapseMs(): number {
-  const v = getComputedStyle(document.documentElement).getPropertyValue('--dur-collapse').trim();
-  return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000 || 0;
 }

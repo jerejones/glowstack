@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/api"
 	"github.com/jerejones/glowstack/internal/app"
@@ -107,7 +106,7 @@ func (x *run) setShow(id, name string, before, e showEntry, what journal.What, t
 		x.undo = x.undo[:n]
 		return showRefusal(err)
 	}
-	if hook := afterShowWrite.Load(); hook != nil {
+	if hook := x.u.hooks.afterShowWrite.Load(); hook != nil {
 		(*hook)()
 	}
 	x.told = told
@@ -338,7 +337,7 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
 	it := step.items[0].show
 	undone := x.by.Name() + " undid: " + lowerFirst(text)
-	if hook := beforeShowUndoWrite.Load(); hook != nil {
+	if hook := x.u.hooks.beforeShowUndoWrite.Load(); hook != nil {
 		(*hook)()
 	}
 	// Its marks are judged inside the write, with the shows' locks held,
@@ -463,9 +462,3 @@ func cueNames(s config.Show) []string {
 	}
 	return out
 }
-
-// afterShowWrite and beforeShowUndoWrite, when set (tests), are called the
-// moment after a show command's write returns, and the moment before an
-// undo of a show change asks for its write: a test makes a reload there,
-// as another source would.
-var afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]

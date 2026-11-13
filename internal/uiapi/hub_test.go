@@ -15,6 +15,7 @@ import (
 // the history recording it and the other listeners hearing of it: the
 // order the app's listeners run in for one stack change.
 func TestChangeIsPublishedWithItsEffect(t *testing.T) {
+	t.Parallel()
 	content := map[string]string{}
 	for _, tp := range knownTopics {
 		content[tp] = "0"

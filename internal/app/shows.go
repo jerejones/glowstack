@@ -250,7 +250,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	}
 	// The data lock a places write takes too (LockData), so the config
 	// this publishes has every other change in it; then the shows'.
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()
@@ -329,7 +329,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		}
 		return refused
 	}
-	saveStep("staged")
+	a.saveStep("staged")
 	after, err := r.Replace(config.SavedShowsFileName, data, was, was != nil, last)
 	switch {
 	case refused != nil:
@@ -340,7 +340,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 		return nil, err
 	}
 	// Replaced: the change is made. Nothing from here fails it.
-	saveStep("renamed")
+	a.saveStep("renamed")
 	if after != nil {
 		a.Log.Warn(config.SavedShowsFileName+" was replaced, but not all of it was kept safe", "problem", strings.ReplaceAll(after.Error(), "\n", "; "))
 	}
@@ -355,7 +355,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	if c.Commit != nil {
 		c.Commit()
 	}
-	saveStep("published")
+	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{c.ID}, Text: c.Text})
 	}, nil

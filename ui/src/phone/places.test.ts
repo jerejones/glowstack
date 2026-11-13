@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeRows, placeSub } from './places.ts';
+import { chosenPlace, parentOfChosen, placeRows, placeSub } from './places.ts';
 
 const place = (id: string, name: string, lights: number, spans: [number, number][], more: object = {}) => ({
   id, name, lights, spans, strips: [] as number[], partial: null, zones: null, ...more,
@@ -65,4 +65,33 @@ test('a place that names no zone sits under the zone whose lights hold its own',
   assert.equal(rows[i]?.depth, 1);
   assert.ok(i > rows.findIndex((r) => r.id === 'fence') && i < rows.findIndex((r) => r.id === 'yard'));
   assert.equal(placeRows(site, [], 'posts')[0]?.zone, 'Fence');
+});
+
+test('the chosen place: one target and nothing excepted, else none', () => {
+  assert.equal(chosenPlace({ targets: [{ id: 'porch' }], except: [] }), 'porch');
+  assert.equal(chosenPlace({ targets: [{ id: 'run:eave-1' }], except: null }), 'run:eave-1');
+  assert.equal(chosenPlace({ targets: [{ id: 'porch' }, { id: 'shed' }], except: [] }), null, 'two places are no one place');
+  assert.equal(chosenPlace({ targets: [{ id: 'everything' }], except: [{ id: 'porch' }] }), null, 'one with a part taken out is not that place');
+  assert.equal(chosenPlace({ targets: null, except: null }), null, 'Everything as no targets');
+  assert.equal(chosenPlace(null), null);
+  assert.equal(chosenPlace(undefined), null);
+});
+
+test('reopened on a chosen strip, the list opens the nearest place that holds it, not Everything', () => {
+  const s = (id: string) => ({ id });
+  const rows = [
+    { id: 'everything', strips: [s('a'), s('b'), s('c'), s('d')] },
+    { id: 'shed', strips: [s('a'), s('b'), s('c')] },
+    { id: 'shed-eave', strips: [s('a'), s('b')] },
+    { id: 'tower', strips: [s('d')] },
+    { id: 'tower-again', strips: [s('d')] },
+  ];
+  assert.equal(parentOfChosen(rows, 'run:a'), 'shed-eave', 'the one with the fewest strips');
+  assert.equal(parentOfChosen(rows, 'run:c'), 'shed');
+  assert.equal(parentOfChosen(rows, 'run:d'), 'tower', 'on a tie, the first in the list');
+  assert.equal(parentOfChosen(rows, 'run:z'), null, 'a strip no row holds');
+  assert.equal(parentOfChosen(rows, 'shed'), null, 'a place, not a strip, opens nothing');
+  assert.equal(parentOfChosen(rows, null), null);
+  assert.equal(parentOfChosen([], 'run:a'), null);
+  assert.deepEqual(rows.map((r) => r.id), ['everything', 'shed', 'shed-eave', 'tower', 'tower-again'], 'the list is left in its order');
 });

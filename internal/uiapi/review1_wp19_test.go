@@ -278,9 +278,9 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			sc := r.screen("")
 			s.setup(sc)
 			hook := touch(r)
-			afterShowWrite.Store(&hook)
+			r.uiOf().hooks.afterShowWrite.Store(&hook)
 			sc.do(s.name, "", s.fields(sc)).must(t)
-			afterShowWrite.Store(nil)
+			r.uiOf().hooks.afterShowWrite.Store(nil)
 			sc.do("undo", "", nil).refused(t, "needs_confirm")
 		})
 		t.Run(s.name+", undone, a reload just before the undo's write", func(t *testing.T) {
@@ -289,8 +289,8 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 			s.setup(sc)
 			sc.do(s.name, "", s.fields(sc)).must(t)
 			hook := touch(r)
-			beforeShowUndoWrite.Store(&hook)
-			defer beforeShowUndoWrite.Store(nil)
+			r.uiOf().hooks.beforeShowUndoWrite.Store(&hook)
+			defer r.uiOf().hooks.beforeShowUndoWrite.Store(nil)
 			sc.do("undo", "", nil).refused(t, "needs_confirm")
 		})
 	}

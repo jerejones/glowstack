@@ -4,13 +4,22 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { favoritesRow, fold, onTheHouse, percent, timeLeft, stack } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
   for (const n of [0, 1, 2, 3]) assert.deepEqual(fold(Array.from({ length: n }, (_, i) => i)), { full: Array.from({ length: n }, (_, i) => i), folded: [] });
   assert.deepEqual(fold([1, 2, 3, 4, 5]), { full: [1, 2], folded: [3, 4, 5] });
   assert.equal(fold(Array.from({ length: 12 }, (_, i) => i)).folded.length, 10);
+});
+
+test('the stack as drawn: full cards joined by "on top of", the folded lines under "on top of N more"', () => {
+  const words = (n: number) => stack(Array.from({ length: n }, (_, i) => i)).map((x) => `${x.kind}${x.over ? ` (${x.over})` : ''}`);
+  assert.deepEqual(words(1), ['card']);
+  assert.deepEqual(words(2), ['card', 'card (on top of)']);
+  assert.deepEqual(words(3), ['card', 'card (on top of)', 'card (on top of)']);
+  assert.deepEqual(words(5), ['card', 'card (on top of)', 'line (on top of 3 more)', 'line', 'line']);
+  assert.deepEqual(words(0), []);
 });
 
 test('the time a look has left', () => {

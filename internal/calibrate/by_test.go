@@ -14,6 +14,7 @@ import (
 // Calibration's layers are calibration's changes, and stay out of the
 // history (the pattern moves with every nudge).
 func TestCalibrationChangesAreCalibrations(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, exampleDir+"/data", nil)
 	var evs []stack.Event
 	f.app.Stack.OnEvent(func(e stack.Event) { evs = append(evs, e) })

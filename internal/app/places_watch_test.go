@@ -24,6 +24,7 @@ import (
 // said it changed, and every reload, as a reload, whatever it changed
 // (nothing included; WP12 review 8).
 func TestEveryPlacesChangeIsWatched(t *testing.T) {
+	t.Parallel()
 	a := newFramer(t, clock.NewManual(levelsT0))
 	var seen []string
 	a.WatchPlaces(func(c PlacesChange) {
@@ -71,6 +72,7 @@ func TestEveryPlacesChangeIsWatched(t *testing.T) {
 // replaces shows.saved.yaml, not places.yaml. The effects registry's
 // Replace puts no config in place.
 func TestNoPlacesWriterBypassesTheWatch(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
 	if err != nil {

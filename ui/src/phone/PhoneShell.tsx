@@ -32,7 +32,7 @@ import { Tonight } from './Tonight.tsx';
 import { TryOnBar } from './TryOnBar.tsx';
 import { cx } from '../styles/cx.ts';
 
-// Tonight and the shell are the first load (plan 3.4: at most 200 kB with
+// Tonight and the shell are the first load (plan 3.4: at most 300 kB with
 // the fonts); the other screens load when they are first opened, as their
 // own shapes in gray meanwhile.
 const Looks = later(() => import('./Looks.tsx').then((m) => m.Looks), NotLoaded);
@@ -80,7 +80,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'looks') {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
-              <Looks forPlace={m.query['for']} />
+              <Looks forPlace={m.query.for} />
             </Suspense>
           );
           break;

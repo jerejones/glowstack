@@ -43,9 +43,13 @@
 // does afterwards reports, even once the link is back: a fresh press is
 // needed. Each report also needs the permit of the gesture it belongs to
 // (useGated, control.tsx), which the slider's becoming disabled voids.
+//
+// The rule is rangeGesture.ts's, with no DOM; this file hands it the
+// events and does what it answers.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { valueAt } from './range.ts';
+import { IDLE, rangeStep, type RangeEvent } from './rangeGesture.ts';
 
 export interface RangeInputOptions {
   min: number;
@@ -59,50 +63,20 @@ export interface RangeInputOptions {
   onChangeEnd?: ((value: number) => void) | undefined;
 }
 
-type Touch = { id: number; decided: 'no' | 'pending' | 'slider' };
-
+/**
+ * useRangeInput feeds the grip's events, the input's change and the
+ * slider's becoming disabled to the rule (rangeGesture.ts), and does what
+ * it answers.
+ */
 export function useRangeInput({ min, max, step, report, disabled, onChange, onChangeEnd }: RangeInputOptions) {
   const inputRef = useRef<HTMLInputElement>(null);
   const gripRef = useRef<HTMLSpanElement>(null);
   const opts = useRef({ min, max, step, change: report(onChange), end: report(onChangeEnd) });
   opts.current = { min, max, step, change: report(onChange), end: report(onChangeEnd) };
-  const touch = useRef<Touch | null>(null);
-  const last = useRef<number | null>(null);
+  const state = useRef(IDLE);
   const [dragging, setDragging] = useState(false);
-  // The pointer whose gesture this slider owns now: null when there is none, or it was cancelled.
-  const owner = useRef<number | null>(null);
   const off = useRef(disabled);
   off.current = disabled;
-
-  // Disabled while a gesture is under way: the gesture is over, and it reports nothing more.
-  useEffect(() => {
-    if (!disabled) return;
-    owner.current = null;
-    touch.current = null;
-    last.current = null;
-    setDragging(false);
-  }, [disabled]);
-
-  // A key's step ends with the native change event.
-  useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    const end = () => opts.current.end(Number(el.value));
-    el.addEventListener('change', end);
-    return () => el.removeEventListener('change', end);
-  }, []);
-
-  // The first touchmove is the moment the browser decides whether a touch is its scroll.
-  useEffect(() => {
-    const grip = gripRef.current;
-    if (!grip) return;
-    const moved = () => {
-      const t = touch.current;
-      if (t && t.decided === 'no') t.decided = 'pending';
-    };
-    grip.addEventListener('touchmove', moved, { passive: true });
-    return () => grip.removeEventListener('touchmove', moved);
-  }, []);
 
   const at = (x: number) => {
     const el = inputRef.current;
@@ -112,83 +86,50 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
     const { min, max, step } = opts.current;
     return valueAt(x, { left: r.left, width: r.width, pad: parseFloat(cs.paddingLeft) || 0, thumb: parseFloat(cs.getPropertyValue('--k')) || 0 }, min, max, step);
   };
-  const move = (x: number) => {
-    const v = at(x);
-    if (v === null || v === last.current) return;
-    last.current = v;
-    opts.current.change(v);
+  const dispatch = (ev: RangeEvent, e?: PointerEvent<HTMLElement>) => {
+    const [next, effects] = rangeStep(state.current, ev, at);
+    state.current = next;
+    for (const f of effects) {
+      if (f.do === 'focus') inputRef.current?.focus({ preventScroll: true });
+      else if (f.do === 'capture') e?.currentTarget.setPointerCapture(e.pointerId);
+      else if (f.do === 'prevent') e?.preventDefault();
+      else if (f.do === 'dragging') setDragging(f.on);
+      else if (f.do === 'change') opts.current.change(f.value);
+      else opts.current.end(f.value);
+    }
   };
-  const end = () => {
-    setDragging(false);
-    owner.current = null;
-    if (last.current !== null) opts.current.end(last.current);
-    last.current = null;
-  };
+  const latest = useRef(dispatch);
+  latest.current = dispatch;
+
+  // Disabled while a gesture is under way: the gesture is over, and it reports nothing more.
+  useEffect(() => {
+    if (disabled) latest.current({ type: 'disabled' });
+  }, [disabled]);
+
+  // A key's step ends with the native change event.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const end = () => latest.current({ type: 'key', value: Number(el.value) });
+    el.addEventListener('change', end);
+    return () => el.removeEventListener('change', end);
+  }, []);
+
+  // The first touchmove is the moment the browser decides whether a touch is its scroll.
+  useEffect(() => {
+    const grip = gripRef.current;
+    if (!grip) return;
+    const moved = () => latest.current({ type: 'touchmove' });
+    grip.addEventListener('touchmove', moved, { passive: true });
+    return () => grip.removeEventListener('touchmove', moved);
+  }, []);
 
   const gripProps = {
     ref: gripRef,
-    onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      if (e.button !== 0 || off.current) return; // a press on a disabled slider is no gesture at all
-      owner.current = e.pointerId;
-      if (e.pointerType === 'mouse') {
-        inputRef.current?.focus({ preventScroll: true });
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.preventDefault(); // no text selection while dragging
-        last.current = null;
-        setDragging(true);
-        move(e.clientX);
-        return;
-      }
-      last.current = null;
-      touch.current = { id: e.pointerId, decided: 'no' };
-    },
-    onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      if (owner.current !== e.pointerId) return; // not this slider's gesture, or one that was cancelled
-      if (e.pointerType === 'mouse') {
-        if (dragging) move(e.clientX);
-        return;
-      }
-      const t = touch.current;
-      if (!t || t.id !== e.pointerId || t.decided === 'no') return;
-      if (t.decided === 'pending') {
-        // A move after the browser's first touchmove, and no pointercancel: the browser declined it.
-        t.decided = 'slider';
-        e.currentTarget.setPointerCapture(e.pointerId);
-        inputRef.current?.focus({ preventScroll: true });
-        setDragging(true);
-      }
-      move(e.clientX);
-    },
-    onPointerUp: (e: PointerEvent<HTMLElement>) => {
-      if (owner.current !== e.pointerId) {
-        touch.current = null;
-        return; // a gesture refused or cancelled: its lift reports nothing
-      }
-      if (e.pointerType === 'mouse') {
-        if (dragging) end();
-        return;
-      }
-      const t = touch.current;
-      touch.current = null;
-      if (!t || t.id !== e.pointerId) return;
-      // A tap, or a drag the browser declined: the value where the finger lifted, committed.
-      if (t.decided === 'no') inputRef.current?.focus({ preventScroll: true });
-      move(e.clientX);
-      end();
-    },
-    // Before the browser declined it, a cancel is the browser taking the touch for its scroll:
-    // nothing was reported, so nothing is undone. After (a system gesture), the drag ends as it stands.
-    onPointerCancel: (e: PointerEvent<HTMLElement>) => {
-      const t = touch.current;
-      touch.current = null;
-      if (owner.current !== e.pointerId) return;
-      if (e.pointerType === 'mouse' || t?.decided === 'slider') {
-        if (dragging || t) end();
-        return;
-      }
-      last.current = null;
-      setDragging(false);
-    },
+    onPointerDown: (e: PointerEvent<HTMLElement>) => dispatch({ type: 'down', id: e.pointerId, pointer: e.pointerType, button: e.button, x: e.clientX, disabled: off.current }, e),
+    onPointerMove: (e: PointerEvent<HTMLElement>) => dispatch({ type: 'move', id: e.pointerId, pointer: e.pointerType, x: e.clientX }, e),
+    onPointerUp: (e: PointerEvent<HTMLElement>) => dispatch({ type: 'up', id: e.pointerId, pointer: e.pointerType, x: e.clientX }, e),
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => dispatch({ type: 'cancel', id: e.pointerId, pointer: e.pointerType }, e),
   };
   return { inputRef, gripProps, dragging };
 }

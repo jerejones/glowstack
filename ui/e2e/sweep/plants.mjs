@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The sweep's own test table (docs/architecture.md, F4c.2): one page per
-// row, the row's HTML alone on a clean page, and every check the row must
-// trip with the exact widths and settings it must be found at. A row
+// The sweep's own test table (docs/architecture.md, F4c.2): each row's
+// HTML (on a clean page, or in a box of its own on a board of rows), and
+// every check the row must trip with the exact widths and settings it must
+// be found at. A row
 // with no checks must report nothing anywhere. sweep-planted.test.mjs
 // runs it; guarantees.test.mjs checks that every guarantee in the docs
 // names rows that exist here, and that every row is named.
@@ -61,17 +62,17 @@ export const STYLE = `
  * fills with icons, disabled words on a quieter surface, a spinner that
  * turns, buttons whose fills change with a transition and a chip whose
  * color pulses under its words, at sizes in rem, so every setting lays it
- * out again. On the GPU, with other pages measured in the same browser,
- * this is where the sweep read stale tiles before C3
+ * out again. Rasterized on the GPU, with other pages measured in the same
+ * browser, this is where the sweep read stale tiles before C3
  * (docs/architecture.md, C3.1).
  */
 const GALLERY = (() => {
   const icon = '<svg class="g-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5V5M5.5 11.5L12 5l6.5 6.5"/></svg>';
   const state = (cap, cls, words, spin) => `<div class="g-state"><p class="g-cap">${cap}</p><button class="g-b ${cls}">${spin ? '<i class="g-spin" aria-hidden="true"></i>' : icon}<span>${words}</span></button></div>`;
   const kinds = [['Main button', 'One per screen', 'g-warm', 'Put on the house'], ['Cool button', 'This screen only', 'g-cool', 'Try it here'], ['Amber button', 'It needs you', 'g-amber', 'Raise the dimmers'], ['Gray button', 'Filled, not the main one', 'g-gray', 'Save as a look']];
-  const section = (n) => kinds.map(([name, note, cls, words]) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
+  const section = (n) => kinds.map(([name, note, cls, words], k) => `<section class="g-sec"><h3 class="g-name">${name} ${n}</h3><p class="g-note">${note}</p><div class="g-row">${
     state('Resting', cls, words) + state('Pointer over it', cls + ' g-over', words) + state('Pressed', cls + ' g-press', words) + state('Loading', cls, 'Working…', true)
-  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled>${icon}<span>${words}</span></button><p class="g-why">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
+  }<div class="g-state"><p class="g-cap">Disabled</p><button class="g-b g-dis" disabled aria-describedby="g-why-${n}-${k}">${icon}<span>${words}</span></button><p class="g-why" id="g-why-${n}-${k}">Nothing is on here</p></div><p class="g-live">Live now</p></div></section>`).join('');
   return `<style>
     .g-sec { border-top: 1px solid #333; padding: 1rem 0; }
     .g-name { margin: 0; font-size: 1rem; color: #f4eee6; }
@@ -101,8 +102,22 @@ const SHRINK_AT_320 = '<style>@media (max-width: 320px) { body { min-width: 1000
 /**
  * The rows. expect maps each check to the screen labels it must be found
  * at, exactly; errors and restFonts are found per load (LOADS). A row with
- * bare: true is its HTML alone, without the clean page around it.
+ * bare: true is its HTML alone, without the clean page around it. Every
+ * page is inside a gate that is open (data-gate on its body), as the
+ * app's screens are, but a row with ungated: true. The sweep is told
+ * (plantExpect) that each page's title is "Planted", its heading the
+ * clean page's (not checked on a bare row), and that no link may leave it
+ * but to the paths a row needs (needs), which it must link to.
  */
+export const plantExpect = (plants) => (route) => {
+  const needs = plants[route.slice(1)]?.needs ?? [];
+  return {
+    title: 'Planted',
+    heading: plants[route.slice(1)]?.bare ? null : 'A clean page',
+    link: (path) => needs.includes(path),
+    needs: needs.map((path) => ({ path, words: 'On' })),
+  };
+};
 /**
  * scroller is a row 160 px wide that scrolls sideways, dark, in a white
  * box: light words first, a gap of `gap` px, then words in `color`; with
@@ -210,6 +225,14 @@ export const PLANTS = {
     expect: {},
     html: '<p id="paint" style="color: #f0f0f0">Words on a backdrop that never holds still</p><script>let n = 0; (function step() { document.getElementById("paint").style.background = `rgb(0 0 ${n++ % 64})`; requestAnimationFrame(step); })()</script>',
   },
+  reflowed: { // light words on dark, a row on a backdrop only its pixels decide that reflows while the sweep reads it, between the picture of the words shown and the one after (as the house's key grows when the try-on's frames arrive): a light block comes in where they were and they move on. Read where they now are, it reads well
+    expect: {},
+    html: '<div id="row" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on as they are read</p></div><script>let hides = 0; new MutationObserver(() => { if (!document.getElementById("sweep-hide") || ++hides !== 2) return; const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row").prepend(b); }).observe(document.head, { childList: true })</script>',
+  },
+  reflowedOnMeasure: { // the same row, reflowing the moment the sweep has measured where its words are, before anything else is asked of the page
+    expect: {},
+    html: '<div id="row2" style="display: flex; gap: 6px; background: linear-gradient(#111, #161616); padding: 8px"><p style="margin: 0; color: #ddd">Words that move on once measured</p></div><script>new MutationObserver((_, o) => { if (!document.getElementById("sweep-still")) return; o.disconnect(); const b = document.createElement("span"); b.style.cssText = "flex: none; width: 30%; height: 1.2em; background: #c8c8c8"; document.getElementById("row2").prepend(b); }).observe(document.head, { childList: true })</script>',
+  },
   midTransition: { // C3 reviews 1 and 2, M1: white words on a backdrop a transition is taking from white to black over ten minutes; at every screen it is still light, and it is read from the pixels as it stands, the transition left running (C3.2; every other state is ui/e2e/sweep-motion.test.mjs)
     expect: { contrast: EVERYWHERE, motion: REDUCED },
     html: '<style>.dusk { background: #fff; transition: background-color 600s linear; padding: 8px; } .dusk p { margin: 0; color: #fff; }</style><div class="dusk" id="dusk"><p>White words on a backdrop that darkens slowly</p></div><script>setTimeout(() => { document.getElementById("dusk").style.backgroundColor = "#000"; }, 50)</script>',
@@ -310,8 +333,32 @@ export const PLANTS = {
     html: '<style>@media (max-width: 899px) { .t30 { min-width: 0; min-height: 0; width: 30px; height: 30px; } }</style><button class="c t30">x</button>',
   },
   unnamed: { expect: { unnamed: EVERYWHERE }, html: '<button class="c"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></button>' }, // r1
+  // The app's frame (F4c.2, 20 to 24): every control measured the whole page down, disabled ones
+  // too; a disabled control says why; the page's title, heading and links; the gate.
+  targetDisabled: { expect: { targets: EVERYWHERE }, html: '<button class="c" disabled aria-describedby="why-d" style="min-width: 0; min-height: 0; width: 20px; height: 20px">x</button><p id="why-d">Nothing to do here</p>' },
+  targetBelow: { expect: { targets: EVERYWHERE }, html: '<div style="height: 3000px"></div><button class="c" style="min-width: 0; min-height: 0; width: 20px; height: 20px">y</button>' },
+  undescribed: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" disabled>Off</button>' },
+  undescribedGroup: { expect: { undescribed: EVERYWHERE }, html: '<div role="radiogroup" aria-label="Where" aria-disabled="true"><span>Porch</span></div>' },
+  undescribedEmpty: { expect: { undescribed: EVERYWHERE }, html: '<button class="c" aria-disabled="true" aria-describedby="why-e">Off</button><p id="why-e"></p>' },
+  cleanDisabled: { // described, or busy: nothing
+    expect: {},
+    html: '<button class="c" disabled aria-describedby="why-c">Off</button><p id="why-c">Nothing is on here</p><button class="c" disabled data-pending>Putting on…</button>',
+  },
+  untitled: { expect: { title: EVERYWHERE }, html: '<script>document.title = "Another page"</script>' },
+  misheaded: { expect: { heading: EVERYWHERE }, html: '<script>document.querySelector("main h1").textContent = "Another heading"</script>' },
+  deadLink: { expect: { deadLinks: EVERYWHERE }, html: '<a class="c" href="/not-built">Not built</a>' },
+  ungated: { ungated: true, expect: { outsideGate: EVERYWHERE } },
+  noWayOn: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE } },
+  wayOn: { needs: ['/way-on'], expect: {}, html: '<a class="c" href="/way-on">On</a>' },
+  wayOnHidden: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on" style="display: none">On</a>' },
+  wayOnWords: { needs: ['/way-on'], expect: { noWayOn: EVERYWHERE }, html: '<a class="c" href="/way-on">Elsewhere</a>' },
   unnamedLink: { expect: { unnamed: EVERYWHERE }, html: '<a class="c" href="#x"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="currentColor"/></svg></a>' }, // r1
   ring: { expect: { noFocusRing: EVERYWHERE }, html: '<a class="c" href="#x" style="outline: none">No ring</a>' }, // r1
+  // Review 4, finding 5: a ring the sweep took for one, transparent, or the color of what is behind it.
+  ringClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.rc:focus-visible { outline-color: transparent; }</style><a class="c rc" href="#x">A clear ring</a>' },
+  ringUnseen: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ru:focus-visible { outline-color: #101010; }</style><a class="c ru" href="#x">A ring the page\'s color</a>' },
+  ringAutoClear: { expect: { noFocusRing: EVERYWHERE }, html: '<style>.ra:focus-visible { outline: auto 2px transparent; }</style><a class="c ra" href="#x">The browser\'s ring, clear</a>' },
+  ringShadow: { expect: {}, html: '<style>.rs:focus-visible { outline: none; box-shadow: 0 0 0 3px #fc6; }</style><a class="c rs" href="#x">A ring drawn as a shadow</a>' },
   ring130: { expect: { noFocusRing: AT_130 }, html: '<style>html[style*="130%"] .r130:focus-visible { outline: none; }</style><a class="c r130" href="#x">A ring at 100% only</a>' }, // r1, S2
 
   // Motion, colors, fonts, errors.

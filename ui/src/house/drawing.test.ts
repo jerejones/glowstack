@@ -1,0 +1,290 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The renderer (house.ts) in Node, on stand-ins with no DOM and no WebGL:
+// a canvas that is an EventTarget with a size, a renderer that counts what
+// it would draw (one draw call per visible point, line or mesh with
+// something in it, as three.js makes one per object per pass), the tokens'
+// colors, and the page's animation frames run by hand. three.js builds its
+// scene, and GLTFLoader the large site's model, without a context; only
+// drawing needs one, and what a real context draws is the house's browser
+// cases'.
+//
+//   - draws only on a change: nothing changing asks for no animation frame
+//     and draws nothing; several changes before a frame are one draw;
+//   - a frame's cost: each light's colors sent once, three bytes; a draw
+//     call per pass and per layer of the model, never per strip;
+//   - a prepared site is committed or released once; one committed after
+//     dispose shows nothing; a held frame is dropped when another site is
+//     committed; a house drawn without its tokens says which it needs;
+//   - the canvas's keys: each key its label names moves the view and is
+//     the canvas's, and every other key (Tab) is left to the page.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Object3D, type WebGLRenderer } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { WORDS } from '../words.ts';
+import { createHouse, type House, type SceneInput, type SiteInfo } from './house.ts';
+import type { Geometry } from './geometry.ts';
+
+/** The colors the house reads from its tokens, as computed style would give them. */
+const TOKENS: Record<string, string> = {
+  '--off-dot': 'rgb(58, 63, 74)',
+  '--blueprint': 'rgba(120, 150, 200, 0.5)',
+  '--screen': 'rgb(76, 141, 255)',
+  '--warn': 'rgb(255, 176, 32)',
+  '--bad': 'rgb(255, 80, 80)',
+  '--real': 'rgb(255, 192, 112)',
+  '--house-top': 'rgb(42, 47, 56)',
+  '--house-side': 'rgb(34, 38, 46)',
+  '--house-edge': 'rgba(200, 210, 230, 0.4)',
+};
+
+/** A canvas: an EventTarget with a size, and what OrbitControls asks of one. */
+function canvas(width = 400, height = 300): HTMLCanvasElement {
+  const root = new EventTarget();
+  return Object.assign(new EventTarget(), {
+    width, height, clientWidth: width, clientHeight: height,
+    style: {} as Record<string, string>,
+    ownerDocument: root,
+    getRootNode: () => root,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: width, bottom: height, width, height, x: 0, y: 0 }),
+    setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false, focus() {},
+  }) as unknown as HTMLCanvasElement;
+}
+
+/** A renderer that draws nothing and counts each draw's calls. */
+function counting(drawn: number[]): (c: HTMLCanvasElement) => WebGLRenderer {
+  return (c) => {
+    const info = { autoReset: true, render: { calls: 0 } };
+    return {
+      domElement: c, info, outputColorSpace: '',
+      setClearAlpha() {}, compile() {}, setPixelRatio() {}, dispose() {},
+      getContext: () => ({ getExtension: () => null, getParameter: () => 'stand-in', RENDERER: 0x1f01 }),
+      setSize(w: number, h: number) { c.width = w; c.height = h; },
+      render(scene: Object3D) {
+        let calls = 0;
+        scene.traverseVisible((o) => {
+          const g = (o as Object3D & { geometry?: { index: { count: number } | null; attributes: Record<string, { count: number }> } }).geometry;
+          if ((g?.index?.count ?? g?.attributes['position']?.count ?? 0) > 0) calls++;
+        });
+        info.render.calls = calls;
+        drawn.push(calls);
+      },
+    } as unknown as WebGLRenderer;
+  };
+}
+
+/** The page's animation frames and computed style, by hand, for the length of fn. */
+async function world<T>(fn: (w: { frame(): void; readonly waiting: number }) => Promise<T>, tokens = TOKENS): Promise<T> {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const was = { requestAnimationFrame: g['requestAnimationFrame'], cancelAnimationFrame: g['cancelAnimationFrame'], getComputedStyle: g['getComputedStyle'] };
+  let next = 1;
+  const frames = new Map<number, (t: number) => void>();
+  g['requestAnimationFrame'] = (f: (t: number) => void) => (frames.set(next, f), next++);
+  g['cancelAnimationFrame'] = (id: number) => frames.delete(id);
+  g['getComputedStyle'] = () => ({ getPropertyValue: (name: string) => tokens[name] ?? '' });
+  try {
+    return await fn({
+      frame() {
+        const due = [...frames.values()];
+        frames.clear();
+        for (const f of due) f(0);
+      },
+      get waiting() {
+        return frames.size;
+      },
+    });
+  } finally {
+    Object.assign(g, was);
+  }
+}
+
+const CONDITIONS = ['working', 'not_wired', 'repair', 'replace'] as const;
+
+/** A site of `strips` strips of `per` lights in rows, in every condition by turns. */
+function site(strips: number, per = 30): [Geometry, SiteInfo] {
+  const count = strips * per;
+  const positions = new Float32Array(count * 3);
+  const strip = new Uint16Array(count);
+  for (let i = 0; i < count; i++) {
+    positions.set([(i % per) * 0.1, Math.floor(i / per) * 0.5, 2], i * 3);
+    strip[i] = Math.floor(i / per);
+  }
+  const info: SiteInfo = {
+    strips: Array.from({ length: strips }, (_, i) => ({ id: `s${i}`, place: `p${i}`, first: i * per, last: i * per + per - 1, condition: CONDITIONS[i % 4]! })),
+    places: [], cameras: [], layers: [],
+  };
+  return [{ gen: 1, count, strips, positions, strip, flags: new Uint16Array(count) }, info];
+}
+
+/** The large site's model, and its layers as the site document names them (meshes are surfaces). */
+async function model(): Promise<[SceneInput, SiteInfo['layers']]> {
+  const b = readFileSync(join(import.meta.dirname, '../../../examples/fictional-large/config/site.glb'));
+  const glb = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  const g = await new GLTFLoader().parseAsync(glb.slice(0), '');
+  const layers: { name: string; kind: 'lines' | 'surfaces' }[] = [];
+  g.scene.traverse((o) => {
+    if ((o as Object3D & { geometry?: unknown }).geometry && o.name) layers.push({ name: o.name, kind: (o as Object3D & { isMesh?: boolean }).isMesh ? 'surfaces' : 'lines' });
+  });
+  return [{ kind: 'model', glb }, layers];
+}
+
+/** house makes a house on stand-ins with a site of `strips` strips on screen, drawn once. */
+async function house(w: { frame(): void }, strips = 4, scene: SceneInput = { kind: 'none' }, layers: SiteInfo['layers'] = [], extra: Partial<Parameters<typeof createHouse>[1]> = {}) {
+  const drawn: number[] = [];
+  const c = canvas();
+  const h = createHouse(c, { tolerance: 8, pixelRatio: 1, renderer: counting(drawn), ...extra });
+  const [g, info] = site(strips);
+  await h.setSite(g, scene, { ...info, layers });
+  w.frame();
+  return { h, c, drawn, n: g.count };
+}
+
+const rgb = (n: number, v: number) => new Uint8Array(n * 3).fill(v);
+/** A frame's check that the picture it was taken for is still the one shown: here, always. */
+const ALL = () => true;
+
+test('nothing changing, nothing drawn: no animation frame is asked for, and a frame like the last draws nothing', () =>
+  world(async (w) => {
+    const { h, drawn, n } = await house(w);
+    h.setFrame(rgb(n, 120), [[0, n - 1]], ALL);
+    w.frame();
+    const before = drawn.length;
+    assert.equal(w.waiting, 0, 'no animation frame waiting');
+    assert.equal(h.stats().pending, false);
+    h.setFrame(rgb(n, 120), [[0, n - 1]], ALL);
+    assert.equal(w.waiting, 0, 'the same frame again asks for none');
+    w.frame();
+    assert.equal(drawn.length, before, 'and draws nothing');
+    assert.equal(h.stats().framesSame, 1);
+  }));
+
+test('several changes before an animation frame are one draw, at that frame', () =>
+  world(async (w) => {
+    const { h, drawn, n } = await house(w);
+    const before = drawn.length;
+    for (const v of [10, 20, 30]) h.setFrame(rgb(n, v), [[0, n - 1]], ALL);
+    h.setChosen('p1');
+    assert.equal(drawn.length, before, 'nothing drawn until the frame');
+    assert.equal(w.waiting, 1, 'one animation frame asked for');
+    w.frame();
+    assert.equal(drawn.length, before + 1);
+  }));
+
+test('a frame sends each light\'s colors once, three bytes a light', () =>
+  world(async (w) => {
+    const { h, n } = await house(w, 12);
+    const a = h.stats();
+    h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+    const b = h.stats();
+    assert.equal(b.pointsUploaded - a.pointsUploaded, n);
+    assert.equal(b.bytesUploaded - a.bytesUploaded, 3 * n);
+  }));
+
+test('a draw call per pass and per layer of the model, never per strip: 4 strips or 60 in every state, the same calls, 24 at most', () =>
+  world(async (w) => {
+    const [scene, layers] = await model();
+    const calls = [];
+    for (const strips of [4, 60]) {
+      const { h, drawn, n } = await house(w, strips, scene, layers);
+      h.setStrips(Array.from({ length: strips }, (_, i) => ({ id: `s${i}`, condition: CONDITIONS[i % 4]!, answers: i % 3 !== 0 })));
+      h.setFrame(rgb(n, 200), [[0, n - 1]], ALL);
+      h.setChosen('p1');
+      h.setHighlight('p2');
+      w.frame();
+      calls.push(drawn.at(-1)!);
+      h.dispose();
+    }
+    assert.equal(calls[0], calls[1], `draw calls with 4 strips and with 60: ${calls}`);
+    assert.ok(calls[0]! > 10 && calls[0]! <= 24, `${calls[0]} draw calls a draw`);
+  }));
+
+test('a prepared site is committed or released once; one released is never shown; one committed after dispose shows nothing', () =>
+  world(async (w) => {
+    const { h, n } = await house(w);
+    const [g, info] = site(6);
+    const p = await h.prepare(g, { kind: 'none' }, info);
+    h.release(p);
+    h.release(p); // again: nothing
+    assert.throws(() => h.commit(p), /^Error: A prepared site is committed or released once\.$/);
+    assert.equal(h.stats().lights, n, 'the released site was never shown');
+    const q = await h.prepare(g, { kind: 'none' }, info);
+    h.commit(q);
+    assert.throws(() => h.commit(q), /committed or released once/);
+    assert.equal(h.stats().lights, g.count);
+    const [scene, layers] = await model();
+    const late = await h.prepare(site(9)[0], scene, { ...site(9)[1], layers }); // built: a model to let go
+    h.dispose();
+    h.commit(late); // nothing thrown, nothing shown, its model let go
+    assert.equal(h.stats().lights, g.count);
+    assert.equal(w.waiting, 0, 'nothing asked to draw after dispose');
+  }));
+
+test('under reduced motion, a frame held back is dropped when another site is committed, and one not dropped is drawn at the slow rate', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await world(async (w) => {
+      const { h, n } = await house(w, 4, { kind: 'none' }, [], { reducedMotion: true });
+      assert.equal(h.stats().reducedMotion, true, 'it says it was told, for the stage\'s wiring to be read');
+      h.setFrame(rgb(n, 200), [[0, n - 1]], ALL); // drawn now
+      h.setFrame(rgb(n, 90), [[0, n - 1]], ALL); // held back for the slow rate
+      assert.equal(h.stats().framesApplied, 1);
+      mock.timers.tick(700);
+      assert.equal(h.stats().framesApplied, 2, 'a held frame is drawn at the slow rate');
+      assert.deepEqual(h.colorAt(0), [90, 90, 90]);
+      h.setFrame(rgb(n, 70), [[0, n - 1]], () => false); // held, and its picture is gone by the time it is drawn
+      mock.timers.tick(700);
+      assert.equal(h.stats().framesApplied, 2, 'a held frame whose check says no is not drawn');
+      h.setFrame(rgb(n, 50), [[0, n - 1]], ALL); // held again
+      const [g, info] = site(4);
+      h.commit(await h.prepare(g, { kind: 'none' }, info));
+      mock.timers.tick(700);
+      assert.equal(h.stats().framesApplied, 2, 'the held frame was not drawn into the newer site');
+      assert.deepEqual(h.colorAt(0), [0, 0, 0]);
+      h.setReducedMotion(false);
+      assert.equal(h.stats().reducedMotion, false);
+    });
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a house drawn where its tokens are not says which it needs', () =>
+  world(async () => {
+    assert.throws(() => createHouse(canvas(), { tolerance: 8, renderer: counting([]) }), /^Error: The house needs the token --off-dot\.$/);
+  }, {}));
+
+/** key presses a key on the canvas as a browser would: a cancelable keydown. */
+function key(c: HTMLCanvasElement, name: string, shiftKey = false) {
+  const e = Object.assign(new Event('keydown', { cancelable: true }), { key: name, shiftKey, altKey: false, ctrlKey: false, metaKey: false });
+  c.dispatchEvent(e);
+  return e.defaultPrevented;
+}
+
+test('the canvas\'s keys: each key its label names moves the view and is the canvas\'s; 0 puts it back; Tab and the rest are the page\'s', () =>
+  world(async (w) => {
+    const [scene, layers] = await model();
+    const { h, c } = await house(w, 4, scene, layers);
+    const moves: boolean[] = [];
+    h.on('camera', (e) => moves.push(e.moved));
+    assert.match(WORDS.houseKeys, /^Arrow keys turn it, Shift and an arrow move it, plus and minus zoom, 0 puts it back\.$/);
+    for (const [name, shift] of [['ArrowLeft', false], ['ArrowRight', false], ['ArrowUp', false], ['ArrowDown', false], ['ArrowLeft', true], ['ArrowRight', true], ['ArrowUp', true], ['ArrowDown', true], ['+', false], ['-', false]] as const) {
+      const n = moves.length;
+      const before = h.project([[1, 1, 2]])[0]!;
+      assert.equal(key(c, name, shift), true, `${shift ? 'Shift+' : ''}${name} is the canvas's`);
+      assert.ok(moves.length > n && moves.slice(n).every(Boolean), `${shift ? 'Shift+' : ''}${name}: the view moved`);
+      assert.notEqual(JSON.stringify(h.project([[1, 1, 2]])[0]), JSON.stringify(before), `${shift ? 'Shift+' : ''}${name}: the picture moved`);
+      assert.equal(w.waiting, 1, 'and is drawn at the next frame');
+      w.frame();
+    }
+    assert.equal(key(c, '0'), true);
+    assert.equal(moves.at(-1), false, '0 puts the view back');
+    assert.equal(h.moved, false);
+    const n = moves.length;
+    for (const name of ['Tab', 'Enter', 'a', 'Escape']) assert.equal(key(c, name), false, `${name} is left to the page`);
+    assert.equal(moves.length, n, 'and moves nothing');
+  }));
