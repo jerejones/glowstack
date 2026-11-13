@@ -65,7 +65,8 @@
 // web manifest's colors are the page background, --bg.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseColor, resolve, rootTokens, stripComments } from './tokens.ts';
+import { parseColor, resolve, rootTokens } from './tokens.ts';
+import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
 import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
 export const TOKENS_FILE = 'src/styles/tokens.css';
@@ -124,28 +125,22 @@ export interface Decl {
   source: string;
 }
 
-/** declarations lists a stylesheet's declarations. Selectors and at-rule preludes are not declarations. */
+/**
+ * declarations lists a stylesheet's declarations, wherever they are (a
+ * rule, a nested rule, an at-rule's block). Selectors and at-rule preludes
+ * are not declarations. It reads css.ts's tree, and throws on a sheet that
+ * tree cannot read (grammarProblems reports it).
+ */
 export function declarations(css: string): Decl[] {
   const raw = css.split('\n');
-  const text = stripComments(css);
   const out: Decl[] = [];
-  let start = 0;
-  for (let i = 0; i <= text.length; i++) {
-    const c = text[i];
-    if (c !== ';' && c !== '{' && c !== '}' && i !== text.length) continue;
-    const seg = text.slice(start, i);
-    if (c !== '{') {
-      const m = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(seg);
-      if (m?.[1] && m[2] !== undefined) {
-        const lead = seg.length - seg.trimStart().length;
-        const line = text.slice(0, start + lead).split('\n').length;
-        const end = text.slice(0, i).split('\n').length;
-        out.push({ prop: m[1].toLowerCase(), value: m[2], line, source: raw.slice(line - 1, end).join('\n') });
-      }
-    }
-    start = i + 1;
-  }
+  walk(readCss(css), (it) => { if (it.kind === 'decl') out.push(asDecl(it, raw)); });
   return out;
+}
+
+/** asDecl is a tree's declaration as the rules here read one: its property in lower case, and its lines' text. */
+function asDecl(d: CssDecl, raw: string[]): Decl {
+  return { prop: d.name.toLowerCase(), value: d.value, line: d.line, source: raw.slice(d.line - 1, d.endLine).join('\n') };
 }
 
 /** A style rule: its selector, the at-rules it sits in (outermost first, as written), and its declarations. */
@@ -155,112 +150,64 @@ export interface Rule {
   decls: Decl[];
 }
 
-/** rules lists a stylesheet's style rules, each with its declarations. At-rules are not rules; @keyframes' steps are left out. */
+/**
+ * rules lists a stylesheet's style rules, nested ones too, each with its
+ * own declarations. At-rules are not rules; @keyframes' steps are left
+ * out. It reads css.ts's tree, and throws on a sheet that tree cannot read.
+ */
 export function rules(css: string): Rule[] {
   const raw = css.split('\n');
-  const text = stripComments(css);
   const out: Rule[] = [];
-  const stack: { prelude: string; rule: Rule | null }[] = [];
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c !== '{' && c !== ';' && c !== '}') continue;
-    const seg = text.slice(start, i);
-    if (c === '{') {
-      const prelude = seg.trim().replace(/\s+/g, ' ');
-      const at = stack.filter((s) => s.prelude.startsWith('@')).map((s) => s.prelude);
-      const inKeyframes = at.some((a) => /^@(?:-webkit-)?keyframes\b/.test(a));
-      const rule = prelude.startsWith('@') || inKeyframes ? null : { selector: prelude, within: at, decls: [] };
-      if (rule) out.push(rule);
-      stack.push({ prelude, rule });
-    } else {
-      const m = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(seg);
-      const rule = stack.at(-1)?.rule;
-      if (rule && m?.[1] && m[2] !== undefined) {
-        const lead = seg.length - seg.trimStart().length;
-        const line = text.slice(0, start + lead).split('\n').length;
-        const end = text.slice(0, i).split('\n').length;
-        rule.decls.push({ prop: m[1].toLowerCase(), value: m[2], line, source: raw.slice(line - 1, end).join('\n') });
-      }
-      if (c === '}') stack.pop();
-    }
-    start = i + 1;
-  }
+  walk(readCss(css), (it, within) => {
+    if (it.kind !== 'block' || it.prelude.startsWith('@')) return;
+    const at = within.filter((w) => w.startsWith('@'));
+    if (at.some((a) => /^@(?:-webkit-)?keyframes\b/i.test(a))) return;
+    out.push({ selector: it.prelude, within: at, decls: it.items.filter((x): x is CssDecl => x.kind === 'decl').map((d) => asDecl(d, raw)) });
+  });
   return out;
 }
 
 /**
- * grammarProblems holds a stylesheet to the grammar the readers here
- * accept (rules(), declarations(), kitcss.test.ts), so nothing they skip
- * can carry a declaration the browser applies: comments and strings
- * closed, braces matched; inside a block, every segment a declaration
- * (name: value) or a nested rule, nothing else; at the top, rules and
- * at-rules. Outside it, and so a problem: an escape (\\), !important, the
- * all shorthand (it resets every property, touch-action among them), and
- * a property declared twice in one rule (the browser takes the last; a
- * reader of the first would be wrong).
+ * grammarProblems holds a stylesheet to the grammar its readers accept,
+ * so nothing they cannot read carries a declaration the browser applies.
+ * The readers all read css.ts's tree, so they agree with this check on
+ * where every string, rule and declaration ends. A problem: anything
+ * css.ts does not read (an escape, a string, comment, bracket or brace
+ * left open or unmatched, a brace or ; inside parentheses); a block with
+ * no prelude; a block written as a property's value (--x: { … }, or
+ * name: { … }); at the top, anything but a rule or an at-rule; inside a
+ * block, a statement that is not a declaration (name: value); and in a
+ * declaration, no value, !important, the all shorthand (it resets every
+ * property, touch-action among them), or a property declared twice in one
+ * block (the browser takes the last; a reader of the first would be wrong).
  */
 export function grammarProblems(file: string, css: string): string[] {
-  const out: string[] = [];
-  const lineOf = (i: number) => css.slice(0, i).split('\n').length;
-  const at = (i: number, text: string) => out.push(`${file}:${lineOf(i)}: ${text}`);
-  const blocks: { props: Set<string>; at: boolean }[] = [];
-  let seg = '';
-  let segAt = 0;
-  const flush = (end: string, i: number) => {
-    const t = seg.trim();
-    seg = '';
-    if (end === '{') {
-      if (!t) at(i, 'a block with no selector or at-rule before it');
-      blocks.push({ props: new Set(), at: t.startsWith('@') });
-      return;
+  const sheet = parseCss(css);
+  const out = sheet.problems.map((p) => `${file}:${p.line}: ${p.text}`);
+  const at = (line: number, text: string) => out.push(`${file}:${line}: ${text}`);
+  const check = (items: readonly CssItem[], inBlock: boolean) => {
+    const props = new Set<string>();
+    for (const it of items) {
+      if (it.kind === 'block') {
+        if (!it.prelude) at(it.line, 'a block with no selector or at-rule before it');
+        else if (/^--[\w-]+\s*:/.test(it.prelude) || /^-?[a-zA-Z][\w-]*\s*:$/.test(it.prelude)) at(it.line, `"${it.prelude}": a block as a property's value is outside the accepted grammar`);
+        check(it.items, true);
+        continue;
+      }
+      if (it.kind === 'statement') {
+        if (!inBlock) { if (!it.text.startsWith('@')) at(it.line, `"${it.text.slice(0, 40)}": outside any rule`); }
+        else at(it.line, `"${it.text.slice(0, 40)}": not a declaration (name: value)`);
+        continue;
+      }
+      const prop = it.name.toLowerCase();
+      if (!it.value) at(it.line, `${prop}: no value`);
+      if (/!\s*important/i.test(it.value)) at(it.line, `${prop}: !important is outside the accepted grammar; order the rules instead`);
+      if (prop === 'all') at(it.line, 'all: it resets every property (touch-action among them); set each one');
+      if (props.has(prop)) at(it.line, `${prop} declared twice in one rule: the browser takes the last; declare it once`);
+      props.add(prop);
     }
-    if (!t) return;
-    if (!blocks.length) {
-      if (!t.startsWith('@')) at(segAt, `"${t.slice(0, 40)}": outside any rule`);
-      return;
-    }
-    const m = /^(--[\w-]+|-?[a-zA-Z][\w-]*)\s*:([\s\S]*)$/.exec(t);
-    if (!m) { at(segAt, `"${t.slice(0, 40)}": not a declaration (name: value)`); return; }
-    const prop = (m[1] ?? '').toLowerCase();
-    const value = (m[2] ?? '').trim();
-    if (!value) at(segAt, `${prop}: no value`);
-    if (/!\s*important/i.test(value)) at(segAt, `${prop}: !important is outside the accepted grammar; order the rules instead`);
-    if (prop === 'all') at(segAt, 'all: it resets every property (touch-action among them); set each one');
-    const b = blocks.at(-1)!;
-    if (b.props.has(prop)) at(segAt, `${prop} declared twice in one rule: the browser takes the last; declare it once`);
-    b.props.add(prop);
   };
-  for (let i = 0; i < css.length; i++) {
-    const c = css[i]!;
-    if (c === '/' && css[i + 1] === '*') {
-      const j = css.indexOf('*/', i + 2);
-      if (j < 0) { at(i, 'a comment left open'); return out; }
-      seg += ' ';
-      i = j + 1;
-      continue;
-    }
-    if (!seg.trim()) segAt = i;
-    if (c === '\\') { at(i, 'an escape (\\) is outside the accepted grammar'); seg += c; continue; }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < css.length && css[j] !== c && css[j] !== '\n') j++;
-      if (css[j] !== c) { at(i, 'a string left open'); return out; }
-      seg += css.slice(i, j + 1);
-      i = j;
-      continue;
-    }
-    if (c === '{') { flush('{', i); continue; }
-    if (c === ';') { flush(';', i); continue; }
-    if (c === '}') {
-      flush('}', i);
-      if (!blocks.pop()) { at(i, 'a } with no {'); return out; }
-      continue;
-    }
-    seg += c;
-  }
-  if (seg.trim()) at(segAt, `"${seg.trim().slice(0, 40)}": not ended`);
-  if (blocks.length) at(css.length, 'a { left open');
+  check(sheet.items, false);
   return out;
 }
 
@@ -1224,7 +1171,12 @@ function main(ui: string): number {
   const kitFiles = scripts.filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
   const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
   const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...grammarProblems(f, text), ...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))]));
+  for (const [f, text] of texts) {
+    if (!f.endsWith('.css')) { problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))); continue; }
+    problems.push(...grammarProblems(f, text));
+    // a sheet css.ts cannot read is not read further: its readers would throw
+    if (!parseCss(text).problems.length) problems.push(...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text));
+  }
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {

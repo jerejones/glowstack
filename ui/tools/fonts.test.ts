@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readCss, type CssBlock, type CssDecl } from './css.ts';
 
 const UI = join(import.meta.dirname, '..');
 const FONTS = join(UI, 'third_party/fonts');
@@ -35,11 +36,18 @@ function points(range: string): Set<number> {
   return out;
 }
 
-/** The faces in fonts.css: each file and its unicode-range, if it has one. */
-const faces = [...readFileSync(join(UI, 'src/styles/fonts.css'), 'utf8').matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => ({
-  file: /url\('\.\.\/\.\.\/third_party\/fonts\/([^']+)'\)/.exec(m[1] ?? '')?.[1] ?? '',
-  range: /unicode-range:\s*([^;]+);/.exec(m[1] ?? '')?.[1] ?? null,
-}));
+/** The faces in fonts.css (css.ts's tree): each file and its unicode-range, if it has one. Each face declares src once, as one url(), and the range at most once. */
+const faces = readCss(readFileSync(join(UI, 'src/styles/fonts.css'), 'utf8')).filter((it): it is CssBlock => it.kind === 'block' && it.prelude === '@font-face').map((b) => {
+  const decl = (name: string) => {
+    const all = b.items.filter((d): d is CssDecl => d.kind === 'decl' && d.name === name);
+    assert.ok(all.length <= 1, `@font-face at line ${b.line}: ${name} declared ${all.length} times`);
+    return all[0]?.value ?? null;
+  };
+  return {
+    file: /^url\('\.\.\/\.\.\/third_party\/fonts\/([^']+)'\) format\('woff2'\)$/.exec(decl('src') ?? '')?.[1] ?? '',
+    range: decl('unicode-range'),
+  };
+});
 
 const SYMBOLS = '✓ ✗ ⚠ ★ ☆ ⌘K ⇧ ⌥ ⌃ ⏎ ↵ ⌫ ⎋ ▲ ▼ ▶ ◀ ● ○';
 const GREEK = 'Ωραία φώτα';

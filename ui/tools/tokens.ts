@@ -6,42 +6,19 @@
 // WCAG contrast between them. Used by the style rules (style.ts) and the
 // token tests (tokens.test.ts).
 import { parseColor, type RGBA } from '../src/styles/color.ts';
+import { readCss } from './css.ts';
 
 export { contrast, luminance, over, parseColor, type RGBA } from '../src/styles/color.ts';
 
-/** stripComments blanks out CSS comments, keeping every newline so line numbers hold. */
-export function stripComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
-}
-
 /**
  * rootTokens reads the custom properties of the first `:root { … }` block
- * that is not inside an at-rule: the tokens as the page starts.
+ * that is not inside an at-rule: the tokens as the page starts. It reads
+ * css.ts's tree, and throws on a sheet that tree cannot read.
  */
 export function rootTokens(css: string): Map<string, string> {
-  const text = stripComments(css);
   const tokens = new Map<string, string>();
-  let depth = 0;
-  let from = 0; // where the current selector starts
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '{') {
-      if (depth === 0 && text.slice(from, i).trim() === ':root') {
-        const body = text.slice(i + 1, text.indexOf('}', i));
-        for (const decl of body.split(';')) {
-          const m = /^\s*(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/.exec(decl);
-          if (m?.[1] && m[2]) tokens.set(m[1], m[2]);
-        }
-        return tokens;
-      }
-      depth++;
-    } else if (c === '}') {
-      depth--;
-      if (depth === 0) from = i + 1;
-    } else if (c === ';' && depth === 0) {
-      from = i + 1;
-    }
-  }
+  const root = readCss(css).find((it) => it.kind === 'block' && it.prelude === ':root');
+  if (root?.kind === 'block') for (const d of root.items) if (d.kind === 'decl' && d.name.startsWith('--') && d.value) tokens.set(d.name, d.value);
   return tokens;
 }
 

@@ -624,6 +624,36 @@ test('grammarProblems: a stylesheet stays in the grammar its readers accept', ()
   for (const [css, why] of bad) assert.match(grammarProblems('a.css', css).join('\n'), why, css);
 });
 
+// Review 2, finding 7: the grammar check skipped a quoted } that rules() took as the end of the
+// rule, so a later touch-action: none was read by neither. Every reader now reads css.ts's tree.
+test('every CSS reader reads one tree: a string, a url or a comment holding a brace or ; ends nothing', () => {
+  for (const css of ['.grip { content: "}"; touch-action: none; }', ".grip { --label: '}'; touch-action: none; }", '.grip { content: ";"; touch-action: none; }', '.grip { content: "{"; touch-action: none; }', '.grip { background: url(a;b}c); touch-action: none; }', '.grip { /* } */ touch-action: none; }', '.grip { content: "/*"; touch-action: none; }']) {
+    assert.deepEqual(grammarProblems('a.css', css), [], css);
+    const r = rules(css);
+    assert.equal(r.length, 1, css);
+    assert.equal(r[0]?.selector, '.grip', css);
+    assert.deepEqual(r[0]?.decls.at(-1), { prop: 'touch-action', value: 'none', line: 1, source: css }, css);
+    assert.equal(r[0]?.decls.length, /\/\* \}/.test(css) ? 1 : 2, css);
+    assert.equal(declarations(css).at(-1)?.prop, 'touch-action', css);
+  }
+  // what the tree cannot read, the grammar reports and the readers refuse
+  const bad: [string, RegExp][] = [
+    ['.a { b: c(; }', /inside parentheses/],
+    ['.a { b: c[}; }', /inside parentheses/],
+    ['.a { b: c); }', /nothing open/],
+    ['.a { b: c(d; }', /inside parentheses/],
+    ['.a { b: url(x y); }', /unquoted url/],
+    ['.a { b: url(x"y); }', /unquoted url/],
+    ['.a { --x: { touch-action: none }; }', /a block as a property's value/],
+    ['.a { color: { touch-action: none } }', /a block as a property's value/],
+    ['.a { content: "a\\"; }', /an escape/],
+  ];
+  for (const [css, why] of bad) {
+    assert.match(grammarProblems('a.css', css).join('\n'), why, css);
+    if (!/a block as/.test(String(why))) assert.throws(() => rules(css), why, css);
+  }
+});
+
 // Review 1, finding 6: a local identity function named r stood in for the guard's report, and
 // passed, because the rule authorized the name. Each report is now the one useGated gives.
 test('a report is the one useGated gives, however a stand-in is named or bound', () => {

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { grammarProblems, rules, type Rule } from './style.ts';
+import { readCss, walk } from './css.ts';
 import { field, idText, jsxElements, jsxProp, jsxString, jsxTrue, list, parseTree, returnKeys, spreadKeys, str, SyntaxKind, tagName, topConst, topFunction, unwrap, up, type Node, type Tree } from './ast.ts';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
 
@@ -401,7 +402,13 @@ export function switchRole(t: Tree): boolean {
 // motion.
 test('the page\'s own styles and the type scale ask nothing of the width', () => {
   for (const f of ['src/styles/base.css', 'src/styles/type.module.css', 'src/styles/tokens.css', 'src/styles/fonts.css']) {
-    for (const m of read(f).matchAll(/@media\s*([^{]*)\{/g)) assert.match(m[1] ?? '', /^\(prefers-reduced-motion: reduce\)\s*$/, `${f}: @media ${m[1]}`);
+    // every at-rule, with a block or not (css.ts's tree): an @media asks only for reduced motion, and @import, @container or @supports would ask what this does not read
+    walk(readCss(read(f), f), (it) => {
+      const at = it.kind === 'block' ? it.prelude : it.kind === 'statement' ? it.text : '';
+      if (!at.startsWith('@')) return;
+      if (f === 'src/styles/fonts.css' && at === '@font-face') return;
+      assert.equal(at, '@media (prefers-reduced-motion: reduce)', `${f}: ${at}`);
+    });
   }
 });
 
