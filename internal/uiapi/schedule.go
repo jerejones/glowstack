@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -103,6 +104,9 @@ type schedState struct {
 	// tick holds one tick at a time, from working out its runs to putting
 	// the last on, so the runner's tick and a test's never interleave.
 	tick sync.Mutex
+	// timers are the runner's: the app clock's, taken at the mount (as
+	// the hub takes its own), so nothing set on the ui later reaches it.
+	timers clock.Timers
 }
 
 // runNote is what came of a run this boot: its start, and the look it put
@@ -196,6 +200,7 @@ func changedTimed(a, b schedule.Doc) []string {
 // read): the runner's count started now, and the listeners.
 func (u *ui) startSchedule() {
 	st := &u.sched
+	st.timers = u.timers
 	now := u.app.Clock.Now()
 	st.boot, st.since = now, now
 	st.fired, st.missed, st.timedLooks = map[string]runNote{}, map[string]runNote{}, map[string]bool{}
@@ -230,7 +235,7 @@ func (u *ui) schedRun(ctx context.Context) error {
 		now := u.app.Clock.Now()
 		u.schedTick(now)
 		d := max(min(schedWake, u.nextStart(now).Sub(now)), 10*time.Millisecond)
-		t := u.timers.AfterFunc(d, func() {
+		t := u.sched.timers.AfterFunc(d, func() {
 			select {
 			case wake <- struct{}{}:
 			default:
