@@ -11,6 +11,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -33,12 +34,58 @@ type Brightness struct {
 }
 
 // levels is the App's brightness state, safe for concurrent use.
+// lock locks the dimmers, telling contended first when it must wait.
+func (lv *levels) lock() {
+	if lv.mu.TryLock() {
+		return
+	}
+	if f := lv.contended.Load(); f != nil {
+		(*f)()
+	}
+	lv.mu.Lock()
+}
+
+// OnContended has fn told (tests) each time a caller finds one of the
+// app's locks held and waits for it: "dimmers" (the levels, which a
+// change of the house takes first) or "library" (the data folder's
+// config, which a reload and a library write take). nil stops it.
+//
+// fn runs on the waiting caller's goroutine, before it waits, and that
+// caller may already hold other locks (a change of the house holds the
+// dimmers' when it waits for the stack's). So fn must only take note:
+// never block, call back into the app, or panic.
+func (a *App) OnContended(fn func(lock string)) {
+	if fn == nil {
+		a.levels.contended.Store(nil)
+		a.presetsContended.Store(nil)
+		return
+	}
+	dimmers, library := func() { fn("dimmers") }, func() { fn("library") }
+	a.levels.contended.Store(&dimmers)
+	a.presetsContended.Store(&library)
+}
+
+// lockPresets locks the data folder's config (presetMu), telling the
+// hook first when it must wait.
+func (a *App) lockPresets() {
+	if a.presetMu.TryLock() {
+		return
+	}
+	if f := a.presetsContended.Load(); f != nil {
+		(*f)()
+	}
+	a.presetMu.Lock()
+}
+
 type levels struct {
-	mu      sync.Mutex
-	master  float64
-	zones   map[string]float64 // only zones not at 1
-	version uint64
-	saver   *storage.Saver
+	// contended, when set (tests), is told each time a caller finds the
+	// dimmers locked and waits for them (App.OnContended).
+	contended atomic.Pointer[func()]
+	mu        sync.Mutex
+	master    float64
+	zones     map[string]float64 // only zones not at 1
+	version   uint64
+	saver     *storage.Saver
 	// who set each dimmer and when, by zone id ("" is the whole house);
 	// saved in DimmersFile.
 	setters     map[string]Setter
@@ -141,7 +188,7 @@ func (a *App) loadLevels() error {
 }
 
 func (a *App) saveLevels() error {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	f := levelsFile{Schema: 1, Master: a.levels.master, Zones: maps.Clone(a.levels.zones)}
 	a.levels.mu.Unlock()
 	data, err := json.MarshalIndent(f, "", "  ")
@@ -190,7 +237,7 @@ func (a *App) loadDimmers() {
 }
 
 func (a *App) saveDimmers() error {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	f := dimmersFile{Schema: 1, Zones: map[string]Setter{}, Lit: maps.Clone(a.levels.lit)}
 	for z, s := range a.levels.setters {
 		if z == "" {
@@ -213,7 +260,7 @@ func (a *App) saveDimmers() error {
 // equivalent of stack.Stack.Watch. fn must be quick and must not use the
 // dimmers.
 func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	a.levels.watch = fn
 	a.levels.mu.Unlock()
 }
@@ -222,7 +269,7 @@ func (a *App) WatchDimmers(fn func(BrightnessEvent)) {
 // brightness changes, on the goroutine that changed it. Setting a dimmer
 // to the level it already has is not a change.
 func (a *App) OnBrightness(fn func(BrightnessEvent)) {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	a.levels.onChange = append(a.levels.onChange, fn)
 	a.levels.mu.Unlock()
 }
@@ -303,7 +350,7 @@ func (a *App) tell(fn func()) {
 // Dimmers returns each dimmer's level and who set it last.
 func (a *App) Dimmers() Dimmers {
 	cfg := a.Current().Config
-	a.levels.mu.Lock()
+	a.levels.lock()
 	defer a.levels.mu.Unlock()
 	m := a.levels.setters[""]
 	d := Dimmers{Master: Dimmer{Level: a.levels.master, By: m.By, At: m.At}, Zones: map[string]Dimmer{}}
@@ -338,7 +385,7 @@ func hasZone(cfg *config.Config, id string) bool {
 // brightness.
 func (a *App) Brightness() Brightness {
 	cfg := a.Current().Config
-	a.levels.mu.Lock()
+	a.levels.lock()
 	defer a.levels.mu.Unlock()
 	b := Brightness{Master: a.levels.master, Zones: map[string]float64{}}
 	for _, z := range cfg.Zones {
@@ -389,7 +436,7 @@ func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() err
 			return nil, fmt.Errorf("no zone %q", c.Zone)
 		}
 	}
-	a.levels.mu.Lock()
+	a.levels.lock()
 	if guard != nil {
 		if err := guard(); err != nil {
 			a.levels.mu.Unlock()
@@ -409,7 +456,7 @@ func (a *App) SetDimmers(by journal.By, changes []DimmerChange, guard func() err
 // before it was last set to 0, and false if it has not been at 0 since that
 // was recorded. Raising a dimmer that hides a look goes back to it.
 func (a *App) LastLit(zone string) (float64, bool) {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	defer a.levels.mu.Unlock()
 	v, ok := a.levels.lit[zone]
 	return v, ok
@@ -420,7 +467,7 @@ func (a *App) LastLit(zone string) (float64, bool) {
 // the levels or the layout changed.
 func (a *App) applyLevels(gen uint64, comp *render.Compositor, cfg *config.Config, l *layout.Layout) uint64 {
 	lv := &a.levels
-	lv.mu.Lock()
+	lv.lock()
 	defer lv.mu.Unlock()
 	comp.Master = float32(lv.master)
 	if gen == a.gainGen && lv.version == a.gainLevels {
@@ -479,7 +526,7 @@ func (a *App) GainsFor(master float64, zones map[string]float64) (float32, []flo
 // LevelsVersion is the dimmers' version: it goes up with every level set,
 // at the one place a level is set.
 func (a *App) LevelsVersion() uint64 {
-	a.levels.mu.Lock()
+	a.levels.lock()
 	defer a.levels.mu.Unlock()
 	return a.levels.version
 }

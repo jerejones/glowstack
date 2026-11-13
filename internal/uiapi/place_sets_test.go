@@ -17,6 +17,7 @@ import (
 // them, less others, covers exactly the union of their spans less the
 // union of the others', whether a place is whole strips or part of one.
 func TestSitePlacesAreLookPlaces(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	s := siteOf(t, a)
 	eng := a.Current().Engine

@@ -43,3 +43,12 @@ export function valueAt(x: number, box: { left: number; width: number; pad: numb
   const f = run > 0 ? (x - box.left - box.pad - box.thumb / 2) / run : 0;
   return snap(min + Math.min(1, Math.max(0, f)) * (max - min), min, max, step);
 }
+
+/**
+ * spokenPercent says a brightness as a person would: "60 percent", and while the power supply holds the lights
+ * back, "60 percent, held back by the power supply", with what the house shows when that is known (shows: "shows
+ * 48%", the power topic's figure).
+ */
+export function spokenPercent(pct: number, limited = false, shows?: string): string {
+  return limited ? `${pct} percent, held back by the power supply${shows ? `: ${shows}` : ''}` : `${pct} percent`;
+}

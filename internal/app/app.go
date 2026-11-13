@@ -110,6 +110,13 @@ type App struct {
 	// Journal is who changed what: the house stack, the dimmers and the
 	// library, kept in history.json. The preview stack isn't recorded.
 	Journal *journal.Journal
+	// SaveStep, when set (tests), is told each step of SetSavedLook as it
+	// is passed: "staged" (everything is ready; nothing has changed),
+	// "renamed" (the saved file is in place), "published" (the new library
+	// is in use). A test stops Glowstack there by copying its data folder.
+	// It runs with the library's lock held: it must not call back into
+	// the app's library.
+	SaveStep atomic.Pointer[func(step string)]
 
 	opts   Options
 	saver  *storage.Saver
@@ -133,6 +140,8 @@ type App struct {
 	presetWarnings []string
 	reloadMu       sync.Mutex // one Reload at a time
 	presetMu       sync.Mutex // serializes data config writes/rollback with Reload
+	// presetsContended is told when a caller waits for presetMu (OnContended).
+	presetsContended atomic.Pointer[func()]
 
 	previewID atomic.Uint64
 
@@ -382,6 +391,13 @@ func (a *App) Run(ctx context.Context) error {
 	close(errc)
 	return errors.Join(<-errc, a.Close())
 }
+
+// SaveState flushes the stack's pending changes to state.json through
+// the stack's saver, after any save already under way, so no save that
+// began earlier can land after it; with nothing pending it writes
+// nothing. Tests call it to read a settled data folder; writing the stack
+// directly instead races the saver, whose older write can land last.
+func (a *App) SaveState() error { return a.saver.Flush() }
 
 // Close saves pending stack changes and closes the sink.
 func (a *App) Close() error {

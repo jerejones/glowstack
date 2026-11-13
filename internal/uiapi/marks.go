@@ -107,13 +107,20 @@ func (m *marks) mark(owner journal.By, s *session, it *undoItem) {
 }
 
 // extend is the mark of an item a group's later command joins: the old
-// mark as it is, set or not, with the command's footprint added. It is a
-// new mark, so the stored step keeps the old one until the command's
-// commit puts the new one in its place.
+// mark as it is, set or not, with what the command's footprint has that
+// it hasn't added. It is a new mark, so the stored step keeps the old one
+// until the command's commit puts the new one in its place. A footprint
+// is a set: a drag's thousandth change of a value adds nothing to it.
 func (m *marks) extend(old *itemMark, things []string) *itemMark {
 	markMu.Lock()
 	defer markMu.Unlock()
-	return &itemMark{owner: old.owner, sess: old.sess, things: append(slices.Clone(old.things), things...), set: old.set, by: slices.Clone(old.by)}
+	grown := slices.Clone(old.things)
+	for _, th := range things {
+		if !slices.Contains(grown, th) {
+			grown = append(grown, th)
+		}
+	}
+	return &itemMark{owner: old.owner, sess: old.sess, things: grown, set: old.set, by: slices.Clone(old.by)}
 }
 
 // A session's state, for its marks (S10): live (in the sessions'

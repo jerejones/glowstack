@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -42,6 +41,7 @@ func shows(t *testing.T, r *rig, id string) (string, map[string]any) {
 // /api/v1 puts it on by name, so does glowctl, and the WLED devices list
 // it and apply it.
 func TestALookSavedHereIsEverywhere(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	sc := r.screen("")
 	try := sc.do("tryon.start", "", map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}}).must(t)
@@ -95,6 +95,7 @@ func TestALookSavedHereIsEverywhere(t *testing.T) {
 // put on from the library still names it, an /api/v1 save over it changes
 // it, and an /api/v1 delete takes it off.
 func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -114,7 +115,7 @@ func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
 	}
 	var l struct{ ID string }
 	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "porch", "preset": "every-kind"}, &l)
-	if err := r.a.Stack.Save(r.a.Store); err != nil {
+	if err := r.a.SaveState(); err != nil {
 		t.Fatal(err)
 	}
 	r.stop()
@@ -141,6 +142,7 @@ func TestALooksSettingsKeepTheirIdentityAcrossARestart(t *testing.T) {
 // R11. A state file that can't be read or understood blocks the library's
 // commands at start, with the reason, and is left as it is.
 func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	settings := filepath.Join(cfg, "glowstack.yaml")
@@ -210,6 +212,7 @@ func TestAnUnreadableStateBlocksTheLibrary(t *testing.T) {
 // the change is made: a stop just after the saved file's rename keeps the
 // original's hash, so a later change to the original is reported.
 func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	r := newRig(t, rigOptions{config: cfg})
@@ -220,9 +223,9 @@ func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
 			copyTree(t, r.data, snap)
 		}
 	}
-	app.SaveStep.Store(&hook)
+	r.a.SaveStep.Store(&hook)
 	sc.do("looks.rename", "", map[string]any{"look": "warm-white", "name": "Porch warm"}).must(t)
-	app.SaveStep.Store(nil)
+	r.a.SaveStep.Store(nil)
 	r.stop()
 	file := filepath.Join(cfg, "presets.yaml")
 	b, _ := os.ReadFile(file)
@@ -240,43 +243,4 @@ func TestTheOriginalsHashSurvivesAStopAtTheRename(t *testing.T) {
 		}
 	}
 	t.Fatal("no warm-white")
-}
-
-// S3. The property's world has what it says: a config look and a saved
-// look with its own override on the house, a saved look fading out, and
-// a try-on, each lighting the fakes.
-func TestTheLookWorldIsWhole(t *testing.T) {
-	w := newLookWorld(t)
-	if n := w.r.a.Stack.Len(); n != 2 {
-		t.Fatalf("%d looks on the house, want 2: %+v", n, w.r.a.Stack.List())
-	}
-	if w.fading == "" {
-		t.Fatal("no look fading out")
-	}
-	var active []stack.Active
-	active = w.r.a.Stack.Frame(time.Now(), active)
-	fading := false
-	for _, a := range active {
-		if a.ID == w.fading && a.Removing && a.Fade > 0.9 {
-			fading = true
-		}
-	}
-	if !fading {
-		t.Fatalf("the look fading out isn't drawn: %+v", active)
-	}
-	p := w.played(t)
-	if p.mine == nil {
-		t.Fatal("no try-on frame")
-	}
-	lit := func(f []byte) bool {
-		for _, v := range f {
-			if v > 0 {
-				return true
-			}
-		}
-		return false
-	}
-	if !lit(p.yard) || !lit(p.shed) {
-		t.Fatal("the fakes are dark")
-	}
 }

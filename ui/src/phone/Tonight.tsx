@@ -32,7 +32,8 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
-import { Card, collapseMs } from '../kit/Card.tsx';
+import { Card } from '../kit/Card.tsx';
+import { collapseMs } from '../styles/motion.ts';
 import { useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -40,7 +41,7 @@ import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { clock, WORDS } from '../words.ts';
 import { useSite } from './useSite.ts';
-import { cardForm, favoritesRow, fold, onTheHouse, percent, timeLeft } from './tonight.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
 import { vars } from '../styles/vars.ts';
@@ -304,9 +305,9 @@ function LookLine({ look, of, place, now, stale, acts, leaving }: { look: HouseL
   );
 }
 
-/** Over is the words between two cards: the stack's order, said in place. */
-function Over({ more }: { more?: number }) {
-  return <p className={cx(text.m, styles.over)}>{more ? `on top of ${more} more` : 'on top of'}</p>;
+/** Over is the words between two cards: the stack's order, said in place (stack). */
+function Over({ words }: { words: string }) {
+  return <p className={cx(text.m, styles.over)}>{words}</p>;
 }
 
 /**
@@ -462,7 +463,6 @@ export function Tonight() {
       </div>
     );
   } else {
-    const { full, folded } = fold(withLeaving(looks, leaving));
     const acts: Acts = { takeOff, errors };
     const one = (l: HouseLook, line: boolean) => {
       const props = { look: l, of: thumbFor(l, library?.looks), place: where(l), now, stale, acts, leaving: leaving.has(l.id) };
@@ -478,16 +478,10 @@ export function Tonight() {
           <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {full.map((l, i) => (
+          {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
-              {i > 0 && <Over />}
-              {one(l, false)}
-            </li>
-          ))}
-          {folded.map((l, i) => (
-            <li key={l.id} data-look={l.id}>
-              {i === 0 && <Over more={folded.length} />}
-              {one(l, true)}
+              {over && <Over words={over} />}
+              {one(l, kind === 'line')}
             </li>
           ))}
         </ol>

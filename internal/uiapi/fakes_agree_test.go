@@ -29,6 +29,7 @@ import (
 // test at its own instants, and each is read from the fakes once they have
 // shown it (agreeRig.frame).
 func TestWhyAgreesWithTheFakes(t *testing.T) {
+	t.Parallel()
 	r := newAgreeRig(t, true)
 	a, u := r.a, r.u
 	g := u.gens.get(a)
@@ -192,6 +193,7 @@ func measureNow(t testing.TB, a *app.App, u *ui) {
 // WP2, M2): with two identical white looks on the porch, the top changes
 // nothing sent, so it lights nothing.
 func TestASampleIsAWholeFrame(t *testing.T) {
+	t.Parallel()
 	a, err := app.New(app.Options{ConfigDir: "../../examples/fictional/config", Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +234,7 @@ func TestASampleIsAWholeFrame(t *testing.T) {
 // Process did: with the site's dithering and power limit on, the bytes it
 // works out for the colors the stage was handed are the bytes it sent.
 func TestTheCaptureSendsWhatTheStageSent(t *testing.T) {
+	t.Parallel()
 	a, u, _ := powerApp(t, 4) // the large site, its limits at a quarter
 	busy(t, a)
 	var handed []color.Color

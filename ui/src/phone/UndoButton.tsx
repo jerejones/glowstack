@@ -12,6 +12,7 @@ import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
 import { WORDS } from './tryWords.ts';
+import { answered, IDLE, undoCommand, undoLine, type Undoing } from './undoing.ts';
 import styles from './Tonight.module.css';
 import { cx } from '../styles/cx.ts';
 
@@ -30,26 +31,21 @@ const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.Co
 export function UndoButton() {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // The step a "changed" refusal named: its words wait for another step to arrive.
-  const [changed, setChanged] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ text: string; fix: string; step: string } | null>(null);
+  // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
+  const [u, setU] = useState<Undoing>(IDLE);
   if (!undo.text && !undo.restarted) return null;
   const go = (step: string | null, confirm: boolean) => {
-    if (!step) return;
+    const sent = undoCommand(step, confirm);
+    if (!sent) return;
     setBusy(true);
-    setError(null);
-    setChanged(null);
-    setAsk(null);
+    setU(IDLE);
     // Settled: the button is busy until the state shows what the undo did.
-    void act('undo', { step }, confirm ? { confirm: true } : {}).outcome.then((out) => {
+    void act('undo', sent.args, sent.opts).outcome.then((out) => {
       setBusy(false);
-      if (out.kind === 'refused' && out.code === 'needs_confirm') setAsk({ text: out.text, fix: out.fix ?? WORDS.undoAnyway, step });
-      else if (out.kind === 'refused' && out.code === 'changed') setChanged(step);
-      else if (out.kind === 'refused' && out.code !== 'nothing_to_undo') setError(out.fix ? `${out.text} ${out.fix}` : out.text);
-      else if (out.kind === 'unconfirmed') setError(WORDS.undoUnconfirmed);
+      setU(answered(sent.args.step, out));
     });
   };
+  const ask = u.ask;
   return (
     <div className={cx(styles.undo)}>
       <Button
@@ -57,7 +53,7 @@ export function UndoButton() {
         size="sm"
         icon="undo"
         busy={busy}
-        error={changed !== null ? (undo.step !== changed ? WORDS.changedNow : WORDS.changed) : error}
+        error={undoLine(u, undo.step)}
         changesLights
         disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
         onPress={() => go(undo.step, false)}
@@ -71,7 +67,7 @@ export function UndoButton() {
         title={WORDS.undoAskTitle}
         confirm={ask?.fix ?? WORDS.undoAnyway}
         onConfirm={() => go(ask?.step ?? null, true)}
-        onCancel={() => setAsk(null)}
+        onCancel={() => setU({ ...u, ask: null })}
       >
         {ask?.text}
           </ConfirmDialog>

@@ -181,7 +181,7 @@ export type Shell = 'phone' | 'desktop';
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'view') {
-    const view = viewName(m.params['view'] ?? '');
+    const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;

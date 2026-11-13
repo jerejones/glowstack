@@ -81,3 +81,53 @@ export function spokenSpeed(v: number, toward: readonly [string, string]): strin
   const n = Math.abs(v);
   return `${n} ${n === 1 ? 'meter' : 'meters'} a second, ${v < 0 ? toward[0] : toward[1]}`;
 }
+
+/** seedOf reads a typed seed: a whole number from 0 to 65535, written in up to five digits; anything else is none yet. */
+export function seedOf(typed: string): number | null {
+  const t = typed.trim();
+  if (!/^\d{1,5}$/.test(t)) return null;
+  const v = Number(t);
+  return v <= 65535 ? v : null;
+}
+
+/** UNIT_WORD names a unit in a sentence: "Type it in feet". */
+export const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'lights' };
+
+/** typedDecimal says whether a length typed in a unit takes a decimal point: meters and feet do, lights are whole (the phone's keyboard for it). */
+export function typedDecimal(unit: Unit): boolean {
+  return unit !== 'lights';
+}
+
+/** readLength reads a length typed in a unit, within its least and most (meters): the length in meters, or what is wrong, in that unit's words. */
+export function readLength(typed: string, unit: Unit, perMeter: number, min: number, max: number): { value: number } | { error: string } {
+  const m = parse(typed, unit, perMeter);
+  if (m === null) return { error: `Type a length in ${UNIT_WORD[unit]}` };
+  if (m < min || m > max) return { error: `Between ${inUnits(min, perMeter)[unit]} and ${inUnits(max, perMeter)[unit]}` };
+  return { value: m };
+}
+
+/** readWhole reads a stepper's typed number: a whole number within its least and most, or what is wrong. */
+export function readWhole(typed: string, min: number, max: number): { value: number } | { error: string } {
+  const t = typed.trim();
+  const n = Number(t);
+  if (!/^\d+$/.test(t)) return { error: 'Type a whole number' };
+  if (n < min || n > max) return { error: Number.isFinite(max) ? `From ${min} to ${max}` : `${min} or more` };
+  return { value: n };
+}
+
+/**
+ * stepLimits is a stepper's state at its value: each button off at its
+ * limit, and the one line under it, which says why the stepper or a
+ * button is off (the stepper's own reason first, then the limit's).
+ */
+export function stepLimits(value: number, min: number, max: number, reason: string | null, minReason?: string, maxReason?: string): { atMin: boolean; atMax: boolean; lessWhy: string | null; moreWhy: string | null; line: string | null } {
+  const atMin = value <= min;
+  const atMax = value >= max;
+  return {
+    atMin,
+    atMax,
+    lessWhy: atMin ? (minReason ?? 'At the least') : null,
+    moreWhy: atMax ? (maxReason ?? 'At the most') : null,
+    line: reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null),
+  };
+}

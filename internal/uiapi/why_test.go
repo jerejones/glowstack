@@ -61,6 +61,7 @@ func (w Why) first() (string, string) {
 }
 
 func TestWhyEachCauseAlone(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("Hall phone")
 
@@ -154,6 +155,7 @@ func TestWhyEachCauseAlone(t *testing.T) {
 // not answering, nothing sent to it, a strip not wired) are checked on the
 // light path's reading of the house, one at a time and together.
 func TestWhyControllersAndStrips(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	g := u.gens.get(r.a)
@@ -232,6 +234,7 @@ func TestWhyControllersAndStrips(t *testing.T) {
 // show is not known, never dark, and the dimmer fix never promises to
 // light what it alone feeds.
 func TestWhyAnOfflineController(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	g := u.gens.get(r.a)
@@ -298,6 +301,7 @@ func TestWhyAnOfflineController(t *testing.T) {
 // A look on strips that are not wired yet, on the large site: its amber
 // line says so.
 func TestNotWiredOnTheLargeSite(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	u := mountedUI(t, a)
 	site := siteOf(t, a)
@@ -317,6 +321,7 @@ func TestNotWiredOnTheLargeSite(t *testing.T) {
 }
 
 func TestWhyRequests(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	for _, c := range []struct {
 		q    string

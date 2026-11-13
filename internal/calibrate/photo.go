@@ -244,5 +244,5 @@ func (m *Manager) startFlash(t Target, cs []Cursor) {
 	}
 	m.flash = &flashSpec{spec: spec{area, map[string]any{"mode": ModeFlash, "base": int(c.Base), "focus": idx, "dir": r.Step, "reach": 2,
 		"lo": min(r.First, r.Last), "hi": max(r.First, r.Last)}}, until: m.now().Add(flashFor)}
-	time.AfterFunc(flashFor+50*time.Millisecond, func() { _ = m.Keep() })
+	m.timers.AfterFunc(flashFor+50*time.Millisecond, func() { _ = m.Keep() })
 }

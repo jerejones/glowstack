@@ -28,15 +28,42 @@
 // the newer load's commit. Pure, so node --test runs it (loads.test.ts)
 // over every order of outcomes.
 
-/** The generation and server boot a load was asked for, and its number. */
+import { WORDS } from '../words.ts';
+
+/**
+ * The generation and server boot a load was asked for, and its number.
+ * Read only, at its type and frozen: what start gives is what the load
+ * fetches (loads.test.ts holds HouseStage's load to reading it).
+ */
 export interface Token {
-  n: number;
-  gen: number;
-  boot: string | undefined;
+  readonly n: number;
+  readonly gen: number;
+  readonly boot: string | undefined;
+}
+
+/**
+ * loadKey names what the site must be loaded for: a generation of one
+ * running server. A restarted server starts its generations again at 0,
+ * and its config may have changed at the same number: its boot says it is
+ * another, so the same generation under a new boot is a new key.
+ * HouseStage's load effect depends on this key alone (loads.test.ts reads
+ * that it does), and reads the generation and boot back with fromKey.
+ */
+export function loadKey(gen: number, boot: string | undefined): string {
+  return JSON.stringify([gen, boot ?? null]);
+}
+
+/** fromKey is the generation and boot a key names. */
+export function fromKey(key: string): { gen: number; boot: string | undefined } {
+  const [gen, boot] = JSON.parse(key) as [number, string | null];
+  return { gen, boot: boot ?? undefined };
 }
 
 /** Why the list of places stands in for the picture. */
 export type Why = 'webgl' | 'positions' | 'failed';
+
+/** The line above the list of places, for each reason it stands in for the picture. */
+export const WHY_WORDS: Record<Why, string> = { webgl: WORDS.needsWebGL, positions: WORDS.noPositions, failed: WORDS.houseFailed };
 
 /** What a load can come to. S is the site document, P a site prepared off screen. */
 export type Outcome<S, P> =
@@ -119,7 +146,7 @@ export function createLoads<S, P>(show: (view: View<S>) => void, renderer: Rende
     start(gen: number, boot: string | undefined): Token {
       newest++;
       put(started(view));
-      return { n: newest, gen, boot };
+      return Object.freeze({ n: newest, gen, boot });
     },
     /** deliver hands in one outcome of the load under token. */
     deliver(token: Token, outcome: Outcome<S, P>): void {

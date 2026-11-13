@@ -11,6 +11,7 @@ import "testing"
 // that is no longer the newest is refused as changed and changes nothing;
 // one with no step is refused; ids are never used twice.
 func TestUndoNamesItsStep(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	a := r.screen("A")

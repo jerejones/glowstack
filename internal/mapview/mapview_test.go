@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -63,6 +64,14 @@ func newFixtureIn(t *testing.T, configDir string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Close stops the savers and waits for a save in progress. Cleanups
+	// run last first, so this runs after the server's and before data's
+	// removal.
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	m, err := New(a, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -654,13 +663,20 @@ func TestService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Run closes the App when it returns; it is cancelled and joined
+	// however the test ends.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
 	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: "shed", Effect: "solid", Params: map[string]any{"color": "#ff0000"}}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
 	addr, err := hs.ListenAddr(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -678,43 +694,49 @@ func TestService(t *testing.T) {
 		}
 	}
 	defer c.CloseNow()
-	frames := func(n int) (preview int) {
-		for got := 0; got < n; {
+	// next reads the next frame and tells whether it is the preview's.
+	next := func(what string) (preview bool) {
+		for {
 			typ, b, err := c.Read(ctx)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("waiting for %s: %v", what, err)
 			}
 			if typ == websocket.MessageBinary {
-				got++
-				if b[1]&frames.FlagOwn != 0 {
-					preview++
-				}
+				return b[1]&frames.FlagOwn != 0
 			}
 		}
-		return preview
 	}
-	frames(3)
+	for range 3 {
+		next("the house's frames")
+	}
 	post := func(path, body string) {
 		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
-		if err != nil || resp.StatusCode >= 300 {
-			t.Fatalf("%s %s: %v %v", path, body, resp.Status, err)
+		if err != nil {
+			t.Fatalf("%s %s: %v", path, body, err)
 		}
-		resp.Body.Close()
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s %s: %s", path, body, resp.Status)
+		}
 	}
 	post("/api/map/preview", `{"action":"speed","speed":2}`)
 	post("/api/map/preview/layers", `{"target":"porch","effect":"solid"}`)
-	if n := frames(5); n < 3 {
-		t.Errorf("%d of 5 frames from the preview", n)
+	// The house's frames sent before the preview began may still be
+	// queued, however many: they are read past until the preview's come.
+	for got, house := 0, 0; got < 3; {
+		if next(fmt.Sprintf("the preview's frames (%d of 3 after %d of the house's)", got, house)) {
+			got++
+		} else {
+			house++
+		}
 	}
 	post("/api/map/preview", `{"action":"live"}`)
 	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/map/preview/layers", nil)
 	if resp, err := http.DefaultClient.Do(req); err == nil {
 		resp.Body.Close()
 	}
-	frames(3)
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	for range 3 {
+		next("frames after the preview")
 	}
 }
 

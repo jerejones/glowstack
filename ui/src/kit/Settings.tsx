@@ -36,12 +36,13 @@ import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
-import { inUnits, parse, spoken, UNITS, type Unit } from './units.ts';
+import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Settings.module.css';
 import { cx } from '../styles/cx.ts';
+import { createPressRepeat, type PressRepeat } from './pressRepeat.ts';
 
 function single(onChange: ((id: string) => void) | undefined) {
   return (keys: Set<Key>) => {
@@ -137,97 +138,48 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
 }
 
 /**
- * usePressRepeat: a press steps once, and holding it steps again and again,
- * faster than tapping ("Holding a button repeats", the design's Bands).
- *
- * A touch is an adjustment or a scroll, decided once (F6 reviews 4 and 5):
- *
- *   - A finger (or a pen) steps nothing when it lands: it may be the start
- *     of a scroll, which the browser decides when the finger moves. If the
- *     browser takes it for a scroll, the press ends (pointercancel), and
- *     nothing was reported.
- *   - A completed tap steps once.
- *   - A finger held still for 450 ms has claimed the hold. From then on the
- *     hold owns the touch until the finger lifts: a non-passive touchmove on
- *     the button prevents the browser's pan for the rest of that touch, even
- *     after the finger has left the button and the press has ended, so a
- *     claimed hold never becomes a scroll. It steps and repeats while the
- *     press lasts.
- *
- * A mouse cannot scroll the page by pressing, so it steps at once and
- * repeats while held. Keys step on each press, and a held key repeats by
- * itself. A hold also ends when the control is disabled: the button may
- * never see its press end then. Every step reports with the permit of the
- * press it belongs to, taken when the press starts (useGated's take): a
- * step never borrows a later gesture's permit.
+ * usePressRepeat: a press steps once, and holding it steps again and
+ * again. The rule is pressRepeat.ts's; this hands it React Aria's press
+ * events and the button's own touch events, on the page's clock.
  */
 function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stepped = useRef(false);
-  const claimed = useRef(false);
   const latest = useRef(step);
   latest.current = step;
-  // Every step of a press reports with that press's own permit, taken when it starts.
-  const held = useRef<Report | null>(null);
-  const go = () => {
-    if (held.current) latest.current(held.current);
-  };
-  const stop = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-  useEffect(() => stop, []);
+  const machine = useRef<PressRepeat<Report> | null>(null);
+  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
+  const m = machine.current;
+  useEffect(() => () => m.disabled(), [m]);
   useEffect(() => {
-    if (disabled) stop();
-  }, [disabled]);
+    if (disabled) m.disabled();
+  }, [disabled, m]);
   // Once a hold is claimed, the touch is the hold's until it lifts: the browser may not pan
   // it, even after the finger has left the button and React Aria has ended the press (the
   // button still receives that touch's moves and its end). A callback ref, since the button
   // comes and goes (the stepper draws the editor in its place).
-  const button = useCallback((el: HTMLButtonElement | null) => {
-    if (!el) return;
-    const own = (e: TouchEvent) => {
-      if (claimed.current && e.cancelable) e.preventDefault();
-    };
-    const lifted = () => {
-      claimed.current = false;
-    };
-    el.addEventListener('touchmove', own, { passive: false });
-    el.addEventListener('touchend', lifted);
-    el.addEventListener('touchcancel', lifted);
-    return () => {
-      el.removeEventListener('touchmove', own);
-      el.removeEventListener('touchend', lifted);
-      el.removeEventListener('touchcancel', lifted);
-    };
-  }, []);
-  const hold = (wait: number) => {
-    timer.current = setTimeout(() => {
-      claimed.current = true;
-      stepped.current = true;
-      go();
-      hold(80);
-    }, wait);
-  };
+  const button = useCallback(
+    (el: HTMLButtonElement | null) => {
+      if (!el) return;
+      const own = (e: TouchEvent) => {
+        if (m.touchMove() && e.cancelable) e.preventDefault();
+      };
+      const lifted = () => m.lifted();
+      el.addEventListener('touchmove', own, { passive: false });
+      el.addEventListener('touchend', lifted);
+      el.addEventListener('touchcancel', lifted);
+      return () => {
+        el.removeEventListener('touchmove', own);
+        el.removeEventListener('touchend', lifted);
+        el.removeEventListener('touchcancel', lifted);
+      };
+    },
+    [m],
+  );
   return {
     ref: button,
-    onPressStart: (e: { pointerType: string }) => {
-      stop();
-      claimed.current = false;
-      stepped.current = false;
-      held.current = take();
-      if (e.pointerType === 'keyboard' || e.pointerType === 'virtual') return; // keys step on press, and repeat by themselves
-      if (e.pointerType === 'mouse') {
-        stepped.current = true;
-        go();
-      }
-      hold(450);
-    },
-    onPressEnd: stop,
+    onPressStart: (e: { pointerType: string }) => m.pressStart(e.pointerType),
+    onPressEnd: () => m.pressEnd(),
     // A completed press: a key, or a tap that did not become a hold or a scroll.
-    onPress: () => {
-      if (!stepped.current) go();
-    },
+    onPress: () => m.press(),
   };
 }
 
@@ -315,15 +267,13 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
-  const atMin = value <= min;
-  const atMax = value >= max;
+  const { atMin, atMax, lessWhy, moreWhy, line } = stepLimits(value, min, max, reason, minReason, maxReason);
   // Each bound is a control of its own to the guard (F6 review 7, M13): inert at its limit as when the
   // stepper is, so a press begun on a minus at its least never steps, whatever the value becomes before it ends.
-  const lessGate = useGated({ disabled: why ?? (atMin ? (minReason ?? 'At the least') : null) });
-  const moreGate = useGated({ disabled: why ?? (atMax ? (maxReason ?? 'At the most') : null) });
+  const lessGate = useGated({ disabled: why ?? lessWhy });
+  const moreGate = useGated({ disabled: why ?? moreWhy });
   const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take);
   const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take);
-  const line = reason ?? (atMin ? (minReason ?? null) : atMax ? (maxReason ?? null) : null);
   if (typing)
     return (
       <Guarded guard={guard}>
@@ -332,12 +282,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
         initial={String(value)}
         decimal={false}
         disabled={why}
-        read={(t) => {
-          const n = Number(t.trim());
-          if (!/^\d+$/.test(t.trim())) return { error: 'Type a whole number' };
-          if (n < min || n > max) return { error: Number.isFinite(max) ? `From ${min} to ${max}` : `${min} or more` };
-          return { value: n };
-        }}
+        read={(t) => readWhole(t, min, max)}
         onApply={report((n: number) => {
           onChange?.(n);
           setTyping(false);
@@ -390,8 +335,8 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
             reasonElsewhere
             onChange={(t) => {
               setTyped(t);
-              const v = Number(t);
-              if (/^\d{1,5}$/.test(t.trim()) && v <= 65535) report(onChange)(v);
+              const v = seedOf(t);
+              if (v !== null) report(onChange)(v);
             }}
           />
           <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536))}>
@@ -402,8 +347,6 @@ export function Seed({ value, onChange, ...gate }: Gated & { value: number; onCh
     </Reasoned>
   );
 }
-
-const UNIT_WORD: Record<Unit, string> = { m: 'meters', ft: 'feet', lights: 'lights' };
 
 /** `demo` (/kit only) draws a state on the slider. */
 export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; demo?: Demo | undefined }) {
@@ -423,15 +366,10 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
               initial={asNumber(unit)}
-              decimal={unit !== 'lights'}
+              decimal={typedDecimal(unit)}
               disabled={why}
               lineElsewhere
-              read={(t) => {
-                const m = parse(t, unit, perMeter);
-                if (m === null) return { error: `Type a length in ${UNIT_WORD[unit]}` };
-                if (m < min || m > max) return { error: `Between ${inUnits(min, perMeter)[unit]} and ${inUnits(max, perMeter)[unit]}` };
-                return { value: m };
-              }}
+              read={(t) => readLength(t, unit, perMeter, min, max)}
               onApply={report((m: number) => {
                 onChange?.(m);
                 setTyping(false);

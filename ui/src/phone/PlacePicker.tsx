@@ -45,7 +45,7 @@ import { changeTryOn, useLock } from './lock.ts';
 import { useShownTryOn } from './putting.ts';
 import { useEdits } from './edits.ts';
 import { WORDS } from './tryWords.ts';
-import { CONDITION_WORDS, placeRows, placeSub, type PlaceRow } from './places.ts';
+import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from './places.ts';
 import { useSite } from './useSite.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
@@ -84,20 +84,18 @@ export function PlacePicker({ form = 'try', look: lookId }: { form?: PickerForm;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
-  const chosen = form !== 'tonight' && subject && (subject.place.targets?.length ?? 0) === 1 && (subject.place.except?.length ?? 0) === 0 ? subject.place.targets?.[0]?.id : null;
+  const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
   const rows = site ? placeRows(site, house?.looks, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
-  // The place that holds it with the fewest strips: the nearest, not Everything.
-  const parentOfChosen = chosen?.startsWith('run:')
-    ? (rows.filter((r) => r.strips.some((st) => `run:${st.id}` === chosen)).sort((a, b) => a.strips.length - b.strips.length)[0]?.id ?? null)
-    : null;
+  // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
+  const parent = parentOfChosen(rows, chosen);
   useEffect(() => {
     if (opened.current || !subject || rows.length === 0) return;
     opened.current = true;
-    if (parentOfChosen) setOpen(parentOfChosen);
+    if (parent) setOpen(parent);
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
-  }, [subject, rows.length, parentOfChosen]);
+  }, [subject, rows.length, parent]);
   const busy = form === 'try' ? edits.busy('place') : moving.busy;
   // The try-on's lock (phone/lock.ts) for its form. From Tonight a row only
   // opens a screen: it changes no lights, so it stays live.

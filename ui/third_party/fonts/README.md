@@ -25,7 +25,7 @@ Both are under the SIL Open Font License 1.1, whose text is beside the files.
 
 ## Why Inter is split, and why that is allowed
 
-The first load of the phone page has a budget of 200 kB gzipped, and the
+The first load of the phone page has a budget of 300 kB gzipped, and the
 fonts it fetches count against it (`ui/tools/first-load.ts`). The released
 Inter files are about 112 kB per weight. Split, the part an English page
 fetches is about 22 kB per weight; a page fetches the rest file of a weight

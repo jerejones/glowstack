@@ -38,6 +38,7 @@ func copyExample(t *testing.T) string {
 }
 
 func TestPresetWarnings(t *testing.T) {
+	t.Parallel()
 	cfg := copyExample(t)
 	path := filepath.Join(cfg, "presets.yaml")
 	b, _ := os.ReadFile(path)
@@ -105,6 +106,7 @@ func (s *pausedPresetStore) Write(name string, data []byte) error {
 }
 
 func TestConcurrentReloadCannotPublishARolledBackPreset(t *testing.T) {
+	t.Parallel()
 	cfg := copyExample(t)
 	a, err := New(Options{ConfigDir: cfg, DataDir: t.TempDir()})
 	if err != nil {

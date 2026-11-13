@@ -17,6 +17,7 @@ import (
 // power limit now the blocking step; with the site's limit the porch is
 // lit. Both read from what the fakes are sent.
 func TestAfterAFixTheRecordSays(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		limit string
@@ -69,6 +70,7 @@ func TestAfterAFixTheRecordSays(t *testing.T) {
 // them back, though not to black, are said to be held back, for the look
 // on top and for a strip; with no limit, not held back.
 func TestThePowerStepIsTheRecord(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		edits []configEdit
@@ -105,6 +107,7 @@ func TestThePowerStepIsTheRecord(t *testing.T) {
 // instruction, never a promise that it lights, which a strip under no look
 // or a dimmer at 0% would not (review 5 of WP2, M3).
 func TestAStripFixIsAnInstruction(t *testing.T) {
+	t.Parallel()
 	a := newSiteApp(t, "fictional-large")
 	u := mountedUI(t, a)
 	setLevels(t, a, 0, nil)
