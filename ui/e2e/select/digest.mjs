@@ -153,14 +153,27 @@ export function buildDigest(env = process.env) {
 
 /** buildDigestOf is buildDigest for a front end in ui under a repo at root (tests give their own). */
 export async function buildDigestOf(env, ui = UI, root = ROOT) {
+  let vite;
+  try {
+    vite = viteRead(env, ui);
+  } catch (e) {
+    return 'unreadable:' + String(e.message).split('\n')[0] + ':' + process.pid + ':' + performance.now();
+  }
+  return buildDigestFrom(vite, env, ui, root);
+}
+
+/** viteRead is what Vite reads for the build (buildenv.mjs), read in a node process started with exactly env. */
+export function viteRead(env, ui = UI) {
+  return JSON.parse(execFileSync(process.execPath, [join(import.meta.dirname, 'buildenv.mjs'), ui, BUILD_MODE], { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+}
+
+/** buildDigestFrom is buildDigestOf with Vite's part (viteRead's) in hand: the rest is read here. */
+export async function buildDigestFrom(vite, env, ui = UI, root = ROOT) {
   const UI = ui, ROOT = root;
   // Paths as the repo names them, so worktrees sharing the store share passes.
   const name = (p) => { const r = relative(ROOT, p); return r.startsWith('..') || isAbsolute(r) ? p : 'repo/' + r.split(sep).join('/'); };
   const h = createHash('sha256').update(`mode ${BUILD_MODE}\nnode ${process.version}\n`);
   try {
-    // Vite's own reading, in a process with exactly env
-    const out = execFileSync(process.execPath, [join(import.meta.dirname, 'buildenv.mjs'), UI, BUILD_MODE], { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const vite = JSON.parse(out);
     if (vite.root !== UI) h.update('root ' + name(vite.root) + '\n');
     h.update('envDir ' + (vite.envDir && name(vite.envDir)) + '\n');
     if (vite.envDir) h.update(listing(vite.envDir, (n) => n.startsWith('.env'), false, name(vite.envDir)));

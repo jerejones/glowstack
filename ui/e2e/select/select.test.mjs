@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
+import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
 import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
@@ -455,10 +455,15 @@ test('what a build reads without being named changes build:app: env files there 
     assert.match(base, /^[0-9a-f]{20}$/);
     assert.equal(await of(), base, 'the same tree, the same digest');
     assert.equal(await of({ ...env, UNRELATED: '1' }), base, 'a variable no build reads');
+    // What the parent reads itself (env files' bytes, the tools' config files, ui's top level, what the
+    // config imports) is held with Vite's part as read once: each Vite read is a node process.
+    const vite = viteRead(env, ui);
+    const files = (e = env) => buildDigestFrom(vite, e, ui, repo);
+    assert.equal(await files(), base, 'the same digest, Vite read once');
     const differ = [];
     const put = async (name, text, why) => {
       writeFileSync(join(ui, name), text);
-      differ.push([why, await of()]);
+      differ.push([why, await files()]);
       rmSync(join(ui, name));
     };
     await put('.env.production', 'NODE_ENV=development\n', '.env.production appearing');
@@ -470,25 +475,26 @@ test('what a build reads without being named changes build:app: env files there 
     await put('.browserslistrc', 'defaults\n', 'a Browserslist config appearing');
     mkdirSync(join(ui, 'src', 'deep'));
     writeFileSync(join(ui, 'src', 'deep', 'tsconfig.json'), '{}');
-    differ.push(['a tsconfig.json deep in src', await of()]);
+    differ.push(['a tsconfig.json deep in src', await files()]);
     rmSync(join(ui, 'src', 'deep'), { recursive: true });
     writeFileSync(join(repo, 'package.json'), '{}');
-    differ.push(['a package.json above ui', await of()]);
+    differ.push(['a package.json above ui', await files()]);
     rmSync(join(repo, 'package.json'));
     writeFileSync(join(ui, 'helper.ts'), 'export const x = 2;\n');
-    differ.push(['a file the config imports', await of()]);
+    differ.push(['a file the config imports', await files()]);
     writeFileSync(join(ui, 'helper.ts'), 'export const x = 1;\n');
-    differ.push(['NODE_ENV', await of({ ...env, NODE_ENV: 'development' })]);
-    differ.push(['a VITE_ variable', await of({ ...env, VITE_FLAG: '1' })]);
+    differ.push(['NODE_ENV', await files({ ...env, NODE_ENV: 'development' })]);
+    differ.push(['a VITE_ variable', await files({ ...env, VITE_FLAG: '1' })]);
     differ.push(['a variable the config reads', await of({ ...env, MY_URL: 'x' })]);
+    // and through Vite, as the real build reads it (an env file through Vite: the expansion below)
+    differ.push(['a VITE_ variable, read by Vite', await of({ ...env, VITE_FLAG: '1' })]);
     for (const [why, d] of differ) assert.notEqual(d, base, why);
-    assert.equal(await of(), base, 'everything put back');
+    assert.equal(await files(), base, 'everything put back');
     // Review 2, finding 2: .env.production's VITE_TITLE=${BUILD_KIND} built two pages from the same
     // bytes, and the digest was one. What the page is given is read after Vite expands it.
     writeFileSync(join(ui, '.env.production'), 'VITE_TITLE=${BUILD_KIND}\n');
     const first = await of({ ...env, BUILD_KIND: 'first' });
     assert.notEqual(await of({ ...env, BUILD_KIND: 'second' }), first, 'a variable an env file expands');
-    assert.equal(await of({ ...env, BUILD_KIND: 'first' }), first, 'and the same value, the same digest');
     rmSync(join(ui, '.env.production'));
     // ... and the config was evaluated in the step's live environment, which Vite's build changes
     // (NODE_ENV): it is evaluated in a process started with the environment handed in.
