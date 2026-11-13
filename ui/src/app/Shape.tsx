@@ -12,7 +12,8 @@
 // The picture of the house replaces it where a screen has one (picture,
 // app/HouseStage.tsx), and draws this outline itself while it loads.
 
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
+import { shapeShown } from './ready.ts';
 import type { Shape as Kind } from './routes.ts';
 import styles from './Shape.module.css';
 import { cx } from '../styles/cx.ts';
@@ -95,7 +96,10 @@ function Tiles({ n }: { n: number }) {
  * house's place: the live picture of the house on a screen that has one,
  * with the rest of the screen still in gray around it.
  */
-export function Shape({ kind, picture }: { kind: Kind; picture?: ReactNode }) {
+export function Shape({ kind, picture, still = false }: { kind: Kind; picture?: ReactNode; still?: boolean }) {
+  // A loading shape counts itself while on screen, so nothing takes the screen for ready (ready.ts); a still one
+  // is a screen's own picture (Placeholder's), and does not.
+  useLayoutEffect(() => (still ? undefined : shapeShown()), [still]);
   const house = picture ?? <House />;
   return (
     <div className={styles.shape} data-shape={kind} aria-hidden={picture ? undefined : true}>

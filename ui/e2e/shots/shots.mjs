@@ -67,6 +67,7 @@ function restState() {
     gates: [...document.querySelectorAll('[data-gate]')].map((g) => g.getAttribute('data-live')),
     house: document.querySelector('[data-house]')?.getAttribute('data-house') ?? null,
     stats: window.glowstack?.house?.()?.stats?.() ?? null,
+    waits: window.glowstack?.notReady?.() ?? null, // what the app says it still waits for (app/ready.ts)
   };
 }
 

@@ -144,7 +144,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
               ) : (
                 <>
                   <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
-                  <Shape kind={m.route.phoneShape} />
+                  <Shape kind={m.route.phoneShape} still />
                 </>
               )}
             </Sheet>

@@ -757,7 +757,8 @@ export function inspect({ minTarget, viewport, T }) {
  * incomplete, never passed as clean.
  */
 /**
- * atRest runs in the page: whether it says it is ready to be measured,
+ * atRest runs in the page: whether it says it is ready to be measured
+ * (the app's own window.glowstack.ready, on the app's pages),
  * which the sweep waits for after a load instead of a fixed time (it was
  * measure.js's settle time). Its fonts are loaded; its gate, where it has one,
  * is live (the first state is in and a ping was answered); a house, where
@@ -770,6 +771,10 @@ export function inspect({ minTarget, viewport, T }) {
  */
 export function atRest() {
   if (document.fonts.status !== 'loaded') return false;
+  // The app says itself when its screen is its route's own, settled (app/ready.ts: its shell arrived, no loading
+  // shape on screen, its gates live, its house drawn or absent): the one signal the sweep and the shots wait for
+  // (review 1, S5). A page without the app's #root (a planted one) is read as below.
+  if (document.getElementById('root')) return window.glowstack?.ready?.() === true;
   for (const g of document.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return false;
   if (document.querySelector('[data-house="loading"]')) return false;
   if (document.querySelector('[data-house="drawn"]')) {

@@ -6,6 +6,7 @@
 // (the session and the socket, api/socket.ts, whose store the shells read
 // through api/connection.ts), and draw the app (app/App.tsx picks the
 // shell).
+import { whyNotReady } from './app/ready.ts';
 import './styles/tokens.css';
 import './styles/fonts.css';
 import './styles/base.css';
@@ -82,6 +83,10 @@ Object.defineProperty(window, 'glowstack', {
     epoch: () => store.getSnapshot().epoch,
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
     house: () => houseDiag(),
+    /** Whether the screen is its route's own, settled: the sweep's and the shots' one signal (app/ready.ts). */
+    ready: () => whyNotReady(document, houseDiag()) === null,
+    /** What it still waits for, or null. */
+    notReady: () => whyNotReady(document, houseDiag()),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
     restart: () => restart(),

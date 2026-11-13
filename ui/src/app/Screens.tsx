@@ -117,7 +117,7 @@ export function Placeholder({ title, shape, shell, lead, picture }: { title: str
         <Heading className={titleStyle(shell)}>{title}</Heading>
         <p className={text.m}>{WORDS.notBuilt}</p>
       </header>
-      <Shape kind={shape} picture={picture} />
+      <Shape kind={shape} picture={picture} still />
     </div>
   );
 }

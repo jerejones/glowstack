@@ -13,6 +13,7 @@
 // stays under the prefix. The rules behind each step are unit and Go tests'
 // (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
 // internal/uiapi); this holds that the page wires them, once.
+import { atRest } from './sweep/inspect.mjs';
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -855,7 +856,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       const sent = [];
       page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
       const seen = watch(page);
+      // Review 1, S5: with the studio's chunk held, the page is its loading shape, and the sweep's and the shots'
+      // wait (atRest, on the app's own signal, app/ready.ts) does not take it for settled; let go, it does.
+      let release;
+      const held = new Promise((ok) => (release = ok));
+      await page.route(/\/assets\/DesktopShell-[^/]*\.js$/, async (r) => { await held; await r.continue(); });
       await page.goto(`${gs.url}/v2/`, { waitUntil: 'load' });
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator('[data-shape="studio"]').waitFor();
+      assert.equal(await page.evaluate(atRest), false, 'the loading shape is not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /loading shape/);
+      release();
+      await page.waitForFunction(atRest, null, { polling: 50 });
+      assert.equal(await page.locator('[data-shape]').count(), 0, 'at rest: no shape on screen');
+      await page.unroute(/\/assets\/DesktopShell-[^/]*\.js$/);
       await live(page);
       await page.waitForSelector('[data-stack] [data-row-name]');
       const mine = () => page.evaluate(() => window.glowstack.mine());
