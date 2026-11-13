@@ -831,12 +831,13 @@ describe('the try-on', { concurrency: 16 }, () => {
     const refuse = (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
     try {
       // The site document refused: the screen says so, and comes with Try again.
+      // Brightness, the look's main settings and See-through are Adjust's (WP6); More settings has the rest.
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await page.goto(`${gs.url}/v2/look/${id}`);
       await page.getByText("The house's settings could not be read").waitFor();
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
-      const bright = page.getByRole('slider', { name: 'Brightness', exact: true });
+      const bright = page.getByRole('slider', { name: 'Brightness of Solid', exact: true });
       await bright.waitFor();
       await live(page);
       const says = () => bright.getAttribute('aria-valuetext');
@@ -845,13 +846,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await bright.focus();
       await answered(() => page.keyboard.press('ArrowRight'));
       await until(async () => (await params()).brightness === 0.51, 'brightness 51% on the house');
-      await page.getByRole('button', { name: /^Color/ }).click();
+      await page.getByRole('button', { name: 'Any color: the wheel' }).click();
       await page.locator('main h1', { hasText: 'Color' }).waitFor();
       await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await until(async () => (await params()).color === '#00ff40', 'green on the house');
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
-      await page.locator('main h1', { hasText: 'More settings' }).waitFor();
+      await bright.waitFor();
       await page.goto(`${gs.url}/v2/`);
       const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
@@ -862,7 +863,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, 'one undo restores the color and the brightness');
 
       // A second visit: a change from elsewhere shows; a refusal is said at its control, which shows the house's value.
-      await page.goto(`${gs.url}/v2/look/${id}/more`);
+      await page.goto(`${gs.url}/v2/look/${id}`);
       await bright.waitFor();
       await live(page);
       await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
@@ -907,6 +908,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(posts.length, 1, `nothing sent after the held reply: ${JSON.stringify(posts)}`);
       assert.equal((await params()).brightness, 0.4, 'and the house keeps its value');
       // 60 lights typed on Porch, of mixed pitches, is what the renderer reads as 60: 0.625 m at its 96 a meter.
+      await page.getByRole('button', { name: /^More settings/ }).click();
+      await page.locator('main h1', { hasText: 'More settings' }).waitFor();
       const offset = page.locator('[data-setting="offset"]');
       await offset.getByRole('radio', { name: /lights$/ }).click();
       await offset.getByRole('button', { name: 'Type it in lights' }).click();
@@ -918,7 +921,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       const m = /^([\d.]+) (m|px)/.exec(written);
       const meters = m && (m[2] === 'px' ? Number(m[1]) / 96 : Number(m[1]));
       assert.ok(m && Math.abs(meters - 60 / 96) < 1e-3, `60 lights wrote ${written}, not 0.625 m`);
-      // See-through follows a blend changed elsewhere.
+      // See-through follows a blend changed elsewhere (its row is Adjust's).
+      await page.getByRole('button', { name: 'Close' }).click();
+      await bright.waitFor();
       await page.getByRole('button', { name: /^See-through/ }).click();
       await page.locator('main h1', { hasText: 'See-through' }).waitFor();
       await api('PATCH', `/api/v1/layers/${id}`, { params: { blend: 'add', opacity: 0.7 } });
@@ -929,7 +934,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       const OWN = [[0, '#401000'], [0.5, '#ff6a00'], [1, '#ffd27a']];
       const own = (await api('POST', '/api/v1/layers', { effect: 'gradient', target: 'porch', params: { palette: OWN, span: '5 m' } })).id;
       const palette = async () => (await layers()).find((l) => l.id === own).params.palette;
-      await page.goto(`${gs.url}/v2/look/${own}/more`);
+      // Its palette's row is on Adjust when the palette is one of its main settings, else on More settings.
+      const probe = await topics(gs.url);
+      const main = probe.get('house')?.looks?.find((l) => l.id === own)?.main ?? [];
+      probe.close();
+      await page.goto(`${gs.url}/v2/look/${own}${main.includes('palette') ? '' : '/more'}`);
       const row = page.getByRole('button', { name: /^Palette/ });
       await row.waitFor();
       await live(page);
@@ -945,6 +954,162 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `Undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
       // the two answers staged above, each reported once as an error and once as a response
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/look\.change|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WP6's Adjust and Eyes up, on a phone, once: the screens wire what unit and Go tests hold (phone/adjust.ts,
+  // phone/eyesup.ts, settings/visit.ts; internal/uiapi's conflict_version_test.go) to the house. Opened by a card's
+  // arrow, a visit (a key's step, a travel, a bigger place from the title, Stays on) is one step of Tonight's Undo
+  // (jobs E3, E6). Put mine back names the conflict shown (review 1, R2). On Eyes up: the surface takes every
+  // touch and the column its mockup height (computed); an up drag is brighter; a refusal is said in the mode's own
+  // line (S1); Undo's question, open, takes no drag and no early tap, and answers a fresh press once armed (R1:
+  // its touches reach the surface through React's tree from a portal, which only a browser shows). The site
+  // document refused is said with Try again on Adjust and Eyes up (S2); a look not on is said; and "Try it on this
+  // screen first" makes the look this screen's try-on.
+  y2.test('Adjust and Eyes up on a phone: a visit one undo, a conflict named, the Undo question inert, what did not take said', { skip }, async () => {
+    const api = async (method, path, body) => {
+      const r = await fetch(gs.url + path, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (!r.ok) throw new Error(`${method} ${path}: ${await r.text()}`);
+      return r.status === 204 ? {} : r.json();
+    };
+    const layer = async (id) => (await layers()).find((l) => l.id === id);
+    const { ctx, page } = await phone();
+    await ctx.clock.install();
+    const seen = watch(page);
+    // answered(press, command) presses, then waits for that command's own reply and its body (see the case above).
+    const answered = async (press, command = 'look.change') => {
+      const reply = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/do/${command}`));
+      await press();
+      await (await reply).finished();
+    };
+    const onAdjust = async (id) => {
+      await page.waitForURL(new RegExp(`/v2/look/${id}$`));
+      await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
+      await live(page);
+    };
+    /** touchDrag moves one finger as a touch screen does (CDP) and lifts it. */
+    const touchDrag = async (x0, y0, x1, y1) => {
+      const cdp = await ctx.newCDPSession(page);
+      const at = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(x0, y0) });
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    };
+    try {
+      // A visit from Tonight's card arrow, then one Undo (E3, E6).
+      const { id } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch-rail', params: { speed: '0.6 m/s', brightness: 0.5 } });
+      await page.goto(`${gs.url}/v2/`);
+      await live(page);
+      await page.locator(`a[href$="look/${id}"]`).first().click();
+      await onAdjust(id);
+      await page.getByRole('slider', { name: /^Brightness of/ }).focus();
+      await answered(() => page.keyboard.press('ArrowRight'));
+      await answered(() => page.getByRole('radio', { name: 'Ripple' }).click());
+      await page.getByRole('button', { name: /Change where it is/ }).click();
+      assert.equal(await page.getByText('Trying on · this screen only').count(), 0, 'the list that moves real light has no cool line');
+      await page.getByRole('textbox', { name: /Search places/ }).fill('Porch');
+      await answered(() => page.getByRole('button', { name: /^Porch\b/ }).first().click());
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await onAdjust(id);
+      await page.getByRole('button', { name: /^Stays on/ }).click();
+      await answered(() => page.getByRole('radio', { name: 'For 1 hour from now' }).click());
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      const changed = await layer(id);
+      assert.deepEqual([changed.params.brightness, changed.params.mapping, changed.target, Boolean(changed.lifetime)], [0.51, 'from-the-tower', 'porch', true], 'the visit reached the house');
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.locator('main h1', { hasText: 'Tonight' }).waitFor();
+      await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
+      await until(async () => {
+        const l = await layer(id);
+        return l.params.brightness === 0.5 && !l.params.mapping && l.target === 'porch-rail' && !l.lifetime;
+      }, 'one Undo takes back the whole visit');
+
+      // Put mine back names the conflict shown (R2).
+      const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
+      await page.goto(`${gs.url}/v2/look/${solid}`);
+      await onAdjust(solid);
+      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
+      await api('PATCH', `/api/v1/layers/${solid}`, { params: { color: '#0000ff' } });
+      await page.getByText(/^Changed on/).waitFor();
+      const shownVersion = await page.evaluate(() => window.glowstack.mine()?.conflict?.version);
+      const settle = page.waitForRequest((r) => r.url().endsWith('/do/conflict.settle'));
+      await answered(() => page.getByRole('button', { name: 'Put mine back' }).click(), 'conflict.settle');
+      assert.equal(JSON.parse((await settle).postData()).expect, shownVersion, 'the press names the conflict shown');
+      await until(async () => (await layer(solid)).params.color === '#00ff40', 'mine back');
+
+      // Eyes up: computed values, a drag, a refusal said, and Undo's question.
+      const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
+      await page.goto(`${gs.url}/v2/look/${eyes}/eyes-up`);
+      const surface = page.locator('[data-eyes-surface]');
+      await page.getByText('Drag anywhere on the screen.').waitFor();
+      await live(page);
+      assert.equal(await surface.evaluate((e) => getComputedStyle(e).touchAction), 'none', 'the whole window is the dimmer');
+      const column = await page.locator('[data-eyes-column]').evaluate((e) => e.getBoundingClientRect().height);
+      assert.ok(column >= 400, `the column has the mockup's height at 390 by 844 (${column} px; review 1, S3)`);
+      const up = await layer(eyes);
+      await answered(async () => {
+        await page.mouse.move(195, 600);
+        await page.mouse.down();
+        await page.mouse.move(195, 600 - 844 * 0.2, { steps: 6 });
+        await page.mouse.up();
+      });
+      await until(async () => (await layer(eyes)).params.brightness > up.params.brightness + 0.1, 'an up drag is brighter');
+      await page.route('**/do/look.change', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }) }));
+      await surface.focus();
+      await page.keyboard.press('ArrowUp');
+      await page.getByRole('alert').filter({ hasText: 'That change arrived too late. Please try it again.' }).waitFor();
+      await page.unroute('**/do/look.change');
+      await answered(() => page.keyboard.press('ArrowUp'));
+      await api('PATCH', `/api/v1/layers/${eyes}`, { params: { brightness: 0.3 } });
+      await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'the other change shows');
+      const posts = [];
+      const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(r.postData());
+      page.on('request', post);
+      const dialog = page.getByRole('dialog');
+      const confirm = dialog.getByRole('button').last();
+      // Pressed with the page's clock stopped (paused moves it on as it stops it): the question opens on it.
+      await paused(page, async () => {
+        await answered(() => page.getByRole('button', { name: /^Undo/ }).tap(), 'undo');
+        await dialog.waitFor();
+        assert.equal(await confirm.isDisabled(), true, 'the question opens inert');
+        await page.clock.runFor(799);
+        assert.equal(await confirm.isDisabled(), true, 'still inert just before it is armed');
+        const box = await dialog.boundingBox();
+        await touchDrag(box.x + box.width / 2, box.y + 16, box.x + box.width / 2, box.y + box.height - 16);
+        await page.clock.runFor(1);
+        await until(async () => !(await confirm.isDisabled()), 'armed');
+      }, { live: true });
+      assert.deepEqual(posts, [], 'a drag over the question changes nothing');
+      assert.equal((await layer(eyes)).params.brightness, 0.3, 'the house is as the other source left it');
+      page.off('request', post);
+      await answered(() => confirm.tap(), 'undo');
+      // The whole visit to Eyes up was one step: the house is as it was before it.
+      await until(async () => (await layer(eyes)).params.brightness === 0.5, 'a fresh press, once armed, undoes the visit');
+
+      // The site document refused (S2), a look not on, and "Try it on this screen first".
+      await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
+      await page.goto(`${gs.url}/v2/look/${eyes}`);
+      await page.getByText("The house's settings could not be read").waitFor();
+      await page.goto(`${gs.url}/v2/look/${eyes}/eyes-up`);
+      await page.getByText('Speed could not be read').waitFor();
+      assert.equal(await page.getByText('This look has no speed to change.').count(), 0, 'not read is not "no speed"');
+      await page.unroute('**/api/ui/v1/site*');
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.getByText('Right is forward').waitFor();
+      await page.goto(`${gs.url}/v2/look/no-such-look/time`);
+      await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
+      assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over a look not on');
+      await page.goto(`${gs.url}/v2/look/${solid}`);
+      await onAdjust(solid);
+      await page.getByRole('button', { name: /^More for/ }).click();
+      await answered(() => page.getByRole('menuitem', { name: /^Try it on this screen first/ }).click(), 'tryon.start');
+      await page.waitForURL(/\/v2\/try$/);
+      assert.equal(await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.edit), solid, 'the try-on edits the look on the house');
+      // the answers staged above, each reported once as an error and once as a response
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/(look\.change|undo)|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
     } finally {
       await ctx.close();
     }

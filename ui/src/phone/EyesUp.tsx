@@ -36,7 +36,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { Guarded, useGated, type Report } from '../kit/control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
-import { axisOf, brightnessAt, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
+import { axisOf, brightnessAt, problemLine, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
 import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
@@ -100,10 +100,21 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
-  // What each shows: the server's value, except during its own gesture (useHeldValue, WP5.11); the
-  // link closing ends the gesture. A rate that goes only on release shows the drag and is sent on lift.
-  const hb = useHeldValue(Math.round(Number(d.values['brightness'] ?? look.brightness) * 100));
-  const hr = useHeldValue(rate ? rateValue(rate, d.values, d.schema) : null);
+  // What each shows, and what each sends: the gesture's one owner (kit/gesture.ts, through useHeldValue) shows
+  // the server's value except during its own gesture, sends its steps (a rate that goes only on release, its
+  // end alone), and retires what waits when the gesture is abandoned by any route: the link lost, the window
+  // blurred, the screen left, or Undo's question open (inert).
+  const hb = useHeldValue(Math.round(Number(d.values['brightness'] ?? look.brightness) * 100), {
+    send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
+    inert: asking,
+  });
+  const hr = useHeldValue<number | null>(rate ? rateValue(rate, d.values, d.schema) : null, {
+    send: (x, end) => {
+      if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
+    },
+    release: rate?.release ?? false,
+    inert: asking,
+  });
   const bright = hb.value;
   const rateNow = hr.value;
   const grip = useRef<Grip | null>(null);
@@ -111,16 +122,8 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   const dragged = useRef(false);
   const shownRate = rateNow;
 
-  const setBright = (pct: number, end: boolean) => {
-    hb.move(pct);
-    d.set({ brightness: pct / 100 }, end);
-    if (end) hb.end();
-  };
-  const setRate = (r: MainRate, x: number, end: boolean) => {
-    hr.move(x);
-    if (!r.release || end) d.set({ [r.key]: writeRateValue(r, x) }, end);
-    if (end) hr.end();
-  };
+  const setBright = (pct: number, end: boolean) => (end ? hb.end(pct) : hb.move(pct));
+  const setRate = (_r: MainRate, x: number, end: boolean) => (end ? hr.end(x) : hr.move(x));
 
   const live = !gate.inert;
   // The surface acts only by its own drags and keys, judged by permits taken when each began (take,
@@ -132,10 +135,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
   // Inert (the link lost, or a question open): a drag under way ends, nothing more is sent, and the
   // values are the server's again.
   useEffect(() => {
-    if (live) return;
-    grip.current = null;
-    hb.cancel();
-    hr.cancel();
+    if (!live) grip.current = null;
   }, [live]);
 
   const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
@@ -205,7 +205,7 @@ function Dimmer({ d, look }: { d: LookScreen; look: HouseLook }) {
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
   // and a look whose still frame is mostly dark (a sparkle) still shows its color.
-  const problem = d.errors['brightness'] ?? (rate ? d.errors[rate.key] : undefined) ?? null;
+  const problem = problemLine(d.errors, rate?.key ?? null);
   const colors = sprite ? restColors(sprite, 6).map(full).filter((c) => c !== null) : null;
   if (colors?.length === 1) colors.push(colors[0]!);
   const speedWords = rate && shownRate !== null ? rateWords(rate, shownRate) : null;

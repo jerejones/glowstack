@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Setting, Travel } from '../api/types.gen.ts';
 import { sections } from '../kit/settings.ts';
-import { mainSettings, moreWords, shownOnAdjust, stayWords, travelTiles } from './adjust.ts';
+import { mainSettings, moreWords, settleCommand, shownOnAdjust, stayWords, travelTiles } from './adjust.ts';
 
 const s = (name: string, type: string): Setting => ({ name, type }) as Setting;
 const COMMON = ['mapping', 'reverse', 'offset', 'brightness', 'opacity', 'blend', 'white', 'smooth', 'fade_in', 'fade_out'].map((n) =>
@@ -57,4 +57,9 @@ test('Stays on says how long is left, or until taken off', () => {
   assert.equal(stayWords(null, 0, clock), 'Until I take it off');
   assert.equal(stayWords(new Date(9 * 60000).toISOString(), 0, clock), '9 min left');
   assert.equal(stayWords(new Date(20 * 3600000).toISOString(), 0, clock), 'Ends at 11:30 pm');
+});
+
+test('Put mine back and Keep theirs name the conflict shown at the press (decision 19; review 1, R2)', () => {
+  assert.deepEqual(settleCommand('7', 'mine', { version: 's3.abc' }), { look: '7', keep: 'mine', expect: 's3.abc' });
+  assert.deepEqual(settleCommand('7', 'theirs', { version: 's4.def' }), { look: '7', keep: 'theirs', expect: 's4.def' });
 });

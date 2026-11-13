@@ -52,7 +52,7 @@ import { rowOf, rowWords } from '../kit/seeThrough.ts';
 import { WORDS } from './tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from './tryon.ts';
-import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
+import { mainSettings, moreWords, settleCommand, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
@@ -204,7 +204,7 @@ function Conflict({ id }: { id: string }) {
     setBusy(keep);
     setError(null);
     // "Put mine back" is a change of this visit's too: one step with the rest.
-    void act('conflict.settle', { look: id, keep, expect }, keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
+    void act('conflict.settle', settleCommand(id, keep, { version: expect }), keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
       setBusy(null);
       setError(outcomeWords(out));
     });
@@ -250,7 +250,9 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
   const now = Number(d.values['brightness'] ?? look.brightness);
-  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100));
+  // The gesture's one owner (kit/gesture.ts through useHeldValue) sends its steps and its end, and retires what
+  // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
+  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
   const error = d.errors['brightness'];
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
@@ -263,14 +265,8 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         limited={Boolean(mine?.held)}
         shows={mine?.held ? `the house shows ${Math.round(mine.delivered * 100)}%` : undefined}
         changesLights
-        onChange={(v) => {
-          h.move(v);
-          d.set({ brightness: v / 100 }, false);
-        }}
-        onChangeEnd={(v) => {
-          d.set({ brightness: v / 100 }, true);
-          h.end();
-        }}
+        onChange={h.move}
+        onChangeEnd={(v) => h.end(v)}
         action={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}

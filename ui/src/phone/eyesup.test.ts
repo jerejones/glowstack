@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Setting } from '../api/types.gen.ts';
-import { axisOf, brightnessAt, mainRate, rateAt, rateValue, rateWords, stepRate, writeRateValue } from './eyesup.ts';
+import { axisOf, brightnessAt, mainRate, problemLine, rateAt, rateValue, rateWords, stepRate, writeRateValue } from './eyesup.ts';
 
 const s = (name: string, type: string, def?: unknown): Setting => ({ name, type, default: def }) as Setting;
 const COMMON = [s('mapping', 'mapping'), s('brightness', 'fraction', 1), s('fade_in', 'duration'), s('fade_out', 'duration')];
@@ -89,4 +89,13 @@ test('a drag keeps the axis it began on', () => {
   assert.equal(axisOf(3, 4), null);
   assert.equal(axisOf(12, 3), 'x');
   assert.equal(axisOf(-3, 12), 'y');
+});
+
+test('the large line says what did not take: brightness first, then the rate; nothing when all took (review 1, S1)', () => {
+  assert.equal(problemLine({}, 'speed'), null);
+  assert.equal(problemLine({ speed: 'Refused.' }, 'speed'), 'Refused.');
+  assert.equal(problemLine({ brightness: 'Too late.', speed: 'Refused.' }, 'speed'), 'Too late.');
+  // Another setting's line is another screen's, and a look with no rate has only brightness.
+  assert.equal(problemLine({ color: 'Refused.' }, 'speed'), null);
+  assert.equal(problemLine({ speed: 'Refused.' }, null), null);
 });

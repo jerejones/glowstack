@@ -10,7 +10,7 @@
 // that is on"): brightness; the look's own main controls, at most three;
 // the six travels; then See-through, Stays on and More settings.
 
-import type { Setting, Travel } from '../api/types.gen.ts';
+import type { ConflictSettle, Setting, Travel } from '../api/types.gen.ts';
 import { TRAVELS, type TravelIcon } from '../kit/travels.ts';
 import type { Section } from '../kit/settings.ts';
 import { timeLeft } from './tonight.ts';
@@ -82,4 +82,13 @@ export function travelTiles(travels: readonly Travel[], current: string, house: 
 export function stayWords(until: string | null, now: number, clock: (ms: number) => string): string {
   const left = timeLeft(until, now, clock);
   return left ? left.charAt(0).toUpperCase() + left.slice(1) : 'Until I take it off';
+}
+
+/**
+ * settleCommand is conflict.settle as pressed (decision 19; WP6 review 1,
+ * R2): it names the conflict the screen showed, so the server settles that
+ * one or nothing.
+ */
+export function settleCommand(look: string, keep: 'theirs' | 'mine', shown: { version: string }): ConflictSettle {
+  return { look, keep, expect: shown.version };
 }
