@@ -144,7 +144,7 @@ func (e *Engine) SetMappings(ms *layout.Mappings) { e.mappings.Store(ms) }
 // Check validates a stack layer: its area, effect or preset, params and
 // mapping. Install it as stack.Stack.Validate.
 func (e *Engine) Check(l *stack.Layer) error {
-	resolved, _, err := e.build(l, nil, false)
+	resolved, _, err := e.build(l, nil, false, e.mappings.Load())
 	if err != nil {
 		return err
 	}
@@ -159,16 +159,24 @@ func (e *Engine) Check(l *stack.Layer) error {
 }
 
 // Resolve turns the stack's active layers (top first) into render layers,
-// appending them to dst.
+// appending them to dst, with the mappings the engine has now.
 func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.Layer {
+	return e.ResolveWith(e.mappings.Load(), active, dst)
+}
+
+// ResolveWith is Resolve with ms, one set of mappings, for every layer of
+// the frame: each layer's own mapping, its place's default and a show's
+// cue mappings all come from it, so a travel saved while a frame is drawn
+// never puts its old and its new path in one frame (WP11 review 1, S1).
+// The frame loop passes the set its view was taken with.
+func (e *Engine) ResolveWith(ms *layout.Mappings, active []stack.Active, dst []*render.Layer) []*render.Layer {
 	clear(e.seen)
-	ms := e.mappings.Load()
 	for i := range active {
 		a := &active[i]
 		e.seen[a.ID] = true
 		c := e.cache[a.ID]
 		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) || c.ms != ms {
-			L, sh, err := e.build(&a.Layer, c, true)
+			L, sh, err := e.build(&a.Layer, c, true, ms)
 			if err != nil {
 				if e.OnError != nil && (c == nil || c.layer != nil) {
 					e.OnError(a.ID, err)
@@ -218,11 +226,11 @@ func (e *Engine) ReanchorFrom(old *Engine, l *stack.Layer, now time.Time) bool {
 // reanchor resolves was with old and l with e and moves l's anchors from
 // was's.
 func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time.Time) {
-	a, _, err := old.build(&was, nil, false)
+	a, _, err := old.build(&was, nil, false, old.mappings.Load())
 	if err != nil {
 		return
 	}
-	b, _, err := e.build(l, nil, false)
+	b, _, err := e.build(l, nil, false, e.mappings.Load())
 	if err != nil {
 		return
 	}
@@ -239,7 +247,7 @@ func (e *Engine) reanchor(old *Engine, was stack.Layer, l *stack.Layer, now time
 // read slider positions back from it). It may be called from any
 // goroutine.
 func (e *Engine) Inspect(l *stack.Layer) (*render.Layer, error) {
-	L, _, err := e.build(l, nil, false)
+	L, _, err := e.build(l, nil, false, e.mappings.Load())
 	return L, err
 }
 
@@ -277,7 +285,10 @@ func (e *Engine) Expand(l *stack.Layer) (effect string, params map[string]any, e
 
 // Mapping returns the id of the mapping a layer uses when it doesn't name
 // one: its WLED segment's, then its zone's, then the global default.
-func (e *Engine) Mapping(l *stack.Layer) string {
+func (e *Engine) Mapping(l *stack.Layer) string { return e.defaultMapping(l, e.mappings.Load()) }
+
+// defaultMapping is Mapping with the set ms.
+func (e *Engine) defaultMapping(l *stack.Layer, ms *layout.Mappings) string {
 	zone, seg := e.ownerSegment(l.Owner)
 	if zone == nil {
 		zone, seg = e.zoneFor(l.Target)
@@ -288,7 +299,7 @@ func (e *Engine) Mapping(l *stack.Layer) string {
 	if zone != nil && zone.Mapping != "" {
 		return zone.Mapping
 	}
-	return e.mappings.Load().Default
+	return ms.Default
 }
 
 // ownerSegment finds the zone and segment of a "wled-device:<zone>/<n>"
@@ -335,7 +346,7 @@ func (e *Engine) zoneFor(area string) (*config.Zone, *config.Segment) {
 // (the layer as last resolved) and the same effect, the effect instance
 // is kept, and so is the geometry when the shape is the same. Without
 // full, it only validates: no geometry and no effect instance.
-func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, shape, error) {
+func (e *Engine) build(l *stack.Layer, prev *cached, full bool, ms *layout.Mappings) (*render.Layer, shape, error) {
 	where, err := e.place(l)
 	if err != nil {
 		return nil, shape{}, err
@@ -354,7 +365,7 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	if err != nil {
 		return nil, shape{}, err
 	}
-	m, err := e.mapping(l, &common)
+	m, err := e.mapping(l, &common, ms)
 	if err != nil {
 		return nil, shape{}, err
 	}
@@ -377,7 +388,7 @@ func (e *Engine) build(l *stack.Layer, prev *cached, full bool) (*render.Layer, 
 	if def.Extra != nil {
 		extraMaps, extraAreas = map[string]*layout.Mapping{}, map[string][]int32{}
 		for _, em := range def.Extra.Mappings {
-			xm, err := e.extraMapping(em.Raw, env)
+			xm, err := e.extraMapping(em.Raw, env, ms)
 			if err != nil {
 				return nil, shape{}, fmt.Errorf("effect %s: mapping %s: %w", def.ID, em.Key, err)
 			}
@@ -552,7 +563,7 @@ func placeKey(targets, except []string) string {
 
 // extraMapping resolves a Def.Extra mapping value: a mapping id or an
 // inline mapping object.
-func (e *Engine) extraMapping(raw any, env render.Env) (*layout.Mapping, error) {
+func (e *Engine) extraMapping(raw any, env render.Env, ms *layout.Mappings) (*layout.Mapping, error) {
 	v, err := render.Resolve([]render.Param{{Name: render.ParamMapping, Type: render.TMapping, Default: ""}},
 		map[string]any{render.ParamMapping: raw}, env)
 	if err != nil {
@@ -562,19 +573,18 @@ func (e *Engine) extraMapping(raw any, env render.Env) (*layout.Mapping, error) 
 	if c.Inline == nil && c.Mapping == "" {
 		return nil, fmt.Errorf("empty mapping")
 	}
-	return e.mapping(nil, &c)
+	return e.mapping(nil, &c, ms)
 }
 
 // mapping finds a layer's mapping: an inline one, a named one or the
 // default (setting common.Mapping to the default's id).
-func (e *Engine) mapping(l *stack.Layer, common *render.Common) (*layout.Mapping, error) {
+func (e *Engine) mapping(l *stack.Layer, common *render.Common, ms *layout.Mappings) (*layout.Mapping, error) {
 	if common.Inline != nil {
 		return e.Inline(common.Inline)
 	}
 	if common.Mapping == "" {
-		common.Mapping = e.Mapping(l)
+		common.Mapping = e.defaultMapping(l, ms)
 	}
-	ms := e.mappings.Load()
 	m, ok := ms.Get(common.Mapping)
 	if !ok {
 		return nil, fmt.Errorf("no mapping %q (mappings: %s)", common.Mapping, strings.Join(ms.IDs(), ", "))
@@ -621,7 +631,7 @@ func (e *Engine) CheckMapping(c render.Common) error {
 	if c.Inline == nil && c.Mapping == "" {
 		return nil
 	}
-	_, err := e.mapping(nil, &c)
+	_, err := e.mapping(nil, &c, e.mappings.Load())
 	return err
 }
 
