@@ -678,8 +678,9 @@ deleted: [old-spiral]           # made here and deleted
 
 - **A look that is on follows its saved path.** Saving a travel, restoring
   a config travel to its original or deleting one changes every look that
-  moves along it at once, on the house, in a try-on and inside a show
-  (a cue that names it), with its pattern carrying on. Nothing is
+  moves along it at once, on the house and inside a show (a cue that
+  names it), with its pattern carrying on; a screen's try-on follows too,
+  its pattern starting again. Nothing is
   reloaded and no other look changes. So the command asks first when a
   look uses the travel, naming every one, and says which are on the house
   now.
@@ -702,8 +703,11 @@ deleted: [old-spiral]           # made here and deleted
   (with its heading across the ground, and whether it points more up or
   down than across), a pin, a middle and its lap, a route's points; the
   two directions in words ("Away from the start" and "Toward the start",
-  "Down" and "Up"); and the lights it reaches first and last, a tie going
-  to the light that comes first in the house's order.
+  "Down" and "Up"); the lights it reaches first and last, a tie going
+  to the light that comes first in the house's order. A saved travel that
+  no longer fits keeps its own definition and handle, says what it is
+  used as meanwhile and why (`Travel.Fallback`), and is repaired by saving
+  it again under its own id.
 
 ### Mappings
 

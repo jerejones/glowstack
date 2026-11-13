@@ -3855,7 +3855,11 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   and not written. `layout.SolveMappings` falls back, with a warning, for
   a saved travel that no longer solves (the config's own of that id, else
   `local`), so the data folder never stops a start or a reload
-  (`TestSavedTravelsGoOverTheConfigs`).
+  (`TestSavedTravelsGoOverTheConfigs`). `Mappings.Fallback` keeps why;
+  the site document's travel keeps its definition's kind, `def` and
+  handle and adds `fallback` (the kind in use and the problem in words),
+  and `travel.save` repairs it under its own id, which clears it
+  (`TestATravelThatFellBackIsRepairedUnderItsID`).
 - **E4.2. A look that is on follows its saved path** (M4's finding). A
   travel command stages the file it leaves (`House.SetTravels`), written
   at the commit as `places.yaml` is (E7.2, decision 16 in the records:
@@ -3867,10 +3871,17 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   generation. `Engine.Resolve` resolves again each cached layer resolved
   with another set: its effect instance is kept, and its geometry when
   its mapping (and its show's cue mappings, by identity in `shape`) did
-  not change. So a look on the house, in the previews, and a cue of a
-  show that names the travel are drawn along the new path from the next
-  frame, with their patterns carrying on; the try-ons' engines follow the
-  new generation. No reload, no other look changes
+  not change. A frame resolves with one set (`ResolveWith`, given the set
+  the frame loop's view was taken with, the same lock as its generation),
+  so a save landing mid-frame never draws two paths of one travel in one
+  frame (`TestAFrameUsesOneSetOfMappings`, review 1's forced
+  interleaving). So a look on the house and in `App.Preview` (the same
+  engine), and a cue of a show that names the travel, are drawn along
+  the new path from the next frame, with their patterns carrying on. A
+  screen's try-on feed and the old live map's preview make a new engine
+  at a new generation, so their stateful patterns start again on any
+  travel write, a rename included; left for D6 to keep or to judge
+  (review 1, N1). No reload, no other look changes
   (`TestALookThatIsOnFollowsItsSavedPath`: a config travel saved and
   restored under a show on the house, a travel made here saved, deleted
   and undone under a gradient, read from the frames sent). The show code
@@ -3892,9 +3903,13 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   `.restore` and `.delete` carry the version of the travel the screen
   showed (`Travel.Version`, `config.TravelVersion` of its fields), refused
   `changed` when it moved; a screen must send it. When a look uses the
-  travel (`travelUses`: the library's looks and shows, and the looks on
-  the house, by `lookTravels`), they answer `needs_confirm`, naming every
-  look and which are on the house now. Rename, move and duplicate change
+  travel (`travelUses`), they answer `needs_confirm`, naming every look
+  and which are on the house now. A look on the house counts from what it
+  holds itself (its own copy, decision 17), named as the house names it;
+  a library entry stands for it only while it is exactly what the house
+  shows, so a deleted or since-changed library entry never hides the
+  copy that will change (review 1, M1;
+  `TestTheQuestionCountsALookOnTheHouseByItsOwnCopy`). Rename, move and duplicate change
   no look and do not ask. `travel.save` with `item` makes a try-on look
   that carries the travel unsaved (an inline mapping of the same fields)
   travel along the saved one, at the same commit.
