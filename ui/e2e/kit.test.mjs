@@ -614,6 +614,63 @@ describe('the controls kit', () => {
     return problems;
   }
 
+  /**
+   * limitWords reads, as rendered, why each stepper limit is off (the deleted kinds-of-setting and S1
+   * cases, at 390): the least's "One less" disabled and its group described by "A band is at least 1
+   * light", the most's "One more" disabled and its group by "12 bands is the most". Returns the problems.
+   */
+  async function limitWords(page) {
+    const problems = [];
+    for (const [group, button, why] of [['Band width, at its least', /^One less/, 'A band is at least 1 light'], ['Bands, at the most', /^One more/, '12 bands is the most']]) {
+      const g = page.getByRole('group', { name: group, exact: true });
+      if (!(await g.getByRole('button', { name: button }).isDisabled())) problems.push(`"${group}": its ${button.source.slice(1)} is not disabled`);
+      const line = await g.getAttribute('aria-describedby');
+      const said = line ? await page.locator(`[id="${line}"]`).innerText() : null;
+      if (said !== why) problems.push(`"${group}": its line says ${JSON.stringify(said)}, not "${why}"`);
+    }
+    return problems;
+  }
+
+  /**
+   * reasons reads each disabled control's description as Chrome's accessibility tree computes it
+   * (CDP Accessibility.getFullAXTree), the deleted M3 case's ten, at the width the page is at: each
+   * must be disabled (a group, or a radio group, carries it for its parts) and its description must
+   * say this reason, not merely something (the sweep's undescribed holds only that one exists). A
+   * group's one line is shared: "Favorites" in "Filters, none to choose" says its group's reason.
+   * Returns the problems found, each with the width.
+   */
+  async function reasons(page) {
+    const width = await page.evaluate(() => innerWidth);
+    const cdp = await page.context().newCDPSession(page);
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+    await cdp.detach();
+    const ax = new Map();
+    for (const n of nodes) {
+      const name = n.name?.value;
+      if (!name || n.ignored) continue;
+      const key = `${n.role?.value}:${name}`;
+      ax.set(key, [...(ax.get(key) ?? []), { desc: n.description?.value ?? '', disabled: !!n.properties?.some((p) => p.name === 'disabled' && p.value.value) }]);
+    }
+    const want = [
+      ['group:Filters, none to choose', 'No looks in that group'],
+      ['button:Favorites', 'No looks in that group'],
+      ['group:Filters, while reconnecting', 'Lost touch with Glowstack'],
+      ['radiogroup:Where, disabled', 'Lost touch with Glowstack'],
+      ['button:Type it in feet', 'This pattern has no tail'],
+      ['radiogroup:Tail, typed in', 'This pattern has no tail'],
+      ['slider:Tail', 'This pattern has no tail'],
+      ['button:Any color: the wheel', 'Lost touch with Glowstack'],
+      ['button:One more: 13 bands', '12 bands is the most'],
+      ['button:One less: 0 lights', 'A band is at least 1 light'],
+    ];
+    const problems = [];
+    for (const [key, why] of want) {
+      const found = (ax.get(key) ?? []).filter((n) => n.disabled || key.startsWith('group') || key.startsWith('radiogroup'));
+      if (!found.some((n) => n.desc === why)) problems.push(`at ${width} px: ${key} is described ${JSON.stringify(ax.get(key) ?? 'by nothing: not found')}, not "${why}"`);
+    }
+    return problems;
+  }
+
   const GESTURES = [
     // [name, path, what must happen: 'scroll' or 'drag']
     ['vertical', [[0, -20], [0, -60], [1, -100], [1, -140]], 'scroll'],
@@ -750,6 +807,8 @@ describe('the controls kit', () => {
       if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Escape: ${await focused()}`);
       // The stepper's typed number at 390 px (the deleted S1 case): focus into its field, and back.
       problems.push(...(await stepperEditor(page)));
+      // Each stepper limit's reason in its words, as rendered (the deleted kinds-of-setting and S1 cases, at 390).
+      problems.push(...(await limitWords(page)));
       // A stepper's button pressed steps once, with the permit its press took (pressRepeat.ts holds the rule).
       const band = page.getByRole('group', { name: 'Band width', exact: true });
       const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
@@ -760,6 +819,8 @@ describe('the controls kit', () => {
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
       problems.push(...(await liveRanges(page)));
+      // Every disabled control's reason as the accessibility tree reports it (the deleted M3 case, at 1440).
+      problems.push(...(await reasons(page)));
       // Both kinds of range speak their value as words at each end, as the deleted S5 case pressed them
       // at a desk (the words are units.test.ts's; this is each component's wiring of them).
       const says = (name) => page.getByRole('slider', { name, exact: true }).first().getAttribute('aria-valuetext');
@@ -822,8 +883,8 @@ describe('the controls kit', () => {
   // seventh pass's report has the table):
   //   - a slider's keys (its ring, 3 px outside the painted part, is read computed above);
   //   - the kinds of setting: six travels, one choice each (tools/kitcss.test.ts), a stepper's
-  //     limits and their words (units.test.ts, stepLimits; that the words describe the control is the
-  //     sweep's undescribed), a length typed in feet (units.test.ts, readLength);
+  //     limits and their words (units.test.ts, stepLimits; the words on the page and in the
+  //     accessibility tree: limitWords and reasons above), a length typed in feet (units.test.ts, readLength);
   //   - M1's other paths and ranges: touchTraces.test.ts replays Chrome's events for every path;
   //   - M2 and S1, a typed length or number: readLength, readWhole and typedDecimal (units.test.ts);
   //   - M4: the card waits collapseMs() (styles/motion.test.ts), never a number written in
