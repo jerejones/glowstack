@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/app"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -113,6 +114,8 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
 			tl.Pitch = L.Pitch
+			st := lookdesc.ReadSeeThrough(L.Def, L.Params, L.Common)
+			tl.SeeThrough = &SeeThrough{Mode: st.Mode, Amount: st.Amount, Gaps: st.Gaps}
 		}
 		if it.life != nil {
 			life := *it.life

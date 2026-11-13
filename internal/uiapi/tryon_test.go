@@ -403,3 +403,34 @@ func TestATryOnSaysItsValues(t *testing.T) {
 		t.Errorf("the edit's pitch %v, the house's %v", got.Pitch, house.Pitch)
 	}
 }
+
+// Review 1, M3: a try-on says its own See-through reading, the engine's, from
+// its own settings: a sparkle over what is under it leaves gaps (Mixes), a
+// solid covers (Off), and an edit's own blend is read, not its look's on the
+// house.
+func TestATryOnSaysItsSeeThrough(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"pattern": "sparkle", "settings": map[string]any{"blend": "over"}}).must(t)
+	m := sc.mineAt(0, "the sparkle try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if st := m.TryOn.Looks[0].SeeThrough; st == nil || !st.Gaps || st.Mode == "off" {
+		t.Errorf("a sparkle tried on over what is under it: %+v, want gaps and not off", st)
+	}
+	sc.do("tryon.clear", "", map[string]any{}).must(t)
+	sc.mineAt(0, "cleared", func(m *Mine) bool { return m.TryOn == nil })
+	sc.do("tryon.start", "", map[string]any{"edit": under}).must(t)
+	m = sc.mineAt(0, "the edit", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if st := m.TryOn.Looks[0].SeeThrough; st == nil || st.Gaps || st.Mode != "off" {
+		t.Errorf("a solid's edit: %+v, want off", st)
+	}
+	it := m.TryOn.Looks[0]
+	sc.do("tryon.change", m.TryOn.Version, map[string]any{"item": it.Item, "settings": map[string]any{"blend": "add"}}).must(t)
+	m = sc.mineAt(0, "the edit adds", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].SeeThrough != nil && m.TryOn.Looks[0].SeeThrough.Mode != "off" })
+	if st := m.TryOn.Looks[0].SeeThrough; st.Mode != "adds" {
+		t.Errorf("the edit set to add: %+v, want adds", st)
+	}
+	if h := r.uiOf().house().Looks[0].About.SeeThrough; h.Mode != "off" {
+		t.Errorf("the look on the house changed: %+v", h)
+	}
+}

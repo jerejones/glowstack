@@ -110,8 +110,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? forPlace) : null;
 
   const model = useMemo(
-    () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, library: library?.looks, now }) : null),
-    [site, house, strips, shown, library, now],
+    () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
+    [site, house, strips, shown, now],
   );
 
   // A setting open in the panel belongs to its look: another look, and it closes.

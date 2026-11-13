@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, sheerOf } from './stack.ts';
+import { cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -89,8 +89,8 @@ test('rows: newest on top, covered by a newer look, hatched where not wired, a g
 test('a try-on: its new look on top under its own heading, an edit in place, and After you put it on', () => {
   const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
   const b = look('b', where(['gate', 'rail'], [[20, 39]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
-  const fresh: TryOnLook = { item: 'n1', name: 'New', look: 'new', pattern: 'solid', place: where(['everything'], [[0, 49]], 'Everything'), settings: {}, values: {}, pitch: 0.03, brightness: 0.7, lifetime: null };
-  const edit: TryOnLook = { item: 'eb', edit: 'b', name: 'b', look: 'b', pattern: 'solid', place: where(['rail'], [[30, 39]]), settings: {}, values: {}, pitch: 0.03, brightness: 0.3, lifetime: null };
+  const fresh: TryOnLook = { item: 'n1', name: 'New', look: 'new', pattern: 'solid', place: where(['everything'], [[0, 49]], 'Everything'), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.7, lifetime: null };
+  const edit: TryOnLook = { item: 'eb', edit: 'b', name: 'b', look: 'b', pattern: 'solid', place: where(['rail'], [[30, 39]]), settings: {}, values: {}, pitch: 0.03, see_through: { mode: 'off', amount: 1, gaps: false }, brightness: 0.3, lifetime: null };
   const tryon: TryOn = { version: '1', looks: [fresh, edit], dark: [], also: [], over: [] };
   const m = model({ site, house: [a, b], tryon, now: 0 });
   assert.equal(m.trying, true);
@@ -103,6 +103,17 @@ test('a try-on: its new look on top under its own heading, an edit in place, and
   assert.deepEqual(m.result.map((r) => r.mark), ['lit', 'ghost', 'lit', 'lit', 'lit', 'lit']);
   assert.ok(m.result.every((r) => r.row === 'n1'));
   assert.deepEqual(m.key, ['covered', 'tryingOn']);
+});
+
+test('review 1, M3: a try-on is see-through as the server reads it, never as the look on the house it changes', () => {
+  const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
+  const sparkle: TryOnLook = { item: 'n1', name: 'Sparkle', look: '', pattern: 'sparkle', place: where(['eave'], [[0, 9]]), settings: {}, values: { blend: 'over', opacity: 1 }, pitch: 0.03, see_through: { mode: 'mixes', amount: 1, gaps: true }, brightness: 1, lifetime: null };
+  const edit: TryOnLook = { ...sparkle, item: 'ea', edit: 'a', name: 'a', pattern: 'solid', see_through: { mode: 'adds', amount: 1, gaps: false } };
+  const m = model({ site, house: [a], tryon: { version: '1', looks: [sparkle, edit], dark: [], also: [], over: [] }, now: 0 });
+  assert.equal(m.rows[0]?.sheer, true, 'a sparkle over what is under it, whose values alone (over, full) read as covering');
+  assert.equal(m.rows[1]?.sheer, true, 'the edit adds, though the look on the house covers');
+  assert.equal(seenThrough({ see_through: { mode: 'off', amount: 1, gaps: false }, values: { blend: 'add' } }), false, 'the server\'s reading wins over the values');
+  assert.equal(seenThrough({ see_through: null, values: { blend: 'add', opacity: 1 } }), true, 'not inspected: from its values');
 });
 
 test('a look that leaves gaps, or mixes, is see-through', () => {

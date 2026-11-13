@@ -34,7 +34,7 @@
 // on, worked out from the rows' places (structure, not light). Without a
 // try-on, what covers what is the house's own measure (`covered`).
 
-import type { Column, HouseLook, LibraryLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
+import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { rowOf } from '../kit/seeThrough.ts';
 
@@ -178,6 +178,16 @@ export function cellsOf(spans: readonly (readonly [number, number])[] | null, ra
 /** percentOf is a brightness as a whole percent. */
 const percentOf = (b: number) => Math.round(b * 100);
 
+/**
+ * seenThrough is a try-on's See-through as the server reads it, the engine's
+ * from the try-on's own settings (TryOnLook.see_through): the settings panel
+ * reads the same (Panel.tsx), never the look on the house it changes (review
+ * 1, M3). Not inspected (null), it is read from its values with gaps unknown.
+ */
+export function seenThrough(l: Pick<TryOnLook, 'see_through' | 'values'>): boolean {
+  return l.see_through ? l.see_through.mode !== 'off' : sheerOf(l.values, null);
+}
+
 /** sheerOf says whether a look rides over what is under it (its See-through is not Off). */
 export function sheerOf(values: Readonly<Record<string, unknown>> | null | undefined, gaps: boolean | null): boolean {
   const blend = typeof values?.blend === 'string' ? (values.blend as string) : 'replace';
@@ -201,8 +211,6 @@ export interface Inputs {
   house: readonly HouseLook[];
   /** This screen's try-on, or null. */
   tryon: TryOn | null;
-  /** The library, for a new look's See-through. */
-  library?: readonly LibraryLook[] | null | undefined;
   now: number;
 }
 
@@ -230,13 +238,11 @@ export function model(i: Inputs): Model {
   const tryLooks = (i.tryon?.looks ?? []).filter((l) => !l.gone);
   const trying = tryLooks.length > 0;
   const edits = new Map(tryLooks.filter((l) => l.edit).map((l) => [l.edit as string, l]));
-  const lib = new Map((i.library ?? []).map((l) => [l.id, l]));
 
   const built: Built[] = [];
   // The try-on's new looks first, under their own heading: they go on top, the first added lowest.
   for (const l of [...tryLooks].reverse()) {
     if (l.edit) continue;
-    const gaps = l.look ? (lib.get(l.look)?.see_through.gaps ?? null) : null;
     built.push({
       key: l.item,
       id: null,
@@ -245,7 +251,7 @@ export function model(i: Inputs): Model {
       percent: percentOf(l.brightness),
       where: l.place,
       until: null,
-      sheer: sheerOf(l.values, gaps),
+      sheer: seenThrough(l),
       section: 'try',
       edit: null,
       cells: cellsOf(l.place.spans, ranges),
@@ -262,7 +268,7 @@ export function model(i: Inputs): Model {
       percent: percentOf(e ? e.brightness : h.brightness),
       where: e ? e.place : h.place,
       until: minutesLeft(h.until, i.now),
-      sheer: e ? sheerOf(e.values, h.see_through.gaps) : h.see_through.mode !== 'off',
+      sheer: e ? seenThrough(e) : h.see_through.mode !== 'off',
       section: 'house',
       edit: e,
       cells: e ? cellsOf(e.place.spans, ranges) : (h.cells ?? cellsOf(h.place.spans, ranges)),

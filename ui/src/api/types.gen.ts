@@ -1358,6 +1358,7 @@ export interface TryOnLook {
   settings: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
   pitch: number;
+  see_through: SeeThrough | null;
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;

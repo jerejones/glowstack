@@ -108,7 +108,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onDisca
     const at = onHouse ? list.findIndex((l) => l.id === onHouse.id) : -1;
     return at >= 0 ? (list[at + 1]?.name ?? null) : (list[0]?.name ?? null);
   })();
-  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? (onHouse?.see_through.gaps ?? null) : null, replaceBelowFull: 'over' });
+  // See-through's reading: the try-on's own, the engine's from its settings (TryOnLook.see_through, as the stack's
+  // row reads it, stack.ts seenThrough); a row chosen and not changed, the look on the house's (review 1, M3).
+  const own = subject.kind === 'item' ? subject.item.see_through : subject.look.see_through;
+  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? (own?.gaps ?? null) : null, replaceBelowFull: 'over' });
   const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness']));
   const rows = secs.flatMap((s) => s.rows);
   const sub = st.sub;

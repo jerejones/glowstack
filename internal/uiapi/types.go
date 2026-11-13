@@ -1768,8 +1768,13 @@ type TryOnLook struct {
 	Values map[string]any `json:"values"`
 	// Pitch is the meters a light of it takes, as HouseLook.Pitch; 0 when
 	// it cannot be inspected.
-	Pitch      float64 `json:"pitch"`
-	Brightness float64 `json:"brightness"`
+	Pitch float64 `json:"pitch"`
+	// SeeThrough is its own See-through reading, as the engine reads the
+	// try-on's settings (as HouseLook's About.SeeThrough): a settings
+	// panel and the stack read it, never the look on the house it changes.
+	// Null only when the engine cannot inspect it.
+	SeeThrough *SeeThrough `json:"see_through"`
+	Brightness float64     `json:"brightness"`
 	// Lifetime is how long it stays on once put on: For ("10 min") or
 	// Until; neither for until taken off. For an edit, null keeps the
 	// look's own.

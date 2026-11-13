@@ -1015,6 +1015,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-look="quiet-blue"]').dragTo(page.locator('[data-house] canvas'), { targetPosition: { x: target.x, y: target.y } });
       await page.waitForFunction((p) => window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets?.[0]?.id === p, want);
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // Review 1, M3: a look that leaves gaps, tried on: the panel's See-through and the stack's row read the try-on's
+      // own reading (the server's, TestATryOnSaysItsSeeThrough; stack.test.ts), both see-through.
+      await page.locator('[data-look="hoarfrost-twinkle"] button').click();
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.see_through?.gaps === true);
+      const item = (await mine()).tryon.looks[0].item;
+      await page.locator(`[data-row-name="${item}"]`).getByText('See-through').waitFor();
+      const seeThrough = page.locator('[data-panel="settings"] [data-setting="see-through"]');
+      await seeThrough.scrollIntoViewIfNeeded();
+      assert.match(await seeThrough.innerText(), /\bOn\b/, 'the panel\'s See-through is On for a look that leaves gaps');
+      assert.doesNotMatch(await seeThrough.innerText(), /\bOff\b/);
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       // The one refusal planted for M1, as the browser logs it, and nothing else.
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusal');
     } finally {
