@@ -165,6 +165,9 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 		{"travel.rename", config.TravelsFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("travel.rename", sc.req(""), map[string]any{"travel": "front-sweep", "name": "Sweep"}))
 		}},
+		{"schedule.save", schedule.File, nil, func(r *rig, sc *screen) error {
+			return answered(sc.r.send("schedule.save", sc.req(""), map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}))
+		}},
 		{"the old API's save", config.SavedPresetsFileName, nil, func(r *rig, sc *screen) error {
 			_, _, err := r.a.SavePreset(journal.API, config.Preset{ID: "old-api", Effect: "solid", Params: map[string]any{"color": "#00ff00"}})
 			return err
