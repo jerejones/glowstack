@@ -311,20 +311,20 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
               <div className={styles.body}>
                 {widths && (
                   <>
-                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => report(onChange)(setWidth(bands, i, v), i)} disabled={reason} reasonElsewhere />
+                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => report(onChange)(setWidth(bands, i, v), i)} disabled={reason} />
                     <p className={cx(text.b, styles.also)}>
                       {meters(b.width / perMeter)} · {feet(b.width / perMeter)}
                     </p>
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => report(onRecolor)(i)} disabled={reason} reasonElsewhere>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => report(onRecolor)(i)} disabled={reason}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
                     </span>
                   </Button>
-                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} reasonElsewhere onPress={() => {
+                  <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} onPress={() => {
                     const r = remove(bands, i);
                     report(onChange)(r.bands, r.open);
                   }}>
@@ -335,13 +335,13 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
                     report(onChange)(r.bands, r.at);
-                  }} disabled={reason} reasonElsewhere>
+                  }} disabled={reason}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
                     report(onChange)(r.bands, r.at);
-                  }} disabled={reason} reasonElsewhere>
+                  }} disabled={reason}>
                     Move right
                   </Button>
                 </ButtonRow>

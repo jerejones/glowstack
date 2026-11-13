@@ -149,5 +149,6 @@ test("a setting's own screen is named for the setting", () => {
   assert.equal(m('?name=gradient.palette'), 'Palette');
   assert.equal(m('?name=bands&band=2'), 'Color');
   assert.equal(m('?name=mapping'), 'Travel');
+  assert.equal(m(''), 'A setting', 'with no setting named, the route\'s own name');
 });
 
