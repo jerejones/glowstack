@@ -4225,7 +4225,21 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   pointer swap, holding the stack's lock for it only, so a frame resolves
   every layer with one set. A try-on's look that a `travel.save` makes
   name the new travel is put in place at the write's commit, after the
-  travels are in use. Before the replace, the
+  travels are in use. A look put on along a travel while that travel is being saved,
+  deleted or restored follows the result, unasked (the build's decision
+  26). Since K1 the question ("these looks that are on will change") is
+  asked from the house as the command finds it, then the file is written,
+  then the new travels are published, so another hand can put a look on
+  that travel between the question and the publication. The house then
+  ends exactly as if the save had finished just before that look was put
+  on, an order the app has always allowed: a look put on after a travel
+  is saved uses the saved travel, and the saver is never asked about
+  looks that were not on. For a delete the look draws each strip by
+  itself either way. Nothing is lost and nothing lights at a wrong time;
+  the question still names every look that was on when it was asked. No
+  refusal or compensating write is built for it.
+  `TestALookPutOnDuringATravelsWriteFollowsIt` holds it for save, delete
+  and restore. Before the replace, the
   travels whose definition the new file changes are solved
   (`solveChanged`); after it, `layout.Mappings.Replace` gives a set with
   those in place and every other mapping the same `*Mapping`, and
@@ -4486,6 +4500,21 @@ frame loop takes first: a slow disk stopped the lights' frames.
   `group` would put a places or travel value in a step of house changes,
   or the reverse, is refused (`bad_request`, saying so); no screen sends
   such a group. So no undo writes a file with the house's locks held.
+- **K1.6. A look put on during a travel's write.** A look put on
+  along a travel while that travel is being saved, deleted or restored follows the result, unasked (the build's decision
+  26). Since K1 the question ("these looks that are on will change") is
+  asked from the house as the command finds it, then the file is written,
+  then the new travels are published, so another hand can put a look on
+  that travel between the question and the publication. The house then
+  ends exactly as if the save had finished just before that look was put
+  on, an order the app has always allowed: a look put on after a travel
+  is saved uses the saved travel, and the saver is never asked about
+  looks that were not on. For a delete the look draws each strip by
+  itself either way. Nothing is lost and nothing lights at a wrong time;
+  the question still names every look that was on when it was asked. No
+  refusal or compensating write is built for it.
+  `TestALookPutOnDuringATravelsWriteFollowsIt` holds it for save, delete
+  and restore.
 - **Tests.** `TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock`
   (`internal/uiapi/kept_test.go`; the schedule's instrument from E8.9,
   generalized to every kept file): on a quiet rig (no frame loop, no

@@ -7,8 +7,10 @@ package uiapi
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // travel is the site document's travel id, or a failure.
@@ -640,4 +643,93 @@ func TestAShowSavedHereUsesItsTravels(t *testing.T) {
 	ask("in the library", false)
 	r.pushLook("everything", "dusk", nil)
 	ask("on the house", true)
+}
+
+// A look put on along a travel while that travel is being saved, deleted
+// or restored (another hand, at the moment the file is written) ends
+// drawn exactly as if it had been put on just after: the order the app
+// has always allowed (the build's decision 26). Each case runs twice on
+// the same clock, the look put on during the write and after it, and the
+// two frames must be the same and differ from the travel as it was.
+//
+// Not parallel: it sets the storage package's hooks.
+func TestALookPutOnDuringATravelsWriteFollowsIt(t *testing.T) {
+	type world struct {
+		r  *rig
+		sc *screen
+	}
+	start := time.Unix(1_790_000_000, 0)
+	cases := []struct {
+		name string
+		// prep makes the travel the command changes, and returns its id.
+		prep func(w world) string
+		// command is the change, by id, as the screen shows it.
+		command func(w world, id string) answer
+	}{
+		{"save", func(w world) string {
+			return w.sc.do("travel.save", "", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+		}, func(w world, id string) answer {
+			return w.sc.do("travel.save", "", map[string]any{"travel": id, "def": map[string]any{"kind": "radial", "center": "gate-w"}, "version": w.r.site().travel(t, id).Version})
+		}},
+		{"delete", func(w world) string {
+			return w.sc.do("travel.save", "", map[string]any{"name": "Drift", "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+		}, func(w world, id string) answer {
+			return w.sc.do("travel.delete", "", map[string]any{"travel": id, "version": w.r.site().travel(t, id).Version})
+		}},
+		{"restore", func(w world) string {
+			tr := w.r.site().travel(t, "front-sweep")
+			moved := tr.Def
+			moved["origin"] = "gate-w"
+			w.sc.yes("travel.save", "", map[string]any{"travel": "front-sweep", "def": moved, "version": tr.Version}).must(t)
+			return "front-sweep"
+		}, func(w world, id string) answer {
+			// Evening, in the library, travels it: the person says yes.
+			return w.sc.yes("travel.restore", "", map[string]any{"travel": id, "version": w.r.site().travel(t, id).Version})
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			yard := func(during bool) (before, after []byte) {
+				clk := clock.NewManual(start)
+				w := world{r: newRig(t, rigOptions{manual: true, clock: clk})}
+				w.r.clear()
+				w.sc = w.r.screen("Hall phone")
+				id := c.prep(w)
+				put := func() { w.r.pushLook("yard", "gradient", map[string]any{"mapping": id, "span": "3 m"}) }
+				if !during {
+					// As the travel was: what the look would show had the
+					// command not been made.
+					put()
+					before = w.r.frame()["yard"]
+					w.r.clear()
+				}
+				file := filepath.Join(w.r.data, config.TravelsFileName)
+				var once sync.Once
+				hook := func(p string) {
+					if during && p == file {
+						once.Do(put)
+					}
+				}
+				storage.Replacing.Store(&hook)
+				a := c.command(w, id)
+				storage.Replacing.Store(nil)
+				if err := answered(a); err != nil {
+					t.Fatalf("%s: %v", c.name, err)
+				}
+				if !during {
+					put()
+				}
+				clk.Advance(5 * time.Second)
+				return before, w.r.frame()["yard"]
+			}
+			_, during := yard(true)
+			was, after := yard(false)
+			if !sameLight(during, after) {
+				t.Errorf("%s: the look put on during the write is not drawn as one put on after it", c.name)
+			}
+			if sameLight(during, was) {
+				t.Errorf("%s: the case can't tell: the travel draws the same before and after", c.name)
+			}
+		})
+	}
 }
