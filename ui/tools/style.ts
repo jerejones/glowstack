@@ -188,6 +188,81 @@ export function rules(css: string): Rule[] {
   return out;
 }
 
+/**
+ * grammarProblems holds a stylesheet to the grammar the readers here
+ * accept (rules(), declarations(), kitcss.test.ts), so nothing they skip
+ * can carry a declaration the browser applies: comments and strings
+ * closed, braces matched; inside a block, every segment a declaration
+ * (name: value) or a nested rule, nothing else; at the top, rules and
+ * at-rules. Outside it, and so a problem: an escape (\\), !important, the
+ * all shorthand (it resets every property, touch-action among them), and
+ * a property declared twice in one rule (the browser takes the last; a
+ * reader of the first would be wrong).
+ */
+export function grammarProblems(file: string, css: string): string[] {
+  const out: string[] = [];
+  const lineOf = (i: number) => css.slice(0, i).split('\n').length;
+  const at = (i: number, text: string) => out.push(`${file}:${lineOf(i)}: ${text}`);
+  const blocks: { props: Set<string>; at: boolean }[] = [];
+  let seg = '';
+  let segAt = 0;
+  const flush = (end: string, i: number) => {
+    const t = seg.trim();
+    seg = '';
+    if (end === '{') {
+      if (!t) at(i, 'a block with no selector or at-rule before it');
+      blocks.push({ props: new Set(), at: t.startsWith('@') });
+      return;
+    }
+    if (!t) return;
+    if (!blocks.length) {
+      if (!t.startsWith('@')) at(segAt, `"${t.slice(0, 40)}": outside any rule`);
+      return;
+    }
+    const m = /^(--[\w-]+|-?[a-zA-Z][\w-]*)\s*:([\s\S]*)$/.exec(t);
+    if (!m) { at(segAt, `"${t.slice(0, 40)}": not a declaration (name: value)`); return; }
+    const prop = (m[1] ?? '').toLowerCase();
+    const value = (m[2] ?? '').trim();
+    if (!value) at(segAt, `${prop}: no value`);
+    if (/!\s*important/i.test(value)) at(segAt, `${prop}: !important is outside the accepted grammar; order the rules instead`);
+    if (prop === 'all') at(segAt, 'all: it resets every property (touch-action among them); set each one');
+    const b = blocks.at(-1)!;
+    if (b.props.has(prop)) at(segAt, `${prop} declared twice in one rule: the browser takes the last; declare it once`);
+    b.props.add(prop);
+  };
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i]!;
+    if (c === '/' && css[i + 1] === '*') {
+      const j = css.indexOf('*/', i + 2);
+      if (j < 0) { at(i, 'a comment left open'); return out; }
+      seg += ' ';
+      i = j + 1;
+      continue;
+    }
+    if (!seg.trim()) segAt = i;
+    if (c === '\\') { at(i, 'an escape (\\) is outside the accepted grammar'); seg += c; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== c && css[j] !== '\n') j++;
+      if (css[j] !== c) { at(i, 'a string left open'); return out; }
+      seg += css.slice(i, j + 1);
+      i = j;
+      continue;
+    }
+    if (c === '{') { flush('{', i); continue; }
+    if (c === ';') { flush(';', i); continue; }
+    if (c === '}') {
+      flush('}', i);
+      if (!blocks.pop()) { at(i, 'a } with no {'); return out; }
+      continue;
+    }
+    seg += c;
+  }
+  if (seg.trim()) at(segAt, `"${seg.trim().slice(0, 40)}": not ended`);
+  if (blocks.length) at(css.length, 'a { left open');
+  return out;
+}
+
 /** REDUCED is the at-rule a stylesheet stills its own motion in. */
 const REDUCED = /^@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)$/;
 
@@ -839,7 +914,8 @@ function main(ui: string): number {
   const kitFiles = [...texts].filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
   const gated = new Set(kitFiles.flatMap(([, t]) => [...gatedComponents(t)]));
   const own = new Set(kitFiles.flatMap(([, t]) => [...kitComponents(t)]));
-  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text, gated, own)]));
+  for (const [f, text] of texts) problems.push(...(f.endsWith('.css') ? [...grammarProblems(f, text), ...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text)] : [...tsProblems(f, text), ...guardProblems(f, text, gated, own)]));
+  problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {
     manifest = readFileSync(join(ui, 'public/manifest.webmanifest'), 'utf8');

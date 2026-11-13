@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rules, type Rule } from './style.ts';
+import { grammarProblems, rules, type Rule } from './style.ts';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
 
 const UI = join(import.meta.dirname, '..');
@@ -27,7 +27,16 @@ const sheets = new Map(
 const ruleSets = (f: string): Rule[] => rules(sheets.get(f) ?? '');
 /** selectors splits a rule's selector list. */
 const selectors = (r: Rule) => r.selector.split(',').map((s) => s.trim());
-const decl = (r: Rule, prop: string) => r.decls.find((d) => d.prop === prop)?.value;
+/**
+ * decl is a rule's one declaration of prop. Declared twice, the browser
+ * takes the last, so a read of either would be a guess: that throws
+ * (grammarProblems, tools/style.ts, holds every stylesheet to once).
+ */
+const decl = (r: Rule, prop: string) => {
+  const all = r.decls.filter((d) => d.prop === prop);
+  if (all.length > 1) throw new Error(`${r.selector}: ${prop} declared ${all.length} times`);
+  return all[0]?.value;
+};
 const px = (v: string | undefined) => Number(/^([\d.]+)px$/.exec(resolve(tokens, v ?? '') ?? '')?.[1] ?? NaN);
 
 /**
@@ -212,13 +221,17 @@ test('every opaque edge, outline and track names a token held at 3 to 1', () => 
 // nothing else in the kit declares one, so every other control part is the
 // browser's default and scrolls as the page does. Outside the kit, the
 // house's canvas and the try-on's hold button take every touch, each for
-// its reason.
+// its reason. Every declaration of touch-action is listed, not each rule's
+// first, so a second one in a rule, a later rule, a nested rule or an
+// at-rule's rule overriding a grip shows here; and the grammar every
+// stylesheet is held to has no all, no !important and no escape, which
+// could reset or hide one (grammarProblems).
 test('every control part\'s touch-action: a range\'s grip is pan-y, and nothing else in the kit declares one', () => {
   const declared: string[] = [];
-  for (const [f] of sheets) {
+  for (const [f, css] of sheets) {
+    assert.deepEqual(grammarProblems(f, css), [], 'every stylesheet within the grammar read here');
     for (const r of ruleSets(f)) {
-      const t = decl(r, 'touch-action');
-      if (t) declared.push(`${f} ${r.selector}: ${t}`);
+      for (const d of r.decls) if (d.prop === 'touch-action') declared.push(`${f} ${[...r.within, r.selector].join(' ')}: ${d.value}`);
     }
   }
   assert.deepEqual(declared.sort(), [

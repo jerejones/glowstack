@@ -6,7 +6,7 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, guardProblems, motionProblems, pageProblems, rules, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, tsProblems } from './style.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -556,4 +556,26 @@ test('a file listed as holding a touch holds one, and hears it end and be cancel
   assert.match(tsProblems('src/kit/Settings.tsx', held.replace('passive: false', 'passive: true'))[0] ?? '', /holds no touch/);
   assert.match(tsProblems('src/kit/Settings.tsx', held.replace("el.addEventListener('touchcancel', lifted);", ''))[0] ?? '', /never hears its touchcancel/);
   assert.match(tsProblems('src/kit/X.tsx', held)[0] ?? '', /pass \{ passive: true \}/, 'an unlisted file may not hold one');
+});
+
+// Review 1, finding 5: touch-action: pan-y; touch-action: none; passed, the reader taking the first.
+test('grammarProblems: a stylesheet stays in the grammar its readers accept', () => {
+  assert.deepEqual(grammarProblems('a.css', '.a { color: var(--t1); }\n@media (x) { .b { --c: 1px; & .d { margin: 0; } } }\n@import url(x.css);\n.e { content: "a;b}"; }'), []);
+  const bad: [string, RegExp][] = [
+    ['.grip { touch-action: pan-y; touch-action: none; }', /declared twice/],
+    ['.grip { touch-action: pan-y; TOUCH-ACTION: none; }', /declared twice/],
+    ['.grip { all: unset; }', /all: it resets/],
+    ['.grip { touch-action: none !important; }', /!important/],
+    ['.grip { touch-action: none ! important; }', /!important/],
+    ['.grip { touch\\-action: none; }', /an escape/],
+    ['.grip { touch-action none; }', /not a declaration/],
+    ['.grip { touch-action: ; }', /no value/],
+    ['.grip { touch-action: none; ', /left open/],
+    ['.grip { touch-action: none; } }', /a } with no \{/],
+    ['.grip { content: "a; }', /a string left open/],
+    ['.grip { touch-action: none; } /* open', /a comment left open/],
+    ['color: red;', /outside any rule/],
+    ['{ color: red; }', /no selector/],
+  ];
+  for (const [css, why] of bad) assert.match(grammarProblems('a.css', css).join('\n'), why, css);
 });
