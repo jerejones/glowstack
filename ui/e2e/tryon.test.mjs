@@ -84,22 +84,36 @@ describe('the try-on', { concurrency: 16 }, () => {
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
 
+  /** livePage: the gate open and a stamp a command could carry, as the page's clock stands. */
+  const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack?.stamp?.() !== null;
+
   /**
    * paused runs fn with the page's clock stopped (Playwright's, installed on C1's phone before it loads, running
-   * as real time does otherwise), then lets it run: no timer of the page fires inside fn. pauseAt needs a time
-   * ahead of the page's, so the clock first runs on 1 s at most, less than the socket's checks allow.
+   * as real time does otherwise), then lets it run again (in finally): no timer of the page fires inside fn,
+   * however long this process is held up. pauseAt needs a time ahead of the page's: it stops the clock, moves
+   * every timer already overdue to that time and services each once (it does not replay missed intervals),
+   * then pauses there, so the page's time first moves on by up to 1 s; a time that has gone past meanwhile is
+   * refused with the clock already stopped, and read again. With live, fn starts only on a page that can act:
+   * this phone's socket runs through the prefix proxy in this process, so while the process is held up and the
+   * clock runs, no pong arrives (after 3000 ms without evidence the gate shuts, after 1500 ms of Checking the
+   * link is Lost); a page not able to act is let run until it is, then stopped again. A staged answer inside fn
+   * (a refusal, an abort, a held reply) therefore comes before the command's 5 s confirm timer, which does not
+   * run (review 10, finding 2).
    */
-  async function paused(page, fn) {
-    // The page's time moves on between the read and the pause. If this process is held up for more than the
-    // second allowed, pauseAt refuses a time already past; the read is then stale, not wrong, so it is made again.
+  async function paused(page, fn, { live = false } = {}) {
     for (;;) {
-      const now = await page.evaluate(() => Date.now());
-      try {
-        await page.clock.pauseAt(now + 1000);
-        break;
-      } catch (err) {
-        if (!/to the past/.test(String(err))) throw err;
+      for (;;) {
+        const now = await page.evaluate(() => Date.now());
+        try {
+          await page.clock.pauseAt(now + 1000);
+          break;
+        } catch (err) {
+          if (!/to the past/.test(String(err))) throw err;
+        }
       }
+      if (!live || (await page.evaluate(livePage))) break;
+      await page.clock.resume();
+      await page.waitForFunction(livePage);
     }
     try {
       return await fn();
@@ -254,8 +268,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
       const time = () => page.getByRole('button', { name: /until I take it off/ });
       await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
-      await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent');
-      await page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' }).waitFor();
+      await paused(page, async () => {
+        await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent');
+        await page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' }).waitFor();
+      }, { live: true });
       await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the refused sentence is the server\'s');
       assert.equal((await shown(page)).time, 'off');
       if (!/\/try\/time$/.test(page.url())) await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
@@ -272,18 +288,23 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await alert.count(), 0, 'no refusal shown before the brightness is changed');
       const brightWas = (await held(page)).bright;
       await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
-      await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent, to be refused');
-      await alert.waitFor();
-      await page.waitForFunction((was) => Number(document.querySelector('[data-part="bright"]')?.getAttribute('data-value')) === was, brightWas); // the strip, the server's again
+      await paused(page, async () => {
+        await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent, to be refused');
+        await alert.waitFor();
+        await page.waitForFunction((was) => Number(document.querySelector('[data-part="bright"]')?.getAttribute('data-value')) === was, brightWas); // the strip, the server's again
+      }, { live: true });
       assert.equal((await held(page)).bright, brightWas, 'the refused brightness changed nothing');
       // Then a step down taken, its answer held a moment: while it is unanswered, Put on waits (the deleted
       // sentence case: putOnHeld's rule is putting.test.ts's, this is TryOn handing it the edits).
       let answerChange;
       const changeAnswered = new Promise((ok) => (answerChange = ok));
       await page.route(/\/do\/tryon\.change$/, async (r) => { await changeAnswered; await r.continue(); }, { times: 1 });
-      await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
-      const putOnWaits = await page.getByRole('button', { name: 'Put on the house', exact: true }).isDisabled();
-      answerChange();
+      const putOnWaits = await paused(page, async () => {
+        await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
+        const waits = await page.getByRole('button', { name: 'Put on the house', exact: true }).isDisabled();
+        answerChange();
+        return waits;
+      }, { live: true });
       assert.equal(putOnWaits, true, 'Put on waits while a change to the sentence is unanswered');
 
       // This screen only: the fakes, the house and the other screen are as they were.
@@ -300,11 +321,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       // try-on, and every part can be changed again (refusedText and the settle are putting.test.ts's; this is
       // TryOn drawing Put on's refusal). Then the real Put on below.
       await page.route(/\/do\/tryon\.put_on$/, refuse, { times: 1 });
-      await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
       // Settled once Put on is no longer putting (the press commits "Putting on…" before it returns, and the answer
       // ends it), or once the page has left the try-on: either ends the wait, so a wrong turn is named below.
-      await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].map((x) => x.textContent.trim()); return !/\/try$/.test(location.pathname) || (b.includes('Put on the house') && !b.some((t) => /^(Putting on|Checking)/.test(t))); });
-      const afterRefusal = { notice: await notices(page), at: new URL(page.url()).pathname, free: await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => { const at = document.querySelector(`[data-part="${p}"]`); const c = at?.closest('button') ?? at?.querySelector('input'); return !!c && !c.disabled && c.getAttribute('aria-disabled') !== 'true'; })) };
+      const afterRefusal = await paused(page, async () => {
+        await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+        await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].map((x) => x.textContent.trim()); return !/\/try$/.test(location.pathname) || (b.includes('Put on the house') && !b.some((t) => /^(Putting on|Checking)/.test(t))); });
+        return { notice: await notices(page), at: new URL(page.url()).pathname, free: await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => { const at = document.querySelector(`[data-part="${p}"]`); const c = at?.closest('button') ?? at?.querySelector('input'); return !!c && !c.disabled && c.getAttribute('aria-disabled') !== 'true'; })) };
+      }, { live: true });
       assert.match(afterRefusal.at, /\/try$/, 'Put on refused: still on the try-on');
       assert.match(afterRefusal.notice, /That change came too late, so nothing changed\./, 'Put on refused: the server\'s words');
       assert.deepEqual(afterRefusal.free, [true, true, true, true], 'Put on refused: every part can be changed again');
@@ -317,7 +340,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
         await page.waitForFunction(() => !/\/try$/.test(location.pathname) || [...document.querySelectorAll('button')].some((b) => /^Checking/.test(b.textContent.trim())));
         return { notice: await notices(page), at: await page.evaluate(() => location.pathname) };
-      });
+      }, { live: true });
       await page.waitForFunction(() => !/\/try$/.test(location.pathname) || [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Try again'));
       const notOn = { notice: await notices(page), at: await page.evaluate(() => location.pathname) };
       assert.match(checking.notice, /We couldn't confirm Warm white went on\. Checking… Your try-on is still here\./, `Put on unanswered: the checking notice (at ${checking.at})`);
@@ -328,14 +351,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       let answer;
       const answered = new Promise((ok) => (answer = ok));
       await page.route(/\/do\/tryon\.put_on$/, async (r) => { await answered; await r.continue(); }, { times: 1 });
-      await page.getByRole('button', { name: 'Try again', exact: true }).click();
-      await page.getByRole('button', { name: /^Putting on/ }).waitFor();
-      const frozen = await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => {
-        const at = document.querySelector(`[data-part="${p}"]`);
-        const c = at?.closest('button') ?? at?.querySelector('input');
-        return [p, !!c && (c.disabled || c.getAttribute('aria-disabled') === 'true')];
-      }));
-      answer();
+      const frozen = await paused(page, async () => {
+        await page.getByRole('button', { name: 'Try again', exact: true }).click();
+        await page.getByRole('button', { name: /^Putting on/ }).waitFor();
+        const read = await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => {
+          const at = document.querySelector(`[data-part="${p}"]`);
+          const c = at?.closest('button') ?? at?.querySelector('input');
+          return [p, !!c && (c.disabled || c.getAttribute('aria-disabled') === 'true')];
+        }));
+        answer();
+        return read;
+      }, { live: true });
       assert.deepEqual(frozen, [['look', true], ['place', true], ['time', true], ['bright', true]], 'every part is off from the press of Put on until its answer');
       await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
@@ -362,11 +388,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         return id ? page.locator(`[id="${id}"]`).innerText() : '';
       };
       await page.route(/\/do\/undo$/, (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'changed', text: 'That changed.' } }) }), { times: 1 });
-      await undo.click();
-      const changedLine = await undoLine();
+      // Each from the press to its line with the page's clock stopped: the staged answer comes before the
+      // command's 5 s confirm timer however long this process takes to give it (review 10, finding 2).
+      const changedLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
       await page.route(/\/do\/undo$/, (r) => r.abort('failed'), { times: 1 });
-      await undo.click();
-      const lostLine = await undoLine();
+      const lostLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
       assert.equal(changedLine, 'That changed.', 'Undo refused as changed: its line');
       assert.equal(lostLine, "We couldn't confirm the undo. Check what is on before you undo again.", 'Undo unanswered: its line');
       await undo.click();
