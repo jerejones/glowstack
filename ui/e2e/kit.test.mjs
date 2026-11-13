@@ -699,7 +699,7 @@ describe('the controls kit', () => {
 
   /**
    * reasons reads each disabled control's description as Chrome's accessibility tree computes it
-   * (CDP Accessibility.getFullAXTree), the deleted M3 case's ten, at the width the page is at: each
+   * (CDP Accessibility.getFullAXTree), the deleted M3 case's ten and the switch case's one, at the width the page is at: each
    * must be disabled (a group, or a radio group, carries it for its parts) and its description must
    * say this reason, not merely something (the sweep's undescribed holds only that one exists). A
    * group's one line is shared: "Favorites" in "Filters, none to choose" says its group's reason.
@@ -728,6 +728,7 @@ describe('the controls kit', () => {
       ['button:Any color: the wheel', 'Lost touch with Glowstack'],
       ['button:One more: 13 bands', '12 bands is the most'],
       ['button:One less: 0 lights', 'A band is at least 1 light'],
+      ['switch:Bounces at the ends', 'This pattern does not bounce'], // the deleted switch case, at 1440
     ];
     const problems = [];
     for (const [key, why] of want) {
