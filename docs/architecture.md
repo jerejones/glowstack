@@ -1870,8 +1870,11 @@ Numbered by slice, so slices built side by side never collide.
     time). The browser holds it: `kit.test.mjs` reads every element's
     computed `touch-action` on `/kit` at 390 and 1440 px, and C1
     (`tryon.test.mjs`) the try-on's canvas, hold button and strip
-    (`harness.mjs`, `touchActions`); the same read holds the range's and
-    the switch's ring offsets and the disabled token and chip. What
+    (`harness.mjs`, `touchActions`); the same reads hold, as computed, the
+    rings of a range, a switch (its demo and the live one) and a menu
+    line, the disabled token and chip, chosen and focused, edges and
+    tracks at 3 to 1, a row of buttons, the pointer's and the keyboard's
+    states against their demos, and reduced motion's card and sheet. What
     `tools/kitcss.test.ts` reads of the source is a lint for pages no
     case loads: every `touch-action` declared anywhere in the tree is one
     of four. An inline style cannot set it (`tools/style.ts`). No script takes a

@@ -10,8 +10,11 @@
 // wiring the unit tests cannot see (a key's step heard as a whole change,
 // a number editor taking focus, its keyboard, Enter and Escape, focus
 // given back, a chip row's arrow pressed), the swatches on one line, and
-// what the kit's stylesheets promise of a computed value (computed, below:
-// touch-action, ring offsets, the disabled fill).
+// what the kit's stylesheets promise of a computed value (computed and
+// states, below: touch-action, ring offsets, the disabled fill, chosen and
+// focused, edges and tracks at 3 to 1, a row of buttons, the pointer's and
+// the keyboard's states against their demos, a menu line's ring, reduced
+// motion's card and sheet).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -80,18 +83,25 @@ describe('the controls kit', () => {
   /**
    * computed holds what the kit's stylesheets promise of a value as the browser's cascade applied
    * it (getComputedStyle), so a declaration repeated, nested in @media or @supports, in a later rule
-   * or behind a brace in a string is held by what it does (reviews 1 to 3 each found a spelling the
+   * or behind a brace in a string is held by what it does (reviews 1 to 4 each found a spelling the
    * stylesheet reads in tools/kitcss.test.ts did not see; those are a lint now, for what no loaded
    * page shows). At the width the page is at now:
    *   - touch-action (F6.11): every range's grip pan-y, and nothing else on the page but auto;
    *   - a range's and a switch's ring 3 px outside the part drawn: the outline's offset plus the
-   *     range's padding at its ends, or the switch track's inset (their focus demos, and a range
-   *     with keyboard focus when there is one);
+   *     range's padding at its ends, or the switch track's inset (their focus demos, and a range or
+   *     a switch with keyboard focus when there is one, as the deleted kit cases pressed them);
    *   - a disabled token and a disabled chip are the disabled fill (a chosen chip its own), with no
-   *     ring, border or shadow (S3, S8).
-   * Returns the problems found, each with the width.
+   *     ring, border or shadow (S3, S8);
+   *   - chosen is a fill and focus a ring, in the chips and the segments: a focused one keeps the
+   *     fill it has unfocused, which is not the chosen fill; a chosen one has no ring; a chosen
+   *     focused one is both; a chosen chip has its check and a focused one none;
+   *   - every enabled control known by its outline, and every enabled slider's and strip's track,
+   *     reaches 3 to 1 against the surface outside it, as drawn (the deleted kit case's reading:
+   *     the outline's or the track's color laid over the opaque fill behind the control).
+   * Every value read is settled: still() is on (no transition runs), and none of these properties
+   * is animated. Returns the problems found, each with the width.
    */
-  async function computed(page) {
+  async function computed(page, { liveSwitch = false } = {}) {
     const problems = [];
     const touch = await touchActions(page);
     const ranges = await page.locator('input[type="range"]').count();
@@ -101,7 +111,7 @@ describe('the controls kit', () => {
       for (const t of touch) counts[t] = (counts[t] ?? 0) + 1;
       problems.push(`touch-action: ${ranges} ranges, and the cascade gave ${JSON.stringify(counts)} (wanted only "a range's grip: pan-y", once for each)`);
     }
-    problems.push(...(await page.evaluate(() => {
+    problems.push(...(await page.evaluate((liveSwitch) => {
       const out = [];
       const cs = (e, p) => getComputedStyle(e, p);
       const px = (v) => parseFloat(v);
@@ -120,7 +130,9 @@ describe('the controls kit', () => {
         if (s.paddingLeft !== s.paddingRight) out.push(`the range "${name(r)}": padded ${s.paddingLeft} and ${s.paddingRight} at its ends`);
         ring(r, px(s.paddingLeft), `the range "${name(r)}"`);
       }
-      const switches = [...document.querySelectorAll('[role="switch"][data-demo="focus"]')];
+      const live = document.activeElement?.matches('[role="switch"]:not([data-demo]):focus-visible') ? [document.activeElement] : [];
+      if (liveSwitch && !live.length) out.push(`the live switch has no keyboard focus to read (focus is on ${document.activeElement?.tagName})`);
+      const switches = [...document.querySelectorAll('[role="switch"][data-demo="focus"]'), ...live];
       if (!switches.length) out.push('no focused switch to read');
       for (const sw of switches) ring(sw, px(cs(sw, '::before').left), `the switch "${name(sw)}"`);
       // The disabled fill as this element's parent resolves it.
@@ -147,11 +159,182 @@ describe('the controls kit', () => {
       if (!tokens.length || chips.length < 2) out.push(`${tokens.length} disabled tokens and ${chips.length} disabled chips to read`);
       for (const t of tokens) flat(t, '--dis-fill', `the disabled token "${name(t)}"`);
       for (const c of chips) flat(c, c.hasAttribute('data-selected') ? '--dis-chosen-fill' : '--dis-fill', `the disabled chip "${name(c)}"`);
+
+      // Chosen is a fill, focus a ring (the deleted "chosen and focused look different" case). Each
+      // focus demo's twins are the parts of its own kind (the same class list), enabled and not demos:
+      // one chosen and one not, resting.
+      const ringed = (e) => { const s = cs(e); return s.outlineStyle !== 'none' && px(s.outlineWidth) > 0; };
+      const kind = (e) => /(^|\s)_(chip|seg)_/.exec(e.className)?.[2];
+      const resting = (e, chosen) => [...document.querySelectorAll('button, [role=radio], [role=checkbox]')].find((x) => x.className === e.className && !x.hasAttribute('data-demo') && !x.hasAttribute('data-disabled') && !x.hasAttribute('data-hovered') && !x.hasAttribute('data-pressed') && !x.hasAttribute('data-focus-visible') && x.hasAttribute('data-selected') === chosen);
+      const demos = [...document.querySelectorAll('[data-demo="focus"]')].filter(kind);
+      const kinds = new Set(demos.map(kind));
+      if (!kinds.has('chip') || !kinds.has('seg') || !demos.some((d) => d.hasAttribute('data-selected'))) out.push(`focus demos to read: ${demos.length} (${[...kinds].join(', ')}), wanted chips and segments, one chosen`);
+      for (const d of demos) {
+        const what = `the focused ${kind(d) === 'chip' ? 'chip' : 'segment'} "${name(d)}"${d.hasAttribute('data-selected') ? ', chosen' : ''}`;
+        const chosen = resting(d, true), plain = resting(d, false);
+        if (!chosen || !plain) { out.push(`${what}: no resting ${chosen ? 'unchosen' : 'chosen'} one of its kind to compare`); continue; }
+        if (!ringed(d)) out.push(`${what}: no ring`);
+        if (ringed(chosen)) out.push(`the chosen ${kind(d)} "${name(chosen)}": a ring`);
+        if (kind(d) === 'chip' && !chosen.querySelector('svg')) out.push(`the chosen chip "${name(chosen)}": no check`);
+        const fill = cs(d).backgroundColor;
+        if (d.hasAttribute('data-selected')) {
+          if (fill !== cs(chosen).backgroundColor) out.push(`${what}: filled ${fill}, not as chosen (${cs(chosen).backgroundColor})`);
+        } else {
+          if (fill !== cs(plain).backgroundColor) out.push(`${what}: filled ${fill}, not as unfocused (${cs(plain).backgroundColor}): focus is a ring, not a fill`);
+          if (fill === cs(chosen).backgroundColor) out.push(`${what}: filled as chosen (${fill})`);
+        }
+        if (kind(d) === 'chip' && !!d.querySelector('svg') !== d.hasAttribute('data-selected')) out.push(`${what}: ${d.hasAttribute('data-selected') ? 'no check' : 'a check'}`);
+      }
+
+      // Outlines and tracks at 3 to 1 against what they sit on (the deleted kit case, as it read them).
+      const parse = (c) => {
+        const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(c);
+        return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+      };
+      const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+      const lum = (c) => {
+        const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+      };
+      const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+      const behind = (el) => {
+        const layers = [];
+        for (let e = el; e; e = e.parentElement) {
+          const c = parse(cs(e).backgroundColor);
+          if (c && c.a > 0) layers.push(c);
+          if (c?.a === 1) break;
+        }
+        let o = parse(cs(document.body).backgroundColor);
+        for (const c of layers.reverse()) o = over(c, o);
+        return o;
+      };
+      const edges = [];
+      // every enabled control known by its outline: an opaque border (a translucent one is a filled control's hairline)
+      for (const e of document.querySelectorAll('main button:not([disabled]), main input:not([disabled]), main [role=switch]')) {
+        const st = cs(e);
+        const edge = parse(st.borderTopColor);
+        if (st.borderTopStyle === 'none' || px(st.borderTopWidth) === 0 || !edge || edge.a < 1) continue;
+        if (e.dataset.demo === 'focus') continue; // its ring is the focus ring, read above
+        const bg = behind(e.parentElement);
+        edges.push({ what: `the edge of ${e.tagName.toLowerCase()} "${name(e)}"`, ratio: ratio(over(edge, bg), bg) });
+      }
+      // a slider's and a strip's track (data-track): its --track-color, as the element resolves it, against the surface outside it
+      for (const e of document.querySelectorAll('main [data-track]')) {
+        if (e.disabled) continue; // a disabled strip keeps only a hairline, as a disabled outline does
+        const probe = document.createElement('span');
+        probe.style.color = cs(e).getPropertyValue('--track-color').trim();
+        e.parentElement.append(probe);
+        const c = parse(cs(probe).color);
+        probe.remove();
+        if (!c) { out.push(`the ${e.dataset.track} track "${name(e)}": no track color`); continue; }
+        const bg = behind(e.parentElement);
+        edges.push({ what: `the ${e.dataset.track} track "${name(e)}"`, ratio: ratio(over(c, bg), bg) });
+      }
+      if (!edges.some((x) => x.what.startsWith('the slider track')) || !edges.some((x) => x.what.startsWith('the strip track')) || edges.length < 6) out.push(`only ${edges.length} outlines and tracks to read, sliders' and strips' among them`);
+      for (const x of edges) if (x.ratio < 3) out.push(`${x.what}: ${x.ratio.toFixed(2)} to 1 against what it sits on, not 3`);
       return out;
-    })));
+    }, liveSwitch)));
     const width = await page.evaluate(() => innerWidth);
     return problems.map((p) => `at ${width} px: ${p}`);
   }
+
+  /**
+   * states reads what the kit promises of a state a person puts a control in, entered here as a
+   * person would and read once the state is on (each waited for by its own attribute; still() is on,
+   * so the value is the state's, not part of the way there). At 1440 px:
+   *   - M4, the pointer and the keyboard draw what /kit draws with demo: a gray button pointed at,
+   *     then pressed, then focused from the keyboard, against its demo cells; a chip pressed;
+   *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
+   *   - reduced motion stills the card's pulse and the sheet's slide: under reduced motion, the
+   *     card's animation and the sheet's transition are 0 s as computed (still() off for these).
+   * Returns the problems found.
+   */
+  async function states(page) {
+    const problems = [];
+    const handle = (loc) => loc.elementHandle({ timeout: 5000 });
+    const when = async (loc, test) => page.waitForFunction(test, await handle(loc));
+    const fill = (loc) => loc.evaluate((e) => getComputedStyle(e).backgroundColor);
+    const ring = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor].join(' '); });
+    const demo = (state, text) => page.locator(`[data-demo="${state}"]`, { hasText: text }).first();
+    const away = async () => { await page.mouse.up(); await page.mouse.move(2, 2); };
+    // A gray button: pointer over it, then pressed, then focused from the keyboard.
+    const live = page.getByRole('button', { name: 'Save as a look', exact: true }).first();
+    await live.scrollIntoViewIfNeeded();
+    await live.hover();
+    await when(live, (e) => e.hasAttribute('data-hovered'));
+    if ((await fill(live)) !== (await fill(demo('hover', 'Save as a look')))) problems.push(`"Save as a look" pointed at: filled ${await fill(live)}, its demo ${await fill(demo('hover', 'Save as a look'))}`);
+    await page.mouse.down();
+    await when(live, (e) => e.hasAttribute('data-pressed'));
+    if ((await fill(live)) !== (await fill(demo('pressed', 'Save as a look')))) problems.push(`"Save as a look" pressed: filled ${await fill(live)}, its demo ${await fill(demo('pressed', 'Save as a look'))}`);
+    await away();
+    await when(live, (e) => !e.hasAttribute('data-pressed') && !e.hasAttribute('data-hovered'));
+    await live.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await when(live, (e) => e === document.activeElement && e.matches(':focus-visible'));
+    if ((await ring(live)) !== (await ring(demo('focus', 'Save as a look')))) problems.push(`"Save as a look" focused from the keyboard: ring ${await ring(live)}, its demo's ${await ring(demo('focus', 'Save as a look'))}`);
+    // A chip pressed by the pointer.
+    const calm = page.getByRole('button', { name: 'Calm', exact: true }).first();
+    await calm.scrollIntoViewIfNeeded();
+    await calm.hover();
+    await page.mouse.down();
+    await when(calm, (e) => e.hasAttribute('data-pressed'));
+    if ((await fill(calm)) !== (await fill(demo('pressed', 'Calm')))) problems.push(`"Calm" pressed: filled ${await fill(calm)}, its demo ${await fill(demo('pressed', 'Calm'))}`);
+    await away();
+    await when(calm, (e) => !e.hasAttribute('data-pressed'));
+    // A menu opened from the keyboard, a line arrowed to: its ring 3 px outside it.
+    const opener = page.getByRole('button', { name: 'More for Hearth glow' });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'More for Hearth glow' });
+    await menu.waitFor();
+    const item = page.getByRole('menuitem', { name: /Move to the top/ });
+    await page.keyboard.press('ArrowDown');
+    await when(item, (e) => e === document.activeElement && e.hasAttribute('data-focus-visible'));
+    const line = await item.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, offset: parseFloat(s.outlineOffset) }; });
+    if (line.style !== 'solid' || line.offset !== 3) problems.push(`a menu line with focus: ring ${line.style}, ${line.offset} px outside it, not solid and 3`);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    // Reduced motion: the card's pulse and the sheet's slide take no time, as computed.
+    await still(page, false);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    try {
+      const cards = page.getByRole('region', { name: 'Cards: a pulse, and taken off' });
+      await cards.getByRole('button', { name: 'Someone else changed it' }).click();
+      const card = cards.getByRole('group', { name: 'Hearth glow on Porch' });
+      await when(card, (e) => getComputedStyle(e).animationName !== 'none');
+      const pulse = await card.evaluate((e) => getComputedStyle(e).animationDuration);
+      if (pulse !== '0s') problems.push(`under reduced motion the card pulses for ${pulse}`);
+      const sheetOpener = page.getByRole('button', { name: 'Open a sheet' });
+      await sheetOpener.click();
+      const panel = page.locator('dialog[open] > div');
+      await panel.waitFor();
+      const slide = await panel.evaluate((e) => getComputedStyle(e).transitionDuration);
+      if (slide !== '0s') problems.push(`under reduced motion the sheet slides for ${slide}`);
+      await page.keyboard.press('Escape');
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    } finally {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await still(page, true);
+    }
+    return problems;
+  }
+
+  /**
+   * still turns every transition off, as the sweep's sweep-still does for what it reads, so a value
+   * read after a state is entered (pointer over, pressed, focus, a menu open) is the state's own and
+   * not part of the way there (review 4: a fill read mid-transition). It is put on before any such
+   * state is entered: a duration changes no transition already running. Off again for what reads a
+   * transition's own duration.
+   */
+  const still = (page, on) => page.evaluate((on) => {
+    document.getElementById('kit-still')?.remove();
+    if (!on) return;
+    const st = document.createElement('style');
+    st.id = 'kit-still';
+    st.textContent = '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }';
+    document.head.append(st);
+  }, on);
 
   const GESTURES = [
     // [name, path, what must happen: 'scroll' or 'drag']
@@ -179,11 +362,15 @@ describe('the controls kit', () => {
     const record = !!process.env.GLOWSTACK_RECORD_TOUCH;
     const { ctx, page } = await open(PHONE);
     try {
+      await still(page, true);
       const range = page.getByRole('slider', { name: 'Brightness of Plum dusk' });
       await range.focus();
       await page.keyboard.press('ArrowLeft');
       await page.getByText('Let go at 79%.').waitFor(); // the change event: a key's step is a whole change
       const problems = await computed(page); // with the range's keyboard focus on
+      // The range speaks its value as words (S5): the strip's, held back by the power supply (the words are units.test.ts's).
+      const spoken = await range.getAttribute('aria-valuetext');
+      if (spoken !== '79 percent, held back by the power supply') problems.push(`the strip says ${JSON.stringify(spoken)}`);
       const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
       const cdp = await page.context().newCDPSession(page);
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -225,6 +412,26 @@ describe('the controls kit', () => {
       const colors = page.getByRole('radiogroup', { name: 'Color' }).first();
       const tops = await colors.locator('xpath=..').locator('button').evaluateAll((bs) => new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size);
       if (tops !== 1) problems.push(`the swatches on ${tops} lines at 390 px`);
+      // Three buttons on one line at 390 px take their widths from their words, none with its words
+      // nearer than 12 px to its edge (the deleted case, by the same names), each with at least 12 px
+      // inside its ends (Button.module.css's promise, as computed).
+      const three = [];
+      for (const n of ['Skip', 'Strip ends early', 'Can’t see it']) {
+        const b = page.getByRole('button', { name: n, exact: true });
+        if ((await b.count()) !== 1) { problems.push(`${await b.count()} buttons "${n}"`); continue; }
+        three.push(await b.evaluate((e, n) => {
+          const box = e.getBoundingClientRect();
+          const words = [...e.querySelectorAll('span')].at(-1)?.getBoundingClientRect();
+          const st = getComputedStyle(e);
+          return { n, y: Math.round(box.y), w: Math.round(box.width), inset: words ? Math.min(words.left - box.left, box.right - words.right) : -1, pad: Math.min(parseFloat(st.paddingLeft), parseFloat(st.paddingRight)) };
+        }, n));
+      }
+      if (three.length === 3) {
+        if (new Set(three.map((b) => b.y)).size !== 1) problems.push(`the three buttons on ${new Set(three.map((b) => b.y)).size} lines`);
+        if (new Set(three.map((b) => b.w)).size !== 3) problems.push(`the three buttons' widths ${three.map((b) => b.w).join(', ')}: not each from its words`);
+        for (const b of three) if (b.inset < 12) problems.push(`"${b.n}": its words ${b.inset} px from its edge`);
+        for (const b of three) if (b.pad < 12) problems.push(`"${b.n}": ${b.pad} px inside its ends, not 12`);
+      }
       // A number editor's wiring (Settings.tsx): it takes focus, opens the keyboard for its unit, Enter
       // applies and Escape leaves, and focus goes back to what opened it. What it reads is units.test.ts's.
       const slider = page.getByRole('slider', { name: 'Palette repeats every' });
@@ -253,7 +460,14 @@ describe('the controls kit', () => {
       await page.waitForFunction((was) => [...document.querySelectorAll('[aria-label$="Type a number"]')].some((b) => b.getAttribute('aria-label') !== was && b.closest('[aria-label="Band width"]')), was);
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
-      problems.push(...(await computed(page)));
+      // The live switch with the keyboard's focus, as the deleted switch case focused it: its ring is
+      // read with the demos' (review 4, finding 3: a rule for the live state alone was read by nothing).
+      const sw = page.getByRole('switch', { name: 'Bounces at the ends' }).first();
+      await sw.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      problems.push(...(await computed(page, { liveSwitch: true })));
+      problems.push(...(await states(page)));
       const more = page.getByRole('button', { name: 'More filters', exact: true });
       await more.scrollIntoViewIfNeeded();
       const row = await more.evaluateHandle((b) => b.closest('div:has(> [role=group])').querySelector(':scope > [role=group]'));

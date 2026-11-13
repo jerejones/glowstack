@@ -8,12 +8,18 @@
 // browser. A reading of the source does not work out which declaration
 // the cascade applies (a later rule, a nested at-rule, a style a library
 // adds at run time), so where a value is what matters and a page the
-// suite already loads shows it, the browser holds it: touch-action, the
-// range's and the switch's ring, the disabled token and chip are read
-// computed in kit.test.mjs and tryon.test.mjs. Each test here named
-// "lint" is a reading of the source only, with the limit just said; what
-// else each cannot see is said beside it. The sweep still walks every Tab
-// stop and measures every target in every route at every width.
+// suite already loads shows it, the browser holds it: kit.test.mjs reads
+// on /kit, as computed, touch-action, the rings of a range, a switch (its
+// demo and the live one) and a menu line, the disabled token and chip,
+// chosen and focused, edges and tracks at 3 to 1, a row of buttons, the
+// pointer's and the keyboard's states against their demos, and reduced
+// motion's card and sheet; tryon.test.mjs reads the try-on's touch-action;
+// restart.test.mjs the phone column, the brand's name, Tonight's gap and
+// the stale gate's words. Each test here named "lint" is a reading of the
+// source only, with the limit just said, for what no loaded page shows;
+// what else each cannot see is said beside it. The sweep still walks
+// every Tab stop for a visible ring and measures every target in every
+// route at every width.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -104,9 +110,12 @@ export function pairProblems(file: string, list: Rule[]): string[] {
 }
 
 // M4: the pointer and the keyboard draw what /kit draws with demo. A demo
-// cell is the same selector list, so it cannot draw otherwise. (The card's
-// motion under reduced motion is tools/style.ts's rule 4.)
-test('every pointer-over, pressed and keyboard-focus look in the kit has its demo twin in the same rule', () => {
+// cell is the same selector list, so it is not drawn otherwise by the rule
+// itself. The browser holds it as computed for the gray button (pointer
+// over, pressed, keyboard focus) and a chip pressed (kit.test.mjs, states);
+// for the rest this is a lint: a nested or later rule restyling only the
+// real state or only the demo gets past it.
+test('lint: every pointer-over, pressed and keyboard-focus look in the kit has its demo twin in the same rule', () => {
   const kit = [...sheets.keys()].filter((f) => f.startsWith('src/kit/'));
   assert.ok(kit.length > 10);
   assert.deepEqual(kit.flatMap((f) => pairProblems(f, ruleSets(f))), []);
@@ -119,28 +128,13 @@ test('pairProblems: a state drawn on its own, or its twin in another rule, is ca
   assert.deepEqual(pairProblems('a.css', rules('.item[data-hovered] { background: var(--s4); }')), [], 'no demo offered');
 });
 
-// Chosen and focused look different, and both show at once: chosen is a
-// fill (and the check, drawn by the component), focus is the ring; neither
-// rule touches the other's property, and no rule draws the two together
-// otherwise. What it cannot see: the check's icon itself (Chip.tsx draws it
-// when chosen, read below as written).
-test('chosen is a fill and focus a ring, in the chips and the segments, and a chosen focused one is both', () => {
-  for (const f of ['src/kit/Chip.module.css', 'src/kit/Choice.module.css']) {
-    const list = ruleSets(f).filter((r) => r.within.length === 0);
-    const chosen = list.filter((r) => selectors(r).some((s) => /^\.[\w-]+\[data-selected\]$/.test(s)));
-    const focus = list.filter((r) => selectors(r).some((s) => s.includes('[data-focus-visible]')));
-    assert.ok(chosen.length >= 1 && focus.length >= 1, f);
-    for (const r of chosen) {
-      assert.ok(decl(r, 'background'), `${f}: ${r.selector} is a fill`);
-      assert.ok(!r.decls.some((d) => d.prop.startsWith('outline')), `${f}: ${r.selector} draws no ring`);
-    }
-    for (const r of focus) {
-      assert.equal(decl(r, 'outline'), 'var(--focus-width) solid var(--focus)', `${f}: ${r.selector} is the ring`);
-      assert.ok(!r.decls.some((d) => d.prop.startsWith('background')), `${f}: ${r.selector} leaves the fill alone`);
-    }
-    const both = list.filter((r) => selectors(r).some((s) => s.includes('[data-selected]') && /data-focus-visible|data-demo='focus'/.test(s)));
-    assert.deepEqual(both.map((r) => r.selector), [], `${f}: nothing draws chosen-and-focused otherwise`);
-  }
+// Chosen and focused look different, and both show at once: held as
+// computed on /kit (kit.test.mjs, computed: a focused chip or segment keeps
+// its unfocused fill, not the chosen one, and has the ring; a chosen one
+// has no ring; a chosen focused one is both; the chips' checks). What is
+// left here is how the check is drawn: Chip.tsx draws it when chosen, read
+// as written (the browser sees it on the chips /kit shows).
+test('a chosen chip draws the check, and only a chosen one', () => {
   assert.equal(chipCheck(tree('src/kit/Chip.tsx')), true, 'a chosen chip has the check');
 });
 
@@ -159,8 +153,11 @@ export function chipCheck(t: Tree): boolean {
 
 // Every Tab stop shows the warm ring: the page's own :focus-visible draws
 // it, and an element that takes it away says where focus shows instead.
-// The sweep walks every Tab stop of every route for the ring as drawn.
-test('every Tab stop shows the warm ring: base.css draws it, and only an element that says why draws none', () => {
+// The sweep walks every Tab stop of every route for a ring that can be seen
+// (inspect.mjs, focusState: alpha, and 3 to 1 against what is behind it);
+// that the ring is the warm one, and that an element which takes it away
+// says why, is a lint: a later or nested rule changing its color gets past.
+test('lint: every Tab stop shows the warm ring: base.css draws it, and only an element that says why draws none', () => {
   const base = ruleSets('src/styles/base.css');
   const ring = base.find((r) => r.selector === ':focus-visible' && r.within.length === 0);
   assert.equal(decl(ring as Rule, 'outline'), 'var(--focus-width) solid var(--focus)');
@@ -191,35 +188,6 @@ test('every Tab stop shows the warm ring: base.css draws it, and only an element
   }
 });
 
-// S3, S8: a disabled token and a disabled chip are a flat fill with no
-// ring, and a range's and a switch's ring is 3 px outside the part drawn:
-// held as computed on /kit, at 390 and 1440 px (kit.test.mjs, computed).
-// What /kit does not show without opening a menu is a lint here: a menu
-// line's ring sits 3 px outside it, as its rule is written.
-test('lint: a menu line\'s ring is 3 px outside it', () => {
-  const item = ruleSets('src/kit/Overlays.module.css').find((r) => r.selector.includes('.item[data-focus-visible]'));
-  assert.equal(decl(item as Rule, 'outline-offset'), 'var(--focus-offset)');
-  assert.equal(px('var(--focus-offset)'), 3);
-});
-
-// Three buttons on one line take their widths from their words, and none
-// has its words at its edge. What it cannot see: that three given words
-// fit one line at 390 px (the sweep checks clipping and overlap).
-test('buttons in a row take their widths from their words, each with at least 12 px inside its ends', () => {
-  const list = ruleSets('src/kit/Button.module.css');
-  const share = list.find((r) => selectors(r).includes('.row > *'));
-  assert.equal(decl(share as Rule, 'flex'), '1 1 auto', 'grown from its words, not shared equally');
-  for (const r of list) assert.ok(!r.decls.some((d) => d.prop === 'width' && r.selector.startsWith('.btn')), `${r.selector} has no fixed width`);
-  const inside = list.filter((r) => /\.row/.test(r.selector) && decl(r, 'padding-inline'));
-  assert.ok(inside.length >= 1);
-  for (const r of inside) assert.ok(px(decl(r, 'padding-inline')) >= 12, `${r.selector}: ${decl(r, 'padding-inline')}`);
-  for (const sel of ['.btn', '.md', '.sm']) {
-    const r = list.find((x) => x.selector === sel && x.within.length === 0);
-    const pad = decl(r as Rule, 'padding-inline') ?? decl(r as Rule, 'padding')?.split(/\s+/)[1];
-    assert.ok(px(pad) >= 12, `${sel}: ${pad}`);
-  }
-});
-
 // The phone is a centered column at most 480 px wide; the desktop shows
 // its brand's name from 1280 px. The 900 px switch is shell.test.ts's.
 test('widths: the phone column at most 480 px and centered; the brand\'s name from 1280 px', () => {
@@ -230,14 +198,15 @@ test('widths: the phone column at most 480 px and centered; the brand\'s name fr
   assert.deepEqual(word.map((r) => [r.within, decl(r, 'display')]), [[['@media (max-width: 1279.98px)'], 'none']]);
 });
 
-// Outlines and tracks reach 3 to 1 against what they sit on: tokens.test.ts
-// holds the edge tokens at 3 to 1 on every surface, and the text and
-// meaning tokens at 4.5; here, every opaque border, outline and track a
-// stylesheet draws names one of them. A translucent line is a hairline on
-// a filled control, known by its fill and words, not its edge. What it
-// cannot see: a surface outside the tokens' list (a picture), which the
-// sweep's contrast reads.
-test('every opaque edge, outline and track names a token held at 3 to 1', () => {
+// Outlines and tracks reach 3 to 1 against what they sit on: on /kit, as
+// drawn (kit.test.mjs, computed: every enabled control's opaque edge and
+// every slider's and strip's track, against the fill behind it). Elsewhere
+// this is a lint: tokens.test.ts holds the edge tokens at 3 to 1 on every
+// surface, and here every opaque border, outline and track a stylesheet
+// draws names one of them. A translucent line is a hairline on a filled
+// control, known by its fill and words, not its edge. What it cannot see:
+// which declaration wins, and a surface outside the tokens' list.
+test('lint: every opaque edge, outline and track names a token held at 3 to 1', () => {
   const EDGE = ['--edge', '--track', '--focus', '--warn-line'];
   const STRONG = ['--t1', '--t2', '--t3', '--real', '--screen', '--warn', '--bad', '--ok'];
   // a ring in the page's own color, cutting a dot out of the icon under it: not an edge
