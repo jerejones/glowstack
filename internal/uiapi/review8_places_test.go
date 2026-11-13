@@ -127,7 +127,7 @@ func TestReloadThatChangesAGroupMarksIt(t *testing.T) {
 		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		r := newRig(t, rigOptions{site: "fictional-large", config: cfg})
+		r := newRig(t, rigOptions{manual: true, site: "fictional-large", config: cfg})
 		a := r.screen("A")
 		second := "tower"
 		if gone {

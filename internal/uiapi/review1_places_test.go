@@ -166,7 +166,7 @@ func before(list []string, a, b string) bool {
 // list and the columns, and after a restart.
 func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	sc := r.screen("Hall phone")
 	sc.do("place.move", "m1", map[string]any{"place": "porch-steps", "before": "porch-rail"}).must(t)
 	sc.do("place.move", "m2", map[string]any{"place": "awning-east", "before": "awning-west"}).must(t)
@@ -184,7 +184,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 	}
 	check(r, "after both moves")
 	r.stop()
-	check(newRig(t, rigOptions{site: "fictional-large", data: r.data}), "after a restart")
+	check(newRig(t, rigOptions{manual: true, site: "fictional-large", data: r.data}), "after a restart")
 }
 
 // M4: undo takes back only its own order. A moves the zones, B a zone's
@@ -192,7 +192,7 @@ func TestOrderInOneZoneKeepsAnother(t *testing.T) {
 // zones' places.
 func TestUndoTakesBackOnlyItsOwnOrder(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	a.do("place.move", "a1", map[string]any{"place": "awning", "before": "shed"}).must(t)
 	b.do("place.move", "b1", map[string]any{"place": "porch-steps", "before": "porch-rail"}).must(t)

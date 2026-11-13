@@ -147,7 +147,7 @@ func TestAFailureAfterTheRenameIsNotARefusal(t *testing.T) {
 // leaves it where they put it; confirmed, it goes.
 func TestUndoingAGroupsMakingAsksIfItWasMoved(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	a, b := r.screen("A"), r.screen("B")
 	first := a.do("place.group", "a1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
 	b.do("place.move", "b1", map[string]any{"place": first, "before": "group:way-in"}).must(t)
@@ -255,7 +255,7 @@ func TestKeysThatDecodeToOneNameAreRefused(t *testing.T) {
 func TestUndoingAMakingSparesAGroupMadeAgain(t *testing.T) {
 	t.Parallel()
 	for _, grouped := range []bool{false, true} {
-		r := newRig(t, rigOptions{site: "fictional-large"})
+		r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 		a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
 		send := func(sc *screen, name, id string, fields map[string]any) answer {
 			if grouped && sc == a {

@@ -167,7 +167,7 @@ func TestAGroupWithAConfigIDRefusesTheOverlay(t *testing.T) {
 // just before First.
 func TestUndoKeepsAnOrderMadeSince(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{site: "fictional-large"})
+	r := newRig(t, rigOptions{manual: true, site: "fictional-large"})
 	a, b, c := r.screen("A"), r.screen("B"), r.screen("C")
 	first := c.do("place.group", "c1", map[string]any{"name": "First choice", "places": []string{"porch-rail", "tower"}}).must(t).IDs[0]
 	second := c.do("place.group", "c2", map[string]any{"name": "Second choice", "places": []string{"porch-posts", "tower"}}).must(t).IDs[0]

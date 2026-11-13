@@ -307,7 +307,7 @@ type pWorld struct {
 }
 
 func newPWorld(t *testing.T, s pSite) *pWorld {
-	o := rigOptions{site: s.site}
+	o := rigOptions{manual: true, site: s.site}
 	if s.areas != "" {
 		o.config = t.TempDir()
 		copyTree(t, filepath.Join("../../examples", s.site, "config"), o.config)
