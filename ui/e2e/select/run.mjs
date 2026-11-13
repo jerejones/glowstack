@@ -169,7 +169,13 @@ export function entries(dir, ext, io = IO) {
   return out.sort((a, b) => b.t - a.t);
 }
 
-/** passes lists the recorded passes in a slot, newest first: one pruned before it is read is left out. */
+/**
+ * passes lists the recorded passes in a slot, newest first. A record that
+ * cannot be read or parsed, for any reason (pruned before it is read, or
+ * not a record), is left out: a pass lost is a file that runs, never one
+ * skipped. Only the listing's own errors other than a file gone throw
+ * (entries).
+ */
 export function passes(dir, io = IO) {
   return entries(dir, '.json', io)
     .map(({ f }) => { try { return JSON.parse(io.readFileSync(f, 'utf8')); } catch { return null; } })
