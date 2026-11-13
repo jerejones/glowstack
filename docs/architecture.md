@@ -2794,10 +2794,14 @@ Numbered by slice, so slices built side by side never collide.
     server.
 
 - **WP8.1. The studio is one screen, laid out to the window.** At a desk
-  every route the studio shows (`/`, `/try`, `/look/{id}` and its
-  settings, `/looks`, and until their slices `/place/…`, `/dimmers`,
-  `/device`, `/why/…`) is the same screen in another state, so moving
-  between them keeps the keyboard where it is. The desktop shell is the
+  every route the studio shows (`/`, `/try` and its place and time,
+  `/look/{id}` and its settings and place, `/looks`) is the same screen
+  in another state, so moving between them keeps the keyboard where it
+  is. A route whose desk view a later package builds (`/place/…`,
+  `/light/…`, `/places`, `/dimmers`, `/device`, `/why/…`: the desk form
+  `later`, `app/routes.ts`) says at a desk what it is, that its view is
+  not built there yet, and "Back to the studio" (`page.ts`, `notAtDesk`),
+  never an unrelated studio (review 1, S4). The desktop shell is the
   window's height (at least 520 px, below which the page scrolls): the
   top bar, the state bars under it (Reconnecting, Practice mode), then
   the studio. The house keeps at least 240 px; the stack takes what it
@@ -2831,10 +2835,17 @@ Numbered by slice, so slices built side by side never collide.
   Z presses Undo except in a text field; Escape closes the innermost
   thing (a hold, an open setting, then everything waiting, then the
   chosen row); Space held shows what is on now from the house or no
-  control. A key pressed while a change to the try-on is unanswered
-  waits for the answers and then puts on what the screen shows. The
-  table is tested cell by cell for the six rules (`keys.test.ts`) and
-  with real key events (`e2e/studio.test.mjs`).
+  control. Put on has one rule, `putOnReady`: something waiting, Put on
+  pressable (the lights live, no lock, not putting or checking) and no
+  change to the try-on unanswered. Its key (`keyFor`), its button
+  (enabled, else disabled with why) and its Enter cap (`enterHint`) all
+  ask it. A press of its key while it is false does nothing, now or
+  later (`notNow`; nothing is kept for when a change is answered), and
+  says "Nothing was put on…" if the cap was showing (review 1, M1). The
+  table is tested cell by cell for the six rules, a change unanswered
+  among the facts (`keys.test.ts`), and with real key events in the
+  desk case of `e2e/tryon.test.mjs` (a held `tryon.change` answered done
+  and refused: no `tryon.put_on` follows).
 - **WP8.5. A pointer that starts a try-on gives the keyboard to Put on.**
   A click on a look (or a look dropped on the house) starts the try-on
   and, once it is in the panel, focuses Put on the house, so "click it,
@@ -2854,10 +2865,40 @@ Numbered by slice, so slices built side by side never collide.
 - **WP8.7. A phone on its side is still a phone** (decision 6,
   `app/shell.ts`): a touch device whose shorter side is under 600 px
   keeps the phone shell at any rotation.
-- **WP8.8. The first load.** The merge of WP3 and WP5 went over the
-  200 kB budget before any studio code; the phone's sheet frame and its
-  try-on bar now load after first paint (both preloaded when idle, as
-  `later()` does), and the studio's code is lazy from the shell down.
+- **WP8.8. The first load.** The studio's code is lazy from the desktop
+  shell down, and three.js and the show editor stay out of the phone's
+  first load. The first load is watched, not a limit (decision 23): the
+  phone's sheet frame and try-on bar, once loaded after first paint to
+  hold it under 200 kB, are in it again (252.7 kB at WP8's tip).
+- **WP8.9. The settings panel** (`studio/Panel.tsx`). The sentence and
+  the settings scroll together; the foot never scrolls: the amber line's
+  consequence ("… at 0% now, so this won't show.") and its one-press
+  raise, then Discard and Put on, so they stay beside Put on in a panel
+  of any height. What the raise sets, dimmer by dimmer, and the other
+  looks on those dimmers are first in the scroll (review 1, M4).
+  See-through reads the try-on's own reading, which the server says for
+  each look tried on (`TryOnLook.see_through`, the engine's from its own
+  settings, as a house look's `About.SeeThrough`); the stack's row reads
+  the same (`stack.ts`, `seenThrough`; review 1, M3).
+- **WP8.10. The panel's open setting is in the address**
+  (`studio/subRoute.ts`): a chosen row's setting and place on the
+  phone's routes (`look/{id}/setting?name=…&band=…`, `look/{id}/place`),
+  a try-on's on `try?setting=…&band=…`, `try/place` and `try/time`. The
+  studio keeps the two in step, so a reload or a link opens the editor
+  and Back closes it; a closed one gives the keyboard back to its row,
+  or to its part of the sentence (review 1, S3).
+- **WP8.11. A cut place name** in the stack (`FitName`, two lines then
+  "…", never inside a word) is a stop of the keyboard: assistive
+  technology reads it whole, and on focus or under the pointer the
+  stack shows it whole above it (review 1, S1). The studio's heading
+  draws no title, but shows where the keyboard is when navigation or
+  "Skip to the screen" gives it focus (review 1, S2).
+- **WP8.12. Ready means the route's own screen** (`app/ready.ts`,
+  `window.glowstack.ready()`): its shell has drawn, no loading shape is
+  on screen (every `Shape` that is not a still picture counts itself),
+  its gates are live and its house is drawn with a server frame or
+  absent. The sweep's `atRest`, which the shots also wait on, takes the
+  app's word for it (review 1, S5).
 
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,

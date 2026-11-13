@@ -2272,8 +2272,10 @@ pointer and a keyboard.
   covered by a newer look (faded), hatched where the place is not wired
   yet, or half a cell for part of a place; a see-through look is a thin
   band; a thin line joins a bar across a place it skips. The key names
-  only the marks shown. The columns scroll sideways under the names,
-  with "N more" at an edge that moves one zone along. Hovering a column
+  only the marks shown. A place's name takes two lines, then is cut
+  with "…"; a cut name can be focused, and shows its whole name above
+  it on focus and under the pointer. The columns scroll sideways under
+  the names, with "N more" at an edge that moves one zone along. Hovering a column
   lights that place on the house; hovering a strip on the house marks
   its column. Click a row to choose it: its settings open on the right.
 - **Trying on** is this screen's own: the cool frame and "Trying on ·
@@ -2281,18 +2283,25 @@ pointer and a keyboard.
   stack, and "After you put it on" as the result row. The settings panel
   opens on the right (Looks gives way): the sentence ("Put Quiet blue on
   Everything for until I take it off"), the brightness strip, then every
-  setting; a setting that opens a list opens it in the panel. An edit to
+  setting, scrolling together; a setting that opens a list opens it in
+  the panel, with its own address. At its foot, always in view: on a
+  dark house the line saying it won't show and the raise, then Discard
+  and Put on. An edit to
   a look that is on is tried on first and shows in its own row, in the
   cool color, with "This screen only · Enter puts it on the house · Esc
   drops it"; Put on applies it without changing its order. **Put on the
   house** (Enter) and **Discard** (Escape) end the panel.
-- **Keys**: Enter puts on what is waiting where it has no other job;
+- **Keys**: Enter puts on what is waiting where it has no other job,
+  and only while Put on can be pressed (not while a change is still
+  reaching Glowstack: then the key does nothing, and you press again);
   Ctrl Enter from anywhere; Ctrl Z is Undo (in a text field it takes
   back typing); Escape closes the innermost thing; Space held on the
   house shows what is on now. "Hold to see what's on now" does the same
   with the pointer, and shows the Space key only where Space does that.
 - A phone turned sideways keeps the phone; a window 900 px and wider
-  that is not a phone gets the studio.
+  that is not a phone gets the studio. A phone's screen the studio does
+  not have yet (a place, Dimmers, why it is dark) says so at a desk,
+  with the way back to the studio.
 
 ### A place, and why it is dark (the phone)
 
