@@ -392,13 +392,14 @@ func (a *App) Run(ctx context.Context) error {
 	return errors.Join(<-errc, a.Close())
 }
 
-// Close saves pending stack changes and closes the sink.
-// SaveState writes state.json now through the stack's saver, after any
-// save already under way, so no save that began earlier can land after
-// it. Tests call it to read a settled data folder; writing the stack
+// SaveState flushes the stack's pending changes to state.json through
+// the stack's saver, after any save already under way, so no save that
+// began earlier can land after it; with nothing pending it writes
+// nothing. Tests call it to read a settled data folder; writing the stack
 // directly instead races the saver, whose older write can land last.
 func (a *App) SaveState() error { return a.saver.Flush() }
 
+// Close saves pending stack changes and closes the sink.
 func (a *App) Close() error {
 	return errors.Join(a.saver.Close(), a.levels.saver.Close(), a.levels.setterSaver.Close(),
 		a.Journal.Close(), a.sink.Close())
