@@ -882,8 +882,17 @@ describe('the controls kit', () => {
    * unanswered). Inside fn, page.clock.runFor(ms) advances the page's time by exactly ms.
    */
   async function paused(page, fn) {
-    const now = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(now + 1000);
+    // The page's time moves on between the read and the pause. If this process is held up for more than the
+    // second allowed, pauseAt refuses a time already past; the read is then stale, not wrong, so it is made again.
+    for (;;) {
+      const now = await page.evaluate(() => Date.now());
+      try {
+        await page.clock.pauseAt(now + 1000);
+        break;
+      } catch (err) {
+        if (!/to the past/.test(String(err))) throw err;
+      }
+    }
     try {
       return await fn();
     } finally {
