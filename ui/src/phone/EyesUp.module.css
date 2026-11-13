@@ -37,7 +37,8 @@
   flex: 1 1 0;
   flex-direction: column;
   align-items: center;
-  min-height: 0;
+  /* Never shorter than what is on it (320 px wide, 130% text): the number never runs under the buttons. */
+  min-height: min-content;
   padding: var(--space-48) 0 var(--space-12);
   touch-action: none;
   -webkit-user-select: none;
@@ -52,7 +53,17 @@
 
 .title {
   margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-6);
   text-align: center;
+  color: var(--night-t2);
+  overflow-wrap: anywhere;
+}
+
+.titleName {
+  margin: 0;
   color: var(--night-t2);
   overflow-wrap: anywhere;
 }

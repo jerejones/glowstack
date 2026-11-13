@@ -392,11 +392,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
       // The other phone follows; Undo says what it takes back.
       await other.page.getByText('Warm white on Shed eave').waitFor({ timeout: 10_000 });
-      // A task screen not built yet (a look's own: its placeholder), moved to in the same document:
-      // the column to itself, one Close, and Close leads back.
+      // A task screen (a look's own, Adjust: WP6), moved to in the same document: named by the look, the
+      // column to itself, one Close, and Close leads back.
       const id = (await layers()).find((l) => !stackBefore.includes(l.id)).id;
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/' + encodeURIComponent(id));
-      await page.locator('main h1').filter({ hasText: 'Adjust' }).waitFor();
+      await page.locator('main h1').filter({ hasText: 'Warm white' }).waitFor();
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
       assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
       await page.getByRole('button', { name: 'Close' }).click();
@@ -626,9 +626,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(new Set(mine.filter((c) => c.name === 'look.change').map((c) => c.body.group)).size, 1, 'one drag, one undo group');
 
       // E7: a swipe on the card's title line takes it off; Undo puts it back, and the fake shows it again.
+      // It starts on that line left of the card's own controls there (its menu, and its arrow to Adjust),
+      // which take their own touches: a swipe never starts on one.
       const title = await card.getByText('Solid', { exact: true }).first().boundingBox();
       const cardBox = await card.boundingBox();
-      await drag(cardBox.x + cardBox.width - 90, title.y + title.height / 2, cardBox.x + 30, title.y + title.height / 2);
+      const ty = title.y + title.height / 2;
+      const controls = await card.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left)), ty);
+      await drag(Math.min(cardBox.x + cardBox.width - 90, controls - 16), ty, cardBox.x + 30, ty);
       await until(async () => !(await on()).some((l) => l.id === id), 'the swipe takes the look off');
       await page.getByRole('button', { name: /^Undo: / }).click();
       await until(async () => (await on()).some((l) => l.id === id), 'Undo puts it back');

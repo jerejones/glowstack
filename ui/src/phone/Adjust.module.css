@@ -113,10 +113,7 @@
 }
 
 .footer {
-  position: sticky;
-  bottom: 0;
   padding: var(--space-12) 0 var(--space-24);
-  background: linear-gradient(var(--bg-clear), var(--bg) var(--space-12));
 }
 
 .error {

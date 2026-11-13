@@ -61,8 +61,6 @@ const SAY = {
   answerFirst: 'Answer the question first.',
   siteFailed: (why: string) => `Speed could not be read: the house's settings did not load. ${why}`,
   tryAgain: 'Try again',
-  atMost: 'It is at 100%',
-  atLeast: 'It is at 0%',
   surface: (name: string) => `Dimmer for ${name}: drag up or down for brightness, left or right for speed`,
 };
 
@@ -234,9 +232,12 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
         {...surface}
         data-eyes-surface
       >
-        <Heading className={cx(text.cap, styles.title)}>
-          {look.name} · {look.place.name}
-        </Heading>
+        {/* The look's name is the screen's heading; its place is said beside it, on the same line. */}
+        <div className={cx(text.cap, styles.title)}>
+          <Heading className={cx(text.cap, styles.titleName)}>{look.name}</Heading>
+          <span aria-hidden="true">·</span>
+          <span>{look.place.name}</span>
+        </div>
         {/* The mode's own large line: how it works, or, where the person is looking, what did not take
             (WP6 review 1, S1). A refusal, a change not confirmed or a restart is said here, in words. */}
         {problem ? (
@@ -259,9 +260,9 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
         )}
         <div className={styles.middle}>
           <div className={styles.axis}>
-            <Arrow icon="up" label={SAY.brighter} disabled={bright >= 100 ? SAY.atMost : null} onPress={() => step('up')} />
+            <Arrow icon="up" label={SAY.brighter} onPress={() => step('up')} />
             <span className={styles.gap} />
-            <Arrow icon="down" label={SAY.dimmer} disabled={bright <= 0 ? SAY.atLeast : null} onPress={() => step('down')} below />
+            <Arrow icon="down" label={SAY.dimmer} onPress={() => step('down')} below />
           </div>
           <div data-eyes-column className={styles.column} style={vars({ '--at': `${bright}%`, '--look': colors?.length ? `linear-gradient(0deg, ${colors.map((c) => cssColor(...c)).join(', ')})` : 'var(--lit-warm)' })} aria-hidden="true">
             <span className={styles.lit} />
@@ -271,8 +272,8 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
             {rate && (
               <>
                 <div className={styles.pair}>
-                  <Arrow icon="left" label={SAY.slower} disabled={null} onPress={() => step('left')} bare />
-                  <Arrow icon="right" label={SAY.faster} disabled={null} onPress={() => step('right')} bare />
+                  <Arrow icon="left" label={SAY.slower} onPress={() => step('left')} bare />
+                  <Arrow icon="right" label={SAY.faster} onPress={() => step('right')} bare />
                 </div>
                 <span className={cx(text.h, styles.word)}>{SAY.speedName}</span>
                 <span id="eyes-speed" className={cx(text.h, styles.speed)} aria-live="polite">
@@ -311,17 +312,17 @@ function full(c: readonly [number, number, number]): [number, number, number] | 
 /**
  * An arrow of the screen: a button, so the keyboard and a screen reader
  * have each step. It changes the lights, so it reports through the kit's
- * guard and is inert with the link; its limit is a reason, said to
- * assistive technology (the screen has no room for a line under it).
+ * guard and is inert with the link. At a limit (100%, 0%) a press changes
+ * nothing; the arrow stays able, so nothing is disabled without its reason.
  */
-function Arrow({ icon, label, disabled, onPress, below = false, bare = false }: { icon: IconName; label: string; disabled: string | null; onPress: () => void; below?: boolean; bare?: boolean }) {
-  const g = useGated({ changesLights: true, disabled });
+function Arrow({ icon, label, onPress, below = false, bare = false }: { icon: IconName; label: string; onPress: () => void; below?: boolean; bare?: boolean }) {
+  const g = useGated({ changesLights: true });
   return (
     <Guarded guard={g.guard}>
       <AriaButton
         className={cx(text.h, styles.arrow, bare && styles.bare)}
         isDisabled={g.isDisabled}
-        aria-label={g.why ? `${label}: ${g.why}` : label}
+        aria-label={label}
         onPress={g.report(onPress)}
       >
         {!below && <Icon name={icon} size={26} />}

@@ -113,3 +113,15 @@ test('a light, a light path and a look\'s list of places are named by what they 
   assert.equal(name('look/7/place', null), 'Change where it is');
   assert.equal(pageTitle(pageOf(match(['light', '40']), 'light/40', null, 'phone')), 'A light', 'before the site');
 });
+
+// WP6's: a look's own screen (Adjust) and Eyes up are named by the look, and once it is gone by that; the
+// Stays on sheet over Adjust keeps its own title over a look that is on, and says the look is gone.
+test('Adjust, Eyes up and Stays on are named by the look, or that it is no longer on', () => {
+  const looks = [{ id: '7', name: 'Hearth glow' }];
+  const name = (path: string, l: typeof looks | null = looks) => pageTitle(pageOf(match(path.split('/')), path, SITE, 'phone', l));
+  assert.equal(name('look/7'), 'Hearth glow');
+  assert.equal(name('look/7/eyes-up'), 'Hearth glow');
+  assert.equal(name('look/7/time'), 'Stays on');
+  for (const gone of ['look/8', 'look/8/eyes-up', 'look/8/time']) assert.equal(name(gone), 'That look is no longer on', gone);
+  assert.equal(name('look/7', null), 'Adjust', 'before the looks are known, the route\'s own name');
+});
