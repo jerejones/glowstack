@@ -136,10 +136,11 @@
   padding: 0 var(--space-12) var(--space-16);
 }
 
-/* Two lines of two; a config look not changed here has "Edit in a try-on" across the second. */
+/* Two lines of two; a config look not changed here has "Edit in a try-on" across the second. A column
+ * is at least 8 rem wide, so with large text the buttons stack one to a line and no word breaks (review 1, S1). */
 .buttons {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: var(--space-12);
 }
 

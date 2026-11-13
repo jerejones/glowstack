@@ -1123,6 +1123,114 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // WP7, the phone finished, on the large site in practice mode: one phone. Each read is the one rendered read for
+  // a rule unit- and Go-tested elsewhere (the report lists them): until a time is the server's (R1:
+  // TestUntilATimeIsTheServersNextReading; tryon.test.ts atOf), the time sheet survives its try-on going (R2:
+  // timeSheet), a try-on's settings go to the try-on and are saved over its look (N1: subject.test.ts,
+  // TestATryOnsSettingsAreItsOwnUntilSaved), Manage looks at 200% text (S1: computed here, the only place it is),
+  // two sentences and Put all on, the practice bar, the card (no house) and This phone (?tools=off).
+  y2.test('WP7: until a time by the server\'s clock, the time sheet when its try-on goes, a try-on\'s color saved, Manage looks at 200%, the card and This phone', { skip }, async () => {
+    // A phone at the house (the large site's zone, glowstack.yaml's location) whose calendar is years ahead of the
+    // server's: what it sends must not carry its date (R1).
+    const ZONE = 'Europe/Amsterdam';
+    const ctx = await browser.newContext({ ...VIEWPORTS[0], timezoneId: ZONE });
+    const page = await ctx.newPage();
+    await ctx.clock.install({ time: new Date('2030-01-01T12:00:00Z') });
+    const seen = watch(page);
+    const answered = async (press, command = 'tryon.change') => {
+      const reply = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/do/${command}`));
+      await press();
+      await (await reply).finished();
+    };
+    const presets = async () => (await (await fetch(gs.url + '/api/v1/presets')).json()).presets;
+    try {
+      await page.goto(`${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
+      await live(page);
+      // The practice bar (P10a): the server sends nothing to the lights here.
+      assert.match(await page.locator('[data-practice]').first().innerText(), /Practice mode: the real lights are not connected/);
+
+      // R1: until 23:30, chosen on a phone whose date is 2030; the try-on holds the server's next 23:30.
+      await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
+      await page.getByLabel('Until').fill('23:30');
+      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await page.locator('[data-part="time"][data-time="at"]').waitFor();
+      const until = Date.parse(await page.evaluate(() => window.glowstack.mine().tryon.looks[0].lifetime.until));
+      const now = Date.now();
+      assert.ok(until > now && until <= now + 24 * 3600_000, `until a time is the server's next 23:30, not the phone's: ${new Date(until).toISOString()} at ${new Date(now).toISOString()}`);
+      assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(until), '23:30', "23:30 on the site's clock");
+      assert.match(await page.locator('[data-part="time"]').innerText(), /until 11:30\s?pm/i, 'the sentence says the moment the server chose');
+
+      // R2: the try-on goes while the time sheet is open (as a restart or another tab does): the app stays, and says so.
+      await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
+      await page.getByRole('radio', { name: '10 minutes' }).waitFor();
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.locator('dialog[open]').getByText('Nothing is being tried on').waitFor();
+      assert.ok(await page.locator('main h1').count(), 'the screen under the sheet is still drawn');
+      assert.deepEqual(seen.errors.filter((e) => /Minified React error|pageerror/.test(e)), [], 'no error took the app down');
+      await page.keyboard.press('Escape');
+
+      // N1: a saved look's color, edited in a try-on (the settings screens' cool context), then saved over the look.
+      await page.goto(`${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
+      await live(page);
+      const houseBefore = (await layers()).map((l) => l.id).sort();
+      await reach(page, () => page.getByRole('button', { name: /^Signal amber's settings/ }).click({ timeout: 2_000 }), /\/try\/more$/);
+      await page.getByText('Trying on · this screen only').waitFor();
+      await reach(page, () => page.getByRole('button', { name: /^Color\b/ }).first().click({ timeout: 2_000 }), /\/try\/setting$/);
+      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.color === '#00ff40');
+      assert.deepEqual((await layers()).map((l) => l.id).sort(), houseBefore, 'a try-on\'s setting reaches nothing on the house');
+      await page.keyboard.press('Escape');
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await page.getByRole('button', { name: 'More for Signal amber' }).click();
+      await page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ }).click();
+      await answered(() => page.getByRole('dialog').getByRole('button', { name: 'Save' }).click(), 'looks.save');
+      assert.equal((await presets()).find((p) => p.id === 'signal-amber')?.params?.color, '#00ff40', 'the library keeps the color chosen in the try-on');
+
+      // Two sentences: the second its own block, and one press puts both on.
+      await answered(() => page.evaluate(() => window.glowstack.send('tryon.add', { look: 'quiet-blue' })), 'tryon.add');
+      await page.locator('[data-item]').nth(1).waitFor();
+      assert.equal(await page.locator('[data-item]').count(), 2);
+      assert.match(await page.getByRole('button', { name: /^Put 2 looks on the house/ }).innerText(), /Put all 2 on \(practice\)/);
+
+      // S1: Manage looks at 200% text: the open row's buttons each keep their words on one line.
+      await page.goto(`${gs.url}/v2/looks/manage`);
+      await page.getByRole('textbox', { name: 'Search looks' }).fill('signal amber');
+      await page.getByRole('button', { name: /^Signal amber: show what you can do with it$/ }).click();
+      const row = page.locator('[data-manage="signal-amber"]');
+      await row.getByText('Changed here').waitFor();
+      assert.equal(await row.getByRole('button', { name: 'Delete' }).count(), 0, 'a config look has no Delete');
+      await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+      const broken = await row.locator('button').evaluateAll((bs) => bs.filter((b) => {
+        const w = b.querySelector('span');
+        if (!w || !w.textContent.trim()) return false;
+        const line = parseFloat(getComputedStyle(w).lineHeight);
+        return w.getBoundingClientRect().height > line * 1.5 && !w.textContent.includes(' ');
+      }).map((b) => b.textContent.trim()));
+      assert.deepEqual(broken, [], 'no one-word button breaks its word at 200%');
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+
+      // The card: no house (no three.js), its arrows open Glowstack apart, its menu takes off.
+      const asked = [];
+      page.on('request', (r) => asked.push(r.url()));
+      await page.goto(`${gs.url}/v2/card`);
+      await page.getByRole('link', { name: 'Open Glowstack' }).waitFor();
+      assert.equal(await page.getByRole('link', { name: 'Open Glowstack' }).getAttribute('target'), '_blank');
+      assert.equal(await page.evaluate(() => typeof window.__THREE__), 'undefined', 'the card loads no three.js');
+      assert.ok(!asked.some((u) => /\/assets\/(house|HouseStage|three)[-.]/.test(u)), 'the card fetches no house');
+
+      // This phone: ?tools=off is kept, and the screen is reached from Tonight's header.
+      await page.goto(`${gs.url}/v2/?tools=off`);
+      await page.getByRole('link', { name: 'This phone' }).click();
+      await page.waitForURL(/\/v2\/device$/);
+      assert.equal(await page.getByRole('switch', { name: 'Owner tools on this phone' }).getAttribute('aria-checked'), 'false');
+      assert.deepEqual(seen.errors.filter((e) => !/net::ERR_ABORTED|status of 409/.test(e)), []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
   // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
   // with a new id, are each red there.
