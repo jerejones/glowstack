@@ -17,7 +17,29 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
+
+/**
+ * topics opens one socket to a server as a screen of its own and keeps the newest copy of every topic:
+ * { get(name), close() }. It sends nothing but the socket's own messages, so it changes nothing.
+ */
+async function topics(url) {
+  const s = await (await fetch(url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: 'Test probe' }) })).json();
+  const ws = new WebSocket(url.replace(/^http/, 'ws') + '/api/ui/v1/ws?session=' + s.session);
+  const kept = {};
+  let first;
+  const ready = new Promise((ok) => (first = ok));
+  ws.onmessage = (m) => {
+    if (typeof m.data !== 'string') return;
+    const d = JSON.parse(m.data);
+    if (d.type === 'state') {
+      Object.assign(kept, d.topics);
+      first();
+    }
+  };
+  await ready;
+  return { get: (name) => kept[name], close: () => ws.close() };
+}
 
 // Its tests share the browser, each with a server of its own: they run side by side.
 describe('the try-on', { concurrency: 16 }, () => {
@@ -37,6 +59,8 @@ describe('the try-on', { concurrency: 16 }, () => {
   // /prefix (gs.px); the amber line the large site's, whose list of dimmers is the longest. gs is the
   // server of the test running now.
   const c1 = ownServers(async () => prefixed(await startGlowstack(SMALL, { fakes: true })));
+  // WP4's case: the small site with its fakes, no proxy.
+  const w4 = ownServers(() => startGlowstack(SMALL, { fakes: true }));
   const y2 = ownServers(() => startGlowstack());
   const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { return y2.gs[key]; } } });
   let browser, site, small;
@@ -185,14 +209,14 @@ describe('the try-on', { concurrency: 16 }, () => {
     const seen = watch(page);
     const otherSeen = watch(other.page);
     try {
-      // The other phone loads at a deep path behind the proxy (a sheet over Tonight), and asks for a phone's session.
-      const place = small.places.find((p) => p.id === 'porch') ?? small.places[1];
+      // The other phone loads at a deep path behind the proxy (a sheet over Tonight: the Dimmers sheet; a
+      // place is a screen of its own, WP4's P5.1, read in the WP4 case below), and asks for a phone's session.
       const session = other.page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/sessions'));
-      await other.page.goto(`${base}place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+      await other.page.goto(`${base}dimmers`, { waitUntil: 'load' });
       assert.equal(JSON.parse((await session).postData()).device, 'phone', 'the session says the shell the page shows');
-      await other.page.locator('dialog[open] h2').filter({ hasText: place.name }).waitFor();
+      await other.page.locator('dialog[open] h2').filter({ hasText: 'Dimmers' }).waitFor();
       // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
-      assert.deepEqual(await other.page.locator('main h1').allInnerTexts(), ['Tonight'], 'Tonight stays under the place\'s sheet');
+      assert.deepEqual(await other.page.locator('main h1').allInnerTexts(), ['Tonight'], 'Tonight stays under the Dimmers sheet');
       // main.tsx hands the page's events to the link: pageshow makes it unsure until the hub answers again.
       const woke = await other.page.evaluate(async () => {
         while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
@@ -493,6 +517,177 @@ describe('the try-on', { concurrency: 16 }, () => {
     } finally {
       ctl('bri', '1');
       for (const z of site.zones) ctl('bri', z.id, '1');
+    }
+  });
+
+  // WP4 (P4a, P4b, P5, P8; reviews 1 and 2): what a phone does with what is on, once each, on one page
+  // load, against the fakes. The rules are unit and Go tests': the swipe (swipe.test.ts), a drag's
+  // changes and its cut (live.test.ts), the card's forms (tonight.test.ts), others' tags (others.test.ts),
+  // what a place and the light path draw of the server's claim (why.test.ts, claim.test.ts), the claims
+  // themselves (internal/uiapi: why_test.go, review2_here_test.go). This holds that the page wires each
+  // of them, and the values only a browser works out (touch-action, a target's size).
+  w4.test('WP4: a card drags and swipes, a dimmer cut short shows the server\'s, the light path fixes a dimmer and says what is measured, a place says the server\'s words', { skip }, async () => {
+    const g = w4.gs;
+    const ctl4 = (...args) => execFileSync(glowctlBin(), ['--server', g.url, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+    const on = async () => (await (await fetch(g.url + '/api/v1/layers')).json()).layers;
+    const why = async (q) => (await fetch(`${g.url}/api/ui/v1/why?${q}`)).json();
+    const probe = await topics(g.url);
+    const version = () => probe.get('house')?.version;
+    /** measured is the server's answer for q once it is measured at the house's version now. */
+    const measured = async (q) => {
+      let w;
+      await until(async () => {
+        w = await why(q);
+        return w.version === version() && w.shows !== 'unknown' && (w.looks ?? []).every((l) => l.shows !== 'unknown');
+      }, `a measured answer for ${q}`);
+      return w;
+    };
+    const eave = async () => {
+      const strip = small.strips.find((s) => s.id === PLACE);
+      const c = small.controllers[strip.controller];
+      const res = await fetch(`http://127.0.0.1:${g.fakeBase + strip.controller}/frame`);
+      const ch = Number(res.headers.get('X-Channels')) || 3;
+      const b = new Uint8Array(await res.arrayBuffer());
+      const o = (Math.floor((strip.first + strip.last) / 2) - c.first) * ch;
+      return [b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0];
+    };
+    const id = /pushed layer (\S+):/.exec(ctl4('push', 'shed', 'solid', 'color="#ff9a40"', 'fade_in=0', 'fade_out=0'))?.[1];
+    assert.ok(id, 'glowctl said which layer');
+    const zone = small.zones.find((z) => z.place === 'everything' || z.id === 'front');
+    const ctx = await browser.newContext(VIEWPORTS[0]);
+    const link = await socketSwitch(ctx);
+    const page = await ctx.newPage();
+    const sent = [];
+    page.on('request', (r) => {
+      const m = /\/api\/ui\/v1\/do\/([\w.]+)$/.exec(new URL(r.url()).pathname);
+      if (m && r.method() === 'POST') sent.push({ name: m[1], body: r.postDataJSON() });
+    });
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+    const drag = async (x0, y0, x1, y1, { hold = false } = {}) => {
+      await touch('touchStart', x0, y0);
+      for (let k = 1; k <= 8; k++) await touch('touchMove', x0 + ((x1 - x0) * k) / 8, y0 + ((y1 - y0) * k) / 8);
+      if (!hold) await touch('touchEnd');
+    };
+    try {
+      await page.goto(g.url + '/v2/', { waitUntil: 'load' });
+      await live(page);
+      const card = page.locator(`li[data-look="${id}"]`);
+      const strip = card.getByRole('slider', { name: /^Brightness of / });
+      await strip.waitFor();
+
+      // M1, as the browser gives it: the card pans up and down and takes sideways drags (its swipe), the strip's grip
+      // drags sideways, and the strip owns its touches, so a drag on it never reaches the swipe (swipe.test.ts).
+      const actions = await touchActions(page);
+      assert.ok(actions.includes("a range's grip: pan-y"), `the strip's grip: ${actions}`);
+      assert.ok(actions.some((a) => a.startsWith('<div') && a.endsWith(': pan-y') && !a.startsWith("a range's")), `the card's swipe: ${actions}`);
+      assert.equal(await strip.evaluate((e) => !!e.closest('[data-own-touch]')), true, 'the strip owns its touches');
+
+      // E3 and M1: a touch drag on the strip, from its track, changes the brightness and never takes the look off.
+      const box = await strip.boundingBox();
+      const y = box.y + box.height / 2;
+      const n0 = sent.length;
+      await drag(box.x + box.width * 0.9, y, box.x + box.width * 0.3, y);
+      await until(async () => (await on()).find((l) => l.id === id)?.params?.brightness < 0.6, 'the drag reaches the house');
+      const mine = sent.slice(n0);
+      assert.deepEqual(mine.filter((c) => c.name === 'look.take_off'), [], 'a drag took the look off');
+      assert.equal(new Set(mine.filter((c) => c.name === 'look.change').map((c) => c.body.group)).size, 1, 'one drag, one undo group');
+
+      // E7: a swipe on the card's title line takes it off; Undo puts it back, and the fake shows it again.
+      const title = await card.getByText('Solid', { exact: true }).first().boundingBox();
+      const cardBox = await card.boundingBox();
+      await drag(cardBox.x + cardBox.width - 90, title.y + title.height / 2, cardBox.x + 30, title.y + title.height / 2);
+      await until(async () => !(await on()).some((l) => l.id === id), 'the swipe takes the look off');
+      await page.getByRole('button', { name: /^Undo: / }).click();
+      await until(async () => (await on()).some((l) => l.id === id), 'Undo puts it back');
+      await until(async () => warm(await eave()), 'the fake shows it again');
+
+      // S2: the whole house changed from the command line: the Dimmers pill says who.
+      ctl4('bri', '0.8');
+      await page.getByRole('heading', { name: /^On the house/ }).locator('xpath=..').getByText(/Command line · just now/).waitFor({ timeout: 10_000 });
+      ctl4('bri', '1');
+
+      // M3: a dimmer drag cut short by a lost link ends; once back, the row shows the server's value.
+      await page.getByRole('button', { name: /^Dimmers/ }).click();
+      const row = page.getByRole('slider', { name: `${zone.name} dimmer` });
+      await row.waitFor();
+      const r = await row.boundingBox();
+      await drag(r.x + r.width * 0.95, r.y + r.height / 2, r.x + r.width * 0.5, r.y + r.height / 2, { hold: true });
+      await until(async () => Number(await row.inputValue()) < 80, 'the thumb follows the drag');
+      await link.down();
+      await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false');
+      await touch('touchEnd');
+      ctl4('bri', zone.id, '0.3');
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await live(page);
+      await until(async () => (await row.inputValue()) === '30', `the row shows the server's 30%, not ${await row.inputValue()}`);
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/');
+
+      // R1 and E9: the zone at 0%: the card's line is the server's. It opens the light path, whose words are the
+      // server's measured answer; its fix sets the dimmer it shows (dimmer.set) and the path says "Checking…" until
+      // a measurement after the fix, then what that says (R2), with no reload; the fake lights.
+      const v0 = version();
+      ctl4('bri', zone.id, '0');
+      await until(async () => version() !== v0 && probe.get('house').looks.find((l) => l.id === id)?.not_showing, 'the server says why it is not showing');
+      const ns = probe.get('house').looks.find((l) => l.id === id).not_showing;
+      const amber = card.getByRole('link', { name: /^Not showing: / });
+      await until(async () => (await amber.count()) === 1 && (await amber.innerText()).trim() === `Not showing: ${ns.text}`, `the card says "Not showing: ${ns.text}"`);
+      await page.evaluate(() => (window.__same = true));
+      await amber.click();
+      const before = await measured(`look=${id}`);
+      const says = page.locator('[data-claim][data-version]').first();
+      await until(async () => (await says.count()) === 1 && (await says.innerText()).trim() === before.says, `the path says ${before.says}`);
+      const fix = before.steps[before.first].fix;
+      const at = version();
+      const n1 = sent.length;
+      await page.getByRole('button', { name: fix.text, exact: true }).click();
+      await until(async () => version() !== at, 'the fix changes the house');
+      const after = await measured(`look=${id}`);
+      assert.equal(after.shows, 'all');
+      await until(async () => (await says.getAttribute('data-version')) === after.version && (await says.innerText()).trim() === after.says, `the path says ${after.says}`);
+      assert.deepEqual(sent.slice(n1).map((c) => [c.name, c.body.zone, c.body.level]), fix.raises.map((x) => ['dimmer.set', x.zone, x.to]), 'the fix sends the dimmers it shows');
+      assert.equal(await page.evaluate(() => window.__same), true, 'no reload');
+      // lit at all: the look's level, dragged above, times the dimmer as the fix set it
+      await until(async () => (await eave()).some((c) => c > 0), 'the fake lights');
+
+      // R1 and P5: the list of places leads to a place; each look's line there is the server's claim over exactly
+      // its lights, before and after a setting changes; the place's line is the server's.
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/');
+      await page.getByRole('button', { name: 'Places', exact: true }).click();
+      await page.getByRole('button', { name: /^Shed\b/ }).first().click();
+      await page.waitForURL(/\/v2\/place\/shed$/);
+      const here = page.locator(`li[data-look="${id}"] [data-claim]`);
+      const shows = async (text) => {
+        const w = await measured('place=shed');
+        assert.equal(w.looks.find((l) => l.id === id)?.text, text, `the server says ${text}`);
+        await until(async () => (await here.count()) === 1 && (await here.innerText()).trim() === text, `the place says ${text}`);
+        return w;
+      };
+      await shows('Shows here.');
+      ctl4('edit', id, 'color="#000000"');
+      const black = await shows('Dark here.');
+      await page.getByText(black.says, { exact: true }).waitFor();
+      ctl4('edit', id, 'color="#ff9a40"');
+      await shows('Shows here.');
+      // Close is Back to the screen that opened it (router.ts, closeTo): the list, then Tonight.
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/places');
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await page.waitForURL(g.url + '/v2/');
+
+      // S1: a look that has gone: its light path leads back to Tonight by a 44 px target.
+      ctl4('rm', id);
+      await until(async () => !(await on()).some((l) => l.id === id), 'the look is off');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${id}`);
+      const back = page.getByRole('link', { name: 'Go to Tonight' });
+      await back.waitFor();
+      assert.ok((await back.boundingBox()).height >= 44, 'the way back is 44 px tall');
+    } finally {
+      probe.close();
+      await ctx.close();
     }
   });
 

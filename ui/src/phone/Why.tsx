@@ -36,6 +36,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from './claim.ts';
+import { flowTo } from './why.ts';
 import { useSite } from './useSite.ts';
 import styles from './Why.module.css';
 import text from '../styles/type.module.css';
@@ -170,9 +171,8 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
     const s = site?.strips?.find((x) => x.id === id);
     return s ? [[s.first, s.last] as [number, number]] : [];
   });
-  // The light flows down the path only on a measured answer: not known is never drawn as lit (decision 20).
-  // Dark with no step to blame: it reaches the last step, the house, and no further.
-  const flow = !w || w.shows === 'unknown' ? 0 : w.first < 0 && w.shows !== 'all' ? steps.length - 1 : w.first;
+  // The light flows down the path only on a measured answer (why.ts).
+  const flow = w ? flowTo(w, steps.length) : 0;
   // The house is drawn from the start, so nothing under it moves when the path arrives.
   return (
     <div className={cx(styles.screen)}>

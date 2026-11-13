@@ -2483,9 +2483,8 @@ Numbered by slice, so slices built side by side never collide.
   `restart.test.mjs` reads it as drawn, on a screen too short for the favorites to be pushed down). With no favorites the row is
   "Looks" and the first six (plan 3.7; "Choose favorites" comes with
   managing looks, P9a).
-- **P1.4. A card's brightness is a still picture until its controls
-  load** (P4a.1): the look's dots at rest, lit to its level, and the
-  number. Nothing links to Adjust (a placeholder until P6a).
+- **P1.4. A card's brightness is its strip from the first paint**
+  (P4a.1). Nothing links to Adjust (a placeholder until P6a).
 - **P2.1. Thumbnails are drawn from the sprite** (`api/thumbs.ts`,
   `app/Thumb.tsx`): a tile is a grid of dots, each row the strip one
   frame later, so the pattern's movement reads as it travels; one
@@ -2610,17 +2609,15 @@ Numbered by slice, so slices built side by side never collide.
     and that the house holds exactly that or nothing new, read from the
     server.
 
-- **P4a.1. A card's controls load after the first paint**
-  (`phone/CardControls.tsx`, lazy). Tonight's first load draws each card
-  with its still picture (P1.4) and a "more" button that is disabled
-  ("Loading…") for that moment; the strip and the menu replace them in
-  place, the same size. The house's frame (`phone/LazyHouse.tsx`) and the
-  sheet's frame load the same way, each through WP3's `phone/later.ts`
-  (preloaded once the page is idle; a load that fails leaves its
-  stand-in: a card its still picture, the house its gray outline, a
-  screen "couldn't be loaded"), so a restart's first state that brings a
-  card whose controls were never loaded cannot take the screen down.
-  About 1 kB of the 200 kB first load was left at WP4's tip.
+- **P4a.1. A card's controls are in Tonight's first load**
+  (`phone/CardControls.tsx`): the strip and the menu draw with the card,
+  never a still picture swapped for them a moment later. They were loaded
+  after the first paint while the first load was held under 200 kB;
+  decision 23 made the size watched, not a limit, and they came back
+  (251.3 kB at WP4's tip after `main`'s merge of 2026-11-13). The house's
+  frame (`phone/LazyHouse.tsx`) stays out of the first load, as three.js
+  must, through WP3's `phone/later.ts` (a load that fails leaves the
+  house's gray outline).
 - **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
   thumb's value is shown while it is down and until the store's version
   holds the last change sent; at most one change is in flight, the
@@ -2652,7 +2649,9 @@ Numbered by slice, so slices built side by side never collide.
   from its own gesture through the kit's `useGated`: none for a touch that
   starts while the link is not live, and losing the link voids a swipe
   under way, so lifting after the link is back takes nothing off
-  (`ui/e2e/cards-gestures.test.mjs`). The card collapses at
+  (`phone/swipe.ts`, unit-tested; the touch-action the browser computes
+  and one drag and one swipe on a card are `tryon.test.mjs`'s WP4 case).
+  The card collapses at
   once and stays collapsed until the house no longer has the look; a
   refusal brings it back with the words at the card. "Change where it
   is" opens the list of places in its second form (`/look/{id}/place`);

@@ -48,6 +48,7 @@ import type { PickEvent } from '../house/house.ts';
 import { WORDS } from './tryWords.ts';
 import { aboutPlace, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from './claim.ts';
+import { placeLine } from './why.ts';
 import { thumbFor } from './Tonight.tsx';
 import { UndoButton } from './UndoButton.tsx';
 import { useSite } from './useSite.ts';
@@ -216,7 +217,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   // them, with the first step that stops its light and a dark strip whose light path explains it.
   const why = claim.kind === 'ok' ? claim.why : null;
   const lookClaim = (id: string) => (why?.looks ?? []).find((l) => l.id === id) ?? null;
-  const darkStrip = why?.dark_strips?.[0] ?? why?.unknown_strips?.[0] ?? null;
+  const line = placeLine(claim);
 
   const go = (to: string) => navigate(to, { replace: true });
   const onPick = (e: PickEvent) => {
@@ -303,21 +304,21 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
             </li>
           ))}
         </ul>
-        {/* The place's own line: the server's sentence, with the first step that stops its light (WP4 review 2, R1). */}
-        {!why ? (
+        {/* The place's own line: the server's sentence, with the first step that stops its light (why.ts, placeLine). */}
+        {line.kind === 'checking' ? (
           <p className={cx(text.b, styles.about)} data-claim="checking">
             {CHECKING}
           </p>
         ) : (
-          why.shows !== 'all' && (
+          line.kind !== 'none' && (
             <>
-              <p className={cx(text.b, why.shows === 'unknown' ? styles.about : styles.darkLine)} data-claim={why.shows} data-version={why.version}>
-                {why.says}
+              <p className={cx(text.b, line.kind === 'unknown' ? styles.about : styles.darkLine)} data-claim={line.kind} data-version={line.version}>
+                {line.says}
               </p>
-              {darkStrip && (
-                <Link to={pathTo('why-strip', { strip: darkStrip })} className={cx(text.b, styles.why)}>
+              {line.why && (
+                <Link to={pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
                   <Icon name="alert" size={18} />
-                  {why.shows === 'unknown' ? SAY.whyUnknown : SAY.whyDark}
+                  {line.why.asks === 'unknown' ? SAY.whyUnknown : SAY.whyDark}
                 </Link>
               )}
             </>

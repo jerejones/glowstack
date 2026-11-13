@@ -65,6 +65,10 @@ test('every path in the plan\'s table has its own name in each shell, and the do
     ['dimmers', 'Dimmers', 'Dimmers'],
     ['why/look/1', 'Why is it dark?', 'Why is it dark?'],
     ['why/strip/porch-rail', 'Why is it dark?', 'Why is it dark?'],
+    // WP4's (the deleted shells case's rows): one light, the list of places, a look's list of places.
+    ['light/40', 'A light', 'A light'],
+    ['places', 'Places', 'Places'],
+    ['look/1/place', 'Change where it is', 'Change where it is'],
     ['shows/1', 'Show editor', 'Show editor'],
     ['workshop', 'Workshop', 'Workshop'],
     ['workshop/health/power', 'Health', 'Health'],

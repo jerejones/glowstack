@@ -90,10 +90,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           break;
         }
         if (m.route.name === 'place' || m.route.name === 'light') {
-          const pixel = m.route.name === 'light' ? Number(m.params['pixel']) : null;
+          const pixel = m.route.name === 'light' ? Number(m.params.pixel) : null;
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params['place'] ?? ''} strip={m.query['strip']} />}
+              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params.place ?? ''} strip={m.query.strip} />}
             </Suspense>
           );
           break;
@@ -155,7 +155,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'why-look' || m.route.name === 'why-strip') {
           screen = (
             <Suspense fallback={<Shape kind="picture" />}>
-              <WhyScreen key={loc.path} look={m.params['look']} strip={m.params['strip']} />
+              <WhyScreen key={loc.path} look={m.params.look} strip={m.params.strip} />
             </Suspense>
           );
           break;
@@ -164,7 +164,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker form={form} look={m.params['look']} />
+              <PlacePicker form={form} look={m.params.look} />
             </Suspense>
           );
           break;

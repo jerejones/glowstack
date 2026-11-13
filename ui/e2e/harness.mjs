@@ -169,8 +169,7 @@ async function fakesUp(url, fake, flags, said) {
  * output goes to fakewled on loopback, started with the site's
  * fake/fakewled.flags (on the large site three controllers never answer),
  * as scripts/dev.sh does; without, there is no output. It resolves to
- * { url, stop }. opts.wled runs the zones' WLED devices on free loopback
- * ports, their addresses by zone from the result's wled().
+ * { url, stop }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -204,7 +203,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   }
   const child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
-    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', opts.wled ? '127.0.0.1:0' : 'off', '--fps', String(fps),
+    '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
   const orphan = () => child.kill('SIGKILL');
@@ -246,14 +245,8 @@ export async function startGlowstack(site = SITE, opts = {}) {
     }
     process.off('exit', orphan);
   };
-  // With opts.wled, the zones' WLED devices listen on free loopback ports: wled()[zone] is each one's address.
-  const wled = () => {
-    const at = {};
-    for (const m of log.matchAll(/msg="wled device listening" .*?zone=(\S+) .*?addr=(\S+)/g)) at[m[1]] = 'http://' + m[2];
-    return at;
-  };
   // fakeBase: controller i's fake answers HTTP on 127.0.0.1:fakeBase+i (GET /frame is what it shows).
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base };
 }
 
 /**
@@ -580,27 +573,4 @@ export async function socketSwitch(ctx) {
     },
     up: () => { isUp = true; },
   };
-}
-
-/**
- * topics opens one socket to an instance as a screen of its own and keeps
- * the newest copy of every topic: { get(name), close() }. It sends nothing
- * but the socket's own messages, so it changes nothing.
- */
-export async function topics(url) {
-  const s = await (await fetch(url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: 'Test probe' }) })).json();
-  const ws = new WebSocket(url.replace(/^http/, 'ws') + '/api/ui/v1/ws?session=' + s.session);
-  const kept = {};
-  let first;
-  const ready = new Promise((ok) => (first = ok));
-  ws.onmessage = (m) => {
-    if (typeof m.data !== 'string') return;
-    const d = JSON.parse(m.data);
-    if (d.type === 'state') {
-      Object.assign(kept, d.topics);
-      first();
-    }
-  };
-  await ready;
-  return { get: (name) => kept[name], close: () => ws.close() };
 }

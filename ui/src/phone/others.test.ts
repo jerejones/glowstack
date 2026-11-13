@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { live, marks, tagText, TAG_MS } from './others.ts';
+import { held, live, marks, tagOf, tagText, TAG_MS } from './others.ts';
 import type { Change } from '../api/types.gen.ts';
 
 const change = (what: string, ids: string[], by: Change['by']): Change => ({ v: 1, at: '', what, ids, by, text: '' });
@@ -40,4 +40,15 @@ test('a tag lasts a minute, and the newest mark wins', () => {
 test('the whole house changed elsewhere arrives with no ids: it marks the whole house\'s dimmer', () => {
   const got = marks([change('dimmer', [], { kind: 'cli', label: 'Command line' })], 'Phone 2', 7);
   assert.deepEqual(got, [{ kind: 'dimmer', id: '', label: 'Command line', at: 7 }]);
+});
+
+test('E4: a new tag waits while a control is dragged, and the one shown before stays; it says who for a minute', () => {
+  const old = { kind: 'look', id: '1', label: 'Command line', at: 1000 } as const;
+  const fresh = { kind: 'look', id: '1', label: 'Home Assistant', at: 5000 } as const;
+  assert.equal(held(old, fresh, true), old, 'a thumb is down: the old tag stays');
+  assert.equal(held(null, fresh, true), null, 'a thumb is down: no new tag');
+  assert.equal(held(old, fresh, false), fresh, 'the thumb is up: the new tag');
+  assert.equal(tagOf(fresh, 5000 + TAG_MS - 1), 'Home Assistant');
+  assert.equal(tagOf(fresh, 5000 + TAG_MS), null, 'after a minute, none');
+  assert.equal(tagOf(null, 0), null);
 });
