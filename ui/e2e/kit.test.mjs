@@ -168,6 +168,11 @@ describe('the controls kit', () => {
       await field.waitFor({ state: 'detached' });
       if (!/^4\.5 meters/.test(await slider.getAttribute('aria-valuetext'))) problems.push('Escape applied');
       if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Escape: ${await focused()}`);
+      // A stepper's button pressed steps once, with the permit its press took (pressRepeat.ts holds the rule).
+      const band = page.getByRole('group', { name: 'Band width', exact: true });
+      const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
+      await band.getByRole('button', { name: /^One more/ }).click();
+      await page.waitForFunction((was) => [...document.querySelectorAll('[aria-label$="Type a number"]')].some((b) => b.getAttribute('aria-label') !== was && b.closest('[aria-label="Band width"]')), was);
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
       await page.setViewportSize({ width: 1440, height: 900 });
       const more = page.getByRole('button', { name: 'More filters', exact: true });
