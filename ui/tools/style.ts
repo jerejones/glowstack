@@ -67,7 +67,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
-import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
+import { field, idText, isFunction, keyName, list, parseTree, parseTrees, str, SyntaxKind, tagName, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
 export const TOKENS_FILE = 'src/styles/tokens.css';
 
@@ -1438,6 +1438,147 @@ export function pageProblems(html: string, manifest: string | null, tokens: Map<
   return problems;
 }
 
+/**
+ * The presses that send a command from a plain press, not from a gesture,
+ * by file (under src/) and command, and why each is not a gesture: one
+ * press, one completed command, nothing dragged, nothing to retire
+ * (senderProblems). `*` names a file's press of a command it is handed.
+ */
+export const PLAIN_PRESSES: Record<string, string> = {
+  'main.tsx *': "the end-to-end harness's own hook on window (test hooks): no control sends through it",
+  'phone/Adjust.tsx tryon.start': "the menu's Try it on this screen first: one press starts a try-on",
+  'phone/Adjust.tsx conflict.settle': 'Keep theirs or Put mine back: one press settles the conflict shown (decision 19)',
+  'phone/Adjust.tsx look.take_off': 'Take off: one press takes the look off',
+  'phone/Adjust.tsx look.change': "Stays on's sheet: one press of a choice sets the look's lifetime",
+  'phone/CardControls.tsx looks.save': "the save dialog's Save: one press keeps the look in Looks, and changes no light",
+  'phone/Place.tsx look.take_off': "a place's Take off: one press",
+  'phone/Place.tsx quick_light': "a place's quick light: one press of a choice",
+  'phone/PlacePicker.tsx look.change': 'a place chosen in the list: one press moves the look (E6)',
+  'phone/Tonight.tsx look.take_off': "a card's Take off (its menu or its swipe let go): one completed command",
+  'phone/TryOn.tsx tryon.start': 'the try-on starting from a look or a link: one command when the screen opens',
+  'phone/UndoButton.tsx undo': 'Undo: one press undoes the step it names (decision 19)',
+  'phone/Why.tsx dimmer.set': "Why is it dark's raise: one press sets each dimmer it names, one undo step",
+  'phone/lock.ts tryon.change': "a part of the try-on's sentence chosen (its look, its place, its time): one press of a choice",
+  'phone/lock.ts dimmer.set': "the try-on's raise: one press sets each dimmer it names, one undo step",
+  'phone/lock.ts tryon.clear': "the try-on's X: one press drops the try-on",
+  'phone/putting.ts tryon.put_on': 'Put on: one press puts the try-on on (decision 19)',
+};
+
+/** The functions of api/client.ts that send a command, and the transport files that may call them freely. */
+const COMMAND_SENDS = new Set(['act', 'press', 'pressAct', 'send']);
+const TRANSPORT = new Set(['src/api/client.ts', 'src/api/commands.ts']);
+/** The one sender's entry points (decision 27): a press made inside their arguments is the sender's to send. */
+const SENDER_ENTRIES: [string, RegExp][] = [['createSender', /(^|\/)api\/sender(\.ts)?$|^\.\/sender(\.ts)?$/], ['useLive', /(^|\/)app\/useLive(\.ts)?$|^\.\/useLive(\.ts)?$/]];
+
+/**
+ * senderProblems: the rule that holds the one path for a gesture's values
+ * (decision 27; WP6 review 3), beside the guard rule, read from
+ * TypeScript's tree, failing closed:
+ *
+ *  (a) nothing under src/ sends a command from a gesture except through
+ *      the one sender (api/sender.ts). Every call of api/client.ts's act,
+ *      press, pressAct or send is made inside the arguments of
+ *      createSender or useLive (the press the sender sends), or is listed
+ *      in PLAIN_PRESSES by its file and command with why it is a plain
+ *      press, not a gesture. A command named by a value must be listed
+ *      with `*`. commands.ts's newest, the queue, is made only by the
+ *      sender (api/sender.ts).
+ *  (b) a component that takes an end takes a cancel and passes it on: a
+ *      function whose props take onChangeEnd, or an onChange with a
+ *      parameter named end, destructures onChangeCancel (or onCancel) and
+ *      uses it; an element given onChangeEnd, or an onChange whose
+ *      function has a parameter named end, is given onChangeCancel (or
+ *      onCancel); an object with onChangeEnd has onChangeCancel, and one
+ *      with onEnd (a pointer drag's) has onCancel.
+ *
+ * It returns the problems and the PLAIN_PRESSES keys it used.
+ */
+export function senderProblems(file: string, t: Tree, plain: Record<string, string> = PLAIN_PRESSES): { problems: string[]; used: Set<string> } {
+  const K = SyntaxKind;
+  const problems: string[] = [];
+  const used = new Set<string>();
+  const at = (n: Node, text: string) => problems.push(`${file}:${t.line(n)}: ${text}`);
+  const rel = file.replace(/^src\//, '');
+  const calls = t.all.filter((n) => n.kind === K.CallExpression);
+  const imported = (c: Node | undefined, names: Set<string> | string, from: RegExp) => {
+    const callee = unwrap(field(c, 'expression'));
+    if (callee?.kind !== K.Identifier) return null;
+    const imp = t.importOf(callee);
+    if (!imp || !from.test(imp.from)) return null;
+    return (typeof names === 'string' ? imp.name === names : names.has(imp.name)) ? imp.name : null;
+  };
+  const enclosingTop = (n: Node) => ancestorsOf(n).find((a) => a.parent === t.sf);
+  // (a) the presses
+  if (!TRANSPORT.has(file)) {
+    for (const c of calls) {
+      const name = imported(c, COMMAND_SENDS, /(^|\/)api\/client(\.ts)?$|^\.\/client(\.ts)?$/);
+      if (!name) continue;
+      const inSender = ancestorsOf(c).some((a) => a.kind === K.CallExpression && SENDER_ENTRIES.some(([entry, from]) => imported(a, entry, from)) && list(a, 'arguments').some((arg) => c.pos >= arg.pos && c.end <= arg.end));
+      if (inSender) continue;
+      const command = str(list(c, 'arguments')[0]);
+      const key = `${rel} ${command ?? '*'}`;
+      if (plain[key] !== undefined) {
+        used.add(key);
+        continue;
+      }
+      const top = enclosingTop(c);
+      const where = top ? (idText(field(top, 'name')) ?? (top.kind === K.VariableStatement ? idText(field(list(field(top, 'declarationList'), 'declarations')[0], 'name')) : null)) : null;
+      at(c, `${where ?? 'this file'} sends ${command ?? 'a command named by a value'} with ${name}() outside the one sender: a gesture's values go through createSender or useLive (api/sender.ts, decision 27); a plain press is listed in PLAIN_PRESSES (tools/style.ts) as '${key}', with why it is not a gesture`);
+    }
+    if (file !== 'src/api/sender.ts') {
+      for (const c of calls) if (imported(c, 'newest', /(^|\/)api\/commands(\.ts)?$|^\.\/commands(\.ts)?$/)) at(c, 'newest(): the queue is made only by the one sender (api/sender.ts, decision 27): send through createSender or useLive');
+    }
+  }
+  // (b) ends and cancels
+  const hasEndParam = (fn: Node | undefined) => isFunction(unwrap(fn)) && list(unwrap(fn), 'parameters').some((p) => /^(end|phase)$/.test(idText(field(p, 'name')) ?? ''));
+  const CANCELS = /^(onChangeCancel|onCancel)$/;
+  for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
+    const attrs = list(field(el, 'attributes'), 'properties').filter((a) => a.kind === K.JsxAttribute);
+    const named = (a: Node) => textOf(t, field(a, 'name')!);
+    const valueOf = (a: Node) => { const i = field(a, 'initializer'); return i?.kind === K.JsxExpression ? field(i, 'expression') : undefined; };
+    const end = attrs.find((a) => named(a) === 'onChangeEnd' || (named(a) === 'onChange' && hasEndParam(valueOf(a))));
+    if (!end) continue;
+    const cancel = attrs.find((a) => CANCELS.test(named(a)));
+    if (!cancel || unwrap(valueOf(cancel))?.kind === K.UndefinedKeyword || idText(valueOf(cancel)) === 'undefined') at(el, `<${tagName(t, el)}>: given an end (${named(end)}) and no cancel: give it onChangeCancel too, so an abandoned drag reaches the gesture's owner in the same task (decision 27)`);
+  }
+  for (const o of t.all.filter((x) => x.kind === K.ObjectLiteralExpression)) {
+    const keys = new Set(list(o, 'properties').map((p) => keyName(field(p, 'name'))).filter((k): k is string => k !== null));
+    if (keys.has('onChangeEnd') && !keys.has('onChangeCancel')) at(o, 'an object with onChangeEnd and no onChangeCancel: pass the cancel on beside the end (decision 27)');
+    if (keys.has('onEnd') && !keys.has('onCancel')) at(o, "a drag's handlers with onEnd and no onCancel: a cancelled drag must reach the gesture's owner (decision 27)");
+  }
+  // A component that takes an end: its props' type, with the interfaces and types of this file it names.
+  const typeText = (n: Node | undefined): string => {
+    if (!n) return '';
+    let out = textOf(t, n);
+    for (const id of within(t, n).filter((x) => x.kind === K.Identifier)) {
+      const d = list(t.sf, 'statements').find((st) => (st.kind === K.InterfaceDeclaration || st.kind === K.TypeAliasDeclaration) && idText(field(st, 'name')) === idText(id));
+      if (d) out += '\n' + textOf(t, d);
+    }
+    return out;
+  };
+  const TAKES_END = /\bonChangeEnd\??\s*:|\bonChange\??\s*:\s*\(?\s*\([^)]*\b(end|phase)\??\s*:/;
+  for (const top of topLevel(t)) {
+    const fn = top.kind === 'function' ? top.node : unwrap(field(top.node, 'initializer'));
+    if (!isFunction(fn)) continue;
+    const props = list(fn, 'parameters')[0];
+    if (!props || !TAKES_END.test(typeText(field(props, 'type')))) continue;
+    const pattern = field(props, 'name');
+    if (pattern?.kind !== K.ObjectBindingPattern) {
+      at(props, `${top.name} takes an end: destructure its props, so this rule can see it take onChangeCancel and pass it on`);
+      continue;
+    }
+    const cancel = list(pattern, 'elements').find((b) => CANCELS.test(idText(field(b, 'propertyName')) ?? idText(field(b, 'name')) ?? ''));
+    if (!cancel) {
+      at(props, `${top.name} takes an end and no cancel: take onChangeCancel and pass it on, so an abandoned drag reaches the gesture's owner in the same task (decision 27)`);
+      continue;
+    }
+    const local = field(cancel, 'name');
+    const uses = within(t, fn!).filter((x) => x.kind === K.Identifier && x !== local && t.decl(x) === cancel);
+    if (!uses.length) at(cancel, `${top.name} takes ${idText(local)} and never passes it on: hand it to the control or the owner beneath (decision 27)`);
+  }
+  return { problems, used };
+}
+
 function main(ui: string): number {
   const tokens = rootTokens(readFileSync(join(ui, TOKENS_FILE), 'utf8'));
   const files = readdirSync(join(ui, 'src'), { recursive: true })
@@ -1459,12 +1600,20 @@ function main(ui: string): number {
   const kitFiles = scripts.filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
   const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
   const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
+  const plainUsed = new Set<string>();
   for (const [f, text] of texts) {
-    if (!f.endsWith('.css')) { problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))); continue; }
+    if (!f.endsWith('.css')) {
+      const sends = senderProblems(f, trees.get(f) ?? parseTree(f, text));
+      for (const k of sends.used) plainUsed.add(k);
+      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...sends.problems);
+      continue;
+    }
     problems.push(...grammarProblems(f, text));
     // a sheet css.ts cannot read is not read further: its readers would throw
     if (!parseCss(text).problems.length) problems.push(...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text));
   }
+  // PLAIN_PRESSES stays true: each entry names a press that is there.
+  for (const k of Object.keys(PLAIN_PRESSES)) if (!plainUsed.has(k)) problems.push(`tools/style.ts: PLAIN_PRESSES lists '${k}', which no press in src/ is: take it out`);
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {
