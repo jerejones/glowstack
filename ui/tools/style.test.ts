@@ -386,6 +386,33 @@ test('every URL the page writes is relative: none from the host\'s root, none of
   tsPasses("u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';");
   tsPasses("const sep = '/'; fetch('site'); fetch('./site'); fetch(`site?gen=${g}`);");
   for (const built of ['fetch(url)', 'fetch(`${base}/api`)', 'new WebSocket(where)', "new URL(x + '/y')", 'img.src = url;', 'location.href = to;', '<a href={to}>x</a>', "el.setAttribute('href', to);", 'navigator.sendBeacon(u, b);']) tsFails(built, /a URL built from pieces/);
+  // Review 2, finding 9: fetch('/'), fetch('' + root + 'api') and location.replace(url) passed in an
+  // unlisted file. At a sink a lone slash is the root, a leading '' makes nothing relative, and
+  // location.replace is a sink; and Object.assign is not one, unless its object sets a URL property.
+  for (const [src, why] of [
+    ["fetch('/');", /from the host's root/],
+    ["fetch(' / ');", /from the host's root/],
+    ["fetch('' + root + 'api');", /built from pieces/],
+    ["fetch(`${''}${root}api`);", /built from pieces/],
+    ['location.replace(url);', /built from pieces/],
+    ["window.location.replace('/');", /from the host's root/],
+    ["document.location.assign(next);", /built from pieces/],
+    ["fetch('/' + path);", /starts "\/", from the host's root/],
+    ["fetch(`/${path}`);", /from the host's root/],
+    ["fetch('http' + rest);", /built from pieces/],
+    ["new URL('/', document.baseURI);", /from the host's root/],
+    ["new Request(u);", /built from pieces/],
+    ["history.pushState(null, '', to);", /built from pieces/],
+    ["history.replaceState(null, '', '/');", /from the host's root/],
+    ["window.open(to);", /built from pieces/],
+    ["Object.assign(a, { href: to });", /built from pieces/],
+    ['<a href="/">x</a>', /from the host's root/],
+    ['<a href={`/${p}`}>x</a>', /from the host's root/],
+    ["el.setAttribute('HREF', to);", /built from pieces/],
+    ["form.action = to;", /built from pieces/],
+  ] as const) tsFails(src, why);
+  for (const src of ["fetch('api/' + path);", 'fetch(`./${path}`);', 'fetch(`site?gen=${g}`);', "fetch('?q=' + q);", "Object.assign(target, extra);", "Object.assign(el.dataset, { kind });", "s.replace('/', '-');", "parts.join('/');", "text.split('/');", "location.replace('./');"]) tsPasses(src);
+  assert.match(tsProblems('src/api/site.ts', 'const x = 1;').join(''), /BUILT_URLS lists src\/api\/site.ts, but it builds no URL/, 'the list stays true');
   const tok = new Map([['--bg', '#000000']]);
   assert.match(pageProblems('<link rel="manifest" href="/manifest.webmanifest">', null, tok).join(''), /from the host's root/);
   assert.deepEqual(pageProblems('<link rel="manifest" href="manifest.webmanifest">', null, tok), []);

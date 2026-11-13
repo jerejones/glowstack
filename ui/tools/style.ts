@@ -715,11 +715,38 @@ export function nonRelative(url: string): boolean {
   return /^(?:https?|wss?|ftp|file|javascript|vbscript):/i.test(u); // a special scheme, with or without slashes
 }
 
-/** URL_ARG: where each kind of call takes its URL (sourceProblems). */
-const URL_CALLS: Record<string, number> = { fetch: 0, sendBeacon: 0, importScripts: 0, assign: 0, replace: -1 };
+/** trimURL is a URL as a browser reads it: leading and trailing C0 controls and spaces gone, tabs and newlines inside gone. */
+const trimURL = (url: string) => url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+
+/** rootAtSink: what a URL written whole may not be where it is used: nonRelative, and also a lone slash, the host's root. */
+export function rootAtSink(url: string): boolean {
+  const u = trimURL(url);
+  return nonRelative(url) || u === '/' || u === '\\';
+}
+
+/**
+ * establishes says whether the text a built URL starts with makes it
+ * relative whatever follows: not empty, not from the root, not a scheme,
+ * and not letters that the next piece could make a scheme ('http' + …).
+ * Its first character is not a letter, or its first run of a scheme's
+ * characters ends in one that cannot follow a scheme's name ('api/').
+ */
+export function establishes(text: string): boolean {
+  const u = trimURL(text);
+  if (!u || /^[\\/]/.test(u)) return false;
+  if (!/^[a-z]/i.test(u)) return true;
+  const m = /^[a-z][a-z\d+.-]*/i.exec(u)![0];
+  return u.length > m.length && u[m.length] !== ':';
+}
+
+/** Calls that use a URL, by function name and which argument (sourceProblems); assign, replace and open only on location or window, pushState and replaceState only on history. */
+const URL_CALLS = new Map<string, number>([['fetch', 0], ['sendBeacon', 0], ['importScripts', 0], ['assign', 0], ['replace', 0], ['open', 0], ['pushState', 2], ['replaceState', 2]]);
+const ON_LOCATION = /^(?:(?:window|globalThis|self|document)\.)?location$/;
+const ON_HISTORY = /^(?:(?:window|globalThis|self)\.)?history$/;
+const URL_ON = new Map<string, RegExp>([['assign', ON_LOCATION], ['replace', ON_LOCATION], ['open', /^(?:window|globalThis|self)$/], ['pushState', ON_HISTORY], ['replaceState', ON_HISTORY]]);
 const URL_NEWS = new Set(['URL', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request']);
 const URL_ATTRS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcSet', 'xlinkHref']);
-const URL_PROPS = new Set(['href', 'src', 'action', 'location']);
+const URL_PROPS = new Set(['href', 'src', 'action', 'formAction', 'poster', 'srcset', 'location']);
 
 /**
  * sourceProblems: the rules read from a file's tree (ast.ts), so a name is
@@ -729,11 +756,17 @@ const URL_PROPS = new Set(['href', 'src', 'action', 'location']);
  * is mounted, behind any proxy (uiapi sets <base>, F1a). Every string and
  * template piece written in the code is held to nonRelative: no path from
  * the host's root, no //host or \\host, no scheme://, no special scheme,
- * whatever the whitespace around it. Where a URL is used (fetch, new URL,
- * a socket, an event source, a worker, sendBeacon, location's assign,
- * an href, src or action, set or assigned), one built from pieces (a name,
- * a call, a template that starts with ${…}) is a problem unless the file
- * is in BUILT_URLS with why it is relative.
+ * whatever the whitespace around it. And where a URL is used (fetch, new
+ * URL, Request, a socket, an event source, a worker, sendBeacon,
+ * importScripts, location's assign and replace, window.open, history's
+ * pushState and replaceState, an href, src or action set, assigned,
+ * written in JSX or in Object.assign's object), the URL is one of: a
+ * string written whole that is relative there (where a lone slash is the
+ * host's root, not a separator); text and pieces whose leading text makes
+ * it relative whatever follows (establishes: './', 'api/', not '' and not
+ * 'http'); or, built from anything else, only in a file BUILT_URLS lists
+ * with why. accessProblems holds every other way of reaching these to
+ * their names, so this list of sinks is the only way to use a URL.
  *
  * Touch listeners. Every addEventListener is a call this rule reads: its
  * event a string written in, and for touchstart and touchmove, options an
@@ -767,29 +800,57 @@ export function sourceProblems(file: string, t: Tree): string[] {
     if (p?.kind === K.CallExpression && field(p, 'expression')?.kind === K.ImportKeyword) continue; // import('…')
     if (nonRelative(text)) at(n, `${text.trim()}: a URL from the host's root or of a host; write it relative (the page's <base> is the mount)`);
   }
-  // URLs built where they are used
-  const built = (e: Node | undefined): boolean => {
+  // URLs where they are used: every sink (URL_CALLS, URL_NEWS, an href, src or action set, assigned
+  // or written, in JSX too), each URL there one of: a string written whole and relative; text and
+  // pieces whose leading text establishes it relative (establishes); or built from anything else,
+  // only in a file BUILT_URLS lists with why. accessProblems makes this list the only way to reach them.
+  const pieces = (e: Node | undefined): Node[] => {
     const x = unwrap(e);
-    if (!x) return false;
-    if (str(x) !== null) return false; // written whole: checked above
-    if (x.kind === K.TemplateExpression) return ((field<{ text: string }>(x, 'head')?.text) ?? '') === '';
-    if (x.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.PlusToken) return built(field(x, 'left'));
-    return true;
+    if (x?.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.PlusToken) return [...pieces(field(x, 'left')), ...pieces(field(x, 'right'))];
+    if (x?.kind === K.TemplateExpression) return [field(x, 'head')!, ...list(x, 'templateSpans').flatMap((sp) => [field(sp, 'expression')!, field(sp, 'literal')!])];
+    return x ? [x] : [];
   };
+  const literalText = (x: Node): string | null => (x.kind === K.TemplateHead || x.kind === K.TemplateMiddle || x.kind === K.TemplateTail ? (x as unknown as { text: string }).text : str(x));
+  let builtHere = false;
   const sink = (n: Node, e: Node | undefined, what: string) => {
-    if (built(e) && BUILT_URLS[file] === undefined) at(n, `${what}: a URL built from pieces; build it with apiURL or paths.ts, relative to the mount, and say in BUILT_URLS (tools/style.ts) why it is relative`);
+    const ps = pieces(e);
+    if (!ps.length) return;
+    let lead = '';
+    let k = 0;
+    for (; k < ps.length; k++) { const text = literalText(ps[k]!); if (text === null) break; lead += text; }
+    if (k === ps.length) { // written whole
+      if (rootAtSink(lead)) at(n, `${what}: "${lead.trim()}" is from the host's root or of a host; write it relative (the page's <base> is the mount)`);
+      return;
+    }
+    if (lead && rootAtSink(lead.replace(/[\\/]+$/, '') || lead)) { at(n, `${what}: it starts "${lead.trim()}", from the host's root or of a host; write it relative`); return; }
+    if (establishes(lead)) return;
+    builtHere = true;
+    if (BUILT_URLS[file] === undefined) at(n, `${what}: a URL built from pieces${lead ? ` whose start ("${lead}") does not make it relative` : ''}; build it with apiURL or paths.ts, relative to the mount, and say in BUILT_URLS (tools/style.ts) why it is relative`);
   };
   for (const n of t.all) {
     if (n.kind === K.CallExpression) {
       const callee = unwrap(field(n, 'expression'));
-      const name = idText(callee) ?? (callee?.kind === K.PropertyAccessExpression ? idText(field(callee, 'name')) : null);
+      const member = callee?.kind === K.PropertyAccessExpression;
+      const name = idText(callee) ?? (member ? idText(field(callee, 'name')) : null);
       const args = list(n, 'arguments');
-      if (name !== null && URL_CALLS[name] !== undefined && URL_CALLS[name] >= 0) sink(n, args[URL_CALLS[name]], `${name}()`);
-      if (name === 'setAttribute' && ['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'].includes(str(args[0]) ?? '')) sink(n, args[1], `setAttribute('${str(args[0])}')`);
-      if (name === 'open' && idText(field(callee, 'expression')) === 'window') sink(n, args[0], 'window.open()');
+      const on = name === null ? undefined : URL_ON.get(name);
+      const argAt = name === null ? undefined : URL_CALLS.get(name);
+      if (name !== null && argAt !== undefined && (!on || (member && on.test(textOf(t, unwrap(field(callee, 'expression'))!))))) {
+        if (name === 'importScripts') for (const a of args) sink(n, a, 'importScripts()');
+        else sink(n, args[argAt], `${name}()`);
+      }
+      if (name === 'setAttribute' && ['href', 'src', 'action', 'formaction', 'poster', 'srcset', 'xlink:href'].includes((str(args[0]) ?? '').toLowerCase())) sink(n, args[1], `setAttribute('${str(args[0])}')`);
+      // Object.assign(el, { href: … }): each URL property of an object written in
+      if (name === 'assign' && member && textOf(t, unwrap(field(callee, 'expression'))!) === 'Object') {
+        for (const o of args.slice(1).map(unwrap)) {
+          if (o?.kind !== K.ObjectLiteralExpression) continue;
+          for (const prop of list(o, 'properties')) if (prop.kind === K.PropertyAssignment && URL_PROPS.has(keyName(field(prop, 'name')) ?? '')) sink(prop, field(prop, 'initializer'), `Object.assign's ${keyName(field(prop, 'name'))}`);
+        }
+      }
     }
     if (n.kind === K.NewExpression) {
-      const name = idText(field(n, 'expression'));
+      const c = unwrap(field(n, 'expression'));
+      const name = idText(c) ?? (c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null);
       if (name && URL_NEWS.has(name)) sink(n, list(n, 'arguments')[0], `new ${name}()`);
     }
     if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
@@ -800,9 +861,11 @@ export function sourceProblems(file: string, t: Tree): string[] {
     if (n.kind === K.JsxAttribute) {
       const name = idText(field(n, 'name'));
       const init = field(n, 'initializer');
-      if (name && URL_ATTRS.has(name) && init?.kind === K.JsxExpression) sink(n, field(init, 'expression'), `${name}={…}`);
+      if (name && URL_ATTRS.has(name) && init) sink(n, init.kind === K.JsxExpression ? field(init, 'expression') : init, `${name}=`);
     }
   }
+
+  if (BUILT_URLS[file] !== undefined && !builtHere) out.push(`${file}:1: BUILT_URLS lists ${file}, but it builds no URL where one is used: take it off the list`);
 
   // Touch listeners
   const heard = new Map<string, { passive: boolean | null }[]>();
