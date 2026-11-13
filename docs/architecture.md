@@ -3837,6 +3837,73 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     unmarked), and `TestReloadThatChangesAGroupMarksIt` is review 8's
     case.
 
+### Travels kept by the app (slice E4)
+
+`mappings.saved.yaml` in the data folder (`config.Travels`;
+`docs/design.md`, "Travels kept by the app"), the commands that write it
+(`internal/uiapi/travel.go`) and its write (`internal/app/travels.go`).
+
+- **E4.1. Over mappings.yaml, merged once the config stands on its own.**
+  `config.LoadOver` validates the config files first, then reads the
+  saved file (`DecodeTravelsFile`: one document, schema 1, no unknown
+  field, each travel's fields through the same decoder and checks as
+  `mappings.yaml`, ids unique and not built-in or deleted) and merges it
+  into `Flows` and `Mappings` (`mergeTravels`): a config travel changed
+  here takes its place, one made here is added, a deleted id the config
+  does not define is a `local` mapping of that id. A file that does not
+  load is a warning (`TravelsErr`), never a failed start; it is not used
+  and not written. `layout.SolveMappings` falls back, with a warning, for
+  a saved travel that no longer solves (the config's own of that id, else
+  `local`), so the data folder never stops a start or a reload
+  (`TestSavedTravelsGoOverTheConfigs`).
+- **E4.2. A look that is on follows its saved path** (M4's finding). A
+  travel command stages the file it leaves (`House.SetTravels`), written
+  at the commit as `places.yaml` is (E7.2, decision 16 in the records:
+  one replace, the final comparison, a `.prev`). Before the replace, the
+  travels whose definition the new file changes are solved
+  (`solveChanged`); after it, `layout.Mappings.Replace` gives a set with
+  those in place and every other mapping the same `*Mapping`, and
+  `engine.Engine.SetMappings` puts it in the engine in use, with a new
+  generation. `Engine.Resolve` resolves again each cached layer resolved
+  with another set: its effect instance is kept, and its geometry when
+  its mapping (and its show's cue mappings, by identity in `shape`) did
+  not change. So a look on the house, in the previews, and a cue of a
+  show that names the travel are drawn along the new path from the next
+  frame, with their patterns carrying on; the try-ons' engines follow the
+  new generation. No reload, no other look changes
+  (`TestALookThatIsOnFollowsItsSavedPath`: a config travel saved and
+  restored under a show on the house, a travel made here saved, deleted
+  and undone under a gradient, read from the frames sent). The show code
+  is not touched: a cue names its mapping by id through `Def.Extra`.
+- **E4.3. Deleting keeps the id.** A travel made here and deleted stays
+  in `deleted`; its id is then `local`, so a look that names it (on the
+  house, in the library, in a show) travels each strip by itself and is
+  never dropped, and `newTravelID` never gives it again. Undoing the
+  making of a travel deletes it the same way.
+- **E4.4. Undo and marks as for places** (E7.7, decision 18). The values
+  are `travel/<id>` (the fields kept here, none, or deleted), `tname/<id>`
+  and `order/travel`; their things are `travel:<id>` (existence),
+  `travel:<id>/def`, `travel:<id>/name` and `order:travel`, and a reload
+  marks them as it marks a place's. A travel command never joins an undo
+  group (`run.discrete`), so no step holds a travel and a place, whose
+  files are written apart; `App.Change` refuses a change that stages
+  both.
+- **E4.5. Asks first, names the version** (decision 19). `travel.save`,
+  `.restore` and `.delete` carry the version of the travel the screen
+  showed (`Travel.Version`, `config.TravelVersion` of its fields), refused
+  `changed` when it moved; a screen must send it. When a look uses the
+  travel (`travelUses`: the library's looks and shows, and the looks on
+  the house, by `lookTravels`), they answer `needs_confirm`, naming every
+  look and which are on the house now. Rename, move and duplicate change
+  no look and do not ask. `travel.save` with `item` makes a try-on look
+  that carries the travel unsaved (an inline mapping of the same fields)
+  travel along the saved one, at the same commit.
+- **E4.6. The handles' needs** are in the site document
+  (`Travel.Handle`, `Site.Nodes`), computed from the merged definition and
+  the solve (`travelHandle`); slice D6 draws them. Compass words are not
+  given: the config has no north, so an arrow across the ground reads
+  "The way the arrow points" and gives its heading in degrees.
+
 ## Live map
 
 `internal/mapview`, at `/map/`. The routes are listed in its package doc.
