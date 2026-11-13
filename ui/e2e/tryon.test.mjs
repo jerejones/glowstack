@@ -421,7 +421,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const sideways = await other.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok({
         touch: matchMedia('(pointer: coarse)').matches, shortSide: Math.min(screen.width, screen.height), shell: document.documentElement.dataset.shell,
       }))));
-      assert.deepEqual(sideways, { touch: true, shortSide: 390, shell: 'phone' }, 'a phone on its side');
+      // (Playwright turns a mobile screen with its window: the shorter side is now 430.)
+      assert.deepEqual({ ...sideways, phoneSized: sideways.shortSide < 600 }, { touch: true, shortSide: 430, shell: 'phone', phoneSized: true }, 'a phone on its side');
       assert.equal(chooseShell(932, null, { touch: sideways.touch, shortSide: sideways.shortSide }), 'phone', 'the rule, on what the browser says');
     } finally {
       await ctx.close();

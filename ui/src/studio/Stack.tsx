@@ -363,8 +363,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
         onPointerLeave={() => hover(null)}
         data-stack-frame
       >
-        {/* The zones' names, then the places' names, over their columns. The rows say their places in words, so this is a picture to assistive technology. */}
-        <div className={styles.line} aria-hidden="true">
+        {/* The zones' names, then the places' names, over their columns: the rows say their places in words, so the names are a picture to assistive technology; the pills beside them are buttons for everyone. */}
+        <div className={styles.line}>
           <div className={styles.names} />
           <div className={styles.pill}>
             {edges.before > 0 && (
@@ -373,7 +373,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
               </Button>
             )}
           </div>
-          <div className={styles.win} data-win data-stack-scroller>
+          <div className={styles.win} data-win data-stack-scroller aria-hidden="true">
             <div className={cx(styles.cols, styles.head)}>
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
