@@ -1694,6 +1694,12 @@ type LooksSave struct {
 	Look    string `json:"look,omitempty"`
 	Replace string `json:"replace,omitempty"`
 	Name    string `json:"name,omitempty"`
+	// Expect, with Item, is the try-on's version the screen showed at the
+	// press (mine.tryon.version, decision 19): a try-on changed since (a
+	// setting whose change arrived after it) is refused as "changed", and
+	// nothing is saved, so a save never leaves out a change the screen made.
+	// The phone always sends it; without it the item is saved as it is.
+	Expect string `json:"expect,omitempty"`
 }
 
 // LooksRename is looks.rename. A config look renamed is "Changed here".

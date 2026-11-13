@@ -259,6 +259,10 @@ func keptText(kept []LookRef) string {
 	return ". It stays as it was on " + joinAnd(uniq(on)) + " until it is put on again"
 }
 
+// errSaveChanged refuses a save of a try-on that changed after the screen showed it.
+var errSaveChanged = ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so nothing was saved.",
+	Fix: "Look at it again, and save again if you still want it."}
+
 // looksSave is looks.save.
 func looksSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*LooksSave)
@@ -276,6 +280,14 @@ func looksSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		i := st.find(c.Item)
 		if i < 0 {
 			return CommandReply{}, &errNoItem
+		}
+		// What the screen showed (decision 19): the try-on's own counter, which every change to it moves.
+		// The rest of the version (the house, the dimmers, the config) does not change what an item saves.
+		if c.Expect != "" {
+			own, _, _ := strings.Cut(c.Expect, ".")
+			if own != fmt.Sprintf("t%d", st.version) {
+				return CommandReply{}, &errSaveChanged
+			}
 		}
 		from = st.items[i].layer
 	default:

@@ -270,7 +270,7 @@ function useBrightness(look: TryOnLook | null): { value: number; set: (v: number
  * the same block, numbered, with an X that drops it; every block has its
  * menu (save it as a look, or save the changes to the look it came from).
  */
-function Sentence({ look, index, count, over, before }: { look: TryOnLook; index: number; count: number; over: readonly LookRef[] | null | undefined; before: readonly string[] }) {
+function Sentence({ look, index, count, over, before, version, saveHeld }: { look: TryOnLook; index: number; count: number; over: readonly LookRef[] | null | undefined; before: readonly string[]; version: string; saveHeld: string | null }) {
   const site = useSite();
   const library = useTopic('looks');
   const said = useEdits(); // this sentence's parts: their changes, and the answers that were not done
@@ -297,7 +297,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
             actions={[
               ...(saved ? [{ id: 'replace', label: WORDS.saveChangesTo(saved.name), says: WORDS.saveChangesSays }] : []),
               { id: 'new', label: WORDS.saveAsLook, says: WORDS.saveAsLookSays },
-            ].map((a) => (lock ? { ...a, disabled: lock } : a))}
+            ].map((a) => (saveHeld ? { ...a, disabled: saveHeld } : a))}
             onAction={(id) => setSaving(id === 'replace' ? 'replace' : 'new')}
           />
           {many && <IconButton icon="x" label={WORDS.dropSentence(look.name)} filled busy={said.busy(`drop:${item}`)} changesLights disabled={lock} reasonElsewhere onPress={() => dropTryOn(item)} />}
@@ -365,7 +365,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
         </span>
         <PartLine error={said.error(settingsPart(item))} />
       </div>
-      {saving && <SaveTryOnDialog look={look} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
+      {saving && <SaveTryOnDialog look={look} version={version} held={saveHeld} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
     </section>
   );
 }
@@ -376,7 +376,7 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
  * and what that does). It changes no lights; a look on the house keeps its
  * own settings (the build's decision 17).
  */
-function SaveTryOnDialog({ look, replace, onDone }: { look: TryOnLook; replace: { id: string; name: string } | null; onDone: () => void }) {
+function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOnLook; version: string; held: string | null; replace: { id: string; name: string } | null; onDone: () => void }) {
   const [name, setName] = useState(replace ? replace.name : look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -388,14 +388,16 @@ function SaveTryOnDialog({ look, replace, onDone }: { look: TryOnLook; replace: 
     }
     setBusy(true);
     setError(null);
-    void act('looks.save', replace ? { item: look.item, replace: replace.id, name: n } : { item: look.item, name: n }).outcome.then((out) => {
+    if (held) return; // what it would save is still changing (the button says so)
+    // It names the try-on as shown (decision 19): one changed since is refused, and nothing is saved.
+    void act('looks.save', replace ? { item: look.item, replace: replace.id, name: n, expect: version } : { item: look.item, name: n, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
     });
   };
   return (
-    <ConfirmDialog open title={replace ? WORDS.saveChangesTo(replace.name) : WORDS.saveAsLook} confirm={WORDS.save} sends busy={busy} error={replace ? error : null} onConfirm={save} onCancel={onDone}>
+    <ConfirmDialog open title={replace ? WORDS.saveChangesTo(replace.name) : WORDS.saveAsLook} confirm={WORDS.save} sends busy={busy} held={held} error={replace ? error : null} onConfirm={save} onCancel={onDone}>
       <TextField label={WORDS.lookName} showLabel value={name} onChange={setName} error={replace ? null : error} />
       <p className={cx(text.m, styles.saveWhere)}>{replace ? WORDS.saveChangesWhere(replace.name) : WORDS.saveWhere}</p>
     </ConfirmDialog>
@@ -469,6 +471,8 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
   else main = { words: practice ? (many ? WORDS.putAllOnPractice(looks.length) : WORDS.putOnPractice) : many ? WORDS.putAllOn(looks.length) : WORDS.putOnHouse, busy: false };
   const wait = putOnHeld(main.busy, edits, lock);
+  // Saving a sentence follows Put on's rule: not while any change to the try-on is unanswered, or Put on is.
+  const saveHeld = putOnHeld(main.busy, edits, lock) ?? (main.busy ? WORDS.waitForIt : null);
 
   return (
     <div className={styles.screen} data-sentences={looks.length}>
@@ -488,7 +492,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         {() => (
           <div className={styles.blocks} data-blocks>
             {looks.map((l, i) => (
-              <Sentence key={l.item} look={l} index={i} count={looks.length} over={tryon.over} before={looks.slice(0, i).map((x) => x.name)} />
+              <Sentence key={l.item} look={l} index={i} count={looks.length} over={tryon.over} before={looks.slice(0, i).map((x) => x.name)} version={tryon.version} saveHeld={saveHeld} />
             ))}
             <div className={styles.another}>
               <Button tone="quiet" size="md" icon="plus" block changesLights disabled={lock ?? (full ? WORDS.tryOnFull(MAX_TRY_ON) : null)} busy={edits.busy('add')} error={edits.error('add')} onPress={() => navigate(pathTo('looks', {}, { add: '1' }))}>

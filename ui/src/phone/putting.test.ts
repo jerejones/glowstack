@@ -309,7 +309,8 @@ test('Put on waits while a change to the sentence is unsettled or the sentence i
 test('TryOn asks putOnHeld with the edits useEdits gives, whole', () => {
   const src = readFileSync(join(import.meta.dirname, 'TryOn.tsx'), 'utf8');
   const calls = [...src.matchAll(/\bputOnHeld\(([^)]*)\)/g)].map((m) => m[1]);
-  assert.deepEqual(calls, ['main.busy, edits, lock']);
+  // Put on's, and Save's (the same rule: WP7 review 2, M2)
+  assert.deepEqual(calls, ['main.busy, edits, lock', 'main.busy, edits, lock']);
   assert.equal([...src.matchAll(/\bconst edits = useEdits\(\);/g)].length, 1, 'edits are useEdits()\'s');
   assert.equal([...src.matchAll(/\bedits = /g)].length, 1, 'and nothing else is');
 });

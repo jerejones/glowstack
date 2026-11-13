@@ -76,12 +76,18 @@ func TestATryOnsSettingsAreItsOwnUntilSaved(t *testing.T) {
 	if l.Values["color"] == nil || l.Pitch <= 0 {
 		t.Fatalf("a sentence carries its values and pitch: %+v", l)
 	}
+	before := m.TryOn.Version // what the screen showed before the change (WP7 review 2, M2)
 	ch := a.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"color": "#00ff00"}}).must(t)
 	m = a.mineAt(ch.V, "the changed color", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Values["color"] == "#00ff00" })
 	if n := len(r.a.Stack.List()); n != 0 {
 		t.Fatalf("a try-on's setting reached the house: %d looks on", n)
 	}
-	a.do("looks.save", "", map[string]any{"item": start.Item, "replace": "warm-white"}).must(t)
+	// A save naming the try-on as it was before the change is refused, and saves nothing.
+	a.do("looks.save", "", map[string]any{"item": start.Item, "replace": "warm-white", "expect": before}).refused(t, "changed")
+	if p, _ := r.a.Current().Config.Preset("warm-white"); p.Params["color"] == "#00ff00" {
+		t.Fatal("a refused save kept the color")
+	}
+	a.do("looks.save", "", map[string]any{"item": start.Item, "replace": "warm-white", "expect": m.TryOn.Version}).must(t)
 	p, ok := r.a.Current().Config.Preset("warm-white")
 	if !ok || p.Params["color"] != "#00ff00" {
 		t.Fatalf("saved over its look: %+v", p.Params)

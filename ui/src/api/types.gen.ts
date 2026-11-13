@@ -281,6 +281,7 @@ export interface LooksSave {
   look?: string;
   replace?: string;
   name?: string;
+  expect?: string;
 }
 
 export interface LooksRename {
