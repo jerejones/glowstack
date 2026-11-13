@@ -43,7 +43,7 @@ export interface Tree {
   importOf(id: Node): { from: string; name: string } | null;
 }
 
-let session: { api: API; fs: ReturnType<typeof createVirtualFileSystem>; n: number; live: string[]; unbound: (() => void)[] } | null = null;
+let session: { api: API; fs: ReturnType<typeof createVirtualFileSystem>; n: number; live: string[] } | null = null;
 const PROJECT = '/v/tsconfig.json';
 
 function open() {
@@ -65,7 +65,7 @@ function open() {
     else process.env['GOMAXPROCS'] = was;
   }
   // Its process ends with this one: it stops when its pipe closes.
-  session = { api, fs, n: 0, live: [], unbound: [] };
+  session = { api, fs, n: 0, live: [] };
   return session;
 }
 
@@ -85,8 +85,9 @@ export function parseTrees(files: readonly (readonly [string, string])[]): Tree[
     return `/v/f${s.n++}${ext}`;
   });
   files.forEach(([, text], k) => s.fs.writeFile!(paths[k]!, text));
-  // The trees read last leave the project now: what they have not bound yet is bound first.
-  for (const b of s.unbound.splice(0)) b();
+  // The files read last leave the project now. Their trees still bind when a rule asks: each
+  // binds in the snapshot it was read in, which the API keeps until it is disposed (never, here:
+  // the process's end stops it), so nothing is bound for a tree no rule asks about.
   const gone = s.live;
   for (const p of gone) s.fs.removeFile!(p);
   s.live = paths;
@@ -123,7 +124,6 @@ export function parseTrees(files: readonly (readonly [string, string])[]): Tree[
       });
       return out;
     };
-    s.unbound.push(() => { decls ??= bind(); });
     const starts = [0];
     for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
     const lineAt = (pos: number) => {

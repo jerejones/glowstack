@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FONTS_FILE, MOTION_FILE, accessProblems, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, tsProblems } from './style.ts';
-import { parseTree } from './ast.ts';
+import { idText, parseTree } from './ast.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -807,4 +807,17 @@ test('a report is the one useGated gives, however a stand-in is named or bound',
   assert.deepEqual(guardProblems('src/kit/X.tsx', "export function Plain({ live }: P) { return <div {...(live ? { role: 'status' } : {})} />; }"), [], 'a spread read where written, with no handler');
   one("export function Plain({ f }: P) { return <div {...{ onClick: f }} />; }", /Plain: <div> is a control with no guard/);
   one("export function Plain({ f }: P) { return <div {...{ ['on' + 'Click']: f }} />; }", /Plain: <div> is a control with no guard/);
+});
+
+// Review 2 (nonblocking): parseTrees bound every tree still unbound before the next read, even trees
+// the caller had dropped. Each tree now binds in its own snapshot when first asked, however late.
+test('a tree binds its names when first asked, after later reads too', () => {
+  const a = parseTree('a.ts', 'const x = 1;\nexport const y = x;');
+  const b = parseTree('b.ts', 'const x = 2;\nexport const z = x;');
+  parseTree('c.ts', 'export {};');
+  for (const t of [a, b]) {
+    const ids = t.all.filter((n) => idText(n) === 'x');
+    assert.equal(ids.length, 2);
+    assert.equal(t.decl(ids[1]!), ids[0]!.parent, `${t.file}: x is bound to its own declaration`);
+  }
 });
