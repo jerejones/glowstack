@@ -30,6 +30,7 @@ import { writeFileSync } from 'node:fs';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
 import { appExpect } from './sweep/app.mjs';
+import { named } from '../tools/chunks.ts';
 import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -68,21 +69,19 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const text = report(result);
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);
-  // three.js comes only with the house (the deleted shells case): no load of the show editor's page, at
-  // any width, requests a script bearing it, known as that case knew it, by its body. Each load's
-  // scripts are its own (measureLoad), so one that drew a house elsewhere cannot answer for it. At a
-  // desk the editor's own chunk must be among them: the record is of the editor, not of nothing.
+  // three.js comes only with the house (the deleted shells case): no load of the show editor's page, at any
+  // width, requests the house's chunk. Which chunk holds three.js is tools/chunks.ts's (in every check:
+  // three.js in the house's chunk and in no other, the deleted case's markers read in each built chunk);
+  // here only the names of the scripts each load requested are read, never their bodies, so what this
+  // reads is what the route's record holds (review 9, finding 7). Each load's scripts are its own
+  // (measureLoad). At a desk the editor's own chunk must be among them: the record is of the editor.
   const editor = result.loads.filter((l) => /^\/v2\/shows\/[^/?]+$/.test(l.route));
   if (routes.some((r) => /^\/v2\/shows\//.test(r))) assert.ok(editor.length, 'the sweep loaded the show editor');
-  const bodies = new Map();
-  const bearsThree = async (path) => {
-    if (!bodies.has(path)) bodies.set(path, /isWebGLRenderer|isBufferGeometry/.test(await (await fetch(gs.url + path)).text()));
-    return bodies.get(path);
-  };
+  const file = (path) => path.split('/').pop().split('?')[0];
   const three = [];
   for (const l of editor) {
-    if (l.width >= 900 && !l.scripts.some((s) => /\/ShowEditor-[\w-]+\.js$/.test(s))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
-    for (const s of l.scripts) if (await bearsThree(s)) three.push(`${l.route} at ${l.width} px: ${s}`);
+    if (l.width >= 900 && !l.scripts.some((s) => named(file(s), 'ShowEditor'))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
+    for (const s of l.scripts) if (named(file(s), 'house')) three.push(`${l.route} at ${l.width} px: ${s}, the house's chunk, which alone holds three.js`);
   }
   assert.deepEqual(three, [], 'no three.js on the show editor\'s page');
 });

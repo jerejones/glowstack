@@ -53,7 +53,7 @@ const THREE = /\bisWebGLRenderer\b|\bisBufferGeometry\b/;
 export const LATER = ['DesktopShell', 'ShowEditor', 'WorkshopPage', 'KitPage', 'house'] as const;
 
 /** named says whether a chunk file was built from a module, by its name ("house" is house-<hash>.js). */
-const named = (file: string, module: string) => new RegExp(`^${module}-[\\w-]+\\.js$`).test(file);
+export const named = (file: string, module: string) => new RegExp(`^${module}-[\\w-]+\\.js$`).test(file);
 
 /** chunkProblems checks the chunk graph of a build: chunks by file name, and the built index.html. */
 export function chunkProblems(chunks: Map<string, string>, html: string): string[] {
