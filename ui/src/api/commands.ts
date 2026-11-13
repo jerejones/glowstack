@@ -296,6 +296,8 @@ export interface Newest<T> {
    * (the value in flight, or sent) there is nothing to mark.
    */
   ended(): void;
+  /** Nothing in flight and nothing waiting. */
+  idle(): boolean;
 }
 
 /**
@@ -318,12 +320,13 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
   const go = (e: Entry) => {
     busy = true;
     void e.pressed.fire().outcome.then((out) => {
-      onOutcome?.(e.value, out);
       busy = false;
       const next = waiting;
       waiting = null;
       behind = null;
       if (next) go(next);
+      // Told after the next is sent, so idle() says whether anything is still to come.
+      onOutcome?.(e.value, out);
     });
   };
   const send = ((value: T, end = false) => {
@@ -338,6 +341,7 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
     waiting = behind;
     behind = null;
   };
+  send.idle = () => !busy && !waiting;
   send.ended = () => {
     if (!waiting || waiting.end) return;
     // The newest end, as a later end does: an older end pushed back behind it is superseded.

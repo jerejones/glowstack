@@ -805,7 +805,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
 
   // WP5's settings screens of a look that is on, on a phone, once: the screens wire what unit tests hold
-  // (kit/gesture.ts, phone/settings/lookSender.ts and visit.ts, kit/settings.ts, kit/seeThrough.ts) and
+  // (kit/gesture.ts, api/sender.ts, phone/settings/visit.ts, kit/settings.ts, kit/seeThrough.ts) and
   // what /kit's reads show of each control (kit.test.mjs, settingKinds), to the house: the site document
   // refused and Try again (review 1, S2); the house's value shown, a key's step sent, a change from
   // elsewhere shown, a refusal said at its control with the house's value (review 2, R1); Color's swatch on
@@ -880,7 +880,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.unroute('**/do/look.change');
       // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
       // step's reply is held; the pacer hands the next to the queue; the window blurs. The strip shows
-      // the house's value, and when the held reply comes nothing more is sent (lookSender.test.ts holds
+      // the house's value, and when the held reply comes nothing more is sent (sender.test.ts holds
       // the rule, with the real queue; this is the screen wiring it).
       const posts = [];
       const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);

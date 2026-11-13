@@ -2,17 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// What a settings screen sends (lookSender.ts), on a clock of the test's
-// own: one case a path. The pacing cases send straight through; the queue
-// cases compose it with the real transport queue (commands.ts's newest)
-// and an outcome the test holds and answers (WP5 review 4, M1).
+// The one sender (sender.ts), on a clock of the test's own: one case a
+// path. The pacing cases send straight through; the queue cases compose it
+// with the real transport queue (commands.ts's newest) and an outcome the
+// test holds and answers (WP5 review 4, M1).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newest, type Newest, type Outcome, type Pressed } from '../../api/commands.ts';
-import { createLookSender, type Values } from './lookSender.ts';
-import { createGesture, type Phase } from '../../kit/gesture.ts';
-import { IDLE as RANGE_IDLE, rangeStep, type RangeEvent } from '../../kit/rangeGesture.ts';
+import type { Newest, Outcome, Pressed } from './commands.ts';
+import { createSender, type Values } from './sender.ts';
+import { createGesture, type Phase } from '../kit/gesture.ts';
+import { IDLE as RANGE_IDLE, rangeStep, type RangeEvent } from '../kit/rangeGesture.ts';
 
 /** clock is a pacing clock the test moves on by hand. */
 function clock() {
@@ -44,7 +44,9 @@ function clock() {
 function make() {
   const c = clock();
   const sent: [string, Values][] = [];
-  const s = createLookSender((key) => Object.assign((v: Values) => void sent.push([key, v]), { retire() {}, ended() {} }) as Newest<Values>, c.pace);
+  const press = (v: Values, key: string): Pressed => ({ id: key, fire: () => (sent.push([key, v]), { id: key, outcome: new Promise<Outcome>(() => {}) }) });
+  const queue = (p: (v: Values) => Pressed) => Object.assign((v: Values) => void p(v).fire(), { retire() {}, ended() {}, idle: () => true }) as Newest<Values>;
+  const s = createSender(press, { ...c.pace, queue });
   return { s, sent, advance: c.advance, waiting: c.waiting };
 }
 
@@ -60,7 +62,7 @@ function queued() {
       return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
     },
   });
-  const s = createLookSender(() => newest(press), c.pace);
+  const s = createSender(press, c.pace);
   /** answer answers the oldest command in flight, and lets its outcome run. */
   const answer = async (o: Outcome = { kind: 'refused', code: 'busy', text: 'held' } as Outcome) => {
     answers.shift()?.(o);
@@ -169,7 +171,7 @@ test('leaving retires the steps not yet sent, in the pacer and in the queue; an 
   assert.deepEqual(fired, [{ speed: 1 }, { color: '#00ff40' }, { color: '#0080ff' }]);
 });
 
-// The table in lookSender.ts, the cells that differ in code and are not held above.
+// More cells of the table in sender.ts, as sequences; the whole table is held below, cell by cell.
 
 test('a release at a new value replaces the step waiting behind the command in flight', async () => {
   const { s, fired, answer, advance } = queued();

@@ -2,27 +2,36 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A value being dragged (plan 3.4, "State on the client": the only local
-// copy of server state). While a thumb drags a look's brightness or a
-// dimmer, the control shows the thumb's value, not the server's, and keeps
-// showing it until the server's state holds the last value sent: so the
-// thumb never jumps back, on a slow link too.
+// A value dragged on Tonight (a look's brightness on its card, a dimmer)
+// or on the try-on (its brightness): what the screen needs beside the one
+// sender (api/sender.ts, decision 27), which does all the sending. Plan
+// 3.4, "State on the client": the only local copy of server state.
 //
-// What is sent (plan 3.2, "Order"): at most one change in flight; while
-// one is, only the newest value waits and is sent when the reply comes
-// back, whatever it was. Each value is pressed (stamped) when it is set,
-// so one fired late is judged by its own moment. A drag's changes share
-// one undo group: one drag is one step for Undo. A key's step is a drag
-// of its own.
+//   - Sending is the sender's: steps paced, one in flight with the newest
+//     waiting, an end let go of always sent, an abandoned gesture's steps
+//     and the screen's on leaving retired. Nothing here queues.
+//   - The undo group: a gesture's changes share one group, so one drag is
+//     one step for Undo; a key's step (an end with no step before it) is
+//     a group of its own. The group is read when a value is pressed, which
+//     the sender does while the gesture lasts.
+//   - The acknowledgement: after the release the control keeps showing
+//     the released value until the house holds it (the store reaches the
+//     version the last done reply named, with nothing left to send), so
+//     the thumb never jumps back on a slow link. An answer that is not
+//     "done" (refused, unconfirmed, restarted) drops it once nothing is
+//     left to send, so the
+//     control shows the server's value, and the answer is kept for the
+//     screen to say at the control. An abandoned gesture shows the
+//     server's value at once.
 //
-// When the last answer is not "done" (refused, unconfirmed, restarted),
-// the local value is dropped at once, so the control shows what the
-// server says, and the answer is kept for the screen to say at the
-// control. A drag cut short (cancel: the control stopped being live) ends
-// at once the same way, and sends nothing more. Pure, so node --test runs
-// it (live.test.ts).
+// While the gesture is in progress the control shows its own value: that
+// is the gesture owner's (kit/gesture.ts), as for every control. Pure, so
+// node --test runs it (live.test.ts).
 
 import type { Outcome, Pressed } from './commands.ts';
+import type { PacedOptions } from './paced.ts';
+import { createSender } from './sender.ts';
+import type { Phase } from '../kit/gesture.ts';
 
 export interface LiveOptions {
   /** Press a value, in an undo group. */
@@ -33,105 +42,71 @@ export interface LiveOptions {
   newGroup(): string;
   /** Told whenever what the control shows, or the answer, changes. */
   changed(): void;
+  /** The sender's pacing clock (a test's own). */
+  pace?: PacedOptions | undefined;
 }
 
 export interface Live {
-  /** The value to show instead of the server's, or null to show the server's. */
+  /** The gesture owner's send: a step (false), the end (true), or the gesture abandoned ('cancel'). */
+  send(value: number, phase: Phase): void;
+  /** The screen goes: steps not yet sent are retired; an end let go of still goes. */
+  leave(): void;
+  /** The released value to show until the house holds it, or null to show the server's. */
   value(): number | null;
   /** The last answer that was not done, or null. */
   failed(): Outcome | null;
-  /** Whether a drag is under way (the thumb is down). */
-  dragging(): boolean;
-  /** A value from a drag under way. */
-  set(value: number): void;
-  /** The drag's last value: the drag ends. */
-  end(value: number): void;
-  /** The store moved: drop the local value once it holds the last one sent. */
+  /** The store moved: drop the released value once it holds the last one sent. */
   check(): void;
-  /**
-   * The drag is cut short (the control stopped being live mid-drag): it
-   * ends now, sends nothing more (a value waiting behind one in flight is
-   * dropped), and the server's value shows at once (WP4 review 1, M3).
-   */
-  cancel(): void;
 }
 
 export function createLive(o: LiveOptions): Live {
-  let local: number | null = null;
   let group: string | null = null;
-  let down = false;
-  let busy = false;
-  let waiting: Pressed | null = null;
+  let released: number | null = null;
   let needV = 0; // the version that holds the last done change
   let failed: Outcome | null = null;
-
-  const settle = () => {
-    if (down || busy || waiting || local === null) return;
-    if (failed || o.version() >= needV) {
-      local = null;
-      o.changed();
-    }
-  };
-
-  const fire = (p: Pressed) => {
-    busy = true;
-    void p.fire().outcome.then((out) => {
-      busy = false;
+  const sender = createSender((v) => o.press(v.level as number, group ?? o.newGroup()), {
+    ...o.pace,
+    outcome(_key, _v, out) {
       if (out.kind === 'done') {
         needV = Math.max(needV, out.reply.v);
-        if (failed) {
-          failed = null;
-          o.changed();
-        }
+        failed = null;
       } else {
         failed = out;
-        o.changed();
       }
-      const next = waiting;
-      waiting = null;
-      if (next) fire(next);
-      else settle();
-    });
-  };
-
-  const push = (value: number) => {
-    if (group === null) group = o.newGroup();
-    local = value;
-    const p = o.press(value, group);
-    if (busy) waiting = p;
-    else {
-      failed = null;
-      fire(p);
-    }
-    o.changed();
-  };
-
-  return {
-    value: () => local,
-    failed: () => failed,
-    dragging: () => down,
-    set(value) {
-      if (!down) {
-        down = true;
-        group = null; // a new drag is a new undo step
-      }
-      if (value !== local) push(value);
-    },
-    end(value) {
-      if (!down) group = null; // a key's step, on its own
-      down = false;
-      if (value !== local) push(value);
-      group = null;
+      o.changed();
       settle();
+    },
+  });
+  const settle = () => {
+    if (released === null || !sender.idle()) return;
+    if (failed || o.version() >= needV) {
+      released = null;
+      o.changed();
+    }
+  };
+  return {
+    send(value, phase) {
+      if (phase === 'cancel') {
+        sender.set({ level: value }, 'cancel');
+        group = null;
+        o.changed();
+        return;
+      }
+      if (group === null) {
+        group = o.newGroup(); // a new gesture: a new undo step
+        failed = null;
+      }
+      sender.set({ level: value }, phase);
+      if (phase) {
+        group = null;
+        released = value;
+        settle();
+      }
       o.changed();
     },
+    leave: () => sender.leave(),
+    value: () => released,
+    failed: () => failed,
     check: settle,
-    cancel() {
-      down = false;
-      group = null;
-      waiting = null;
-      local = null;
-      o.changed();
-    },
   };
 }
