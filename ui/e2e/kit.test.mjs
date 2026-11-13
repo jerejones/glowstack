@@ -401,10 +401,12 @@ describe('the controls kit', () => {
       await page.waitForFunction(() => document.querySelector('dialog[open] [data-gate]')?.hasAttribute('data-stale'));
       const lost = await title();
       if (lost.title !== lost.step) problems.push(`at ${width} px: the sheet's title while the link is lost: ${lost.title}, not --step-t1 (${lost.step})`);
-      // The sheet says so itself, above its backdrop (the deleted shells case); /kit has no bar of its own.
+      // The sheet says so itself, above its backdrop, in full (the deleted shells case): /kit's page has had
+      // the house (its socket's first message, before the gate was live), so the looked-at line is required.
+      // /kit has no bar of its own.
       const sheetBar = page.locator('dialog[open] [role="status"][data-shell]');
       const said = (await sheetBar.count()) === 1 ? await sheetBar.innerText() : `${await sheetBar.count()} bars`;
-      if (!(await sheetBar.isVisible()) || !/^Reconnecting to Glowstack…\s+(This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+)?Nothing can be changed from this phone until it is back\.$/.test(said)) problems.push(`at ${width} px: the sheet's bar while the link is lost: ${JSON.stringify(said)}${(await sheetBar.isVisible()) ? '' : ', not shown'}`);
+      if (!(await sheetBar.isVisible()) || !/^Reconnecting to Glowstack…\s+This is how the house looked at \d{1,2}:\d\d [ap]m\.\s+Nothing can be changed from this phone until it is back\.$/.test(said)) problems.push(`at ${width} px: the sheet's bar while the link is lost: ${JSON.stringify(said)}${(await sheetBar.isVisible()) ? '' : ', not shown'}`);
       const outside = await page.evaluate(() => [...document.querySelectorAll('[role="status"][data-shell]')].filter((e) => !e.closest('dialog') && e.textContent).length);
       if (outside) problems.push(`at ${width} px: /kit draws ${outside} reconnecting bar(s) outside the sheet`);
       link.up();
