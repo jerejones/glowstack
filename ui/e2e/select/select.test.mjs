@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, line, merged, passed, plan, SWEEP } from './run.mjs';
+import { checkShipped, Digests, line, merged, passed, plan, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -178,18 +178,24 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'select-store-'));
   const now = new Map();
   const digests = {
+    async get(i) {
+      return now.get(i) ?? 'x';
+    },
     async changed(r) {
       for (const [i, d] of Object.entries(r.inputs)) if ((now.get(i) ?? 'x') !== d) return i;
       return null;
     },
   };
+  // Every record names its generation: its test file and the selector's code.
+  now.set('select:code', 'c1');
+  const gen = (file) => ({ ['file:' + file]: now.get('file:' + file) ?? 'x', 'select:code': now.get('select:code') });
   const put = (kind, name, record) => {
     const slug = name.replace(/[^\w.-]+/g, '_');
     const dir = join(root, kind, slug + '-' + require8(name));
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, record.key + '.json'), JSON.stringify(record));
   };
-  return { root, now, digests, put, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, now, digests, put, gen, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 import { createHash } from 'node:crypto';
 const require8 = (name) => createHash('sha256').update(name).digest('hex').slice(0, 8);
@@ -197,8 +203,8 @@ const require8 = (name) => createHash('sha256').update(name).digest('hex').slice
 test('a file is skipped only when a recorded pass has every input the same now', async () => {
   const f = fixture();
   try {
-    f.put('files', 'ui/e2e/a.test.mjs', { key: 'k1', inputs: { 'file:x': '1', 'top:y': '2' } });
-    f.put('files', 'ui/e2e/b.test.mjs', { key: 'k2', inputs: { 'file:x': '1', 'go:glowstack': '3' } });
+    f.put('files', 'ui/e2e/a.test.mjs', { key: 'k1', inputs: { ...f.gen('ui/e2e/a.test.mjs'), 'file:x': '1', 'top:y': '2' } });
+    f.put('files', 'ui/e2e/b.test.mjs', { key: 'k2', inputs: { ...f.gen('ui/e2e/b.test.mjs'), 'file:x': '1', 'go:glowstack': '3' } });
     f.now.set('file:x', '1').set('top:y', '2').set('go:glowstack', '4');
     const p = await plan(['ui/e2e/a.test.mjs', 'ui/e2e/b.test.mjs', 'ui/e2e/c.test.mjs'], { all: false, digests: f.digests, root: f.root });
     assert.deepEqual(p.skip, ['ui/e2e/a.test.mjs']);
@@ -216,9 +222,10 @@ test('a file is skipped only when a recorded pass has every input the same now',
 test('the sweep runs the routes whose pages changed, and all of them when its own inputs did', async () => {
   const f = fixture();
   try {
-    f.put('files', SWEEP, { key: 's1', inputs: { 'file:sweep': '1' }, routes: ['/v2/a', '/v2/b', '/v2/c'] });
-    f.put('routes', '/v2/a', { key: 'r1', sweep: 's1', inputs: { 'file:sweep': '1', 'file:A': '1' } });
-    f.put('routes', '/v2/b', { key: 'r2', sweep: 's1', inputs: { 'file:sweep': '1', 'file:B': '1' } });
+    f.now.set('file:' + SWEEP, '1');
+    f.put('files', SWEEP, { key: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1' }, routes: ['/v2/a', '/v2/b', '/v2/c'] });
+    f.put('routes', '/v2/a', { key: 'r1', sweep: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1', 'file:A': '1' } });
+    f.put('routes', '/v2/b', { key: 'r2', sweep: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1', 'file:B': '1' } });
     // /v2/c has no pass of its own
     f.now.set('file:sweep', '1').set('file:A', '1').set('file:B', '2');
     const p = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
@@ -226,7 +233,7 @@ test('the sweep runs the routes whose pages changed, and all of them when its ow
     assert.deepEqual(p.routes.run, ['/v2/b', '/v2/c']);
     assert.deepEqual(p.routes.skip, ['/v2/a']);
     f.now.set('file:B', '1');
-    f.put('routes', '/v2/c', { key: 'r3', sweep: 's1', inputs: { 'file:sweep': '1' } });
+    f.put('routes', '/v2/c', { key: 'r3', sweep: 's1', inputs: { ...f.gen(SWEEP), 'file:sweep': '1' } });
     const none = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
     assert.deepEqual(none.skip, [SWEEP]);
     f.now.set('file:sweep', '2');
@@ -238,12 +245,64 @@ test('the sweep runs the routes whose pages changed, and all of them when its ow
   }
 });
 
-test('a pass keeps what the last pass of the same test file reached, the stronger kind winning', () => {
-  const prev = { inputs: { 'file:ui/e2e/t.test.mjs': '1', 'file:ui/src/b.ts': '2', 'css:ui/src/c.module.css': 'scoped', 'top:ui/src/d.ts': '3' } };
+test('a pass keeps what every pass of its generation reached, the stronger kind winning', async () => {
+  const prev = { inputs: { 'file:ui/e2e/t.test.mjs': '1', 'select:code': 'c', 'file:ui/src/b.ts': '2', 'css:ui/src/c.module.css': 'scoped', 'top:ui/src/d.ts': '3' } };
+  const older = { inputs: { 'file:ui/e2e/t.test.mjs': '1', 'select:code': 'c', 'top:ui/src/f.ts': '4' } };
   const now = ['file:ui/e2e/t.test.mjs', 'top:ui/src/b.ts', 'file:ui/src/d.ts', 'file:ui/src/e.ts'];
-  assert.deepEqual(merged(now, prev, 'ui/e2e/t.test.mjs').sort(), ['css:ui/src/c.module.css', 'file:ui/e2e/t.test.mjs', 'file:ui/src/b.ts', 'file:ui/src/d.ts', 'file:ui/src/e.ts']);
-  assert.deepEqual(merged(now, { inputs: { 'file:ui/src/b.ts': '2' } }, 'ui/e2e/t.test.mjs'), now, 'another test file: afresh');
-  assert.deepEqual(merged(now, undefined, 'ui/e2e/t.test.mjs'), now);
+  assert.deepEqual(merged(now, [prev, older]).sort(), ['css:ui/src/c.module.css', 'file:ui/e2e/t.test.mjs', 'file:ui/src/b.ts', 'file:ui/src/d.ts', 'file:ui/src/e.ts', 'select:code', 'top:ui/src/f.ts']);
+  assert.deepEqual(merged(now, []), now);
+  assert.deepEqual(merged(now, undefined), now);
+  // Its generation: the same test file and the same selector code.
+  const digest = async (i) => ({ 'file:ui/e2e/t.test.mjs': '1', 'select:code': 'c' })[i] ?? 'x';
+  const other = { inputs: { 'file:ui/e2e/t.test.mjs': '2', 'select:code': 'c' } };
+  const before = { inputs: { 'file:ui/e2e/t.test.mjs': '1' } };
+  assert.deepEqual(await sameGeneration([prev, other, before, older], 'ui/e2e/t.test.mjs', digest), [prev, older], 'another test file, or a record from before the selector named itself: afresh');
+});
+
+// Review 1, finding 3: an older pass, recorded before a dependency was found,
+// was accepted while the newer pass's extra input had changed.
+test('an older pass holding fewer inputs than its generation needs is superseded, for files and for routes', async () => {
+  const f = fixture();
+  const file = 'ui/e2e/house.test.mjs';
+  try {
+    f.now.set('file:' + file, 't1').set('file:ui/src/late-import.ts', 'L1').set('top:ui/src/late.ts', 'T1').set('file:ui/src/late.ts', 'W1');
+    const older = { key: 'old', inputs: { ...f.gen(file) } };
+    const newer = { key: 'new', inputs: { ...f.gen(file), 'file:ui/src/late-import.ts': 'L1' } };
+    f.put('files', file, older);
+    f.put('files', file, newer);
+    const run = async () => (await plan([file], { all: false, digests: f.digests, root: f.root }));
+    assert.deepEqual((await run()).skip, [file], 'nothing changed');
+    f.now.set('file:ui/src/late-import.ts', 'L2');
+    const p = await run();
+    assert.deepEqual(p.run, [file], 'the newer pass is changed, and the older one does not stand for it');
+    assert.match(p.why[file], /late-import\.ts changed|superseded/);
+    // the same, the older one written last (an mtime does not decide it)
+    f.put('files', file, older);
+    assert.deepEqual((await run()).run, [file], 'older written last');
+    // a pass with the top level where another had the whole file
+    f.now.set('file:ui/src/late-import.ts', 'L1');
+    f.put('files', file, { key: 'top', inputs: { ...f.gen(file), 'file:ui/src/late-import.ts': 'L1', 'top:ui/src/late.ts': 'T1' } });
+    f.put('files', file, { key: 'whole', inputs: { ...f.gen(file), 'file:ui/src/late-import.ts': 'L1', 'file:ui/src/late.ts': 'W0' } });
+    assert.deepEqual((await run()).run, [file], 'a top level does not stand for a whole file another pass held');
+    // a pass of another generation holds nothing back
+    f.now.set('file:ui/src/late.ts', 'W0');
+    assert.deepEqual((await run()).skip, [file], 'the widest pass matches');
+
+    // Routes: the same, inside one sweep pass.
+    f.now.set('file:' + SWEEP, 's');
+    f.put('files', SWEEP, { key: 'sw', inputs: { ...f.gen(SWEEP) }, routes: ['/v2/house'] });
+    f.put('routes', '/v2/house', { key: 'r-old', sweep: 'sw', inputs: { ...f.gen(SWEEP) } });
+    f.put('routes', '/v2/house', { key: 'r-new', sweep: 'sw', inputs: { ...f.gen(SWEEP), 'file:ui/src/late-import.ts': 'L1' } });
+    assert.deepEqual((await plan([SWEEP], { all: false, digests: f.digests, root: f.root })).routes.skip, ['/v2/house']);
+    f.now.set('file:ui/src/late-import.ts', 'L2');
+    assert.deepEqual((await plan([SWEEP], { all: false, digests: f.digests, root: f.root })).routes.run, ['/v2/house'], 'the older route pass does not stand for the newer');
+    // and a route pass of another sweep pass still counts toward what its generation needs
+    f.now.set('file:ui/src/late-import.ts', 'L1');
+    f.put('routes', '/v2/house', { key: 'r-other', sweep: 'sw-before', inputs: { ...f.gen(SWEEP), 'file:ui/src/late-import.ts': 'L1', 'file:ui/src/more.ts': 'M1' } });
+    assert.deepEqual((await plan([SWEEP], { all: false, digests: f.digests, root: f.root })).routes.run, ['/v2/house'], 'what another sweep pass of the same generation reached');
+  } finally {
+    f.done();
+  }
 });
 
 test('what a file that ran imports counts as ran, however deep; what it only loads does not', async () => {
@@ -365,7 +424,7 @@ test('what node is started with is an input; an inherited option that loads code
   const f = fixture();
   const file = 'ui/e2e/gl.test.mjs';
   try {
-    const at = async (env) => new Digests(env).record(['node:env', 'file:' + file]);
+    const at = async (env) => new Digests(env).record(['node:env', 'select:code', 'file:' + file]);
     const plain = { PATH: '/usr/bin', NODE_OPTIONS: '--max-old-space-size=4096' };
     const r = await at(plain);
     f.put('files', file, r);

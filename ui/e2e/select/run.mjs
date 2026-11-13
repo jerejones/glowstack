@@ -41,7 +41,9 @@
 //     later, so every file runs while it is set.
 //
 // A file is skipped when one of its recorded passes has every input's
-// digest the same now. Anything else runs: no pass recorded, an input
+// digest the same now, and holds every input that any pass of its
+// generation (the same test file and selector code) holds: a pass from
+// before a dependency was found does not stand for one after. Anything else runs: no pass recorded, an input
 // changed, a page whose use could not be read (that counts the whole
 // app). Only a pass is recorded: a failure, or a run that did not finish,
 // records nothing. The sweep (sweep.test.mjs) is recorded per route: a
@@ -140,36 +142,89 @@ function keep(dir, record) {
 }
 
 /**
- * merged adds to a new pass's inputs those of the slot's newest pass, while
- * the test file is the same: what a file reaches can depend on timing (a
- * frame from the server arriving before a page closes runs the code that
- * draws it), and a pass that happened not to reach something must not
- * forget that an earlier one did. A whole file outranks its top level or
- * its scoped rules. A changed test file starts afresh.
+ * The inputs that make a record's generation: its test file and the
+ * selector's code. Records of the same generation must agree on what the
+ * file can reach; a changed test file, or a changed selector, starts
+ * afresh.
  */
-export function merged(inputs, previous, self) {
-  if (!previous) return inputs;
-  const out = new Set(inputs);
-  const same = (i) => previous.inputs[i] !== undefined;
-  if (!same('file:' + self)) return inputs;
-  for (const i of Object.keys(previous.inputs)) out.add(i);
-  for (const i of [...out]) {
-    const m = /^(top|css):(.*)$/.exec(i);
-    if (m && out.has('file:' + m[2])) out.delete(i);
+const generationOf = (self) => ['file:' + self, 'select:code'];
+
+/** sameGeneration lists the records whose generation inputs have these digests (digest: input → digest). */
+export async function sameGeneration(records, self, digest) {
+  const out = [];
+  for (const r of records) {
+    let same = true;
+    for (const i of generationOf(self)) if (r.inputs[i] === undefined || r.inputs[i] !== (await digest(i))) same = false;
+    if (same) out.push(r);
   }
-  return [...out];
+  return out;
 }
 
-/** unchanged finds a recorded pass whose every input is the same now; else says why none is. */
-async function unchanged(digests, records) {
+/** strongest drops a top level or scoped rules where the whole file is there too. */
+function strongest(set) {
+  for (const i of [...set]) {
+    const m = /^(top|css):(.*)$/.exec(i);
+    if (m && set.has('file:' + m[2])) set.delete(i);
+  }
+  return set;
+}
+
+/** closure is every input any of the records holds, the stronger kind winning: what a pass of their generation must hold. */
+export function closure(records) {
+  const out = new Set();
+  for (const r of records) for (const i of Object.keys(r.inputs)) out.add(i);
+  return strongest(out);
+}
+
+/** covers says whether a record holds every input of required, a whole file standing for its top level or its scoped rules. */
+export function covers(record, required) {
+  for (const i of required) {
+    if (record.inputs[i] !== undefined) continue;
+    const m = /^(top|css):(.*)$/.exec(i);
+    if (m && record.inputs['file:' + m[2]] !== undefined) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * merged adds to a new pass's inputs those of every recorded pass of its
+ * generation (previous: those records): what a file reaches can depend on
+ * timing (a frame from the server arriving before a page closes runs the
+ * code that draws it), and a pass that happened not to reach something
+ * must not forget that an earlier one did. A whole file outranks its top
+ * level or its scoped rules.
+ */
+export function merged(inputs, previous) {
+  const list = [previous ?? []].flat();
+  if (!list.length) return inputs;
+  const out = new Set(inputs);
+  for (const i of closure(list)) out.add(i);
+  return [...strongest(out)];
+}
+
+/**
+ * unchanged finds a recorded pass whose every input is the same now; else
+ * says why none is. Only a pass of the current generation counts, and only
+ * one that holds every input any pass of that generation holds (closure):
+ * an older pass recorded before a dependency was found is superseded.
+ */
+async function unchanged(digests, records, self) {
   if (!records.length) return { pass: null, why: 'no pass recorded' };
+  const gen = await sameGeneration(records, self, (i) => digests.get(i));
+  if (!gen.length) {
+    const c = await digests.changed(records[0]);
+    return { pass: null, why: `${c ?? generationOf(self).find((i) => records[0].inputs[i] === undefined) ?? 'its generation'} changed` };
+  }
+  const required = closure(gen);
   let why = null;
-  for (const r of records) {
+  for (const r of gen) {
+    if (!covers(r, required)) { why ??= 'a pass holding fewer inputs than another of its generation (superseded)'; continue; }
     const c = await digests.changed(r);
     if (!c) return { pass: r, why: null };
-    why ??= c;
+    why ??= c + ' changed';
   }
-  return { pass: null, why: why + ' changed' };
+  return { pass: null, why };
 }
 
 /**
@@ -182,7 +237,7 @@ export async function plan(files, { all, digests, root }) {
   const out = { run: [], skip: [], why: {}, routes: null };
   for (const file of files) {
     if (all) { out.run.push(file); out.why[file] = 'everything asked for'; continue; }
-    const { pass, why } = await unchanged(digests, passes(join(root, slot('files', file))));
+    const { pass, why } = await unchanged(digests, passes(join(root, slot('files', file))), file);
     if (file !== SWEEP) {
       (pass ? out.skip : out.run).push(file);
       if (!pass) out.why[file] = why;
@@ -194,11 +249,17 @@ export async function plan(files, { all, digests, root }) {
       continue;
     }
     // The sweep's own inputs are as they were, so its routes are too: each by its pages.
-    const routes = { run: [], skip: [], all: pass.routes, why: {}, key: pass.key };
+    const routes = { run: [], skip: [], all: pass.routes, why: {}, key: pass.key, passes: {} };
     for (const r of pass.routes) {
-      const u = await unchanged(digests, passes(join(root, slot('routes', r))).filter((x) => x.sweep === pass.key));
-      (u.pass ? routes.skip : routes.run).push(r);
-      if (!u.pass) routes.why[r] = u.why;
+      // The closure is over every route record of the generation; a candidate must also name this sweep pass.
+      const all = passes(join(root, slot('routes', r)));
+      const gen = await sameGeneration(all, file, (i) => digests.get(i));
+      const required = closure(gen);
+      const u = await unchanged(digests, all.filter((x) => x.sweep === pass.key), file);
+      const ok = u.pass && covers(u.pass, required);
+      (ok ? routes.skip : routes.run).push(r);
+      if (ok) routes.passes[r] = u.pass;
+      else routes.why[r] = u.pass ? 'a pass holding fewer inputs than another of its generation (superseded)' : u.why;
     }
     out.routes = routes;
     if (routes.run.length) { out.run.push(file); out.why[file] = `${routes.run.length} of ${routes.all.length} routes changed`; } else out.skip.push(file);
@@ -512,15 +573,15 @@ async function main() {
       if (f !== SWEEP) {
         const dir = join(root, slot('files', f));
         const mine = await inputsOf(t, t.pages, { bins, sources });
-        const prev = passes(dir)[0];
-        const rec = await recDigests.record(mine, { file: f, ms });
-        keep(dir, prev && prev.inputs['file:' + f] === rec.inputs['file:' + f] ? await recDigests.record(merged(mine, prev, f), { file: f, ms }) : rec);
+        const gen = await sameGeneration(passes(dir), f, (i) => recDigests.get(i));
+        keep(dir, await recDigests.record(merged(mine, gen), { file: f, ms }));
         recorded++;
         continue;
       }
       // The sweep: its own inputs (no page), then each route's (its pages, plus those).
       const skipEnv = CHOOSING;
-      const own = await recDigests.record(await inputsOf(t, [], { bins, sources, skipEnv }), { file: f, ms });
+      const ownGen = await sameGeneration(passes(join(root, slot('files', f))), f, (i) => recDigests.get(i));
+      const own = await recDigests.record(merged(await inputsOf(t, [], { bins, sources, skipEnv }), ownGen), { file: f, ms });
       const byRoute = new Map();
       const loose = [];
       for (const page of t.pages) {
@@ -537,14 +598,13 @@ async function main() {
       for (const [r, pages] of byRoute) {
         const dir = join(root, slot('routes', r));
         const mine = await inputsOf(t, [...pages, ...loose], { bins, sources, skipEnv });
-        const prev = passes(dir)[0];
-        const rec = await recDigests.record(mine, { route: r, sweep: own.key });
-        keep(dir, prev && prev.inputs['file:' + f] === rec.inputs['file:' + f] ? await recDigests.record(merged(mine, prev, f), { route: r, sweep: own.key }) : rec);
+        const gen = await sameGeneration(passes(dir), f, (i) => recDigests.get(i));
+        keep(dir, await recDigests.record(merged(mine, gen), { route: r, sweep: own.key }));
       }
       // A filtered run keeps the routes it did not sweep: their records name the same key.
       if (ownFilter) {
         for (const r of p.routes.skip) {
-          const old = passes(join(root, slot('routes', r))).find((x) => x.sweep === p.routes.key);
+          const old = p.routes.passes[r];
           if (old && old.sweep !== own.key) keep(join(root, slot('routes', r)), { ...old, sweep: own.key });
         }
       }
