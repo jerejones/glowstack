@@ -34,7 +34,7 @@ export const WORDS = {
   putAllOnTop: 'Put them on top',
   putAllOnOnly: 'Put them on, and take everything else off',
   itsSettings: 'Its settings',
-  settingsOf: (name: string) => `${name}'s settings: color, speed and the rest, tried on here`,
+  settingsOf: (name: string) => `Its settings, for ${name}: color, speed and the rest, tried on here`,
   untilATime: 'until a time',
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',

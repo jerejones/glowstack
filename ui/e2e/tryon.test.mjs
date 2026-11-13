@@ -302,8 +302,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await sends(page, () => page.getByRole('radio', { name: /^10 minutes/ }).or(page.getByRole('button', { name: /^10 minutes/ })).first().click({ timeout: 2_000 }), 'the time was sent again');
       if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the look, from its token (a new look starts at its own brightness): Looks, and another
-      // (the token is the sentence's first control named for the look; its settings' button follows it)
-      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).first().click({ timeout: 2_000 }), /\/looks$/);
+      await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
       await reach(page, () => page.getByRole('row', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
       // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
@@ -853,11 +852,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => (await params()).brightness === 0.51, 'brightness 51% on the house');
       await page.getByRole('button', { name: 'Any color: the wheel' }).click();
       await page.locator('main h1', { hasText: 'Color' }).waitFor();
-      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
-      await page.getByRole('radio', { name: 'Green' }).click();
-      const color = await sent;
-      await color.finished();
-      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
+      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await until(async () => (await params()).color === '#00ff40', 'green on the house');
       // The visit is one step: on Tonight, the phone's Undo takes back both.
       await page.getByRole('button', { name: 'Close' }).click();
@@ -1040,11 +1035,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
       await page.goto(`${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
-      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
-      await page.getByRole('radio', { name: 'Green' }).click();
-      const color = await sent;
-      await color.finished();
-      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
+      await answered(() => page.getByRole('radio', { name: 'Green' }).click());
       await api('PATCH', `/api/v1/layers/${solid}`, { params: { color: '#0000ff' } });
       await page.getByText(/^Changed on/).waitFor();
       const shownVersion = await page.evaluate(() => window.glowstack.mine()?.conflict?.version);
@@ -1187,7 +1178,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
       await live(page);
       const houseBefore = (await layers()).map((l) => l.id).sort();
-      await reach(page, () => page.getByRole('button', { name: /^Signal amber's settings/ }).click({ timeout: 2_000 }), /\/try\/more$/);
+      await reach(page, () => page.getByRole('button', { name: /^Its settings, for Signal amber/ }).click({ timeout: 2_000 }), /\/try\/more$/);
       await page.getByText('Trying on · this screen only').waitFor();
       await reach(page, () => page.getByRole('button', { name: /^Color\b/ }).first().click({ timeout: 2_000 }), /\/try\/setting$/);
       const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
