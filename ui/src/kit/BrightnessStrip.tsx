@@ -50,10 +50,10 @@ export interface BrightnessStripProps extends RangeProps {
   /** Leave out the number (where the row shows it above the strip: a dimmer's). */
   noNumber?: boolean;
   /** Adjust's form: a control on the heading's line, after the word (Adjust's "Eyes up"). */
-  action?: ReactNode;
+  aside?: ReactNode;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, action, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, aside, onChange, onChangeEnd, demo, ...gate }: BrightnessStripProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, disabled: isDisabled, onChange, onChangeEnd });
   const pct = Math.round(value);
@@ -96,7 +96,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
             <div className={cx(styles.headLine)}>
               {sun}
               <span className={cx(styles.heading)}>{heading}</span>
-              {action}
+              {aside}
               {number}
             </div>
             {strip(describedBy)}

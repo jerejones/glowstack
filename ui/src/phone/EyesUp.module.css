@@ -21,15 +21,24 @@
   color: var(--night-t2);
 }
 
-/* The surface: everything on the screen is one drag. Nothing scrolls, nothing zooms. */
-.surface {
+/* The window's column: the surface, then the two buttons. */
+.frame {
   display: flex;
   flex-direction: column;
-  align-items: center;
   height: 100%;
   max-width: var(--phone-column);
   margin: 0 auto;
-  padding: var(--space-48) var(--space-16) var(--space-24);
+  padding: 0 var(--space-16) var(--space-24);
+}
+
+/* The surface: everything on it is one drag, the arrows included. Nothing scrolls, nothing zooms. */
+.surface {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding: var(--space-48) 0 var(--space-12);
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -259,11 +268,6 @@
   border-radius: 26px;
   background: var(--night-s);
   color: var(--night-t1);
-}
-
-.doneWrap {
-  display: flex;
-  flex: 1;
 }
 
 .done {

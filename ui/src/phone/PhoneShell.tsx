@@ -145,7 +145,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (under?.route.name === 'look') {
           // A sheet over Adjust (Stays on): Adjust stays under it, with no tab bar.
           tabs = false;
-          const id = m.params['look'] ?? '';
+          const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
               <Adjust id={id} />
@@ -188,7 +188,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
       case 'task':
         tabs = false;
         if (m.route.name === 'look' || m.route.name === 'eyes-up') {
-          const id = m.params['look'] ?? '';
+          const id = m.params.look ?? '';
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
               {m.route.name === 'look' ? <Adjust id={id} /> : <EyesUp id={id} />}

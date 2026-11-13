@@ -162,5 +162,5 @@ export function rateLine(r: MainRate, x: number): string {
  * or restart, else the rate's; null when every change took.
  */
 export function problemLine(errors: Readonly<Record<string, string>>, rateKey: string | null): string | null {
-  return errors['brightness'] ?? (rateKey === null ? undefined : errors[rateKey]) ?? null;
+  return errors.brightness ?? (rateKey === null ? undefined : errors[rateKey]) ?? null;
 }

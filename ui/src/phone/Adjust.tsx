@@ -39,7 +39,7 @@ import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { chosenSwatch, SWATCHES, wordsFor } from '../kit/ColorEditor.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { useGated } from '../kit/control.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { Button as AriaButton } from 'react-aria-components';
 import { parseLed } from '../kit/ledColor.ts';
 import { ListRow } from '../kit/ListRow.tsx';
@@ -148,11 +148,11 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
 function PlaceButton({ look }: { look: HouseLook }) {
   const g = useGated({});
   return (
-    <span {...g.guard}>
+    <Guarded guard={g.guard}>
       <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report(() => navigate(pathTo('look-place', { look: look.id })))}>
         {SAY.on(look.place.name)}
       </AriaButton>
-    </span>
+    </Guarded>
   );
 }
 
@@ -209,25 +209,23 @@ function Conflict({ id }: { id: string }) {
       setError(outcomeWords(out));
     });
   };
+  // The notice's two ways on, directly under it.
+  const choices = (
+    <ButtonRow>
+      <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
+        {SAY.keepTheirs}
+      </Button>
+      <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
+        {SAY.putMineBack}
+      </Button>
+    </ButtonRow>
+  );
   return (
     <div className={styles.conflict}>
-      <Notice
-        tone="warn"
-        icon="alert"
-        live
-        action={
-          <ButtonRow>
-            <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
-              {SAY.keepTheirs}
-            </Button>
-            <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
-              {SAY.putMineBack}
-            </Button>
-          </ButtonRow>
-        }
-      >
+      <Notice tone="warn" icon="alert" live>
         <strong>{SAY.changedOn(c.by.label)}</strong> {SAY.changedSays}
       </Notice>
+      {choices}
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
           {error}
@@ -249,11 +247,11 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const library = useTopic('looks');
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const now = Number(d.values['brightness'] ?? look.brightness);
+  const now = Number(d.values.brightness ?? look.brightness);
   // The gesture's one owner (kit/gesture.ts through useHeldValue) sends its steps and its end, and retires what
   // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
   const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
-  const error = d.errors['brightness'];
+  const error = d.errors.brightness;
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
       <BrightnessStrip
@@ -267,7 +265,7 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         changesLights
         onChange={h.move}
         onChangeEnd={(v) => h.end(v)}
-        action={
+        aside={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}
           </Button>
@@ -374,9 +372,9 @@ function Travels({ d, look }: { d: LookScreen; look: HouseLook }) {
           if (t && t.id !== look.travel) d.set({ mapping: t.id }, true);
         }}
       />
-      {d.errors['mapping'] && (
+      {d.errors.mapping && (
         <p className={cx(text.m, styles.error)} role="alert">
-          {d.errors['mapping']}
+          {d.errors.mapping}
         </p>
       )}
     </section>
