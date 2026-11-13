@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What a drag leaves held, read three ways, none of them a reading of
@@ -133,32 +134,68 @@ func reachOf(v any) reached {
 // own is Glowstack's code: a frame of it in a stack.
 const own = "github.com/jerejones/glowstack/"
 
+// saverCallback is the function of a saver's timer callback (Saver.Trigger
+// starts it), and the prefix of its deferred function's.
+const saverCallback = own + "internal/storage.(*Saver).Trigger.func1"
+
+// tailWait is how long ownGoroutines waits for a settled saver's callback
+// to leave its goroutine: a failure deadline, far beyond any descheduling.
+const tailWait = 10 * time.Second
+
 // ownGoroutines is how many goroutines are running Glowstack's code, or
 // were started by it, however they were started: a go statement, or a
 // timer's callback (created by time.goFunc). The savers' callbacks are
 // counted too, so heldBy settles them first; the test's own goroutine
 // and the paused parallel tests are the same in every reading.
-func ownGoroutines() int {
+//
+// Settle is the completion of a callback's work, not its goroutine's
+// exit: the callback can be descheduled just after its last unlock,
+// still on its stack. So, with the savers settled and nothing triggering
+// them, ownGoroutines takes snapshots of every stack until none is in a
+// saver's callback, and counts from that same snapshot. A callback still
+// there after tailWait fails the test, its stack named.
+func ownGoroutines(t *testing.T) int {
+	t.Helper()
+	deadline := time.Now().Add(tailWait)
+	for {
+		gs := stacks()
+		var tail string
+		n := 0
+		for _, g := range gs {
+			mine := false
+			for line := range strings.SplitSeq(g, "\n") {
+				// A function's line; its file's is indented.
+				if strings.HasPrefix(line, saverCallback) {
+					tail = g
+				}
+				if strings.HasPrefix(line, own) || strings.HasPrefix(line, "created by "+own) {
+					mine = true
+				}
+			}
+			if mine {
+				n++
+			}
+		}
+		if tail == "" {
+			return n
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a saver's callback is still on its goroutine %v after the savers settled:\n%s", tailWait, tail)
+		}
+		runtime.Gosched()
+	}
+}
+
+// stacks is every goroutine's stack, one string each.
+func stacks() []string {
 	buf := make([]byte, 1<<20)
 	for {
 		n := runtime.Stack(buf, true)
 		if n < len(buf) {
-			buf = buf[:n]
-			break
+			return strings.Split(string(buf[:n]), "\n\n")
 		}
 		buf = make([]byte, 2*len(buf))
 	}
-	n := 0
-	for g := range strings.SplitSeq(string(buf), "\n\n") {
-		for line := range strings.SplitSeq(g, "\n") {
-			// A function's line; its file's is indented.
-			if strings.HasPrefix(line, own) || strings.HasPrefix(line, "created by "+own) {
-				n++
-				break
-			}
-		}
-	}
-	return n
 }
 
 // ownHeap is the live objects, and their bytes, that Glowstack's code
@@ -228,9 +265,10 @@ type dragHeld struct {
 // history's and the dimmers' savers run on timers of their own, and one
 // caught in the middle holds its file's encoding, so they are flushed
 // first, which waits for a save under way, and then settled, which waits
-// for a callback that fired before the flush to return. Then two
-// collections, so the profile is of what is live (sync.Pool's
-// second-chance cache empty too).
+// for a callback that fired before the flush to finish its work (and
+// ownGoroutines for its goroutine to go). Then two collections, so the
+// profile is of what is live (sync.Pool's second-chance cache empty
+// too).
 func heldBy(t *testing.T, a *App) dragHeld {
 	t.Helper()
 	for _, flush := range []func() error{a.saver.Flush, a.Journal.Flush, a.levels.saver.Flush, a.levels.setterSaver.Flush} {
@@ -241,7 +279,7 @@ func heldBy(t *testing.T, a *App) dragHeld {
 	for _, settle := range []func(){a.saver.Settle, a.Journal.Settle, a.levels.saver.Settle, a.levels.setterSaver.Settle} {
 		settle()
 	}
-	h := dragHeld{reached: reachOf(a), goroutines: ownGoroutines()}
+	h := dragHeld{reached: reachOf(a), goroutines: ownGoroutines(t)}
 	runtime.GC()
 	runtime.GC()
 	h.objects, h.heap = ownHeap()

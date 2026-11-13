@@ -355,10 +355,15 @@ func (s *Saver) settled() {
 	}
 }
 
-// Settle waits until no timer of the saver's is armed and no callback of
-// one is still running, so that nothing of the saver's runs until the
-// next Trigger. Tests call it, after Flush and with nothing triggering a
-// save, to read a settled state.
+// Settle waits until no timer of the saver's is armed and every callback
+// that fired has done its work (its save and onError), so that the saver
+// does nothing more until the next Trigger. Tests call it, after Flush and
+// with nothing triggering a save, to read a settled state.
+//
+// It is the completion of the callbacks' work, not the exit of their
+// goroutines: a callback signals it last, as it unlocks, and its
+// goroutine can be descheduled right there, still on its stack, after
+// Settle has returned.
 func (s *Saver) Settle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
