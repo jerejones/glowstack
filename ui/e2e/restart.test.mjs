@@ -118,6 +118,29 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.ok(lit > 20, `the house is lit in color: ${lit} pixels`);
     await page.evaluate(() => { window.__sameDocument = true; });
 
+    // The shells' widths and Tonight's gap, as drawn (the deleted shells and Tonight cases; review
+    // 4, finding 4): the phone is a centered column at most 480 px wide, and the favorites start at
+    // least 16 px below the last card (read below, on a screen too short for the favorites to be
+    // pushed down: one card here leaves room). Read once the layout holds still for two frames in a row.
+    const column = () => page.locator('[data-column]').evaluate((c) => { const r = c.getBoundingClientRect(); return { width: Math.round(r.width), left: Math.round(r.left) }; });
+    const gap = () => page.evaluate(async () => {
+      const read = () => {
+        const looks = [...document.querySelectorAll('main [data-look]')];
+        const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
+        return looks.length && favs ? favs.getBoundingClientRect().top - looks.at(-1).getBoundingClientRect().bottom : null;
+      };
+      for (let was = read(); ;) {
+        await new Promise((ok) => requestAnimationFrame(ok));
+        const now = read();
+        if (now === was) return now;
+        was = now;
+      }
+    });
+    assert.deepEqual(await column(), { width: 390, left: 0 }, '390 px: the column is the window');
+    await page.setViewportSize({ width: 899, height: VIEWPORTS[0].viewport.height });
+    await page.locator('[data-shell="phone"]').first().waitFor();
+    assert.deepEqual(await column(), { width: 480, left: Math.round((899 - 480) / 2) }, '899 px: the column is 480 px, centered');
+
     // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-shell="desktop"]').first().waitFor();
@@ -129,6 +152,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
     assert.equal(await page.getByRole('banner').count(), 1);
     assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
+    // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1279 below.
+    const brand = page.getByRole('banner').getByText('Glowstack', { exact: true });
+    assert.ok((await brand.count()) === 1 && (await brand.isVisible()), '1440 px: the brand\'s name shows');
     await page.evaluate(() => { document.activeElement?.blur(); window.getSelection()?.removeAllRanges(); });
     await page.keyboard.press('Tab');
     const skipLink = page.getByRole('link', { name: 'Skip to the screen' });
@@ -142,6 +168,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.deepEqual([Math.round(lb.width), Math.round(lb.height), Math.round(lb.x + lb.width)], [156, 36, 1420], 'the last button is 156 px, at the right edge');
     await page.goBack();
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
+    await page.setViewportSize({ width: 1279, height: 900 });
+    await page.getByRole('banner').waitFor();
+    assert.ok((await brand.count()) === 1 && !(await brand.isVisible()), '1279 px: the mark alone, no name');
     await page.setViewportSize(VIEWPORTS[0].viewport);
     await page.locator('[data-shell="phone"]').first().waitFor();
     await undo.waitFor();
@@ -160,12 +189,26 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.match(await page.locator('canvas[role="img"]').getAttribute('aria-label'), /As it looked at \d{1,2}:\d\d [ap]m\./);
     // The screen is stale; the tabs are never disabled.
     assert.equal(await page.locator('[data-stale]').count(), 1, 'the screen takes the stale treatment');
+    // and its words step down a level, as the cascade gives them (kitcss.test.ts read the rule; the
+    // deleted sheet case read the color): the gate's own color, and --t1 and --t2 inside it.
+    const stepped = await page.evaluate(() => {
+      const gate = document.querySelector('[data-gate][data-stale]');
+      const as = (where, value) => { const p = document.createElement('span'); p.style.color = value; where.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+      return { gate: getComputedStyle(gate).color, t1: as(gate, 'var(--t1)'), t2: as(gate, 'var(--t2)'), step1: as(document.body, 'var(--step-t1)'), step2: as(document.body, 'var(--step-t2)') };
+    });
+    assert.deepEqual([stepped.gate, stepped.t1, stepped.t2], [stepped.step1, stepped.step1, stepped.step2], 'a stale screen\'s words step down: its color and --t1 are --step-t1, --t2 is --step-t2');
     assert.equal(await page.getByRole('link', { name: 'Looks', exact: true }).last().getAttribute('aria-disabled'), null, 'a tab is never disabled');
     // The bar stays in view on a screen scrolled down (its ancestors leave sticky to work), in each
     // shell: the desktop's chain of ancestors is its own (an overflow planted there was red only there).
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 500 });
       await page.locator(`[data-shell="${width < 900 ? 'phone' : 'desktop'}"]`).first().waitFor();
+      if (width < 900) {
+        // Taller than the window, so nothing but the favorites' own room is between them and the last card.
+        assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight > innerHeight), 'Tonight is taller than 500 px');
+        const below = await gap();
+        assert.ok(below !== null && below >= 16, `the favorites start ${below} px below the last card, not 16 or more`);
+      }
       await page.evaluate(() => window.scrollTo(0, 400));
       assert.ok(await page.evaluate(() => scrollY > 0), `${width} px: the screen scrolled`);
       const top = await page.getByRole('status').filter({ hasText: 'Reconnecting' }).first().boundingBox();

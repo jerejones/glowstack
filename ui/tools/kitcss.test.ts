@@ -84,7 +84,6 @@ const decl = (r: Rule, prop: string) => {
   if (all.length > 1) throw new Error(`${r.selector}: ${prop} declared ${all.length} times`);
   return all[0]?.value;
 };
-const px = (v: string | undefined) => Number(/^([\d.]+)px$/.exec(resolve(tokens, v ?? '') ?? '')?.[1] ?? NaN);
 
 /**
  * pairProblems: a control that offers a demo of a transient state (pointer
@@ -188,16 +187,6 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
   }
 });
 
-// The phone is a centered column at most 480 px wide; the desktop shows
-// its brand's name from 1280 px. The 900 px switch is shell.test.ts's.
-test('widths: the phone column at most 480 px and centered; the brand\'s name from 1280 px', () => {
-  const column = ruleSets('src/phone/PhoneShell.module.css').find((r) => r.selector === '.column' && r.within.length === 0) as Rule;
-  assert.equal(px(decl(column, 'max-width')), 480);
-  assert.equal(decl(column, 'margin'), '0 auto');
-  const word = ruleSets('src/studio/DesktopShell.module.css').filter((r) => r.selector === '.word' && decl(r, 'display'));
-  assert.deepEqual(word.map((r) => [r.within, decl(r, 'display')]), [[['@media (max-width: 1279.98px)'], 'none']]);
-});
-
 // Outlines and tracks reach 3 to 1 against what they sit on: on /kit, as
 // drawn (kit.test.mjs, computed: every enabled control's opaque edge and
 // every slider's and strip's track, against the fill behind it). Elsewhere
@@ -288,32 +277,13 @@ export function gripClass(t: Tree, el: Node): boolean {
   return args.length === 1 && unwrap(args[0])?.kind === SyntaxKind.PropertyAccessExpression && idText(field(unwrap(args[0]), 'expression')) === 'styles' && idText(field(unwrap(args[0]), 'name')) === 'grip';
 }
 
-// Tonight (slice P1, standing difference 2): the favorites sit at least 16 px below the last card.
-// The gap is the favorites' own top padding, pushed down by margin-top: auto, never pulled up.
-test('Tonight: the favorites start at least 16 px below the last card', () => {
-  const favs = ruleSets('src/phone/Tonight.module.css').filter((r) => selectors(r).includes('.favs'));
-  assert.equal(favs.length, 1, 'one rule for .favs');
-  const r = favs[0] as Rule;
-  const top = decl(r, 'padding-top') ?? decl(r, 'padding')?.split(/\s+/)[0];
-  assert.ok(px(top) >= 16, `.favs's top padding is ${top} (${px(top)} px)`);
-  const margin = decl(r, 'margin-top') ?? decl(r, 'margin')?.split(/\s+/)[0] ?? '0';
-  assert.ok(margin === 'auto' || px(margin) >= 0, `.favs's top margin ${margin} never pulls it up`);
-  for (const s of ['.cards', '.card']) for (const c of ruleSets('src/phone/Tonight.module.css').filter((x) => selectors(x).includes(s))) {
-    const b = decl(c, 'margin-bottom') ?? decl(c, 'margin')?.split(/\s+/)[2] ?? '0';
-    assert.ok(!/^-/.test(resolve(tokens, b) ?? b), `${s} has no negative bottom margin`);
-  }
-});
-
 // A sheet is inside the gate (shells' sheet case): with the link lost its connection bar is in the
 // sheet, above the backdrop, and its words step down as the screen's do. That its title is inside a
-// gate is the sweep's (outsideGate, on every sheet route); the rest is here.
-test('a sheet draws its connection bar and its gate inside the dialog, and the stale gate steps its words down', () => {
-  const stale = ruleSets('src/app/LightsGate.module.css').find((r) => selectors(r).includes('.gate[data-stale]'));
-  assert.ok(stale, 'a rule for the stale gate');
-  assert.equal(decl(stale, '--t1'), 'var(--step-t1)');
-  assert.equal(decl(stale, '--t2'), 'var(--step-t2)');
-  assert.equal(decl(stale, 'color'), 'var(--t1)');
-  // the title takes its color from the gate around it: nothing between sets one of its own
+// gate is the sweep's (outsideGate, on every sheet route); that a stale gate's words step down, as
+// computed, is restart.test.mjs's (the screen's gate, with the server stopped). Here: the order of
+// the bar and the gate in the dialog, and a lint that the sheet's title takes its color from the
+// gate around it (no sheet is open in a case while the link is lost).
+test('a sheet draws its connection bar and its gate inside the dialog; lint: its title sets no color of its own', () => {
   for (const r of ruleSets('src/kit/Sheet.module.css').filter((x) => selectors(x).some((s) => /^\.title\b/.test(s)))) assert.equal(decl(r, 'color'), undefined, `${r.selector} sets no color`);
   assert.equal(sheetOrder(tree('src/kit/Sheet.tsx')), true, 'the bar, then the gate around the title, inside the dialog');
 });
