@@ -9,9 +9,12 @@
 // touch on a slider as Chrome orders its events (review 2, M1), the
 // wiring the unit tests cannot see (a key's step heard as a whole change,
 // a number editor taking focus, its keyboard, Enter and Escape, focus
-// given back, at 390 and 1440 px; the stepper's typed number; a question
+// given back, at 390 and 1440 px; a length typed in each unit; both editors
+// keeping their numbers while the link is lost; the stepper's typed number;
+// a tap on a stepper heard once, in the page and in a sheet; a question
 // dismissed with Escape; a chip row's arrow pressed), each disabled
-// control's reason in its words, rendered and in the accessibility tree,
+// control's reason in its words, rendered and in the accessibility tree
+// (a disabled menu line's too),
 // the swatches on one line, and
 // what the kit's stylesheets promise of a computed value (computed and
 // states, below: touch-action, ring offsets, the disabled fill, chosen and
@@ -1107,9 +1110,11 @@ describe('the controls kit', () => {
   //   - a slider's keys (its ring, 3 px outside the painted part, is read computed above);
   //   - the kinds of setting: six travels, one choice each (tools/kitcss.test.ts), a stepper's
   //     limits and their words (units.test.ts, stepLimits; the words on the page and in the
-  //     accessibility tree: limitWords and reasons above), a length typed in feet (units.test.ts, readLength);
+  //     accessibility tree: limitWords and reasons above), a length typed in feet (units.test.ts, readLength;
+  //     Length handing it the unit: lengthUnits above);
   //   - M1's other paths and ranges: touchTraces.test.ts replays Chrome's events for every path;
-  //   - M2 and S1, a typed length or number: readLength, readWhole and typedDecimal (units.test.ts);
+  //   - M2 and S1, a typed length or number: readLength, readWhole and typedDecimal (units.test.ts;
+  //     the editors' wiring of them: lengthEditor, lengthUnits, stepperEditor and lostEditors above);
   //   - M4: the card waits collapseMs() (styles/motion.test.ts), never a number written in
   //     (tools/style.ts), and its pulse names a motion token (rule 4; tokens.test.ts holds it 0s
   //     under reduced motion);

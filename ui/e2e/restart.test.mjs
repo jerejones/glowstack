@@ -12,8 +12,11 @@
 // the gate's reason), and the tabs still move, to a screen loaded after
 // the first paint too. Widened to a desk's width while the server answers,
 // a Workshop page has the top bar, its skip link first, and its last
-// button where the mockup puts it (what the shells file held; every other
-// way a shell draws a page is the sweep's). After the restart the house is in color again
+// button where the mockup puts it, and a page that is not there says so
+// and leads back; on the phone, at each width, one navigation named Tabs,
+// and a page that is not there and a desk job each say so and lead back
+// (what the shells file held; every other way a shell draws a page is the
+// sweep's). After the restart the house is in color again
 // without a reload, nothing that changes the lights is sent, Undo reads
 // "Nothing to undo" with the restart's line, and the try-on says it was
 // lost. The reconnecting bar says nothing while connected, says in full
