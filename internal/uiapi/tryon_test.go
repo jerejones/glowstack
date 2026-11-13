@@ -426,7 +426,9 @@ func TestATryOnSaysItsSeeThrough(t *testing.T) {
 	}
 	it := m.TryOn.Looks[0]
 	sc.do("tryon.change", m.TryOn.Version, map[string]any{"item": it.Item, "settings": map[string]any{"blend": "add"}}).must(t)
-	m = sc.mineAt(0, "the edit adds", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].SeeThrough != nil && m.TryOn.Looks[0].SeeThrough.Mode != "off" })
+	m = sc.mineAt(0, "the edit adds", func(m *Mine) bool {
+		return m.TryOn != nil && m.TryOn.Looks[0].SeeThrough != nil && m.TryOn.Looks[0].SeeThrough.Mode != "off"
+	})
 	if st := m.TryOn.Looks[0].SeeThrough; st.Mode != "adds" {
 		t.Errorf("the edit set to add: %+v, want adds", st)
 	}
