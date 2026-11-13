@@ -50,7 +50,7 @@ export function useLookEdit(id: string): LookEdit {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const sender = useRef<LookSender | null>(null);
 
-  // Leaving with a gesture's value held: it goes now, never later (review 1, M7).
+  // Leaving: the steps of a gesture not yet sent are retired; an end let go of still goes (lookSender.ts).
   useEffect(() => () => sender.current?.leave(), []);
 
   const done = (key: string, out: Outcome) => {
@@ -65,20 +65,12 @@ export function useLookEdit(id: string): LookEdit {
 
   const set = (values: Values, phase: Phase) => {
     if (!look && phase !== 'cancel') return;
-    if (!sender.current) {
-      const ones = new Map<string, (v: Values) => void>();
-      sender.current = createLookSender((key, v) => {
-        let one = ones.get(key);
-        if (!one) {
-          one = newest(
-            (vals: Values) => press('look.change', { look: id, settings: vals }, { group }),
-            (_vals, out) => done(key, out),
-          );
-          ones.set(key, one);
-        }
-        one(v);
-      });
-    }
+    sender.current ??= createLookSender((key) =>
+      newest(
+        (vals: Values) => press('look.change', { look: id, settings: vals }, { group }),
+        (_vals, out) => done(key, out),
+      ),
+    );
     sender.current.set(values, phase);
   };
 

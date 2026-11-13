@@ -512,6 +512,8 @@ describe('the try-on', { concurrency: 16 }, () => {
     const { id } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000', brightness: 0.5 } });
     const params = async () => (await layers()).find((l) => l.id === id).params;
     const { ctx, page } = await phone();
+    // The page's clock, running as real time does, so the abandoned drag below is read with it stopped (paused).
+    await ctx.clock.install();
     const seen = watch(page);
     const refuse = (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
     try {
@@ -538,7 +540,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Close' }).click();
       await page.locator('main h1', { hasText: 'More settings' }).waitFor();
       await page.goto(`${gs.url}/v2/`);
+      const undone = page.waitForResponse((r) => r.url().includes('/do/undo'));
       await page.getByRole('button', { name: /^Undo: / }).click();
+      await (await undone).finished(); // its answer read before the screen moves on, so the request is not cut off
       await until(async () => {
         const p = await params();
         return p.color === '#ff0000' && p.brightness === 0.5;
@@ -556,6 +560,39 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByText('Another change to this look is still being made.').waitFor();
       await until(async () => /^40 percent/.test(await says()), "refused: the house's value shows");
       await page.unroute('**/do/look.change');
+      // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
+      // step's reply is held; the pacer hands the next to the queue; the window blurs. The strip shows
+      // the house's value, and when the held reply comes nothing more is sent (lookSender.test.ts holds
+      // the rule, with the real queue; this is the screen wiring it).
+      const posts = [];
+      const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);
+      page.on('request', post);
+      let answer;
+      const held = new Promise((ok) => (answer = ok));
+      await page.route('**/do/look.change', async (r) => {
+        await held;
+        await r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Held, then refused.' } }) });
+      });
+      await bright.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const b = await bright.boundingBox();
+      const y = b.y + b.height / 2;
+      await paused(page, async () => {
+        await page.mouse.move(b.x + b.width * 0.25, y);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width * 0.75, y, { steps: 3 });
+        await page.clock.runFor(100); // the pacer hands the last step on: it waits behind the first
+        await page.evaluate(() => dispatchEvent(new Event('blur')));
+        await page.clock.runFor(1); // the blur is judged a turn later: the gesture lapses
+        await until(async () => /^40 percent/.test(await says()), "the abandoned drag shows the house's value");
+        await page.mouse.up();
+        assert.equal(posts.length, 1, 'only the first step was sent');
+        answer();
+        await page.getByText('Held, then refused.').waitFor();
+      }, { live: true });
+      page.off('request', post);
+      await page.unroute('**/do/look.change');
+      assert.equal(posts.length, 1, `nothing sent after the held reply: ${JSON.stringify(posts)}`);
+      assert.equal((await params()).brightness, 0.4, 'and the house keeps its value');
       // 60 lights typed on Porch, of mixed pitches, is what the renderer reads as 60: 0.625 m at its 96 a meter.
       const offset = page.locator('[data-setting="offset"]');
       await offset.getByRole('radio', { name: /lights$/ }).click();
