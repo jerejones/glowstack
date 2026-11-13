@@ -169,6 +169,14 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       await page.setViewportSize({ width, height: VIEWPORTS[0].viewport.height });
       await page.locator('[data-shell="phone"]').first().waitFor();
       assert.deepEqual(await column(), { width: Math.min(width, 480), left: Math.round((width - Math.min(width, 480)) / 2) }, `${width} px: the column is at most 480 px, centered`);
+      // The phone's one navigation landmark, by its name (the deleted case's "is the phone", which loaded
+      // the page at each width). A width inside the phone's range renders nothing again by itself, so
+      // it is read as resized, then the current tab is tapped, as a person may: the app goes where it is
+      // (navigate replaces the entry) and draws the shell again at this width. The press commits before it returns.
+      const tabs = page.getByRole('navigation', { name: 'Tabs' });
+      assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs`);
+      await tabs.getByRole('link', { name: 'Tonight', exact: true }).click();
+      assert.equal(await tabs.count(), 1, `${width} px: one navigation named Tabs, drawn again at this width`);
     }
 
     // The window widened to a desk's once, and back: the desktop's screens are fetched while the server answers.
