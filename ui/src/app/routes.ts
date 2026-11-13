@@ -13,10 +13,10 @@
 import { join } from './paths.ts';
 import { labelFor } from '../kit/labels.ts';
 
-/** settingTitle names a setting's own screen: the setting's name, or Color for a band's color. */
+/** settingTitle names a setting's own screen: the setting's name, Color for a band's color, or with none named the route's own name. */
 export function settingTitle(name: string, band: string | undefined): string {
   if (band !== undefined) return 'Color';
-  return labelFor(name);
+  return name ? labelFor(name) : 'A setting';
 }
 
 /** How the phone shows a route. */
@@ -184,7 +184,7 @@ export type Shell = 'phone' | 'desktop';
 
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
-  if (m.route.name === 'look-setting' && m.query.name) return settingTitle(m.query.name, m.query.band);
+  if (m.route.name === 'look-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;
