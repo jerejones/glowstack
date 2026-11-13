@@ -65,6 +65,21 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a is closed below, before the restart; this cleanup closes it if
+	// the test fails first.
+	aClosed := false
+	closeA := func() error {
+		if aClosed {
+			return nil
+		}
+		aClosed = true
+		return a.Close()
+	}
+	t.Cleanup(func() {
+		if err := closeA(); err != nil {
+			t.Error(err)
+		}
+	})
 	var observed int
 	a.OnFrame(func(f clock.Frame, buf *render.Buffer) { observed++ })
 
@@ -96,8 +111,11 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// Close saves state.json; a new App restores it.
-	if err := a.Close(); err != nil || !sink.closed {
+	if err := closeA(); err != nil {
 		t.Fatal(err)
+	}
+	if !sink.closed {
+		t.Fatal("Close did not close the sink")
 	}
 	if _, err := os.Stat(filepath.Join(data, "state.json")); err != nil {
 		t.Fatal(err)

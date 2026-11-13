@@ -136,7 +136,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
+	// done has Run's error, or the services' and Close's on a manual rig.
+	done := make(chan error, 1)
 	if o.manual {
 		r.sent = rec
 		go func() {
@@ -145,11 +146,10 @@ func newRig(t *testing.T, o rigOptions) *rig {
 				wg.Go(func() { _ = svc(ctx, a) })
 			}
 			wg.Wait()
-			_ = a.Close()
-			close(done)
+			done <- a.Close()
 		}()
 	} else {
-		go func() { _ = a.Run(ctx); close(done) }()
+		go func() { done <- a.Run(ctx) }()
 	}
 	stopped := false
 	r.stop = func() {
@@ -160,7 +160,11 @@ func newRig(t *testing.T, o rigOptions) *rig {
 			// closed here, the shutdown waits for none.
 			http.DefaultClient.CloseIdleConnections()
 			cancel()
-			<-done
+			// A test that wraps the store may fail its saves on purpose,
+			// and checks what it means to itself.
+			if err := <-done; err != nil && o.store == nil {
+				t.Errorf("stopping the app: %v", err)
+			}
 		}
 	}
 	t.Cleanup(r.stop)
