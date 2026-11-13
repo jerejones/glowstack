@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, line, merged, passed, plan, sameGeneration, SWEEP } from './run.mjs';
+import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -440,5 +440,36 @@ test('what node is started with is an input; an inherited option that loads code
     }
   } finally {
     f.done();
+  }
+});
+
+// Review 1, finding 8: passes and keep listed a slot and then stat'ed each
+// file; another run's prune in between threw.
+test("a slot's listing leaves out what another run prunes between its steps", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'select-slot-'));
+  try {
+    for (const k of ['a', 'b', 'c']) writeFileSync(join(dir, k + '.json'), JSON.stringify({ key: k, inputs: {} }));
+    // b pruned after the listing, before its stat; c after its stat, before its read
+    const io = {
+      readdirSync: (d) => IO.readdirSync(d),
+      statSync: (f) => { if (f.endsWith('b.json')) rmSync(f); return IO.statSync(f); },
+      readFileSync: (f, e) => { if (f.endsWith('c.json')) rmSync(f, { force: true }); return IO.readFileSync(f, e); },
+    };
+    assert.deepEqual(passes(dir, io).map((r) => r.key), ['a']);
+    // the slot itself pruned between two runs' steps
+    const gone = { ...IO, readdirSync: () => { throw Object.assign(new Error('gone'), { code: 'ENOENT' }); } };
+    assert.deepEqual(passes(dir, gone), []);
+    // keep's prune: a file another run pruned after keep listed the slot
+    for (let i = 0; i < 10; i++) writeFileSync(join(dir, `p${i}.json`), JSON.stringify({ key: 'p' + i, inputs: {} }));
+    let once = false;
+    const racing = { ...IO, statSync: (f) => { if (!once && f.endsWith('p3.json')) { once = true; rmSync(f); } return IO.statSync(f); } };
+    keep(dir, { key: 'new', inputs: {} }, racing);
+    const left = passes(dir).map((r) => r.key);
+    assert.ok(left.includes('new') && left.length <= 8, JSON.stringify(left));
+    // anything but a file gone still fails
+    const broken = { ...IO, statSync: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } };
+    assert.throws(() => passes(dir, broken), /denied/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

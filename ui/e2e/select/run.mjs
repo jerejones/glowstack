@@ -121,24 +121,51 @@ export class Digests {
 
 const slot = (kind, name) => join(kind, name.replace(/[^\w.-]+/g, '_') + '-' + sha(name).slice(0, 8));
 
-/** passes lists the recorded passes in a slot, newest first. */
-function passes(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => f.endsWith('.json'))
-    .map((f) => ({ f: join(dir, f), t: statSync(join(dir, f)).mtimeMs }))
-    .sort((a, b) => b.t - a.t)
-    .map(({ f }) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } })
+/** The file system steps a slot's listing takes (tests put steps between them). */
+export const IO = { readdirSync, statSync, readFileSync };
+
+/**
+ * entries lists a slot's files ending in ext, newest first. Another run
+ * can prune a file, or the slot, at any moment: one gone between the
+ * listing and its stat is left out, and a slot gone is empty.
+ */
+export function entries(dir, ext, io = IO) {
+  let names;
+  try {
+    names = io.readdirSync(dir);
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const out = [];
+  for (const n of names) {
+    if (!n.endsWith(ext)) continue;
+    let t;
+    try {
+      t = io.statSync(join(dir, n)).mtimeMs;
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      throw e;
+    }
+    out.push({ f: join(dir, n), t });
+  }
+  return out.sort((a, b) => b.t - a.t);
+}
+
+/** passes lists the recorded passes in a slot, newest first: one pruned before it is read is left out. */
+export function passes(dir, io = IO) {
+  return entries(dir, '.json', io)
+    .map(({ f }) => { try { return JSON.parse(io.readFileSync(f, 'utf8')); } catch { return null; } })
     .filter(Boolean);
 }
 
 /** keep writes a record into a slot (atomically) and drops all but the newest KEEP. */
-function keep(dir, record) {
+export function keep(dir, record, io = IO) {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${process.pid}-${record.key}.tmp`);
   writeFileSync(tmp, JSON.stringify(record));
   renameSync(tmp, join(dir, record.key + '.json'));
-  const all = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ f, t: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
-  for (const { f } of all.slice(KEEP)) rmSync(join(dir, f), { force: true });
+  for (const { f } of entries(dir, '.json', io).slice(KEEP)) rmSync(f, { force: true });
 }
 
 /**
