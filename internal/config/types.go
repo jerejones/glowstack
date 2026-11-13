@@ -34,6 +34,19 @@ type Settings struct {
 	Dither *bool `yaml:"dither"`
 	// Map is how the live map presents the scene model.
 	Map MapSettings `yaml:"map"`
+	// Location is where the house is, for a timed look that starts at
+	// sunset (slice E8). Optional: the schedule's own, set from the page
+	// and kept in the data folder, comes first.
+	Location *Location `yaml:"location"`
+}
+
+// Location is where the house is: latitude and longitude in degrees (north
+// and east positive), and its IANA time zone ("" for the server's own).
+type Location struct {
+	Pos
+	Latitude  float64 `yaml:"latitude"`
+	Longitude float64 `yaml:"longitude"`
+	TimeZone  string  `yaml:"time_zone"`
 }
 
 // MapSettings are the live map's 3-D presentation: where the camera opens

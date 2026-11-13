@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -61,6 +62,9 @@ type command struct {
 	// library is set for the library's commands, which write a file and
 	// reload, so they run outside the house transaction (library.go).
 	library bool
+	// sched is set for the schedule's commands (schedule.go), which write
+	// schedule.json, outside the house transaction as the library's do.
+	sched bool
 	// direct, set instead of run, is a command on the calibration session
 	// (calibration.go): it writes anchors.yaml and reloads itself, so it
 	// runs outside the house transaction as a library command does, and
@@ -124,6 +128,9 @@ func init() {
 		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
 	}
 	for name, cmd := range calCommands() {
+		commandTable[name] = cmd
+	}
+	for name, cmd := range schedCommands() {
 		commandTable[name] = cmd
 	}
 }
@@ -190,6 +197,10 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// check, if set, is checked at the commit with the deadline, the
+	// house's locks held: a run of a timed look refuses there if the
+	// schedule changed under it (schedule.go).
+	check func() error
 }
 
 // errTooLate is a guard's refusal: the deadline passed before the change.
@@ -379,13 +390,15 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// A library command, or the undo of one, writes the library and
 	// reloads: not inside the house transaction. Its own guard is checked
 	// just before each write.
-	run, library := cmd.run, cmd.library
+	run, library, sched := cmd.run, cmd.library || cmd.sched, cmd.sched
 	if cmd.direct != nil {
 		run, library = cmd.direct, true // a calibration command
 	}
 	if name == "undo" {
 		if step := x.s.lastStep(); step != nil && step.library {
 			run, library = libraryUndo, true
+		} else if step != nil && step.schedule {
+			run, library, sched = scheduleUndo, true, true
 		}
 	}
 	if library {
@@ -405,6 +418,18 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// off nothing here.
 	if cmd.data && !library {
 		defer u.app.LockData()()
+	}
+	// A schedule command, and the undo of one, holds the data gate from
+	// reading the published schedule, through its file work and its
+	// publication, to the registration of its undo item's mark, and lets
+	// it go before anyone is told (decision 25; schedState for the order
+	// of the locks). A reload needs the gate too, so it comes wholly
+	// before or wholly after.
+	releaseData := func() {}
+	if sched {
+		unlock, once := u.app.LockData(), sync.Once{}
+		releaseData = func() { once.Do(unlock) }
+		defer releaseData()
 	}
 	var out CommandReply
 	var said *ErrorDetail
@@ -464,6 +489,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}()
 			out, said = run(x, args)
 		}()
+		if hook := u.hooks.schedWritten.Load(); sched && hook != nil && said == nil && err == nil {
+			(*hook)()
+		}
 		if said == nil && err == nil {
 			if !registered {
 				x.register() // a looks command: just after its write
@@ -483,11 +511,19 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				notify = x.told
 			}
 		}
+		// A schedule command's write, publication and mark are made: the
+		// data gate is let go before anyone is told (decision 25).
+		releaseData()
 	} else {
 		committed := false
 		guard := func() error {
 			if err := x.guard(); err != nil {
 				return err
+			}
+			if x.check != nil {
+				if err := x.check(); err != nil {
+					return err
+				}
 			}
 			if err := u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
 				return err
@@ -546,6 +582,12 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		return nil, said
 	case errors.Is(err, errTooLate):
 		return nil, &errLateAtChange
+	case errors.As(err, new(*timedRefusal)):
+		var tr *timedRefusal
+		errors.As(err, &tr)
+		return nil, &ErrorDetail{Code: tr.code, Text: tr.text}
+	case errors.Is(err, errScheduleMoved):
+		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case isPlacesErr(err):
 		return nil, notSaved(err)
 	case errors.Is(err, errSessionEnded):
@@ -699,6 +741,16 @@ type hooks struct {
 	// let it through, and inside its transaction just before the commit:
 	// a test holds a command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// schedWriting is told when a schedule command is about to write,
+	// before it reads what it compares the file with: a test lands a
+	// reload there.
+	schedWriting atomic.Pointer[func()]
+	// schedWritten is told when a schedule command has written, before
+	// its undo item's mark is registered: a test lands a reload there.
+	schedWritten atomic.Pointer[func()]
+	// schedReading is told when schedule.json is about to be read (at a
+	// reload): a test holds the read there.
+	schedReading atomic.Pointer[func()]
 	// detached is told of each session whose socket has ended, once the
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]

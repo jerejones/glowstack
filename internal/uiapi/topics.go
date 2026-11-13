@@ -44,9 +44,9 @@ const (
 var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicPower}
 
 // knownTopics are every topic: allTopics, which a socket watches unless it
-// says otherwise, and the Workshop's (calibration, and health, decision
-// E5.1), which it watches only when it asks.
-var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth)
+// says otherwise, and the Workshop's (calibration, health, decision E5.1,
+// and the schedule), which it watches only when it asks.
+var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth, topicSchedule)
 
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
@@ -83,6 +83,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.healthTopic()
 	case topicCalibration:
 		return u.calibration()
+	case topicSchedule:
+		return u.scheduleTopic()
 	}
 	return nil
 }
@@ -422,8 +424,10 @@ func (o *others) note(e journal.Entry) {
 	if o.last == nil {
 		o.last = map[journal.By]time.Time{}
 	}
-	if e.At.After(o.last[e.By]) {
-		o.last[e.By] = e.At
+	by := e.By
+	by.Timed = "" // the schedule is one source, whichever timed look
+	if e.At.After(o.last[by]) {
+		o.last[by] = e.At
 	}
 }
 

@@ -127,8 +127,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
-		// Before the hub, which builds the library topic at once.
+		// Before the hub, which builds the library and schedule topics at
+		// once.
 		u.loadLibrary()
+		u.loadSchedule(false)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
@@ -136,6 +138,8 @@ func Mount(opts Options) httpserver.Mount {
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
 		s.Go(u.cal.Run)
+		u.startSchedule()
+		s.Go(u.schedRun)
 		// What presence lists: the history's recent sources, then each
 		// change as it is recorded.
 		for _, e := range a.Journal.After(a.Clock.Now().Add(-presenceFor)) {
@@ -208,6 +212,8 @@ type ui struct {
 	described descriptions
 	// measured is what each look did to each light in the last samples.
 	measured claim.Store
+	// sched is the schedule and its runner (schedule.go).
+	sched schedState
 }
 
 func (u *ui) register(s *httpserver.Server) {
@@ -236,6 +242,8 @@ func (u *ui) register(s *httpserver.Server) {
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
 	get("why", u.why)
+	get("schedule/night", u.scheduleNight)
+	s.HandleFunc("POST "+APIPath+"schedule/check", u.scheduleCheck)
 	get("lights/{pixel}", u.lights)
 	s.HandleFunc(APIPath, func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, ErrorDetail{Code: "not_found", Text: "There is no " + r.Method + " " + r.URL.Path + " in the UI API."})
