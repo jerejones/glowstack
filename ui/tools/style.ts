@@ -442,6 +442,7 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
   'src/kit/Overlays.tsx:armAfter': "a question's confirm waits this long before it can be pressed (WP6, Eyes up): time to read it and a stray touch's end, not motion drawn",
   'src/kit/useHeldValue.ts:0': "a pointer let go is judged after the control's own handlers have run (the next task): an order of events, not motion drawn",
+  'src/kit/Settings.tsx:0': "the owner's watchEnds for a stepper's press: only the window's blur is heard, at once; the later is never used (pointer: false), an order of events, not motion drawn",
 };
 
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
@@ -1054,6 +1055,9 @@ export function sourceProblems(file: string, t: Tree): string[] {
 export const STAYS_LIVE: Record<string, string> = {
   'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
   'Seed.onCancel': "tells the sender a typed seed's gesture ended unsent: it sends nothing, and must reach the sender after the link closes (WP5 review 3, M2)",
+  'Dial.onChangeCancel': "tells the value's owner a turn of the dial the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the dial has just gone inert (WP6 review 3, R3-M1)",
+  'Wheel.onChangeCancel': "tells the value's owner a drag of the wheel the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the wheel has just gone inert (WP6 review 3, R3-M1)",
+  'BandsStrip.onChangeCancel': "tells the value's owner a drag of a band or a handle the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the strip has just gone inert (WP6 review 3, R3-M1)",
   'Length.onChangeCancel': "tells the value's owner a drag the system took was abandoned: it sends nothing, and must reach the owner even when the control has just gone inert (WP6 review 2, M1)",
   'BandRows.onOpen': "a band row's header (data-stays-live) opens or closes the row: it changes no light",
   'PaletteList.onFavorite': 'a palette\'s star (data-stays-live) is kept on the device: it changes no light',
