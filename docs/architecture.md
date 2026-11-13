@@ -4014,8 +4014,9 @@ map and `/api/v1/` unchanged.
   (`SWEEP_ROUTES`, `PLANTS_ONLY`, `GLOWSTACK_RECORD_TOUCH`, node's test
   filters in `NODE_OPTIONS`, test files named), naming it, and fails
   unless every queued file started, exited 0 and reported a test that
-  ran, with no skip of a test or a suite and no todo but the skips
-  `ALLOWED_SKIPS` lists. That a test ran is what node reported; it is
+  ran, with no skipped suite, no todo, and no skipped test but the one
+  `ALLOWED_SKIPS` names by its file, kind, nesting, name and reason
+  (`mount.test.mjs`'s WebKit test). That a test ran is what node reported; it is
   not proof that the test reached its assertions. `run.mjs --plan` says what would run and why;
   `ui/e2e/select/holes.mjs` checks the records against a coverage of each
   file. The last line says what ran, what was skipped as unchanged, what

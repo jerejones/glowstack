@@ -13,8 +13,8 @@
 //              It refuses to start while anything would narrow it
 //              (NARROWING, NODE_OPTIONS whatever it holds, FILE…),
 //              naming it; and it fails unless every test of every file
-//              ran, but for the skips ALLOWED_SKIPS lists (of a test or
-//              a suite), and the sweep measured every route the server
+//              ran, but for the one test ALLOWED_SKIPS names (by file,
+//              kind, nesting, name and reason; never a suite), and the sweep measured every route the server
 //              lists (account). "Ran" is what node reported: it is not
 //              proof that a test reached its assertions
 //   --plan     say what would run and why, and run nothing
@@ -523,13 +523,28 @@ export async function checkShipped({ root, digests, build, shipped = () => fileD
 }
 
 /**
- * Skips a forced full run accepts, each with why. A test that skips itself
- * for any other reason, or a todo, makes a forced full run fail: the
- * landing run must show that every test ran.
+ * The skips a forced full run accepts: each one test, named by its file,
+ * its kind (a test, never a suite), its nesting, its name and its reason,
+ * kept as separate fields and matched on all of them, with why it may
+ * skip. The same reason on another test, in another file or on a suite is
+ * refused: an explanation for one optional case is not leave for any
+ * other. A todo, and a skipped suite whatever its reason, make a forced
+ * full run fail: the landing run must show that every test ran.
  */
-export const ALLOWED_SKIPS = new Map([
-  ['Playwright has no WebKit installed', 'WebKit is optional (scripts/check.sh says when it is not installed); only mount.test.mjs\'s WebKit smoke test needs it'],
+export const ALLOWED_SKIPS = Object.freeze([
+  Object.freeze({
+    file: 'ui/e2e/mount.test.mjs',
+    kind: 'test',
+    nesting: 0,
+    name: 'the page loads in WebKit behind a proxy',
+    why: 'Playwright has no WebKit installed',
+    because: 'WebKit is optional (scripts/check.sh says when it is not installed); this test is the only one that needs it',
+  }),
 ]);
+
+/** allowedSkip says whether a skip ({ kind, nesting, name, why }) of file f is one the list allows: every field must match. */
+export const allowedSkip = (f, s, allowed = ALLOWED_SKIPS) =>
+  s.kind === 'test' && allowed.some((a) => a.file === f && a.kind === s.kind && a.nesting === s.nesting && a.name === s.name && a.why === s.why);
 
 /**
  * account reads the reporter's lines (results.mjs) for the files queued,
@@ -537,24 +552,26 @@ export const ALLOWED_SKIPS = new Map([
  * if it was started (launched: file → { code, signal }, when given),
  * exited 0, reported at least one test that ran (not a suite, not the
  * entry node writes for a file in which no test ran, not a skip or a
- * todo), or skipped for a reason ALLOWED_SKIPS lists (mount.test.mjs's
- * one test, with no WebKit), and none that failed. A skip or a todo is
+ * todo), or a skip ALLOWED_SKIPS lists (mount.test.mjs's one WebKit
+ * test, by its file, kind, nesting, name and reason), and none that
+ * failed. A skip or a todo is
  * read before the event's kind, since node reports a skipped suite as one
  * event and none for the tests in it. "Ran" is what node reported: not
  * proof that a test's body reached its assertions. A line is the file's
  * whose lane wrote it (lanes adds queued), not node's file, which is
  * where test() was called (a helper's file, for a test a helper defines). Every other file queued is a problem: never
  * started, reported nothing, no test of it ran, or exited non-zero with no
- * failure reported. With full (a forced full run), a skip of a test or
- * a suite whose reason is not on ALLOWED_SKIPS, and any todo, are problems
- * too. The sweep reports the routes
+ * failure reported. With full (a forced full run), a skipped suite
+ * whatever its reason, a skipped test that ALLOWED_SKIPS does not name,
+ * and any todo, are problems too. allowed replaces ALLOWED_SKIPS (for the
+ * selector's own tests, whose scratch files are not mount.test.mjs). The sweep reports the routes
  * the server listed, those it chose and those it measured (sweep.test.mjs);
  * it must have measured every route it chose, the traced pages (traced: the
  * routes its pages were on, when given) must cover them, with full they
  * must be every route listed, and with chosen (the routes the plan chose)
  * exactly those. Returns { passed: [file], problems: [text] }.
  */
-export function account(lines, files, { launched = null, full = false, chosen = null, traced = null } = {}) {
+export function account(lines, files, { launched = null, full = false, chosen = null, traced = null, allowed = ALLOWED_SKIPS } = {}) {
   const per = new Map(files.map((f) => [f, { events: 0, ran: 0, allowed: 0, failed: 0, skips: [], todo: 0, notes: [] }]));
   for (const text of lines.split('\n').filter(Boolean)) {
     const e = JSON.parse(text);
@@ -568,9 +585,10 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     if (e.todo) { r.todo++; continue; }
     if (e.type === 'test:fail') { r.failed++; continue; }
     if (e.skip) {
-      const skip = { kind: e.kind, name: String(e.name), why: e.skip === true ? 'skipped' : String(e.skip) };
+      const skip = { kind: e.kind, nesting: e.nesting, name: String(e.name), why: e.skip === true ? 'skipped' : String(e.skip) };
+      skip.allowed = allowedSkip(f, skip, allowed);
       r.skips.push(skip);
-      if (ALLOWED_SKIPS.has(skip.why)) r.allowed++;
+      if (skip.allowed) r.allowed++;
       continue;
     }
     if (e.kind !== 'test') continue; // a suite that ran: what ran is its tests
@@ -587,7 +605,10 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.map(said).join('; ')})` : ''}`);
     if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
-      for (const s of r.skips) if (!ALLOWED_SKIPS.has(s.why)) mine.push(`skipped ${said(s)}, which a full run does not allow (ALLOWED_SKIPS)`);
+      for (const s of r.skips) {
+        if (s.kind === 'suite') mine.push(`skipped ${said(s)}: a full run refuses a skipped suite, whatever its reason`);
+        else if (!s.allowed) mine.push(`skipped ${said(s)}, which a full run does not allow (ALLOWED_SKIPS names each test it allows)`);
+      }
       if (r.todo) mine.push(`has ${r.todo} todo test(s), which a full run does not allow`);
     }
     if (f === SWEEP && r.ran) mine.push(...sweepProblems(r.notes, { full, chosen, traced }));
