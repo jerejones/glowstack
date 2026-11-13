@@ -1116,6 +1116,136 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(cancelled, [], 'a cancelled touch sends nothing, on Adjust or on Eyes up');
       assert.equal((await layer(sparkle)).params.decay, '2 s', 'the house keeps its decay');
 
+      // One owner and one queue (decision 27; review 3). Each read holds the first command's reply, makes a
+      // second value wait behind it, ends the gesture another way, then answers: nothing more is sent. The
+      // page records each command as its fetch is called, so a send is seen in the task that makes it, and
+      // counts each reply handled with a MessageChannel tick, which the paused clock does not hold, so every
+      // promise of the reply has run when it counts.
+      await page.addInitScript(() => {
+        const rec = (window.__sent = { posts: [], answered: 0 });
+        const f = window.fetch;
+        window.fetch = (u, o) => {
+          if (/\/do\//.test(String(u))) rec.posts.push(String(u).replace(/.*\/do\//, '') + ' ' + o?.body);
+          return f(u, o);
+        };
+        const json = Response.prototype.json;
+        Response.prototype.json = function () {
+          const r = json.call(this);
+          if (/\/do\//.test(this.url)) void r.finally(() => { const c = new MessageChannel(); c.port1.onmessage = () => rec.answered++; c.port2.postMessage(0); });
+          return r;
+        };
+      });
+      const sent = () => page.evaluate(() => window.__sent.posts.filter((b) => b.startsWith('look.change ')).map((b) => JSON.parse(b.slice(12)).settings));
+      const answeredCount = () => page.evaluate(() => window.__sent.answered);
+      /** hold holds the next look.change's reply until release() answers it, as the server answered. */
+      const hold = async () => {
+        let release;
+        let ok;
+        const got = new Promise((r) => (ok = r));
+        await page.route('**/do/look.change', async (r) => {
+          const response = await r.fetch();
+          release = () => r.fulfill({ response });
+          ok();
+        }, { times: 1 });
+        return {
+          got,
+          answer: async () => {
+            const was = await answeredCount();
+            await release();
+            await until(async () => (await answeredCount()) > was, 'the held reply handled');
+          },
+        };
+      };
+
+      // The wheel (R3-M1): a mouse drag, a second color waiting, then a system cancel; the reply comes before
+      // anything else can run. The owner hears the cancel in its own task: the waiting color is never sent.
+      const { id: hue } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+      await page.goto(`${gs.url}/v2/look/${hue}/setting?name=color`);
+      const wheel = page.getByRole('slider', { name: 'Color wheel' });
+      await wheel.waitFor();
+      await wheel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const disc = await wheel.locator('..').boundingBox();
+      const wy = disc.y + disc.height / 2;
+      await paused(page, async () => {
+        const first = await hold();
+        await page.mouse.move(disc.x + disc.width * 0.2, wy);
+        await page.mouse.down();
+        for (const f of [0.3, 0.4, 0.5]) await page.mouse.move(disc.x + disc.width * f, wy);
+        await first.got;
+        await page.clock.runFor(40);
+        await page.mouse.move(disc.x + disc.width * 0.75, wy);
+        await page.clock.runFor(40); // the pacer hands the second color on: it waits behind the first
+        assert.equal((await sent()).length, 1, 'one color sent, the next waiting');
+        await wheel.locator('..').dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse', bubbles: true });
+        await first.answer();
+        assert.equal((await sent()).length, 1, 'the wheel: the color waiting when the system cancelled is never sent');
+        await page.mouse.up();
+      }, { live: true });
+
+      // Leaving Tonight mid-drag (R3-M2): a card's brightness dragged by a finger that stays down, the first
+      // step in flight and the next waiting; a link to another screen (a card's arrow, to Adjust). Nothing is
+      // sent on the next screen.
+      // What the next screen loads is let finish before the case moves on, so no load of its is cut off.
+      const loading = new Set();
+      const began = (r) => !['websocket', 'eventsource'].includes(r.resourceType()) && loading.add(r);
+      const ended = (r) => loading.delete(r);
+      await page.goto(`${gs.url}/v2/`);
+      const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
+      await card.waitFor();
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const cb = await card.boundingBox();
+      const cdp = await ctx.newCDPSession(page);
+      const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      const cy = cb.y + cb.height / 2;
+      await paused(page, async () => {
+        const first = await hold();
+        await finger('touchStart', cb.x + cb.width * 0.2, cy);
+        for (const f of [0.25, 0.3, 0.35]) await finger('touchMove', cb.x + cb.width * f, cy);
+        await first.got;
+        await page.clock.runFor(40);
+        await finger('touchMove', cb.x + cb.width * 0.7, cy);
+        await page.clock.runFor(40);
+        assert.equal((await sent()).length, 1, 'one step sent, the next waiting');
+        page.on('request', began);
+        page.on('requestfinished', ended);
+        page.on('requestfailed', ended);
+        await page.locator('a[href*="/v2/look/"]').first().click({ force: true });
+        await page.waitForURL(/\/v2\/look\/[^/]+$/);
+        await first.answer();
+        assert.equal((await sent()).length, 1, 'Tonight left: the step waiting is never sent on the next screen');
+        await finger('touchCancel');
+      }, { live: true });
+      await cdp.detach();
+      await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
+      await until(async () => loading.size === 0, 'Adjust has loaded');
+      page.off('request', began);
+      page.off('requestfinished', ended);
+      page.off('requestfailed', ended);
+
+      // A stepper held through a window blur (R3-M3), on the paused clock: the first step taken and answered,
+      // the window blurs, the hold's time passes: no further step.
+      const { id: striped } = await api('POST', '/api/v1/layers', { effect: 'bands', target: 'porch', params: { bands: [{ color: '#ff0000', width: '20 px' }, { color: '#00ff00', width: '20 px' }] } });
+      await page.goto(`${gs.url}/v2/look/${striped}/setting?name=bands`);
+      await page.getByRole('button', { name: /Red/ }).first().click();
+      const more = page.getByRole('button', { name: /One more/ }).first();
+      await more.waitFor();
+      await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const mb = await more.boundingBox();
+      await paused(page, async () => {
+        const was = await answeredCount();
+        await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+        await page.mouse.down(); // a mouse steps at once
+        await until(async () => (await answeredCount()) > was, 'the first step answered');
+        const before = (await sent()).length;
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await page.clock.runFor(451); // past the hold's 450 ms
+        assert.equal((await sent()).length, before, 'no step after the window blurred');
+        await page.mouse.up();
+      }, { live: true });
+
       // The site document refused (S2), a look not on, and "Try it on this screen first".
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
       await page.goto(`${gs.url}/v2/look/${eyes}`);
