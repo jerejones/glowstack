@@ -47,9 +47,17 @@
 // changed, a page whose use could not be read (that counts the whole
 // app). Only a pass is recorded: a failure, or a run that did not finish,
 // records nothing, and the passes of the state it ran in were revoked
-// before it ran (revoke), so it runs again while everything is as it was. The sweep (sweep.test.mjs) is recorded per route: a
-// route is swept again when the sweep's own inputs changed, or that
-// route's pages' did; the rest run under SWEEP_ROUTES.
+// before it ran (revokeAttempt), so it runs again while everything is as
+// it was. The sweep (sweep.test.mjs) is recorded per route: a route is
+// swept again when the sweep's own inputs changed, or that route's pages'
+// did; the rest run under SWEEP_ROUTES. The sweep's own record holds the
+// route list, which proves nothing about a route: each has its own pass.
+//
+// What backs the selection up: a full run (GLOWSTACK_E2E_ALL=1) is made
+// once when a branch lands. A gap in the selection delays a failure until
+// then; it does not let one through. The selection is not complete (the
+// selector's report lists what it cannot see), so the landing run is
+// required, not optional.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -193,6 +201,27 @@ export async function revoke(dir, digests, io = IO) {
     const tmp = `${f}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({ ...r, revoked: true }));
     renameSync(tmp, f);
+  }
+}
+
+/**
+ * revokeAttempt revokes, before a run, the passes of the state now of
+ * everything the run attempts: each file it runs, and the sweep's routes
+ * it covers. Those are the plan's own list when the plan chose some
+ * routes; otherwise (the whole sweep, or a SWEEP_ROUTES of your own, which
+ * the sweep resolves against the routes the server lists, unknown here)
+ * every route with a slot. So a full sweep that fails, or does not finish,
+ * leaves no route pass of this state, and a later filtered success
+ * restores only the routes it sweeps.
+ */
+export async function revokeAttempt(root, p, digests, io = IO) {
+  for (const f of p.run) {
+    await revoke(join(root, slot('files', f)), digests, io);
+    if (f !== SWEEP) continue;
+    if (p.routes) { for (const r of p.routes.run) await revoke(join(root, slot('routes', r)), digests, io); continue; }
+    let all;
+    try { all = io.readdirSync(join(root, 'routes')); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
+    for (const d of all) await revoke(join(root, 'routes', d), digests, io);
   }
 }
 
@@ -605,10 +634,7 @@ async function main() {
     if (p.routes && p.run.includes(SWEEP)) env.SWEEP_ROUTES = p.routes.run.join(',');
     // (lanes hands SWEEP_ROUTES to the sweep only)
     // What runs gives up its passes of this state first: only its own new pass stands for it again.
-    for (const f of p.run) {
-      await revoke(join(root, slot('files', f)), digests);
-      if (f === SWEEP && p.routes) for (const r of p.routes.run) await revoke(join(root, slot('routes', r)), digests);
-    }
+    await revokeAttempt(root, p, digests);
     const results = join(work, 'results.jsonl');
     const code = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');
@@ -655,7 +681,9 @@ async function main() {
         else byRoute.set(r, [...(byRoute.get(r) ?? []), page]);
       }
       const swept = [...byRoute.keys()];
-      // The whole route list is known from a sweep with no filter, or from the pass this run's filter came from.
+      // The whole route list is known from a sweep with no filter, or from the pass this run's filter came
+      // from. It is a list only: it names the routes a plan looks at, each of which needs a pass of its own
+      // (revokeAttempt revoked those this run covered), so taking it from a revoked record proves nothing.
       const ownFilter = p.routes && p.routes.run.length < p.routes.all.length;
       const routes = ownFilter ? p.routes.all : userFilter ? (passes(join(root, slot('files', f))).find((x) => x.key === own.key)?.routes ?? null) : swept;
       own.routes = routes;

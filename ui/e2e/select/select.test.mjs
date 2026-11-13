@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, revoke, sameGeneration, SWEEP } from './run.mjs';
+import { checkShipped, Digests, IO, keep, line, merged, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -642,6 +642,43 @@ test('what node is started with is an input; an inherited option that loads code
     assert.deepEqual(await run({ ...plain, NODE_OPTIONS: '--max-old-space-size=4096 --enable-source-maps --title=x/y:z' }), [], 'plain options known to load nothing stay cacheable');
   } finally {
     f.done();
+  }
+});
+
+// Review 2, finding 5: a full sweep (no route list in the plan) revoked the sweep's pass but no
+// route's; after it failed, a sweep under SWEEP_ROUTES=/v2/a passed and recorded the sweep's pass
+// again, with the route list, and the next plan skipped /v2/b on its pass from before the failure.
+test('a full sweep that fails or does not finish, then a filtered success, leaves the rest to run', async () => {
+  for (const how of ['fails', 'is interrupted']) {
+    const f = fixture();
+    const sweepGen = { ...f.gen(SWEEP) };
+    const own = { key: 's1', routes: ['/v2/a', '/v2/b'], inputs: { ...sweepGen } };
+    const route = (r, key = 's1', inputs = {}) => ({ key: 'r' + r.length + key + Math.random().toString(36).slice(2, 6), route: r, sweep: key, inputs: { ...sweepGen, ['file:' + r]: '1', ...inputs } });
+    try {
+      f.now.set('file:/v2/a', '1').set('file:/v2/b', '1');
+      f.put('files', SWEEP, own);
+      f.put('routes', '/v2/a', route('/v2/a'));
+      f.put('routes', '/v2/b', route('/v2/b'));
+      const plain = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+      assert.deepEqual(plain.skip, [SWEEP], 'everything unchanged');
+      // a forced full run: the plan has no route list; it revokes, then fails or is interrupted (nothing recorded)
+      const forced = await plan([SWEEP], { all: true, digests: f.digests, root: f.root });
+      assert.equal(forced.routes, null);
+      await revokeAttempt(f.root, forced, f.digests);
+      // then SWEEP_ROUTES=/v2/a of yours: the whole sweep again (p.routes null), and revoked again, then it passes:
+      // the recorder writes /v2/a's pass and the sweep's own record with the route list
+      const filtered = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+      assert.equal(filtered.routes, null, `after the full sweep ${how}, the sweep runs whole`);
+      await revokeAttempt(f.root, filtered, f.digests);
+      f.put('routes', '/v2/a', route('/v2/a'));
+      f.put('files', SWEEP, { ...own, key: 's1' });
+      const next = await plan([SWEEP], { all: false, digests: f.digests, root: f.root });
+      assert.deepEqual(next.routes?.skip, ['/v2/a'], `${how}: /v2/a passed since`);
+      assert.deepEqual(next.routes?.run, ['/v2/b'], `${how}: /v2/b has not passed since the full sweep ${how === 'fails' ? 'failed' : 'was interrupted'}`);
+      assert.match(next.routes?.why['/v2/b'] ?? '', /failed, or did not finish/);
+    } finally {
+      f.done();
+    }
   }
 });
 
