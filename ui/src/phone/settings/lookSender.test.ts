@@ -56,6 +56,14 @@ test('an end that repeats the step just given is not sent again; one still held 
   assert.equal(sent.length, 3, 'and nothing after');
 });
 
+test('the same value ended by the next gesture is sent: a swatch pressed again after a change from elsewhere (review 2, R1)', () => {
+  const { s, sent, advance } = make();
+  s.set({ color: '#00ff40' }, true);
+  advance(100);
+  s.set({ color: '#00ff40' }, true);
+  assert.equal(sent.length, 2);
+});
+
 test('an abandoned gesture is forgotten: the same value given again later is sent (review 3, M1)', () => {
   const { s, sent, advance } = make();
   s.set({ speed: 4 }, false);

@@ -11,7 +11,7 @@
 //
 // Every setting has a row: a test walks the catalog and checks that each
 // setting of every pattern is covered by exactly one (settings.test.ts and
-// e2e/settings.test.mjs). Two settings share one row: a look's (or a
+// catalog.test.ts). Two settings share one row: a look's (or a
 // part's) blend and opacity are its See-through list.
 //
 // The names here are the design's words for the engine's settings; a

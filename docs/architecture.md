@@ -2002,10 +2002,13 @@ Numbered by slice, so slices built side by side never collide.
   the pattern's defaults, in plain units (`kit/quantity.ts`, a port of
   `internal/units`, which keeps the form a value came in: lights stay
   lights, a flow or physical mark is kept). `kit/SettingsColumn.tsx`
-  draws the rows. `settings.test.ts` and `e2e/settings.test.mjs` walk the
-  catalog: every setting of every pattern is covered by exactly one row,
-  every saved look's every value reads, and `/kit` draws a control for
-  each row of every pattern of the running site.
+  draws the rows. `settings.test.ts` and `catalog.test.ts` walk the
+  catalog (the large fictional site's, as the server gives it, kept in
+  `kit/testdata/catalog.json`, which `internal/uiapi`'s
+  `TestCatalogFixtureIsCurrent` holds current): every setting of every
+  pattern is covered by exactly one row, and every saved look's every
+  value reads. `kit.test.mjs` reads `/kit` drawing a control for each row
+  of one pattern (Chase).
 - **WP5.2. A row that opens something opens a screen with an address.**
   `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
   Bands, the palette list, a long choice, the travels, See-through or a
@@ -2099,29 +2102,34 @@ Numbered by slice, so slices built side by side never collide.
   (review 1, M4).
 - **WP5.11. A control shows the server's value, except during its own
   gesture; the gesture's end, by any route, clears everything it held**
-  (reviews 2 and 3). `kit/heldValue.ts` is the rule; `kit/useHeldValue.ts`
-  is the hook every setting control takes its value from, and the one
-  owner of its gesture: the rows of the generated screen (slider, length,
-  speed, angle, brightness), Seed, Color, a band's color, Bands and
-  See-through. With `send` it sends each step (not for a release-only
-  setting) and the end. Every route that ends a gesture calls one
-  function, `finish`: release (after the end is sent), cancel, a pointer
-  let go anywhere without the control ending it (its capture lost, a
-  release outside), the window blurring, the control turning inert (the
-  link closed), and unmount. It clears the local value and, unless the
-  gesture ended by being sent, tells the sender `'cancel'`: `useLookEdit`
-  then forgets its memory of what the gesture last sent and drops any
-  value it still holds back. A gesture cancelled sends nothing more, even
-  an end it delivers late; the next pointer or key down starts a new one.
-  A refusal arrives after its gesture has ended, so there is nothing left
-  to clear. Seed keeps its typed text as such a gesture, ended by leaving
-  the field. Controls that hold no value of their own (a choice, a
-  switch, a palette row, a travel) need no hook: they show the server's
-  value and a press is a gesture of one step. `usePointerDrag` drops a
-  gesture whose pointer capture is lost, and measures a drag from where
-  the pointer went down. `e2e/settings-walk.test.mjs` finds every setting
-  control on each live screen from the page and ends each kind's gesture
-  by every route; `settings-ends.test.mjs` holds review 3's three cases.
+  (reviews 2 and 3). `kit/gesture.ts` owns a control's gesture, pure and
+  unit-tested route by route; `kit/heldValue.ts` is its rule of what is
+  shown; `kit/useHeldValue.ts` is the hook every setting control takes it
+  through, and only connects the routes the page gives: the rows of the
+  generated screen (slider, length, speed, angle, brightness), Seed,
+  Color, a band's color, Bands and See-through. With `send` it sends each
+  step (not for a release-only setting) and the end. Every route ends in
+  one function, `finish`: release (after the end is sent), cancel, and a
+  lapse (a pointer let go anywhere without the control ending it, its
+  capture lost or a release outside; the window blurring; the control
+  turning inert, the link closed; unmount), the pointer and the blur heard
+  by `watchEnds` a turn after the control's own handlers. It clears the
+  local value and, unless the gesture ended by being sent, tells the
+  sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
+  sends, pure) then forgets its memory of what the gesture last sent and
+  drops any value it still holds back. A pointer's gesture cancelled
+  sends nothing more, even an end it delivers late; the next pointer or
+  key down starts a new one. A typed field's (Seed's) next change is
+  taken at once, typed, pasted or dictated. A refusal arrives after its
+  gesture has ended, so there is nothing left to clear. Controls that
+  hold no value of their own (a choice, a switch, a palette row, a
+  travel) need no hook: they show the server's value and a press is a
+  gesture of one step. `usePointerDrag` drops a gesture whose pointer
+  capture is lost, and measures a drag from where the pointer went down.
+  What only a browser shows of it is read on `/kit` (`kit.test.mjs`,
+  `settingKinds`: Seed, and a release-only row ended by a lost capture and
+  by the link) and, wired to the house, in `tryon.test.mjs`'s settings
+  case.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far
