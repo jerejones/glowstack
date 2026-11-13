@@ -132,6 +132,7 @@ const (
 	PinLook    What = "pin_look"     // a look was pinned
 	UnpinLook  What = "unpin_look"   // a look was unpinned
 	Place      What = "place"        // a place was renamed or moved, or a group made, changed or deleted
+	Travel     What = "travel"       // a travel was saved, renamed, moved, restored or deleted in the app
 	MarkOff    What = "mark_off"     // a controller was marked, or no longer marked, as expected to be off
 	Calibrate  What = "calibrate"    // calibration saved a measurement, or took one back (E6)
 )

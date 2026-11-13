@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -34,9 +35,13 @@ import (
 // Engine resolves layers. Resolve is called from the frame loop only;
 // Check may be called from any goroutine.
 type Engine struct {
-	cfg      *config.Config
-	layout   *layout.Layout
-	mappings *layout.Mappings
+	cfg    *config.Config
+	layout *layout.Layout
+	// mappings are the solved travels. A travel saved, restored or
+	// deleted in the app swaps in a new set (SetMappings), and every layer
+	// resolved with another set is resolved again, so a look that is on
+	// follows its saved path (slice E4).
+	mappings atomic.Pointer[layout.Mappings]
 	effects  *render.Registry
 	palettes *palette.Registry
 	pitch    map[string]float64 // per area
@@ -74,8 +79,10 @@ type Engine struct {
 type cached struct {
 	revision uint64
 	updated  time.Time
-	layer    *render.Layer
-	shape    shape // what layer.Geometry was built from
+	// ms is the set of mappings it was resolved with.
+	ms    *layout.Mappings
+	layer *render.Layer
+	shape shape // what layer.Geometry was built from
 }
 
 // shape is everything a layer's geometry is built from on one engine
@@ -116,14 +123,23 @@ func samePixels(a, b []int32) bool {
 
 // New returns an engine.
 func New(cfg *config.Config, l *layout.Layout, ms *layout.Mappings, effects *render.Registry, palettes *palette.Registry) *Engine {
-	e := &Engine{cfg: cfg, layout: l, mappings: ms, effects: effects, palettes: palettes,
+	e := &Engine{cfg: cfg, layout: l, effects: effects, palettes: palettes,
 		pitch: map[string]float64{}, cache: map[string]*cached{}, seen: map[string]bool{},
 		inline: map[string]*layout.Mapping{}, places: map[string]*place{}}
+	e.mappings.Store(ms)
 	for _, a := range l.Areas {
 		e.pitch[a.ID] = e.areaPitch(a.Pixels)
 	}
 	return e
 }
+
+// SetMappings puts ms in use in place of the mappings the engine has: a
+// travel saved, restored or deleted in the app (layout.Mappings.Replace,
+// which keeps the other mappings as they were). Every layer is resolved
+// again at its next frame, keeping its pattern's state, and its geometry
+// when its mapping is one that did not change. It may be called from any
+// goroutine.
+func (e *Engine) SetMappings(ms *layout.Mappings) { e.mappings.Store(ms) }
 
 // Check validates a stack layer: its area, effect or preset, params and
 // mapping. Install it as stack.Stack.Validate.
@@ -146,20 +162,21 @@ func (e *Engine) Check(l *stack.Layer) error {
 // appending them to dst.
 func (e *Engine) Resolve(active []stack.Active, dst []*render.Layer) []*render.Layer {
 	clear(e.seen)
+	ms := e.mappings.Load()
 	for i := range active {
 		a := &active[i]
 		e.seen[a.ID] = true
 		c := e.cache[a.ID]
-		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) {
+		if c == nil || c.revision != a.Revision || !c.updated.Equal(a.Updated) || c.ms != ms {
 			L, sh, err := e.build(&a.Layer, c, true)
 			if err != nil {
 				if e.OnError != nil && (c == nil || c.layer != nil) {
 					e.OnError(a.ID, err)
 				}
-				e.cache[a.ID] = &cached{revision: a.Revision, updated: a.Updated}
+				e.cache[a.ID] = &cached{revision: a.Revision, updated: a.Updated, ms: ms}
 				continue
 			}
-			c = &cached{revision: a.Revision, updated: a.Updated, layer: L, shape: sh}
+			c = &cached{revision: a.Revision, updated: a.Updated, ms: ms, layer: L, shape: sh}
 			e.cache[a.ID] = c
 		}
 		if c.layer == nil {
@@ -271,7 +288,7 @@ func (e *Engine) Mapping(l *stack.Layer) string {
 	if zone != nil && zone.Mapping != "" {
 		return zone.Mapping
 	}
-	return e.mappings.Default
+	return e.mappings.Load().Default
 }
 
 // ownerSegment finds the zone and segment of a "wled-device:<zone>/<n>"
@@ -557,9 +574,10 @@ func (e *Engine) mapping(l *stack.Layer, common *render.Common) (*layout.Mapping
 	if common.Mapping == "" {
 		common.Mapping = e.Mapping(l)
 	}
-	m, ok := e.mappings.Get(common.Mapping)
+	ms := e.mappings.Load()
+	m, ok := ms.Get(common.Mapping)
 	if !ok {
-		return nil, fmt.Errorf("no mapping %q (mappings: %s)", common.Mapping, strings.Join(e.mappings.IDs(), ", "))
+		return nil, fmt.Errorf("no mapping %q (mappings: %s)", common.Mapping, strings.Join(ms.IDs(), ", "))
 	}
 	return m, nil
 }

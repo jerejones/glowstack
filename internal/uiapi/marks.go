@@ -95,7 +95,8 @@ func covers(c, f string) bool {
 	}
 	cl, ck, _ := strings.Cut(c, "/")
 	fl, fk, _ := strings.Cut(f, "/")
-	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:")) && (ck == "*" && fk != "" || fk == "*" && ck != "")
+	return cl == fl && (strings.HasPrefix(cl, "look:") || strings.HasPrefix(cl, "group:") || strings.HasPrefix(cl, "travel:")) &&
+		(ck == "*" && fk != "" || fk == "*" && ck != "")
 }
 
 // mark gives a command's new item its mark. It is registered with the
@@ -272,9 +273,10 @@ func (m *marks) reloaded(t touch) {
 }
 
 // isPlacesThing reports whether a thing is a place's, a group's, an
-// order's or a mark's (values.go).
+// order's, a mark's or a travel's (values.go): one kept in the data
+// folder, which a reload reads again.
 func isPlacesThing(f string) bool {
-	for _, p := range []string{"name:", "group:", "order:", "mark:"} {
+	for _, p := range []string{"name:", "group:", "order:", "mark:", "travel:"} {
 		if strings.HasPrefix(f, p) {
 			return true
 		}
