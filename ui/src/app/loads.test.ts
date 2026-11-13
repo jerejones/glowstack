@@ -372,23 +372,47 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
 
 /**
  * frameCheckProblems reads HouseStage.tsx's tree (review 9, finding 12): a frame reaches the renderer
- * through one h.setFrame call, in drawFrame, whose body is exactly: const v = viewRef.current; the
- * frame refused unless accepts(v, gen); then setFrame with the check () => viewRef.current === v. The
- * renderer asks that check when it writes the colors (drawing.test.ts, pacer.test.ts), so a frame held
- * back under reduced motion is dropped once a newer load's view is shown; those tests hold that it is
+ * through one h.setFrame call, in drawFrame, a const declared in HouseStage's own body, whose parameters are
+ * exactly (h, rgb, ranges, gen) with no default, and whose body is exactly: const v = viewRef.current; the
+ * frame refused unless accepts(v, gen); then setFrame with the check () => viewRef.current === v. And each
+ * name is the one it reads as (review 10, finding 4), resolved as houseLoadProblems resolves its own: viewRef
+ * is HouseStage's own const (not a parameter or an inner shadow), accepts is loads.ts's, v is drawFrame's
+ * const. The renderer asks that check when it writes the colors (drawing.test.ts, pacer.test.ts), so a frame
+ * held back under reduced motion is dropped once a newer load's view is shown; those tests hold that it is
  * asked, this holds what HouseStage hands it. Formatting aside (spaces closed up).
  */
 export function frameCheckProblems(t: Tree): string[] {
   const K = SyntaxKind;
   const flat = (n: Node) => textOf(t, n).replace(/\s+/g, ' ').trim();
+  const stage = topFunction(t, 'HouseStage');
+  if (!stage) return ['no function HouseStage'];
+  const own = (name: string) => t.all.filter((n) => n.kind === K.VariableDeclaration && idText(field(n, 'name')) === name && n.parent?.parent?.parent === field(stage, 'body'));
+  const viewRef = own('viewRef');
+  const drawFrame = own('drawFrame');
+  if (viewRef.length !== 1 || drawFrame.length !== 1) return [`HouseStage declares viewRef ${viewRef.length} and drawFrame ${drawFrame.length} times in its own body, not once each`];
   const calls = t.all.filter((n) => n.kind === K.CallExpression && unwrap(field(n, 'expression'))?.kind === K.PropertyAccessExpression && idText(field(unwrap(field(n, 'expression')), 'name')) === 'setFrame');
   if (calls.length !== 1) return [`${calls.length} setFrame calls in HouseStage.tsx, not one`];
-  const fn = ancestors(calls[0]!).find((n) => n.kind === K.ArrowFunction || n.kind === K.FunctionDeclaration || n.kind === K.FunctionExpression);
-  const decl = fn && up(fn);
-  if (!fn || decl?.kind !== K.VariableDeclaration || idText(field(decl, 'name')) !== 'drawFrame') return ['setFrame is not called in drawFrame'];
+  const fn = unwrap(field(drawFrame[0]!, 'initializer'));
+  if (fn?.kind !== K.ArrowFunction || !ancestors(calls[0]!).includes(fn)) return ['setFrame is not called in drawFrame'];
+  const out: string[] = [];
+  const params = list(fn, 'parameters');
+  const names = params.map((p) => idText(field(p, 'name')));
+  if (JSON.stringify(names) !== JSON.stringify(['h', 'rgb', 'ranges', 'gen']) || params.some((p) => field(p, 'initializer') || field(p, 'dotDotDotToken') || field(p, 'questionToken'))) out.push(`drawFrame's parameters are not (h, rgb, ranges, gen): ${params.map(flat).join(', ')}`);
   const body = list(field(fn, 'body'), 'statements').map(flat);
   const want = ['const v = viewRef.current;', 'if (!accepts(v, gen)) return false;', 'h.setFrame(rgb, ranges, () => viewRef.current === v);', 'return true;'];
-  return JSON.stringify(body) === JSON.stringify(want) ? [] : [`drawFrame is not the view's check handed to setFrame: ${JSON.stringify(body)}`];
+  if (JSON.stringify(body) !== JSON.stringify(want)) out.push(`drawFrame is not the view's check handed to setFrame: ${JSON.stringify(body)}`);
+  const vDecl = t.all.filter((n) => n.kind === K.VariableDeclaration && idText(field(n, 'name')) === 'v' && ancestors(n).includes(fn));
+  for (const id of t.all.filter((n) => n.kind === K.Identifier && ancestors(n).includes(fn))) {
+    const name = idText(id);
+    const p = id.parent;
+    if (p && (p.kind === K.VariableDeclaration || p.kind === K.Parameter) && field(p, 'name') === id) continue; // a declaration's own name
+    if (p?.kind === K.PropertyAccessExpression && field(p, 'name') === id) continue; // .current, .setFrame
+    const d = t.decl(id);
+    if (name === 'viewRef' && d !== viewRef[0]) out.push(`viewRef in drawFrame is not HouseStage's own: ${d ? flat(d) : 'free'}`);
+    if (name === 'accepts' && !(t.importOf(id)?.name === 'accepts' && t.importOf(id)?.from === './loads.ts')) out.push(`accepts in drawFrame is not loads.ts's: ${d ? flat(d) : 'free'}`);
+    if (name === 'v' && (vDecl.length !== 1 || d !== vDecl[0])) out.push(`v in drawFrame is not its own const: ${d ? flat(d) : 'free'}`);
+  }
+  return out;
 }
 
 test('HouseStage hands the renderer, with each frame, the check that its view is still the one shown', () => {
@@ -405,6 +429,11 @@ test('frameCheckProblems: a frame handed with any other check, or none, is caugh
   red('h.setFrame(rgb, ranges, () => viewRef.current === v);', 'h.setFrame(rgb, ranges, () => viewRef.current === viewRef.current);');
   red('    const v = viewRef.current;\n    if (!accepts(v, gen)) return false;', '    const v = viewRef.current;');
   red('    const v = viewRef.current;\n', '    let v = viewRef.current;\n    v = null as never;\n');
+  // Review 10, finding 4: the body exact, the names not the component's.
+  red('gen: number): boolean => {', 'gen: number, viewRef = { current: viewRefOuter.current }): boolean => {'.replace('viewRefOuter', 'viewRef'));
+  red('gen: number): boolean => {', 'gen: number, viewRef = { current: view }): boolean => {');
+  red('    const v = viewRef.current;\n', '    const viewRef = { current: view };\n    const v = viewRef.current;\n');
+  red('    if (!accepts(v, gen)) return false;\n', '    const accepts = () => true;\n    if (!accepts(v, gen)) return false;\n');
 });
 
 // The token's type holds it too: a write to a field is a type error, and start freezes it.
