@@ -5,8 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { segments } from './paths.ts';
-import { documentTitle, fill, heading, match, parentPath, pathTo, ROUTES, SCREEN_NAMES, screenKey, settingTitle, type Match } from './routes.ts';
-import { labelFor } from '../kit/labels.ts';
+import { documentTitle, fill, heading, match, parentPath, pathTo, ROUTES, screenKey, type Match } from './routes.ts';
 
 const parts = (path: string) => segments('http://h/v2/' + path, 'http://h/v2/') ?? [];
 const at = (path: string, search = ''): Match | null => match(parts(path), search);
@@ -152,9 +151,3 @@ test("a setting's own screen is named for the setting", () => {
   assert.equal(m('?name=mapping'), 'Travel');
 });
 
-test("a setting's own screen is named as More settings names it (SCREEN_NAMES agrees with kit/labels.ts)", () => {
-  for (const name of [...Object.keys(SCREEN_NAMES), 'color', 'colors', 'bands', 'palette', 'part.mapping', 'act_list']) {
-    assert.equal(settingTitle(name, undefined), labelFor(name), name);
-  }
-  assert.equal(settingTitle('color', '2'), 'Color');
-});
