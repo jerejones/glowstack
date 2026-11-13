@@ -711,10 +711,13 @@ func TestService(t *testing.T) {
 	}
 	post := func(path, body string) {
 		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
-		if err != nil || resp.StatusCode >= 300 {
-			t.Fatalf("%s %s: %v %v", path, body, resp.Status, err)
+		if err != nil {
+			t.Fatalf("%s %s: %v", path, body, err)
 		}
-		resp.Body.Close()
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			t.Fatalf("%s %s: %s", path, body, resp.Status)
+		}
 	}
 	post("/api/map/preview", `{"action":"speed","speed":2}`)
 	post("/api/map/preview/layers", `{"target":"porch","effect":"solid"}`)

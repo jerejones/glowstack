@@ -136,7 +136,8 @@ func newRig(t *testing.T, o rigOptions) *rig {
 	}
 	r.a = a
 	ctx, cancel := context.WithCancel(context.Background())
-	// done has Run's error, or the services' and Close's on a manual rig.
+	// done has Run's error, or Close's on a manual rig (whose services'
+	// errors are dropped).
 	done := make(chan error, 1)
 	if o.manual {
 		r.sent = rec
