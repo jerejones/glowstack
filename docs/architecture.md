@@ -493,18 +493,19 @@ Numbered by slice, so slices built side by side never collide.
 - **F1a.3. No `@types/node`.** The dev dependencies are fixed at six, so the
   few Node APIs the tests, tools and Vite config use are declared in
   `ui/types/node.d.ts`. Add to it when a test needs another.
-- **F1a.4. The first-load budget** is everything the built `index.html` makes
+- **F1a.4. The first-load size** is everything the built `index.html` makes
   the browser fetch before the page runs (the page, its module script,
-  the modules Vite preloads with it and its stylesheets), gzipped: at
-  most 300 kB. Code behind `import()` does not count. Since F1b it also
-  counts every font file those stylesheets give for Latin text, at its
-  size on disk. The number is a loose alarm for a large accidental jump,
-  not a measured target (it was 200 kB, a round number, until the first
-  load passed it at 200.3 kB): the app is served on the house's own
-  network. The check that catches a real mistake is `ui/tools/chunks.ts`,
-  run in the same step: the desktop, the show editor, the Workshop, /kit
-  and the house load only when used, and three.js only in the house's
-  chunk.
+  the modules Vite preloads with it and its stylesheets), gzipped, with
+  every font file those stylesheets give for Latin text at its size on
+  disk. Code behind `import()` does not count. It is a number to watch,
+  not a limit (decision 23, the owner: "only as a trigger that we may
+  want to look at code duplication or efficiency"): `ui/tools/first-load.ts`
+  prints it on every run, and past 300 kB adds a line that it is worth a
+  look for duplicated or eagerly loaded code, which `check.sh` carries
+  into its last line; the size alone never fails. The check that fails is
+  `ui/tools/chunks.ts`, run in the same step, on the mistake itself: the
+  desktop, the show editor, the Workshop, /kit and the house load only
+  when used, and three.js only in the house's chunk.
 - **F1a.5. End-to-end tests and `dev.sh` never write to `examples/`.** Each
   copies the site's data folder into a temporary directory and deletes
   it afterwards. They pick free ports at start, so several runs can
@@ -1818,9 +1819,7 @@ Numbered by slice, so slices built side by side never collide.
   "Type it in …" types the number in that unit) and the try-on
   sentence's token. A control in a group whose one line says why takes
   `reasonElsewhere`. The color wheel, the angle dial, the bands strip and
-  the palette list are not built here: they are slices P7a to P7c's
-  (plan, F6's entry), built with the screens that first use them, and go
-  on `/kit` then.
+  the palette list are WP5's (WP5.1 to WP5.12), and are on `/kit`.
 
 - **F6.9. What review 1 changed.**
   - A typed number is `NumberEditor`. The field takes focus with its
@@ -2006,6 +2005,164 @@ Numbered by slice, so slices built side by side never collide.
   - A touch the browser takes for a scroll is cancelled first.
   - Every step reports with the permit of the press it belongs to,
     taken when the press starts.
+
+- **WP5.1. Every kind of setting has its one control, and the settings
+  screen is generated.** `kit/settings.ts` turns a pattern's schema and
+  the settings every look has into sections of rows (the look's own, a
+  part's by the prefix before a setting's last dot, then "Every look"),
+  one row per setting, a kind per type (docs/design.md, "Every kind of
+  setting"); a look's or a part's `blend` and `opacity` are one
+  See-through row. `read` reads a row's value from a look's settings over
+  the pattern's defaults, in plain units (`kit/quantity.ts`, a port of
+  `internal/units`, which keeps the form a value came in: lights stay
+  lights, a flow or physical mark is kept). `kit/SettingsColumn.tsx`
+  draws the rows. `settings.test.ts` and `catalog.test.ts` walk the
+  catalog (the large fictional site's, as the server gives it, kept in
+  `kit/testdata/catalog.json`, which `internal/uiapi`'s
+  `TestCatalogFixtureIsCurrent` holds current): every setting of every
+  pattern is covered by exactly one row, and every saved look's every
+  value reads. `kit.test.mjs` reads `/kit` drawing a control for each row
+  of one pattern (Chase).
+- **WP5.2. A row that opens something opens a screen with an address.**
+  `look/{id}/setting?name=…` (`&band=N` for a band's color) is Color,
+  Bands, the palette list, a long choice, the travels, See-through or a
+  list of parts, named for the setting (`routes.ts`, `settingTitle`;
+  the names are `kit/labels.ts`, small, because the route table is in
+  the first load). Its parent is More settings. `scripts/routes.sh`
+  lists it with `name=see-through`, which every look has; a band's color
+  (`band`, an optional query key) is not listed. Both screens are lazy.
+- **WP5.3. A setting changed on a look that is on.**
+  `phone/settings/useLookEdit.ts` sends `look.change` with the settings
+  changed (See-through's two together). One visit to a look's settings is
+  one undo group (`phone/settings/visit.ts`): from its first screen
+  (Adjust, More settings, a setting's own screen, a band's color) until
+  the screen is on none of that look's screens (review 1, M3). One command
+  in flight per setting with only the newest waiting (`commands.ts`'s
+  `newest`), at most one every 34 ms while a control is dragged
+  (`api/paced.ts`); the end of a gesture is sent at once in place of
+  anything held, and a value held when the screen goes is sent as it
+  goes, never later (M7). An end that repeats the value its gesture just
+  gave is not sent again; that memory ends with the gesture, so the same
+  value pressed later is sent (review 2, R1). A setting that decides when
+  random events happen goes only on release (`releaseOnly`: Sparkle's
+  decay, Burst's rate). It holds no copy of the house's values: `values`
+  is the house's (WP5.11). A refusal or no answer leaves a line saying
+  why under the row. The screens reach the commands through
+  `api/live.ts`, which `main.tsx` fills.
+- **WP5.4. A look on the house says the settings it plays with.**
+  `house`'s `HouseLook.values` is its saved look's settings with its own
+  (`settings`) over them (`Engine.Expand`); a setting not there plays at
+  its pattern's default. A screen reads values, never `settings`, to
+  show what is playing.
+- **WP5.5. See-through, as the list writes and reads it.**
+  `kit/seeThrough.ts` is decision 3 of the build's records with its
+  addendum: Off writes `replace` at 1; Mixes with it from Off writes
+  `over` at 0.5; the other three keep 1; changing among the four keeps the
+  amount; `replace` below 1 is never written and reads as Mixes with it
+  (E2.1, `internal/describe/seethrough.go`). A look reads by the house
+  topic's own answer (`see_through.gaps`); a part of a pattern has none,
+  and reads as painting every light. The row chosen is kept while the
+  house reads as that row, strength included; the one exception is the
+  person's own Mixes with it while the house has `over`, so dragging it to
+  100% leaves it chosen. A blend or strength changed elsewhere (`replace`
+  at 1 to 0.5 is Off to Mixes with it), or a choice refused, moves the row
+  to what the house has, and the amount writes that blend (`reconcile`;
+  review 1, M5; review 2, R4).
+- **WP5.6. Thumbs a finger can hit, rings round what is drawn.** The
+  wheel's and the dial's thumbs are a 44 px box (32 px at a desk for the
+  dial) that takes the keyboard, with the drawn circle inside it, and the
+  ring drawn 3 px outside the circle, as the switch does it. A band
+  handle's 44 px box reaches away from its band, and its ring is on that
+  box: a ring on the drawn bar alone would be on an element with no
+  focus. The wheel draws its dots on a canvas from `ledColor.ts`, reading
+  `--off-dot` for its gray; it is lazy and never in the first load.
+- **WP5.7. Palette favorites are this device's.** No command keeps a
+  palette favorite yet, so the star is kept in `localStorage`
+  (`glowstack.palettes.favorites`); it changes no light and stays live
+  while the link is lost. A settings screen whose site document cannot be
+  read says so with Try again, and reads it again when the config's
+  generation moves past it (review 1, S2). A palette written as its own
+  stops (`[[0, "#401000"], …]`, as `internal/palette` takes it) reads as
+  the look's own: its row shows its strip and "This look's own colors",
+  and the palette list shows it first, chosen, above the named palettes.
+  Nothing rewrites the stops unless a named palette is chosen; Undo then
+  gives them back exactly (review 4, N1). An editor for stops is not
+  built.
+- **WP5.8. Lights are the renderer's.** `house`'s `HouseLook.pitch` is
+  the meters a light of the look takes as the renderer resolves a length
+  in lights (`render.Layer.Pitch`: the pitch of the run holding most of
+  its lights, the engine's `areaPitch`). The settings screens read lights,
+  meters and feet with it and nothing else; while it is unknown they wait.
+  `TestHouseLookPitchIsTheRenderers` checks it on every strip of the large
+  site, a place of mixed pitches, part of a strip and a look on two places
+  (review 1, M6).
+- **WP5.9. A drag that is not a native range: `usePointerDrag`.** The
+  color wheel, the dial, the band handles and the bands use one hook,
+  which applies F6.5's rule (`kit/arbiter.ts`): the element has
+  `touch-action: pan-y`, the browser decides a touch on its first
+  touchmove, nothing is reported until it has declined it, a lift with no
+  move is a tap, a mouse drags at once. A finger that starts up or down
+  scrolls and changes nothing (review 1, M2); F6.11's walks find these
+  controls on `/kit`, whose live demos are gated by the link. A slider's
+  scale is held for the length of its gesture (`settings.ts`, `steady`)
+  and each kind has its own ceiling (25 m/s for a speed, 250 for one
+  already past it), so a finger held still near an end never runs away
+  (M1). Length's control has `onChangeEnd`. Each of these controls hands
+  F6.12's guard to its wrapper, so it reports only with a permit from its
+  own gesture; a palette's star and a band row's header change no light
+  and are `data-stays-live`. A disabled band strip keeps its handles in
+  the page, unseen and out of reach, so its values do not come and go
+  with the link. A setting's end that repeats the value just given (a
+  key's step, then its change event) is not sent again: a second copy
+  could land after an undo.
+- **WP5.10. A band edit changes only the field edited.** Each band
+  carries the engine's entry it was read from (`bands.ts`): writing back
+  changes its color, or its width in its own unit, precision and mark,
+  and nothing else; order, removal and a copy keep entries whole
+  (review 1, M4).
+- **WP5.11. A control shows the server's value, except during its own
+  gesture; the gesture's end, by any route, clears everything it held**
+  (reviews 2 and 3). `kit/gesture.ts` owns a control's gesture, pure and
+  unit-tested route by route; `kit/heldValue.ts` is its rule of what is
+  shown; `kit/useHeldValue.ts` is the hook every setting control takes it
+  through, and only connects the routes the page gives: the rows of the
+  generated screen (slider, length, speed, angle, brightness), Seed,
+  Color, a band's color, Bands and See-through. With `send` it sends each
+  step (not for a release-only setting) and the end. Every route ends in
+  one function, `finish`: release (after the end is sent), cancel, and a
+  lapse (a pointer let go anywhere without the control ending it, its
+  capture lost or a release outside; the window blurring; the control
+  turning inert, the link closed; unmount), the pointer and the blur heard
+  by `watchEnds` a turn after the control's own handlers. It clears the
+  local value and, unless the gesture ended by being sent, tells the
+  sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
+  sends, pure) then forgets its memory of what the gesture last sent and
+  retires every step of it not yet sent: the one its pacer holds back and
+  the one waiting behind the command in flight (`newest`'s `retire`; an
+  end the person let go of, pushed back by later steps, waits again in
+  its place). Leaving the screen retires the same way; a command already
+  sent is not undone, and abandoning sends nothing (review 4, M1). A
+  pointer's gesture cancelled
+  sends nothing more, even an end it delivers late; the next pointer or
+  key down starts a new one. A typed field's (Seed's) next change is
+  taken at once, typed, pasted or dictated. A refusal arrives after its
+  gesture has ended, so there is nothing left to clear. Controls that
+  hold no value of their own (a choice, a switch, a palette row, a
+  travel) need no hook: they show the server's value and a press is a
+  gesture of one step. `usePointerDrag` drops a gesture whose pointer
+  capture is lost, and measures a drag from where the pointer went down.
+  What only a browser shows of it is read on `/kit` (`kit.test.mjs`,
+  `settingKinds`: Seed, and a release-only row ended by a lost capture and
+  by the link) and, wired to the house, in `tryon.test.mjs`'s settings
+  case.
+- **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
+  starts a drag only once it has moved more than `SLACK` (4 px); a release
+  before that is a tap. A band's drag carries its own middle by how far
+  the pointer has gone, so it passes a neighbor only when that middle
+  passes the neighbor's, and a drag that never left its place writes
+  nothing (review 2, R2). Every dialog `/kit` opens is gated by the link,
+  and an opener that opens one says so (`aria-haspopup`), so F6.11's
+  walks open it (S1).
 
 - **F5a.1. A command is gated, guarded, then published.** `POST
   /api/ui/v1/do/{command}` takes the command's fields and
@@ -4218,7 +4375,7 @@ map and `/api/v1/` unchanged.
   type for the same JSON (a union of strings, a tuple).
 - **Checks.** `scripts/check.sh` runs everything: license headers, the
   front end's dependency limit, type check, style rules, unit tests (`node --test` on
-  `ui/{src,tools}/**/*.test.ts`), build, first-load budget and chunk check, `go vet`,
+  `ui/{src,tools}/**/*.test.ts`), build, first-load size (watched) and chunk check, `go vet`,
   `go test -race`, the compatibility test (always uncached: it builds both
   binaries itself, so Go's test cache can't see a change), the live
   map's Node tests and the end-to-end tests

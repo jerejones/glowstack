@@ -41,71 +41,12 @@ import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
+import { heard, Section, States } from './KitParts.tsx';
+import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/**
- * heard wraps every handler this page gives a control: the consumer's own
- * callback. It dispatches 'kit-heard' before calling it, so the kit's
- * tests observe what reached the consumer, outside the kit's guard.
- */
-function heard<A extends unknown[]>(fn: ((...a: A) => void) | undefined) {
-  return (...a: A) => {
-    document.dispatchEvent(new Event('kit-heard'));
-    fn?.(...a);
-  };
-}
-
-const STATE = {
-  rest: 'Resting',
-  hover: 'Pointer over it',
-  pressed: 'Pressed',
-  focus: 'Keyboard focus',
-  disabled: 'Disabled',
-  loading: 'Loading or error',
-} as const;
-
-interface Cell {
-  state: keyof typeof STATE;
-  /** A line under the control that is not its own reason or error. */
-  note?: string;
-  children: ReactNode;
-}
-
-/** One control in its states: its name at the left, a cell per state. */
-/** One control in its states. `wide`: a control made of several (a grid of tiles, a stepper, a length) gets cells wide enough for its own layout. */
-function States({ name, sub, cells, wide = false }: { name: string; sub?: string; cells: Cell[]; wide?: boolean }) {
-  return (
-    <div className={s.states}>
-      <div className={s.rowHead}>
-        <h3 className={s.name}>{name}</h3>
-        {sub && <p className={text.m}>{sub}</p>}
-      </div>
-      <div className={cx(s.cells, wide && s.wide)}>
-        {cells.map((c, i) => (
-          <div key={i} className={s.cell}>
-            <p className={cx(text.cap, s.stateName)}>{STATE[c.state]}</p>
-            <div className={s.sample}>{c.children}</div>
-            {c.note && <p className={text.m}>{c.note}</p>}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Section({ id, title, intro, children }: { id: string; title: string; intro?: string; children: ReactNode }) {
-  return (
-    <section className={s.section} aria-labelledby={id}>
-      <h2 id={id} className={text.cap}>
-        {title}
-      </h2>
-      {intro && <p className={cx(text.m, s.intro)}>{intro}</p>}
-      {children}
-    </section>
-  );
-}
 
 function Buttons() {
   const [count, setCount] = useState(0);
@@ -670,7 +611,7 @@ function Kinds() {
   const [note, setNote] = useState<string | null>(null);
   const name = SWATCHES.find((x) => x.id === color);
   return (
-    <Section id="kit-kinds" title="The kinds of setting" intro="Each kind of setting has one control, used wherever that kind appears. The color wheel, the angle dial, the bands strip and the palette list are built with the screens that first use them (slices P7a to P7c).">
+    <Section id="kit-kinds" title="The kinds of setting" intro="Each kind of setting has one control, used wherever that kind appears. Color, bands, the dial, the other kinds and See-through follow in their own sections.">
       <div className={s.example}>
         <h3 className={s.name}>Travels</h3>
         <TravelTiles value={travel} changesLights onChange={heard(setTravel)} />
@@ -919,6 +860,11 @@ function Kit() {
       <Notes />
       <Overlays />
       <Kinds />
+      <ColorKinds />
+      <BandKinds />
+      <OtherKinds />
+      <SeeThroughKinds />
+      <GeneratedSettings />
       <Sheets />
       <Cards />
       <Icons />

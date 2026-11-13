@@ -278,6 +278,18 @@ export function applied(v: number, reply: CommandReply): boolean {
   return v >= reply.v;
 }
 
+/** Newest is newest()'s sender: a value, with whether it ends its gesture, and the way to retire what waits. */
+export interface Newest<T> {
+  (value: T, end?: boolean): void;
+  /**
+   * retire drops a waiting value that is a step of a gesture now abandoned
+   * (cancelled, left, the link lost): it is never sent. An end that a later
+   * step pushed back waits again in its place, since the person let go of
+   * it. Nothing in flight is touched: a command the server has is not undone.
+   */
+  retire(): void;
+}
+
 /**
  * newest keeps at most one command in flight for one value (a dimmer, a
  * look's brightness) while it is dragged (plan 3.2, "Order"). Each value is
@@ -285,24 +297,38 @@ export function applied(v: number, reply: CommandReply): boolean {
  * at once if nothing is in flight, and otherwise only the newest press
  * waits, sent when the reply to the one in flight comes back, whatever it
  * was. Presses in between are dropped, never queued, and nothing is sent
- * twice.
+ * twice. A step waiting can be retired (Newest.retire); the newest end not
+ * yet sent is kept behind the steps after it until they are sent or
+ * retired (WP5 review 4, M1).
  */
-export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void): (value: T) => void {
+export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void): Newest<T> {
+  type Entry = { value: T; pressed: Pressed; end: boolean };
   let busy = false;
-  let waiting: { value: T; pressed: Pressed } | null = null;
-  const go = (value: T, pressed: Pressed) => {
+  let waiting: Entry | null = null;
+  // The newest end not yet sent, when a step waits in front of it.
+  let behind: Entry | null = null;
+  const go = (e: Entry) => {
     busy = true;
-    void pressed.fire().outcome.then((out) => {
-      onOutcome?.(value, out);
+    void e.pressed.fire().outcome.then((out) => {
+      onOutcome?.(e.value, out);
       busy = false;
       const next = waiting;
       waiting = null;
-      if (next) go(next.value, next.pressed);
+      behind = null;
+      if (next) go(next);
     });
   };
-  return (value: T) => {
-    const pressed = press(value);
-    if (busy) waiting = { value, pressed };
-    else go(value, pressed);
+  const send = ((value: T, end = false) => {
+    const e = { value, pressed: press(value), end };
+    if (!busy) return go(e);
+    if (end) behind = null;
+    else if (waiting?.end) behind = waiting;
+    waiting = e;
+  }) as Newest<T>;
+  send.retire = () => {
+    if (!waiting || waiting.end) return;
+    waiting = behind;
+    behind = null;
   };
+  return send;
 }

@@ -14,8 +14,9 @@
 #   runtime and six dev dependencies, nothing else imported), type check,
 #   style rules (colors and font sizes only from tokens.css, no faded text),
 #   unit tests, the sweep's own tests (its thresholds against measure.js's),
-#   build, the first-load budget (300 kB gzipped, a loose alarm for a large
-#   accidental jump) and the chunk check (what loads only when used), go
+#   build, the first-load size (printed; past 300 kB gzipped a note in
+#   the last line that it is worth a look, never a failure: decision 23)
+#   and the chunk check (what loads only when used, which fails), go
 #   vet, go test -race (python-wled included), the compatibility test
 #   against v1-ui-final (always uncached),
 #   the old page's Node tests, and the end-to-end tests, which include the
@@ -57,6 +58,7 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 skipped=()
 missing=()
+notes=()
 e2e=''
 step=''
 trap 'echo "check.sh: FAILED at: $step" >&2' ERR
@@ -97,7 +99,14 @@ run 'front end: style rules' node ui/tools/style.ts
 run 'front end: unit tests' npm --prefix ui run --silent test
 run "the sweep's own tests, and the end-to-end step's" node --test ui/e2e/sweep/*.test.mjs ui/e2e/select/*.test.mjs ui/e2e/unit/*.test.mjs
 run 'front end: build' npm --prefix ui run --silent build -- --logLevel warn
-run 'front end: first-load budget' node ui/tools/first-load.ts
+first_load() {
+  local out
+  out=$(node ui/tools/first-load.ts) || { echo "$out"; return 1; }
+  echo "$out"
+  grep -q '^first load: past 300 kB' <<<"$out" && notes+=("$(grep '^first load: past 300 kB' <<<"$out")")
+  return 0
+}
+run 'front end: first-load size and chunks' first_load
 run 'go vet' go vet ./...
 have_pywled || skipped+=('python-wled (no python with python-wled; see the top of this script)')
 # internal/compat's OldTag.
@@ -137,4 +146,4 @@ join() {
   for x in "$@"; do out+="; $x"; done
   echo "$out"
 }
-echo "check.sh: passed. ${e2e:+${e2e^}. }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."
+echo "check.sh: passed. ${e2e:+${e2e^}. }${notes:+$(join "${notes[@]}"). }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."
