@@ -892,6 +892,10 @@ describe('the controls kit', () => {
       const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
       await band.getByRole('button', { name: /^One more/ }).click();
       await page.waitForFunction((was) => [...document.querySelectorAll('[aria-label$="Type a number"]')].some((b) => b.getAttribute('aria-label') !== was && b.closest('[aria-label="Band width"]')), was);
+      // Once: one light more, not two (the deleted M7 case counted one report for a tap).
+      const once = `${Number(/^(\d+)/.exec(was)?.[1]) + 1} lights. Type a number`;
+      const now = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
+      if (now !== once) problems.push(`"One more" pressed once on "${was}": "${now}", not "${once}"`);
       // Every Tab stop on the page, here and at 1440 px (the deleted whole-page walk's two widths).
       const walks = [await everyStop(page)];
       // A chip row wider than its room shows its arrows at a desk's width: pressing one moves the row on (chipRow.ts says how far).
