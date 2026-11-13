@@ -276,6 +276,7 @@ type cueGather struct {
 	u, x, y, z, dl, st []float32
 	spill, gain        []float32
 	index              []int32
+	at                 []int32 // each pixel's place in the layer's geometry
 	src                []int32 // index into the show's own out slice
 }
 
@@ -321,7 +322,12 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		child.Pixels, child.U, child.Dl, child.Stretch, child.Index, child.Count = g.pix, g.u, g.dl, g.st, g.index, len(g.pix)
 		child.X, child.Y, child.Z = g.x, g.y, g.z
 		child.Spill = g.spill
-		child.Geometry = nil
+		// A show inside this one reads its cues' places and mappings from
+		// the layer's geometry, which holds them all (Show merges each
+		// show's Extra into the one around it): it is handed on, with
+		// each of the cue's pixels' place in it, since Index is ranked
+		// anew for the cue's own pattern.
+		child.Geometry, child.At = ctx.Geometry, g.at
 		child.Params, child.Seed = s.sub[k], partSeed(ctx.Seed, k)
 		// The cue's effect counts time from the cue's start, so its motion
 		// starts at phase zero when the cue comes in. A looped show
@@ -393,7 +399,7 @@ func showClock(v *render.Values, timing []cueTiming, age float64) (t, length flo
 func (s *show) gatherCue(ctx *render.Context, k int, c Cue) *cueGather {
 	g := &s.gather
 	g.pix, g.u, g.x, g.y, g.z, g.dl, g.st = g.pix[:0], g.u[:0], g.x[:0], g.y[:0], g.z[:0], g.dl[:0], g.st[:0]
-	g.spill, g.gain, g.index, g.src = g.spill[:0], g.gain[:0], g.index[:0], g.src[:0]
+	g.spill, g.gain, g.index, g.src, g.at = g.spill[:0], g.gain[:0], g.index[:0], g.src[:0], g.at[:0]
 	var xc *render.ExtraCoords
 	var mask []bool
 	if ctx.Geometry != nil {
@@ -413,7 +419,7 @@ func (s *show) gatherCue(ctx *render.Context, k int, c Cue) *cueGather {
 	}
 	hasXYZ := ctx.X != nil
 	for i, p := range ctx.Pixels {
-		gi := ctx.Index[i]
+		gi := ctx.GeometryAt(i)
 		if mask != nil && !mask[gi] {
 			continue
 		}
@@ -443,6 +449,7 @@ func (s *show) gatherCue(ctx *render.Context, k int, c Cue) *cueGather {
 		g.dl = append(g.dl, ctx.Dl[i])
 		g.st = append(g.st, st)
 		g.index = append(g.index, int32(len(g.pix)-1))
+		g.at = append(g.at, gi)
 		g.src = append(g.src, int32(i))
 		if hasXYZ {
 			g.x, g.y, g.z = append(g.x, ctx.X[i]), append(g.y, ctx.Y[i]), append(g.z, ctx.Z[i])

@@ -224,9 +224,22 @@ type Context struct {
 	Count   int       // size of the layer's full target
 
 	// Geometry is the layer's full geometry, for effects that read
-	// Def.Extra mappings and masks: Geometry.Extra[key].U[Index[i]] is
+	// Def.Extra mappings and masks: Geometry.Extra[key].U[At[i]] is
 	// pixel i's coordinate in that mapping. Only set when the Def has Extra.
 	Geometry *Geometry
+	// At is each pixel's place in Geometry; nil means Index, which it is
+	// for a layer's own effect. A show sets it for a show inside it, whose
+	// pixels are a cue's, ranked anew in Index, but whose places and
+	// mappings are still the layer's geometry's.
+	At []int32
+}
+
+// GeometryAt is pixel i's place in c.Geometry.
+func (c *Context) GeometryAt(i int) int32 {
+	if c.At != nil {
+		return c.At[i]
+	}
+	return c.Index[i]
 }
 
 // Len returns the number of pixels to render.
