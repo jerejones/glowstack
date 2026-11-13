@@ -616,8 +616,8 @@ describe('the controls kit', () => {
 
   /**
    * lengthEditor types a length in meters, as the deleted M2 case did at 390 and at 1440: the field
-   * shown and taking focus, the decimal keyboard, Enter applying `value` (the slider then says its
-   * words in full, PALETTE), focus back on the opener, out of range Apply off and described by its
+   * shown and taking focus, the decimal keyboard, Tab from the field reaching Apply and Enter on it
+   * applying `value` (the slider then says its words in full, PALETTE), focus back on the opener, out of range Apply off and described by its
    * field's line, which says the range, and Escape leaving with nothing applied and focus back. What
    * it reads is units.test.ts's; this is NumberEditor's and Length's wiring, at the width the page
    * is at. Returns the problems found, each with the width.
@@ -638,15 +638,24 @@ describe('the controls kit', () => {
     }
     if ((await field.getAttribute('inputmode')) !== 'decimal') problems.push(`at ${width} px: meters open the ${await field.getAttribute('inputmode')} keyboard`);
     await field.fill(value);
+    // The keys reach Apply from the field, within a few Tabs (the deleted M11 case, at both widths); Enter on it applies.
+    const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+    for (let i = 0; i < 6 && !(await apply.evaluate((e) => document.activeElement === e)); i++) await page.keyboard.press('Tab');
+    if (!(await apply.evaluate((e) => document.activeElement === e))) {
+      problems.push(`at ${width} px: six Tabs from the length's field do not reach its Apply (focus on ${JSON.stringify(await focusedName(page))})`);
+      await field.focus(); // Escape in the field leaves the editor, so the rest of the case goes on
+      await page.keyboard.press('Escape');
+      await field.waitFor({ state: 'detached' });
+      return problems;
+    }
     await page.keyboard.press('Enter');
     await field.waitFor({ state: 'detached' });
     const said = await slider.getAttribute('aria-valuetext');
-    if (said !== PALETTE[value]) problems.push(`at ${width} px: Enter on ${value}: the slider says ${JSON.stringify(said)}, not "${PALETTE[value]}"`);
-    if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Enter: ${await focusedName(page)}`);
+    if (said !== PALETTE[value]) problems.push(`at ${width} px: Enter on Apply with ${value}: the slider says ${JSON.stringify(said)}, not "${PALETTE[value]}"`);
+    if (!(await focusedName(page))?.startsWith('Type it in meters')) problems.push(`at ${width} px: focus after Apply: ${await focusedName(page)}`);
     await trigger.click();
     // Out of range, Apply is off and says why, by the same line as its field (the deleted M2 case).
     await field.fill('99');
-    const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
     await page.waitForFunction((e) => e.disabled || e.getAttribute('aria-disabled') === 'true', await apply.elementHandle());
     const line = await field.getAttribute('aria-describedby');
     if (!line || (await apply.getAttribute('aria-describedby')) !== line) problems.push(`at ${width} px: out of range, Apply is described by ${await apply.getAttribute('aria-describedby')}, its field by ${line}: not the same line`);
