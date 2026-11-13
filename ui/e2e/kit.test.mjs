@@ -727,7 +727,8 @@ describe('the controls kit', () => {
    * stepper, each editor open when the link is lost. While lost, each Apply is off and says the gate's
    * reason, Enter in each field applies nothing, and each keeps its typed number; when the link is
    * back, still nothing was applied and each field still holds it (a refused number is neither applied
-   * later nor thrown away); Cancel and Escape then leave with the values as they were. NumberEditor
+   * later nor thrown away), and each Apply is on again with no reason under it; Cancel and Escape then
+   * leave with the values as they were. NumberEditor
    * keeps its own text (Settings.tsx); gestures.test.ts holds the guard's refusal. The link's loss and
    * the controls going off are one render (LightsGate), so each read once the page is stale is settled;
    * once the gate is live again, two frames let React's effects of that render run. It leaves both
@@ -770,6 +771,13 @@ describe('the controls kit', () => {
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('[data-gate][data-stale]'));
     await frames();
     await kept('the link back');
+    // Live again: each Apply on, and no reason left under it (the deleted case of the first control that changes the lights).
+    for (const [field, what] of [[meters, 'the length'], [typed, 'the stepper']]) {
+      const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+      const line = await apply.getAttribute('aria-describedby');
+      const says = line ? await page.locator(`[id="${line}"]`).innerText() : '';
+      if ((await apply.isDisabled()) || /Reconnecting|Lost touch/.test(says)) problems.push(`the link back, ${what}'s Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}${says ? `, and says ${JSON.stringify(says)}` : ''}`);
+    }
     if (await meters.count()) {
       await meters.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click();
       await meters.waitFor({ state: 'detached' });
@@ -797,6 +805,13 @@ describe('the controls kit', () => {
     await field.waitFor({ state: 'attached' });
     const took = await focusedName(page);
     if (took !== 'Band width, typed') problems.push(`the stepper's typed field opened, and focus is on ${JSON.stringify(took)}, not "Band width, typed"`);
+    // Below its least, Apply is off and the line says why (the deleted S1 case typed 0; readWhole's words are
+    // units.test.ts's, this is Stepper handing it its least and most).
+    await field.fill('0');
+    const apply = field.locator('xpath=ancestor::form').getByRole('button', { name: 'Apply' });
+    const line = await field.getAttribute('aria-describedby');
+    const says = line ? await page.locator(`[id="${line}"]`).innerText() : null;
+    if (!(await apply.isDisabled()) || says !== '1 or more') problems.push(`0 typed in the stepper: Apply is ${(await apply.isDisabled()) ? 'off' : 'on'}, and the line says ${JSON.stringify(says)}, not "1 or more"`);
     const live = await field.elementHandle();
     await field.fill('24');
     await field.press('Enter');
@@ -807,6 +822,14 @@ describe('the controls kit', () => {
     return problems;
   }
 
+  /** listen counts what reaches /kit's consumers (KitPage's heard dispatches 'kit-heard'); heardSoFar reads the count. */
+  const listen = (page) => page.evaluate(() => {
+    if (window.__heard !== undefined) return;
+    window.__heard = 0;
+    document.addEventListener('kit-heard', () => { window.__heard++; });
+  });
+  const heardSoFar = (page) => page.evaluate(() => window.__heard);
+
   /**
    * tapOnce taps a stepper's "One more" with a real touch (CDP touch events, as the deleted M7 case
    * did) and counts what reached the page's consumer: /kit wraps each handler it gives a control in
@@ -816,11 +839,7 @@ describe('the controls kit', () => {
    * press reports and React commits in the one event, so the count is settled then. Returns the problems.
    */
   async function tapOnce(page, group, where) {
-    await page.evaluate(() => {
-      if (window.__heard !== undefined) return;
-      window.__heard = 0;
-      document.addEventListener('kit-heard', () => { window.__heard++; });
-    });
+    await listen(page);
     const more = group.getByRole('button', { name: /^One more/ });
     const number = group.getByRole('button', { name: /Type a number$/ });
     await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
@@ -938,6 +957,7 @@ describe('the controls kit', () => {
       // What the deleted cases read at 390 px too: each slider's live ring, the type scale, and the
       // motion tokens and the sheet under reduced motion.
       problems.push(...(await liveRanges(page)), ...(await typeScale(page)), ...(await reduced(page, link, { tap: true })));
+      await listen(page);
       const fixture = JSON.parse(readFileSync(TRACES, 'utf8'));
       const cdp = await page.context().newCDPSession(page);
       const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
@@ -949,6 +969,7 @@ describe('the controls kit', () => {
         await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
         await presented(page);
         const before = await range.inputValue();
+        const heardBefore = await heardSoFar(page);
         const top = await page.evaluate(() => scrollY);
         const b = await range.boundingBox();
         const x = b.x + b.width * 0.6;
@@ -972,6 +993,9 @@ describe('the controls kit', () => {
         const changed = (await range.inputValue()) !== before;
         const what = scrolled && changed ? 'both' : scrolled ? 'scroll' : changed ? 'drag' : 'neither';
         if (what !== want) problems.push(`${name}: ${what} (wanted ${want})`);
+        // A scroll the browser takes reports nothing at all, not even a change undone (the deleted M1 case counted reports).
+        const heard = (await heardSoFar(page)) - heardBefore;
+        if (want === 'scroll' && heard) problems.push(`${name}: the page scrolled, and ${heard} reports reached the consumer`);
         const recorded = fixture.traces[name];
         if (!record && shape(events) !== shape(recorded.events)) problems.push(`${name}: Chrome ${browser.version()} sent ${shape(events)}; touchTraces.json (Chrome ${fixture.chrome}) has ${shape(recorded.events)}: record it again (GLOWSTACK_RECORD_TOUCH=1)`);
       }
@@ -985,6 +1009,7 @@ describe('the controls kit', () => {
         await presented(page);
         const number = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
         const top = await page.evaluate(() => scrollY);
+        const heardBefore = await heardSoFar(page);
         const dir = await page.evaluate(() => (document.scrollingElement.scrollHeight - innerHeight - scrollY >= scrollY ? 1 : -1));
         const b = await button.boundingBox();
         const x = b.x + b.width / 2;
@@ -996,6 +1021,28 @@ describe('the controls kit', () => {
         if ((await page.evaluate(() => scrollY)) === top) problems.push(`a swipe begun on "${which}" did not scroll the page`);
         const after = await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label');
         if (after !== number) problems.push(`a swipe begun on "${which}" stepped: ${number} to ${after}`);
+        const heard = (await heardSoFar(page)) - heardBefore;
+        if (heard) problems.push(`a swipe begun on "${which}": ${heard} reports reached the consumer`);
+      }
+      // A finger held still on "One more" repeats (the rule's 450 and 80 ms are pressRepeat.test.ts's): read once
+      // three steps are shown. Then a pan is the hold's (the deleted M8 case): the stepper's touchmove listener
+      // prevents it once the hold is claimed, so the page does not scroll.
+      {
+        const more = stepper.getByRole('button', { name: /^One more/ });
+        await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await presented(page);
+        const was = Number(/^(\d+)/.exec(await stepper.getByRole('button', { name: /Type a number$/ }).getAttribute('aria-label'))?.[1]);
+        const top = await page.evaluate(() => scrollY);
+        const dir = await page.evaluate(() => (document.scrollingElement.scrollHeight - innerHeight - scrollY >= scrollY ? 1 : -1));
+        const b = await more.boundingBox();
+        const x = b.x + b.width / 2;
+        const y = b.y + b.height / 2;
+        await send('touchStart', x, y);
+        await page.waitForFunction(([g, w]) => Number(/^(\d+)/.exec(g.querySelector('[aria-label$="Type a number"]')?.getAttribute('aria-label') ?? '')?.[1]) >= w + 3, [await stepper.elementHandle(), was]);
+        for (const dy of [-20, -60, -100, -140]) await send('touchMove', x, y + dir * dy);
+        await send('touchEnd');
+        await presented(page);
+        if ((await page.evaluate(() => scrollY)) !== top) problems.push('a finger held on "One more", then panned: the page scrolled');
       }
       // Travels: six, one chosen, and a press chooses Ripple (the deleted kinds-of-setting case; the
       // rule's source is tools/kitcss.test.ts's, this is TravelTiles drawing every one and its selection wired).
