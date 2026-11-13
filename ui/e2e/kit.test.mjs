@@ -250,8 +250,9 @@ describe('the controls kit', () => {
    *   - M4, the pointer and the keyboard draw what /kit draws with demo: a gray button pointed at,
    *     then pressed, then focused from the keyboard, against its demo cells; a chip pressed;
    *   - S8, a menu line's ring 3 px outside it: a menu opened from the keyboard, a line arrowed to;
-   *   - reduced motion stills the card's pulse and the sheet's slide: under reduced motion, the
-   *     card's animation and the sheet's transition are 0 s as computed (still() off for these);
+   *   - at 130% root size every type style scales: each specimen 1.3 times its size and line;
+   *   - reduced motion: every motion token 0 s at the root (the press scale 1), and the card's
+   *     animation and the sheet's transition 0 s as computed (still() off for these);
    *   - a sheet is inside the gate: its title is --t1 while the link is up and steps down to
    *     --step-t1 while it is lost (the deleted shells sheet case), the link cut and given back.
    * Returns the problems found.
@@ -302,10 +303,33 @@ describe('the controls kit', () => {
     if (line.style !== 'solid' || line.offset !== 3) problems.push(`a menu line with focus: ring ${line.style}, ${line.offset} px outside it, not solid and 3`);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
-    // Reduced motion: the card's pulse and the sheet's slide take no time, as computed.
+    // At 130% root size every type style scales (the deleted styles case): each specimen's size and
+    // line, as computed, 1.3 times its own at 100% (what each is at 100% is styles.test.mjs's).
+    const types = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-type]')].map((e) => { const st = getComputedStyle(e); return [e.dataset.type, [parseFloat(st.fontSize), parseFloat(st.lineHeight)]]; })));
+    const at100 = await types();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    const at130 = await types();
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    if (Object.keys(at100).length < 6) problems.push(`only ${Object.keys(at100).length} type specimens to read`);
+    const tenth = (n) => Math.round(n * 10) / 10;
+    for (const [name, [size, line]] of Object.entries(at100)) {
+      const [s13, l13] = at130[name] ?? [];
+      if (tenth(s13) !== tenth(size * 1.3) || tenth(l13) !== tenth(line * 1.3)) problems.push(`the type style ${name} at 130%: ${s13}/${l13} px, not 1.3 times ${size}/${line}`);
+    }
+    // Reduced motion: the motion tokens as the root computes them (the deleted styles case), and the
+    // card's pulse and the sheet's slide take no time, as computed.
     await still(page, false);
+    const motion = () => page.evaluate(() => {
+      const st = getComputedStyle(document.documentElement);
+      const ms = (v) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000); // the minifier writes 240ms as .24s
+      return { durations: Object.fromEntries(['--dur-sheet', '--dur-pulse', '--dur-collapse', '--dur-step', '--dur-path'].map((k) => [k, ms(st.getPropertyValue(k).trim())])), press: parseFloat(st.getPropertyValue('--press-scale')) };
+    });
+    const moving = await motion();
+    if (Object.values(moving.durations).some((d) => !(d > 0)) || !(moving.press < 1)) problems.push(`with motion, the motion tokens are ${JSON.stringify(moving)}: each duration above 0, the press below 1`);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     try {
+      const reduced = await motion();
+      if (Object.values(reduced.durations).some((d) => d !== 0) || reduced.press !== 1) problems.push(`under reduced motion the motion tokens are ${JSON.stringify(reduced)}: every duration 0, the press 1`);
       const cards = page.getByRole('region', { name: 'Cards: a pulse, and taken off' });
       await cards.getByRole('button', { name: 'Someone else changed it' }).click();
       const card = cards.getByRole('group', { name: 'Hearth glow on Porch' });
