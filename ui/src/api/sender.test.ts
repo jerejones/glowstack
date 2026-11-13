@@ -5,7 +5,9 @@
 // The one sender (sender.ts), on a clock of the test's own: one case a
 // path. The pacing cases send straight through; the queue cases compose it
 // with the real transport queue (commands.ts's newest) and an outcome the
-// test holds and answers (WP5 review 4, M1).
+// test holds and answers (WP5 review 4, M1). Then the specification, the
+// table in sender.ts, one case per cell; then the gesture's owner in front
+// of it (decision 27).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -275,6 +277,61 @@ test('an ordinary release still commits, and a scroll taken before the slider ow
   drive(touch([{ type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => scrolled.push([v, p]), true);
   assert.deepEqual(scrolled, []);
 });
+
+// The specification: the table in sender.ts, one case per cell (decision 27, item 4). Each state is
+// built with the real sender and queue on the test's clock; the ending is given; "now" is what has
+// fired at that moment (handed on is not fired); then every command is answered and the clock run
+// out, and "fired" is everything sent. One setting (speed); a gesture in progress where the state has one.
+type State = 'idle' | 'I' | 'Q' | 'E' | 'QE' | 'P' | 'PE';
+type Ending = 'release' | 'repeat' | 'cancel' | 'leave';
+const STATES: Record<State, { says: string; build: (q: ReturnType<typeof queued>) => Promise<void>; last: number }> = {
+  // a step fired and answered: nothing in flight or waiting
+  idle: { says: 'nothing in flight or waiting', last: 5, build: async (q) => (q.s.set({ speed: 5 }, false), await q.answer()) },
+  I: { says: 'I alone', last: 5, build: async (q) => q.s.set({ speed: 5 }, false) },
+  Q: { says: 'Q behind I', last: 6, build: async (q) => (q.s.set({ speed: 5 }, false), q.advance(40), q.s.set({ speed: 6 }, false)) },
+  // an earlier gesture's end waits; the next gesture has given nothing
+  E: { says: 'E behind I', last: 2, build: async (q) => (q.s.set({ speed: 1 }, false), q.advance(40), q.s.set({ speed: 2 }, true), q.advance(40)) },
+  QE: { says: 'Q behind I, an older E behind Q', last: 3, build: async (q) => (q.s.set({ speed: 1 }, false), q.advance(40), q.s.set({ speed: 2 }, true), q.advance(40), q.s.set({ speed: 3 }, false)) },
+  // the pacer holds 7 (within its gap of the 6 handed on behind I)
+  P: { says: 'P (I in flight, Q behind it)', last: 7, build: async (q) => (q.s.set({ speed: 5 }, false), q.advance(40), q.s.set({ speed: 6 }, false), q.s.set({ speed: 7 }, false)) },
+  PE: { says: 'P while E waits behind I', last: 3, build: async (q) => (q.s.set({ speed: 1 }, false), q.advance(40), q.s.set({ speed: 2 }, true), q.s.set({ speed: 3 }, false)) },
+};
+const R = 9;
+// [what has fired at the moment of the ending, everything fired in the end]
+const TABLE: Record<State, Record<Ending, [number[], number[]]>> = {
+  idle: { release: [[5, R], [5, R]], repeat: [[5], [5]], cancel: [[5], [5]], leave: [[5], [5]] },
+  I: { release: [[5], [5, R]], repeat: [[5], [5]], cancel: [[5], [5]], leave: [[5], [5]] },
+  Q: { release: [[5], [5, R]], repeat: [[5], [5, 6]], cancel: [[5], [5]], leave: [[5], [5]] },
+  E: { release: [[1], [1, R]], repeat: [[1], [1, 2]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
+  QE: { release: [[1], [1, R]], repeat: [[1], [1, 3]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
+  P: { release: [[5], [5, R]], repeat: [[5], [5, 7]], cancel: [[5], [5]], leave: [[5], [5]] },
+  PE: { release: [[1], [1, R]], repeat: [[1], [1, 3]], cancel: [[1], [1, 2]], leave: [[1], [1, 2]] },
+};
+for (const [state, row] of Object.entries(TABLE) as [State, Record<Ending, [number[], number[]]>][]) {
+  for (const [ending, [now, all]] of Object.entries(row) as [Ending, [number[], number[]]][]) {
+    test(`the table: ${STATES[state].says}, then ${ending}: fires ${JSON.stringify(now)} at once, ${JSON.stringify(all)} in all`, async () => {
+      const q = queued();
+      await STATES[state].build(q);
+      const v = STATES[state].last;
+      if (ending === 'release') q.s.set({ speed: R }, true);
+      else if (ending === 'repeat') q.s.set({ speed: v }, true);
+      else if (ending === 'cancel') q.s.set({ speed: v }, 'cancel');
+      else q.s.leave();
+      assert.deepEqual(q.fired.map((f) => f.speed), now, 'at the ending');
+      // A later gesture abandoned, and the screen leaving, take nothing let go of (review 2, M2).
+      if (ending === 'repeat' || ending === 'release') {
+        q.s.set({ speed: 4 }, 'cancel');
+        q.s.leave();
+      }
+      for (let i = 0; i < 4; i++) {
+        q.advance(100);
+        await q.answer();
+      }
+      assert.deepEqual(q.fired.map((f) => f.speed), all, 'in all');
+      assert.equal(q.s.idle(), true, 'nothing left held or waiting');
+    });
+  }
+}
 
 // WP6 review 3, R3-M1, the reviewer's probe: two steps, the second waiting behind the first in flight;
 // the system cancels the pointer; the reply to the first comes before anything else runs. The owner hears
