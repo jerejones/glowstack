@@ -39,7 +39,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { ROOT, UI, functions, langOf, parseScript, vite } from './frontend.mjs';
+import { ROOT, UI, functions, langOf, parseScript } from './frontend.mjs';
 import { cssDigest } from './css.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
@@ -133,12 +133,15 @@ const buildMemo = new WeakMap();
  * buildDigest stands for what the app's build reads that no page records:
  * the mode; every file of the env folder named .env* (Vite reads .env,
  * .env.local, .env.MODE and .env.MODE.local; any such name counts); the
- * variables the build can read (BUILD_ENV, the config's env prefix, and
- * every name the config's own files read); each file the config imports,
+ * variables the page is given, as Vite loads and expands them (loadEnv,
+ * so a ${NAME} in an env file counts with NAME's value), and the NODE_ENV
+ * an env file sets; the variables the build's tools read (BUILD_ENV) and
+ * every name the config's own files read; each file the config imports,
  * as Vite reports them; every file at ui/'s top level; the tools' config
  * files (TOOL_CONFIG) in ui/src, ui/, the repo's top and each folder above
- * it; and node's version. Anything it cannot read makes it a digest no
- * later run matches.
+ * it; and node's version. Vite's part is read by buildenv.mjs in a process
+ * started with env, never in this one's environment. Anything it cannot
+ * read makes it a digest no later run matches.
  */
 export function buildDigest(env = process.env) {
   if (!buildMemo.has(env)) buildMemo.set(env, buildDigestOf(env));
@@ -150,43 +153,39 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
   const UI = ui, ROOT = root;
   // Paths as the repo names them, so worktrees sharing the store share passes.
   const name = (p) => { const r = relative(ROOT, p); return r.startsWith('..') || isAbsolute(r) ? p : 'repo/' + r.split(sep).join('/'); };
-  {
-    const h = createHash('sha256').update(`mode ${BUILD_MODE}\nnode ${process.version}\n`);
-    try {
-      const v = await vite();
-      const configFile = join(UI, 'vite.config.ts');
-      const loaded = await v.loadConfigFromFile({ command: 'build', mode: BUILD_MODE, isSsrBuild: false, isPreview: false }, configFile, UI, 'silent');
-      if (!loaded) throw new Error('no config');
-      const cfg = loaded.config;
-      const root = resolve(UI, cfg.root ?? '.');
-      if (root !== UI) h.update('root ' + name(root) + '\n');
-      const envDir = cfg.envDir === false ? null : resolve(root, cfg.envDir ?? '.');
-      h.update('envDir ' + (envDir && name(envDir)) + '\n');
-      if (envDir) h.update(listing(envDir, (n) => n.startsWith('.env'), false, name(envDir)));
-      const prefixes = [cfg.envPrefix ?? 'VITE_'].flat();
-      const names = new Set();
-      for (const d of [...loaded.dependencies].sort()) {
-        let text;
-        try { text = readFileSync(d, 'utf8'); } catch { text = null; }
-        h.update(`dep ${name(d)}\0${text === null ? 'absent' : sha(text)}\n`);
-        if (text !== null) for (const n of await jsEnvNames(text, langOf(d) ?? 'js')) names.add(n);
-      }
-      if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
-      for (const [k, val] of Object.entries(env).sort()) {
-        if (BUILD_ENV.test(k) || names.has(k) || prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
-      }
-      h.update(listing(UI, () => true, false, name(UI)));
-      h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true, name(join(UI, 'src'))));
-      // the repo's top and each folder above it, by how far up
-      for (let dir = ROOT, up = 0; ; dir = resolve(dir, '..'), up++) {
-        h.update(listing(dir, (n) => TOOL_CONFIG.test(n), false, 'up' + up));
-        if (resolve(dir, '..') === dir) break;
-      }
-    } catch (e) {
-      return 'unreadable:' + e.message + ':' + process.pid + ':' + performance.now();
+  const h = createHash('sha256').update(`mode ${BUILD_MODE}\nnode ${process.version}\n`);
+  try {
+    // Vite's own reading, in a process with exactly env
+    const out = execFileSync(process.execPath, [join(import.meta.dirname, 'buildenv.mjs'), UI, BUILD_MODE], { env: { ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const vite = JSON.parse(out);
+    if (vite.root !== UI) h.update('root ' + name(vite.root) + '\n');
+    h.update('envDir ' + (vite.envDir && name(vite.envDir)) + '\n');
+    if (vite.envDir) h.update(listing(vite.envDir, (n) => n.startsWith('.env'), false, name(vite.envDir)));
+    h.update('prefixes ' + JSON.stringify(vite.prefixes) + '\n');
+    for (const [k, val] of Object.entries(vite.env).sort()) h.update(`page env ${k}=${val}\n`);
+    h.update('user NODE_ENV ' + JSON.stringify(vite.userNodeEnv) + '\n');
+    const names = new Set();
+    for (const d of vite.dependencies) {
+      let text;
+      try { text = readFileSync(d, 'utf8'); } catch { text = null; }
+      h.update(`dep ${name(d)}\0${text === null ? 'absent' : sha(text)}\n`);
+      if (text !== null) for (const n of await jsEnvNames(text, langOf(d) ?? 'js')) names.add(n);
     }
-    return h.digest('hex').slice(0, 20);
+    if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
+    for (const [k, val] of Object.entries(env).sort()) {
+      if (BUILD_ENV.test(k) || names.has(k) || vite.prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
+    }
+    h.update(listing(UI, () => true, false, name(UI)));
+    h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true, name(join(UI, 'src'))));
+    // the repo's top and each folder above it, by how far up
+    for (let dir = ROOT, up = 0; ; dir = resolve(dir, '..'), up++) {
+      h.update(listing(dir, (n) => TOOL_CONFIG.test(n), false, 'up' + up));
+      if (resolve(dir, '..') === dir) break;
+    }
+  } catch (e) {
+    return 'unreadable:' + String(e.message).split('\n')[0] + ':' + process.pid + ':' + performance.now();
   }
+  return h.digest('hex').slice(0, 20);
 }
 
 let selectMemo;

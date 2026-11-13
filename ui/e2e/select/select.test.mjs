@@ -459,6 +459,27 @@ test('what a build reads without being named changes build:app: env files there 
     differ.push(['a variable the config reads', await of({ ...env, MY_URL: 'x' })]);
     for (const [why, d] of differ) assert.notEqual(d, base, why);
     assert.equal(await of(), base, 'everything put back');
+    // Review 2, finding 2: .env.production's VITE_TITLE=${BUILD_KIND} built two pages from the same
+    // bytes, and the digest was one. What the page is given is read after Vite expands it.
+    writeFileSync(join(ui, '.env.production'), 'VITE_TITLE=${BUILD_KIND}\n');
+    const first = await of({ ...env, BUILD_KIND: 'first' });
+    assert.notEqual(await of({ ...env, BUILD_KIND: 'second' }), first, 'a variable an env file expands');
+    assert.equal(await of({ ...env, BUILD_KIND: 'first' }), first, 'and the same value, the same digest');
+    rmSync(join(ui, '.env.production'));
+    // ... and the config was evaluated in the step's live environment, which Vite's build changes
+    // (NODE_ENV): it is evaluated in a process started with the environment handed in.
+    writeFileSync(join(ui, 'vite.config.ts'), "export default { envPrefix: process.env.NODE_ENV === 'production' ? 'P_' : 'VITE_' };\n");
+    const frozen = Object.freeze({ ...env, P_X: '1' });
+    const was = process.env.NODE_ENV;
+    const plain = await buildDigestOf(frozen, ui, repo);
+    process.env.NODE_ENV = 'production';
+    try {
+      assert.equal(await buildDigestOf(frozen, ui, repo), plain, 'the live NODE_ENV changes nothing');
+    } finally {
+      if (was === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = was;
+    }
+    assert.notEqual(await buildDigestOf({ ...frozen, NODE_ENV: 'production' }, ui, repo), plain, 'the NODE_ENV handed in does');
     writeFileSync(join(ui, 'vite.config.ts'), 'const env = process.env;\nexport default { define: { X: env.MY_URL } };\n');
     const unsure = await of();
     assert.match(unsure, /^unreadable:/, 'a config reading the environment in a form not recognized');
