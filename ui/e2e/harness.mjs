@@ -51,9 +51,17 @@ export function chrome(pw, options) {
 }
 
 let builtBin;
-function binary(dir) {
+/**
+ * binary is $GLOWSTACK_BIN, or one built once for this process into a
+ * temporary directory of its own, removed when the process exits. Not a
+ * server's directory: a test that stops its first server (tryon's setup)
+ * removes that one, and every later server must still find the binary.
+ */
+function binary() {
   if (process.env.GLOWSTACK_BIN) return process.env.GLOWSTACK_BIN;
   if (!builtBin) {
+    const dir = mkdtempSync(join(tmpdir(), 'glowstack-e2e-bin-'));
+    process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
     builtBin = join(dir, 'glowstack');
     execFileSync('go', ['build', '-o', builtBin, './cmd/glowstack'], { cwd: ROOT, stdio: 'inherit' });
   }
@@ -193,7 +201,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
     process.once('exit', onExit);
     out = ['--loopback', String(base)];
   }
-  const child = spawn(bin ?? binary(tmp), [
+  const child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
     '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
