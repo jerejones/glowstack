@@ -181,8 +181,10 @@ describe('the controls kit', () => {
         const chosen = resting(d, true), plain = resting(d, false);
         if (!chosen || !plain) { out.push(`${what}: no resting ${chosen ? 'unchosen' : 'chosen'} one of its kind to compare`); continue; }
         if (!ringed(d)) out.push(`${what}: no ring`);
-        if (ringed(chosen)) out.push(`the chosen ${kind(d)} "${name(chosen)}": a ring`);
-        if (kind(d) === 'chip' && !chosen.querySelector('svg')) out.push(`the chosen chip "${name(chosen)}": no check`);
+        const noun = kind(d) === 'chip' ? 'chip' : 'segment';
+        if (ringed(chosen)) out.push(`the chosen ${noun} "${name(chosen)}": a ring`);
+        if (!chosen.querySelector('svg')) out.push(`the chosen ${noun} "${name(chosen)}": no check`);
+        if (plain.querySelector('svg')) out.push(`the unchosen ${noun} "${name(plain)}": a check`);
         const fill = cs(d).backgroundColor;
         if (d.hasAttribute('data-selected')) {
           if (fill !== cs(chosen).backgroundColor) out.push(`${what}: filled ${fill}, not as chosen (${cs(chosen).backgroundColor})`);
@@ -190,7 +192,13 @@ describe('the controls kit', () => {
           if (fill !== cs(plain).backgroundColor) out.push(`${what}: filled ${fill}, not as unfocused (${cs(plain).backgroundColor}): focus is a ring, not a fill`);
           if (fill === cs(chosen).backgroundColor) out.push(`${what}: filled as chosen (${fill})`);
         }
-        if (kind(d) === 'chip' && !!d.querySelector('svg') !== d.hasAttribute('data-selected')) out.push(`${what}: ${d.hasAttribute('data-selected') ? 'no check' : 'a check'}`);
+        if (!!d.querySelector('svg') !== d.hasAttribute('data-selected')) out.push(`${what}: ${d.hasAttribute('data-selected') ? 'no check' : 'a check'}`);
+        // The deleted case's "both at once": the focused chosen segment keeps its check, and only it in its row has one.
+        if (kind(d) === 'seg') {
+          const row = [...(d.closest('[role=radiogroup]')?.querySelectorAll('[role=radio]') ?? [])];
+          if (row.length < 2) out.push(`${what}: ${row.length} segments in its row to read`);
+          for (const x of row) if (x !== d && !!x.querySelector('svg') !== x.hasAttribute('data-selected')) out.push(`${what}: its row's ${x.hasAttribute('data-selected') ? 'chosen' : 'unchosen'} segment "${name(x)}" ${x.hasAttribute('data-selected') ? 'has no check' : 'has a check'}`);
+        }
       }
 
       // Outlines and tracks at 3 to 1 against what they sit on (the deleted kit case, as it read them).
