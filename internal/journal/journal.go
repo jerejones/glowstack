@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -188,8 +189,8 @@ type file struct {
 type Journal struct {
 	mu       sync.Mutex
 	now      func() time.Time
-	entries  []Entry // oldest first
-	max      int     // the most entries kept; 0 is MaxEntries
+	entries  ring // oldest first
+	max      int  // the most entries kept; 0 is MaxEntries
 	next     uint64
 	store    storage.Store
 	saver    *storage.Saver
@@ -232,9 +233,9 @@ func (j *Journal) Load() error {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.entries = f.Entries
+	j.entries.set(f.Entries)
 	j.next = f.Next
-	for _, e := range j.entries {
+	for _, e := range f.Entries {
 		j.next = max(j.next, e.Seq+1)
 	}
 	j.next = max(j.next, 1)
@@ -270,14 +271,14 @@ func (j *Journal) Record(e Entry) Entry {
 	e.Seq = j.next
 	j.next++
 	if e.By.Step != "" {
-		for i := len(j.entries) - 1; i >= max(0, len(j.entries)-stepWindow); i-- {
-			if x := j.entries[i]; x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
-				j.entries = slices.Delete(j.entries, i, i+1)
+		for i := j.entries.len() - 1; i >= max(0, j.entries.len()-stepWindow); i-- {
+			if x := j.entries.at(i); x.By == e.By && x.What == e.What && slices.Equal(x.IDs, e.IDs) {
+				j.entries.remove(i)
 				break
 			}
 		}
 	}
-	j.entries = append(j.entries, e)
+	j.entries.push(e, j.bound())
 	j.trim()
 	fns := slices.Clone(j.onRecord)
 	j.mu.Unlock()
@@ -317,15 +318,18 @@ func (j *Journal) SetMaxEntries(n int) {
 	j.trim()
 }
 
+// bound is the most entries kept.
+func (j *Journal) bound() int { return cmp.Or(j.max, MaxEntries) }
+
 // trim drops entries past the bounds. Called with mu held.
 func (j *Journal) trim() {
-	cut := max(0, len(j.entries)-cmp.Or(j.max, MaxEntries))
+	cut := max(0, j.entries.len()-j.bound())
 	oldest := j.now().Add(-MaxAge)
-	for cut < len(j.entries) && j.entries[cut].At.Before(oldest) {
+	for cut < j.entries.len() && j.entries.at(cut).At.Before(oldest) {
 		cut++
 	}
 	if cut > 0 {
-		j.entries = slices.Delete(j.entries, 0, cut)
+		j.entries.dropFront(cut)
 	}
 }
 
@@ -335,7 +339,7 @@ func (j *Journal) Entries() []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.trim()
-	return slices.Clone(j.entries)
+	return j.entries.from(0)
 }
 
 // After returns the entries recorded at t or later, oldest first: the
@@ -344,11 +348,11 @@ func (j *Journal) Entries() []Entry {
 func (j *Journal) After(t time.Time) []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	i := len(j.entries)
-	for i > 0 && !j.entries[i-1].At.Before(t) {
+	i := j.entries.len()
+	for i > 0 && !j.entries.at(i-1).At.Before(t) {
 		i--
 	}
-	return slices.Clone(j.entries[i:])
+	return j.entries.from(i)
 }
 
 // Backward calls fn with each entry, newest first, until it returns false.
@@ -356,8 +360,8 @@ func (j *Journal) After(t time.Time) []Entry {
 func (j *Journal) Backward(fn func(Entry) bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for i := len(j.entries) - 1; i >= 0; i-- {
-		if !fn(j.entries[i]) {
+	for i := j.entries.len() - 1; i >= 0; i-- {
+		if !fn(*j.entries.at(i)) {
 			return
 		}
 	}
@@ -368,26 +372,18 @@ func (j *Journal) Since(seq uint64) []Entry {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.trim()
-	i, _ := slices.BinarySearchFunc(j.entries, seq+1, func(e Entry, s uint64) int {
-		switch {
-		case e.Seq < s:
-			return -1
-		case e.Seq > s:
-			return 1
-		}
-		return 0
-	})
-	return slices.Clone(j.entries[i:])
+	i := sort.Search(j.entries.len(), func(i int) bool { return j.entries.at(i).Seq > seq })
+	return j.entries.from(i)
 }
 
 // Last returns the newest entry, and false if there is none.
 func (j *Journal) Last() (Entry, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if len(j.entries) == 0 {
+	if j.entries.len() == 0 {
 		return Entry{}, false
 	}
-	return j.entries[len(j.entries)-1], true
+	return *j.entries.at(j.entries.len() - 1), true
 }
 
 // marshal copies the history under the lock and encodes it outside, so a
@@ -395,7 +391,7 @@ func (j *Journal) Last() (Entry, bool) {
 func (j *Journal) marshal() ([]byte, error) {
 	j.mu.Lock()
 	j.trim()
-	f := file{Schema: SchemaVersion, Next: j.next, Entries: slices.Clone(j.entries)}
+	f := file{Schema: SchemaVersion, Next: j.next, Entries: j.entries.from(0)}
 	j.mu.Unlock()
 	if f.Entries == nil {
 		f.Entries = []Entry{}

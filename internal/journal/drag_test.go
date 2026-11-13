@@ -36,7 +36,7 @@ func TestAFullHistoryKeepsItsSize(t *testing.T) {
 	held := func() [3]int {
 		j.mu.Lock()
 		defer j.mu.Unlock()
-		return [3]int{len(j.entries), cap(j.entries), len(j.onRecord)}
+		return [3]int{j.entries.len(), len(j.entries.buf), len(j.onRecord)}
 	}
 	drag(2*MaxEntries + 10)
 	before := held()
