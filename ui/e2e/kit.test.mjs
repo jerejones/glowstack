@@ -634,7 +634,15 @@ describe('the controls kit', () => {
     const took = await focusedName(page);
     if (!(await field.isVisible()) || took !== 'Palette repeats every, in meters') {
       problems.push(`at ${width} px: the length's editor ${(await field.isVisible()) ? 'is shown' : 'is not shown'}, and focus is on ${JSON.stringify(took)}, not its field`);
-      return problems; // nothing below can be typed
+      // Nothing below can be typed. Leave by Cancel, which needs neither the field's focus nor its being
+      // shown, so the next read finds the editor closed and this problem is reported, not a timeout.
+      try {
+        await field.locator('xpath=ancestor::form').getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 });
+        await field.waitFor({ state: 'detached', timeout: 5000 });
+      } catch (err) {
+        problems.push(`at ${width} px: the length's editor could not be left by Cancel either (${String(err).split('\n')[0]})`);
+      }
+      return problems;
     }
     if ((await field.getAttribute('inputmode')) !== 'decimal') problems.push(`at ${width} px: meters open the ${await field.getAttribute('inputmode')} keyboard`);
     await field.fill(value);
