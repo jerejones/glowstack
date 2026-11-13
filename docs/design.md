@@ -1142,11 +1142,30 @@ shows:
   applies to the cue that uses the route.
 - **Nesting.** A show may be a cue in another show (an act in an evening),
   and its parameters get two prefixes. Shows may be listed in any order;
-  a cycle is a load error. Shows live in `presets.yaml` only and, like
-  composites, take a restart to add.
+  a cycle is a load error.
+- **Acts, hold and speed** (optional). `acts:` names spans of the show's
+  time (`{ name, at, for }`; `for` unset runs to the next act or the
+  end), for the show editor's ruler and its "step by act"; they draw
+  nothing. `hold: false` lets a show that doesn't loop end at its end (its
+  cues go out, the background is left) instead of holding its last frame.
+  `speed:` is the show's own playback speed (its `rate`, 1 by default).
+- **Made in the app.** Shows made or changed in the app are kept in the
+  data folder's `shows.saved.yaml`, which the old program never reads; a
+  show there with the id of one in `presets.yaml` is the app's version of
+  it ("Changed here", with the original's hash beside it), and
+  `presets.yaml` is never written. The shows are registered at start, at
+  every reload and at once when one is saved: no restart. A file that
+  doesn't load is a warning (the config's shows still play) and is not
+  written over until it is fixed.
+- **What is on keeps playing.** A look that plays a show owns a copy of
+  it and of every show inside it, kept beside it in `state.json`: saving,
+  changing, restoring or deleting the show, a reload after a hand edit or
+  a restart never changes a show that is on. Putting it on again does.
 - **WLED.** Shows get fx ids from 240 up, after the composites, with
   the same automatic slider bindings, so HA can pick a show as an
-  effect on a zone.
+  effect on a zone. There are sixteen: a show or composite past the
+  sixteenth loads with no WLED binding. A show changed in the app keeps
+  its id; a new one takes the next free one.
 
 ### Sub-pixel motion
 

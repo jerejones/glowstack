@@ -68,6 +68,9 @@ func footprint(it undoItem) []string {
 	if it.dimmer != nil {
 		return []string{"dimmer:" + it.dimmer.zone}
 	}
+	if it.show != nil {
+		return []string{"show:" + it.show.id}
+	}
 	look := "look:" + it.look
 	if it.off != nil && !it.putOn {
 		// Put back by its key: a reorder while it is off moves the looks
@@ -272,6 +275,22 @@ func (m *marks) reloaded(t touch) {
 	}
 }
 
+// reloadedShows marks every item of every screen whose footprint is a
+// show's: a reload marks them whatever it changed (WP19 review 1, R2).
+func (m *marks) reloadedShows(t touch) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	for mk := range m.all {
+		if !slices.ContainsFunc(mk.things, func(f string) bool { return strings.HasPrefix(f, "show:") }) {
+			continue
+		}
+		mk.set = true
+		if len(mk.by) < 4 {
+			mk.by = append(mk.by, t)
+		}
+	}
+}
+
 // isPlacesThing reports whether a thing is a place's, a group's, an
 // order's, a mark's or a travel's (values.go): one kept in the data
 // folder, which a reload reads again.
@@ -360,6 +379,8 @@ func (u *ui) sayTouch(t touch) string {
 		return who + " " + t.words
 	case "reloaded":
 		return "the config was reloaded"
+	case "show":
+		return who + " changed " + t.words
 	case "reordered":
 		return who + " changed the order of the looks"
 	case "ended":

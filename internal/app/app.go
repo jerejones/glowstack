@@ -140,6 +140,8 @@ type App struct {
 	presetWarnings []string
 	reloadMu       sync.Mutex // one Reload at a time
 	presetMu       sync.Mutex // serializes data config writes/rollback with Reload
+	showMu         sync.Mutex // the shows in effect: registered and written (shows.go)
+	showsWatch     atomic.Pointer[func(ShowsChange)]
 	// presetsContended is told when a caller waits for presetMu (OnContended).
 	presetsContended atomic.Pointer[func()]
 
@@ -194,6 +196,9 @@ func New(opts Options) (*App, error) {
 	if err := effects.RegisterShows(a.Effects, a.Config.Shows); err != nil {
 		return nil, err
 	}
+	// The shows made or changed in the app (E9b): one that can't be played
+	// is left out with a warning; the config's own still load as they are.
+	a.syncShows(journal.Start, a.Config)
 	a.Engine = engine.New(a.Config, a.Layout, a.Mappings, a.Effects, a.Palettes)
 	a.Engine.Catalog = a.catalog
 	a.Engine.OnError = func(id string, err error) { a.Log.Error("layer can't be rendered", "layer", id, "err", err) }
@@ -209,6 +214,8 @@ func New(opts Options) (*App, error) {
 	a.Stack.Validate, a.Preview.Validate = validate, validate
 	// A layer given a saved look owns it from then on (decision 17).
 	a.Stack.Fill, a.Preview.Fill = a.FillBase, a.FillBase
+	// A layer that plays a show owns its copy of it (E9b).
+	a.Stack.Pin, a.Preview.Pin = a.PinShow, a.PinShow
 	// A change of speed keeps the pattern where it is.
 	reanchor := func(was stack.Layer, l *stack.Layer, now time.Time) { a.Current().Engine.Reanchor(was, l, now) }
 	a.Stack.Reanchor, a.Preview.Reanchor = reanchor, reanchor

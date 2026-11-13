@@ -115,18 +115,7 @@ type PlacesFile struct {
 // group's id unique and its places named, nothing after the document.
 // Anything else is an error naming the line, and the file is not used.
 func DecodePlacesFile(data []byte) (*PlacesFile, error) {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var first, more yaml.Node
-	if err := dec.Decode(&first); err != nil && !errors.Is(err, io.EOF) {
-		return nil, &Error{Pos: Pos{File: PlacesFileName}, Msg: strings.TrimPrefix(err.Error(), "yaml: ")}
-	}
-	switch err := dec.Decode(&more); {
-	case err == nil:
-		return nil, &Error{Pos: Pos{File: PlacesFileName, Line: more.Line}, Msg: "a second YAML document; places.yaml is one document"}
-	case !errors.Is(err, io.EOF):
-		return nil, &Error{Pos: Pos{File: PlacesFileName}, Msg: "after the first document: " + strings.TrimPrefix(err.Error(), "yaml: ")}
-	}
-	if err := strictNodes(&first); err != nil {
+	if err := strictDocument(PlacesFileName, data); err != nil {
 		return nil, err
 	}
 	var f PlacesFile
@@ -197,18 +186,35 @@ func (c *Config) loadPlaces() {
 	}
 }
 
+// strictDocument refuses anything but exactly one YAML document whose
+// every key is given once and every value is written (strictNodes).
+func strictDocument(file string, data []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var first, more yaml.Node
+	if err := dec.Decode(&first); err != nil && !errors.Is(err, io.EOF) {
+		return &Error{Pos: Pos{File: file}, Msg: strings.TrimPrefix(err.Error(), "yaml: ")}
+	}
+	switch err := dec.Decode(&more); {
+	case err == nil:
+		return &Error{Pos: Pos{File: file, Line: more.Line}, Msg: "a second YAML document; " + file + " is one document"}
+	case !errors.Is(err, io.EOF):
+		return &Error{Pos: Pos{File: file}, Msg: "after the first document: " + strings.TrimPrefix(err.Error(), "yaml: ")}
+	}
+	return strictNodes(file, &first)
+}
+
 // strictNodes refuses, anywhere in the document, a key given twice in one
 // mapping (naming both lines) and an empty value: places.yaml is read
 // whole or not at all, so nothing in it is ever silently dropped or made
 // up when the app writes it again (WP12 review 3, M1).
-func strictNodes(n *yaml.Node) error {
+func strictNodes(file string, n *yaml.Node) error {
 	at := func(n *yaml.Node, msg string) error {
-		return &Error{Pos: Pos{File: PlacesFileName, Line: n.Line, Col: n.Column}, Msg: msg}
+		return &Error{Pos: Pos{File: file, Line: n.Line, Col: n.Column}, Msg: msg}
 	}
 	switch n.Kind {
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for _, c := range n.Content {
-			if err := strictNodes(c); err != nil {
+			if err := strictNodes(file, c); err != nil {
 				return err
 			}
 		}
@@ -230,7 +236,7 @@ func strictNodes(n *yaml.Node) error {
 				return at(k, fmt.Sprintf("%q is given here and at line %d; a key is given once", name, line))
 			}
 			keys[name] = k.Line
-			if err := strictNodes(v); err != nil {
+			if err := strictNodes(file, v); err != nil {
 				return err
 			}
 		}

@@ -97,11 +97,13 @@ func (u *ui) thumb(w http.ResponseWriter, r *http.Request, d *genData, def *rend
 // start: each with its own settings and those the look sets for it
 // ("<cue>.<setting>"). A show inside it stands for its own cues.
 func (u *ui) cueParts(d *genData, show string, raw map[string]any, depth int) []api.SpritePart {
-	i := slices.IndexFunc(d.view.Config.Shows, func(s config.Show) bool { return s.ID == show })
+	// The shows as they are now: one saved here changes without a reload.
+	shows := u.app.Current().Config.ShowsInEffect()
+	i := slices.IndexFunc(shows, func(s config.Show) bool { return s.ID == show })
 	if i < 0 || depth > 4 {
 		return nil
 	}
-	cues := slices.Clone(d.view.Config.Shows[i].Cues)
+	cues := slices.Clone(shows[i].Cues)
 	at := func(c config.ShowCue) float64 {
 		t, _ := units.ParseDuration(cmp.Or(c.At, "0 s"))
 		return float64(t)

@@ -64,10 +64,18 @@ type Config struct {
 	// ones hide or shadow them (WithSaved).
 	ownPresets    []Preset
 	ownComposites []Composite
-	Presets       []Preset         // presets.yaml then presets.saved.yaml (Saved set)
-	Composites    []Composite      // presets.yaml then presets.saved.yaml
-	Shows         []Show           // presets.yaml
-	Anchors       []AnchorOverride // anchors.yaml from the data dir
+	Presets       []Preset    // presets.yaml then presets.saved.yaml (Saved set)
+	Composites    []Composite // presets.yaml then presets.saved.yaml
+	Shows         []Show      // presets.yaml
+	// SavedShows is the data folder's shows.saved.yaml (slice E9b): shows
+	// made or changed in the app. SavedShowsRead is its bytes as Load read
+	// them (nil: there was no file), so a write can tell that it changed on
+	// disk since; SavedShowsErr is why it does not load, and the app then
+	// won't write over it. ShowsInEffect puts the two lists together.
+	SavedShows     ShowsFile
+	SavedShowsRead []byte
+	SavedShowsErr  error
+	Anchors        []AnchorOverride // anchors.yaml from the data dir
 	// The rest of anchors.yaml. Load has already applied them to Layout
 	// (see measured.go); they're kept so calibration can rewrite the file.
 	Ends         []EndOverride
@@ -165,6 +173,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	c.Anchors = anchors.Anchors
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
 	c.loadPlaces()
+	c.loadSavedShows()
 	if err := c.resolve(); err != nil {
 		return nil, err
 	}
