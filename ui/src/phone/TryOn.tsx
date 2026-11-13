@@ -66,6 +66,7 @@ import { addTryOn, changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
 import { alsoLine, clockValue, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from './tryon.ts';
 import { useSite } from './useSite.ts';
+import { settingsPart } from './settings/useTryScreen.ts';
 import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -356,6 +357,13 @@ function Sentence({ look, index, count, over, before }: { look: TryOnLook; index
           </p>
         </div>
         <PartLine error={said.error(`drop:${item}`)} />
+        {/* Every other setting of this look, on the settings screens in their cool context: to this try-on only. */}
+        <span className={styles.settingsRow}>
+          <Button tone="quiet" size="sm" icon="sliders" trail="right" label={WORDS.settingsOf(look.name)} onPress={() => navigate(pathTo('try-more', {}, { item }))}>
+            {WORDS.itsSettings}
+          </Button>
+        </span>
+        <PartLine error={said.error(settingsPart(item))} />
       </div>
       {saving && <SaveTryOnDialog look={look} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
     </section>

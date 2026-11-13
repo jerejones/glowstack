@@ -38,6 +38,8 @@ import { leftFor } from './settings/visit.ts';
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
 const SettingScreen = lazy(() => import('./settings/SettingScreen.tsx'));
+const TryMoreSettings = lazy(() => import('./settings/MoreSettings.tsx').then((m) => ({ default: m.TryMoreSettings })));
+const TrySettingScreen = lazy(() => import('./settings/SettingScreen.tsx').then((m) => ({ default: m.TrySettingScreen })));
 
 // Tonight and the shell are the first load (plan 3.4: at most 300 kB with
 // the fonts); the other screens load when they are first opened, as their
@@ -212,6 +214,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
           screen = (
             <Suspense fallback={<Shape kind={m.route.phoneShape} />}>
               {m.route.name === 'look-more' ? <MoreSettings id={id} /> : <SettingScreen key={loc.search} id={id} name={m.query.name ?? ''} band={m.query.band} />}
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'try-more' || m.route.name === 'try-setting') {
+          // A try-on's settings (WP7 review 1, N1): the same screens, cool, sent to the try-on alone.
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              {m.route.name === 'try-more' ? <TryMoreSettings item={m.query.item} /> : <TrySettingScreen key={loc.search} item={m.query.item} name={m.query.name ?? ''} band={m.query.band} />}
             </Suspense>
           );
           break;

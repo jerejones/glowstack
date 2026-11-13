@@ -83,6 +83,8 @@ export const ROUTES: readonly Route[] = [
   { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add'], optional: ['add', 'edit'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try-more', path: 'try/more', title: 'More settings', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try-setting', path: 'try/setting', title: 'A setting', phone: 'task', parent: 'try/more', desk: 'studio', query: ['item', 'name', 'band'], optional: ['item', 'band'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'look-time', path: 'look/:look/time', title: 'Stays on', phone: 'sheet', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
@@ -192,7 +194,7 @@ export type Shell = 'phone' | 'desktop';
 
 /** heading is the page's name in a shell. */
 export function heading(m: Match, shell: Shell): string {
-  if (m.route.name === 'look-setting') return settingTitle(m.query.name ?? '', m.query.band);
+  if (m.route.name === 'look-setting' || m.route.name === 'try-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;

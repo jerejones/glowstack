@@ -23,7 +23,7 @@ import { DARK } from '../../kit/ledColor.ts';
 import { HeldValue, type Phase } from '../../kit/useHeldValue.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
-import { pathTo, settingTitle } from '../../app/routes.ts';
+import { settingTitle } from '../../app/routes.ts';
 import { Bands } from '../../kit/Bands.tsx';
 import { ChoiceList } from '../../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../../kit/ColorEditor.tsx';
@@ -33,24 +33,37 @@ import { SeeThrough } from '../../kit/SeeThrough.tsx';
 import { ListEditor, SettingRow, errorFor } from '../../kit/SettingsColumn.tsx';
 import { fromColors, readBands, setColor, writeBands } from '../../kit/bands.ts';
 import { read, sections, type Row } from '../../kit/settings.ts';
-import { Frame, Gone, Waiting } from './Frame.tsx';
-import { useLookScreen } from './useLookScreen.ts';
+import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
+import { useLookScreen, type LookScreen } from './useLookScreen.ts';
+import { useTryScreen, type TryScreen } from './useTryScreen.ts';
+import { placesOf, type Subject } from './subject.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 
 export default function SettingScreen({ id, name, band }: { id: string; name: string; band?: string | undefined }) {
-  const d = useLookScreen(id);
+  return <SettingBody d={useLookScreen(id)} subject={{ kind: 'look', id }} name={name} band={band} />;
+}
+
+/** TrySettingScreen is a setting's own screen for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
+export function TrySettingScreen({ item, name, band }: { item?: string | undefined; name: string; band?: string | undefined }) {
+  const d = useTryScreen(item);
+  return <SettingBody d={d} subject={{ kind: 'try', item: d.item }} name={name} band={band} />;
+}
+
+function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; subject: Subject; name: string; band?: string | undefined }) {
   const [favorites, setFavorites] = useState(loadFavorites);
-  if (d.look === null) return <Gone />;
-  const more = pathTo('look-more', { look: id });
+  const cool = subject.kind === 'try';
+  if (d.look === null) return cool ? <TryGone /> : <Gone />;
+  const at = placesOf(subject);
+  const more = at.more;
   const bandAt = band === undefined ? null : Number(band);
   const title = settingTitle(name, band);
-  const back = bandAt !== null ? pathTo('look-setting', { look: id }, { name }) : more;
+  const back = bandAt !== null ? at.setting(name) : more;
   if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (
-      <Frame title={title} look={d.look?.name ?? ''} back={back}>
+      <Frame title={title} look={d.look?.name ?? ''} back={back} cool={cool}>
         <Waiting failed={d.siteFailed} retry={d.retry} />
       </Frame>
     );
@@ -59,7 +72,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
   const row: Row | undefined = rows.find((r) => r.key === name);
   if (!row)
     return (
-      <Frame title={title} look={d.look.name} back={more}>
+      <Frame title={title} look={d.look.name} back={more} cool={cool}>
         <p className={cx(text.b, styles.line)}>{d.look.name} has no setting by that name.</p>
       </Frame>
     );
@@ -101,7 +114,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
               widths={widths}
               perMeter={perMeter}
               onChange={(b, end) => (end ? h.end(b) : h.move(b))}
-              onRecolor={(i) => navigate(pathTo('look-setting', { look: id }, { name, band: String(i) }))}
+              onRecolor={(i) => navigate(at.setting(name, i))}
               {...common}
             />
           )}
@@ -168,7 +181,7 @@ export default function SettingScreen({ id, name, band }: { id: string; name: st
       body = <SettingRow row={row} values={d.values} schema={d.schema} perMeter={perMeter} palettes={d.site.palettes ?? []} travels={d.site.travels ?? []} onSet={d.set} {...common} />;
   }
   return (
-    <Frame title={title} look={d.look.name} back={back}>
+    <Frame title={title} look={d.look.name} back={back} cool={cool}>
       {body}
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">

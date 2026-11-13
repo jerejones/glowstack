@@ -30,9 +30,8 @@ export interface LookScreen extends LookEdit {
   reading: (prefix: string) => Reading;
 }
 
-export function useLookScreen(id: string): LookScreen {
-  const edit = useLookEdit(id);
-  const house = useTopic('house');
+/** The site document for a settings screen: read once, read again when the config's generation moves past it, and Try again. */
+export function useSiteDoc(): { site: Site | null; siteFailed: string | null; retry: () => void } {
   const [site, setSite] = useState<Site | null>(null);
   const [siteFailed, setSiteFailed] = useState<string | null>(null);
   const [asks, setAsks] = useState(0);
@@ -59,6 +58,13 @@ export function useLookScreen(id: string): LookScreen {
     forgetSite();
     setAsks((n) => n + 1);
   }, []);
+  return { site, siteFailed, retry };
+}
+
+export function useLookScreen(id: string): LookScreen {
+  const edit = useLookEdit(id);
+  const house = useTopic('house');
+  const { site, siteFailed, retry } = useSiteDoc();
   const look = edit.look;
   const pattern = site?.patterns?.find((p) => p.id === look?.pattern);
   const schema = useMemo(() => [...(pattern?.settings ?? []), ...(site?.common_settings ?? [])], [pattern, site]);

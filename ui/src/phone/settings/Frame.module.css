@@ -16,6 +16,21 @@
   gap: var(--space-8);
 }
 
+/* A try-on's settings: the top stays in view, the try-on's picture in it, while the settings scroll under it. */
+.top[data-cool] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+.picture {
+  height: 180px;
+  border: 1.5px dashed var(--screen-line); /* not text: the try-on's frame */
+  border-radius: var(--radius-20);
+  overflow: hidden;
+}
+
 .context {
   display: flex;
   justify-content: center;

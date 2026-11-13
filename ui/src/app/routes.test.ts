@@ -23,6 +23,8 @@ const TABLE: [string, string][] = [
   ['try', 'try'],
   ['try/place', 'try-place'],
   ['try/time', 'try-time'],
+  ['try/more', 'try-more'],
+  ['try/setting', 'try-setting'],
   ['look/12', 'look'],
   ['look/12/more', 'look-more'],
   ['look/12/setting', 'look-setting'],

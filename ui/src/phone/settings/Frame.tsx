@@ -4,9 +4,10 @@
 
 // The top every settings screen shares (p-more, p-color, p-bands): the
 // down arrow, the screen's name with the look's under it, and the warm
-// line saying where its changes go. "Changes show on the house as you make
-// them": these screens edit a look that is on. The cool form, for a
-// try-on, comes with the try-on's settings (WP3's screens pass `cool`).
+// line saying where its changes go: warm, "Changes show on the house as
+// you make them", for a look that is on; cool, "Trying on · this screen
+// only", for a sentence of a try-on, with the try-on's own picture pinned
+// under the line, since these screens cover the try-on's house.
 
 import { useEffect, type ReactNode } from 'react';
 import { Button } from '../../kit/Button.tsx';
@@ -15,6 +16,7 @@ import { documentTitle } from '../../app/routes.ts';
 import { closeTo } from '../../app/router.ts';
 import { Heading, Message } from '../../app/Screens.tsx';
 import { ContextLine } from '../../kit/Notes.tsx';
+import { HouseStage } from '../../app/HouseStage.tsx';
 import { TaskTop } from '../../kit/Overlays.tsx';
 import styles from './Frame.module.css';
 import text from '../../styles/type.module.css';
@@ -22,11 +24,18 @@ import text from '../../styles/type.module.css';
 export function Frame({ title, look, back, cool = false, children }: { title: string; look: string; back: string; cool?: boolean; children: ReactNode }) {
   return (
     <div className={styles.screen}>
-      <div className={styles.top}>
+      <div className={styles.top} data-cool={cool || undefined}>
         <TaskTop close="down" onClose={() => closeTo(back)} title={<Heading className={text.h}>{title}</Heading>} sub={look} />
         <div className={styles.context}>
           <ContextLine cool={cool} />
         </div>
+        {/* In the cool context the result is on the screen: the try-on, as this screen alone sees it, kept in view
+            under the cool line while the settings scroll (the design's "In the cool context the result has to be on the sheet"). */}
+        {cool && (
+          <div className={styles.picture}>
+            <HouseStage shell="phone" show="mine" keyLine={false} />
+          </div>
+        )}
       </div>
       <div className={styles.body}>{children}</div>
     </div>
@@ -43,6 +52,11 @@ export function Gone() {
     queueMicrotask(() => (document.title = documentTitle(GONE)));
   }, []);
   return <Message title={GONE} line="It ended, or it was taken off, so there is nothing here to change." to="" action="Back to Tonight" shell="phone" />;
+}
+
+/** TryGone is the screen for a try-on's sentence that is no longer there: put on, dropped, or the try-on lost. */
+export function TryGone() {
+  return <Message title="That look is no longer being tried on" line="It was put on, dropped, or the try-on ended. The try-on shows what is tried on now." to="try" action="Back to the try-on" shell="phone" />;
 }
 
 /** Waiting is a settings screen's body until it can be drawn: its loading shape, or what failed and Try again. */

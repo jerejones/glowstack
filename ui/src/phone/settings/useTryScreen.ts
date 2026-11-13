@@ -1,0 +1,110 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What a try-on's settings screens read (WP7 review 1, N1): the same as a
+// look that is on (useLookScreen.ts), for one sentence of this screen's
+// try-on. Its values are the try-on's (mine), and a change goes to the
+// try-on alone, with tryon.change (subject.ts): nothing reaches the house
+// until Put on. Sending is the same sender as a look that is on
+// (lookSender.ts: paced, one in flight, the newest waiting, ends and
+// abandoned gestures); each change is tracked with the sentence's others
+// (edits.ts), so Put on waits while one is unanswered and names the
+// version that holds it (decision 19), and none is sent while Put on is.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { newest, type Outcome } from '../../api/commands.ts';
+import { pressAct } from '../../api/client.ts';
+import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
+import type { Phase } from '../../kit/gesture.ts';
+import type { Reading } from '../../kit/seeThrough.ts';
+import { lockedFor } from '../lock.ts';
+import { forget, useShownTryOn } from '../putting.ts';
+import { refuse, track } from '../edits.ts';
+import { WORDS } from '../tryWords.ts';
+import { createLookSender, type LookSender, type Values } from './lookSender.ts';
+import { changeOf } from './subject.ts';
+import { useSiteDoc } from './useLookScreen.ts';
+
+/** A try-on's look as its settings screens read it. */
+export interface TriedLook {
+  name: string;
+  pattern: string;
+  main: string[] | null;
+}
+
+export interface TryScreen {
+  /** The sentence's item: the one named, or the first. */
+  item: string;
+  /** undefined while the try-on is not known yet; null when this sentence is not there (dropped, put on, lost). */
+  look: TriedLook | null | undefined;
+  values: Values;
+  errors: Record<string, string>;
+  set(values: Values, end: Phase): void;
+  site: Site | null;
+  siteFailed: string | null;
+  retry: () => void;
+  pattern: Pattern | undefined;
+  schema: Setting[];
+  perMeter: number | null;
+  underneath: string | null;
+  reading: (prefix: string) => Reading;
+}
+
+/** settingsPart is the part of the try-on a sentence's settings are tracked as (edits.ts). */
+export const settingsPart = (item: string) => `settings:${item}`;
+
+/** useTryScreen reads the sentence named item, or with none named, the first. */
+export function useTryScreen(named: string | undefined): TryScreen {
+  const shown = useShownTryOn();
+  const all = shown?.looks ?? [];
+  const tried = shown === undefined ? undefined : ((named === undefined ? all[0] : all.find((l) => l.item === named)) ?? null);
+  const item = tried?.item ?? named ?? '';
+  const { site, siteFailed, retry } = useSiteDoc();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const sender = useRef<LookSender | null>(null);
+  useEffect(() => () => sender.current?.leave(), []);
+
+  const done = (key: string, out: Outcome) =>
+    setErrors((e) => {
+      const { [key]: _, ...rest } = e;
+      if (out.kind === 'refused') return { ...rest, [key]: out.fix ? `${out.text} ${out.fix}` : out.text };
+      if (out.kind === 'unconfirmed') return { ...rest, [key]: WORDS.editUnconfirmed };
+      if (out.kind === 'restarted') return { ...rest, [key]: WORDS.restartedPending };
+      return rest;
+    });
+
+  const set = (values: Values, phase: Phase) => {
+    if (!tried && phase !== 'cancel') return;
+    // Put on is unanswered: the sentence holds still, and nothing is sent (lock.ts).
+    const why = lockedFor();
+    if (why && phase !== 'cancel') {
+      refuse(settingsPart(item), WORDS.notChanged(why));
+      setErrors((e) => ({ ...e, [Object.keys(values).sort().join('+')]: WORDS.notChanged(why) }));
+      return;
+    }
+    forget();
+    sender.current ??= createLookSender((key) =>
+      newest(
+        (vals: Values) => {
+          const c = changeOf({ kind: 'try', item }, vals);
+          const p = pressAct(c.name, c.args);
+          return { id: p.id, fire: () => {
+            const s = p.fire();
+            return { id: s.id, outcome: track(settingsPart(item), s.outcome) };
+          } };
+        },
+        (_vals, out) => done(key, out),
+      ),
+    );
+    sender.current.set(values, phase);
+  };
+
+  const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null } : null;
+  const pattern = site?.patterns?.find((p) => p.id === tried?.pattern);
+  const schema = useMemo(() => [...(pattern?.settings ?? []), ...(site?.common_settings ?? [])], [pattern, site]);
+  const perMeter = tried?.pitch ? 1 / tried.pitch : null;
+  const gaps = tried?.see_through?.gaps ?? null;
+  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? gaps : null, replaceBelowFull: 'over' });
+  return { item, look, values: tried?.values ?? tried?.settings ?? {}, errors, set, site, siteFailed, retry, pattern, schema, perMeter, underneath: null, reading };
+}

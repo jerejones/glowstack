@@ -14,26 +14,38 @@
 // every setting has one control between the two screens.
 
 import { navigate } from '../../app/router.ts';
-import { pathTo } from '../../app/routes.ts';
 import { SettingsColumn } from '../../kit/SettingsColumn.tsx';
 import { sections } from '../../kit/settings.ts';
-import { Frame, Gone, Waiting } from './Frame.tsx';
-import { useLookScreen } from './useLookScreen.ts';
+import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
+import { useLookScreen, type LookScreen } from './useLookScreen.ts';
+import { useTryScreen, type TryScreen } from './useTryScreen.ts';
+import { placesOf, SHOWN_IN_SENTENCE, type Subject } from './subject.ts';
 import { shownOnAdjust } from '../adjust.ts';
 
 export default function MoreSettings({ id }: { id: string }) {
   const d = useLookScreen(id);
-  if (d.look === null) return <Gone />;
-  const back = pathTo('look', { look: id });
+  return <MoreBody d={d} subject={{ kind: 'look', id }} hide={d.look ? shownOnAdjust(d.look.main, d.schema) : new Set()} />;
+}
+
+/** TryMoreSettings is More settings for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
+export function TryMoreSettings({ item }: { item?: string | undefined }) {
+  const d = useTryScreen(item);
+  return <MoreBody d={d} subject={{ kind: 'try', item: d.item }} hide={new Set(SHOWN_IN_SENTENCE)} />;
+}
+
+function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Subject; hide: ReadonlySet<string> }) {
+  const cool = subject.kind === 'try';
+  if (d.look === null) return cool ? <TryGone /> : <Gone />;
+  const at = placesOf(subject);
   if (d.look === undefined || !d.site || !d.pattern || d.perMeter === null)
     return (
-      <Frame title="More settings" look={d.look?.name ?? ''} back={back}>
+      <Frame title="More settings" look={d.look?.name ?? ''} back={at.back} cool={cool}>
         <Waiting failed={d.siteFailed} retry={d.retry} />
       </Frame>
     );
-  const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? [], shownOnAdjust(d.look.main, d.schema));
+  const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? [], hide);
   return (
-    <Frame title="More settings" look={d.look.name} back={back}>
+    <Frame title="More settings" look={d.look.name} back={at.back} cool={cool}>
       <SettingsColumn
         sections={secs}
         values={d.values}
@@ -46,7 +58,7 @@ export default function MoreSettings({ id }: { id: string }) {
         underneath={d.underneath}
         changesLights
         onSet={d.set}
-        onOpen={(row) => navigate(pathTo('look-setting', { look: id }, { name: row.key }))}
+        onOpen={(row) => navigate(at.setting(row.key))}
       />
     </Frame>
   );

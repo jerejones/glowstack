@@ -60,3 +60,33 @@ func TestUntilATimeIsTheServersNextReading(t *testing.T) {
 		t.Fatalf("on the house: %+v", on)
 	}
 }
+
+// A try-on's settings (WP7 review 1, N1): each sentence carries what its
+// settings screens show (its values, its saved look's under its own, and
+// the renderer's pitch), a setting changed goes to the try-on and nowhere
+// else, and saving it over the look it came from keeps it in the library,
+// with the lights unchanged until Put on.
+func TestATryOnsSettingsAreItsOwnUntilSaved(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a := r.screen("A")
+	start := a.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	m := a.mineAt(start.V, "the try-on's values", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	l := m.TryOn.Looks[0]
+	if l.Values["color"] == nil || l.Pitch <= 0 {
+		t.Fatalf("a sentence carries its values and pitch: %+v", l)
+	}
+	ch := a.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	m = a.mineAt(ch.V, "the changed color", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Values["color"] == "#00ff00" })
+	if n := len(r.a.Stack.List()); n != 0 {
+		t.Fatalf("a try-on's setting reached the house: %d looks on", n)
+	}
+	a.do("looks.save", "", map[string]any{"item": start.Item, "replace": "warm-white"}).must(t)
+	p, ok := r.a.Current().Config.Preset("warm-white")
+	if !ok || p.Params["color"] != "#00ff00" {
+		t.Fatalf("saved over its look: %+v", p.Params)
+	}
+	if n := len(r.a.Stack.List()); n != 0 {
+		t.Fatalf("saving put %d looks on", n)
+	}
+}

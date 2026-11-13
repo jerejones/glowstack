@@ -33,6 +33,8 @@ export const WORDS = {
   putAllOnNamed: (name: string, names: readonly string[]) => `Put ${names.length} looks on the house: ${names.join(', ')}`,
   putAllOnTop: 'Put them on top',
   putAllOnOnly: 'Put them on, and take everything else off',
+  itsSettings: 'Its settings',
+  settingsOf: (name: string) => `${name}'s settings: color, speed and the rest, tried on here`,
   untilATime: 'until a time',
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',

@@ -327,3 +327,8 @@
   margin-top: var(--space-8);
   color: var(--t2);
 }
+
+/* A sentence's way to its look's other settings, under its words. */
+.settingsRow {
+  display: flex;
+}

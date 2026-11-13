@@ -109,6 +109,16 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		if l.Params != nil {
 			tl.Settings = l.Params
 		}
+		// What its settings screens show and convert with, as for a look that is on (topics.go).
+		tl.Values = tl.Settings
+		if f.values != nil {
+			tl.Values = f.values
+		}
+		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
+			tl.Pitch = L.Pitch
+			named, kind := travelOf(v, L, &l)
+			tl.SeeThrough = about(L, tl.Name, travelWord(v.Config, named), kind).SeeThrough
+		}
 		if it.life != nil {
 			life := *it.life
 			tl.Lifetime = &life
