@@ -630,6 +630,7 @@ export interface LifetimeSet {
   for?: string;
   until?: string;
   at?: string;
+  asked?: string;
 }
 
 export interface WhyLook {
@@ -1082,6 +1083,7 @@ export interface HouseLook {
   values: Record<string, unknown> | null;
   pitch: number;
   until: string | null;
+  ends: WallEnd | null;
   owner: string;
   device?: string;
   started: string;
@@ -1329,6 +1331,16 @@ export interface Where {
   lights: number;
 }
 
+export interface WallEnd {
+  clock: string;
+  words: string;
+  day: 'today' | 'tomorrow' | 'later';
+  date: string;
+  date_words: string;
+  zone: string;
+  moved?: string;
+}
+
 export interface SeeThrough {
   mode: 'off' | 'mixes' | 'adds' | 'brighter' | 'tints';
   amount: number;
@@ -1367,6 +1379,7 @@ export interface TryOnLook {
   see_through: SeeThrough;
   brightness: number;
   lifetime: LifetimeSet | null;
+  ends: WallEnd | null;
   gone?: boolean;
 }
 

@@ -288,7 +288,35 @@ func (x *run) settled(lt LifetimeSet) (LifetimeSet, *ErrorDetail) {
 	if bad != nil {
 		return lt, bad
 	}
-	return LifetimeSet{Until: &at}, nil
+	return LifetimeSet{Until: &at, Asked: lt.At}, nil
+}
+
+// siteZone is the site's zone (the schedule's), and its name ("" for the server's own).
+func (u *ui) siteZone() (*time.Location, string) {
+	zone := u.published().site.Zone
+	if zone == nil || zone == time.Local {
+		return time.Local, ""
+	}
+	return zone, zone.String()
+}
+
+// wallEnd is the moment end as the site's clock reads it, against now:
+// the reading, its words, the day it falls on, and, when it came from a
+// time of day the clock never reads that night (asked), that it moved.
+func (u *ui) wallEnd(end, now time.Time, asked string) *WallEnd {
+	zone, name := u.siteZone()
+	w := end.In(zone)
+	out := &WallEnd{Clock: w.Format("15:04"), Words: schedule.Words(w), Zone: name, Day: "later", Date: w.Format(time.DateOnly), DateWords: w.Format("Jan 2")}
+	switch schedule.DateOf(w) {
+	case schedule.DateOf(now.In(zone)):
+		out.Day = "today"
+	case schedule.DateOf(now.In(zone)).AddDays(1):
+		out.Day = "tomorrow"
+	}
+	if asked != "" && asked != out.Clock {
+		out.Moved = asked
+	}
+	return out
 }
 
 // nextAt is the next moment after now when the site's clock reads at
@@ -301,10 +329,7 @@ func (u *ui) nextAt(at string, now time.Time) (time.Time, *ErrorDetail) {
 	if err != nil {
 		return time.Time{}, &ErrorDetail{Code: "bad_request", Text: "Until when? " + err.Error() + "."}
 	}
-	zone := u.published().site.Zone
-	if zone == nil {
-		zone = time.Local
-	}
+	zone, _ := u.siteZone()
 	day := schedule.DateOf(now.In(zone))
 	t := schedule.Wall(day, c, zone)
 	if !t.After(now) {

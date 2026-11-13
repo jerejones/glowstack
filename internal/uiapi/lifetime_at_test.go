@@ -22,6 +22,7 @@ func TestUntilATimeIsTheServersNextReading(t *testing.T) {
 	s := newSchedRig(t, time.Date(2026, 3, 28, 20, 15, 0, 0, z), docOf(&fictionalSite), rigOptions{})
 	a := s.screen("A")
 	start := a.do("tryon.start", "", map[string]any{"look": "warm-white", "lifetime": map[string]any{"at": "23:30"}}).must(t)
+	var ends *WallEnd
 	until := func(v uint64, what string) time.Time {
 		m := a.mineAt(v, what, func(m *Mine) bool {
 			return m.TryOn != nil && len(m.TryOn.Looks) == 1 && m.TryOn.Looks[0].Lifetime != nil && m.TryOn.Looks[0].Lifetime.Until != nil
@@ -30,16 +31,21 @@ func TestUntilATimeIsTheServersNextReading(t *testing.T) {
 		if lt.At != "" || lt.For != "" {
 			t.Fatalf("%s: kept as %+v, want the moment alone", what, lt)
 		}
+		ends = m.TryOn.Looks[0].Ends
 		return *lt.Until
 	}
+	// What the screen is sent to show it, read on the site's clock (WP7 review 2, M1): the reading, its
+	// words, the site's day, the zone, and a skipped time moved.
 	cases := []struct {
 		at   string
 		want time.Time
+		ends WallEnd
 	}{
-		{"23:30", time.Date(2026, 3, 28, 23, 30, 0, 0, z)},
-		{"07:05", time.Date(2026, 3, 29, 7, 5, 0, 0, z)},
-		{"20:15", time.Date(2026, 3, 29, 20, 15, 0, 0, z)},
-		{"02:30", time.Date(2026, 3, 29, 3, 0, 0, 0, z)}, // 2:00 CET becomes 3:00 CEST: 02:30 is never read
+		{"23:30", time.Date(2026, 3, 28, 23, 30, 0, 0, z), WallEnd{Clock: "23:30", Words: "11:30 pm", Day: "today", Date: "2026-03-28", DateWords: "Mar 28", Zone: "Europe/Amsterdam"}},
+		{"07:05", time.Date(2026, 3, 29, 7, 5, 0, 0, z), WallEnd{Clock: "07:05", Words: "7:05 am", Day: "tomorrow", Date: "2026-03-29", DateWords: "Mar 29", Zone: "Europe/Amsterdam"}},
+		{"20:15", time.Date(2026, 3, 29, 20, 15, 0, 0, z), WallEnd{Clock: "20:15", Words: "8:15 pm", Day: "tomorrow", Date: "2026-03-29", DateWords: "Mar 29", Zone: "Europe/Amsterdam"}},
+		// 2:00 CET becomes 3:00 CEST: 02:30 is never read, and the end is the jump, said moved.
+		{"02:30", time.Date(2026, 3, 29, 3, 0, 0, 0, z), WallEnd{Clock: "03:00", Words: "3:00 am", Day: "tomorrow", Date: "2026-03-29", DateWords: "Mar 29", Zone: "Europe/Amsterdam", Moved: "02:30"}},
 	}
 	v := start.V
 	for i, c := range cases {
@@ -48,6 +54,9 @@ func TestUntilATimeIsTheServersNextReading(t *testing.T) {
 		}
 		if got := until(v, "until "+c.at); !got.Equal(c.want) {
 			t.Errorf("until %s: %v, want %v", c.at, got.In(z), c.want)
+		}
+		if ends == nil || *ends != c.ends {
+			t.Errorf("until %s: shown as %+v, want %+v", c.at, ends, c.ends)
 		}
 	}
 	a.do("tryon.change", "", map[string]any{"item": start.Item, "lifetime": map[string]any{"at": "25:00"}}).refused(t, "bad_request")

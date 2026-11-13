@@ -1020,6 +1020,8 @@ type HouseLook struct {
 	Pitch float64 `json:"pitch"`
 	// Until is when it takes itself off; null if it stays on.
 	Until *time.Time `json:"until"`
+	// Ends is Until as the site's clock reads it (WallEnd); null if it stays on.
+	Ends *WallEnd `json:"ends"`
 	// Owner is who it belongs to: "api", "cli", "calibration", or
 	// "wled-device:<zone>/<segment>" for one a WLED device's segment
 	// holds; Device is that zone, then.
@@ -1479,6 +1481,34 @@ type LifetimeSet struct {
 	For   string     `json:"for,omitempty"`
 	Until *time.Time `json:"until,omitempty"`
 	At    string     `json:"at,omitempty"`
+	// Asked is kept by the server beside Until when the moment came from At:
+	// the time of day the person chose, so a skipped time can be said moved.
+	// A screen does not send it.
+	Asked string `json:"asked,omitempty"`
+}
+
+// WallEnd is when a look ends as the site's clock reads it (the schedule's
+// zone): a screen shows these words, and fills its time field with Clock,
+// formatting nothing in its own zone (WP7 review 2, M1).
+type WallEnd struct {
+	// Clock is the reading in the site's zone, "23:30": what the time field holds.
+	Clock string `json:"clock"`
+	// Words is the same reading as a person reads it: "11:30 pm".
+	Words string `json:"words"`
+	// Day is the site's day it falls on, against the server's now when the
+	// topic was made: today, tomorrow, or later. Date is that day
+	// ("2026-11-16"), and DateWords as a person reads it ("Nov 16"): a screen
+	// that counts on the server's clock in the site's zone works the day out
+	// again as midnight passes.
+	Day       string `json:"day" ts:"'today' | 'tomorrow' | 'later'"`
+	Date      string `json:"date"`
+	DateWords string `json:"date_words"`
+	// Zone is the site's zone (an IANA name), "" when it is the server's own
+	// unnamed one: a screen in another zone says the time is the house's.
+	Zone string `json:"zone"`
+	// Moved is the time of day asked for when the clock never reads it that
+	// night (it jumps over it), so the end is the moment it jumps: "02:30".
+	Moved string `json:"moved,omitempty"`
 }
 
 // LookTakeOff is look.take_off: take a look off, everywhere, or only off
@@ -1807,6 +1837,8 @@ type TryOnLook struct {
 	// Until; neither for until taken off. For an edit, null keeps the
 	// look's own.
 	Lifetime *LifetimeSet `json:"lifetime"`
+	// Ends is Lifetime's moment as the site's clock reads it; null with none.
+	Ends *WallEnd `json:"ends"`
 	// Gone is set on an edit whose look is no longer on the house: it is
 	// not drawn, and Put on is refused until it is dropped.
 	Gone bool `json:"gone,omitempty"`

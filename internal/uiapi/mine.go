@@ -123,6 +123,9 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 			life := *it.life
 			tl.Lifetime = &life
 		}
+		if it.life != nil && it.life.Until != nil {
+			tl.Ends = u.wallEnd(*it.life.Until, u.app.Clock.Now(), it.life.Asked)
+		}
 		out.Looks = append(out.Looks, tl)
 	}
 	lights, edits, _, ok := u.tryOnLights(st)

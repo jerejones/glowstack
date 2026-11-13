@@ -129,6 +129,7 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		}
 		if t, ok := l.Lifetime.Expires(l.Created); ok {
 			hl.Until = &t
+			hl.Ends = u.wallEnd(t, u.app.Clock.Now(), "")
 		}
 		if !l.ChangedBy.IsZero() {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
