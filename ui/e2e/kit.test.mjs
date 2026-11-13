@@ -448,6 +448,9 @@ describe('the controls kit', () => {
       await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && !document.querySelector('dialog[open] [data-gate][data-stale]'));
       await page.keyboard.press('Escape');
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      // Focus back on what opened it (Sheet takes its opener; followDialog gives focus back, dialog.test.ts).
+      const back = await focusedName(page);
+      if (back !== 'Open a sheet') problems.push(`at ${width} px: the sheet closed, and focus is on ${JSON.stringify(back)}, not "Open a sheet"`);
     } finally {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await still(page, true);
