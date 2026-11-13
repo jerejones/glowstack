@@ -220,7 +220,12 @@ test('a load\'s key: a new generation, or the same generation under a new boot, 
  *    that boot, and its token is a const that only L.deliver and load are
  *    handed (first).
  *  - load fetches loadSite(token.gen, token.boot) of its own token, every
- *    time it fetches.
+ *    time it fetches; its token is a parameter of type Token (loads.ts),
+ *    and every use of it is token.gen or token.boot read as loadSite's
+ *    arguments or in a comparison: never assigned, written to, spread,
+ *    handed on or destructured. Token's fields are readonly and start
+ *    freezes it, so a write (token.boot = undefined) is a type error too
+ *    (tokenProblems).
  *  - The key is const loadFor = loadKey(gen, boot) of the component's own
  *    gen (the store's) and boot (the server's), once.
  * A form it does not recognize is a problem (formatting aside: lines are
@@ -301,6 +306,17 @@ export function houseLoadProblems(t: Tree): string[] {
     const token = list(load, 'parameters')[0];
     const fetches = t.all.filter((n) => n.kind === K.CallExpression && idText(field(n, 'expression')) === 'loadSite' && n.pos >= load.pos && n.end <= load.end);
     if (!fetches.length) out.push('load fetches nothing');
+    const type = field(token, 'type');
+    if (type?.kind !== K.TypeReference || !fromLoads(field(type, 'typeName'), 'Token')) out.push(`load's token is not a Token (loads.ts): ${token ? flat(token) : 'none'}`);
+    // every use of the token: token.gen or token.boot, read as loadSite's argument or compared
+    for (const u of t.all.filter((n) => n.kind === K.Identifier && n !== field(token, 'name') && t.decl(n) === token && n.pos >= load.pos && n.end <= load.end)) {
+      const m = up(u);
+      const read = m?.kind === K.PropertyAccessExpression && unwrap(field(m, 'expression')) === u && ['gen', 'boot'].includes(idText(field(m, 'name')) ?? '');
+      const use = read ? up(m!) : undefined;
+      const op = use?.kind === K.BinaryExpression ? field(use, 'operatorToken')?.kind : undefined;
+      const ok = read && ((use?.kind === K.CallExpression && idText(field(use, 'expression')) === 'loadSite' && list(use, 'arguments').some((a) => unwrap(a) === m)) || (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken].includes(op)));
+      if (!ok) out.push(`line ${t.line(u)}: load uses its token other than reading token.gen or token.boot for loadSite or a comparison: ${flat(m ?? u)}`);
+    }
     for (const f of fetches) {
       const a = list(f, 'arguments');
       const prop = (x: Node | undefined, name: string) => { const u = unwrap(x); return u?.kind === K.PropertyAccessExpression && idText(field(u, 'name')) === name && t.decl(unwrap(field(u, 'expression'))!) === token; };
@@ -346,5 +362,22 @@ test('houseLoadProblems: a load started for anything but the key\'s gen and boot
   red('site = await loadSite(token.gen, token.boot);', 'site = await loadSite(token.gen, undefined);');
   red('site ?? (await loadSite(token.gen, token.boot)', 'site ?? (await loadSite(token.gen)');
   red('(site) => L.deliver(token,', '(site) => L.deliver(other as never,');
+  // Review 2, finding 11: token.boot = undefined as load's first statement passed; the token was mutable.
+  const first = '    let site: Site | null = null;\n';
+  for (const add of ['token.boot = undefined;', 'token = { ...token, boot: undefined };', 'Object.assign(token, { boot: undefined });', 'const { gen } = token; void gen;', 'keep(token);', '(token as { boot?: string }).boot = undefined;', 'delete (token as { boot?: string }).boot;', "token['boot'];"]) {
+    red(first, first + '    ' + add + '\n');
+  }
+  red('async function load(token: Token, h: House)', 'async function load(token: { gen: number; boot: string | undefined }, h: House)');
+});
+
+// The token's type holds it too: a write to a field is a type error, and start freezes it.
+test('a load token is read only, at its type and as made', () => {
+  const t = parseTree('src/app/loads.ts', readFileSync(join(import.meta.dirname, 'loads.ts'), 'utf8'));
+  const decl = t.all.find((n) => n.kind === SyntaxKind.InterfaceDeclaration && idText(field(n, 'name')) === 'Token');
+  const members = list(decl, 'members');
+  assert.deepEqual(members.map((m) => idText(field(m, 'name'))), ['n', 'gen', 'boot']);
+  for (const m of members) assert.ok(list(m, 'modifiers').some((x) => x.kind === SyntaxKind.ReadonlyKeyword), `${idText(field(m, 'name'))} is readonly`);
+  const L = createLoads(() => {}, { release: () => {} } as never);
+  assert.ok(Object.isFrozen(L.start(1, 'b')), 'start freezes the token');
 });
 

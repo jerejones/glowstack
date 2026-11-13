@@ -30,11 +30,15 @@
 
 import { WORDS } from '../words.ts';
 
-/** The generation and server boot a load was asked for, and its number. */
+/**
+ * The generation and server boot a load was asked for, and its number.
+ * Read only, at its type and frozen: what start gives is what the load
+ * fetches (loads.test.ts holds HouseStage's load to reading it).
+ */
 export interface Token {
-  n: number;
-  gen: number;
-  boot: string | undefined;
+  readonly n: number;
+  readonly gen: number;
+  readonly boot: string | undefined;
 }
 
 /**
@@ -142,7 +146,7 @@ export function createLoads<S, P>(show: (view: View<S>) => void, renderer: Rende
     start(gen: number, boot: string | undefined): Token {
       newest++;
       put(started(view));
-      return { n: newest, gen, boot };
+      return Object.freeze({ n: newest, gen, boot });
     },
     /** deliver hands in one outcome of the load under token. */
     deliver(token: Token, outcome: Outcome<S, P>): void {
