@@ -603,13 +603,24 @@ test('what node is started with is an input; an inherited option that loads code
     const run = async (env) => (await plan([file], { all: false, digests: new Digests(env), root: f.root })).run;
     assert.deepEqual(await run(plain), [], 'the same options: unchanged');
     assert.deepEqual(await run({ ...plain, NODE_OPTIONS: '--max-old-space-size=2048' }), [file], 'another option');
-    assert.deepEqual(await run({ ...plain, NODE_EXTRA_CA_CERTS: '/x.pem' }), [file], 'another NODE_ variable');
+    assert.deepEqual(await run({ ...plain, NODE_ENV: 'x' }), [file], 'another NODE_ variable');
     assert.deepEqual(await run({ ...plain, NODE_TEST_CONTEXT: 'child-v8' }), [], "node --test's own");
-    for (const opt of ['--import=/scratch/preload.mjs', '--import /scratch/preload.mjs', '--require=./x.cjs', '-r ./x.cjs', '--loader=./l.mjs', '--experimental-loader ./l.mjs', '--env-file=.env']) {
+    // Review 2, finding 3: node reads quoted tokens in NODE_OPTIONS ('"--require" x', '"--require=x"'),
+    // and the list of options that load code did not see them. Only plainly written options known to
+    // load nothing are cacheable: these (none written for) are not.
+    for (const opt of ['--import=/scratch/preload.mjs', '--import /scratch/preload.mjs', '--require=./x.cjs', '-r ./x.cjs', '--loader=./l.mjs', '--experimental-loader ./l.mjs', '--env-file=.env',
+      '"--require" /scratch/preload.cjs', '"--require=/scratch/preload.cjs"', "'--import=/x.mjs'", '--title="a b"', '--title=a\\ b', '--max-old-space-size 4096', '--stack-size=$X', '--some-new-option', '--experimental-config-file=x.json', '-C x']) {
       const env = { ...plain, NODE_OPTIONS: `--max-old-space-size=4096 ${opt}` };
       f.put('files', file, await at(env));
       assert.deepEqual(await run(env), [file], `${opt}: recorded under it, then the same again`);
     }
+    for (const v of ['NODE_EXTRA_CA_CERTS', 'NODE_PATH', 'NODE_REPL_EXTERNAL_MODULE', 'NODE_SOMETHING_NEW']) {
+      const env = { ...plain, [v]: '/x' };
+      f.put('files', file, await at(env));
+      assert.deepEqual(await run(env), [file], `${v}: a NODE_ variable that may name what node reads`);
+    }
+    f.put('files', file, await at({ ...plain, NODE_OPTIONS: '--max-old-space-size=4096 --enable-source-maps --title=x/y:z' }));
+    assert.deepEqual(await run({ ...plain, NODE_OPTIONS: '--max-old-space-size=4096 --enable-source-maps --title=x/y:z' }), [], 'plain options known to load nothing stay cacheable');
   } finally {
     f.done();
   }

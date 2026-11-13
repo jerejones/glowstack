@@ -30,7 +30,8 @@
 //                   inputs are recorded is a change to every record
 //   node:env        what node is started with that the run did not set:
 //                   NODE_OPTIONS as inherited and every other NODE_*
-//                   variable (nodeEnvDigest)
+//                   variable (nodeEnvDigest); only plainly written options
+//                   known to load nothing are cacheable
 //   env:NAME        an environment variable's value
 //   tool:NAME       node, chrome, playwright: the version; webkit: whether
 //                   and which is installed
@@ -202,24 +203,43 @@ export const SELECT_SHARED = ['ui/tools/coverage.mjs', 'ui/tools/css.ts'];
 export const selectDigestOf = (dir, root = ROOT) => sha(listing(dir, (n) => !n.endsWith('.test.mjs'), true, 'select') + SELECT_SHARED.map((f) => `${f}\0${fileDigest(f, root)}\n`).join(''));
 
 /**
- * Node options that load code, or a file, at start. With one of them inherited
- * the run cannot know what that code reads, so nothing recorded under it is
- * taken as unchanged.
+ * The node options an inherited NODE_OPTIONS may hold and stay cacheable:
+ * each changes how node runs, never what code or file it loads, so its
+ * value (digested) says all it does. Each must be written plainly, --name
+ * or --name=value, the value of letters, digits and _ . , : / @ + % - only.
+ * Anything else (another option, a quote, a backslash, a value standing
+ * apart from its name, a short option) cannot be read for what it loads,
+ * so nothing recorded under it is taken as unchanged.
  */
-const NODE_LOADS = /^(--import|--require|-r|--loader|--experimental-loader|--env-file(-if-exists)?|--experimental-default-config-file|--experimental-config-file|--watch-path|--snapshot-blob|--secure-heap|--openssl-config|--icu-data-dir|--diagnostic-dir|--report-dir)(=|$)/;
+export const NODE_OPTIONS_PLAIN = new Set([
+  '--max-old-space-size', '--max-semi-space-size', '--stack-size', '--stack-trace-limit', '--enable-source-maps',
+  '--no-warnings', '--no-deprecation', '--trace-warnings', '--trace-deprecation', '--trace-uncaught', '--trace-exit',
+  '--throw-deprecation', '--pending-deprecation', '--unhandled-rejections', '--title', '--dns-result-order',
+  '--disable-warning', '--use-largepages', '--zero-fill-buffers', '--abort-on-uncaught-exception', '--trace-sigint',
+]);
+const PLAIN_OPTION = /^(--[a-z][a-z0-9-]*)(?:=[A-Za-z0-9_.,:/@+%-]*)?$/;
+
+/** The NODE_* variables that are values only (digested); any other may name code or a file node reads (NODE_PATH, NODE_EXTRA_CA_CERTS, …). */
+export const NODE_VALUES = new Set(['NODE_OPTIONS', 'NODE_ENV', 'NODE_NO_WARNINGS', 'NODE_DEBUG', 'NODE_DISABLE_COLORS', 'NODE_PENDING_DEPRECATION', 'NODE_PRESERVE_SYMLINKS', 'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_SKIP_PLATFORM_CHECK']);
+
+/** nodeOptionsPlain says whether a NODE_OPTIONS value is only plainly written options of NODE_OPTIONS_PLAIN. */
+export function nodeOptionsPlain(value) {
+  return value.split(/[ \t\n]+/).filter(Boolean).every((t) => NODE_OPTIONS_PLAIN.has(PLAIN_OPTION.exec(t)?.[1] ?? ''));
+}
 
 /**
  * nodeEnvDigest stands for what every node a test starts is started with,
  * apart from what the run sets itself (its trace's --import, which it adds
  * to NODE_OPTIONS for the tests, and NODE_TEST_CONTEXT): NODE_OPTIONS as
- * inherited, and every other NODE_* variable. An inherited option that
- * loads code or a file (NODE_LOADS) gives a digest no later run matches,
- * so every file runs.
+ * inherited, and every other NODE_* variable. A NODE_OPTIONS that is not
+ * only plainly written options of NODE_OPTIONS_PLAIN, or a NODE_* variable
+ * not in NODE_VALUES, gives a digest no later run matches, so every file
+ * runs while it is set.
  */
 export function nodeEnvDigest(env = process.env) {
   const own = Object.entries(env).filter(([k]) => k.startsWith('NODE_') && k !== 'NODE_TEST_CONTEXT').sort();
-  const opts = (env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean);
-  if (opts.some((o) => NODE_LOADS.test(o))) return 'loads-code:' + process.pid + ':' + performance.now();
+  const unread = own.find(([k, v]) => !NODE_VALUES.has(k) || (k === 'NODE_OPTIONS' && !nodeOptionsPlain(v)));
+  if (unread) return `unread:${unread[0]}:` + process.pid + ':' + performance.now();
   return sha(own.map(([k, v]) => `${k}=${v}`).join('\n'));
 }
 
