@@ -246,8 +246,9 @@
   overflow-wrap: normal; /* a word too long for the column is cut with "…" (FitName), never broken */
 }
 
-/* A cut name: a stop of the keyboard, its whole name in the tip above it. */
+/* A cut name: a stop of the keyboard (24 px at least, a desk's target), its whole name in the tip above it. */
 .cut {
+  min-height: 24px;
   border-radius: var(--radius-6);
   cursor: default;
 }
@@ -260,10 +261,11 @@
 /* The whole name, for assistive technology; the cut one is drawn. */
 .hide {
   position: absolute;
+  left: -10000px; /* off the window, where it is beside no other name (its words run past its pixel) */
+  top: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
   white-space: nowrap;
 }
 
