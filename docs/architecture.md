@@ -4516,6 +4516,14 @@ frame loop takes first: a slow disk stopped the lights' frames.
   refusal or compensating write is built for it.
   `TestALookPutOnDuringATravelsWriteFollowsIt` holds it for save, delete
   and restore.
+- **K1.7. The log never waits.** `cmd/glowstack` logs through
+  `internal/asynclog`: a bounded queue (4,096 lines) and one writer
+  goroutine in front of the text handler on stderr. A caller never waits
+  for the output; a line that doesn't fit while the output is stalled is
+  dropped and counted, and the count is logged once it writes again. It
+  is flushed at shutdown and before every exit. So a log line on the frame
+  loop (an output `Rebuild`) or under a lock can't stop a frame, whoever
+  writes one. Tests that read the log keep their own handlers.
 - **Tests.** `TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock`
   (`internal/uiapi/kept_test.go`; the schedule's instrument from E8.9,
   generalized to every kept file): on a quiet rig (no frame loop, no
