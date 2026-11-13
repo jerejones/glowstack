@@ -26,7 +26,7 @@ export function pageOf(m: Match | null, path: string, site: Named | null, shell:
   if (m === null) return { kind: 'unknown', path };
   const c = check(m, site);
   if (!c.ok) return { kind: 'missing', match: m, param: c.param, id: c.id };
-  const name = m.route.name === 'place' && c.names['place'] ? c.names['place'] : heading(m, shell);
+  const name = m.route.name === 'place' && c.names.place ? c.names.place : heading(m, shell);
   return { kind: 'page', match: m, heading: name };
 }
 

@@ -6,7 +6,8 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, MOTION_FILE, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, accessProblems, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, tsProblems } from './style.ts';
+import { parseTree } from './ast.ts';
 
 const tokens = new Map([
   ['--bg', '#0a0908'],
@@ -652,6 +653,61 @@ test('every CSS reader reads one tree: a string, a url or a comment holding a br
     assert.match(grammarProblems('a.css', css).join('\n'), why, css);
     if (!/a block as/.test(String(why))) assert.throws(() => rules(css), why, css);
   }
+});
+
+// Review 2, findings 8 and 10: el['ontouchmove'] = … set a canceling handler the touch rule did not
+// see, and const later = setTimeout; later(done, 600) and window['setTimeout'](done, 600) set kit
+// timers the timer rule did not see. A governed API is reached by its name alone, as the rules read it.
+test('a governed API is reached by name alone: no alias, no string key, no handler property', () => {
+  const bad = [
+    "el['ontouchmove'] = (e) => e.preventDefault();",
+    'el.ontouchmove = (e) => e.preventDefault();',
+    "Object.assign(el, { ontouchstart: f });",
+    "Reflect.set(el, 'ontouchmove', f);",
+    "el.setAttribute('ontouchstart', 'x()');",
+    'const later = setTimeout; later(done, 600);',
+    "window['setTimeout'](done, 600);",
+    'const { setTimeout: later } = window; later(done, 600);',
+    'const { setTimeout } = globalThis;',
+    'run(setTimeout, done);',
+    'const t = window.setTimeout.bind(window);',
+    '(0, window.setTimeout)(done, 600);',
+    '[setTimeout][0](done, 600);',
+    'const clock = { setTimeout };',
+    'const clock = { later: window.setTimeout };',
+    'const go = o.fetch ?? fetch;',
+    'const add = el.addEventListener;',
+    'el.addEventListener.call(el, "touchmove", f);',
+    "'setTimeout' in window;",
+    'window[name](done, 600);',
+    'const loc = window.location;',
+    'go(location);',
+    "eval('setTimeout(done, 600)');",
+    "new Function('return 1');",
+  ];
+  for (const src of bad) assert.ok(accessProblems('src/kit/X.tsx', parseTree('src/kit/X.tsx', src)).length >= 1, src);
+  const fine = [
+    'setTimeout(done, motion());',
+    'window.setTimeout(done, ms);',
+    'clock?.setTimeout(done, ms);',
+    'el.addEventListener("click", f);',
+    'const r = await fetch(url);',
+    "new WebSocket(apiURL(base, 'ws'));",
+    'location.assign(url); location.href = url; const h = location.href; window.location.replace(url);',
+    'const fetch = make(); fetch(url);',
+    'function f(setTimeout: Clock) {}',
+    'const clock = { setTimeout: (fn: () => void, ms: number) => window.setTimeout(fn, ms) };',
+    'let t: ReturnType<typeof setTimeout> | null = null;',
+    'interface C { fetch?: (u: string) => void; setTimeout(fn: () => void): void }',
+    'const x = o.fetch ? o.fetch(u) : fetch(u);',
+    "const d = data['data-x']; const n = list[0]; const m = map[key];",
+  ];
+  for (const src of fine) assert.deepEqual(accessProblems('src/kit/X.tsx', parseTree('src/kit/X.tsx', src)), [], src);
+  // and the timer rule then sees every kit timer: the reviewer's two, through tsProblems
+  for (const src of ["import { collapseMs } from '../styles/motion.ts';\nconst later = setTimeout; later(done, 600);", "window['setTimeout'](done, 600);"]) {
+    assert.ok(tsProblems('src/kit/X.tsx', src).length >= 1, src);
+  }
+  assert.ok(tsProblems('src/kit/X.tsx', "el['ontouchmove'] = (e) => e.preventDefault();").length >= 1);
 });
 
 // Review 1, finding 6: a local identity function named r stood in for the guard's report, and

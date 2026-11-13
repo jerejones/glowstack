@@ -80,7 +80,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'looks') {
           screen = (
             <Suspense fallback={<Shape kind="looks" />}>
-              <Looks forPlace={m.query['for']} />
+              <Looks forPlace={m.query.for} />
             </Suspense>
           );
           break;

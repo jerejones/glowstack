@@ -443,9 +443,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     uDash.value = DASH_PX * pr;
     if (dashStale) measureDashes();
     // The outline's rings sit about a ring apart.
-    ringMat.uniforms['uSize']!.value = DOT_PX * 3.6 * pr;
-    ringMat.uniforms['uStride']!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
-    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms['uSize']!.value = 16 * pr;
+    ringMat.uniforms.uSize!.value = DOT_PX * 3.6 * pr;
+    ringMat.uniforms.uStride!.value = thinning(ppm * lightSpacing, DOT_PX * 2.4 * pr);
+    for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
     renderer.render(scene, camera);
     stats.renders++;
     stats.drawCalls = renderer.info.render.calls;
@@ -632,7 +632,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       // A plan's material and texture are its own; the model's two materials are shared and kept.
       const m = (o as Mesh).material as ShaderMaterial | undefined;
       if (m && m !== faceMaterial && m !== edgeMaterial) {
-        (m.uniforms['uMap']?.value as CanvasTexture | undefined)?.dispose();
+        (m.uniforms.uMap?.value as CanvasTexture | undefined)?.dispose();
         m.dispose();
       }
     });

@@ -464,8 +464,9 @@ export function tsProblems(file: string, source: string, tree: Tree = parseTree(
   const lineOf = (index: number) => code.slice(0, index).split('\n').length;
   const at = (index: number, text: string) => problems.push(`${file}:${lineOf(index)}: ${text}`);
   const isColorFile = file === COLOR_FILE;
-  // URLs, touch listeners and the kit's timers: read from the tree (sourceProblems).
-  problems.push(...sourceProblems(file, tree));
+  // URLs, touch listeners and the kit's timers: read from the tree (sourceProblems), which every
+  // governed API is reached through by its name alone (accessProblems).
+  problems.push(...accessProblems(file, tree), ...sourceProblems(file, tree));
 
   // A wheel never changes a value: nothing here listens to one, and no control is one a wheel
   // steps (a number input, React Aria's NumberField). The native range ignores it.
@@ -566,6 +567,142 @@ export function tsProblems(file: string, source: string, tree: Tree = parseTree(
     }
   }
   return problems;
+}
+
+/**
+ * The APIs the rules below govern, which code may reach only in the forms
+ * a rule reads (accessProblems): timers (the kit's motion), listeners (the
+ * touch rule), and every place a URL is used (the URL rule).
+ */
+export const GOVERNED = new Set(['setTimeout', 'setInterval', 'addEventListener', 'fetch', 'sendBeacon', 'importScripts', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'Request', 'location']);
+
+/** Handler properties no code may name at all: a touch listener is added with addEventListener, whose options the touch rule reads. */
+const NEVER_NAMED = /^ontouch(?:start|move)$/i;
+
+/** The global objects, whose members no code reaches by a computed key or destructures. */
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'document', 'navigator', 'location']);
+
+/**
+ * Governed names used other than as accessProblems accepts, by file and
+ * name, and why. Each is a stand-in handed in for tests: the default is
+ * the API called in a function of the file's own.
+ */
+export const ROUNDABOUT: Record<string, string> = {
+  'src/api/commands.ts:fetch': 'o.fetch, a stand-in tests hand in, taken as the fetch; the default calls fetch(url, init), and the file is in BUILT_URLS',
+  'src/api/commands.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
+  'src/api/socket.ts:fetch': 'o.fetch, a stand-in tests hand in, taken as the fetch; the default calls fetch(url, init), and the file is in BUILT_URLS',
+  'src/api/socket.ts:setTimeout': "o.setTimeout, a stand-in tests hand in, taken as the clock; the default calls setTimeout(fn, ms) (not the kit's: no motion)",
+};
+
+/** inType says whether a node is part of a type (a type annotation, an interface, a type alias, typeof in a type), which never runs. */
+function inType(n: Node): boolean {
+  for (let p: Node | undefined = n.parent; p; p = p.parent) {
+    if ((p.kind >= SyntaxKind.FirstTypeNode && p.kind <= SyntaxKind.LastTypeNode) || p.kind === SyntaxKind.InterfaceDeclaration || p.kind === SyntaxKind.TypeAliasDeclaration || p.kind === SyntaxKind.HeritageClause) return true;
+  }
+  return false;
+}
+
+/**
+ * accessProblems: the rules that govern an API (GOVERNED) find every use
+ * of it by its name, so no code reaches it any other way. Accepted, and
+ * nothing else:
+ *
+ *   - a member reached by name, x.name; never x['name'] (a string written
+ *     as a key that a name could write), and no global object (window,
+ *     globalThis, self, document, navigator, location) reached by any
+ *     computed key, or destructured;
+ *   - a governed name only as the function called (name(…), x.name(…),
+ *     new name(…), new x.name(…), with or without ?.), tested for being
+ *     there (x.name ? … : …, x.name && …, !x.name, typeof, a comparison,
+ *     if), the name a declaration gives (a local, a parameter, an object's
+ *     or class's member, an import), or in a type; location also as the
+ *     object of a member (location.href) or assigned (location = …).
+ *     Never held, passed, returned, spread, destructured or written as a
+ *     shorthand ({ fetch }); never a string ('setTimeout' in window);
+ *   - ontouchstart and ontouchmove not named at all, in any form;
+ *   - no eval, no Function constructor: code from a string is read by no
+ *     rule.
+ *
+ * A use outside these is a problem, but in ROUNDABOUT, by file and name,
+ * with why.
+ */
+export function accessProblems(file: string, t: Tree): string[] {
+  const out: string[] = [];
+  const at = (n: Node, text: string) => out.push(`${file}:${t.line(n)}: ${text}`);
+  const K = SyntaxKind;
+  const used = new Set<string>();
+  const listed = (name: string) => { const k = `${file}:${name}`; if (ROUNDABOUT[k] === undefined) return false; used.add(k); return true; };
+  const isGlobalObject = (e: Node | undefined): boolean => {
+    const x = unwrap(e);
+    if (!x) return false;
+    if (x.kind === K.Identifier) return GLOBAL_OBJECTS.has(idText(x) ?? '') && !t.decl(x);
+    if (x.kind === K.PropertyAccessExpression) return GLOBAL_OBJECTS.has(idText(field(x, 'name')) ?? '') && isGlobalObject(field(x, 'expression'));
+    return false;
+  };
+  /** tested: an expression whose value is only asked about, never used. */
+  const tested = (e: Node): boolean => {
+    const p = up(e);
+    if (!p) return false;
+    const op = p.kind === K.BinaryExpression ? field(p, 'operatorToken')?.kind : undefined;
+    if (op === K.AmpersandAmpersandToken && unwrap(field(p, 'left')) === e) return true;
+    if (op !== undefined && [K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken].includes(op)) return true;
+    if (p.kind === K.ConditionalExpression && unwrap(field(p, 'condition')) === e) return true;
+    if (p.kind === K.PrefixUnaryExpression && (p as unknown as { operator: number }).operator === K.ExclamationToken) return true;
+    if (p.kind === K.TypeOfExpression) return true;
+    return p.kind === K.IfStatement && unwrap(field(p, 'expression')) === e;
+  };
+  const called = (e: Node): boolean => {
+    const p = up(e);
+    return (p?.kind === K.CallExpression || p?.kind === K.NewExpression) && unwrap(field(p, 'expression')) === e;
+  };
+  for (const n of t.all) {
+    if (inType(n)) continue;
+    // x['name']: a name written as a string
+    if (n.kind === K.ElementAccessExpression) {
+      const key = unwrap(field(n, 'argumentExpression'));
+      const k = str(key);
+      if (k !== null && /^[A-Za-z_$][\w$]*$/.test(k)) at(n, `[${textOf(t, key!)}]: write .${k}, so the rules that read a member by its name see it`);
+      else if (isGlobalObject(field(n, 'expression'))) at(n, `${textOf(t, n)}: a global object's member reached by a computed key; name it (${textOf(t, field(n, 'expression')!)}.name)`);
+      continue;
+    }
+    // const { x } = window
+    if ((n.kind === K.ObjectBindingPattern || n.kind === K.ArrayBindingPattern) && n.parent?.kind === K.VariableDeclaration && isGlobalObject(field(n.parent, 'initializer'))) {
+      at(n, `a global object destructured: name each member where it is used (${textOf(t, unwrap(field(n.parent, 'initializer'))!)}.name)`);
+      continue;
+    }
+    if (n.kind === K.StringLiteral || n.kind === K.NoSubstitutionTemplateLiteral) {
+      const text = (n as unknown as { text: string }).text;
+      const p = n.parent;
+      if (p && (p.kind === K.ImportDeclaration || p.kind === K.ExportDeclaration || p.kind === K.ExternalModuleReference)) continue;
+      if (p?.kind === K.ElementAccessExpression) continue; // reported above
+      if ((GOVERNED.has(text) || NEVER_NAMED.test(text) || text === 'eval') && !listed(text)) at(n, `'${text}': a governed API named in a string; use it by name, as the rules read it`);
+      continue;
+    }
+    if (n.kind !== K.Identifier) continue;
+    const name = idText(n) ?? '';
+    const p = n.parent;
+    if (NEVER_NAMED.test(name)) { at(n, `${name}: listen with addEventListener and { passive: true }, which the touch rule reads; no code names ${name}`); continue; }
+    if (name === 'eval' || (name === 'Function' && !t.decl(n) && p && (p.kind === K.NewExpression || p.kind === K.CallExpression) && unwrap(field(p, 'expression')) === n)) { at(n, `${name}: code from a string, which no rule reads`); continue; }
+    if (!GOVERNED.has(name)) continue;
+    // the name a declaration gives
+    if (p && field(p, 'name') === n && [K.VariableDeclaration, K.Parameter, K.FunctionDeclaration, K.PropertyAssignment, K.MethodDeclaration, K.PropertyDeclaration, K.GetAccessor, K.SetAccessor, K.ImportSpecifier, K.ImportClause, K.NamespaceImport, K.ClassDeclaration].includes(p.kind)) continue;
+    if (p?.kind === K.ImportSpecifier || p?.kind === K.ExportSpecifier) continue;
+    // location as the object of a member (location.href, location.assign(…)): the URL rule reads those
+    if (name === 'location' && p?.kind === K.PropertyAccessExpression && field(p, 'expression') === n) continue;
+    // the expression: the name alone, or the member x.name
+    const e: Node = p?.kind === K.PropertyAccessExpression && field(p, 'name') === n ? p : n;
+    if (called(e) || tested(e)) continue;
+    if (name === 'location') {
+      const a = up(e);
+      if (a?.kind === K.BinaryExpression && field(a, 'operatorToken')?.kind === K.EqualsToken && unwrap(field(a, 'left')) === e) continue; // location = …: a URL sink
+      if (a?.kind === K.PropertyAccessExpression && unwrap(field(a, 'expression')) === e) continue; // window.location.href
+    }
+    if (listed(name)) continue;
+    at(n, `${textOf(t, e)}: ${name} used other than called or tested (held, passed, spread or destructured); call it where it is used, so the rules that govern it read it, or say in ROUNDABOUT (tools/style.ts) why not`);
+  }
+  // the list stays true: an entry for this file is one of its uses
+  for (const k of Object.keys(ROUNDABOUT)) if (k.startsWith(file + ':') && !used.has(k)) out.push(`${file}:1: ROUNDABOUT lists ${k}, but nothing here uses it other than as the rules read it: take it off the list`);
+  return out;
 }
 
 /** What a URL written whole may not be: from the host's root, or of a host (after the trimming a browser does). */
