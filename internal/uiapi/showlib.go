@@ -10,7 +10,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/api"
@@ -79,7 +78,7 @@ func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID))
 // 2, M2): nothing read before the lock goes into it. check, if set, says
 // whether the change may be made, judged on the config as the write
 // finds it.
-func (x *run) setShow(id, name string, show *config.Show, check func(*config.Config) *ErrorDetail, what journal.What, text string) *ErrorDetail {
+func (x *run) setShow(id, name string, create bool, show *config.Show, check func(*config.Config) *ErrorDetail, what journal.What, text string) (string, *ErrorDetail) {
 	if hook := x.u.hooks.beforeShowWrite.Load(); hook != nil {
 		(*hook)()
 	}
@@ -93,25 +92,27 @@ func (x *run) setShow(id, name string, show *config.Show, check func(*config.Con
 		}
 	}
 	n := len(x.undo)
-	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Show: show, What: what, Text: text,
+	written := id
+	told, err := x.u.app.SetSavedShow(x.by, app.ShowChange{ID: id, Create: create, Show: show, What: what, Text: text,
 		Guard: x.guard, Check: checked,
 		Commit: func(was, now app.SavedShowEntry) {
-			x.undo = append(x.undo, undoItem{show: &showItem{id: id, name: name, before: entryFrom(was), after: entryFrom(now)}})
+			written = now.ID // a new show's id, as the write chose it
+			x.undo = append(x.undo, undoItem{show: &showItem{id: now.ID, name: name, before: entryFrom(was), after: entryFrom(now)}})
 			x.register()
 		}})
 	if err != nil {
 		x.undo = x.undo[:n]
 		var r refusedAt
 		if errors.As(err, &r) {
-			return r.detail
+			return "", r.detail
 		}
-		return showRefusal(err)
+		return "", showRefusal(err)
 	}
 	if hook := x.u.hooks.afterShowWrite.Load(); hook != nil {
 		(*hook)()
 	}
 	x.told = told
-	return nil
+	return written, nil
 }
 
 // showRefusal is what a person reads for a show write that wasn't made.
@@ -145,8 +146,10 @@ func (u *ui) showKept(id string) []LookRef {
 	return out
 }
 
-// newShowID is an id made from name that no show, pattern or look has.
-func (u *ui) newShowID(name string) string {
+// showBase is the id a new show named name is asked for. The write
+// takes it, or the next free id from it, under its lock (app.ShowChange
+// Create).
+func showBase(name string) string {
 	base := strings.Trim(idWord.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if base == "" {
 		base = "show"
@@ -154,21 +157,7 @@ func (u *ui) newShowID(name string) string {
 	if len(base) > 40 {
 		base = strings.Trim(base[:40], "-")
 	}
-	cfg := u.app.Current().Config
-	all := showsByID(cfg.ShowsInEffect())
-	// Bounded: among one more candidate than there are shows, patterns
-	// and looks, one is free.
-	id := base
-	for n := 2; n <= len(all)+len(cfg.Presets)+len(u.app.Effects.All())+2; n++ {
-		_, show := all[id]
-		_, pattern := u.app.Effects.Get(id)
-		_, look := cfg.Preset(id)
-		if !show && !pattern && !look {
-			return id
-		}
-		id = base + "-" + strconv.Itoa(n)
-	}
-	return id
+	return base
 }
 
 // showSave is show.save: the screen's draft kept in the library.
@@ -191,21 +180,27 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	cfg := u.app.Current().Config
 	spec := cloneShow(st.spec)
-	id := st.from
+	id, create := st.from, false
 	if name := strings.TrimSpace(c.Name); name != "" {
 		if len([]rune(name)) > maxLookName {
 			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A show's name is at most %d characters.", maxLookName)}
 		}
-		spec.Name, id = name, u.newShowID(name)
+		// A new show: the write chooses its id from the name, under its
+		// lock, and never replaces one (WP19 review 3, M1).
+		spec.Name, id, create = name, showBase(name), true
 	} else if id == "" {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A new show needs a name to be kept."}
 	}
 	spec.ID = id
-	kept := u.showKept(id)
+	var kept []LookRef
+	if !create {
+		kept = u.showKept(id)
+	}
 	text := fmt.Sprintf("%s saved %s", x.by.Name(), showName(spec))
 	// The original's hash, for a config show changed here for the first
 	// time, is worked out by the write, under its lock.
-	if bad := x.setShow(id, showName(spec), &spec, nil, journal.SaveShow, text); bad != nil {
+	id, bad := x.setShow(id, showName(spec), create, &spec, nil, journal.SaveShow, text)
+	if bad != nil {
 		return CommandReply{}, bad
 	}
 	// The draft is now that show's, as saved. Nothing after the write can
@@ -281,7 +276,7 @@ func showRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.showKept(c.Show)
 	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), original)
-	if bad := x.setShow(c.Show, name, nil, check, journal.SaveShow, text); bad != nil {
+	if _, bad := x.setShow(c.Show, name, false, nil, check, journal.SaveShow, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil
@@ -309,7 +304,7 @@ func showDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.showKept(c.Show)
 	text := fmt.Sprintf("%s deleted %s", x.by.Name(), name)
-	if bad := x.setShow(c.Show, name, nil, check, journal.DeleteShow, text); bad != nil {
+	if _, bad := x.setShow(c.Show, name, false, nil, check, journal.DeleteShow, text); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil

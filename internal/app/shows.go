@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -205,13 +206,14 @@ func (a *App) syncShows(by journal.By, cfg *config.Config) {
 // there (nil for none) and the hash kept of its original, for a config
 // show changed here ("" for none).
 type SavedShowEntry struct {
+	ID       string // the show's id, as the write made it
 	Show     *config.Show
 	Original string
 }
 
 // entryOf is show id's entry in cfg's shows.saved.yaml, as a copy.
 func entryOf(cfg *config.Config, id string) SavedShowEntry {
-	var e SavedShowEntry
+	e := SavedShowEntry{ID: id}
 	if s, ok := cfg.SavedShow(id); ok {
 		c := *s
 		c.Pos, c.Saved = config.Pos{}, false
@@ -220,6 +222,30 @@ func entryOf(cfg *config.Config, id string) SavedShowEntry {
 	}
 	e.Original = cfg.SavedShows.Originals[id]
 	return e
+}
+
+// freeShowID is base if no show, pattern or look has it, else the first
+// free of base-2, base-3, …: bounded, since among one more candidate than
+// there are ids one is free.
+func (a *App) freeShowID(cfg *config.Config, base string) (string, bool) {
+	shows := showsByID(cfg.ShowsInEffect())
+	taken := func(id string) bool {
+		_, show := shows[id]
+		_, pattern := a.Effects.Get(id)
+		_, look := cfg.Preset(id)
+		return show || pattern || look
+	}
+	limit := len(shows) + len(cfg.Presets) + len(a.Effects.All()) + 2
+	for n := 1; n <= limit; n++ {
+		id := base
+		if n > 1 {
+			id = base + "-" + strconv.Itoa(n)
+		}
+		if !taken(id) {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 // ShowHash names a show as written (its name and acts included): the
@@ -248,8 +274,14 @@ func ShowHash(s config.Show) string {
 // entry is taken out; with Exact, it is Original as given (an undo puts
 // back an entry exactly as it was).
 type ShowChange struct {
-	ID       string
-	Show     *config.Show
+	ID   string
+	Show *config.Show
+	// Create makes a new show and never replaces one: under the write's
+	// lock, ID is taken as it is if no show, pattern or look has it, and
+	// otherwise the first free of ID-2, ID-3, … (a bounded search). The
+	// id written is in the entries handed to Commit (SavedShowEntry.ID).
+	// Without it, the change is to show ID, whatever is there.
+	Create   bool
 	Exact    bool
 	Original string
 	// What and Text are the history's entry for it.
@@ -306,6 +338,16 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	a.showMu.Lock()
 	defer a.showMu.Unlock()
 	cur := a.Current()
+	if c.Create {
+		// Free now, under the lock the write holds: never a show a
+		// reload brought in since the command was pressed (WP19 review
+		// 3, M1).
+		id, ok := a.freeShowID(cur.Config, c.ID)
+		if !ok {
+			return nil, fmt.Errorf("%w: every id made from %s is taken", ErrBadShow, c.ID)
+		}
+		c.ID = id
+	}
 	if c.Check != nil {
 		if err := c.Check(cur.Config); err != nil {
 			return nil, err
@@ -313,7 +355,7 @@ func (a *App) SetSavedShow(by journal.By, c ShowChange) (told func(), err error)
 	}
 	// What this replaces, read here, under the lock the write holds.
 	was := entryOf(cur.Config, c.ID)
-	now := SavedShowEntry{Show: c.Show, Original: c.Original}
+	now := SavedShowEntry{ID: c.ID, Show: c.Show, Original: c.Original}
 	if !c.Exact {
 		now.Original = ""
 		if c.Show != nil {
