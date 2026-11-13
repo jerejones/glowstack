@@ -312,6 +312,22 @@ describe('the controls kit', () => {
     if (line.style !== 'solid' || line.offset !== 3) problems.push(`a menu line with focus: ring ${line.style}, ${line.offset} px outside it, not solid and 3`);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
+    // The question (ConfirmDialog) opened from the keyboard and dismissed with Escape: our onOpenChange
+    // closes it (asking false), which React commits before the key returns (no exit animation), and
+    // focus goes back to "Restore original", the control that opened it (the deleted case's last two waits).
+    const restore = page.getByRole('button', { name: 'Restore original', exact: true }).first();
+    await restore.focus();
+    await page.keyboard.press('Enter');
+    const question = page.getByRole('dialog', { name: 'Restore the original?' });
+    await question.waitFor();
+    await page.keyboard.press('Escape');
+    if (await question.count()) {
+      problems.push('the question "Restore the original?" is still open after Escape');
+      await question.getByRole('button', { name: 'Cancel' }).click(); // Cancel's own path closes it
+      await question.waitFor({ state: 'detached' });
+    } else {
+      await when(restore, (e) => e === document.activeElement);
+    }
     problems.push(...(await typeScale(page)));
     problems.push(...(await reduced(page, link, { card: true })));
     return problems;
@@ -567,6 +583,37 @@ describe('the controls kit', () => {
     document.head.append(st);
   }, on);
 
+  /**
+   * focusedName is what has focus, by its accessible name: aria-label, else its words. Read after a
+   * press or a key: React commits a discrete event's update and runs its effects (the editors'
+   * autofocus and useReturnFocus) before the press returns, so the value is settled.
+   */
+  const focusedName = (page) => page.evaluate(() => { const e = document.activeElement; return !e || e === document.body ? 'the page' : e.getAttribute('aria-label') ?? e.textContent; });
+
+  /**
+   * stepperEditor types a number into the Band width stepper, as the deleted S1 case did at 390: its
+   * number pressed opens the typed field with focus in it (NumberEditor's autofocus), 24 and Enter
+   * apply it, and focus is back on the number button, now "24 lights" (Stepper's useReturnFocus).
+   * Returns the problems found.
+   */
+  async function stepperEditor(page) {
+    const problems = [];
+    const band = page.getByRole('group', { name: 'Band width', exact: true });
+    await band.getByRole('button', { name: /Type a number$/ }).click();
+    const field = page.getByRole('textbox', { name: 'Band width, typed', exact: true }).first(); // the live one: a specimen below draws one open
+    await field.waitFor({ state: 'attached' });
+    const took = await focusedName(page);
+    if (took !== 'Band width, typed') problems.push(`the stepper's typed field opened, and focus is on ${JSON.stringify(took)}, not "Band width, typed"`);
+    const live = await field.elementHandle();
+    await field.fill('24');
+    await field.press('Enter');
+    await page.waitForFunction((e) => !e.isConnected, live); // the live editor closed (the specimen's stays)
+    await live.dispose();
+    const back = await focusedName(page);
+    if (back !== '24 lights. Type a number') problems.push(`24 applied to the stepper, and focus is on ${JSON.stringify(back)}, not its number button "24 lights. Type a number"`);
+    return problems;
+  }
+
   const GESTURES = [
     // [name, path, what must happen: 'scroll' or 'drag']
     ['vertical', [[0, -20], [0, -60], [1, -100], [1, -140]], 'scroll'],
@@ -701,6 +748,8 @@ describe('the controls kit', () => {
       await field.waitFor({ state: 'detached' });
       if (!/^4\.5 meters/.test(await slider.getAttribute('aria-valuetext'))) problems.push('Escape applied');
       if (!(await focused())?.startsWith('Type it in meters')) problems.push(`focus after Escape: ${await focused()}`);
+      // The stepper's typed number at 390 px (the deleted S1 case): focus into its field, and back.
+      problems.push(...(await stepperEditor(page)));
       // A stepper's button pressed steps once, with the permit its press took (pressRepeat.ts holds the rule).
       const band = page.getByRole('group', { name: 'Band width', exact: true });
       const was = await band.getByRole('button', { name: /Type a number/ }).getAttribute('aria-label');
