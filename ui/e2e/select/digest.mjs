@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ROOT, UI, functions, langOf, vite } from './frontend.mjs';
 
 const sha = (x) => createHash('sha256').update(x).digest('hex').slice(0, 20);
@@ -322,13 +322,13 @@ const TOOL_CONFIG = /^(\.?postcssrc.*|postcss\.config\..*|\.browserslistrc|brows
 /** The environment a build can read: Vite's prefix (VITE_ unless the config says), and the tools' own. */
 const BUILD_ENV = /^(NODE_ENV|VITE_.*|BROWSERSLIST.*|POSTCSS.*|ESBUILD.*|ROLLUP.*|ROLLDOWN.*|BABEL.*|TS_NODE.*|DEBUG)$/;
 
-/** listing is a folder's files whose names pass keep, each with its digest; a folder not there lists nothing. */
-function listing(dir, keep, recursive = false) {
+/** listing is a folder's files whose names pass keep, each with its digest, under label; a folder not there lists nothing. */
+function listing(dir, keep, recursive = false, label = dir) {
   let names;
   try {
     names = readdirSync(dir, { recursive }).map(String).sort();
   } catch {
-    return `${dir}: absent\n`;
+    return `${label}: absent\n`;
   }
   let out = '';
   for (const n of names) {
@@ -341,7 +341,7 @@ function listing(dir, keep, recursive = false) {
     } catch {
       d = 'gone';
     }
-    out += `${dir}/${n}\0${d}\n`;
+    out += `${label}/${n}\0${d}\n`;
   }
   return out;
 }
@@ -366,6 +366,8 @@ export function buildDigest(env = process.env) {
 /** buildDigestOf is buildDigest for a front end in ui under a repo at root (tests give their own). */
 export async function buildDigestOf(env, ui = UI, root = ROOT) {
   const UI = ui, ROOT = root;
+  // Paths as the repo names them, so worktrees sharing the store share passes.
+  const name = (p) => { const r = relative(ROOT, p); return r.startsWith('..') || isAbsolute(r) ? p : 'repo/' + r.split(sep).join('/'); };
   {
     const h = createHash('sha256').update(`mode ${BUILD_MODE}\nnode ${process.version}\n`);
     try {
@@ -375,26 +377,27 @@ export async function buildDigestOf(env, ui = UI, root = ROOT) {
       if (!loaded) throw new Error('no config');
       const cfg = loaded.config;
       const root = resolve(UI, cfg.root ?? '.');
-      if (root !== UI) h.update('root ' + root + '\n');
+      if (root !== UI) h.update('root ' + name(root) + '\n');
       const envDir = cfg.envDir === false ? null : resolve(root, cfg.envDir ?? '.');
-      h.update('envDir ' + envDir + '\n');
-      if (envDir) h.update(listing(envDir, (n) => n.startsWith('.env')));
+      h.update('envDir ' + (envDir && name(envDir)) + '\n');
+      if (envDir) h.update(listing(envDir, (n) => n.startsWith('.env'), false, name(envDir)));
       const prefixes = [cfg.envPrefix ?? 'VITE_'].flat();
       const names = new Set();
       for (const d of [...loaded.dependencies].sort()) {
         let text;
         try { text = readFileSync(d, 'utf8'); } catch { text = null; }
-        h.update(`dep ${d}\0${text === null ? 'absent' : sha(text)}\n`);
+        h.update(`dep ${name(d)}\0${text === null ? 'absent' : sha(text)}\n`);
         if (text !== null) for (const n of jsEnvNames(text)) names.add(n);
       }
       if (names.has('*') || names.has('?')) throw new Error('the config reads the environment by a name not written out');
       for (const [k, val] of Object.entries(env).sort()) {
         if (BUILD_ENV.test(k) || names.has(k) || prefixes.some((p) => k.startsWith(p))) h.update(`env ${k}=${val}\n`);
       }
-      h.update(listing(UI, () => true));
-      h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true));
-      for (let dir = ROOT; ; dir = resolve(dir, '..')) {
-        h.update(listing(dir, (n) => TOOL_CONFIG.test(n)));
+      h.update(listing(UI, () => true, false, name(UI)));
+      h.update(listing(join(UI, 'src'), (n) => TOOL_CONFIG.test(n), true, name(join(UI, 'src'))));
+      // the repo's top and each folder above it, by how far up
+      for (let dir = ROOT, up = 0; ; dir = resolve(dir, '..'), up++) {
+        h.update(listing(dir, (n) => TOOL_CONFIG.test(n), false, 'up' + up));
         if (resolve(dir, '..') === dir) break;
       }
     } catch (e) {
