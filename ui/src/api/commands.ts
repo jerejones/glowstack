@@ -294,6 +294,13 @@ export interface Newest<T> {
    * it. Nothing in flight is touched: a command the server has is not undone.
    */
   retire(): void;
+  /**
+   * ended marks the waiting value, when it is a step, as its gesture's end:
+   * the person let go at the value already handed on (WP6 review 2, M2). It
+   * is not sent twice; as an end, it survives retire. With nothing waiting
+   * (the value in flight, or sent) there is nothing to mark.
+   */
+  ended(): void;
 }
 
 /**
@@ -334,6 +341,12 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
   send.retire = () => {
     if (!waiting || waiting.end) return;
     waiting = behind;
+    behind = null;
+  };
+  send.ended = () => {
+    if (!waiting || waiting.end) return;
+    // The newest end, as a later end does: an older end pushed back behind it is superseded.
+    waiting = { ...waiting, end: true };
     behind = null;
   };
   return send;

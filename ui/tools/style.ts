@@ -1057,6 +1057,7 @@ export function sourceProblems(file: string, t: Tree): string[] {
 export const STAYS_LIVE: Record<string, string> = {
   'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
   'Seed.onCancel': "tells the sender a typed seed's gesture ended unsent: it sends nothing, and must reach the sender after the link closes (WP5 review 3, M2)",
+  'Length.onChangeCancel': "tells the value's owner a drag the system took was abandoned: it sends nothing, and must reach the owner even when the control has just gone inert (WP6 review 2, M1)",
   'BandRows.onOpen': "a band row's header (data-stays-live) opens or closes the row: it changes no light",
   'PaletteList.onFavorite': 'a palette\'s star (data-stays-live) is kept on the device: it changes no light',
 };

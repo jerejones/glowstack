@@ -26,7 +26,8 @@ test('a touch the browser takes for its scroll reports nothing at all', () => {
 test('a touch the browser declines is the control drag; a lift with no move is a tap', () => {
   assert.deepEqual(run([{ type: 'down', kind: 'touch' }, { type: 'touchmove' }, { type: 'move' }, { type: 'move' }, { type: 'up' }]), ['none', 'none', 'start', 'move', 'end']);
   assert.deepEqual(run([{ type: 'down', kind: 'touch' }, { type: 'up' }]), ['none', 'tap']);
-  assert.deepEqual(run([{ type: 'down', kind: 'touch' }, { type: 'touchmove' }, { type: 'move' }, { type: 'cancel' }]), ['none', 'none', 'start', 'end'], 'a system gesture ends a drag where it stands');
+  // A system gesture abandons a drag: 'cancel', never 'end', so nothing it reached is committed (WP6 review 2, M1).
+  assert.deepEqual(run([{ type: 'down', kind: 'touch' }, { type: 'touchmove' }, { type: 'move' }, { type: 'cancel' }]), ['none', 'none', 'start', 'cancel'], 'a system gesture abandons a drag');
 });
 
 test('a mouse drags once it moves', () => {

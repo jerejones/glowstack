@@ -993,13 +993,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
       await live(page);
     };
-    /** touchDrag moves one finger as a touch screen does (CDP) and lifts it. */
-    const touchDrag = async (x0, y0, x1, y1) => {
+    /** touchDrag moves one finger as a touch screen does (CDP) and lifts it, or, with cancel, the system takes it. */
+    const touchDrag = async (x0, y0, x1, y1, { cancel = false } = {}) => {
       const cdp = await ctx.newCDPSession(page);
       const at = (x, y) => [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }];
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(x0, y0) });
       for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(x0 + ((x1 - x0) * i) / 8, y0 + ((y1 - y0) * i) / 8) });
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
       await cdp.detach();
     };
     try {
@@ -1092,6 +1092,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       await answered(() => confirm.tap(), 'undo');
       // The whole visit to Eyes up was one step: the house is as it was before it.
       await until(async () => (await layer(eyes)).params.brightness === 0.5, 'a fresh press, once armed, undoes the visit');
+
+      // A touch the system cancels abandons the drag (review 2, M1): on Sparkle's decay, which goes only on
+      // release, a sideways drag the slider owns and then a system cancel send nothing, on Adjust's slider
+      // and on Eyes up's surface; the house keeps its decay.
+      const { id: sparkle } = await api('POST', '/api/v1/layers', { effect: 'sparkle', target: 'porch', params: { decay: '2 s' } });
+      const cancelled = [];
+      const listen = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && cancelled.push(r.postData());
+      await page.goto(`${gs.url}/v2/look/${sparkle}`);
+      await onAdjust(sparkle);
+      const decay = page.locator('[data-setting="decay"]').getByRole('slider');
+      await decay.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const db = await decay.boundingBox();
+      page.on('request', listen);
+      await touchDrag(db.x + db.width * 0.3, db.y + db.height / 2, db.x + db.width * 0.8, db.y + db.height / 2, { cancel: true });
+      await page.goto(`${gs.url}/v2/look/${sparkle}/eyes-up`);
+      await page.getByText('Right is faster').waitFor();
+      await live(page);
+      await touchDrag(120, 450, 330, 455, { cancel: true });
+      // Each route's late judging (a turn later, gesture.ts) has run once the page has answered a round trip of its own.
+      await page.evaluate(() => new Promise((ok) => setTimeout(ok, 0)));
+      page.off('request', listen);
+      assert.deepEqual(cancelled, [], 'a cancelled touch sends nothing, on Adjust or on Eyes up');
+      assert.equal((await layer(sparkle)).params.decay, '2 s', 'the house keeps its decay');
 
       // The site document refused (S2), a look not on, and "Try it on this screen first".
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
