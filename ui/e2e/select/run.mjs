@@ -70,6 +70,14 @@ import { GO_PROGRAMS, RUN_ENV, digest, fileDigest, goInputs, jsEnvNames, shEnvNa
 export const JOBS = 3;
 /** Recorded passes kept per file or route: enough to go back and forth between a few branches. */
 const KEEP = 8;
+/**
+ * The environment as the step was started, taken as this module loads:
+ * every digest reads this one. Vite's build sets NODE_ENV in the process
+ * that runs it (the twin build, here), so the environment after the build
+ * is not the one the plan read; digested then, a record matched nothing.
+ */
+export const START_ENV = Object.freeze({ ...process.env });
+
 /** What every record holds, whatever its file used. */
 export const BASE = ['select:code', 'tool:node', 'node:env'];
 /** The sweep: recorded per route. */
@@ -89,7 +97,7 @@ export function store() {
 
 /** Digests, each worked out once per run. */
 export class Digests {
-  constructor(env = process.env) {
+  constructor(env = START_ENV) {
     this.env = env;
     this.memo = new Map();
   }
@@ -550,7 +558,7 @@ async function main() {
   const files = a.files.length ? a.files : readdirSync(join(ROOT, 'ui/e2e')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => 'ui/e2e/' + f);
   const root = store();
   const userFilter = process.env.SWEEP_ROUTES !== undefined;
-  const digests = new Digests();
+  const digests = new Digests(START_ENV);
   const p = await plan(files, { all: a.all, digests, root });
   for (const f of p.run) console.log(`end-to-end: runs ${short(f)}: ${p.why[f]}`);
   if (p.routes?.run.length) for (const r of p.routes.run) console.log(`end-to-end: sweeps ${r}: ${p.routes.why[r]}`);
@@ -619,7 +627,7 @@ async function main() {
     }
     const { byFile, broken } = traces(trace);
     const sources = new Sources(build);
-    const recDigests = new Digests(); // fresh: the tree may have changed while the tests ran, and a record is of now
+    const recDigests = new Digests(START_ENV); // fresh: the tree may have changed while the tests ran, and a record is of now (the environment is as started)
     let recorded = 0;
     for (const f of ok) {
       if (broken.has(f)) { console.log(`end-to-end: ${short(f)} passed, but a process or page of it left no trace; not recorded`); continue; }

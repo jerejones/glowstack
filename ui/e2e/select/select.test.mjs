@@ -578,6 +578,7 @@ const RUN_SIDE = {
   'ui/e2e/select/run.mjs': 'the step itself, not a test process',
   'ui/e2e/select/trace.mjs': 'the trace: compares what a process hands a child with its own environment, to tell what it chose to start',
   'ui/e2e/select/holes.mjs': 'the coverage check, run by hand',
+  'ui/e2e/select/select.test.mjs': "the selector's own tests, run by check.sh, never by a traced test process",
 };
 
 test('every script a test process can run reads the environment in a form the selector names', async () => {
@@ -598,4 +599,23 @@ test('every script a test process can run reads the environment in a form the se
   }
   assert.deepEqual(bad, [], 'read the environment as process.env.NAME, or hand it whole to a program as its env');
   for (const s of Object.keys(RUN_SIDE)) assert.ok(scripts.includes(s), `${s} is listed but not there`);
+});
+
+// Found measuring the typical commits: every pass recorded in a run matched nothing in the next,
+// with nothing changed. The twin build (Vite) had set NODE_ENV in the step's own process between
+// the plan's digests and the record's, so node:env and build:app differed.
+test('a record is digested in the environment the plan read, whatever a build sets meanwhile', async () => {
+  const { START_ENV } = await import('./run.mjs');
+  const before = await new Digests(START_ENV).get('node:env');
+  const app = await new Digests(START_ENV).get('build:app');
+  const was = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production'; // as Vite's build does
+  try {
+    assert.equal(await new Digests().get('node:env'), before, 'a record is of the environment as started');
+    assert.equal(await new Digests().get('build:app'), app);
+    assert.notEqual(await new Digests(process.env).get('node:env'), before, 'and the change would have been seen');
+  } finally {
+    if (was === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = was;
+  }
 });
