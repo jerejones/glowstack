@@ -477,19 +477,14 @@ export { goto, leave } from './navigate.mjs';
 export function watch(page) {
   const requests = [];
   const errors = [];
-  // A request the test's own full page load cut off is not the page's
-  // error (navigate.mjs); every other failure is.
-  const { left } = follow(page);
+  // A failed request is the page's error unless it was the document's the
+  // test itself left, cut off by its own page load (navigate.mjs).
+  follow(page, (line) => errors.push(line));
   page.on('request', (r) => requests.push(r.url()));
   // A socket's URL is ws: or wss:; it is checked as the page's http: or https:.
   page.on('websocket', (ws) => requests.push(ws.url().replace(/^ws/, 'http')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', (e) => errors.push('uncaught: ' + e.message));
-  page.on('requestfailed', (r) => {
-    const why = r.failure()?.errorText ?? '';
-    if (left(r) && why === 'net::ERR_ABORTED') return;
-    errors.push('failed: ' + r.url() + ' ' + why);
-  });
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`http ${r.status()}: ${r.url()}`); });
   return { requests, errors };
 }
