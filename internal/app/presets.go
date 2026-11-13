@@ -12,7 +12,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -61,7 +60,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 	if !presetID.MatchString(p.ID) {
 		return false, nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, p.ID)
 	}
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, old, err := a.readSaved()
 	if err != nil {
@@ -105,7 +104,7 @@ func (a *App) SavePreset(by journal.By, p config.Preset, options ...PresetOption
 // ReloadResult.Dropped). With Library set, the ID is hidden even if configured,
 // and running looks keep their expanded specification.
 func (a *App) DeletePreset(by journal.By, id string, options ...PresetOptions) (*ReloadResult, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, old, err := a.readSaved()
 	if err != nil {
@@ -179,7 +178,7 @@ func (a *App) writeSaved(by journal.By, f *config.PresetsFile, old []byte, prese
 
 // PinPreset stores a shared library preference without changing a preset.
 func (a *App) PinPreset(by journal.By, id string, pinned bool) (*ReloadResult, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	if _, ok := a.Current().Config.Preset(id); !ok {
 		return nil, fmt.Errorf("%w %q", ErrNoSavedPreset, id)
@@ -217,7 +216,7 @@ type SavedLook struct {
 
 // SavedLookOf reads what presets.saved.yaml holds for id.
 func (a *App) SavedLookOf(id string) (SavedLook, error) {
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {
@@ -286,7 +285,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if !presetID.MatchString(id) {
 		return nil, fmt.Errorf("%w: id %q: use letters, digits, '.', '_' and '-'", ErrBadPreset, id)
 	}
-	a.presetMu.Lock()
+	a.lockPresets()
 	defer a.presetMu.Unlock()
 	f, _, err := a.readSaved()
 	if err != nil {
@@ -373,7 +372,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	if err != nil {
 		return nil, err
 	}
-	saveStep("staged")
+	a.saveStep("staged")
 	// What must hold whenever the saved file does goes first, at the
 	// deadline; a failure to put it in place refuses the change.
 	if len(before) > 0 && c.Guard != nil {
@@ -408,7 +407,7 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 		}
 		a.Log.Warn("saved a look, but the write reported an error", "file", config.SavedPresetsFileName, "err", err)
 	}
-	saveStep("renamed")
+	a.saveStep("renamed")
 	for _, st := range after {
 		if err := st.Commit(nil); err != nil {
 			a.Log.Warn("saved a look, but not what goes with it", "err", err)
@@ -417,20 +416,14 @@ func (a *App) SetSavedLook(by journal.By, c LibraryChange) (told func(), err err
 	a.mu.Lock()
 	a.Config, a.presetWarnings = next, warnings
 	a.mu.Unlock()
-	saveStep("published")
+	a.saveStep("published")
 	return func() {
 		a.Journal.Record(journal.Entry{By: by, What: c.What, IDs: []string{id}, Text: c.Text})
 	}, nil
 }
 
-// SaveStep, when set (tests), is told each step of SetSavedLook as it is
-// passed: "staged" (everything is ready; nothing has changed), "renamed"
-// (the saved file is in place), "published" (the new library is in use).
-// A test stops Glowstack there by copying its data folder.
-var SaveStep atomic.Pointer[func(step string)]
-
-func saveStep(step string) {
-	if hook := SaveStep.Load(); hook != nil {
+func (a *App) saveStep(step string) {
+	if hook := a.SaveStep.Load(); hook != nil {
 		(*hook)(step)
 	}
 }

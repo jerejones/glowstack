@@ -5,14 +5,10 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -201,123 +197,5 @@ func BenchmarkParameterEdit(b *testing.B) {
 				c.Advance(time.Second / 120)
 			}
 		})
-	}
-}
-
-// liveRun is one run of the frame loop: a look left alone or dragged.
-type liveRun struct {
-	frames, late, edits int
-	mean, longest       time.Duration
-	allocPerFrame       uint64 // bytes, the whole process
-	load                string // /proc/loadavg's 1-minute figure at the end
-}
-
-func loadAvg() string {
-	b, err := os.ReadFile("/proc/loadavg")
-	if err != nil {
-		return "n/a"
-	}
-	f := strings.Fields(string(b))
-	if len(f) == 0 {
-		return "n/a"
-	}
-	return f[0]
-}
-
-// runLive runs a's frame loop in real time for span, dragging l's
-// parameter 120 times a second from another goroutine when drag is set.
-func runLive(t *testing.T, a *App, dl dragLook, id string, drag bool, span time.Duration, n *int) liveRun {
-	runtime.GC()
-	var ms0, ms1 runtime.MemStats
-	runtime.ReadMemStats(&ms0)
-	ctx, cancel := context.WithTimeout(context.Background(), span)
-	defer cancel()
-	var wg sync.WaitGroup
-	var r liveRun
-	if drag {
-		wg.Go(func() {
-			tick := time.NewTicker(time.Second / 120)
-			defer tick.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-tick.C:
-				}
-				v := dl.values(*n)
-				*n++
-				if _, err := a.Stack.Edit(journal.API, id, func(x *stack.Layer) { setParam(x, dl.path, v) }); err != nil {
-					t.Error(err)
-					return
-				}
-				r.edits++
-			}
-		})
-	}
-	late := a.Ticker.Late()
-	var total time.Duration
-	_ = a.Ticker.Run(ctx, func(f clock.Frame) {
-		t0 := time.Now()
-		if err := a.RenderFrame(f); err != nil {
-			t.Error(err)
-		}
-		d := time.Since(t0)
-		r.frames++
-		total += d
-		r.longest = max(r.longest, d)
-	})
-	wg.Wait()
-	runtime.ReadMemStats(&ms1)
-	r.late = int(a.Ticker.Late() - late)
-	r.mean = total / time.Duration(max(r.frames, 1))
-	r.allocPerFrame = (ms1.TotalAlloc - ms0.TotalAlloc) / uint64(max(r.frames, 1))
-	r.load = loadAvg()
-	return r
-}
-
-func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
-
-// TestDragSmoke is a short real-time look at late frames, informational
-// only: it runs when GLOWSTACK_DRAG_SMOKE is set, once per condition, 5 s
-// each, the real frame loop at 40 frames a second on the large site with
-// each of the four looks left alone and dragged 120 times a second from
-// another goroutine, each run in a fresh program from the same moment of
-// the look. It logs the mean and longest frame, late frames, changes made
-// a second, bytes allocated a frame in the whole process and the load
-// average. It judges nothing: wall-clock time on a shared machine follows
-// the load. The criterion is BenchmarkDragFrame's.
-//
-//	GLOWSTACK_DRAG_SMOKE=1 go test ./internal/app -run '^TestDragSmoke$' -v
-func TestDragSmoke(t *testing.T) {
-	if os.Getenv("GLOWSTACK_DRAG_SMOKE") == "" {
-		t.Skip("set GLOWSTACK_DRAG_SMOKE to run it (40 s of real time)")
-	}
-	const span = 5 * time.Second
-	t.Logf("load %s at the start", loadAvg())
-	for _, dl := range dragLooks()[:4] {
-		for _, dragging := range []bool{false, true} {
-			a := largeApp(t, nil)
-			l := dl.layer
-			l.Created = time.Now().Add(-dl.after)
-			l, err := a.Stack.Push(journal.API, l)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The first frame builds the look; it is not the drag's.
-			if err := a.RenderFrame(a.Ticker.Next()); err != nil {
-				t.Fatal(err)
-			}
-			n := 0
-			r := runLive(t, a, dl, l.ID, dragging, span, &n)
-			if err := a.Close(); err != nil {
-				t.Fatal(err)
-			}
-			cond := "still"
-			if dragging {
-				cond = "drag"
-			}
-			t.Logf("%-9s %-5s mean %6.2f ms  longest %6.2f ms  late %3d  changes %5.1f/s  alloc %7d B/frame  load %s",
-				dl.name, cond, ms(r.mean), ms(r.longest), r.late, float64(r.edits)/span.Seconds(), r.allocPerFrame, r.load)
-		}
 	}
 }

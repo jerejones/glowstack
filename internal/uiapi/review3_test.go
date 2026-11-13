@@ -11,6 +11,7 @@ import "testing"
 // look back with A's earlier value taken back. Without B in between, it
 // puts it back without asking, and other values are kept.
 func TestTakingOffInAGroupKeepsAConflict(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	a, b := r.screen("A"), r.screen("B")

@@ -6,9 +6,11 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jerejones/glowstack/internal/clock"
 	"io"
 	"net"
 	"os"
@@ -16,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -74,6 +75,7 @@ func last[T any](c *client, pick func(Topics) *T) (*T, uint64) {
 func house(t Topics) *House { return t.House }
 
 func TestSessionAndFirstState(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{Device: "phone"})
 	if s.Session == "" || s.Screen == "" || s.Resumed || s.Boot == "" {
@@ -126,6 +128,7 @@ func TestSessionAndFirstState(t *testing.T) {
 // Two screens see the same versions of the house, in order, however fast
 // the changes come.
 func TestTwoScreensSeeTheSameHouse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.clear()
 	a := r.dial(r.session(SessionRequest{}).Session)
@@ -218,6 +221,7 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 // Other hands' changes arrive within 100 ms, with who made them: the
 // control API, the command line, a WLED device (a look and a dimmer).
 func TestOtherHandsArriveQuickly(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{wled: true})
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
@@ -294,6 +298,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 // A second tab with the same session gets its own: the first answers the
 // ping.
 func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{Device: "phone", Name: "Kitchen tablet"})
 	a := r.dial(s.Session)
@@ -318,6 +323,7 @@ func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
 // A socket cut without a close (a phone off the Wi-Fi) does not answer the
 // ping, so the reconnecting screen keeps its session, with a new epoch.
 func TestCutSocketKeepsItsSession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
@@ -352,6 +358,7 @@ func (r *rig) uiOf() *ui { mountedMu.Lock(); defer mountedMu.Unlock(); return mo
 
 // The server restarted: the old session is gone, and the screen is told.
 func TestNewBootMakesANewSession(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	r := newRig(t, rigOptions{data: data})
@@ -386,7 +393,9 @@ func watchAll(c *client, fps float64) WatchingMessage {
 // Frames are the live map's message, for the subscribed lights, and a frame
 // the same as the last is not sent again.
 func TestFrames(t *testing.T) {
-	r := newRig(t, rigOptions{})
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.clear()
 	r.push("everything", "#204060")
 	c := r.dial(r.session(SessionRequest{}).Session)
@@ -396,18 +405,34 @@ func TestFrames(t *testing.T) {
 	if w.Count != n || len(w.Ranges) != 1 || w.Ranges[0] != [2]int32{0, int32(n - 1)} || w.FPS != 20 || w.Show != "house" {
 		t.Fatalf("watching %+v", w)
 	}
-	// Wait for the fade in to end and the frames to settle.
-	time.Sleep(1500 * time.Millisecond)
+	// pings is a barrier: the writer answers a ping before its next frame,
+	// so by the second pong it has had its turn at any frame drawn before
+	// the first ping.
+	ping := uint64(0)
+	pings := func() {
+		for range 2 {
+			ping++
+			if err := c.send(PingMessage{Type: "ping", N: ping}); err != nil {
+				t.Fatal(err)
+			}
+			c.pongFor(ping)
+		}
+	}
+	// The fade in over, the same frame drawn again and again.
+	clk.Advance(10 * time.Second)
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	for range 3 {
+		clk.Advance(100 * time.Millisecond)
+		r.frame()
+		pings()
+	}
 	c.mu.Lock()
-	settled := len(c.frames)
-	c.mu.Unlock()
-	time.Sleep(time.Second)
-	c.mu.Lock()
-	more := len(c.frames) - settled
+	got := len(c.frames)
 	fr := c.frames[len(c.frames)-1].msg
 	c.mu.Unlock()
-	if settled == 0 || more != 0 {
-		t.Errorf("%d frames, then %d more of a still house in a second", settled, more)
+	if got != 1 {
+		t.Errorf("%d frames of a still house; the same frame is sent once", got)
 	}
 	if len(fr) != frames.HeaderSize+3*n || fr[0] != frames.Version || fr[1]&frames.FlagOwn != 0 {
 		t.Errorf("frame: %d bytes, version %d, flags %d", len(fr), fr[0], fr[1])
@@ -417,6 +442,8 @@ func TestFrames(t *testing.T) {
 	}
 	// A change sends frames again.
 	r.push("everything", "#ff0000")
+	clk.Advance(10 * time.Second)
+	r.frame()
 	c.until(5*time.Second, "a red frame", func() bool {
 		f := c.frames[len(c.frames)-1].msg
 		return f[frames.HeaderSize] == 0xff && f[frames.HeaderSize+1] == 0
@@ -433,6 +460,8 @@ func TestFrames(t *testing.T) {
 	if w.Count != len(porch.Pixels) || !slices.Equal(w.Unknown, []string{"nowhere"}) || w.FPS != 5 || !slices.Equal(w.Topics, allTopics) {
 		t.Errorf("watching porch %+v", w)
 	}
+	clk.Advance(time.Second)
+	r.frame()
 	c.until(5*time.Second, "a porch frame", func() bool {
 		return len(c.frames[len(c.frames)-1].msg) == frames.HeaderSize+3*len(porch.Pixels)
 	})
@@ -442,106 +471,94 @@ func TestFrames(t *testing.T) {
 	}
 }
 
-// State goes ahead of frames: on a link too slow for the frames, a change
-// still arrives at once. At most one frame is ever on its way, and frames
-// that would wait are dropped.
-func TestStateAheadOfFramesOnASlowLink(t *testing.T) {
-	r := newRig(t, rigOptions{site: "fictional-large"})
+// State goes ahead of frames (decision F3b.8): the socket's writer sends,
+// each turn, any state not yet sent, then a pong to the newest ping, then
+// at most one frame, and a frame only once the client has acknowledged
+// the one before. A frame not sent is dropped, never queued. So with a
+// frame on its way and unacknowledged (a slow link), a change and a pong
+// still arrive, no second frame does, and the acknowledgment brings the
+// newest frame, not the ones drawn meanwhile.
+func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase", "params": map[string]any{"fade_in": "0 s"}}, nil)
 	s := r.session(SessionRequest{})
-	n := len(r.a.Layout.Pixels)
-	frameBytes := frames.HeaderSize + 3*n
-	// About two frames a second get through where twenty are asked for.
-	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
-	px.throttle(2 * frameBytes)
-	c := r.dial(s.Session, "http://"+px.addr)
+	c := r.dial(s.Session)
 	c.first()
-	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 20, Show: "house"}}); err != nil {
+	c.mu.Lock()
+	c.ack = false
+	c.mu.Unlock()
+	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: frameFPS, Show: "house"}}); err != nil {
 		t.Fatal(err)
 	}
-	// Something moving, so every frame is new.
-	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
-	c.until(10*time.Second, "frames", func() bool { return len(c.frames) >= 2 })
-	// The rule: a state message or a pong waits behind at most the one
-	// frame already on its way (the client acknowledges each frame, and the
-	// hub sends state, then pongs, before its next frame). So at most one
-	// frame arrives between the change (or the ping) and its arrival; a
-	// queue of frames would put several there. That is checked by counting
-	// frames, which no scheduler can stretch. The time is checked too, with
-	// honest slack: two frame times (one on its way, one being read) and
-	// 2 s for a busy machine's scheduling and the test proxy's sleeps. A
-	// queue of frames on this link adds half a second per frame, without
-	// limit, so it still fails the count first.
-	frameTime := time.Second / 2
-	slack := 2*frameTime + 2*time.Second
-	framesNow := func() int {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		return len(c.frames)
+	c.until(5*time.Second, "watching", func() bool { return len(c.watch) > 0 && c.watch[len(c.watch)-1].FPS > 0 })
+	draw := func() {
+		clk.Advance(100 * time.Millisecond) // the chase moves: each frame is new
+		r.frame()
 	}
-	for i := range 5 {
-		time.Sleep(700 * time.Millisecond)
-		c.mu.Lock()
-		from := len(c.states)
-		c.mu.Unlock()
-		color := fmt.Sprintf("#%02x%02x00", 40*i, 255-40*i)
-		before := framesNow()
-		start := time.Now()
-		r.push("porch", color)
-		var at time.Time
-		var ahead int
-		c.until(10*time.Second, "the change", func() bool {
-			for _, st := range c.states[from:] {
-				if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
-					at = st.at
-					for _, f := range c.frames {
-						if !f.at.After(st.at) {
-							ahead++
-						}
-					}
-					return true
-				}
-			}
-			return false
-		})
-		if ahead-before > 1 {
-			t.Errorf("change %d came behind %d frames; at most the one on its way", i, ahead-before)
-		}
-		if lag := at.Sub(start); lag > slack {
-			t.Errorf("change %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
-		}
-		// A pong too goes ahead of frames: behind at most the one on its way.
-		before = framesNow()
-		start = time.Now()
-		_ = c.send(PingMessage{Type: "ping", N: uint64(10 + i)})
-		c.pongFor(uint64(10 + i))
-		lag := time.Since(start)
-		c.mu.Lock()
-		ahead = -1
-		for k, p := range c.pongs {
-			if p.N == uint64(10+i) {
-				ahead = c.pongFrames[k]
+	draw()
+	c.until(5*time.Second, "the first frame", func() bool { return len(c.frames) == 1 })
+	seq := func(b []byte) uint32 { return uint32(b[4]) | uint32(b[5])<<8 | uint32(b[6])<<16 | uint32(b[7])<<24 }
+	c.mu.Lock()
+	first := seq(c.frames[0].msg)
+	from := len(c.states)
+	c.mu.Unlock()
+
+	// Frames drawn while the first is on its way, then a change and two
+	// pings: the writer's turns that send them come after the frames are
+	// ready, so a writer that sent a frame unacknowledged would have.
+	for range 3 {
+		draw()
+	}
+	r.push("porch", "#00ff00")
+	c.until(5*time.Second, "the change", func() bool {
+		for _, st := range c.states[from:] {
+			if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
+				return true
 			}
 		}
-		c.mu.Unlock()
-		if ahead-before > 1 {
-			t.Errorf("pong %d came behind %d frames; at most the one on its way", i, ahead-before)
+		return false
+	})
+	for n := uint64(1); n <= 2; n++ {
+		if err := c.send(PingMessage{Type: "ping", N: n}); err != nil {
+			t.Fatal(err)
 		}
-		if lag > slack {
-			t.Errorf("pong %d took %v; a frame takes %v here, and the slack is %v", i, lag, frameTime, slack)
-		}
+		c.pongFor(n)
 	}
 	c.mu.Lock()
 	got := len(c.frames)
 	c.mu.Unlock()
-	if got > 20 {
-		t.Errorf("%d frames got through a link that carries two a second", got)
+	if got != 1 {
+		t.Fatalf("%d frames arrived with the first unacknowledged; one at most is on its way", got)
+	}
+
+	// The acknowledgment lets the next frame go: the newest.
+	if err := c.send(AckMessage{Type: "ack", Frame: first}); err != nil {
+		t.Fatal(err)
+	}
+	c.until(5*time.Second, "the next frame", func() bool { return len(c.frames) == 2 })
+	c.mu.Lock()
+	next := seq(c.frames[1].msg)
+	c.mu.Unlock()
+	if next != first+3 {
+		t.Errorf("after frame %d came frame %d; the newest was %d", first, next, first+3)
 	}
 }
 
 // Nothing routine is logged at error level: sockets dropped, cut, refused
 // or over the limit.
 func TestRoutineSocketsLogNoErrors(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
+	gone := make(chan string, maxScreens+4)
+	note := func(id string) { gone <- id }
+	r.uiOf().hooks.detached.Store(&note)
+	detached := func(n int) { // n sockets let go of by the server
+		for range n {
+			<-gone
+		}
+	}
 	s := r.session(SessionRequest{})
 	a := r.dial(s.Session)
 	a.first()
@@ -557,7 +574,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 	px.close()
 	d.ws.Close(websocket.StatusNormalClosure, "")
 	d.closeStatus()
-	time.Sleep(100 * time.Millisecond)
+	detached(3) // a, b and d
 	var open []*client
 	for range maxScreens {
 		c := r.dial(r.session(SessionRequest{}).Session)
@@ -572,7 +589,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 	for _, c := range open {
 		c.ws.Close(websocket.StatusNormalClosure, "")
 	}
-	time.Sleep(200 * time.Millisecond)
+	detached(len(open))
 	for _, rec := range r.log.all() {
 		if strings.Contains(rec, "level=ERROR") || strings.Contains(rec, "level=WARN") {
 			t.Errorf("logged: %s", rec)
@@ -583,6 +600,7 @@ func TestRoutineSocketsLogNoErrors(t *testing.T) {
 // A screen over the limit is told so and keeps its session: it gets in when
 // another screen leaves.
 func TestTooManyScreens(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(tooManyText, "16 screens") {
 		t.Errorf("text %q", tooManyText)
 	}
@@ -597,9 +615,10 @@ func TestTooManyScreens(t *testing.T) {
 	if code, _ := r.dial(s.Session).closeStatus(); code != CloseTooMany {
 		t.Fatalf("closed with %d", code)
 	}
+	left := detachedFrom(r.uiOf(), open[0].first().Session)
 	open[0].ws.Close(websocket.StatusNormalClosure, "")
 	open[0].closeStatus()
-	time.Sleep(100 * time.Millisecond)
+	<-left // the server has let go of it
 	if m := r.dial(s.Session).first(); m.Session != s.Session || m.Epoch != 1 {
 		t.Errorf("after one left: %+v", m)
 	}
@@ -608,6 +627,7 @@ func TestTooManyScreens(t *testing.T) {
 // A look on an id with no place in the site document still has a place:
 // named from the id or its strip, marked unlisted, with its exact lights.
 func TestLookOnAnUnlistedPlace(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	copyTree(t, "../../examples/fictional/config", cfg)
 	areas, _ := os.ReadFile(filepath.Join(cfg, "areas.yaml"))
@@ -688,6 +708,7 @@ func TestLookOnAnUnlistedPlace(t *testing.T) {
 // An undo that only reorders makes a reinstate event with nothing in it; the
 // house still changes, so v goes up.
 func TestReorderOnlyUndoRaisesV(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	r.clear()
 	r.push("porch", "#ff0000")
@@ -712,6 +733,7 @@ func TestReorderOnlyUndoRaisesV(t *testing.T) {
 
 // A dimmer nobody set here, or whose setter was lost, says so: by null.
 func TestDimmerSetterUnknown(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
 	// brightness.json moved on without dimmers.json, as after a hard stop.
@@ -735,16 +757,18 @@ func TestDimmerSetterUnknown(t *testing.T) {
 
 // The first state is read from the stack, whatever happened at start.
 func TestFirstStateIsTheStack(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional/data", data)
-	r := newRig(t, rigOptions{data: data})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{data: data, manual: true, clock: clk})
 	r.clear()
 	r.push("porch", "#ff0000")
 	ctx := r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "shed", "effect": "solid", "params": map[string]any{"color": "#00ff00"}, "lifetime": map[string]any{"for": "50ms"}}, nil)
 	_ = ctx
 	r.stop()
-	time.Sleep(100 * time.Millisecond)
-	r2 := newRig(t, rigOptions{data: data}) // drops the expired look at start
+	clk.Advance(time.Second)                                          // its 50 ms are over
+	r2 := newRig(t, rigOptions{data: data, manual: true, clock: clk}) // drops the expired look at start
 	m := r2.dial(r2.session(SessionRequest{}).Session).first()
 	var ids []string
 	for _, l := range m.Topics.House.Looks {
@@ -765,12 +789,13 @@ func TestFirstStateIsTheStack(t *testing.T) {
 // proxy is a TCP proxy that can stop passing bytes without closing, or
 // pass them slowly one way (server to client).
 type proxy struct {
-	t      *testing.T
-	addr   string
-	ln     net.Listener
-	frozen atomic.Bool
-	rate   atomic.Int64 // bytes a second from the server, 0 for no limit
+	t    *testing.T
+	addr string
+	ln   net.Listener
+	// mu guards frozen and conns; thawed is signaled when frozen clears.
 	mu     sync.Mutex
+	thawed *sync.Cond
+	frozen bool
 	conns  []net.Conn
 }
 
@@ -780,6 +805,7 @@ func newProxy(t *testing.T, target string) *proxy {
 		t.Fatal(err)
 	}
 	p := &proxy{t: t, addr: ln.Addr().String(), ln: ln}
+	p.thawed = sync.NewCond(&p.mu)
 	t.Cleanup(p.close)
 	go func() {
 		for {
@@ -795,14 +821,14 @@ func newProxy(t *testing.T, target string) *proxy {
 			p.mu.Lock()
 			p.conns = append(p.conns, in, out)
 			p.mu.Unlock()
-			go p.pipe(out, in, false)
-			go p.pipe(in, out, true)
+			go p.pipe(out, in)
+			go p.pipe(in, out)
 		}
 	}()
 	return p
 }
 
-func (p *proxy) pipe(dst, src net.Conn, slow bool) {
+func (p *proxy) pipe(dst, src net.Conn) {
 	buf := make([]byte, 4096)
 	for {
 		n, err := src.Read(buf)
@@ -810,12 +836,11 @@ func (p *proxy) pipe(dst, src net.Conn, slow bool) {
 			dst.Close()
 			return
 		}
-		for p.frozen.Load() {
-			time.Sleep(10 * time.Millisecond)
+		p.mu.Lock()
+		for p.frozen {
+			p.thawed.Wait()
 		}
-		if r := p.rate.Load(); slow && r > 0 {
-			time.Sleep(time.Duration(float64(time.Second) * float64(n) / float64(r)))
-		}
+		p.mu.Unlock()
 		if _, err := dst.Write(buf[:n]); err != nil {
 			src.Close()
 			return
@@ -823,13 +848,19 @@ func (p *proxy) pipe(dst, src net.Conn, slow bool) {
 	}
 }
 
-func (p *proxy) freeze()          { p.frozen.Store(true) }
-func (p *proxy) throttle(bps int) { p.rate.Store(int64(bps)) }
+// freeze stops every byte, both ways, without closing anything.
+func (p *proxy) freeze() {
+	p.mu.Lock()
+	p.frozen = true
+	p.mu.Unlock()
+}
+
 func (p *proxy) close() {
 	p.ln.Close()
-	p.frozen.Store(false)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.frozen = false
+	p.thawed.Broadcast()
 	for _, c := range p.conns {
 		c.Close()
 	}
@@ -838,6 +869,7 @@ func (p *proxy) close() {
 // The hub answers a ping with a pong: the newest ping only, with its own
 // clock, after the first state.
 func TestPingPong(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
@@ -874,6 +906,7 @@ func TestPingPong(t *testing.T) {
 // A duplicated tab retrying over the limit is refused before it is made a
 // session, so it evicts nobody's session (a sleeping phone's).
 func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	idle := r.session(SessionRequest{Device: "phone"})
 	var open []*client
@@ -913,27 +946,74 @@ func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
 	}
 }
 
-// A live tab on a slow link answers the ping once its frame is through:
-// the duplicate gets its own session, and the live tab keeps its own.
-func TestLiveTabOnASlowLinkKeepsItsSession(t *testing.T) {
-	r := newRig(t, rigOptions{site: "fictional-large"})
-	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
+// A frame is through when none was sent or the last one sent is
+// acknowledged: a takeover pings a live tab only then (answers), so on a
+// slow link its ping never waits behind a frame, and the writer sends its
+// next frame only then.
+func TestAFrameIsThroughOnceAcknowledged(t *testing.T) {
+	t.Parallel()
+	var c conn
+	for _, k := range []struct {
+		inFlight, acked uint32
+		through         bool
+	}{
+		{0, 0, true},
+		{5, 4, false},
+		{5, 5, true},
+		{5, 6, true},
+	} {
+		c.inFlight.Store(k.inFlight)
+		c.acked.Store(k.acked)
+		if got := c.frameThrough(); got != k.through {
+			t.Errorf("frame %d on its way, %d acknowledged: through %v", k.inFlight, k.acked, got)
+		}
+	}
+}
+
+// A live tab with a frame on its way (a slow link) answers a takeover's
+// ping once its frame is through: the takeover waits for it, the
+// duplicate gets its own session, and the live tab keeps its own.
+func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.do("POST", r.url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase", "params": map[string]any{"fade_in": "0 s"}}, nil)
 	s := r.session(SessionRequest{})
-	px := newProxy(t, strings.TrimPrefix(r.url, "http://"))
-	px.throttle(60_000) // a whole-house frame (83 kB) takes 1.4 s, longer than the ping's second
-	a := r.dial(s.Session, "http://"+px.addr)
+	a := r.dial(s.Session)
 	a.first()
-	if err := a.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 20, Show: "house"}}); err != nil {
+	a.mu.Lock()
+	a.ack = false
+	a.mu.Unlock()
+	if err := a.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: frameFPS, Show: "house"}}); err != nil {
 		t.Fatal(err)
 	}
-	a.until(10*time.Second, "frames", func() bool { return len(a.frames) >= 2 })
-	for i := range 3 {
-		b := r.dial(s.Session)
-		m := b.first()
-		if m.Session == s.Session {
-			t.Fatalf("try %d: the duplicate took the live tab's session", i)
+	a.until(5*time.Second, "watching", func() bool { return len(a.watch) > 0 && a.watch[len(a.watch)-1].FPS > 0 })
+	r.frame()
+	a.until(5*time.Second, "a frame", func() bool { return len(a.frames) == 1 })
+	a.mu.Lock()
+	f := a.frames[0].msg
+	a.mu.Unlock()
+	armed := clk.Waiting()
+	dup := make(chan *client, 1)
+	go func() {
+		b, err := dialClient(t, strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+s.Session)
+		if err != nil {
+			t.Error(err)
 		}
-		b.ws.Close(websocket.StatusNormalClosure, "")
+		dup <- b
+	}()
+	// The takeover arms its wait for the frame on its way; only then is
+	// the frame acknowledged.
+	clk.BlockUntil(armed + 1)
+	if err := a.send(AckMessage{Type: "ack", Frame: uint32(f[4]) | uint32(f[5])<<8 | uint32(f[6])<<16 | uint32(f[7])<<24}); err != nil {
+		t.Fatal(err)
+	}
+	b := <-dup
+	if b == nil {
+		t.FailNow()
+	}
+	if m := b.first(); m.Session == s.Session {
+		t.Fatal("the duplicate took the live tab's session")
 	}
 	a.mu.Lock()
 	closed := a.closed
@@ -945,6 +1025,7 @@ func TestLiveTabOnASlowLinkKeepsItsSession(t *testing.T) {
 
 // An unnamed screen takes the lowest number free among its kind.
 func TestScreenNumbersAreReused(t *testing.T) {
+	t.Parallel()
 	tb := newSessions(time.Now)
 	p1, p2 := tb.create("phone", ""), tb.create("phone", "")
 	d1 := tb.create("desktop", "")
@@ -966,6 +1047,7 @@ func TestScreenNumbersAreReused(t *testing.T) {
 // socket's epoch passes; an old epoch, a stale view, a time the server has
 // not reached, or an unknown session is refused; nothing is changed.
 func TestCheckEndpoint(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	s := r.session(SessionRequest{})
 	c := r.dial(s.Session)
@@ -999,5 +1081,167 @@ func TestCheckEndpoint(t *testing.T) {
 	}
 	if r.a.Stack.Version() != version {
 		t.Error("the check changed the stack")
+	}
+}
+
+// A takeover waits for the frame on its way to be acknowledged before it
+// pings (answers): it stops waiting when its request ends, and gives the
+// screen up when frameClearWait passes on the clock without it.
+func TestATakeoverWaitsForTheFrameOnItsWay(t *testing.T) {
+	t.Parallel()
+	waiting := func(clk *clock.Manual) (*conn, context.Context, context.CancelFunc) {
+		c := &conn{ui: &ui{timers: clk}, ackCh: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
+		c.inFlight.Store(5)
+		c.acked.Store(4)
+		ctx, cancel := context.WithCancel(t.Context())
+		return c, ctx, cancel
+	}
+	t.Run("its request ends", func(t *testing.T) {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		c, ctx, cancel := waiting(clk)
+		cancel()
+		if c.answers(ctx) {
+			t.Error("a screen whose frame is still on its way answered a takeover that had gone")
+		}
+		if c.quiet.Load() {
+			t.Error("its frames are still held back")
+		}
+	})
+	t.Run("the frame never comes through", func(t *testing.T) {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		c, ctx, cancel := waiting(clk)
+		defer cancel()
+		got := make(chan bool)
+		go func() { got <- c.answers(ctx) }()
+		clk.BlockUntil(1) // its wait is armed
+		// An acknowledgment of an older frame is not the one on its way.
+		// acks holds one, so the third goes in only once it has taken the
+		// second: it went on waiting after the first. Had it stopped, its
+		// answer would come first.
+		c.acked.Store(4)
+		for range 3 {
+			select {
+			case c.acks <- struct{}{}:
+			case ok := <-got:
+				t.Fatalf("it answered %v on an acknowledgment of an older frame", ok)
+			}
+		}
+		// Its wait is the clock's one timer, gone from it once reached.
+		clk.Advance(frameClearWait - time.Millisecond)
+		if clk.Waiting() != 1 {
+			t.Fatal("it gave up before frameClearWait")
+		}
+		if !c.quiet.Load() {
+			t.Error("frames are not held back while it waits")
+		}
+		clk.Advance(time.Millisecond)
+		if <-got {
+			t.Error("a screen whose frame never came through answered")
+		}
+	})
+}
+
+// A reload while a screen watches frames: the first frame drawn on the new
+// generation makes the socket subscribe again and tell the screen what it
+// now watches, at that generation, before the frame.
+func TestAReloadResubscribesTheFrames(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	r.push("everything", "#204060")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	w := watchAll(c, 20)
+	clk.Advance(10 * time.Second)
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Second)
+	r.frame()
+	c.until(5*time.Second, "watching again", func() bool { return len(c.watch) == 2 })
+	c.mu.Lock()
+	again := c.watch[1]
+	c.mu.Unlock()
+	if again.Gen <= w.Gen || again.Count != w.Count {
+		t.Errorf("after the reload the screen watches %+v; before, %+v", again, w)
+	}
+}
+
+// Glowstack stopping stops the try-ons being drawn for screens.
+func TestStoppingStopsTheTryOnsDrawn(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("A")
+	sc.do("tryon.start", "", map[string]any{"look": "warm-white"}).must(t)
+	if err := sc.c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 5, Show: "mine"}}); err != nil {
+		t.Fatal(err)
+	}
+	sc.c.until(5*time.Second, "its own frame", func() bool {
+		for _, f := range sc.c.frames {
+			if f.msg[1]&frames.FlagOwn != 0 {
+				return true
+			}
+		}
+		return false
+	})
+	u := r.uiOf()
+	r.stop()
+	if n := u.tries.drawn(); n != 0 {
+		t.Errorf("%d try-ons still drawn after the stop", n)
+	}
+}
+
+// pacingTimers are a manual clock's timers that keep each AfterFunc of
+// at most a frame's time (the writer's wait for its next frame; a
+// socket's other waits are seconds) and tell paced of it.
+type pacingTimers struct {
+	*clock.Manual
+	mu    sync.Mutex
+	made  []clock.Timer
+	paced chan struct{}
+}
+
+func (p *pacingTimers) AfterFunc(d time.Duration, f func()) clock.Timer {
+	tm := p.Manual.AfterFunc(d, f)
+	if d <= time.Second/5 {
+		p.mu.Lock()
+		p.made = append(p.made, tm)
+		p.mu.Unlock()
+		select {
+		case p.paced <- struct{}{}:
+		default:
+		}
+	}
+	return tm
+}
+
+// A socket that ends while its writer waits for the next frame's time
+// stops that wait's timer: none is left armed for a socket that is gone.
+func TestAClosedSocketLeavesNoPacingTimer(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	timers := &pacingTimers{Manual: clk, paced: make(chan struct{}, 1)}
+	r.uiOf().timers = timers
+	r.push("everything", "#ff0000")
+	c := r.dial(r.session(SessionRequest{}).Session)
+	sess := c.first().Session
+	watchAll(c, 5) // a frame each 200 ms
+	r.frame()
+	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) > 0 })
+	clk.Advance(100 * time.Millisecond)
+	r.frame() // due in 100 ms: the writer waits for it
+	<-timers.paced
+	gone := detachedFrom(r.uiOf(), sess)
+	c.ws.CloseNow()
+	<-gone
+	timers.mu.Lock()
+	defer timers.mu.Unlock()
+	for _, tm := range timers.made {
+		if tm.Stop() {
+			t.Error("the socket ended with its wait for the next frame still armed")
+		}
 	}
 }

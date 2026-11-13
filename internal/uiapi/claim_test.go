@@ -53,6 +53,7 @@ var claimExempt = map[string]string{
 // may match nothing on this branch: some are for the branches it is
 // merged with (WP1's try-on feed).
 func TestEveryLightSentenceIsAClaim(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

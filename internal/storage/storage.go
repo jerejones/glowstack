@@ -9,6 +9,8 @@
 package storage
 
 import (
+	"github.com/jerejones/glowstack/internal/clock"
+
 	"bytes"
 	"errors"
 	"fmt"
@@ -273,19 +275,36 @@ type Saver struct {
 	save     func() error
 	onError  func(error)
 
+	// now and timers are its clock's (On); the system's by default.
+	now    func() time.Time
+	timers clock.Timers
+
 	mu         sync.Mutex
 	dirty      bool
 	last       time.Time
-	timer      *time.Timer
+	timer      clock.Timer
 	closed     bool
 	generation uint64     // identifies the currently scheduled callback
 	saving     sync.Mutex // serializes save calls
+	// pending counts the timers armed whose callback has neither been
+	// stopped nor returned; idle is signalled when it falls to zero.
+	pending int
+	idle    *sync.Cond
 }
 
 // NewSaver returns a Saver calling save at most once per interval. Errors
 // from background saves go to onError (which may be nil).
 func NewSaver(interval time.Duration, save func() error, onError func(error)) *Saver {
-	return &Saver{interval: interval, save: save, onError: onError}
+	s := &Saver{interval: interval, save: save, onError: onError, now: time.Now, timers: clock.Real{}}
+	s.idle = sync.NewCond(&s.mu)
+	return s
+}
+
+// On has s keep time by c: its interval and its timer are c's. Call it
+// before the first Trigger.
+func (s *Saver) On(c clock.Source) *Saver {
+	s.now, s.timers = c.Now, clock.TimersOf(c)
+	return s
 }
 
 // Trigger records a change. The save happens interval after the previous
@@ -300,14 +319,57 @@ func (s *Saver) Trigger() {
 	if s.timer != nil {
 		return
 	}
-	wait := max(0, s.interval-time.Since(s.last))
+	wait := max(0, s.interval-s.now().Sub(s.last))
 	s.generation++
 	generation := s.generation
-	s.timer = time.AfterFunc(wait, func() {
+	s.pending++
+	s.timer = s.timers.AfterFunc(wait, func() {
+		defer func() {
+			s.mu.Lock()
+			s.settled()
+			s.mu.Unlock()
+		}()
 		if err := s.runPending(generation); err != nil && s.onError != nil {
 			s.onError(err)
 		}
 	})
+}
+
+// stopTimer stops the armed timer, if any. Called with mu held.
+func (s *Saver) stopTimer() {
+	if s.timer == nil {
+		return
+	}
+	if s.timer.Stop() {
+		s.settled() // its callback will never run
+	}
+	s.timer = nil
+}
+
+// settled notes that one armed timer is done with: stopped, or its
+// callback returned. Called with mu held.
+func (s *Saver) settled() {
+	s.pending--
+	if s.pending == 0 {
+		s.idle.Broadcast()
+	}
+}
+
+// Settle waits until no timer of the saver's is armed and every callback
+// that fired has done its work (its save and onError), so that the saver
+// does nothing more until the next Trigger. Tests call it, after Flush and
+// with nothing triggering a save, to read a settled state.
+//
+// It is the completion of the callbacks' work, not the exit of their
+// goroutines: a callback signals it last, as it unlocks, and its
+// goroutine can be descheduled right there, still on its stack, after
+// Settle has returned.
+func (s *Saver) Settle() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.pending > 0 {
+		s.idle.Wait()
+	}
 }
 
 // run saves if dirty.
@@ -323,14 +385,11 @@ func (s *Saver) runPending(generation uint64) error {
 		s.mu.Unlock()
 		return nil
 	}
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
+	s.stopTimer()
 	dirty := s.dirty
 	s.dirty = false
 	if dirty {
-		s.last = time.Now()
+		s.last = s.now()
 	}
 	s.mu.Unlock()
 	if !dirty {
@@ -348,10 +407,7 @@ func (s *Saver) runPending(generation uint64) error {
 // Flush saves now if anything changed since the last save.
 func (s *Saver) Flush() error {
 	s.mu.Lock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
+	s.stopTimer()
 	s.mu.Unlock()
 	return s.run()
 }

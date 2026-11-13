@@ -54,7 +54,7 @@ type Was struct {
 // Begin starts a transaction. It holds the stack's lock until Commit or
 // Abort, so keep it short and never block in it.
 func (s *Stack) Begin() *Tx {
-	s.mu.Lock()
+	s.lock()
 	tx := &Tx{s: s, now: s.clock.Now(), nextID: s.nextID, keys: s.keys, entries: make([]*entry, len(s.entries))}
 	for i, e := range s.entries {
 		c := *e

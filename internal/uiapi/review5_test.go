@@ -21,6 +21,7 @@ import (
 // first outcome and changes nothing (B's later value stands), and the
 // other listeners still hear of the change.
 func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	var failing atomic.Value // the boundary to fail once, or ""
 	failing.Store("")
@@ -37,8 +38,8 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 	r.a.Stack.OnEvent(func(stack.Event) { heard.Add(1) })
 	r.a.OnBrightness(func(app.BrightnessEvent) { heard.Add(1) })
 	stageFail := func(stage string) { fail("stage " + stage) }
-	failAfterCommit.Store(&stageFail)
-	defer failAfterCommit.Store(nil)
+	r.uiOf().hooks.failAfterCommit.Store(&stageFail)
+	defer r.uiOf().hooks.failAfterCommit.Store(nil)
 
 	a, b := r.screen("A"), r.screen("B")
 	for _, at := range []string{"stack change", "stack event", "dimmer", "history", "stage told", "stage published"} {
@@ -77,6 +78,7 @@ func TestAFailureAtEveryBoundaryAfterTheCommit(t *testing.T) {
 // the step consumed. B's change of another value after the restore stays;
 // B's change of the color is overwritten only on confirmation.
 func TestUndoAfterTheAPIPutALookBack(t *testing.T) {
+	t.Parallel()
 	for _, then := range []string{"", "B brightness", "B color"} {
 		r := newRig(t, rigOptions{})
 		id := r.push("porch", "#ff0000")

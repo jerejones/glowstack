@@ -49,7 +49,7 @@ func (h *House) Also(commit func()) { h.also = append(h.also, commit) }
 // exactly once; on an error it does nothing.
 func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), err error) {
 	lv := &a.levels
-	lv.mu.Lock()
+	lv.lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
 	done := false
 	defer func() {

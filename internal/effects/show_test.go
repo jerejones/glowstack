@@ -214,3 +214,48 @@ func TestEnvelope(t *testing.T) {
 		}
 	}
 }
+
+// A show with overlay on leaves gaps unless cues that light all of its
+// place play from its start to its end: a cue on the show's own place, at
+// full opacity, with no fades, that leaves no gaps of its own or
+// replaces. Each case takes one branch of that answer.
+func TestAShowLeavesGapsUnlessItsCuesCoverIt(t *testing.T) {
+	t.Parallel()
+	solid := func(name string, at, dur float64) Cue {
+		return Cue{Name: name, Effect: Solid(), At: at, For: dur, Opacity: 1, Params: map[string]any{"color": "#ff0000"}}
+	}
+	with := func(c Cue, fn func(*Cue)) Cue { fn(&c); return c }
+	sparkle := Cue{Name: "sparks", Effect: Sparkle(), Opacity: 1}
+	inner, err := Show("inner", "Inner", ShowSpec{Cues: []Cue{solid("a", 0, 0)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		cues    []Cue
+		overlay bool
+		gaps    bool
+	}{
+		{"overlay off: the background is under every light", []Cue{sparkle}, false, false},
+		{"one cue from start to end", []Cue{solid("a", 0, 0)}, true, false},
+		{"two cues one after the other", []Cue{solid("a", 0, 4), solid("b", 4, 0)}, true, false},
+		{"two cues with a moment between", []Cue{solid("a", 0, 3), solid("b", 4, 0)}, true, true},
+		{"a cue that starts late", []Cue{solid("a", 2, 0)}, true, true},
+		{"a cue at part opacity", []Cue{with(solid("a", 0, 0), func(c *Cue) { c.Opacity = 0.5 })}, true, true},
+		{"a cue on a place of its own", []Cue{with(solid("a", 0, 0), func(c *Cue) { c.Target = "porch" })}, true, true},
+		{"a cue that fades in", []Cue{with(solid("a", 0, 0), func(c *Cue) { c.FadeIn = 1 })}, true, true},
+		{"a cue that fades out", []Cue{with(solid("a", 0, 0), func(c *Cue) { c.FadeOut = 1 })}, true, true},
+		{"a cue that leaves gaps of its own", []Cue{sparkle}, true, true},
+		{"the same cue replacing", []Cue{with(sparkle, func(c *Cue) { c.Blend = render.BlendReplace })}, true, false},
+		{"a show inside it that covers it", []Cue{{Name: "inner", Effect: inner, Opacity: 1}}, true, false},
+	} {
+		d, err := Show("s", "S", ShowSpec{Length: 10, Cues: c.cues})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		v := resolve(t, d, map[string]any{"overlay": c.overlay}, 1.0/60)
+		if got := d.LeavesGaps(v); got != c.gaps {
+			t.Errorf("%s: leaves gaps %v, want %v", c.name, got, c.gaps)
+		}
+	}
+}

@@ -5,11 +5,11 @@
 package uiapi
 
 import (
-	"net/http"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
 )
 
@@ -62,16 +62,24 @@ func red(rgb []byte) bool  { return rgb[0] > 200 && rgb[1] < 30 && rgb[2] < 30 }
 func warm(rgb []byte) bool { return rgb[0] > 200 && rgb[1] > 80 }
 
 // A try-on is drawn in its own screen's frames and state only: never in
-// another screen's, never on the fakes, and never in the house stack's
+// another screen's, never in the frames the controllers are sent, and
+// never in the house stack's
 // version, whatever the try-on commands do. Only Put on changes the
 // house.
 func TestATryOnIsThisScreensOwn(t *testing.T) {
-	r := newRig(t, rigOptions{fakes: true})
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
 	r.push("porch", "#ff0000")
-	shown(t, r.fakes["yard"], "the porch red", func(b []byte) bool { return len(b) >= 480*3 && red(b[390*3:]) })
+	clk.Advance(10 * time.Second) // its fade in over
+	if y := r.frame()["yard"]; len(y) < 480*3 || !red(y[390*3:]) {
+		t.Fatal("the porch is not sent red")
+	}
 	a, b := r.screen("A"), r.screen("B")
 	a.watchMine("mine")
 	b.watchMine("mine")
+	clk.Advance(time.Second)
+	r.frame()
 	b.c.frameFrom(0, "B's first frame", func(byte, []byte) bool { return true })
 	version := r.a.Stack.Version()
 
@@ -86,6 +94,7 @@ func TestATryOnIsThisScreensOwn(t *testing.T) {
 	if len(m.TryOn.Over) != 1 || m.TryOn.Over[0].Place != "Porch" {
 		t.Errorf("goes on top of %+v, want the red look on the porch", m.TryOn.Over)
 	}
+	clk.Advance(time.Second) // A's next frame is due
 	a.c.frameFrom(0, "A's own frame of its try-on", func(flags byte, rgb []byte) bool { return flags&frames.FlagOwn != 0 && warm(rgb) })
 
 	steps := []struct {
@@ -125,20 +134,15 @@ func TestATryOnIsThisScreensOwn(t *testing.T) {
 	if nb == 0 {
 		t.Error("B was sent no frames")
 	}
-	if f, _ := r.fakes["yard"].Frame(); !red(f[390*3:]) {
-		t.Errorf("the porch on the fake is %v, want red throughout", f[390*3:390*3+3])
-	}
-	for name, d := range r.fakes {
-		for _, q := range d.Requests() {
-			if q.Method != http.MethodGet || q.PowerOff() {
-				t.Errorf("%s was sent %s %s %s", name, q.Method, q.Path, q.Body)
-			}
-		}
+	if y := r.frame()["yard"]; !red(y[390*3:]) {
+		t.Errorf("the porch is sent %v, want red throughout", y[390*3:390*3+3])
 	}
 	// With its try-on gone, A's "mine" is the house's frames again.
 	a.c.mu.Lock()
 	n := len(a.c.frames)
 	a.c.mu.Unlock()
+	clk.Advance(time.Second)
+	r.frame()
 	a.c.frameFrom(n, "A's frames as the house again", func(flags byte, rgb []byte) bool { return flags&frames.FlagOwn == 0 && red(rgb) })
 	if r.uiOf().tries.drawn() != 0 {
 		t.Errorf("%d try-ons still drawn", r.uiOf().tries.drawn())
@@ -148,6 +152,7 @@ func TestATryOnIsThisScreensOwn(t *testing.T) {
 // Put on puts the try-on's looks on in order, a change in place, and
 // clears the try-on; one undo takes exactly them off and back.
 func TestPutOnInOrderAndOneUndo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	under := r.push("shed", "#00ff00")
 	other := r.push("yard", "#0000ff")
@@ -194,6 +199,7 @@ func TestPutOnInOrderAndOneUndo(t *testing.T) {
 // A try-on ignores the dimmers (decision O2) and says which at 0% would
 // keep it dark; dimmer.raise for the try-on raises just those.
 func TestDimmerRaiseForATryOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0}).must(t)
@@ -218,6 +224,7 @@ func TestDimmerRaiseForATryOn(t *testing.T) {
 // At most eight try-ons are drawn at once. The ninth screen is told, sees
 // the house, and gets its own frames once a place is free.
 func TestEightTryOnsAreDrawn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	var scs []*screen
 	for i := range maxTryFeeds + 1 {
@@ -259,6 +266,7 @@ func TestEightTryOnsAreDrawn(t *testing.T) {
 // house follows what others do to the rest of that look, and when the
 // look leaves the house it is gone, not drawn, and Put on is refused.
 func TestATryOnSurvivesChangesUnderIt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	id := r.push("porch", "#ff0000")
 	sc, other := r.screen(""), r.screen("")
@@ -281,6 +289,7 @@ func TestATryOnSurvivesChangesUnderIt(t *testing.T) {
 
 // Every try-on command needs a session; a session-less call is refused.
 func TestTryOnNeedsASession(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	for _, name := range []string{"tryon.start", "tryon.add", "tryon.change", "tryon.drop", "tryon.clear", "tryon.put_on"} {
 		r.send(name, CommandRequest{}, nil).refused(t, "needs_session")
@@ -300,6 +309,7 @@ func TestTryOnNeedsASession(t *testing.T) {
 // was moved back past the change (more than clock.Slack) and forward
 // again; and nothing on the way is blank where the look is.
 func TestATryOnSpeedChangeOnItsOwnClock(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	start := sc.do("tryon.start", "", map[string]any{"look": "comet-chase", "settings": map[string]any{"overlay": false}}).must(t)

@@ -24,6 +24,7 @@ func (r *rig) order() []string {
 // order included: either order of taking off, three looks, a look left on
 // between them, and a change of a look in the group before its take-off.
 func TestUndoingTakeOffsKeepsTheOrder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		on   int   // looks put on, bottom first
@@ -67,6 +68,7 @@ func TestUndoingTakeOffsKeepsTheOrder(t *testing.T) {
 // two overlapping looks off, and each undoes; in either order of undoing,
 // the looks end in their original order, by the keys they keep.
 func TestTwoScreensUndoingKeepTheOrder(t *testing.T) {
+	t.Parallel()
 	for _, aFirst := range []bool{true, false} {
 		r := newRig(t, rigOptions{})
 		r.a.Stack.SetFades(stack.Fades{})
