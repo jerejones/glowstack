@@ -4501,8 +4501,9 @@ frame loop takes first: a slow disk stopped the lights' frames.
   or the reverse, is refused (`bad_request`, saying so); no screen sends
   such a group. So no undo writes a file with the house's locks held.
 - **K1.6. A look put on during a travel's write.** A look put on
-  along a travel while that travel is being saved, deleted or restored follows the result, unasked (the build's decision
-  26). Since K1 the question ("these looks that are on will change") is
+  along a travel while that travel is being saved, deleted or
+  restored follows the result, unasked (the build's decision 26).
+  Since K1 the question ("these looks that are on will change") is
   asked from the house as the command finds it, then the file is written,
   then the new travels are published, so another hand can put a look on
   that travel between the question and the publication. The house then
