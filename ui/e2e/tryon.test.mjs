@@ -261,7 +261,21 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => JSON.stringify(await shown(page)) === JSON.stringify(await held(page)), 'the sentence is the server\'s');
       const atPress = await shown(page);
       assert.deepEqual({ ...atPress, bright: atPress.bright < 100 }, { look: LOOK, place: `run:${PLACE}`, time: '10m', bright: true }, 'every part was changed');
+      // From the press until its answer, every part's control is off (the deleted sentence cases, for each
+      // part: each control is wired to the lock, lockedFor's rule is putting.test.ts's). The answer is held
+      // until the four are read, then let go.
+      let answer;
+      const answered = new Promise((ok) => (answer = ok));
+      await page.route(/\/do\/tryon\.put_on$/, async (r) => { await answered; await r.continue(); }, { times: 1 });
       await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
+      await page.getByRole('button', { name: /^Putting on/ }).waitFor();
+      const frozen = await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => {
+        const at = document.querySelector(`[data-part="${p}"]`);
+        const c = at?.closest('button') ?? at?.querySelector('input');
+        return [p, !!c && (c.disabled || c.getAttribute('aria-disabled') === 'true')];
+      }));
+      answer();
+      assert.deepEqual(frozen, [['look', true], ['place', true], ['time', true], ['bright', true]], 'every part is off from the press of Put on until its answer');
       await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
