@@ -596,6 +596,17 @@ describe('the controls kit', () => {
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       problems.push(...(await computed(page, { liveSwitch: true })));
+      // Then on, as the deleted case read it: Space, the switch on, its ring still 3 px outside the
+      // drawn track (review 5, finding 3: a rule for the on state alone was read by nothing). Put back off.
+      const swHandle = await sw.elementHandle();
+      if ((await sw.getAttribute('aria-checked')) !== 'false') problems.push(`the live switch was ${await sw.getAttribute('aria-checked')} before Space, not off`);
+      await page.keyboard.press('Space');
+      await page.waitForFunction((e) => e.getAttribute('aria-checked') === 'true', swHandle);
+      const on = await sw.evaluate((e) => { const s = getComputedStyle(e); return { focused: e === document.activeElement && e.matches(':focus-visible'), style: s.outlineStyle, off: parseFloat(s.outlineOffset) + parseFloat(getComputedStyle(e, '::before').left) }; });
+      if (!on.focused || on.style !== 'solid' || !(Math.abs(on.off - 3) < 0.01)) problems.push(`at 1440 px: the live switch "Bounces at the ends", on, with keyboard focus${on.focused ? '' : ' (lost)'}: ring ${on.style}, ${on.off} px outside the part drawn, not solid and 3`);
+      await page.keyboard.press('Space');
+      await page.waitForFunction((e) => e.getAttribute('aria-checked') === 'false', swHandle);
+      await swHandle.dispose();
       problems.push(...(await states(page, link)));
       const more = page.getByRole('button', { name: 'More filters', exact: true });
       await more.scrollIntoViewIfNeeded();
