@@ -17,8 +17,6 @@ export type { Phase };
 export interface HeldOptions<T> extends GestureOptions<T> {
   /** The control is inert now (beside the link, which the hook reads itself). */
   inert?: boolean | undefined;
-  /** A pointer let go anywhere ends a gesture the control did not end (default); a typed field, which ends on blur, says false. */
-  pointer?: boolean | undefined;
 }
 
 export interface HeldValue<T> {

@@ -24,6 +24,7 @@ import { Ribbon } from './Ribbon.tsx';
 import { SeeThrough } from './SeeThrough.tsx';
 import { NumberEditor } from './Settings.tsx';
 import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
+import type { Phase } from './gesture.ts';
 import { Sheet } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { Skeleton } from './Parts.tsx';
@@ -283,7 +284,7 @@ export function GeneratedSettings() {
             underneath="Hearth glow"
             zero="0° points at the shed"
             changesLights
-            onSet={heard(set)}
+            onSet={(v: Record<string, unknown>, phase: Phase) => phase !== 'cancel' && heard(set)(v)}
             onOpen={setOpened}
           />
         </div>
@@ -307,7 +308,7 @@ export function GeneratedSettings() {
                 setValues({});
                 setOpened(null);
               }}
-              onSet={heard(set)}
+              onSet={(v: Record<string, unknown>, phase?: Phase) => phase !== 'cancel' && heard(set)(v)}
             />
           </div>
         </Sheet>
@@ -317,7 +318,7 @@ export function GeneratedSettings() {
 }
 
 /** What a row of the generated screen opens, in a sheet. */
-function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>) => void }) {
+function Opened({ row, site, patternID, values, schema, favorites, onFavorites, onPattern, onSet }: { row: Row; site: Site; patternID: string; values: Record<string, unknown>; schema: Setting[]; favorites: Set<string>; onFavorites: (f: Set<string>) => void; onPattern: (id: string) => void; onSet: (v: Record<string, unknown>, phase?: Phase) => void }) {
   if (row.key === '#pattern') return <ChoiceList label="Pattern" rows={(site.patterns ?? []).map((x) => ({ id: x.id, name: x.name }))} value={patternID} onChange={heard(onPattern)} changesLights />;
   const v = read(row, values, schema, 60);
   switch (row.kind) {

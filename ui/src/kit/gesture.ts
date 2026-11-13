@@ -24,9 +24,11 @@
 //
 // cancel and lapse send the gesture's value once with 'cancel': the
 // sender forgets its memory of what it last sent and drops any value it
-// still holds back; nothing is sent to the house. A gesture cancelled is
-// over for good: an end or a step it delivers late sends nothing, until
-// the next pointer or key goes down (down()).
+// still holds back; nothing is sent to the house. A pointer's gesture
+// cancelled is over for good: an end or a step it delivers late (its
+// release after a blur) sends nothing, until the next pointer or key goes
+// down (down()). A typed field's is not: its every change is the person's
+// own, typed, pasted or dictated, with or without a key going down.
 //
 // A refusal comes after its gesture has ended, so there is nothing left
 // to clear; the control already shows the server's value.
@@ -40,6 +42,8 @@ export interface GestureOptions<T> {
   send?: ((v: T, phase: Phase) => void) | undefined;
   /** The setting goes to the house only when the gesture ends (releaseOnly). */
   release?: boolean | undefined;
+  /** A pointer's gesture (default); a typed field, which ends on blur, says false. */
+  pointer?: boolean | undefined;
 }
 
 export interface Gesture<T> {
@@ -75,7 +79,7 @@ export function createGesture<T>(opts: () => GestureOptions<T>, changed: () => v
     const was = h;
     set(IDLE);
     if (was.active && !sent) {
-      dead = true;
+      dead = opts().pointer !== false;
       opts().send?.(was.local as T, 'cancel');
     }
   };

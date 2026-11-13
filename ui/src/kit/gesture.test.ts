@@ -69,6 +69,17 @@ for (const route of ['cancel', 'lapse'] as const) {
   });
 }
 
+test('a typed field (pointer: false): after a cancel, the next change is taken at once, with no key going down (a paste, dictation)', () => {
+  const sent: [string, Phase][] = [];
+  const g = createGesture<string>(() => ({ send: (v, p) => sent.push([v, p]), pointer: false }));
+  g.move('70000');
+  g.cancel();
+  g.move('123');
+  assert.equal(g.shown('4271'), '123');
+  g.end();
+  assert.deepEqual(sent, [['70000', false], ['70000', 'cancel'], ['123', false], ['123', true]]);
+});
+
 test('lapse with no gesture in progress (an ordinary release came first) does nothing', () => {
   const { g, sent } = make();
   g.down();
