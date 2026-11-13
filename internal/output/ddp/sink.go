@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/output"
 )
 
@@ -36,6 +38,10 @@ type Target struct {
 type Options struct {
 	PacketGap    time.Duration // < 0 for none
 	WriteTimeout time.Duration
+	// Clock times each controller's MaxFPS gap between frames: its Now
+	// and its timers. The system's when nil; a test's manual clock lets
+	// it check the gap without waiting.
+	Clock clock.Source
 }
 
 // Stats counts one controller's traffic.
@@ -63,6 +69,14 @@ type Sink struct {
 	stop    chan struct{}
 	wg      sync.WaitGroup
 	once    sync.Once
+
+	// Taking, when set (tests), is called by a controller's sender each
+	// time it wakes, once its MaxFPS gap has passed and just before it
+	// takes the waiting frame, with the controller's id. A test holds a
+	// sender there, as a busy or unreachable controller would, to send
+	// frames while it is held and see them coalesce. Set it before the
+	// first Send.
+	Taking atomic.Pointer[func(id string)]
 }
 
 // New starts a sender per target.
@@ -73,9 +87,14 @@ func New(targets []Target, opts Options) *Sink {
 	if opts.WriteTimeout <= 0 {
 		opts.WriteTimeout = DefaultWriteTimeout
 	}
+	c := opts.Clock
+	if c == nil {
+		c = clock.Real{}
+	}
 	s := &Sink{workers: map[string]*worker{}, stop: make(chan struct{})}
 	for _, t := range targets {
-		w := &worker{t: t, opts: opts, wake: make(chan struct{}, 1), stop: s.stop}
+		w := &worker{t: t, opts: opts, wake: make(chan struct{}, 1), stop: s.stop,
+			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking}
 		w.stats.ID, w.stats.Addr = t.ID, t.Addr
 		if t.MaxFPS > 0 {
 			w.minGap = time.Duration(float64(time.Second) / t.MaxFPS)
@@ -146,6 +165,10 @@ type worker struct {
 	minGap time.Duration
 	wake   chan struct{}
 	stop   chan struct{}
+	// now and timers are Options.Clock's, for the MaxFPS gap.
+	now    func() time.Time
+	timers clock.Timers
+	taking *atomic.Pointer[func(id string)]
 
 	mu         sync.Mutex
 	next       []byte // waiting frame
@@ -171,15 +194,19 @@ func (w *worker) run() {
 		case <-w.wake:
 		}
 		if w.minGap > 0 {
-			if d := w.minGap - time.Since(last); d > 0 {
-				t := time.NewTimer(d)
+			if d := w.minGap - w.now().Sub(last); d > 0 {
+				gap := make(chan struct{})
+				t := w.timers.AfterFunc(d, func() { close(gap) })
 				select {
 				case <-w.stop:
 					t.Stop()
 					return
-				case <-t.C:
+				case <-gap:
 				}
 			}
+		}
+		if f := w.taking.Load(); f != nil {
+			(*f)(w.t.ID)
 		}
 		w.mu.Lock()
 		if !w.pending {
@@ -190,7 +217,7 @@ func (w *worker) run() {
 		ch := w.channels
 		w.pending = false
 		w.mu.Unlock()
-		last = time.Now()
+		last = w.now()
 		w.send(w.cur, ch)
 	}
 }

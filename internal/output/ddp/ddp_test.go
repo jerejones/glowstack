@@ -11,9 +11,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/output"
 	"github.com/jerejones/glowstack/internal/output/ddp"
@@ -201,40 +203,133 @@ func TestSequenceSkipAcceptsManyPackets(t *testing.T) {
 	}
 }
 
-func TestMaxFPSAndCoalescing(t *testing.T) {
+// holder holds controllers' senders (Sink.Taking) the first time each
+// is about to take a frame, until free.
+type holder struct {
+	held    map[string]chan struct{} // closed once that sender is held
+	release chan struct{}
+	once    sync.Once
+}
+
+// hold holds the senders of ids on s. The test's cleanup frees them, so
+// a sink closed by a cleanup registered before is not left waiting.
+func hold(t *testing.T, s *ddp.Sink, ids ...string) *holder {
+	h := &holder{held: map[string]chan struct{}{}, release: make(chan struct{})}
+	for _, id := range ids {
+		h.held[id] = make(chan struct{})
+	}
+	var mu sync.Mutex
+	taken := map[string]bool{}
+	f := func(id string) {
+		mu.Lock()
+		c, ok := h.held[id]
+		first := !taken[id]
+		taken[id] = true
+		mu.Unlock()
+		if ok && first {
+			close(c)
+			<-h.release
+		}
+	}
+	s.Taking.Store(&f)
+	t.Cleanup(h.free)
+	return h
+}
+
+func (h *holder) free() { h.once.Do(func() { close(h.release) }) }
+
+// sendAll sends fs in turn and reports how many Sends returned an error.
+// It fails the test if they have not all returned within 10 s: with a
+// sender held, a Send that waits for it never would.
+func sendAll(t *testing.T, s *ddp.Sink, fs []output.Frame) (errs int) {
+	t.Helper()
+	done := make(chan int, 1)
+	go func() {
+		n := 0
+		for i := range fs {
+			if s.Send(&fs[i]) != nil {
+				n++
+			}
+		}
+		done <- n
+	}()
+	select {
+	case n := <-done:
+		return n
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%d Sends had not returned after 10 s, their sender held", len(fs))
+		return 0
+	}
+}
+
+// solid is a frame for id of n RGB pixels, every byte v.
+func solid(id string, n int, v byte) output.Frame {
+	return output.Frame{ID: id, Channels: 3, Data: bytes.Repeat([]byte{v}, 3*n)}
+}
+
+// TestCoalescing: while a controller's sender is busy (held, here, as it
+// is about to take the first frame), Send returns at once, and each frame
+// replaces the one waiting; once free, the sender sends the newest.
+func TestCoalescing(t *testing.T) {
 	ctx := t.Context()
 	d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
-	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr, MaxFPS: 20}}, ddp.Options{})
-	defer s.Close()
-	start := time.Now()
-	for i := range 50 { // 50 frames in well under 50 ms
-		f := output.Frame{ID: "slow", Channels: 3, Data: bytes.Repeat([]byte{byte(i)}, 30)}
-		s.Send(&f)
+	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr}}, ddp.Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	h := hold(t, s, "slow")
+	var fs []output.Frame
+	for i := range 50 {
+		fs = append(fs, solid("slow", 10, byte(i)))
 	}
-	if el := time.Since(start); el > 50*time.Millisecond {
-		t.Errorf("Send blocked: %v", el)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		got, _ := d.Frame()
-		if got[0] == 49 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("last frame never arrived: %v", got[0])
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	sendAll(t, s, fs[:1])
+	<-h.held["slow"]
+	sendAll(t, s, fs[1:])
+	h.free()
+	waitFor(t, d, fs[49].Data)
 	s.Close() // the last frame is counted once its sender has finished
-	st := s.Stats()[0]
-	if st.Frames > 3 || st.Coalesced < 45 {
-		t.Errorf("max_fps 20 should send few frames: %+v", st)
+	if st := s.Stats()[0]; st.Frames != 1 || st.Coalesced != 49 {
+		t.Errorf("50 frames sent while the sender was held: want 1 sent and 49 coalesced, got %+v", st)
 	}
+}
+
+// TestMaxFPS: at max_fps 20, a frame sent less than 50 ms after the last
+// waits out the rest of the gap, on the sink's clock; one sent after it
+// goes at once.
+func TestMaxFPS(t *testing.T) {
+	ctx := t.Context()
+	d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
+	c := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 0, 0, time.UTC))
+	const gap = 50 * time.Millisecond
+	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr, MaxFPS: 20}}, ddp.Options{Clock: c})
+	t.Cleanup(func() { _ = s.Close() })
+	first := solid("slow", 10, 1)
+	s.Send(&first)
+	waitFor(t, d, first.Data)
+	next := solid("slow", 10, 2)
+	s.Send(&next)
+	eventually(t, func() (string, bool) {
+		if got, _ := d.Frame(); bytes.Equal(got, next.Data) {
+			t.Fatal("the next frame was sent without waiting for the gap")
+		}
+		return "no timer armed for the gap", c.Waiting() == 1
+	})
+	c.Advance(gap - time.Nanosecond)
+	if c.Waiting() != 1 {
+		t.Fatalf("the gap ended before %v", gap)
+	}
+	c.Advance(time.Nanosecond)
+	waitFor(t, d, next.Data)
+	c.Advance(gap)
+	last := solid("slow", 10, 3)
+	s.Send(&last)
+	waitFor(t, d, last.Data) // the clock is not moved: no wait
 }
 
 func TestUnreachableDoesNotBlock(t *testing.T) {
 	// A loopback port nobody listens on: writes fail with "connection
-	// refused" (or silently). Send must stay fast and errors are counted.
+	// refused" (or silently); and an address that cannot be looked up.
+	// While their senders are held, as a write or a lookup that takes
+	// its time holds them, Send returns at once. Once they run, the bad
+	// address's error is counted and reported by the next Send.
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -242,32 +337,24 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 	addr := pc.LocalAddr().String()
 	pc.Close()
 	s := ddp.New([]ddp.Target{{ID: "gone", Addr: addr}, {ID: "bad", Addr: "not a host:port:x"}}, ddp.Options{})
-	defer s.Close()
-	start := time.Now()
-	var sawErr bool
-	for range 100 {
-		for _, id := range []string{"gone", "bad"} {
-			f := output.Frame{ID: id, Channels: 3, Data: make([]byte, 3000)}
-			if err := s.Send(&f); err != nil {
-				sawErr = true
-			}
-		}
-		time.Sleep(time.Millisecond)
+	t.Cleanup(func() { _ = s.Close() })
+	h := hold(t, s, "gone", "bad")
+	sendAll(t, s, []output.Frame{solid("gone", 1000, 0), solid("bad", 1000, 0)})
+	<-h.held["gone"]
+	<-h.held["bad"]
+	var fs []output.Frame
+	for i := range 100 {
+		fs = append(fs, solid("gone", 1000, byte(i)), solid("bad", 1000, byte(i)))
 	}
-	if el := time.Since(start); el > time.Second {
-		t.Errorf("sending took %v", el)
+	if n := sendAll(t, s, fs); n != 0 {
+		t.Errorf("%d Sends reported an error before any was sent", n)
 	}
-	// Wait for the sender to have tried: on a loaded machine it may not
-	// have run yet.
+	h.free()
 	st := eventually(t, func() (ddp.Stats, bool) { st := s.Stats()[1]; return st, st.Errors > 0 })
 	if !strings.Contains(st.LastError, "address") {
 		t.Errorf("bad address not counted: %+v", st)
 	}
-	if !sawErr { // the error is reported by the next Send, once
-		f := output.Frame{ID: "bad", Channels: 3, Data: make([]byte, 3000)}
-		sawErr = s.Send(&f) != nil
-	}
-	if !sawErr {
-		t.Error("Send never reported an error")
+	if f := solid("bad", 1000, 0); s.Send(&f) == nil { // the error is reported by the next Send
+		t.Error("Send did not report the error")
 	}
 }
