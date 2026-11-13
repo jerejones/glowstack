@@ -3059,45 +3059,12 @@ Numbered by slice, so slices built side by side never collide.
   in the night palette's bright words, announced, until the next change
   takes. The column takes the middle, up to the mockup's 420 px, and less
   only where the screen has not the room (S3).
-- **P6.1. The first load** (plan 3.4) is 199.8 kB. With WP4 and WP5
-  merged it was 200.2 kB; the not-found, desk-job and placeholder
-  screens moved to `app/Pages.tsx`, loaded after the first paint; a
-  setting screen's design word (`kit/labels.ts`) comes with the screen,
-  and the route table names it plainly.
-
-### Output-relative indices
-
-62. **Nothing on disk is a controller index.** Outputs are numbered as in
-    WLED and laid end to end (`config.outputStarts`); a run names
-    `output`/`outputs` and optional `leds`; anchors, dead ranges, area
-    ranges and anchors.yaml count from the run's first LED in data order
-    (`config.Run.Span`), or for dead pixels off any run, from an output's.
-    `Load` resolves them (`config.resolve`) into the same absolute fields
-    the solver always used (`Run.Indices`, `Anchor.Index`, `Dead.Indices`,
-    `AnchorOverride.Index`, `EndOverride.FirstIndex`/`LastIndex`), which
-    are `yaml:"-"`. Configs built in code set those directly, as before.
-    Calibration keeps its measurements as indices and converts on write
-    (`measurements.format`, then `encode`). The scene model no longer
-    carries indices. There is no compatibility path: old fields are
-    unknown-field errors.
-63. **Stale measurements.** Each anchors.yaml entry records `pixels`, its
-    run's LED count when measured. A mismatch is one `Config.Warnings`
-    entry per run (passed into `Layout.Warnings`), never an error, because
-    the common case, LEDs added or removed at the far end, leaves every
-    offset right. `glowstack anchors accept|shift|clear` (`calibrate.Adjust`)
-    settles it on the file's offsets, loading the config without the data
-    folder, so it works even when the stale entries stop a full load.
-64. **Density check and All.** `layout.checkDensity` compares each stretch
-    between a run's ends and measured anchors, next to a measured one, with
-    the run's average pixels per drawn length (not the pitch, so a drawing
-    off in scale overall doesn't warn everywhere). Off by more than
-    `DensityTolerance` (25%) and at least 4 pixels, it's a
-    `Layout.Density` entry and a warning; calibration's confirm reports the
-    new ones in `State.Checks`. In the map, `buildTree` adds an `all` node
-    over every top node, so tapping climbs run → … → zone → All → run.
-
-### Who changed what (slice E1)
-
+- **P6.1. The first load** is watched, not a limit (decision 23). The
+  squeezes this package once made for the old 200 kB number (the
+  fallback screens and the icon family split off, setting titles in
+  plain words, the settings visit loaded late) are undone. Adjust, its
+  Stays on sheet and Eyes up load when first opened, as every phone
+  screen but Tonight does.
 - **E1.1. `journal.By` is passed, never defaulted.** Every stack, brightness
   and library mutation takes one as its first argument, so a new path
   can't forget to say who it is. The native API records `api`, or `cli`
