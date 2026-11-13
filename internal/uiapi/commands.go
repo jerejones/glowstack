@@ -701,6 +701,10 @@ type hooks struct {
 	// keep-alive: a test on a manual clock it moves in steps, which would
 	// expire pings whose pongs are still on the network (rigOptions).
 	noKeepAlive atomic.Bool
+	// pinging is told when the keep-alive has armed a ping's deadline and
+	// is about to send it; pinged, when the ping has its answer or none.
+	pinging atomic.Pointer[func()]
+	pinged  atomic.Pointer[func(err error)]
 	// failAfterCommit is called at each stage after the commit, and may
 	// panic there.
 	failAfterCommit atomic.Pointer[func(stage string)]

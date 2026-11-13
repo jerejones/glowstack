@@ -341,8 +341,14 @@ func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc, t clock
 		case <-t.C():
 		}
 		pctx, done := withTimeout(ctx, c.ui.timers, pingWait)
+		if hook := c.ui.hooks.pinging.Load(); hook != nil {
+			(*hook)() // its deadline is armed; the ping goes now
+		}
 		err := c.ws.Ping(pctx)
 		done()
+		if hook := c.ui.hooks.pinged.Load(); hook != nil {
+			(*hook)(err)
+		}
 		if err != nil {
 			cancel()
 			return
