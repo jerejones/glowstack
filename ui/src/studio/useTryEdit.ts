@@ -133,7 +133,11 @@ export function useEditSender(subject: Subject | null, line: Lines['line']): Edi
   // The open panel's sender, for Discard (openPanel.ts); the panel goes, or its subject changes: what of a gesture
   // was not sent is retired, and an end let go of still goes.
   useEffect(() => openPanel.hold(sender), [sender]);
-  return useMemo(() => Object.assign((values: Values, phase: Phase) => sender.set(values, phase), { idle: () => sender.idle() }), [sender]);
+  return useMemo(() => {
+    const send = ((values: Values, phase: Phase) => sender.set(values, phase)) as EditSet;
+    send.idle = () => sender.idle();
+    return send;
+  }, [sender]);
 }
 
 /** shownOf is what the panel shows of its subject: the server's values and brightness (the try-on item's, or the look's on the house). */
