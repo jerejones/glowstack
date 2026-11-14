@@ -655,3 +655,8 @@
   margin: 0;
   color: var(--t2);
 }
+
+/* Words kept on one line: a count with its separator (FX3a, WS57). */
+.keep {
+  white-space: nowrap;
+}

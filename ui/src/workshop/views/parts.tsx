@@ -361,7 +361,8 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
                 <div className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
                   <AriaButton className={cx(text.b, styles.lsName, styles.pointName)} aria-expanded={opened.has(g.name)} onPress={() => toggle(g.name)}>
                     <Icon name={opened.has(g.name) ? 'up' : 'down'} size={14} />
-                    {g.name} · {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}
+                    {/* The count stays with its separator: a row's label never breaks before "· 1 strip" (WS57). */}
+                    {g.name} <span className={styles.keep}>· {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}</span>
                   </AriaButton>
                   <span className={styles.track}>{bar(spanOf(g.rows))}</span>
                   <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>

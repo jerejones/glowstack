@@ -6,6 +6,8 @@
  * by side from 1280 px (stacked under it), the key that wraps, the cards. */
 .frame {
   align-items: start;
+  /* The strip's card sits under the side list: wide enough that its six lines do not each wrap (FX3a, WS57). */
+  grid-template-columns: 248px minmax(0, 1fr);
 }
 
 .page {

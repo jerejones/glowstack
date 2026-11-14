@@ -148,9 +148,14 @@ const CONDITION: Readonly<Record<SiteStrip['condition'], string>> = { working: '
 export function placeOf(site: Site, strip: number): string {
   const s = site.strips?.[strip];
   if (!s) return '';
-  const rungs = (s.ladder ?? []).filter((r) => !r.strip && !r.everything);
+  // Its place, never a group (FX3a, WS30): the smallest named place on its ladder. A place made of exactly this strip
+  // shares the strip's own rung and is its place; the strip's own rung with no place (named for the strip) is not.
+  // A group (made here, or a config place of several columns) is said on the Places view's second line, not here.
+  const groups = new Set((site.groups ?? []).map((g) => g.id));
+  const zonePlace = site.zones?.find((z) => z.id === s.zone)?.place;
+  const rungs = (s.ladder ?? []).filter((r) => !r.everything && r.place !== zonePlace && !groups.has(r.place) && !(r.strip && r.name === s.name));
   const zone = site.zones?.find((z) => z.id === s.zone)?.name;
-  const place = rungs.find((r) => r.place !== site.zones?.find((z) => z.id === s.zone)?.place)?.name;
+  const place = rungs[0]?.name;
   return [place, zone].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ') || 'In no place';
 }
 
@@ -173,6 +178,12 @@ export function showingNowLine(s: Pick<SiteStrip, 'condition'>, claim: Claim, ct
   const w = claim.why;
   const says = w.says || undefined;
   if (ctl?.light_unknown || w.shows === 'unknown') return { label, value: 'Light state unknown', ...(says ? { more: says } : {}) };
+  // Nothing covers it: the design's words, not the light path's (FX3a, WS29).
+  if (w.shows === 'none' && (w.looks ?? []).length === 0) {
+    // The server's sentence stays where it says more than that (nothing sent to it, say).
+    const more = says && !/No look covers this|^Nothing is on it\.?$/.test(says) ? says : undefined;
+    return { label, value: 'No look is on this strip', ...(more ? { more } : {}) };
+  }
   if (w.shows === 'none') return { label, value: 'None of its lights is lit', ...(says ? { more: says } : {}) };
   const top = (w.looks ?? []).find((l) => l.shows === 'all' || l.shows === 'part');
   const lit = `${count(w.lit)} of ${count(w.lights)} lights lit`;
@@ -253,25 +264,25 @@ export function card(site: Site, strip: number, claim: Claim, health: Health | n
   if (!s) return [];
   const fed = fedBy(site, strip);
   const ctl = fed ? health?.controllers.find((c) => c.id === fed.controller.id) : undefined;
-  const lines: CardLine[] = [];
+  // The design's six, in its order: Place first, then Fed by; the view's line is moved first below (FX3a, WS29).
+  const lines: CardLine[] = [{ label: 'Place', value: placeOf(site, strip) }];
   if (!fed) {
     lines.push({ label: 'Fed by', value: 'No controller yet', more: 'No output yet' });
   } else {
+    // As the design writes it: "<controller>, output N · lights a to b", lights counted from 1 as on every screen.
     const outs = fed.outputs.map((o) => `output ${o.output}`).join(' and ');
-    const atIn = s.reversed ? `its light ${n(s.lights)}, the end its numbers end at` : 'its light 1';
     lines.push({
       label: 'Fed by',
-      value: `${fed.controller.name}${outs ? `, ${outs}` : ''}`,
-      more: `The controller’s lights ${n(fed.from)} to ${n(fed.to)} (its own numbers, from 0). Data comes in at ${atIn} (the strip’s numbers, from 1).`,
+      value: `${fed.controller.name}${outs ? `, ${outs}` : ''} · lights ${n(fed.from + 1)} to ${n(fed.to + 1)}`,
+      more: s.reversed ? 'Its data comes in at its far end.' : 'Its data comes in at its start.',
     });
   }
-  lines.push({ label: 'Place', value: placeOf(site, strip) });
   lines.push({ label: 'Lights', value: `${n(s.lights)} · ${CONDITION[s.condition]}` });
   lines.push(cornersLine(s, progress));
   lines.push(...powerLines(fed, ctl, strip));
   lines.push(showingNowLine(s, claim, ctl));
-  // The view's line first (Fed by is first already).
-  if (lead.move && lead.move !== 'Fed by') {
+  // The view's line first.
+  if (lead.move) {
     const i = lines.findIndex((l) => l.label === lead.move);
     if (i > 0) {
       const [l] = lines.splice(i, 1);
