@@ -613,3 +613,11 @@
   border-radius: var(--radius-pill);
   background: var(--v-seq-2); /* not text: an output's current on the shared axis */
 }
+
+/* A read of a path's figures that failed: why, then Try again (review 1, S7). */
+.readFailed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}

@@ -53,7 +53,7 @@ import { TextField } from '../../kit/TextField.tsx';
 import { Handles } from '../../studio/Handles.tsx';
 import type { Def } from '../../studio/handles.ts';
 import { SideList } from '../WorkshopPage.tsx';
-import { KeyList, KeyMark, PATH_ICON, travelParts, viewColors, type OverlayArgs } from '../views/parts.tsx';
+import { KeyList, KeyMark, PATH_ICON, ReadFailed, travelParts, viewColors, type OverlayArgs } from '../views/parts.tsx';
 import { scaleWords, HOW } from '../views/path.ts';
 import { usePathView } from '../views/usePathView.ts';
 import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf, type Question, type Use } from './paths.ts';
@@ -303,7 +303,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
   const [stage, setStage] = useState<StageAPI | null>(null);
   const colors = useMemo(() => viewColors(), []);
   const def = ((draft?.def ?? t.def) ?? {}) as Def;
-  const { pv, error } = usePathView(draft ? { def: draft.def ?? {} } : { path: t.id }, site.gen);
+  const { pv, error, retry } = usePathView(draft ? { def: draft.def ?? {} } : { path: t.id }, site.gen);
   const parts = travelParts({ site, health: null, progress: null, colors, geometry: stage?.geometry() ?? null, path: t, pv, pathError: error });
   const lock = lockedFor();
   const box = useRef<HTMLElement | null>(null);
@@ -367,7 +367,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
               ...((site.strips ?? []).some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Dashes: not wired yet' }] : []),
             ]} />
           ) : (
-            <p className={cx(text.m, styles.note)}>{error ?? 'Reading the path…'}</p>
+            error ? <ReadFailed text={error} retry={retry} /> : <p className={cx(text.m, styles.note)}>Reading the path…</p>
           )}
         </div>
         {set.said && <p className={cx(text.m, styles.error)} role="alert">{set.said}</p>}

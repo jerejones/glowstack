@@ -396,6 +396,9 @@ export interface Detail {
   last: { text: string; to: string | null } | null;
 }
 
+/** What a late frame is, where the count is read (review 1, S1). */
+export const LATE_MEANS = 'Glowstack was still sending a frame to it when the next was ready. Counted as it sends, not by the controller, over the last 60 whole minutes (fewer since a start) and the minute under way.';
+
 export function detail(tile: Tile, h: Health, site: Site | null, now: number): Detail {
   switch (tile) {
     case 'controllers': {
@@ -417,8 +420,11 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         value: { text: `${n(c.frames!.fps)} a second`, held: false, then: false },
         lines: [
           { label: 'The most it takes', value: c.frames!.max > 0 ? `${n(c.frames!.max)} frames a second` : 'Not set in the config' },
-          // The sender's count by controller (WP16): a frame still going out to it when the next was ready.
-          { label: 'Late frames this hour', value: c.frames!.late_hour === 0 ? 'None' : `${n(c.frames!.late_hour)}` },
+          // The sender's count by controller (WP16): a frame still going out to it when the next was ready. Its window is
+          // the finished minutes kept (up to 60) and the one under way, so it says "about the last hour" and what it
+          // counts (review 1, S1).
+          { label: 'Late frames, about the last hour', value: c.frames!.late_hour === 0 ? 'None' : `${n(c.frames!.late_hour)}` },
+          { label: 'Late means', value: LATE_MEANS },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
         ],
         controller: c,

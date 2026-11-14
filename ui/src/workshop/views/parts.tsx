@@ -17,6 +17,7 @@ import type { Ink } from '../../house/frame.ts';
 import type { ScreenPoint } from '../../house/house.ts';
 import type { Vec } from '../../house/camera.ts';
 import { cssColor, parseColor } from '../../styles/color.ts';
+import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
 import { HOME_UNIT } from '../../kit/units.ts';
 import { count } from '../../words.ts';
@@ -125,6 +126,8 @@ export interface ViewInput {
   path: Travel | null;
   pv: PathView | null;
   pathError: string | null;
+  /** Reads the path's figures again after pathError (review 1, S7). */
+  pathRetry?: () => void;
 }
 
 const n = count;
@@ -249,7 +252,7 @@ export function travelParts(input: ViewInput): ViewParts {
       {!path ? (
         <p className={cx(text.b, styles.empty)}>No saved paths yet. Draw travel on the house in the studio, and save it.</p>
       ) : pathError ? (
-        <p className={cx(text.b, styles.error)} role="alert">{pathError}</p>
+        <ReadFailed text={pathError} retry={input.pathRetry} />
       ) : !pv ? (
         <p className={cx(text.m, styles.loading)}>Reading the path…</p>
       ) : (
@@ -440,7 +443,7 @@ export function stretchParts(input: ViewInput): ViewParts {
       {!path ? (
         <p className={cx(text.b, styles.empty)}>No saved paths yet. Draw travel on the house in the studio, and save it.</p>
       ) : pathError ? (
-        <p className={cx(text.b, styles.error)} role="alert">{pathError}</p>
+        <ReadFailed text={pathError} retry={input.pathRetry} />
       ) : !pv ? (
         <p className={cx(text.m, styles.loading)}>Reading the path…</p>
       ) : (
@@ -703,6 +706,16 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
         </span>
       ) : null))}
     </>
+  );
+}
+
+/** A read of a path's figures that failed: why, and Try again (review 1, S7). */
+export function ReadFailed({ text: why, retry }: { text: string; retry: (() => void) | undefined }) {
+  return (
+    <div className={cx(styles.error, styles.readFailed)} role="alert" data-read-failed>
+      <p className={cx(text.b)}>{why}</p>
+      {retry && <Button tone="gray" size="sm" onPress={retry}>Try again</Button>}
+    </div>
   );
 }
 

@@ -34,7 +34,7 @@ import { Badge } from './Badge.tsx';
 import { halo, pathTo, startOpen, toggle, type Open } from './list.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { openFor, StripCard, WiringLegend, WIRING } from './PhoneWiring.tsx';
-import { PATH_ICON, partsFor, queryFor, VIEW_QUESTIONS, viewColors, type PhoneRow, type ViewInput, type ViewQuery } from './parts.tsx';
+import { PATH_ICON, partsFor, queryFor, ReadFailed, VIEW_QUESTIONS, viewColors, type PhoneRow, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
@@ -93,7 +93,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const colors = useMemo(() => viewColors(), []);
   const path = site ? pathOf(site, query.path, lastPath()) : null;
   const pathAsk = path && (view === 'travel' || view === 'stretch') ? { path: path.id } : null;
-  const { pv, error: pathError } = usePathView(pathAsk, site?.gen ?? 0);
+  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
   const [paths, setPaths] = useState(false);
   useEffect(() => remember({ view }), [view]);
   // The chosen chip in view in its row (the row scrolls sideways).
@@ -105,7 +105,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   }, [pathAsk?.path]);
 
   const geometry = stage?.geometry() ?? null;
-  const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError } : null;
+  const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError, pathRetry } : null;
   const parts = input && view !== 'wiring' ? partsFor(view, input) : null;
   const rows: PhoneRow[] = site ? (view === 'wiring' ? wiringRows(site, controllers, health, clock) : parts?.rows ?? []) : [];
 
@@ -256,7 +256,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
       <h2 className={cx(text.cap, styles.label)}>{total}</h2>
       {!wiring && parts?.notes?.map((n) => <p key={n} className={cx(text.m, styles.note)} data-view-note>{n}</p>)}
       {wiring && controllers.length === 0 && <p className={cx(text.b, styles.none)}>No controllers yet. They are set in the config files.</p>}
-      {pathError && <p className={cx(text.b, styles.none)} role="alert">{pathError}</p>}
+      {pathError && <div className={styles.none}><ReadFailed text={pathError} retry={pathRetry} /></div>}
       <ul className={styles.rows} aria-label={`${viewName(view)}: the list`}>{renderRows(rows, 0)}</ul>
     </div>
   );

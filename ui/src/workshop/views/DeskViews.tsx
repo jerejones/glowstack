@@ -73,7 +73,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
   const colors = useMemo(() => viewColors(), []);
   const path = site ? pathOf(site, query.path, lastPath()) : null;
   const pathAsk = path && (view === 'travel' || view === 'stretch') ? { path: path.id } : null;
-  const { pv, error: pathError } = usePathView(pathAsk, site?.gen ?? 0);
+  const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
 
   useEffect(() => remember({ view }), [view]);
   useEffect(() => {
@@ -112,7 +112,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
 
   const geometry = stages.current.get('front')?.geometry() ?? null;
   void ready;
-  const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError } : null;
+  const input: ViewInput | null = site ? { site, health, progress: (progress as ViewInput['progress']) ?? null, colors, geometry, path, pv, pathError, pathRetry } : null;
   const parts = input ? partsFor(view, input) : null;
 
   if (!site || !input) return <Shape kind="workshop" />;

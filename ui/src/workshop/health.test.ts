@@ -148,7 +148,8 @@ test('each detail: rows, order, figure, key, last row', () => {
   assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second'], ['shed-high', '20 a second']]);
   assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value]), [
     ['The most it takes', '40 frames a second'],
-    ['Late frames this hour', '2'],
+    ['Late frames, about the last hour', '2'],
+    ['Late means', 'Glowstack was still sending a frame to it when the next was ready. Counted as it sends, not by the controller, over the last 60 whole minutes (fewer since a start) and the minute under way.'],
     ['Replaced by a newer one before sending', '3 since Glowstack started'],
   ], 'WP16: the sender counts late frames by controller; review 1, S5 stands for anything not measured');
 
