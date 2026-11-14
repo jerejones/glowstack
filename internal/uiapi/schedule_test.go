@@ -849,9 +849,13 @@ func TestScheduleCheck(t *testing.T) {
 	if code := s.do("POST", s.url+APIPath+"schedule/check", ScheduleCheck{Draft: draft}, &out); code != 200 {
 		t.Fatal(code)
 	}
-	if len(out.Problems) != 0 || out.First == nil || out.First.Date != "2026-01-10" || out.First.Timed != "" || len(out.Skips) != 1 ||
-		!strings.Contains(out.Skips[0].Why, "sunset is not before 8:00 pm, so it does not run then") {
+	if len(out.Problems) != 0 || out.First == nil || out.First.Date != "2026-01-10" || out.First.Timed != "" || len(out.Skips) != 1 {
 		t.Fatalf("%+v", out)
+	}
+	// The reason alone (FX3c, WS42), and the stretch's dates on their own: one stretch across the summer, inside the
+	// year looked at from Jan 5, its first date before its last.
+	if k := out.Skips[0]; k.Why != "sunset is not before 8:00 pm" || !(k.From > "2026-03-01" && k.From < "2026-06-21" && k.To > "2026-06-21" && k.To < "2026-10-31") {
+		t.Fatalf("the summer's stretch: %+v", k)
 	}
 	draft.Look, draft.End = "no-such-look", TimedEnd{For: "30 s"}
 	if code := s.do("POST", s.url+APIPath+"schedule/check", ScheduleCheck{Draft: draft}, &out); code != 200 ||
