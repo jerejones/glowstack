@@ -20,7 +20,7 @@
 // browser's decision carries no pointer id. A disabled control's press is
 // not claimed (no permit), and one under way ends when it becomes disabled.
 
-import { useCallback, useRef, type PointerEvent } from 'react';
+import { useCallback, useRef, type PointerEvent, useLayoutEffect } from 'react';
 import { dragAdapter, type DragCtx } from './arbiter.ts';
 import type { Claim } from './control.tsx';
 import type { Setting } from './setting.ts';
@@ -41,7 +41,9 @@ export interface PointerDragOptions<D> {
 
 export function usePointerDrag<D = undefined>(o: PointerDragOptions<D>) {
   const opts = useRef(o);
-  opts.current = o;
+  useLayoutEffect(() => {
+    opts.current = o;
+  });
   const adapter = useRef(dragAdapter<D>()).current;
   const ctx = useRef<DragCtx<D>>({ act: (a, p, from, data) => opts.current.act(a, p, from, data) }).current;
   // The first touchmove is the moment the browser decides.

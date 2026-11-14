@@ -11,7 +11,7 @@
 // every control that changes the lights is disabled (LightsGate): a change
 // is never queued and sent late.
 
-import type { Change, StateMessage, Topics, WorkshopTopics } from './types.gen.ts';
+import type { Change, StateMessage, Topics, Touch, WorkshopTopics } from './types.gen.ts';
 
 /** Every topic a state message can hold: the six a new socket watches, and the Workshop's, sent only to a screen that asks (decision E5.1). */
 export type AllTopics = Topics & WorkshopTopics;
@@ -64,6 +64,12 @@ export interface Store {
    * screen's own too, which carry its public name in by.screen.
    */
   onChanges(listener: (changes: Change[]) => void): () => void;
+  /**
+   * onTouched is told of each state message's writes, oldest first, each with who made it and the things it touched
+   * (decision 34), and whether some could not be listed (gap: a new socket's first message is one too). It is told
+   * before any subscriber sees the message's topics, so what a write ends ends before its value is drawn.
+   */
+  onTouched(listener: (touched: readonly Touch[], gap: boolean) => void): () => void;
   /** apply takes one state message from the socket. */
   apply(msg: StateMessage): void;
   setStatus(status: Status): void;
@@ -88,6 +94,11 @@ export function createStore(): Store {
   };
   const listeners = new Set<() => void>();
   const changeListeners = new Set<(changes: Change[]) => void>();
+  const touchListeners = new Set<(touched: readonly Touch[], gap: boolean) => void>();
+  const tell = (touched: readonly Touch[], gap: boolean) => {
+    if (touched.length === 0 && !gap) return;
+    for (const fn of [...touchListeners]) fn(touched, gap);
+  };
   let linkDown: (() => void) | null = null;
   const set = (next: Snapshot) => {
     const wasOpen = snap.status.kind === 'open';
@@ -105,11 +116,16 @@ export function createStore(): Store {
       changeListeners.add(fn);
       return () => changeListeners.delete(fn);
     },
+    onTouched(fn) {
+      touchListeners.add(fn);
+      return () => touchListeners.delete(fn);
+    },
     apply(msg) {
       if (msg.first) {
         // A new socket: every watched topic, whole. What the old socket
         // left is dropped, so nothing stale survives a reconnect. It is
-        // Checking until the socket counts a pong (api/socket.ts).
+        // Checking until the socket counts a pong (api/socket.ts). What was written meanwhile is not listed: a gap.
+        tell([], true);
         set({
           ...snap, status: { kind: 'checking' }, v: msg.v, gen: msg.gen, epoch: msg.epoch,
           session: msg.session ?? snap.session, screen: msg.screen ?? snap.screen, topics: { ...msg.topics },
@@ -117,6 +133,7 @@ export function createStore(): Store {
         return;
       }
       if (msg.epoch !== snap.epoch || msg.v < snap.v) return; // from a socket that is gone
+      tell(msg.touched ?? [], msg.gap === true);
       set({ ...snap, v: msg.v, gen: msg.gen, topics: { ...snap.topics, ...msg.topics } });
       const changes = msg.changes ?? [];
       if (changes.length > 0) for (const fn of changeListeners) fn(changes);

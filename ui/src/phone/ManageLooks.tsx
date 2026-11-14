@@ -23,7 +23,7 @@
 // and one made here appears on the others.
 
 import { Subject, useSubjectOf } from '../kit/subject.ts';
-import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { act, useUndo } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { useMine } from '../api/mine.ts';
@@ -80,8 +80,10 @@ export function ManageLooks() {
   const tryingOn = Boolean(useMine()?.tryon?.looks?.length);
   const undo = useUndo();
   const undoOnce = useRef(false);
-  undoOnce.current ||= Boolean(undo.text || undo.restarted);
-  const seenUndo = undoOnce.current;
+  const seenUndo = undoOnce.current || Boolean(undo.text || undo.restarted);
+  useLayoutEffect(() => {
+    if (seenUndo) undoOnce.current = true; // kept from its commit (decision 34)
+  });
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());

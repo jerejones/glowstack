@@ -19,7 +19,7 @@
 // not come, the screen is its own shape in gray.
 
 import type { UndoButtonProps } from '../app/UndoButton.tsx';
-import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct, useUndo } from '../api/client.ts';
@@ -446,7 +446,9 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
     }
   }, [looks]);
   const looksRef = useRef(looks);
-  looksRef.current = looks;
+  useLayoutEffect(() => {
+    looksRef.current = looks;
+  });
   const drop = (id: string) =>
     setLeaving((m) => {
       const n = new Map(m);
@@ -527,8 +529,10 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
 export function Tonight() {
   const undo = useUndo();
   const seen = useRef(false);
-  seen.current ||= Boolean(undo.text || undo.restarted);
-  const undoSeen = seen.current;
+  const undoSeen = seen.current || Boolean(undo.text || undo.restarted);
+  useLayoutEffect(() => {
+    if (undoSeen) seen.current = true; // kept from its commit (decision 34)
+  });
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
