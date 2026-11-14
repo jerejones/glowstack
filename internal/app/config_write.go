@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/storage"
 )
@@ -53,4 +54,29 @@ func (h Held) writeConfig(by journal.By, name string, data, old []byte, preserve
 		return nil, fmt.Errorf("reload failed: %v; restoring %s: %w", err, name, werr)
 	}
 	return nil, err
+}
+
+// KeepAnchors replaces anchors.yaml, calibration's file, which the config
+// itself reads, as a kept file (decision 25), with the data gate held: the
+// config is first loaded and solved with data in its place (prepareReload
+// with it over the folder's), so a file that would not load is never
+// written; then Keep replaces it, refused when the file on disk is not read
+// (the bytes the published config was read from; nil: there was no file),
+// so a hand edit no reload has read is never written over (decision 16),
+// and last (the command's deadline) is asked just before the rename; then
+// the prepared config is published (swap tells the places' watch), so the
+// reload is wholly after the write and nothing else comes between. by is
+// who the reload's changes to the stacks are recorded as. after is what
+// could not be done once the file was in place (keeping the previous
+// generation, syncing the folder).
+func (h Held) KeepAnchors(by journal.By, read, data []byte, last func() error) (res *ReloadResult, after, err error) {
+	p, err := h.a.prepareReload(map[string][]byte{config.AnchorsFileName: data})
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err = h.Keep(config.AnchorsFileName, read, data, last, func() {}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p.publish(h, by, nil), after, nil
 }

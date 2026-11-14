@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"log/slog"
@@ -816,7 +817,7 @@ func checkAgreement(t *testing.T, r *agreeRig, cases []agreeCase, limited bool) 
 		if run != nil {
 			raise := func(look, version string) *ErrorDetail {
 				seq++
-				_, refused := u.do("dimmer.raise", commandTable["dimmer.raise"], CommandRequest{ID: fmt.Sprintf("raise-%d-%d", ci, seq)},
+				_, refused := u.do(context.Background(), "dimmer.raise", commandTable["dimmer.raise"], CommandRequest{ID: fmt.Sprintf("raise-%d-%d", ci, seq)},
 					&DimmerRaise{Look: look, Version: version}, fmt.Sprintf("raise-%d-%d", ci, seq), journal.API, u.clock.ms())
 				return refused
 			}

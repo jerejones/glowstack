@@ -35,8 +35,8 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
-import type { Vec } from '../house/camera.ts';
-import type { Geometry } from '../house/geometry.ts';
+import { poseFor, type Vec } from '../house/camera.ts';
+import type { Box, Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { HouseCanvas } from './HouseCanvas.tsx';
@@ -159,6 +159,8 @@ export interface StageAPI {
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
   /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
   position(pixel: number): Vec | null;
+  /** Frames a box of the site (meters) from the site's usual direction, fitted to the canvas (Calibrate's locator, WP17). */
+  frame(box: Box): void;
 }
 
 /** middlesOf is each strip's middle light with a known position, in the geometry's order. */
@@ -428,6 +430,12 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
           if (!g || pixel < 0 || pixel >= g.count) return null;
           const at: Vec = [g.positions[pixel * 3] as number, g.positions[pixel * 3 + 1] as number, g.positions[pixel * 3 + 2] as number];
           return at.some(Number.isNaN) ? null : at;
+        },
+        frame: (box) => {
+          const w = canvas.clientWidth;
+          const ht = canvas.clientHeight;
+          if (w === 0 || ht === 0) return;
+          h.setCamera(poseFor(null, box, w / ht));
         },
       });
       offs.push(() => readyRef.current?.(null));

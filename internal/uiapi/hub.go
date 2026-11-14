@@ -202,6 +202,8 @@ func touchTopics(things []string) []string {
 			out = append(out, topicLooks)
 		case strings.HasPrefix(t, "show:"):
 			out = append(out, topicShows)
+		case strings.HasPrefix(t, "cal:"):
+			out = append(out, topicCalibration)
 		default: // the places overlay's and a reload's: the site, read again by its generation
 			out = append(out, topicServer, topicHouse)
 		}

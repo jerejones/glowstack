@@ -68,6 +68,11 @@ func (r *rig) send(name string, req CommandRequest, fields map[string]any, heade
 		body["step"] = cmp.Or(r.shown[req.Session], "none")
 	}
 	r.shownMu.Unlock()
+	if _, ok := body["expect"]; name == "cal.start" && req.Session != "" && !ok {
+		// A screen's Start names the revision it showed (review 3, S1):
+		// the session's now, for a test that asks nothing else of it.
+		body["expect"] = map[string]any{"rev": r.cal().State().Rev}
+	}
 	b, _ := json.Marshal(req)
 	var common map[string]any
 	_ = json.Unmarshal(b, &common)
