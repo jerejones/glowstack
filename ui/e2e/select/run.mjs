@@ -597,15 +597,19 @@ export function account(lines, files, { launched = null, full = false, chosen = 
   }
   const passed = [];
   const problems = [];
+  const stalled = [];
   for (const [f, r] of per) {
     const mine = [];
     const run = launched?.get(f);
     if (launched && !run) mine.push('was never started');
     else if (!r.events) mine.push('reported nothing');
     else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.map(said).join('; ')})` : ''}`);
-    if (run?.stalled) mine.push(`made no progress for ${run.stalled.seconds} s with ${run.stalled.inFlight.length ? run.stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight${run.stalled.last ? `, after "${run.stalled.last}"` : ''}; ended it`);
-    if (run?.alive) mine.push(`left ${run.alive.length} process(es) alive after SIGKILL: ${run.alive.join(', ')}`);
-    else if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
+    if (run?.alive) problems.push(`${short(f)}: left ${run.alive.length} process(es) alive after SIGKILL: ${run.alive.join(', ')}`);
+    if (run?.stalled) {
+      stalled.push(`${short(f)}: ${stallWords(run.stalled)}`); // stalled: neither passed nor failed, said on its own
+      continue;
+    }
+    if (run && !run.alive && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
       for (const s of r.skips) {
         if (s.kind === 'suite') mine.push(`skipped ${said(s)}: a full run refuses a skipped suite, whatever its reason`);
@@ -617,7 +621,23 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     for (const m of mine) problems.push(`${short(f)}: ${m}`);
     if (!mine.length && (r.ran || r.allowed) && !r.failed) passed.push(f);
   }
-  return { passed, problems };
+  return { passed, problems, stalled };
+}
+
+/** uncleanWords says a slot left unclean (review 3, M3): the file, its survivors' pids, the files not started. */
+export function uncleanWords(unclean, unstarted) {
+  return `end-to-end: NOT CLEAN: ${short(unclean.file)} left ${unclean.alive.length} process(es) alive after SIGKILL (pids ${unclean.alive.join(', ')}); the machine's end-to-end slot is not clean; ${unstarted.length} file(s) not started (${unstarted.map(short).join(', ') || 'none'}); nothing recorded`;
+}
+
+/**
+ * stallWords says a stall (WP20 review 3, M2: the ruling). The watchdog is a last-resort ceiling on a wedged run,
+ * not a judge of correctness: a file it ends is stalled, a result of its own beside passed and failed, diagnosed as
+ * a failure is and never run again blind. An operation with no checkpoint inside it cannot be told from a hang
+ * before the ceiling, so the words name what was active as well as what last finished.
+ */
+export function stallWords(st) {
+  const tests = st.inFlight?.length ? st.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test';
+  return `no advancement for ${st.seconds} s (the watchdog's ceiling) with ${tests} in flight; active: ${st.active ? `"${st.active}"` : 'no operation of the harness'}; last finished: ${st.last ? `"${st.last}"` : 'none'}. Ended; diagnose it as a failure, never run it again blind`;
 }
 
 /** said formats a skip ({ kind, name, why }) for printing only; account decides on its fields. */
@@ -671,22 +691,28 @@ export function fingerprint() {
  * signal }. jobs must be a whole number of at least 1, and the queue must
  * be empty when the lanes finish; either else throws.
  *
- * The watchdog: a file that makes no progress for stall ms (STALL_MS) is
- * ended, every process under its node --test sent SIGTERM and, 10 s on,
- * SIGKILL; it counts as a failure (worst 1, not an interruption), and its
- * launched entry says so: { code: 1, signal: null, stalled: { seconds,
- * inFlight } }, inFlight naming the tests taken up and not finished,
- * outermost first. Progress is a byte of its output or a line of its
- * reporter's (a test taken up or finished), so a slow file that is
- * working is never ended: only one whose test in flight waits, silent,
- * on something that never comes.
+ * The watchdog (WP20 review 3, M2, the ruling): a ceiling on a wedged
+ * run, not a judge of correctness. A file with no advancement for stall
+ * ms (STALL_MS) is ended: every process carrying its token sent SIGTERM,
+ * then SIGKILL, and its result is stalled, neither passed nor failed
+ * (launched: { stalled: { seconds, inFlight, active, last } }, said by
+ * stallWords). Advancement is a test taken up or finished, through the
+ * reporter, or an operation finished (progress.mjs), each name from each
+ * place once; output is not advancement. A correct but slow operation
+ * with no checkpoint inside it can be ended: it cannot be told from a
+ * hang before the ceiling. Each file's one cleanup is awaited here; if
+ * anything of it is alive after SIGKILL, no further file starts
+ * (unclean, unstarted). clock is the watchdog's (WATCH_CLOCK), a test's
+ * own in the selector's tests.
  */
-export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS } = {}) {
+export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS, io = PROCESS_IO, closeMs = CLOSE_MS, clock = WATCH_CLOCK } = {}) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
   const queue = [...files];
   const launched = new Map();
   let worst = 0;
-  const one = (f, i) => new Promise((ok) => {
+  // Set once a file's cleanup ended with something of it still alive: no lane takes another file (review 3, M3).
+  let unclean = null;
+  const one = async (f, i) => {
     const out = join(results + `.${i}`);
     const progress = out + '.progress';
     const token = `${process.pid}.${i}.${randomUUID()}`;
@@ -697,53 +723,70 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
     const chunks = [];
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => chunks.push(c));
-    // Progress is completed operations, and nothing else: a test taken up or finished (the reporter's lines), and a
-    // checkpoint a test wrote (harness.mjs's checkpoint: a bounded wait met, a page loaded, a route of the sweep
-    // measured). Output is not progress: a stuck file that keeps logging is stuck.
-    let done = -1;
-    let moved = Date.now();
+    const closed = new Promise((ok) => child.on('close', (code, signal) => ok({ code, signal })));
+    // Advancement is what counts, and nothing else (operations): a test taken up or finished, an operation finished
+    // (progress.mjs), each name from each place once. Output is not progress: a stuck file that keeps logging is stuck.
+    let done = 0; // nothing yet: a file that never advances is measured from its start
+    let moved = clock.now();
     let longest = 0;
     let stalled = null;
-    const watch = setInterval(() => {
+    let onStall;
+    const stalls = new Promise((ok) => (onStall = ok));
+    const watch = clock.every(() => {
       const now = operations(out, progress);
       if (now !== done) {
-        longest = Math.max(longest, Date.now() - moved);
+        longest = Math.max(longest, clock.now() - moved);
         done = now;
-        moved = Date.now();
+        moved = clock.now();
       }
-      if (stalled || Date.now() - moved < stall) return;
-      stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(readOr(out)), last: lastCheckpoint(readOr(progress)) };
-      void end(token, child.pid, grace);
+      if (stalled || clock.now() - moved < stall) return;
+      stalled = { seconds: Math.round((clock.now() - moved) / 1000), inFlight: inFlight(readOr(out)), ...progressOf(readOr(progress)) };
+      onStall();
     }, Math.max(10, Math.min(5000, stall / 4)));
-    child.on('close', async (c, sig) => {
-      clearInterval(watch);
-      longest = Math.max(longest, Date.now() - moved);
-      // Every process of this file is gone before the lane takes its next: those a stall ended, and any it left
-      // behind (by its token, wherever they were reparented), ended now.
-      const left = await end(token, null, grace);
-      if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} made no progress for ${stalled.seconds} s with ${stalled.inFlight.length ? stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight${stalled.last ? `, after "${stalled.last}"` : ''}; ended it\n`));
-      if (left.ended) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
-      if (left.alive.length) chunks.push(Buffer.from(`lanes: ${f}: ${left.alive.length} process(es) still alive after SIGKILL: ${left.alive.join(', ')}\n`));
-      print(Buffer.concat(chunks));
-      // Each line is the file's whose lane it is: node names a test's file by where test() was called,
-      // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
-      const mine = readOr(out).split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
-      try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
-      const gap = Math.round(longest / 1000);
-      if (stalled || left.alive.length) {
-        launched.set(f, { code: 1, signal: null, gap, ...(stalled ? { stalled } : {}), ...(left.alive.length ? { alive: left.alive } : {}) });
-        worst = Math.max(worst, 1);
-      } else {
-        launched.set(f, { code: c, signal: sig, gap });
-        worst = Math.max(worst, sig ? 128 : c ?? 128);
-      }
-      ok();
-    });
-  });
+    // The file's one cleanup (review 3, M3), awaited here whichever comes first, never left to a timer or to the
+    // test runner's close: on a stall, its processes are ended and then its runner's close is waited for, bounded;
+    // either way, then, every process carrying its token is ended, and what is still alive is named.
+    let ran = await Promise.race([closed, stalls.then(() => null)]);
+    watch.stop();
+    longest = Math.max(longest, clock.now() - moved);
+    let unclosed = false;
+    if (ran === null) {
+      await end(token, child.pid, grace, io);
+      ran = await Promise.race([closed, sleep(closeMs).then(() => null)]);
+      unclosed = ran === null;
+    }
+    const left = await end(token, unclosed ? child.pid : null, grace, io);
+    if (unclosed) {
+      // Its runner never closed (review 4, M2): this process lets go of its handle and its pipes, so the run can
+      // report and exit; that says nothing of whether it died, and what is alive is named below.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
+    }
+    if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} stalled: ${stallWords(stalled)}\n`));
+    if (unclosed) chunks.push(Buffer.from(`lanes: ${f}: its test runner (pid ${child.pid}) did not close within ${closeMs / 1000} s of its processes being ended\n`));
+    if (left.ended && !left.alive.length) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
+    if (left.alive.length) chunks.push(Buffer.from(`lanes: ${f}: ${left.alive.length} process(es) of it still alive after SIGKILL: ${left.alive.join(', ')}; the machine's end-to-end slot is not clean, and no further file is started\n`));
+    print(Buffer.concat(chunks));
+    // Each line is the file's whose lane it is: node names a test's file by where test() was called,
+    // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
+    const mine = readOr(out).split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
+    try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
+    const gap = Math.round(longest / 1000);
+    if (left.alive.length) unclean ??= { file: f, alive: left.alive };
+    if (stalled || left.alive.length || unclosed) {
+      launched.set(f, { code: 1, signal: null, gap, ...(stalled ? { stalled } : {}), ...(left.alive.length ? { alive: left.alive } : {}), ...(unclosed ? { unclosed: true } : {}) });
+      worst = Math.max(worst, 1);
+    } else {
+      launched.set(f, { code: ran.code, signal: ran.signal, gap });
+      worst = Math.max(worst, ran.signal ? 128 : ran.code ?? 128);
+    }
+  };
   let n = 0;
   await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, async () => {
-    while (queue.length) await one(queue.shift(), n++);
+    while (queue.length && !unclean) await one(queue.shift(), n++);
   }));
+  if (unclean) return { worst: Math.max(worst, 1), launched, unclean, unstarted: [...queue] };
   if (queue.length || launched.size !== new Set(files).size) throw new Error(`lanes: ${queue.length} files left in the queue, ${launched.size} of ${files.length} started`);
   return { worst, launched };
 }
@@ -763,22 +806,47 @@ const readOr = (path) => {
   }
 };
 
-/** operations counts a file's completed operations: its reporter's tests taken up and finished, and its checkpoints. */
+/**
+ * operations counts a file's advancement (WP20 review 3, M2): its reporter's tests taken up and finished, and its
+ * finished operations (progress.mjs), each name from each place once: the same name again from the same place is
+ * not advancement, so a loop that waits on what is already true renews nothing.
+ */
 export function operations(out, progress) {
   let n = 0;
   for (const l of readOr(out).split('\n')) if (l.includes('"type":"test:dequeue"') || l.includes('"type":"test:complete"')) n++;
-  return n + readOr(progress).split('\n').filter(Boolean).length;
+  const seen = new Set();
+  for (const r of records(readOr(progress))) if (r.kind !== 'begin') seen.add(`${r.what}\0${r.where}`);
+  return n + seen.size;
 }
 
-/** lastCheckpoint is the newest checkpoint's name, or null. */
-function lastCheckpoint(text) {
-  const l = text.split('\n').filter(Boolean).at(-1);
-  if (!l) return null;
-  try {
-    return String(JSON.parse(l).what);
-  } catch {
-    return null;
+/** records reads a progress file's lines (progress.mjs); a line with no kind is a finished operation. */
+function records(text) {
+  const out = [];
+  for (const l of text.split('\n')) {
+    if (!l) continue;
+    try {
+      const r = JSON.parse(l);
+      out.push({ kind: r.kind ?? 'done', what: String(r.what), where: r.where ?? '', id: r.id ?? null });
+    } catch {}
   }
+  return out;
+}
+
+/** progressOf is what a stalled file was doing: its active operation (begun, not finished) and the last it finished. */
+export function progressOf(text) {
+  const open = [];
+  let last = null;
+  for (const r of records(text)) {
+    if (r.kind === 'begin') open.push(r);
+    else {
+      if (r.kind === 'done') last = r;
+      // Closed by its own identity (review 4, S1); a record without one, by its name.
+      const i = r.id ? open.findIndex((o) => o.id === r.id) : open.findLastIndex((o) => o.what === r.what);
+      if (i >= 0) open.splice(i, 1);
+    }
+  }
+  const at = (r) => (r ? (r.where ? `${r.what} (${r.where})` : r.what) : null);
+  return { active: at(open.at(-1) ?? null), last: at(last) };
 }
 
 /**
@@ -788,14 +856,11 @@ function lastCheckpoint(text) {
  * reparented.
  */
 export function owned(token, pid = null) {
-  const mark = `${LANE_ENV}=${token}`;
   if (existsSync('/proc/self/environ')) {
     const found = [];
     for (const d of readdirSync('/proc')) {
       if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
-      try {
-        if (readFileSync(`/proc/${d}/environ`, 'latin1').split('\0').includes(mark)) found.push(Number(d));
-      } catch {}
+      if (carries(token, Number(d))) found.push(Number(d));
     }
     return found;
   }
@@ -813,23 +878,73 @@ const isAlive = (pid) => {
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
+ * WATCH_CLOCK is the watchdog's clock and its polling (review 4, M1): now, and every(fn, ms), whose stop ends it. A
+ * test hands in its own, which moves only when the test says, so progress and expiry come in an order it chooses and
+ * no assertion depends on how the machine schedules a process.
+ */
+export const WATCH_CLOCK = {
+  now: () => Date.now(),
+  every: (fn, ms) => {
+    const t = setInterval(fn, ms);
+    return { stop: () => clearInterval(t) };
+  },
+};
+
+/** KILL_MS is how long a file's processes have after SIGKILL before they are named as survivors. */
+export const KILL_MS = 2000;
+/** CLOSE_MS is how long a stalled file's test runner has to close once its processes were ended. */
+export const CLOSE_MS = 5000;
+
+/**
+ * carries says whether process pid carries token in its environment now (Linux: /proc/pid/environ); elsewhere,
+ * where it cannot be read, true (the tree from ps is all there is).
+ */
+export function carries(token, pid) {
+  if (!existsSync('/proc/self/environ')) return true;
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0').includes(`${LANE_ENV}=${token}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * PROCESS_IO is how the lanes find, read and signal a file's processes; a test hands in its own (one that survives).
+ * A signal goes only to a process that carries the file's token at that moment (review 3, S2): a pid read in a scan
+ * and reused since by another process is read again first and left alone. What remains is the gap between that read
+ * and the kill() call itself, microseconds, for which Node has no pidfd; and the token reaches only processes that
+ * inherit their parent's environment (one started with a replacement environment is not this file's to the lanes).
+ */
+export const PROCESS_IO = {
+  owned: (token, pid) => owned(token, pid),
+  alive: (pid) => isAlive(pid),
+  kill: (pid, sig, token) => {
+    if (token !== undefined && !carries(token, pid)) return;
+    try {
+      process.kill(pid, sig);
+    } catch {}
+  },
+};
+
+/**
  * end ends every process of a file (owned): SIGTERM, then SIGKILL after grace to any left, and waits until none is
  * alive (bounded: grace, then two seconds more after SIGKILL). The escalation is awaited, never left to a timer the
  * runner might exit before. Resolves to { ended: how many it found, alive: those still alive at the end }.
  */
-export async function end(token, pid, grace) {
-  const found = owned(token, pid).filter(isAlive);
+export async function end(token, pid, grace, io = PROCESS_IO) {
+  const alive = () => io.owned(token, pid).filter((p) => io.alive(p));
+  const found = alive();
   if (!found.length) return { ended: 0, alive: [] };
-  for (const p of found) { try { process.kill(p, 'SIGTERM'); } catch {} }
-  const until = (ms) => async () => {
-    for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) if (!owned(token, pid).some(isAlive)) return true;
+  for (const p of found) io.kill(p, 'SIGTERM', token);
+  const until = async (ms) => {
+    for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) if (!alive().length) return true;
     return false;
   };
-  if (!(await until(grace)())) {
-    for (const p of owned(token, pid).filter(isAlive)) { try { process.kill(p, 'SIGKILL'); } catch {} }
-    await until(2000)();
+  if (!(await until(grace))) {
+    for (const p of alive()) io.kill(p, 'SIGKILL', token);
+    await until(KILL_MS);
   }
-  return { ended: found.length, alive: owned(token, pid).filter(isAlive) };
+  return { ended: found.length, alive: alive() };
 }
 
 /**
@@ -1031,8 +1146,15 @@ async function main() {
     // What runs gives up its passes of this state first: only its own new pass stands for it again.
     await revokeAttempt(root, p, digests);
     const results = join(work, 'results.jsonl');
-    const { worst: code, launched } = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
+    const { worst: code, launched, unclean, unstarted } = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');
+    if (unclean) {
+      // A file's processes outlived its cleanup (review 3, M3): nothing more ran, nothing is recorded, and the slot
+      // is said not to be clean. A bound may end the waiting; it cannot certify that a process died.
+      done(uncleanWords(unclean, unstarted));
+      process.exitCode = 4;
+      return;
+    }
     // The watchdog's margin, measured: each file's longest gap between two completed operations, against STALL_MS.
     const gaps = [...launched].filter(([, r]) => typeof r.gap === 'number').sort((x, y) => y[1].gap - x[1].gap);
     if (gaps.length) console.log(`end-to-end: longest gap between completed operations (the watchdog ends a file at ${STALL_MS / 1000} s): ${gaps.map(([f, r]) => `${short(f)} ${r.gap} s`).join(', ')}`);
@@ -1045,7 +1167,7 @@ async function main() {
     // A file passed only if its tests ran (account); the sweep, only if it measured the routes it had to.
     const traced = (byFile.get(SWEEP)?.pages ?? []).map(firstUrl).filter((r) => r !== null);
     const chosen = p.routes && p.run.includes(SWEEP) && !a.all ? p.routes.run : null;
-    const { passed: ok, problems } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
+    const { passed: ok, problems, stalled } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
     if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
     if (process.env.GLOWSTACK_E2E_KEEP_TRACE) execFileSync('cp', ['-r', trace, process.env.GLOWSTACK_E2E_KEEP_TRACE]);
     if (fingerprint() !== before) {
@@ -1108,9 +1230,18 @@ async function main() {
     }
     clock('recording');
     console.log(`end-to-end: took ${clock.all()}`);
-    const failed = p.run.filter((f) => !ok.includes(f));
+    const stalledFiles = p.run.filter((f) => launched.get(f)?.stalled);
+    const failed = p.run.filter((f) => !ok.includes(f) && !stalledFiles.includes(f));
     if (failed.length) console.log(`end-to-end: failed: ${failed.map(short).join(', ')}`);
+    if (stalledFiles.length) console.log(`end-to-end: stalled: ${stalledFiles.map(short).join(', ')}`);
     console.log(`end-to-end: recorded ${recorded} passes in ${root}`);
+    if (stalled.length) {
+      // A stall is its own result (stallWords): neither passed nor failed, and said first.
+      const also = problems.length || failed.length ? `; and FAILED: ${failed.length} of ${p.run.length} files did not pass${problems.length ? `:\n  ${problems.join('\n  ')}` : ''}` : '';
+      done(`end-to-end: STALLED: ${stalled.length} of ${p.run.length} files:\n  ${stalled.join('\n  ')}${also}`);
+      process.exitCode = 3;
+      return;
+    }
     if (problems.length || failed.length) {
       // Whatever the exit codes: a run that cannot show its tests ran has not passed.
       done(`end-to-end: FAILED: ${failed.length} of ${p.run.length} files did not pass${problems.length ? `; the run cannot show that every test ran:\n  ${problems.join('\n  ')}` : ''}`);

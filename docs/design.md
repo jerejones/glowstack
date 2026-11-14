@@ -1133,6 +1133,15 @@ shows:
   `loop`, `rate`, `background` and `overlay`. So a preset can retime or
   retune any cue, and Tweak on the live map edits a cue while the show
   plays. Cues get their own seeds, derived from the layer's.
+- **Brightness.** A cue's `brightness` (0–1, default 1) scales its own
+  light before it is blended onto the cues below, as a layer's brightness
+  scales its layer: `brightness: 0.4` is that cue at 40%, whatever its
+  pattern, a show inside the show included. A cue with one has it as a
+  parameter of the show's (`dusk.brightness`); a cue without one has no
+  such parameter and is drawn full. The show editor's cue panel sets it.
+  A build from before it refuses a file that has it (`unknown field
+  "brightness"`); in the data folder's `shows.saved.yaml`, that build
+  leaves the file unloaded and unwritten, with its warning.
 - **Fades** are perceptual, like breathing, and fades longer than the cue
   are shortened to meet in the middle.
 - **Mappings and targets.** A cue's mapping is a mapping id or an inline

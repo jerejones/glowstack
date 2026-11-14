@@ -433,7 +433,7 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
       if (walks === 1) entry.tabStops = stops.length;
       screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text, box }) => ({ el, text, box }));
       entry.screens.push(screen);
-      checkpoint(`sweep: ${route} at ${width} px`); // one screen measured: an operation done (progress.mjs)
+      checkpoint(`sweep: ${route} at ${width} px, ${label(width, setting)}`); // one screen measured, each its own name (progress.mjs)
     };
     if (boot) await measure(w.width, w.minTarget, boot);
     else {
