@@ -81,6 +81,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'app/LookDialogs.tsx looks.restore go': "a press: the restore dialog's Restore original brings back the config file's version; the house keeps what it wears",
   'phone/TryOn.tsx looks.save save': "a press: the try-on's save dialog keeps its sentence in Looks, naming the try-on's version shown (decision 19), and changes no light",
   'app/lock.ts tryon.add addTryOn': 'a press: a look chosen in Looks for "Try another look with it" adds a sentence to the try-on',
+  'workshop/MarkSwitch.tsx controller.mark_off mark': "a press: the Expected to be off switch keeps a note for Glowstack in places.yaml; it switches nothing, sends nothing to a controller and changes no light (E5.5)",
   'app/lock.ts tryon.drop dropTryOn': "a press: a sentence's X takes it out of the try-on",
 };
 

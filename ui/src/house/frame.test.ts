@@ -59,3 +59,13 @@ test('a whole-house frame of 27,711 lights is one pass of 83,133 bytes, and the 
   assert.equal(applyFrame(colors, colors.slice(), ranges), false);
   console.log(`# applyFrame on ${n} lights (${n * 3} bytes): ${per.toFixed(3)} ms a frame (informational)`);
 });
+
+test('a view paints each light in its strip ink, dims the strips not chosen, and leaves the rest off', async () => {
+  const { inkColors, inkOf, DIM } = await import('./frame.ts');
+  const strip = Uint16Array.from([0, 0, 1, 0xffff, 2]);
+  const colors = new Uint8Array(15).fill(9);
+  inkColors(colors, strip, [{ rgb: [200, 100, 0], dim: false }, { rgb: [100, 100, 100], dim: true }, null]);
+  assert.deepEqual([...colors], [200, 100, 0, 200, 100, 0, 30, 30, 30, 0, 0, 0, 0, 0, 0]);
+  assert.equal(DIM, 0.3);
+  assert.equal(inkOf(null), null);
+});

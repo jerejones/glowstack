@@ -1,0 +1,261 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Workshop (WP15: slices W1, W4, W2a, W2b), end to end on the large
+// site with its fakes and one controller stopped: jobs O1 (a controller
+// stopped, found from the phone and from a desk) and O3 (which controller
+// and output feed a strip), and one rendered read for each rule its unit
+// tests hold (workshop/health.test.ts, views/wiring.test.ts, the key
+// table's 'view' row, the tab bar's tabsFor).
+//
+// Why a file of its own: no other file starts a server whose fakes leave
+// a controller unstarted, and the jobs need it from Glowstack's first check
+// (the engine checks a controller once a minute; the first check is at
+// the start, so nothing here waits on that clock). One server, one
+// browser, a page at a time. Nothing here changes the lights: the one
+// command it sends, controller.mark_off, is a note (and is put back).
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chrome, glowctlBin, goto, playwright, startGlowstack } from './harness.mjs';
+
+describe('the Workshop', { concurrency: 1 }, () => {
+  const pw = playwright();
+  const skip = pw ? false : 'PLAYWRIGHT is not set';
+  const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const DESK = { viewport: { width: 1440, height: 900 } };
+  let browser, gs;
+
+  before(async () => {
+    if (skip) return;
+    // awning feeds working strips, so stopped it is "not answering" (E5), first in every list.
+    gs = await startGlowstack(undefined, { fakes: true, stopped: ['awning'] });
+    browser = await chrome(pw);
+    console.error(`workshop: ${browser.gl.line}`);
+  });
+  after(async () => {
+    await browser?.close();
+    await gs?.stop();
+  });
+
+  async function open(opts, path) {
+    const ctx = await browser.newContext(opts);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await goto(page, `${gs.url}/v2/${path}`);
+    return { page, ctx, errors };
+  }
+
+  test('O1 on the phone: the Workshop tab, the card, the stopped controller first with what is known, never dark; the mark is a note', { skip }, async () => {
+    const { page, ctx, errors } = await open(PHONE, '');
+    try {
+      // W1: the tab appears (a new phone shows the owner's tools).
+      const tabs = page.getByRole('navigation', { name: 'Tabs' }).getByRole('link');
+      assert.deepEqual(await tabs.allInnerTexts(), ['Tonight', 'Looks', 'Workshop']);
+      await page.getByRole('link', { name: 'Workshop' }).click();
+      // W1 (review 1, S6): the Workshop is subtitled for whom it is.
+      await page.locator('main header', { hasText: 'The owner’s tools' }).waitFor();
+      const card = page.locator('[data-need="not_answering"]');
+      await card.waitFor();
+      assert.match(await card.innerText(), /^Awning is not answering\n/);
+      await card.click();
+      await page.waitForURL(/workshop\/health\/controllers\?row=awning$/);
+      const row = page.locator('[data-row="awning"][data-open]');
+      await row.waitFor();
+      // First in the list, its open row says what is known.
+      assert.equal(await page.locator('[data-row]').first().getAttribute('data-row'), 'awning');
+      const words = await row.innerText();
+      for (const w of ['Not answering for', 'Last answered', 'Strips it feeds', 'Awning slat 1', 'and 4 more', 'Light state unknown', 'Expected to be off', 'It switches nothing.'])
+        assert.ok(words.includes(w), `the open row says ${w}`);
+      // Nothing on the screen says the lights are dark.
+      assert.doesNotMatch(await page.locator('main').innerText(), /\bdark\b/i);
+      // The key names the marks on the screen, not answering first.
+      assert.equal(await page.getByRole('list', { name: 'Key' }).locator('li').first().innerText(), 'Not answering');
+
+      // The mark: a note. Switched on, the controller reads "Powered off · expected" and leaves Needs you; switched off again, as it was.
+      const sw = row.getByRole('switch', { name: 'Expected to be off' });
+      await sw.click();
+      await page.locator('[data-row="awning"]', { hasText: 'Powered off · expected' }).waitFor();
+      await page.locator('[data-row="awning"] [role="switch"][aria-checked="true"]').waitFor();
+      await page.locator('[data-row="awning"] [role="switch"]').click();
+      await page.locator('[data-row="awning"]', { hasText: 'Not answering for' }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('W1: Hide owner tools on this phone hides the tab; ?tools=off shows the hidden state', { skip }, async () => {
+    const { page, ctx } = await open(PHONE, 'workshop');
+    try {
+      await page.getByRole('button', { name: /Hide owner tools on this phone/ }).click();
+      await page.waitForURL(/\/v2\/$/);
+      const tabs = page.getByRole('navigation', { name: 'Tabs' }).getByRole('link');
+      await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 2);
+      assert.deepEqual(await tabs.allInnerTexts(), ['Tonight', 'Looks']);
+      await goto(page, `${gs.url}/v2/device?tools=on`);
+      await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 3);
+      await goto(page, `${gs.url}/v2/?tools=off`);
+      await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Tabs"] a').length === 2);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('O1 at a desk: the studio\'s Workshop button, the signal picture with the stopped controller first, its row; 13 px for words in sentence case', { skip }, async () => {
+    const { page, ctx, errors } = await open(DESK, '');
+    try {
+      await page.getByRole('banner').getByRole('link', { name: 'Workshop' }).click();
+      await page.waitForURL(/\/v2\/workshop$/);
+      const first = page.locator('[data-controller]').first();
+      await first.waitFor();
+      assert.equal(await first.getAttribute('data-controller'), 'awning');
+      assert.equal(await first.getAttribute('data-state'), 'not_answering');
+      await page.locator('[data-need="not_answering"]').click();
+      await page.locator('[data-controller="awning"] [aria-expanded="true"]').waitFor();
+      const words = await page.locator('[data-controller="awning"]').innerText();
+      assert.ok(words.includes('Light state unknown') && words.includes('Last answered'));
+      assert.doesNotMatch(await page.locator('main').innerText(), /\bdark\b/i);
+      // W4 (R6): at a desk only labels in capitals may be 12 px; every other word on the page is 13 px or more.
+      const small = await page.evaluate(() => {
+        const out = [];
+        const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent.trim()) continue;
+          const el = n.parentElement;
+          const cs = getComputedStyle(el);
+          if (el.closest('[aria-hidden="true"]') && cs.textTransform !== 'uppercase' && el.closest('svg')) continue;
+          if (parseFloat(cs.fontSize) < 13 && cs.textTransform !== 'uppercase') out.push(`${n.textContent.trim().slice(0, 30)} (${cs.fontSize})`);
+        }
+        return out;
+      });
+      assert.deepEqual(small, []);
+      // Review 1, M2: a tile's page at a desk is that tile's, with its row open: Power on a controller opens its outputs,
+      // Strips on "Not wired yet" its strips.
+      await goto(page, `${gs.url}/v2/workshop/health/power?row=porch`);
+      const power = page.locator('[data-detail="power"] [data-row="porch"][data-open]');
+      await power.waitFor();
+      assert.match(await power.innerText(), /Output 1\n[\d.]+ of [\d.]+ A/);
+      assert.equal(await power.locator('[class*="bar"]').count() > 0, true, 'each output with its bar');
+      await goto(page, `${gs.url}/v2/workshop/health/strips?row=not_wired`);
+      const strips = page.locator('[data-detail="strips"] [data-row="not_wired"][data-open]');
+      await strips.waitFor();
+      assert.match(await strips.innerText(), /^Not wired yet\n\d+ strips[\s\S]*Its strips\n/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('O3: the Wiring view answers what feeds a strip, on the phone and at a desk; the view draws its ink and asks for no frames', { skip }, async () => {
+    // The phone: a controller's row opens to its strips, a strip's to its card.
+    const phone = await open(PHONE, 'workshop/views/wiring?controller=porch');
+    try {
+      const { page } = phone;
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      await page.locator('[data-strip="porch-rail-sw"] button').click();
+      const cardText = await page.locator('[data-strip="porch-rail-sw"]').innerText();
+      assert.match(cardText, /Fed by\nPorch, output 1\nThe controller’s lights 300 to 539 \(its own numbers, from 0\)\. Data comes in at its light 1 \(the strip’s numbers, from 1\)\./);
+      // View mode: no frame is asked for, and a strip is drawn in its controller's color; another controller's stepped down.
+      assert.equal(await page.evaluate(() => window.glowstack.frames()), null);
+      const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+      const at = (id) => site.strips.find((s) => s.id === id).first;
+      const ink = await page.evaluate(({ a, b }) => {
+        const h = window.glowstack.house();
+        const css = getComputedStyle(document.documentElement);
+        return { porch: h.colorAt(a), shed: h.colorAt(b), wire8: css.getPropertyValue('--wire-8'), wire1: css.getPropertyValue('--wire-1') };
+      }, { a: at('porch-rail-sw'), b: at('shed-eave-south') });
+      const hex = (s) => [1, 3, 5].map((i) => parseInt(s.trim().slice(i, i + 2), 16));
+      assert.deepEqual(ink.porch, hex(ink.wire8), 'Porch is controller 8, at full strength');
+      assert.deepEqual(ink.shed, hex(ink.wire1).map((c) => Math.round(c * 0.3)), 'Shed low, not chosen, stepped down');
+      // Review 1, M1: Wiring says what Health says of a stopped controller, and its strip's card does not say what it shows.
+      const row = page.locator('[data-controller="awning"]');
+      await row.locator('button').first().click();
+      assert.match(await row.locator('button').first().innerText(), /Not answering for \d+ min|Not answering for less than a minute/);
+      const ai = site.controllers.findIndex((c) => c.id === 'awning');
+      const working = site.strips.find((x) => x.controller === ai && x.condition === 'working').id;
+      const stripRow = row.locator(`[data-strip="${working}"]`);
+      await stripRow.locator('button').click();
+      // What the server's light path says for it: unknown, with its reason; nothing said to be sent (review 2, M1).
+      const words = await stripRow.innerText();
+      assert.match(words, /Showing now\nLight state unknown\nWhat it shows is not known: Glowstack can't reach the controller\./);
+      assert.doesNotMatch(words, /sending it/);
+      // The key names the controllers' states that are on the screen, and no other.
+      const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
+      const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
+      assert.deepEqual([...keyed].sort(), [...shown].sort());
+    } finally {
+      await phone.ctx.close();
+    }
+    // The desk: the keyboard walks the strips; the strip it is on is pointed at, Enter keeps it, Escape lets go, then ends the walk.
+    const desk = await open({ viewport: { width: 1024, height: 768 } }, 'workshop/views/wiring');
+    try {
+      const { page, errors } = desk;
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      const card = page.locator('[data-card]');
+      await page.locator('[data-side="front"] canvas').focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('[data-card]')?.dataset.card !== '');
+      assert.match(await card.innerText(), /^YOU POINTED AT\n/i);
+      const strip = await card.getAttribute('data-card');
+      await page.keyboard.press('Enter');
+      assert.match(await card.innerText(), /^YOU CHOSE\n/i);
+      assert.match(await card.innerText(), /Fed by/);
+      await page.keyboard.press('Escape');
+      assert.equal(await card.getAttribute('data-card'), strip, 'let go: still pointed at by the keyboard');
+      assert.match(await card.innerText(), /^YOU POINTED AT\n/i);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('[data-card]')?.dataset.card === '');
+      // Review 1, S4: the page is ready only while both views are drawn; the front's context lost, it is not, until restored and drawn again.
+      await page.waitForFunction(() => window.glowstack.ready());
+      await page.evaluate(() => {
+        const gl = document.querySelector('[data-side="front"] canvas').getContext('webgl2');
+        const ext = gl.getExtension('WEBGL_lose_context');
+        ext.loseContext();
+        window.__restore = () => ext.restoreContext();
+      });
+      // The loss is told as an event: wait on what ready says then.
+      await page.waitForFunction(() => window.glowstack.notReady() === 'a view is not drawn yet');
+      await page.evaluate(() => window.__restore());
+      await page.waitForFunction(() => window.glowstack.ready());
+      // Review 1, S1: after a pick, history to another address shows what that address names.
+      await page.locator('[data-controller="porch"]').click();
+      await page.locator('[data-controller="porch"][aria-pressed="true"]').waitFor();
+      await page.evaluate(() => { history.pushState(null, '', 'workshop/views/wiring?controller=tower-base'); dispatchEvent(new PopStateEvent('popstate')); });
+      await page.locator('[data-controller="tower-base"][aria-pressed="true"]').waitFor();
+      assert.equal(await page.locator('[data-controller][aria-pressed="true"]').count(), 1, 'only the controller the address names');
+      // The key wraps and never clips from 1024 px (W2b).
+      const legend = await page.evaluate(() => {
+        const ul = document.querySelector('main ul[aria-label="Key"]');
+        return { scroll: ul.scrollWidth, client: ul.clientWidth };
+      });
+      assert.ok(legend.scroll <= legend.client, `the key fits: ${JSON.stringify(legend)}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  test('review 2, M1: with the whole house at 0%, a strip\'s card says what the light path says, not the look at its own brightness', { skip }, async () => {
+    const glowctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { encoding: 'utf8' });
+    glowctl('push', '--id', 'e2e-hearth', 'porch-rail', 'hearth-glow', 'fade_in=0');
+    glowctl('bri', '0');
+    const { page, ctx, errors } = await open(PHONE, 'workshop/views/wiring?strip=porch-rail-west');
+    try {
+      const card = page.locator('[data-strip="porch-rail-west"]');
+      // Wait on the answer itself: until a frame is measured after the change the server says it does not know
+      // yet (decision 20), and the card says so; the card asks again as the house's measured figures move on.
+      await page.waitForFunction(() => /Showing now\nNone of its lights is lit\n/.test(document.querySelector('[data-strip="porch-rail-west"]')?.innerText ?? ''));
+      const words = await card.innerText();
+      assert.match(words, /Showing now\nNone of its lights is lit\n[^\n]*Dimmers: the whole house is at 0%/);
+      assert.doesNotMatch(words, /Hearth glow, at|at 100%|sending it/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      glowctl('bri', '1');
+      glowctl('rm', 'e2e-hearth');
+    }
+  });
+});

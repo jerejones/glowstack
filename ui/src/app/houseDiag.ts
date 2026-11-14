@@ -18,6 +18,8 @@ export interface FrameNote {
 export interface HouseDiag {
   /** What the house shows: the picture, the list instead (no WebGL, no positions, a failure), or still loading. */
   state: 'loading' | 'drawn' | 'fallback';
+  /** It is a Workshop view (W2a): it draws its answer, never a frame. */
+  view: boolean;
   why: string | null;
   stats(): HouseStats | null;
   looks(): readonly StripLook[];
@@ -34,12 +36,24 @@ export interface HouseDiag {
   pick(x: number, y: number): { strip: number | null; pixel: number } | null;
 }
 
-let current: HouseDiag | null = null;
+// Every picture of the house mounted now, oldest first: a desk's view draws two (review 1, S4).
+const all: HouseDiag[] = [];
 
-export function setHouseDiag(d: HouseDiag | null): void {
-  current = d;
+/** addHouseDiag registers a mounted picture; the function it returns takes it off. */
+export function addHouseDiag(d: HouseDiag): () => void {
+  all.push(d);
+  return () => {
+    const i = all.indexOf(d);
+    if (i >= 0) all.splice(i, 1);
+  };
 }
 
+/** houseDiag is the newest picture mounted, or null. */
 export function houseDiag(): HouseDiag | null {
-  return current;
+  return all.at(-1) ?? null;
+}
+
+/** houseDiags is every picture mounted now. */
+export function houseDiags(): readonly HouseDiag[] {
+  return all.slice();
 }

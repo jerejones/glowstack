@@ -117,3 +117,13 @@ test('a route whose query keys are all left out is listed once, never as "path?"
   assert.deepEqual(paths.filter((p) => p.endsWith('?')), []);
   assert.ok(paths.some((p) => p.startsWith('place/')), 'a place is still listed');
 });
+
+test('WP15 review 1, M4: Health\'s Controllers is listed with the busiest controller\'s row open, so an open row is measured', () => {
+  const src = normalize({
+    site: { places: [{ id: 'porch', name: 'Porch' }], strips: [{ id: 'porch-rail', name: 'Porch rail' }], controllers: [{ id: 'unassigned-1', unassigned: true, strips: [1, 2, 3, 4] }, { id: 'shed', strips: [0] }, { id: 'awning', strips: [1, 2] }] },
+    layers: {}, presets: {}, effects: {},
+  });
+  assert.equal(src.controller, 'awning');
+  assert.ok(concretePaths(src).includes('workshop/health/controllers?row=awning'));
+  assert.ok(!concretePaths({ ...SRC }).some((p) => p.includes('?row=')), 'no controller, no open row');
+});

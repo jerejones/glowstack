@@ -18,7 +18,7 @@ import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
-import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
+import { heading, parentPath, ROUTES, tileOf, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape, Waiting } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
@@ -52,6 +52,10 @@ const TimeRows = later(() => import('./TryOn.tsx').then((m) => m.TimeRows), NotL
 const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlacePicker), NotLoaded);
 const PlaceScreen = later(() => import('./Place.tsx').then((m) => m.PlaceScreen), NotLoaded);
 const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotLoaded);
+// The Workshop (W1, W2a): its own chunk, loaded when its tab is first opened.
+const Workshop = later(() => import('../workshop/Workshop.tsx').then((m) => m.Workshop), NotLoaded);
+const HealthDetail = later(() => import('../workshop/HealthDetail.tsx').then((m) => m.HealthDetail), NotLoaded);
+const PhoneWiring = later(() => import('../workshop/views/PhoneWiring.tsx').then((m) => m.PhoneWiring), NotLoaded);
 const Dimmers = later(() => import('../app/Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
 // A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
@@ -92,7 +96,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
   let screen;
   let sheet = null;
   let tabs = true;
-  let tab: 'tonight' | 'looks' | undefined;
+  let tab: 'tonight' | 'looks' | 'workshop' | undefined;
 
   if (page.kind !== 'page') {
     screen = <NotFound page={page} shell="phone" />;
@@ -119,6 +123,30 @@ export function PhoneShell({ loc }: { loc: Location }) {
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
               <ThisPhone />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'workshop') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <Workshop />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'health') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <HealthDetail key={m.params.tile} tile={tileOf(m.params.tile ?? '') ?? 'controllers'} row={m.query.row} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'view' && m.params.view === 'wiring') {
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <PhoneWiring key={loc.search} query={m.query} />
             </Suspense>
           );
           break;

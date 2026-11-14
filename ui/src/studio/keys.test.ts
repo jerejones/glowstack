@@ -36,7 +36,7 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -167,7 +167,8 @@ test('review 1, M4: on a button in the bar\'s panel, Escape closes the bar, Ctrl
 
 test('D4: Ctrl K goes to the bar from anywhere but an open menu or dialog', () => {
   for (const c of contexts()) {
-    for (const w of WHERES) assert.equal(keyFor('CtrlK', w, c), w === 'menu' ? 'native' : 'openBar', w);
+    // A Workshop view has no command bar (W2b).
+    for (const w of WHERES) assert.equal(keyFor('CtrlK', w, c), w === 'menu' || w === 'view' ? 'native' : 'openBar', w);
     // In the bar every key is the bar's: none reaches the house.
     for (const k of KEYS) {
       if (k === 'CtrlK' || (k === 'SpaceUp' && c.holding)) continue;
@@ -180,12 +181,12 @@ test('D5: on the house the arrows walk the strips, Enter chooses the one the key
   const quiet: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
   for (const c of contexts()) {
     assert.equal(keyFor('Arrow', 'house', c), 'walk');
-    for (const w of WHERES) if (!['house', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
+    for (const w of WHERES) if (!['house', 'view', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
     if (c.walking) assert.equal(keyFor('Enter', 'house', c), 'choose', 'Enter on a strip chooses, with or without something waiting');
   }
   assert.equal(keyFor('Enter', 'house', { ...quiet, waiting: true, canPutOn: true }), 'putOn', 'on the house with no strip, Enter has no other job');
   // Review 1, S2: Ctrl and an arrow turn and tilt the picture; anywhere else they are the focused control's (a word in a field).
-  for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' ? 'turn' : 'native', w);
+  for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' || w === 'view' ? 'turn' : 'native', w);
   assert.equal(keyFor('Escape', 'house', { ...quiet, walking: true, place: true }), 'widen', 'a chosen place widens a rung');
   assert.equal(keyFor('Escape', 'none', { ...quiet, place: true }), 'widen');
   assert.equal(keyFor('Escape', 'house', { ...quiet, walking: true }), 'endWalk');
@@ -244,4 +245,19 @@ test('where the keyboard is, from the focused element', () => {
   assert.equal(whereOf({ tag: 'div', role: 'slider' }), 'value');
   assert.equal(whereOf({ tag: 'button', inMenu: true }), 'menu');
   assert.equal(whereOf({ tag: 'input', type: 'text', inMenu: true }), 'menu');
+});
+
+test('W2b: the house in a view changes nothing; arrows walk, Enter keeps the strip and never widens, Escape lets go then ends the walk', () => {
+  for (const c of contexts()) {
+    for (const k of KEYS) {
+      const a = keyFor(k, 'view', c);
+      assert.ok(!['putOn', 'undo', 'discard', 'holdStart', 'openBar', 'choose', 'widen'].includes(a), `${k} in a view gives ${a}`);
+    }
+    assert.equal(keyFor('Arrow', 'view', c), 'walk');
+    assert.equal(keyFor('CtrlArrow', 'view', c), 'turn');
+    assert.equal(keyFor('Enter', 'view', c), c.walking ? 'keep' : 'native');
+    assert.equal(keyFor('Escape', 'view', c), c.chosen ? 'unchoose' : c.walking ? 'endWalk' : 'native');
+  }
+  assert.equal(whereOf({ tag: 'canvas', house: true, view: true }), 'view');
+  assert.equal(whereOf({ tag: 'canvas', house: true }), 'house');
 });

@@ -51,6 +51,7 @@ export type Where =
   | 'button' // a button, link, switch, chip, tile, swatch, a look in Looks (Space and Enter press it)
   | 'value' //  a slider, a brightness strip, a dial: Left and Right are its own
   | 'house' //  the picture of the house
+  | 'view' //   the picture of the house in a Workshop view (W2b): it chooses what to show and changes nothing
   | 'menu' //   inside an open menu, list, popover or dialog
   | 'names' //  a place's or a zone's name over the stack's columns (D3a): the stack's one Tab stop
   | 'row' //    a look's row in the stack, not chosen (D3a)
@@ -81,7 +82,8 @@ export type Action =
   | 'endWalk' // the keyboard leaves the strip it was walking (D5)
   | 'stackArrow' // in the stack (D3a): Left and Right along the names, Up and Down between them and the rows, Left and Right in the chosen row move the chosen place
   | 'takeOff' //  the chosen row's look comes off the house (Delete on its own row; one step for Undo)
-  | 'rowMenu'; // the row the keyboard is on is chosen and its menu opens, about the chosen place (the menu key, Shift F10)
+  | 'rowMenu' // the row the keyboard is on is chosen and its menu opens, about the chosen place (the menu key, Shift F10)
+  | 'keep'; //   in a view, the strip the keyboard is on is kept: its card stays on it (W2b). It never widens
 
 /** What the screen holds that changes what a key does. */
 export interface Context {
@@ -150,6 +152,16 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
   // The house (D5): arrows walk the strips; Enter chooses the strip the keyboard is on, else it is Put on's;
   // Escape, after what is waiting, widens the chosen place a rung. Shift and an arrow, plus, minus and 0 are the picture's own.
   house: { Enter: (c) => (c.walking ? 'choose' : (putOnKey as (c: Context) => Action)(c)), CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: hold, SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'walk', CtrlArrow: 'turn', Menu: 'native' },
+  // The house in a view (W2b, the review's N2): a view changes no light, so no key here reaches the house.
+  // The arrows walk the strips, and the strip the keyboard is on counts as pointed at (its card shows it);
+  // Enter keeps it, and never widens to its place or zone as the studio's choosing key does; Escape lets
+  // go of the kept strip, then leaves the walk, one step a press. Ctrl Z is the page's own (nothing here
+  // to undo; it never falls through to the house), Ctrl K has no bar to open, Space holds nothing.
+  view: {
+    Enter: (c) => (c.walking ? 'keep' : 'native'), CtrlEnter: 'native', CtrlZ: 'native',
+    Escape: (c) => (c.chosen ? 'unchoose' : c.walking ? 'endWalk' : 'native'),
+    Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'walk', CtrlArrow: 'turn', Menu: 'native',
+  },
   // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl K and Ctrl Enter
   // too, and Space and Enter choose its item; Delete does nothing (D5, by platform habit).
   menu: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', Menu: 'native' },
@@ -187,7 +199,7 @@ export function enterHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
+export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'view', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
 export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow', 'CtrlArrow', 'Menu'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
@@ -200,6 +212,8 @@ export interface FocusFacts {
   contentEditable?: boolean;
   /** It is the picture of the house. */
   house?: boolean;
+  /** It is the picture of the house in a Workshop view. */
+  view?: boolean;
   /** It is inside an open menu, list box, popover or dialog. */
   inMenu?: boolean;
   /** It is the command bar's field. */
@@ -227,7 +241,7 @@ export function whereOf(f: FocusFacts | null): Where {
     if (TEXT_TYPES.has(t)) return 'text';
     return 'button';
   }
-  if (f.house) return 'house';
+  if (f.house) return f.view ? 'view' : 'house';
   if (f.role === 'slider') return 'value';
   if (f.role === 'textbox' || f.role === 'searchbox' || f.role === 'combobox') return 'text';
   if (f.tag === 'button' || f.tag === 'a' || (f.role && BUTTON_ROLES.has(f.role))) return 'button';
