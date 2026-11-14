@@ -159,10 +159,11 @@ test('the radii are the scale the mockups use', () => {
 
 // The one named exception to the six (P6b): Eyes up's number, 96 px, and its percent sign, 44 px,
 // read at arm's length in the street. Decided in that slice, used nowhere else.
-const EYES = ['--type-eyes-size', '--type-eyes-line', '--type-eyespct-size', '--type-eyespct-line'];
+// The second (W3a, as P6b's): Calibrate's pad numerals, 34 and 20 px, read with one thumb in the dark.
+const EYES = ['--type-eyes-size', '--type-eyes-line', '--type-eyespct-size', '--type-eyespct-line', '--type-pad-size', '--type-pad-line', '--type-pad10-size', '--type-pad10-line'];
 
-test('the named exception: Eyes up\'s number and its percent sign, in rem', () => {
-  assert.deepEqual(EYES.map((k) => tokens.get(k)), ['6rem', '6.25rem', '2.75rem', '2.75rem']);
+test('the named exceptions: Eyes up\'s number and its percent sign, and Calibrate\'s pad numerals, in rem', () => {
+  assert.deepEqual(EYES.map((k) => tokens.get(k)), ['6rem', '6.25rem', '2.75rem', '2.75rem', '2.125rem', '2.5rem', '1.25rem', '1.5rem']);
 });
 
 test('six type styles, in rem, none under 12 px, three weights', () => {

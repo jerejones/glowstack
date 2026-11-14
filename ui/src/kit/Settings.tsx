@@ -174,7 +174,7 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
  * cancelled it, the link lost, the button inert or gone) stops the hold.
  * A key's press has no pointer and no timer: keys repeat by themselves.
  */
-function usePressRepeat(step: (report: Taken) => void, disabled: boolean, take: () => Taken, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
+export function usePressRepeat(step: (report: Taken) => void, disabled: boolean, take: () => Taken, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
   // Its subject (decision 31): one for the instance's whole life, so the latest step it calls always steps what
   // the control names; another (a band removed, another look) is another instance, whose unmount ends the hold.
   useSubject('usePressRepeat');

@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
@@ -90,7 +91,7 @@ func TestALongDragHoldsNothingPerChange(t *testing.T) {
 			level := 0.3 + 0.5*math.Abs(math.Sin(float64(k)/40))
 			k++
 			args := &LookChange{Look: id, Settings: map[string]any{"brightness": level}}
-			if _, refused := u.do("look.change", commandTable["look.change"], req, args, fmt.Sprint(level), journal.API, u.clock.ms()); refused != nil {
+			if _, refused := u.do(context.Background(), "look.change", commandTable["look.change"], req, args, fmt.Sprint(level), journal.API, u.clock.ms()); refused != nil {
 				t.Fatalf("change %d: %+v", k, *refused)
 			}
 		}

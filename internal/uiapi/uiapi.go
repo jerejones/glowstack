@@ -116,10 +116,11 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.commandTable = maps.Clone(commandTable)
+		u.idWait = commandMaxAge // a command older can't be done: past it a waiter can't learn more by waiting
 		u.timers = clock.TimersOf(a.Clock)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
-		u.memory = sessionMemory{u.sessions}
+		u.memory = sessionMemory{t: u.sessions, waits: &u.hooks.idWaits}
 		u.clock = serverClock{start: time.Now(), skew: new(atomic.Int64), frozen: new(atomic.Int64)}
 		// A sample also measures what each look did to each light, which
 		// house reads (E3c.3).
@@ -148,6 +149,11 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub.everySecond = u.health.sample
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
+		// Each change of the session a screen sees is listed at its marking
+		// point, with who made it (a system source where no screen did: the
+		// lease, a reload) and what it touched (WP17 review 3, N1), so
+		// another screen's pad ends when the light is stopped under it.
+		u.cal.OnWrite(u.calWrote)
 		s.Go(u.cal.Run)
 		u.startSchedule()
 		s.Go(u.schedRun)
@@ -198,6 +204,9 @@ type ui struct {
 	// package's, copied: a test may replace one on its own ui).
 	commandTable map[string]command
 	hooks        hooks
+	// idWait bounds how long a sending of an id waits for another of it
+	// being done (takeID); a test shortens it.
+	idWait time.Duration
 	// timers are the app clock's: the system's, but for tests.
 	timers   clock.Timers
 	files    fs.FS
@@ -419,4 +428,11 @@ func buildVersion() string {
 		rev += "-dirty"
 	}
 	return rev
+}
+
+// calWrote lists a change of the calibration session for the screens, at
+// its marking point (calibrate.Manager.OnWrite): who made it and what it
+// touched.
+func (u *ui) calWrote(w calibrate.Write) {
+	u.hub.touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
 }

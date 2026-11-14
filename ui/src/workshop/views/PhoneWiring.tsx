@@ -14,6 +14,9 @@ import { Button } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
 import { Link } from '../../app/Link.tsx';
 import { Heading } from '../../app/Screens.tsx';
+import { navigate } from '../../app/router.ts';
+import { Button as KitButton } from '../../kit/Button.tsx';
+import { calibrateIt, SAY as SAY_CAL } from '../calibrate/cal.ts';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
@@ -83,7 +86,16 @@ export function WiringLegend({ unassigned, states }: { unassigned: boolean; stat
 export function StripCard({ site, strip, health, progress, lead }: { site: Site; strip: number; health: Health | null; progress: readonly Corners[] | null; lead?: CardLead }) {
   const id = site.strips?.[strip]?.id;
   const claim = useClaim(id ? `strip=${encodeURIComponent(id)}` : null);
-  return <CardLines lines={card(site, strip, claim, health, progress, lead)} />;
+  const cal = calibrateIt(progress?.find((p) => p.run === id));
+  return (
+    <>
+      <CardLines lines={card(site, strip, claim, health, progress, lead)} />
+      {/* "Calibrate it" opens Calibrate idle, aimed at this strip: an address; it lights nothing (W2b). */}
+      <KitButton tone="quiet" size="md" disabled={cal.reason} trail="right" data-calibrate-it onPress={() => cal.to && navigate(cal.to)}>
+        {SAY_CAL.link} it
+      </KitButton>
+    </>
+  );
 }
 
 /** openFor is what the address opens: a controller (?controller=), or a strip and its controller (?strip=). */

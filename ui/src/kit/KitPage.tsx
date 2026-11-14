@@ -14,6 +14,7 @@
 // Under the controls is the token and type specimen (F1b), measured from
 // the rendered page.
 
+import { CalibrateKinds } from '../workshop/calibrate/KitCalibrate.tsx';
 import { Subject } from './subject.ts';
 import { SubjectKinds } from './KitSubjects.tsx';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -909,6 +910,7 @@ function Kit() {
       <HandleKinds />
       <Specimen />
       <SubjectKinds />
+      <CalibrateKinds />
     </main>
   );
 }

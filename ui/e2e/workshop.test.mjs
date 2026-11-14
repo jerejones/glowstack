@@ -731,6 +731,210 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // Job O2 (WP17: W3a, W3b, W8; review 1), end to end on the fakes: every way in arrives idle and sends nothing; the
+  // warm Start is the first press that lights anything; a mark moved and a corner confirmed move the pattern on the
+  // fake; the phone and the desk are one session, each moved on at once by the other's confirm; a problem answer ends
+  // back on the walk and says what it did; moving among Calibrate's screens ends nothing; a corner measured again from
+  // progress by strip returns there; every Calibrate button on the phone is 56 px or more at 100% and 130% text,
+  // wall photo mode's included; owner tools off keeps a phone out by its address; leaving ends nothing and Stop ends
+  // the light. Every wait is bounded (within; each read of the server has its own timeout). Its cost, measured alone:
+  // about 9 s on this file's one server.
+  test('O2: Calibrate arrives idle, lights from Start, moves the fake, one session on the phone and the desk, Stop ends it', { skip }, async () => {
+    const get = async (url) => {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      return res;
+    };
+    const site = await (await get(`${gs.url}/api/ui/v1/site`)).json();
+    const cal = async () => (await get(`${gs.url}/api/v1/calibration`)).json();
+    /** px is what the fake shows at controller index idx of controller id, as [r, g, b]. */
+    const px = async (id, idx) => {
+      const i = site.controllers.findIndex((c) => c.id === id);
+      const res = await get(`http://127.0.0.1:${gs.fakeBase + i}/frame`);
+      const ch = Number(res.headers.get('X-Channels')) || 3;
+      const b = new Uint8Array(await res.arrayBuffer());
+      return [b[idx * ch] ?? 0, b[idx * ch + 1] ?? 0, b[idx * ch + 2] ?? 0];
+    };
+    const white = ([r, g, b]) => r > 40 && Math.abs(r - g) < 20 && Math.abs(r - b) < 20;
+    /** until polls the server (not the page) for a condition, every read with its own timeout, the whole bounded by within. */
+    const until = (page, what, fn, ms = 10_000) =>
+      within(page, what, (async () => {
+        for (;;) {
+          if (await fn()) return;
+          await new Promise((ok) => setTimeout(ok, 100));
+        }
+      })(), ms);
+    /** a page with what it sends recorded from before it loads. */
+    const opened = async (opts, path) => {
+      const ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      const sent = [];
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.on('request', (r) => {
+        if (r.url().includes('/api/ui/v1/do/')) sent.push(r.url().split('/do/')[1]);
+      });
+      await goto(page, `${gs.url}/v2/${path}`);
+      return { ctx, page, sent, errors };
+    };
+    const small = async (page, what) => {
+      const under = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-calibrate] button, dialog[open] button')]
+          .filter((b) => b.getClientRects().length > 0)
+          .map((b) => ({ name: (b.getAttribute('aria-label') ?? b.innerText).slice(0, 40), h: Math.round(b.getBoundingClientRect().height) }))
+          .filter((b) => b.h < 56),
+      );
+      assert.deepEqual(under, [], `every Calibrate button is 56 px or more (${what})`);
+    };
+    const bothSizes = async (page, what) => {
+      await small(page, `${what}, 100%`);
+      await page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
+      await small(page, `${what}, 130% text`);
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+    };
+
+    // Owner tools off: the address shows that Calibrate is not here, with no Start and no watch of the session.
+    const household = await opened(PHONE, 'workshop/calibrate?tools=off');
+    try {
+      await within(household.page, 'the tools-off screen', household.page.locator('[data-calibrate="tools-off"]').waitFor());
+      assert.equal(await household.page.getByRole('button', { name: /lights the real house/ }).count(), 0);
+      assert.deepEqual(household.sent, []);
+    } finally {
+      await household.ctx.close();
+    }
+
+    assert.equal((await cal()).lighting, false, 'the session starts idle');
+    const phone = await opened(PHONE, 'workshop?tools=on');
+    try {
+      // The Workshop's Calibrate row, one of its three forms; opening it sends nothing and lights nothing.
+      const row = phone.page.getByRole('link', { name: /^Calibrate/ });
+      await within(phone.page, 'the Calibrate row with its count', row.filter({ hasText: /corners|measured/ }).waitFor());
+      await row.click();
+      const start = phone.page.getByRole('button', { name: /lights the real house$/ });
+      await within(phone.page, 'the start screen', start.waitFor());
+      assert.match(await phone.page.locator('[data-idle-line]').innerText(), /^Calibrate lights nothing yet\. /);
+      await bothSizes(phone.page, 'the start screen');
+      assert.deepEqual(phone.sent, [], 'arriving sends nothing');
+      assert.equal((await cal()).lighting, false, 'arriving lights nothing');
+
+      // The warm Start: the first press that lights anything. The ruler's mark is white on the fake.
+      await start.click();
+      await within(phone.page, 'the walk\'s corner', phone.page.locator('[data-calibrate="corner"]').waitFor());
+      assert.deepEqual(phone.sent, ['cal.start']);
+      let st = await cal();
+      const first = st.target;
+      let m = st.cursors[0];
+      await until(phone.page, `the ruler's mark at ${m.controller}:${m.index} on the fake`, async () => white(await px(m.controller, m.index)));
+      await bothSizes(phone.page, 'the corner');
+      await phone.page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
+      const confirm = phone.page.getByRole('button', { name: /^It’s on the corner/ });
+      const box = await confirm.boundingBox();
+      assert.ok(box && box.y + box.height <= 844, `It's on the corner is in view at 130% text: ${JSON.stringify(box)}`);
+      await phone.page.evaluate(() => (document.documentElement.style.fontSize = ''));
+
+      // Moving among Calibrate's screens on a phone alone ends nothing (review 1, M1): the menu, progress, back.
+      await phone.page.locator('[data-progress-button]').click();
+      await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());
+      await bothSizes(phone.page, 'the menu');
+      await phone.page.getByRole('button', { name: /^Progress by strip/ }).click();
+      await within(phone.page, 'progress by strip', phone.page.locator('[data-calibrate="strips"]').waitFor());
+      assert.equal((await cal()).lighting, true, 'still lit after moving to progress by strip');
+      await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
+      await within(phone.page, 'back on the corner', phone.page.locator('[data-calibrate="corner"]').waitFor());
+
+      // A second screen, the desk, joins: the same corner, and nothing sent from before its load.
+      const desk = await opened(DESK, 'workshop/calibrate');
+      try {
+        const panel = desk.page.locator('[data-panel="corner"]');
+        await within(desk.page, 'the desk on the same corner', panel.waitFor());
+        assert.match(await panel.innerText(), new RegExp(site.strips.find((x) => x.id === first.run).name));
+        assert.deepEqual(desk.sent, [], 'the desk joining sends nothing');
+
+        // The pad moves the mark one light: the pattern moves on the fake.
+        const dir = m.index + 1 <= m.max ? 1 : -1;
+        await phone.page.locator(`[data-pad="${dir > 0 ? '+' : '-'}1"]`).click();
+        await until(phone.page, 'the mark moved one light', async () => (await cal()).cursors?.[0]?.index === m.index + dir);
+        await until(phone.page, 'the moved mark on the fake', async () => white(await px(m.controller, m.index + dir)));
+
+        // Confirmed on the phone: the desk shows the step at once; the ruler moves to the next corner on the fake.
+        await confirm.click();
+        await until(phone.page, 'the session moved on from the corner confirmed', async () => JSON.stringify((await cal()).target) !== JSON.stringify(first));
+        st = await cal();
+        assert.match(st.done.text, /measured at light/);
+        assert.equal(st.target?.kind, 'anchor', 'the large site\'s walk goes on to another corner');
+        await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        m = st.cursors[0];
+        await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
+
+        // The reverse: the desk confirms, the phone shows the desk's step.
+        const second = st.target;
+        await desk.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+        await until(desk.page, 'the desk\'s confirm moved the session on', async () => JSON.stringify((await cal()).target) !== JSON.stringify(second));
+        st = await cal();
+        await within(phone.page, 'the phone shows the desk\'s step', phone.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
+        assert.equal(st.target?.kind, 'anchor');
+
+        // A problem flow ends back on the walk and says what it did: Can't see it, Something is in the way.
+        await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(phone.page, 'the answers', phone.page.locator('dialog[open]').waitFor());
+        await bothSizes(phone.page, 'Can\'t see it');
+        await phone.page.getByRole('button', { name: /^Something is in the way/ }).click();
+        await within(phone.page, 'back on the walk', phone.page.waitForURL(/workshop\/calibrate$/));
+        await within(phone.page, 'the line says it was skipped', phone.page.locator('[data-done]', { hasText: 'skipped' }).waitFor());
+
+        // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
+        await phone.page.locator('[data-progress-button]').click();
+        await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^Wall photo mode/ }).click();
+        await within(phone.page, 'wall photo mode', phone.page.locator('[data-calibrate="photo"]').waitFor());
+        await bothSizes(phone.page, 'wall photo mode');
+        await phone.page.getByRole('button', { name: 'Turn the blocks off' }).first().click();
+        await within(phone.page, 'back on the walk after the blocks', phone.page.locator('[data-calibrate="corner"]').waitFor());
+
+        // A corner measured again from progress by strip returns to the list when it is saved (review 1, S2).
+        const measured = (await cal()).strips.find((p) => p.lights && p.corners?.some((c) => c.source === 'measured'));
+        await phone.page.locator('[data-progress-button]').click();
+        await phone.page.getByRole('button', { name: /^Progress by strip/ }).click();
+        await within(phone.page, 'progress by strip', phone.page.locator('[data-calibrate="strips"]').waitFor());
+        await phone.page.locator(`[data-strip="${measured.run}"]`).click();
+        const corner = measured.corners.find((c) => c.source === 'measured');
+        await phone.page.getByRole('button', { name: new RegExp(`^Corner ${corner.number}\\b`) }).click();
+        await within(phone.page, 'the corner opened from progress', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        await until(phone.page, 'the ruler on the corner from progress', async () => (await cal()).target?.node === corner.node);
+        await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+        await within(phone.page, 'back on progress by strip', phone.page.locator('[data-calibrate="strips"]').waitFor());
+
+        // Measure all again on that strip: its corners in turn, and when the last is confirmed the pass is saved and the
+        // phone is back on progress by strip (review 2, S2: the return the finished pass hands back).
+        const row = phone.page.locator(`[data-strip="${measured.run}"]`);
+        if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click(); // the session's strip opens already
+        await phone.page.getByRole('button', { name: /^Measure all \d+ again/ }).click();
+        await within(phone.page, 'the pass\'s first corner', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        for (let i = 0; i < measured.total; i++) {
+          const before = (await cal()).rev;
+          await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+          await until(phone.page, `the pass's corner ${i + 1} confirmed`, async () => (await cal()).rev !== before);
+        }
+        await within(phone.page, 'back on progress by strip after the pass', phone.page.locator('[data-calibrate="strips"]').waitFor());
+        assert.match((await cal()).done.text, /measured again/);
+
+        // Leaving ends nothing (review 1's ruling): the phone goes to another page, sending nothing, and the session
+        // still lights; the desk's Stop calibrating ends it at once.
+        const sends = phone.sent.length;
+        await goto(phone.page, `${gs.url}/v2/workshop`);
+        assert.equal(phone.sent.length, sends, 'leaving sends nothing');
+        assert.equal((await cal()).lighting, true, 'leaving ends nothing');
+        await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
+        await until(desk.page, 'Stop calibrating ended the light', async () => !(await cal()).lighting);
+        assert.deepEqual(desk.errors, []);
+      } finally {
+        await desk.ctx.close();
+      }
+      assert.deepEqual(phone.errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // W6a. Two real sessions: a rename on the Places page changes the studio's column on the other screen at once.
   // The page shows no control for strip membership, enabled or disabled: a row's menu lists only what can be done,
   // nothing on the page is disabled while the link is live, and the foot says where membership is set. The

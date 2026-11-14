@@ -1,0 +1,60 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// "That light works after all" outside the walk (the design's Can't see
+// it: "The same button is in that strip's row of the Strips detail, so a
+// wrong tap can be put right after the Undo line has gone"; review 2, N2):
+// the lights Calibrate recorded as out, each with the button that takes
+// the record back. It sends cal.restore for that one light, naming the
+// session's revision shown; it lights nothing and is one of Calibrate's
+// steps, which its Undo can take back.
+
+import { act } from '../../api/client.ts';
+import { useWorkshopTopic } from '../../api/useTopic.ts';
+import { Button } from '../../kit/Button.tsx';
+import { Subject, useSubjectOf } from '../../kit/subject.ts';
+import { lightsOut } from './cal.ts';
+import { useOutcome } from './Parts.tsx';
+import styles from './Calibrate.module.css';
+import text from '../../styles/type.module.css';
+import { cx } from '../../styles/cx.ts';
+
+/** One light recorded as out: its words and its button. Under its subject, "controller:index". */
+function WorksAfterAll({ says, rev }: { says: string; rev: number }) {
+  const { id } = useSubjectOf(['callight'], 'WorksAfterAll');
+  const { busy, error, run } = useOutcome();
+  const works = () => act('cal.restore', { out: id, expect: { rev } });
+  return (
+    <div className={styles.outRow}>
+      <p className={cx(text.b, styles.outWords)}>{says}</p>
+      <Button tone="quiet" size="md" busy={busy} error={error} onPress={() => run(works())}>
+        That light works after all
+      </Button>
+    </div>
+  );
+}
+
+/** The Strips detail's lights recorded as out by Calibrate; nothing when there are none. */
+export function LightsOut() {
+  const cal = useWorkshopTopic('calibration');
+  const s = cal?.session;
+  const rows = s ? lightsOut(s) : [];
+  if (!s || rows.length === 0) return null;
+  return (
+    <section className={styles.outs} aria-labelledby="lights-out" data-lights-out>
+      <h2 id="lights-out" className={cx(text.cap, styles.label)}>
+        Recorded as out by Calibrate
+      </h2>
+      <ul className={styles.rows}>
+        {rows.map((r) => (
+          <li key={r.key}>
+            <Subject kind="callight" id={r.key}>
+              <WorksAfterAll says={r.says} rev={s.rev} />
+            </Subject>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

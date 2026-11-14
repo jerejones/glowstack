@@ -15,6 +15,8 @@
 import { type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
+import { useWorkshopTopic } from '../api/useTopic.ts';
+import { workshopLine } from './calibrate/cal.ts';
 import { tryNow } from '../api/retry.ts';
 import { setDevice } from '../app/device.ts';
 import { Link } from '../app/Link.tsx';
@@ -209,6 +211,13 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
   );
 }
 
+/** The Calibrate row (W1's three forms): corners measured and the walk's next strip, or the gaps left, or that everything that can light is measured. Opening it lights nothing. */
+function CalibrateRow() {
+  const cal = useWorkshopTopic('calibration');
+  const site = useSite();
+  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal.session, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
+}
+
 export function Workshop() {
   const { health, now } = useHealth();
   const link = useLink();
@@ -242,6 +251,7 @@ export function Workshop() {
       )}
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.tools}</h2>
+        <CalibrateRow />
         <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to={`workshop/views/${lastView(VIEWS)}`} />
       </section>
       <section className={styles.section} aria-labelledby="at-desk">

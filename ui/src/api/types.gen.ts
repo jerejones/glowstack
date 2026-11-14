@@ -467,42 +467,58 @@ export interface CalibrationTopic {
 
 export interface CalAim {
   target: Target;
+  point?: string;
+  end?: string;
   from?: 'walk' | 'corner' | 'progress';
   if_idle?: boolean;
+  expect?: Expect;
 }
 
 export interface CalStart {
   target?: Target;
+  point?: string;
+  from?: 'walk' | 'corner' | 'progress';
+  expect?: Expect;
 }
 
 export interface CalNudge {
   by: number;
   side?: number;
+  expect?: Expect;
 }
 
 export interface CalSet {
   light: number;
+  expect?: Expect;
 }
 
 export interface CalSide {
   side: number;
+  expect?: Expect;
 }
 
 export interface CalConfirm {
   length?: string;
   between?: 'points' | 'lights';
+  expect?: Expect;
 }
 
 export interface CalOut {
   works?: boolean;
+  expect?: Expect;
 }
 
 export interface CalRestore {
   target?: Target;
+  out?: string;
+  point?: string;
+  expect?: Expect;
 }
 
 export interface CalPass {
-  run: string;
+  run?: string;
+  point?: string;
+  expect?: Expect;
 }
 
 export interface CalPhoto {
@@ -511,6 +527,11 @@ export interface CalPhoto {
   zone?: string;
   bright?: number;
   off?: boolean;
+  expect?: Expect;
+}
+
+export interface CalAt {
+  expect?: Expect;
 }
 
 export interface ShowSet {
@@ -1002,6 +1023,10 @@ export interface State {
   photo?: PhotoState;
   done?: Done;
   undo?: string;
+  undo_step?: number;
+  rev: number;
+  screens?: string[];
+  writing?: boolean;
 }
 
 export interface Target {
@@ -1013,6 +1038,17 @@ export interface Target {
   to?: string;
   controller?: string;
   indices?: number[];
+}
+
+export interface Expect {
+  target?: Target;
+  light?: number;
+  step?: number;
+  idle?: boolean;
+  lighting?: boolean;
+  point?: string;
+  rev?: number;
+  photo?: string;
 }
 
 export interface ShowSaveShown {
@@ -1342,6 +1378,7 @@ export interface StripProgress {
   total: number;
   corners: CornerInfo[] | null;
   end: EndInfo;
+  out?: OutLight[];
 }
 
 export interface GapProgress {
@@ -1669,6 +1706,12 @@ export interface EndInfo {
   light: number;
   config: number;
   source: string;
+}
+
+export interface OutLight {
+  light: number;
+  controller: string;
+  index: number;
 }
 
 export interface PassCorner {

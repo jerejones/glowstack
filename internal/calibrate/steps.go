@@ -28,6 +28,7 @@ const maxSteps = 20
 
 // step is one step of the session.
 type step struct {
+	id       uint64 // the session's count of steps when it was made (Expect.Step)
 	by       journal.By
 	text     string // what was done, "Corner 2 measured at light 570"
 	undoText string // what Undo does, "Put corner 2 back to light 566"
@@ -133,6 +134,8 @@ func (m *Manager) mark(o Op, text, undoText string) *step {
 
 // push adds a step to the session's Undo, and says what was done.
 func (m *Manager) push(o Op, s *step) {
+	m.stepN++
+	s.id = m.stepN
 	m.steps = append(m.steps, s)
 	if len(m.steps) > maxSteps {
 		m.steps = slices.Delete(m.steps, 0, len(m.steps)-maxSteps)
