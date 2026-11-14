@@ -22,10 +22,10 @@ import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { linkMeets } from './seedRule.ts';
 import { useLights } from './LightsGate.tsx';
-import { navigate } from './router.ts';
+import { currentLocation, navigate } from './router.ts';
 import { pathTo } from './routes.ts';
 import { clearEdits, partOf } from './edits.ts';
-import { addTryOn, changeTryOn, ending, lockedFor } from './lock.ts';
+import { addTryOn, changeTryOn, ending, lockedFor, useLock } from './lock.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
 
@@ -48,6 +48,8 @@ export interface SeedAsk {
 export function useSeed(query: Record<string, string>): { error: string | null; starting: boolean; ask: SeedAsk | null } {
   const mine = useMine();
   const lights = useLights();
+  // A link waiting behind an end is handled when the end is answered: the lock's state is one of its inputs.
+  const lock = useLock();
   // Each link is followed once: a new link arriving while this screen is open is a new request.
   const key = JSON.stringify(query);
   const done = useRef<string | null>(null);
@@ -55,7 +57,16 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
   const wants = Boolean(query.look || query.pattern || query.edit);
   useEffect(() => {
     // While an end is unanswered (lock.ts) the link's start waits: it is tried again as the state moves on.
-    if (done.current === key || !wants || mine === undefined || !lights.live || lockedFor()) return;
+    // Once the address asks for nothing, the link it asked for is forgotten: the same link arriving again is a new
+    // request, never taken as already followed (FX1 review 1, M1).
+    if (!wants) {
+      done.current = null;
+      return;
+    }
+    // A question asked of this address whose try-on has since ended is asked again of nothing: the link starts, kept
+    // and resolved, never dropped with the question (FX1 review 1, M1).
+    const askedOfNothing = state.ask !== null && done.current === key && (mine?.tryon?.looks ?? []).length === 0;
+    if ((done.current === key && !askedOfNothing) || !wants || mine === undefined || !lights.live || lockedFor()) return;
     done.current = key;
     const items = mine.tryon?.looks ?? [];
     // ?edit= is a look on the house, tried on as a change to it (This phone's "Try changes on screen first").
@@ -96,12 +107,19 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
     setState({ error: null, starting: true, ask: null });
     forget();
     clearEdits();
+    // The address this start answers: its answer takes the address to /try only while it is still that one. A newer
+    // link opened meanwhile waits behind the lock and is handled when the state moves on (FX1 review 1, M1).
+    const at = currentLocation().path;
     // A replacing start: changes wait for its answer (lock.ts, ending).
     void ending(act('tryon.start', { ...what, ...place }).outcome).then((out) => {
+      if (currentLocation().path !== at) {
+        setState((x) => ({ ...x, starting: false }));
+        return;
+      }
       setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false, ask: null });
       if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
     });
-  }, [key, wants, mine, lights.live, query]);
+  }, [key, wants, mine, lights.live, query, state.ask, lock]);
   // A question asked for an earlier address is not this one's.
   const ask = state.ask && done.current === key ? state.ask : null;
   return { ...state, ask, starting: state.starting || (wants && done.current !== key) };

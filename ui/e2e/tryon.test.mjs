@@ -1897,11 +1897,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         window.fetch = function (input, init) {
           if (String(input).endsWith('/do/look.change')) {
             let look = null;
+            let v = null;
             try {
-              look = JSON.parse(String(init?.body ?? '{}')).look;
+              const body = JSON.parse(String(init?.body ?? '{}'));
+              look = body.look;
+              v = body.settings?.brightness ?? null;
             } catch {}
             const old = window.__k2old;
-            window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+            window.__k2posts.push({ look, v, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
             window.__k2open = (window.__k2open ?? 0) + 1;
             const done = () => (window.__k2open -= 1);
             const sent = real.apply(this, arguments);
@@ -1948,15 +1951,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
 
       // K2b, item 3 (review 2, M4: phone-escape.json): on Adjust, a brightness drag, a native Escape, then the drag's move
-      // and lift: the owner ended the press at the Escape, and nothing more is sent. The down's step fires at once and
-      // the move's waits behind it (held by the pacer, then queued: api/sender.ts's table) and fires when the first is
-      // answered; so the Escape is pressed once the page has sent both and both are answered, and nothing of the drag
-      // is still to come but what the Escape must retire. (Waiting on the first's answer alone let the move's step,
-      // sent from the queue on that same answer, be counted after the Escape: K2b's landing run.)
+      // and lift: the owner ended the press at the Escape, and nothing more is sent. The Escape is pressed once the
+      // drag's work so far is settled: something of it sent, nothing unanswered, and the last value sent the one the
+      // strip shows. That is one request or two: the pacer keeps its last send across gestures, so a down and a move
+      // within its gap of the previous send are one (FX1 review 1, M2: a count of two waited forever on that legal
+      // schedule, which failed a landing run). Fixed here, on K2b's read, by the thread that held the diagnosis.
       const beforeDrag = (await page.evaluate(() => window.__k2posts)).length;
       await strip('pointerdown', 0.3, 9);
       await strip('pointermove', 0.35, 9);
-      await page.waitForFunction((n) => window.__k2posts.length >= n + 2 && window.__k2open === 0, beforeDrag);
+      await page.waitForFunction((n) => {
+        const mine = window.__k2posts.slice(n);
+        const shown = Number(document.querySelector('main input[type=range]')?.value);
+        return mine.length > 0 && window.__k2open === 0 && Math.round((mine.at(-1).v ?? -1) * 100) === Math.round(shown);
+      }, beforeDrag);
       const atEscape = (await page.evaluate(() => window.__k2posts)).length;
       await page.keyboard.press('Escape');
       await strip('pointermove', 0.7, 9);
@@ -3086,6 +3093,53 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Keep it as it is' }).click();
       await page.waitForURL(/\/v2\/try$/);
       assert.equal(await asks.count(), 0, 'kept: the question is gone with the link');
+
+      // FX1 review 1, M1: an answer never consumes an address newer than the one it answered. Each case holds the
+      // answer of an end or a start, opens a link meanwhile by the router's own path, then releases it: the newer link
+      // is handled (started, or asked about), never dropped. The rule is useSeed's, lock.ts's and putting.ts's.
+      const open = (p) => page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, p);
+      const sentence = (look) => page.locator(`[data-part="look"][data-look="${look}"]`);
+      // A link arriving during Discard: the Discard's answer leaves the link's address, and the link starts.
+      // Each hold is made and released inside a live pause (harness.mjs, holds.test.ts).
+      await paused(page, async () => {
+        const clearHeld = await commandAnswer(page, 'tryon.clear', { hold: true });
+        await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+        await clearHeld.arrived;
+        await open('try?look=hearth-glow&on=porch');
+        await clearHeld.release();
+      }, { live: true });
+      await sentence('hearth-glow').waitFor();
+      await page.waitForURL(/\/v2\/try$/);
+      // Two links in a row, the first's start held: its answer does not take the second's address, which is asked about.
+      await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+      await page.waitForURL((u) => !/\/try/.test(u.pathname));
+      await paused(page, async () => {
+        const startHeld = await commandAnswer(page, 'tryon.start', { hold: true });
+        await open('try?look=meadow-crawl&on=porch');
+        await startHeld.arrived;
+        await open('try?look=signal-amber&on=porch');
+        await startHeld.release();
+      }, { live: true });
+      await page.getByRole('status').filter({ hasText: 'This link asks for Signal amber on Porch. You are trying on Meadow crawl, shown below.' }).waitFor();
+      assert.match(page.url(), /\/v2\/try\?look=signal-amber&on=porch$/, 'the newer link keeps its address');
+      await page.getByRole('button', { name: 'Keep it as it is' }).click();
+      await page.waitForURL(/\/v2\/try$/);
+      // A link arriving during Put on: Put on's answer leaves the link's address, and the link starts on the empty try-on.
+      await paused(page, async () => {
+        const putHeld = await commandAnswer(page, 'tryon.put_on', { hold: true });
+        await page.getByRole('button', { name: /^Put on/ }).first().click();
+        await putHeld.arrived;
+        await open('try?look=hearth-glow&on=porch');
+        await putHeld.release();
+      }, { live: true });
+      await sentence('hearth-glow').waitFor();
+      await page.waitForURL(/\/v2\/try$/);
+      // The try-on the rest of this case reads, as it began.
+      await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+      await page.waitForURL((u) => !/\/try/.test(u.pathname));
+      await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await sentence('signal-amber').waitFor();
+      await live(page);
 
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
       // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is

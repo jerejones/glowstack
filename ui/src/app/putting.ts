@@ -61,8 +61,12 @@ function set(next: Putting) {
   for (const fn of listeners) fn();
 }
 
-/** onTryOn is whether the screen shows the try-on now (it, or a sheet over it). */
-const onTryOn = () => /\/try(\/[^/]*)?$/.test(location.pathname);
+/**
+ * onTryOn is whether the screen shows the try-on now (it, or a sheet over it), and not a link asking for one:
+ * a link opened while Put on was answered is the screen's to handle, never consumed by Put on's ending (FX1
+ * review 1, M1).
+ */
+const onTryOn = () => /\/try(\/[^/]*)?$/.test(location.pathname) && !/[?&](look|pattern|edit)=/.test(location.search);
 
 /** wentOn: the house has it. To Tonight, in the try-on's own history entry, if the try-on is what is on screen. */
 function wentOn() {
