@@ -53,6 +53,8 @@ export interface PanelTravelProps {
   effective: string;
   /** The look is this screen's try-on (a new look, or a look on the house once its first change made the edit): only then is there a travel to save. */
   tried: boolean;
+  /** The look's speed in the home unit's words (units.speedWords, as its setting says it: S15), or null. */
+  speed: string | null;
   /** The look is a show: its cues travel their own ways, and it has no Travels. */
   show: boolean;
   /** The panel's one sender, and whether nothing of it waits. */
@@ -68,7 +70,7 @@ export interface PanelTravelProps {
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, lookName, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
   // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
   // travel names that item, as the subject open here has it.
   const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
@@ -90,7 +92,7 @@ export function PanelTravel({ site, lookName, values, effective, tried, show, se
   const tiles = deskTiles(travels, t.saved?.id ?? '', site.default_travel);
   const says = travelSays(t, tried, { movedByHand: WORDS.movedByHand, movedScreenOnly: WORDS.movedScreenOnly, movedOnHouse: WORDS.movedOnHouse, placeOwn: WORDS.placeOwn, gone: (id) => WORDS.travelGone(humanize(id)) });
   const keptNow = kept && def && kept.def === JSON.stringify(def) ? kept.name : null;
-  const speed = ((v: unknown) => (typeof v === 'number' ? `${v} m/s` : typeof v === 'string' && v ? v : null))(values.speed);
+
   const geometry = house.stage?.geometry() ?? null;
   const lights = geometry ? { count: geometry.count, positions: geometry.positions, strip: geometry.strip } : null;
 

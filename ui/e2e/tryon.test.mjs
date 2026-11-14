@@ -4436,6 +4436,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-panel="settings"]').getByText('Across the yard', { exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
       assert.match(await page.locator('[data-handle-label]').innerText(), /^Heading 0°/, 'a sweep along x is labeled with its heading');
+      // S15 (FX2): its speed in the words its setting uses (FX1's units.speedWords, the home unit), never in lights.
+      assert.equal((await page.locator('[data-handle-label]').innerText()).split(' · ')[1] ?? null, ((await page.locator('[data-panel="settings"] [data-setting="speed"]').innerText().catch(() => '')).split('\n')[1] ?? '').replace(/ (forward|backward)$/, '') || null, 'the label and the speed setting say one speed');
+      assert.doesNotMatch(await page.locator('[data-handle-label]').innerText(), /px|lights?\//, 'never in lights');
       await page.getByRole('radio', { name: /Around/ }).click();
       await page.locator('[data-arc]').waitFor();
       // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.

@@ -43,7 +43,8 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { SettingsColumn, errorFor } from '../kit/SettingsColumn.tsx';
 import { Token } from '../kit/Settings.tsx';
-import { sections } from '../kit/settings.ts';
+import { read, sections } from '../kit/settings.ts';
+import { speedWords } from '../kit/units.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 import { clock, WORDS as ROOT } from '../words.ts';
 import { cardForm } from '../app/tonight.ts';
@@ -212,6 +213,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const ownSecs = secs.filter((x) => x.title !== EVERY_LOOK);
   const everySecs = secs.filter((x) => x.title === EVERY_LOOK);
   const rows = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness'])).flatMap((s) => s.rows);
+  // The speed on the travel's label on the house, read and said as its setting is (FX1's one function; S15).
+  const speedRow = rows.find((r) => r.kind === 'speed');
+  const speedRead = speedRow && perMeter !== null ? read(speedRow, shown.values, schema, perMeter) : null;
+  const speedSaid = speedRead?.kind === 'number' ? speedWords(speedRead.value) : null;
   const sub = st.sub;
   const close = () => studio.open(null);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
@@ -454,6 +459,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             <PanelTravel
               site={site}
               lookName={look.name}
+              speed={speedSaid}
               values={shown.values}
               effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
               tried={subject.kind === 'item'}
