@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cueGaps, cueSeeThrough, firstLength, playsOf, type PatternGaps } from './cue.ts';
+import { CUE_OWN, cueGaps, cueSeeThrough, firstLength, playsOf, type PatternGaps } from './cue.ts';
 
 const solid: PatternGaps = { gaps: 'never' };
 const sparkle: PatternGaps = { gaps: 'always' };
@@ -55,4 +55,20 @@ test('a show placed in a show says how much of it plays (FX4, T17)', () => {
   assert.equal(firstLength(180, 10), 180, 'placed, a show gets its own length');
   assert.equal(firstLength(0, 10), 10, 'one that never ends, the default');
   assert.equal(firstLength(null, 10), 10, 'a look, the default');
+});
+
+test("a cue's panel has one See-through, its own: its look's settings below have none (FX4, T29)", async () => {
+  const { sections } = await import('../kit/settings.ts');
+  const look = [
+    { name: 'speed', type: 'number', default: 1 },
+    { name: 'blend', type: 'enum', default: 'over', enum: ['over', 'add'] },
+    { name: 'opacity', type: 'number', default: 1 },
+    { name: 'brightness', type: 'number', default: 1 },
+    { name: 'sparkle.blend', type: 'enum', default: 'add', enum: ['over', 'add'] },
+    { name: 'sparkle.opacity', type: 'number', default: 1 },
+  ];
+  const rows = sections('Red comet', look, [], CUE_OWN).flatMap((s) => s.rows.map((r) => [s.prefix, r.label]));
+  assert.deepEqual(rows.filter(([p, l]) => p === '' && l === 'See-through'), [], "no second See-through for the look's own");
+  assert.ok(rows.some(([p, l]) => p === 'sparkle.' && l === 'See-through'), "a part's own, inside the look, stays");
+  assert.ok(!rows.some(([, l]) => /brightness/i.test(String(l))), 'nor a second Brightness');
 });

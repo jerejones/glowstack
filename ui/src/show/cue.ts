@@ -61,3 +61,10 @@ export function playsOf(cue: { at: number; for: number; end: number }, showLengt
 
 /** firstLength is how long a new cue of a look is (FX4, T17): a show's own length, when it has one, else the default. */
 export const firstLength = (showLength: number | null | undefined, otherwise: number): number => (showLength && showLength > 0 ? showLength : otherwise);
+
+/**
+ * CUE_OWN are the settings a cue's panel has its own control for, left out of its look's settings below (FX4, T29):
+ * its brightness (WP20b), and its See-through (the look's blend and opacity: "the only control for how a look combines
+ * with what is underneath; More settings has no second one"). A part's own See-through, inside the look, stays.
+ */
+export const CUE_OWN: ReadonlySet<string> = new Set(['brightness', 'blend', 'opacity']);

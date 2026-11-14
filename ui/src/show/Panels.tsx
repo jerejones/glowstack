@@ -25,7 +25,7 @@ import { useSetting, type Phase } from '../kit/useSetting.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import type { Sender } from '../api/sender.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
-import { cueGaps, cueSeeThrough } from './cue.ts';
+import { CUE_OWN, cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
@@ -169,7 +169,7 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
   // Its own sender, for the cue of its subject (decision 31): made once, left when it goes.
   const s = useCueSettingsSender(baseOf(draft));
   const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
-  const secs = sections(cue.name, pattern.settings ?? [], [], new Set(['brightness']));
+  const secs = sections(cue.name, pattern.settings ?? [], [], CUE_OWN);
   const rows = secs.flatMap((x) => x.rows);
   const schema = pattern.settings ?? [];
   const perMeter = perMeterOf(site, cue.place);
