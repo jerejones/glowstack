@@ -53,7 +53,7 @@ function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: 
   const h = header(s, site);
   const lit = s.lighting || !!s.photo;
   return (
-    <header className={styles.head}>
+    <header className={cx(styles.head, (title ?? h.title).length > 22 && styles.long)}>
       <AriaButton
         className={cx(styles.x)}
         aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}

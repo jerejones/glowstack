@@ -80,7 +80,7 @@ test('the pad: a press of 10 goes as far as it can, and a button is disabled onl
 });
 
 test('a strip’s end says what it saves in numbers before the press, and its buttons say what they do', () => {
-  const s = session({ lighting: true, target: { kind: 'end', run: 'shed-eave', end: 'last' }, strip: { run: 'shed-eave', name: 'Shed eave', lights: 720, config_lights: 720 } as Session['strip'] });
+  const s = session({ lighting: true, target: { kind: 'end', run: 'shed-eave', end: 'last' }, strip: { run: 'shed-eave', name: 'Shed eave', lights: 720, config_lights: 720 } as NonNullable<Session['strip']> });
   const e = endSays(s, 712);
   assert.equal(e.line, 'Saves Shed eave as 712 lights. The 8 past it are left dark, and its estimates are worked out again.');
   assert.equal(e.noChange, 'No change · it ends at 720');
@@ -92,7 +92,7 @@ test('a strip’s end says what it saves in numbers before the press, and its bu
 
 test('Can’t see it: each answer’s second line says what happens to this corner in its case', () => {
   const at = (node: string, extra: Partial<Session> = {}) =>
-    session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node }, cursors: [{ light: 120, dead: false } as Cursor], strip: { name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as Session['strip'], ...extra });
+    session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node }, cursors: [{ light: 120, dead: false } as Cursor], strip: { name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as NonNullable<Session['strip']>, ...extra });
   assert.equal(answers(at('shed-eave-b'))[0]!.says, 'Skips this corner. It stays estimated and comes round again.');
   assert.equal(answers(at('shed-eave-a'))[0]!.says, 'Skips this corner. It keeps its measurement.');
   assert.match(answers(at('shed-eave-a', { pass: { run: 'shed-eave', name: 'x', corners: [], at: 0, unresolved: [] } }))[0]!.says, /in the pass/);

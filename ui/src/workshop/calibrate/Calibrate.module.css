@@ -29,6 +29,16 @@
   gap: var(--space-10);
 }
 
+.long .headWords {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.long .progressBtn {
+  grid-column: 3;
+  grid-row: 1;
+}
+
 .headError {
   grid-column: 1 / -1;
 }
@@ -392,6 +402,16 @@
   margin-top: var(--space-4);
 }
 
+/* On the phone the main button stays in view: when the screen is taller than the window (large text), it holds to the
+   window's foot over what scrolls under it, so the next step is always in view. */
+.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--space-8) 0;
+  background: var(--bg);
+}
+
 /* Every button on Calibrate's phone screens is 56 px or more. */
 .big {
   min-height: var(--hit-cal);
@@ -431,6 +451,7 @@
 
 .done {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-10);
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
@@ -444,7 +465,8 @@
 
 .done > :not(.doneText) {
   flex: none;
-  max-width: 60%;
+  max-width: 100%;
+  margin-left: auto;
 }
 
 .doneText {

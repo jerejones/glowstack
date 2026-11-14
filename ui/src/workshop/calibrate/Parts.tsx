@@ -54,9 +54,12 @@ export function useOutcome(): { busy: boolean; error: string | null; run: (sent:
       setBusy(true);
       setError(null);
       void sent.outcome.then((out) => {
-        if (!live.current) return;
-        setBusy(false);
-        setError(failure(out));
+        // What follows the answer (a sheet closing on it, the list coming back) happens even when the answer moved the
+        // session to another point and this instance went with the old one (decision 31); only its own state is gone.
+        if (live.current) {
+          setBusy(false);
+          setError(failure(out));
+        }
         then?.(out);
       });
     },
@@ -249,7 +252,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   return (
     <>
       {lead}
-      <h2 className={cx(shell === 'phone' ? text.d2 : text.h, styles.instruction)} data-instruction>
+      <h2 className={cx(shell === 'phone' && instruction(s).length <= 44 ? text.d2 : text.h, styles.instruction)} data-instruction>
         {instruction(s)}
       </h2>
       <Ruler s={s} end={end} />
@@ -260,6 +263,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         </p>
       )}
       {node}
+<div className={cx(shell === 'phone' && styles.sticky)}>
       <Button
         tone="primary"
         size="lg"
@@ -276,6 +280,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
       >
         {end ? SAY.confirmEnd : practice ? SAY.confirmPractice : SAY.confirm}
       </Button>
+      </div>
       {ends ? (
         <>
           <p className={cx(text.b, styles.says)} data-end-says>
@@ -452,7 +457,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
   const steps = (dir: 1 | -1, big: boolean) => setLen((x) => Math.min(lim.hi, Math.max(lim.lo, gapStep(x, unit, dir, big))));
   return (
     <>
-      <h2 className={cx(shell === 'phone' ? text.d2 : text.h, styles.instruction)} data-instruction>
+      <h2 className={cx(shell === 'phone' && instruction(s).length <= 44 ? text.d2 : text.h, styles.instruction)} data-instruction>
         {instruction(s)}
       </h2>
       <div className={cx(styles.gapNumber)}>
@@ -477,9 +482,11 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
         </div>
       </div>
+<div className={cx(shell === 'phone' && styles.sticky)}>
       <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len))}>
         {SAY.confirmGap}
       </Button>
+      </div>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
       <div className={cx(styles.others)}>
         <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip())}>
