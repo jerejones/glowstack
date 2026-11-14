@@ -4971,7 +4971,8 @@ layer owns.
 - **E9a.1. A draft is this screen's changes to one show, made by the
   first change** (decision 32). A session keeps its drafts in a map by
   the show's id, with one more key, `new`, for its one new show not yet
-  saved (`editing`, an immutable value replaced whole and staged with
+  saved (`:new`, which no saved show's id can be: an id begins with a
+  letter or a digit) (`editing`, an immutable value replaced whole and staged with
   `House.Also`, so a draft command is a house transaction that changes
   nothing on the house: `TestEveryShowCommandIsRefusedWhenLate`,
   `TestEveryShowCommandLeavesTheHouseAlone`). Nothing opens or closes
@@ -4979,17 +4980,24 @@ layer owns.
   `show`, and goes through one function, `draftFor`: the show's mark
   first (a change pressed before a `show.discard` or `show.save` of that
   show, arriving after it, is skipped, making nothing), then the
-  session's draft if it has one, else the library's version the screen
-  showed (`base`, refused `changed` if the library moved), then the cap
+  session's draft if it has one, else the library's revision of the
+  show's document the screen showed (`base`, refused `changed` if the
+  library moved; a revision is everything a person edits and that is kept,
+  acts and name included, `revision`, beside the closure's version, which
+  leaves the acts out and names what is drawn and put on), then the cap
   (16 drafts, refused `too_many`), then a copy of the library's show,
   which the change is applied to and staged with as one state. A refusal
   stages nothing and records no ordering state. Saved shows are
   published read-only, with their cues and acts, in the `shows` topic,
   which only a screen that names it in its watch is sent (the phone's
-  watch never does). A saved show's cues and acts have keys made from
-  their places (`cue-1`, `act-1`), the same for every publication of the
-  same version, which the draft keeps when the first change makes it, so
-  the cue a change began on is the same before and after; a cue or act
+  watch never does), and the session's `mine` carries its drafts and,
+  as it draws them, every saved show one of them is inside. A saved
+  show's cues and acts have keys made from their places and the
+  document's revision (`cue-1.<rev>`, `act-1.<rev>`), the same for every
+  publication of the same revision, which the draft keeps when the first
+  change makes it and across a save's checkpoint, so the cue a change
+  began on is the same before and after, and a key from another revision
+  finds nothing in a draft and is refused, never rebound; a cue or act
   added to a draft gets a key from a counter for the whole start of the
   server (`c3`, `a7`), as every draft's version does (R1). A draft ends
   only by `show.discard` (an end: it names the version shown, records
@@ -5009,11 +5017,16 @@ layer owns.
 - **E9a.2. The rehearsal: one slot, and feeds named by what is watched**
   (decision 32). A session has one rehearsal (`rehearsal`), set whole by
   `rehearse {show, …}`: a rehearse of another show sets the slot to it at
-  0:00, paused, and records its seq as the slot's mark, below which a
-  rehearse is skipped. Playing makes no draft and no undo step. A
+  0:00, paused. The slot is ordered whole by seq: every rehearse it takes
+  records its seq as the slot's mark, below which a rehearse is skipped. Playing makes no draft and no undo step. A
   rehearsal draws its show as the session has it, alone, so a show
   inside another plays by itself from its own 0:00; its layer is built
-  again when that changes, anchored from the one before. A screen's
+  again when that changes, anchored from the one before, and its cues and
+  acts follow the document whenever it changes. The layer is a finished
+  value swapped whole (`slotState`): a show command builds it before its
+  commit, which holds the house's locks and only swaps it in, and a
+  reader (a drawer, a topic) that finds it out of date builds its own and
+  takes no lock, so nothing on the house's path waits on a rehearsal. A screen's
   frames are named by its watch: `mine` is the house with its try-on and
   never a draft or a rehearsal; `rehearsal` with `of` is that show, on
   the slot's clock when the slot is of it, else paused at 0:00, drawn
