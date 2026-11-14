@@ -38,6 +38,7 @@ const ICONS: Record<WhyStep['step'], IconName> = {
 };
 
 const SAY = {
+  notChecked: 'Not checked yet',
   fine: 'Fine',
   notApplicable: "Doesn't apply",
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
@@ -85,13 +86,20 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
               {SAY.fine}
             </span>
           )}
+          {/* Not measured yet is its own state, with its own mark: never a tick (FX1, D4). */}
+          {step.status === 'not_checked' && (
+            <span className={cx(text.m, styles.na)} data-mark="not-checked">
+              <Icon name="clock" size={18} />
+              {SAY.notChecked}
+            </span>
+          )}
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
         </div>
         {step.text && <p className={cx(text.b, styles.text)}>{step.text}</p>}
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
-              <Button tone="warn" size="md" icon="sun" changesLights busy={busy} error={error} onPress={raise}>
+              <Button tone="warn" size="md" icon="dimmer" changesLights busy={busy} error={error} onPress={raise}>
                 {fix.text}
               </Button>
               {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}

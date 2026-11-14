@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -233,7 +232,7 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 		}
 		// The look's and the dimmers' steps, light by light, counted for
 		// the run.
-		stripDark, stripUnknown := v.dark(), v.unknown()
+		stripDark, stripUnknown, cantLight := v.dark(), v.unknown(), v.cond != ""
 		if quick && (stripDark || stripUnknown) {
 			i = j // none of the run is known to show
 			continue
@@ -241,6 +240,16 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 		var atLook [len(lookCauses)]int
 		zoned, lit, unknown, powered := 0, 0, 0, 0
 		for k := i; k < j; k++ {
+			// A light on a strip that cannot light (not wired, to be repaired or
+			// replaced) is stopped by that fact about the house, and by nothing
+			// chosen: no look over it, no dimmer, no power limit is its cause,
+			// so no step advises a change the app knows cannot light it (FX1,
+			// D6). A controller that does not answer is not such a fact: it
+			// keeps what it last showed, and what is sent to it still counts.
+			if cantLight {
+				unknown++
+				continue
+			}
 			at := in.all
 			if at == atNothing && in.at != nil {
 				at = in.at[k]
@@ -287,7 +296,7 @@ func (h *pathHouse) walk(in pathInput, quick bool) pathResult {
 		if s >= 0 && unknown > 0 {
 			r.stripUnknown[s] += unknown
 		}
-		if h.master == 0 {
+		if h.master == 0 && !cantLight {
 			stop(stepDimmers, "house_dimmer", j-i)
 		}
 		stop(stepPower, "power", powered)
@@ -441,9 +450,11 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	if len(l.lights) == 0 || !l.measured() {
 		return nil
 	}
-	if l.rec.Covered() == l.rec.Len() && !h.anyStripUnknown() {
-		// Hidden everywhere, and every controller's lights are known: the
-		// look's own step is the first cause.
+	if l.rec.Covered() == l.rec.Len() && !h.someUnknown(l.lights) {
+		// Hidden everywhere, and what each of its strips shows is known
+		// (none cannot light, every controller answers): the look's own step
+		// is the first cause. Otherwise the walk says, and a strip that
+		// cannot light comes before any look over it (FX1, D6).
 		return &NotShowing{Step: stepLook, Cause: "covered", Text: claim.CoveredShort(l.rec, joinAnd(l.hiddenBy))}
 	}
 	// Until a sample of the house as it is, nothing is said (never that
@@ -471,6 +482,24 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	// ("isn't wired yet"), never that the light is dark.
 	step, cause := r.firstCause()
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause, l.lights)}
+}
+
+// cantLight is a look's part that cannot show for a fact about the house
+// (FX1, D27): its lights on strips that cannot light, else on controllers
+// that do not answer or are not sent to, with the commonest cause in a
+// line. Nil when there is none.
+func (h *pathHouse) cantLight(l lookPath) *NotShowing {
+	if len(l.lights) == 0 || !h.someUnknown(l.lights) {
+		return nil
+	}
+	r := h.walk(l.input(), false)
+	for _, step := range []string{stepStrips, stepControllers} {
+		if r.stopped[step] > 0 {
+			_, cause := topCause(r, step)
+			return &NotShowing{Step: step, Cause: cause, Text: capFirst(h.shortText(l, r, step, cause, l.lights)), Lights: r.stopped[step]}
+		}
+	}
+	return nil
 }
 
 // shortText is the amber line for the first cause: what follows "Not
@@ -566,7 +595,7 @@ func (h *pathHouse) stripList(r pathResult, cause string) string {
 // listOf names up to three things, or says how many.
 func listOf(names []string, things string) string {
 	if len(names) > 3 {
-		return strconv.Itoa(len(names)) + " " + things
+		return claim.Count(len(names)) + " " + things
 	}
 	return joinAnd(names)
 }
@@ -615,10 +644,13 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	p := WhyStep{Step: stepPower, Status: "fine", Title: "Power", Lights: r.stopped[stepPower]}
 	pw := h.power(walked)
 	p.Text = pw.Text()
+	if !pw.Known() && p.Lights == 0 {
+		p.Status = "not_checked" // no sample to say it is fine (FX1, D4)
+	}
 	if p.Lights > 0 {
 		p.Status, p.Cause = "blocking", "power"
 		p.Title = cmp.Or(pw.Title(), p.Title)
-		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or raise its limit in the config files.", AlsoLooks: []LookRef{}}
+		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or ask whoever set up the lights to raise its limit.", AlsoLooks: []LookRef{}}
 	} else if figs := h.u.power.figures(h.v, h.site); figs != nil && lookID != "" && len(h.use) > 0 {
 		// E3b's line, when it has one for the look: the brightness the
 		// house is sent, from the same sample.
@@ -657,6 +689,9 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	default:
 		c.Text = listOf(ctls, "controllers") + " " + map[bool]string{true: "is", false: "are"}[len(ctls) == 1] + " answering."
 		if h.anyUnknown(r) {
+			// Fine only when measured fine: a controller not checked yet is its own state,
+			// never a tick (FX1, D4).
+			c.Status = "not_checked"
 			c.Text = listOf(ctls, "controllers") + ": not checked yet."
 		}
 	}
@@ -680,17 +715,17 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 		switch s.Cause {
 		case ConditionNotWired:
 			s.Title = "Strips: " + list + " " + map[bool]string{true: "isn't", false: "aren't"}[one] + " wired yet"
-			s.Fix = &WhyFix{Text: "Wire " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " connected.", AlsoLooks: []LookRef{}}
 		case ConditionRepair:
 			s.Title = "Strips: " + list + " " + map[bool]string{true: "needs", false: "need"}[one] + " repair"
-			s.Fix = &WhyFix{Text: "Repair " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " repaired.", AlsoLooks: []LookRef{}}
 		default:
 			s.Title = "Strips: " + list + " " + isAre(h.stripCount(r, s.Cause)) + " to be replaced"
-			s.Fix = &WhyFix{Text: "Replace " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " replaced.", AlsoLooks: []LookRef{}}
 		}
-		s.Text = fmt.Sprintf("%d of %d working.", working, len(r.stripSeen))
+		s.Text = fmt.Sprintf("%s of %s working.", claim.Count(working), claim.Count(len(r.stripSeen)))
 	default:
-		s.Text = fmt.Sprintf("%d of %d working.", working, len(r.stripSeen))
+		s.Text = fmt.Sprintf("%s of %s working.", claim.Count(working), claim.Count(len(r.stripSeen)))
 	}
 	out = append(out, s)
 	// The house.
@@ -730,7 +765,7 @@ func plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return strconv.Itoa(n) + " " + many
+	return claim.Count(n) + " " + many
 }
 
 // touches reports whether a zone holds any of the lights walked.
@@ -821,13 +856,21 @@ func (h *pathHouse) dimmedOff(p int32) bool {
 	return false
 }
 
-// anyStripUnknown reports whether some strip's lights are not known (its
-// controller does not answer or is not sent to).
-func (h *pathHouse) anyStripUnknown() bool {
-	for i := range h.site.Strips {
-		if h.verdict(int32(i)).unknown() {
+// someUnknown reports whether some of these lights (sorted) are on a strip
+// whose lights are not known: it cannot light, or its controller does not
+// answer or is not sent to.
+func (h *pathHouse) someUnknown(lights []int32) bool {
+	for i := 0; i < len(lights); {
+		s := h.stripOf(lights[i])
+		if s < 0 {
+			i++
+			continue
+		}
+		if h.verdict(s).unknown() {
 			return true
 		}
+		last := h.site.Strips[s].Last
+		i += sort.Search(len(lights)-i, func(k int) bool { return lights[i+k] > last })
 	}
 	return false
 }

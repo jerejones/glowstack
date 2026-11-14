@@ -10,6 +10,7 @@
 // nothing. Pure, so node --test runs it (lit.test.ts).
 
 import type { Site, StripState } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 export interface LitCount {
   /** The strips seen lit in this frame, by id (S1: a chosen place says how many of its strips are dark). */
@@ -63,13 +64,20 @@ export function placeDark(stripIdx: readonly number[], site: Pick<Site, 'strips'
   if (cant.length === 0 && dark.length === 0) return null;
   const n = own.length;
   const parts: string[] = [];
-  if (dark.length > 0) parts.push(`${dark.length === n ? (n === 1 ? 'its strip is' : `all ${n} of its strips are`) : `${dark.length} of its ${n} strips ${dark.length === 1 ? 'is' : 'are'}`} dark`);
-  if (cant.length > 0) parts.push(`${cant.length === n ? (n === 1 ? 'its strip' : `all ${n} of its strips`) : dark.length > 0 ? `${cant.length} ${cant.length === 1 ? 'strip' : 'strips'}` : `${cant.length} of its ${n} strips`} can't light yet`);
+  const strips = (k: number) => (k === 1 ? 'strip' : 'strips');
+  if (dark.length > 0) {
+    const all = dark.length === n;
+    parts.push(all ? (n === 1 ? 'its strip is dark' : `all ${count(n)} of its strips are dark`) : `${count(dark.length)} of its ${count(n)} strips ${dark.length === 1 ? 'is' : 'are'} dark`);
+  }
+  if (cant.length > 0) {
+    const all = cant.length === n;
+    parts.push(all ? (n === 1 ? "its strip can't light yet" : `all ${count(n)} of its strips can't light yet`) : dark.length > 0 ? `${count(cant.length)} ${strips(cant.length)} can't light yet` : `${count(cant.length)} of its ${count(n)} strips can't light yet`);
+  }
   const words = parts.join(', and ');
   return { words: words.charAt(0).toUpperCase() + words.slice(1) + '.', first: (dark[0] ?? cant[0] as (typeof own)[number]).id };
 }
 
 /** litWords writes a count the design's way. */
 export function litWords(c: Omit<LitCount, 'litIds'>): string {
-  return `${c.strips} of ${c.ofStrips} strips lit · ${c.lights.toLocaleString('en-US')} of ${c.ofLights.toLocaleString('en-US')} lights`;
+  return `${count(c.strips)} of ${count(c.ofStrips)} strips lit · ${count(c.lights)} of ${count(c.ofLights)} lights`;
 }

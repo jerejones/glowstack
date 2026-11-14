@@ -144,7 +144,16 @@ describe('the house', { concurrency: 1 }, () => {
       await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });
       // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
       assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
-      assert.deepEqual(await page.locator('ul[aria-label="Key"] li').allInnerTexts(), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
+      assert.deepEqual((await page.locator('ul[aria-label="Key"] li').allInnerTexts()).filter(Boolean), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
+      // Its marks large enough to read outdoors, and its six in rows of two, none alone (FX1, D37; keyRows.test.ts), as laid out.
+      const key = await page.locator('ul[aria-label="Key"]').evaluate((ul) => {
+        const marks = [...ul.querySelectorAll('svg')].map((m) => Math.round(m.getBoundingClientRect().width));
+        const rows = new Map();
+        for (const li of ul.querySelectorAll('li')) if (li.textContent) rows.set(Math.round(li.getBoundingClientRect().top), (rows.get(Math.round(li.getBoundingClientRect().top)) ?? 0) + 1);
+        return { marks: Math.min(...marks), rows: [...rows.values()] };
+      });
+      assert.ok(key.marks >= 32, `the key's marks are ${key.marks} px wide`);
+      assert.ok(key.rows.every((n) => n > 1), `no item alone on a line: ${JSON.stringify(key.rows)}`);
       // A drawn frame is read only while it holds still: the shed's moving look (northern veil, at the server's 40 fps)
       // draws a lit dot 2 px thick at one moment and 1.4 px at another, as its colors pass under the ink's threshold.
       // So for the grayscale reads a still look goes on top of it (the site's Signal amber, no fade), until every light
@@ -592,18 +601,19 @@ describe('the house', { concurrency: 1 }, () => {
       busy(quiet.url);
       let l = await layout(12);
       assert.equal(l.heading, 'On the house · 12 looks');
-      assert.deepEqual(l.over, ['on top of', 'on top of 10 more'], 'twelve: the newest two whole, ten folded');
+      // The newest two are on places apart (the awning, the north fence): nothing joins them (FX1, D17).
+      assert.deepEqual(l.over, ['on top of 10 more'], 'twelve: the newest two whole, ten folded');
       gapOk(l, 'twelve looks');
       assert.equal(l.wide, false, 'twelve looks: no sideways scroll');
       assert.match(l.text, /Lanterns drifting past the far cart gate on Everything/, 'the 40-character name, whole');
       assert.match(l.text, /Hearth glow on Shed and Porch steps/, 'a place of two, whole');
       glowctl(quiet.url, 'rm', 'busy-01', 'busy-02', 'busy-03', 'busy-04', 'busy-05', 'busy-06', 'busy-07');
       l = await layout(5);
-      assert.deepEqual(l.over, ['on top of', 'on top of 3 more'], 'five: three folded');
+      assert.deepEqual(l.over, ['on top of 3 more'], 'five: three folded (the two whole ones apart, D17)');
       gapOk(l, 'five looks');
       glowctl(quiet.url, 'rm', 'busy-08', 'busy-09', 'busy-10');
       l = await layout(2);
-      assert.deepEqual(l.over, ['on top of'], 'two: none folded');
+      assert.deepEqual(l.over, [], 'two: none folded, and on places apart, so not one on top of the other (D17)');
       assert.equal(l.heading, 'On the house');
       gapOk(l, 'two looks');
       glowctl(quiet.url, 'rm', 'busy-11', 'busy-12');

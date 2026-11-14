@@ -20,6 +20,7 @@
 
 import type { Setting } from '../api/types.gen.ts';
 import { humanize, labelFor } from './labels.ts';
+import { sig } from './units.ts';
 import { readAngle, readDensity, readDuration, readFraction, readLength, readNumber, readRate, readSpeed, round, type LengthValue } from './quantity.ts';
 
 /** The control a row draws. */
@@ -322,10 +323,13 @@ const nice = (n: number) => {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** shortOf keeps a value to `places` decimals, but never rounds one that is not zero to zero (FX1, D1): 0.004 stays 0.004. */
+export const shortOf = (v: number, places: number): number => (v !== 0 && round(v, places) === 0 ? sig(v) : round(v, places));
+
 /** seconds says a duration: "250 ms", "2 seconds", "1 min 30 s". */
 export function seconds(s: number): string {
   if (s <= 0) return '0 seconds';
-  if (s < 1) return `${Math.round(s * 1000)} ms`;
+  if (s < 1) return `${Math.max(1, Math.round(s * 1000))} ms`;
   if (s < 60) return plural(round(s, 1), 'second', 'seconds');
   const m = Math.floor(s / 60);
   const r = Math.round(s - m * 60);
@@ -368,11 +372,11 @@ export function scale(row: Row, value: number): Scale {
     }
     case 'rate': {
       const r = fit(0, 4);
-      return { ...r, step: r.max <= 5 ? 0.05 : 0.5, words: last === 'rate' && row.label === 'Bursts' ? perSecond : (v) => `${round(v, 2)} each second` };
+      return { ...r, step: r.max <= 5 ? 0.05 : 0.5, words: last === 'rate' && row.label === 'Bursts' ? perSecond : (v) => `${shortOf(v, 2)} each second` };
     }
     case 'density': {
       const r = fit(0, 20);
-      return { ...r, step: 0.1, words: (v) => `${round(v, 1)} per meter, each second` };
+      return { ...r, step: 0.1, words: (v) => `${shortOf(v, 1)} per meter, each second` };
     }
     case 'fraction': {
       const min = Math.max(0, (s.min ?? 0) * 100);
@@ -386,7 +390,7 @@ export function scale(row: Row, value: number): Scale {
     default: {
       const signed = value < 0 || (s.min !== undefined && s.min < 0);
       const r = fit(signed ? -Math.min(most, nice(Math.max(1, Math.abs(value) * 2))) : 0, 4);
-      return { ...r, step: r.max - r.min <= 4 ? 0.01 : 0.1, words: (v) => String(round(v, 2)) };
+      return { ...r, step: r.max - r.min <= 4 ? 0.01 : 0.1, words: (v) => String(shortOf(v, 2)) };
     }
   }
 }
@@ -401,6 +405,24 @@ export function speedScale(value: number): { max: number; step: number } {
   const max = Math.min(cap, nice(Math.max(1, Math.abs(value) * 2)));
   return { max, step: max <= 2 ? 0.01 : max <= 20 ? 0.1 : 1 };
 }
+
+/**
+ * speedPos and speedAt are the speed slider's curve (FX1, D1): a position
+ * from -1 to 1 is a speed of the span times its cube, so a slow look
+ * stands visibly off Stopped (a light every 8 seconds sits an eighth of
+ * the way out, not on the zero mark) while the ends still reach the span.
+ * The thumb, the words and the spoken value all come from the one speed.
+ */
+export const speedPos = (mps: number, span: number): number => Math.cbrt(mps / span);
+
+/** speedAt is the speed at a position, kept to two significant digits; the middle stays Stopped. */
+export function speedAt(pos: number, span: number): number {
+  if (Math.abs(pos) < 0.01) return 0;
+  return sig(span * pos ** 3);
+}
+
+/** A speed slider's step, as a position: 100 either way. */
+export const SPEED_STEP = 0.01;
 
 /** lengthScale is a length slider's range in meters. */
 export function lengthScale(row: Row, meters: number): { min: number; max: number } {

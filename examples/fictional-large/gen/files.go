@@ -530,7 +530,13 @@ func travelsYAML() []byte {
 
 func placesYAML() []byte {
 	b, err := config.EncodePlacesFile(config.Places{
-		Names:       map[string]string{"group:way-in": "Way in"},
+		Names: map[string]string{"group:way-in": "Way in"},
+		Also: map[string][]string{
+			"porch":       {"Doorstep", "Veranda"},
+			"porch-steps": {"Stoop"},
+			"shed":        {"Barn", "Garden shed"},
+			"tower":       {"Mast"},
+		},
 		Groups:      []config.PlaceGroup{{ID: "group:way-in", Places: []string{"porch-steps", "awning-west"}}},
 		ExpectedOff: []string{"fence-east"},
 	})

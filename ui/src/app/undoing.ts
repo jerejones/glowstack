@@ -21,10 +21,25 @@ export interface Undoing {
   changed: string | null;
   /** The server asks first: its words, its button's, and the step it is about. */
   ask: { text: string; fix: string; step: string } | null;
+  /** An undo just done: what it took back, said until `until` (the screen's clock, ms) before the next is offered (FX1, D14). */
+  done?: { text: string; until: number } | null;
 }
 
 /** IDLE is a button with nothing to say: before a press, and the moment one goes. */
 export const IDLE: Undoing = { error: null, changed: null, ask: null };
+
+/** How long "Undone: …" is said before the next older step is offered: long enough to read, and to keep a second tap from undoing a second thing. */
+export const UNDONE_MS = 4000;
+
+/** undone is what a done undo leaves: its words, until UNDONE_MS from now. */
+export function undone(text: string, now: number): Undoing {
+  return { ...IDLE, done: { text, until: now + UNDONE_MS } };
+}
+
+/** undoneText is "Undone: {what}" while a done undo is still being said at now, else null; a press then does nothing. */
+export function undoneText(u: Undoing, now: number): string | null {
+  return u.done && now < u.done.until ? WORDS.undone(u.done.text) : null;
+}
 
 /** undoCommand is what a press sends: the step shown at the press, confirmed or not; nothing when there is no step to name. */
 export function undoCommand(step: string | null, confirm: boolean): { args: { step: string }; opts: { confirm?: true } } | null {
@@ -32,13 +47,13 @@ export function undoCommand(step: string | null, confirm: boolean): { args: { st
   return { args: { step }, opts: confirm ? { confirm: true } : {} };
 }
 
-/** answered is what an answer to the undo of step leaves on the button. */
-export function answered(step: string, out: Outcome): Undoing {
+/** answered is what an answer to the undo of step leaves on the button; `text` is what the button said it would undo, and now the screen's clock. */
+export function answered(step: string, out: Outcome, text = '', now = 0): Undoing {
   if (out.kind === 'refused' && out.code === 'needs_confirm') return { ...IDLE, ask: { text: out.text, fix: out.fix ?? WORDS.undoAnyway, step } };
   if (out.kind === 'refused' && out.code === 'changed') return { ...IDLE, changed: step };
   if (out.kind === 'refused' && out.code !== 'nothing_to_undo') return { ...IDLE, error: out.fix ? `${out.text} ${out.fix}` : out.text };
   if (out.kind === 'unconfirmed') return { ...IDLE, error: WORDS.undoUnconfirmed };
-  return IDLE;
+  return out.kind === 'done' && text ? undone(text, now) : IDLE;
 }
 
 /** undoLine is the line under the button, given the step the screen shows now. */

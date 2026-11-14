@@ -59,7 +59,8 @@ const SAY = {
   shows: (pct: number) => `the house shows ${pct}%`,
 };
 
-export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null }) {
+/** `quiet`: another failure line of the card's is newer, and the card says one line, the latest (FX1, D40). */
+export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: ThumbOf | null; quiet?: boolean }) {
   const power = useTopic('power');
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
@@ -77,7 +78,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         reasonElsewhere
         setting={live.setting}
       />
-      {live.error && (
+      {live.error && !quiet && (
         <p className={cx(text.m, styles.error)} role="alert">
           {live.error}
         </p>

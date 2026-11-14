@@ -11937,11 +11937,13 @@
   {
    "name": "fade_in",
    "type": "duration",
+   "default": "300 ms",
    "doc": "fade-in time; blank uses the site's default"
   },
   {
    "name": "fade_out",
    "type": "duration",
+   "default": "500 ms",
    "doc": "fade-out time; blank uses the site's default"
   }
  ],

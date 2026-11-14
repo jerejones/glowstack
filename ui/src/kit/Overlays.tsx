@@ -48,7 +48,7 @@ export interface MenuAction extends MenuWords {
   icon?: IconName | undefined;
 }
 
-export function Menu({ label, title, actions, onAction, trigger = 'more', ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName }) {
+export function Menu({ label, title, actions, onAction, trigger = 'more', words, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined }) {
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, guard } = useGated(gate);
@@ -56,7 +56,13 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
   return (
     <Guarded guard={guard}>
     <MenuTrigger>
-      <IconButton icon={trigger} label={label} filled />
+      {words ? (
+        <Button tone="quiet" size="sm" icon={trigger} label={label}>
+          {words}
+        </Button>
+      ) : (
+        <IconButton icon={trigger} label={label} filled />
+      )}
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}

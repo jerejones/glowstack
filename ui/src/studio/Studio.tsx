@@ -50,6 +50,7 @@ import { serverNow } from '../api/serverClock.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
+import { SeedQuestion } from '../app/SeedQuestion.tsx';
 import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
@@ -173,7 +174,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
   // the strips it names.
-  const whyQuery = match.route.name === 'why-look' ? `look=${encodeURIComponent(match.params.look ?? '')}` : match.route.name === 'why-strip' ? `strip=${encodeURIComponent(match.params.strip ?? '')}` : null;
+  const whyQuery =
+    match.route.name === 'why-look'
+      ? `look=${encodeURIComponent(match.params.look ?? '')}`
+      : match.route.name === 'why-strip'
+        ? `strip=${encodeURIComponent(match.params.strip ?? '')}`
+        : match.route.name === 'why-place'
+          ? `place=${encodeURIComponent(match.params.place ?? '')}`
+          : null;
   const whyGone = match.route.name === 'why-look' && house !== undefined && !(house.looks ?? []).some((l) => l.id === match.params.look);
   const claimNow = useClaim(whyGone ? null : whyQuery);
   const claim = whyGone ? ({ kind: 'gone' } as const) : claimNow;
@@ -432,20 +440,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const g = site?.groups?.find((x) => x.id === id);
     return (g?.places ?? []).flatMap((m) => stripsOf(m));
   };
-  // A place's light path. FX1's place path (why/place) is not on main yet: until it is merged, the place's first
-  // strip's, which names the place's strips that cannot light.
-  const whyPlacePath = (id: string, dark?: string): string | null => {
-    const i = stripsOf(id)[0];
-    const strip = dark ?? (i === undefined ? undefined : site?.strips?.[i]?.id);
-    return strip ? pathTo('why-strip', { strip }) : null;
-  };
+  // A place's light path (FX1's why/place), in the panel at the right as the others are (S1).
+  const whyPlacePath = (id: string): string => pathTo('why-place', { place: id });
   // A chosen place whose lights are not all showing says so where the choice is shown, with Why? (S1). Measured
   // from the house's frame; while a try-on is drawn there is none to read, and it says nothing.
   useEffect(() => {
     if (waiting) setLitIds(null);
   }, [waiting]);
   const placeDarkLine = forPlace && site ? placeDark(stripsOf(forPlace), site, waiting ? null : litIds, strips?.strips) : null;
-  const placeWhy = placeDarkLine && forPlace ? { words: placeDarkLine.words, to: whyPlacePath(forPlace, placeDarkLine.first) } : null;
+  const placeWhy = placeDarkLine && forPlace ? { words: placeDarkLine.words, to: whyPlacePath(forPlace) } : null;
   const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
     const p = names?.places.find((x) => x.id === id);
@@ -567,8 +570,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
   acts.current = { choosePlace, onBarMenu, tookOff, closeMenu, onWhy: (p: string) => {
-    const to = whyPlacePath(p, placeDark(stripsOf(p), site ?? { strips: null }, litIds, strips?.strips)?.first);
-    if (to) navigate(to);
+    navigate(whyPlacePath(p));
   } };
   const stable = useMemo(
     () => ({
@@ -780,6 +782,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
             }}
             onOverlay={setOverlay}
           />
+          {seed.ask && (
+            <div className={styles.startError}>
+              <SeedQuestion ask={seed.ask} trying={(shown?.looks ?? []).map((l) => l.name)} />
+            </div>
+          )}
           {(startError || seed.error || gone || rowError) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>

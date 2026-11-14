@@ -31,13 +31,13 @@ test('a saved look can be deleted; a config look cannot; changed here, it can be
 test('an open row says why', () => {
   assert.equal(reasonLine({ source: 'saved' }, []), null);
   assert.equal(reasonLine({ source: 'saved' }, ['Porch', 'Shed']), 'It is on Porch and Shed now. Deleting it here leaves it on the house until you take it off.');
-  assert.equal(reasonLine({ source: 'config' }, []), "It comes from the config files, so it can't be deleted here.");
+  assert.equal(reasonLine({ source: 'config' }, []), "It's a built-in look, so it can't be deleted here.");
   assert.equal(
     reasonLine({ source: 'saved', shadows: true }, ['Everything']),
-    "It comes from the config files, so it can't be deleted here. Restore original brings back the file's version. It is on Everything now. The house keeps what it is wearing.",
+    "It's a built-in look, so it can't be deleted here. Restore original brings back the built-in version. It is on Everything now. The house keeps what it is wearing.",
   );
-  assert.match(reasonLine({ source: 'saved', shadows: true, original_changed: true }, []) ?? '', /file's version has changed since/);
-  assert.equal(reasonLine({ source: 'config', show: true }, []), "It comes from the config files, so it can't be deleted here. Its cues are edited at a desk.");
+  assert.match(reasonLine({ source: 'saved', shadows: true, original_changed: true }, []) ?? '', /built-in version has changed since/);
+  assert.equal(reasonLine({ source: 'config', show: true }, []), "It's a built-in look, so it can't be deleted here. Its cues are edited at a desk.");
 });
 
 test('the dialogs and the counts', () => {

@@ -101,9 +101,9 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
  * Where it goes (S31): every place, zones with their places under them, narrowed by typing (the phone's search:
  * a name, an other name, a place inside it), in the panel's whole height.
  */
-function PlaceChoice({ site, looks, value, disabled, onChange }: { site: Site; looks: readonly HouseLook[]; value: string; disabled: string | null; onChange: (id: string) => void }) {
+function PlaceChoice({ site, house, value, disabled, onChange }: { site: Site; house: Parameters<typeof placeRows>[1]; value: string; disabled: string | null; onChange: (id: string) => void }) {
   const [q, setQ] = useState('');
-  const rows = placeRows(site, looks, q).map((r) => ({
+  const rows = placeRows(site, house, q).map((r) => ({
     id: r.id,
     name: r.name,
     says: WORDS.lights(r.lights),
@@ -285,7 +285,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       <Sub title={WORDS.chooseOn} onBack={close}>
         <PlaceChoice
           site={site}
-          looks={house?.looks ?? []}
+          house={house}
           value={now}
           disabled={controlsWait}
           onChange={(id) => {
