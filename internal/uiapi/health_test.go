@@ -251,6 +251,11 @@ func TestHealthWithNothingWrong(t *testing.T) {
 	data := t.TempDir()
 	copyTree(t, "../../examples/fictional-large/data", data) // the east fence's controller carries the mark
 	r, _ := healthRig(t, data)
+	// Lighting is what Glowstack sends lit (FX3a, WS1): every strip a dim gray (lit, under every supply's limit), and a sample of it, so each controller with a
+	// working strip has one lit, whatever the site's own looks are doing at that moment.
+	r.clear()
+	r.push("everything", "#101010")
+	r.measured(1)
 	h := r.waitHealth("checked every controller", func(h Health) bool {
 		n := 0
 		for _, c := range h.Controllers {

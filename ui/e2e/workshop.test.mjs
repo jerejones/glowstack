@@ -692,7 +692,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const card = page.locator('[data-need="late_frames"]');
       await within(page, "the porch's late-frames card", card.waitFor({ timeout: 0 }), 30_000);
       assert.equal(await page.getByText('Nothing needs you.').count(), 0, 'the headline is not "Nothing needs you."');
-      assert.match(await card.innerText(), /Porch is sent frames late[\s\S]*late, \d+% of [\d,]+ sent · more than is normal/);
+      assert.match(await card.innerText(), /Porch's frames are late[\s\S]*late, \d+% of [\d,]+ sent · more than is normal/);
       // The tile and the row say one figure: the porch is the only controller with late frames.
       const tileLine = await page.locator('a[aria-label^="Frames:"]').getAttribute('aria-label');
       await card.click();

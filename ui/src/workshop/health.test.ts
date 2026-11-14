@@ -83,7 +83,7 @@ test('the four tiles', () => {
   // FX3a, WS2: the tile counts the controllers' late frames (porch's 2 of 7,000 sent), never the house's skipped ones.
   assert.equal(framesTile(HEALTH).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · normal');
   assert.equal(framesTile({ ...HEALTH, controllers: [] }).line, 'Last hour · none late');
-  assert.equal(framesTile({ ...HEALTH, needs: [...HEALTH.needs, { kind: 'late_frames', tile: 'frames', controller: 'porch', text: 'Porch is sent frames late' }] }).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · more than is normal');
+  assert.equal(framesTile({ ...HEALTH, needs: [...HEALTH.needs, { kind: 'late_frames', tile: 'frames', controller: 'porch', text: 'Porch\'s frames are late' }] }).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · more than is normal');
   const p = powerTile(HEALTH);
   assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 11000, 23500, 1, 'One supply at its limit']);
   assert.equal(powerTile({ ...HEALTH, controllers: [hoops] }).line, 'No figures: the config files do not say what a light draws');
@@ -215,8 +215,8 @@ test('FX3a, WS2: a late count says its share of what was sent and whether it mat
   assert.equal(lateWords(4, 6000, false, { late: 'skipped', of: 'drawn' }), '4 skipped, under 0.1% of 6,000 drawn · normal');
   assert.deepEqual([shareWords(0, 0), shareWords(1, 3), shareWords(1, 2000), shareWords(45, 100)], ['0%', '33%', 'under 0.1%', '45%']);
   const slow = { ...porch, frames: { ...porch.frames!, late_hour: 900, sent_hour: 4000 } };
-  const h = { ...HEALTH, controllers: [slow], needs: [{ kind: 'late_frames' as const, tile: 'frames' as const, controller: 'porch', text: 'Porch is sent frames late' }] };
+  const h = { ...HEALTH, controllers: [slow], needs: [{ kind: 'late_frames' as const, tile: 'frames' as const, controller: 'porch', text: 'Porch\'s frames are late' }] };
   const card = needCard(h.needs[0]!, h, SITE, NOW);
-  assert.deepEqual([card.title, card.detail, card.to], ['Porch is sent frames late', '900 late, 23% of 4,000 sent · more than is normal · about the last hour', 'workshop/health/frames?row=porch']);
+  assert.deepEqual([card.title, card.detail, card.to], ['Porch\'s frames are late', '900 late, 23% of 4,000 sent · more than is normal · about the last hour', 'workshop/health/frames?row=porch']);
   assert.equal(detail('frames', h, SITE, NOW).rows[0]!.value?.held, true, 'its row is marked as the need');
 });

@@ -402,7 +402,7 @@ func (u *ui) healthTopic() Health {
 	for _, ch := range out.Controllers {
 		if m.lateMatters(ch.Frames) {
 			out.Needs = append(out.Needs, Need{Kind: "late_frames", Tile: "frames", Controller: ch.ID,
-				Text: ch.Name + " is sent frames late"})
+				Text: ch.Name + "'s frames are late"})
 		}
 	}
 	for _, ch := range out.Controllers {
