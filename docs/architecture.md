@@ -2420,8 +2420,10 @@ Numbered by slice, so slices built side by side never collide.
   entry, the entry its write replaced (a look, a show, a places value, a
   timed look), read under the write's locks. An undo's goes on the
   screen's redo list, a redo's back on its undo list, as a step of its
-  own: a new id, the undone step's footprint and a mark of its own,
-  registered at the command's commit with the rest. So a redo is an
+  own: a new id, a mark of its own, and the inverse's footprint, which
+  includes the undone step's (a put-on's inverse, putting the look back
+  by its key, also depends on the order of the looks), registered at the
+  command's commit with the rest. So a redo is an
   ordinary step: `redo` names the newest entry (`step`, decision 19,
   refused `changed` for another), asks first (`needs_confirm`) when
   another source changed what it covers since the undo, and is applied by
@@ -2429,10 +2431,33 @@ Numbered by slice, so slices built side by side never collide.
   gate for a kept file, decision 25). This screen's next change of its own
   (any step it registers that is not an undo or a redo) empties its redo
   list; other screens' changes only mark. Several undos give several
-  redos, put back newest first. A redo says what the step its undo took
-  back did, as that command said it (`undoStep.did`, "Put White on
-  Porch"), in the mine topic (`redo`, `redo_step`) and the reply. Nothing
-  of it is on disk.
+  redos, put back newest first. Nothing of it is on disk.
+
+  A redo says what it will apply, from the inverse it holds, wherever it
+  is offered (the mine topic's `redo`, `redo_step`, and every reply's),
+  asked about (`needs_confirm`) and reported as applied (decision 33,
+  addendum). The original command is never replayed. A step keeps its
+  command's words, without who (`undoStep.did`). A command whose step
+  registers inside its write (a saved look's, a show's, the schedule's)
+  sets them before it (`run.did`), since its reply is made after. When
+  the inverse puts back exactly what the undone step left
+  (`exactInverse`: every item has its inverse, and each restores the
+  value its item set), the redo says the step's words (`undoStep.say`,
+  "Put White on Porch"). Otherwise someone else's change was replaced,
+  or a part was not taken back, and its words come from what it holds:
+  - **the house's:** its values (`redoItemText`: "Set Porch to 70%",
+    "Move Solid to Shed", "Change Solid on Porch to color #0000ff");
+  - **a saved look's:** its entries (`libText`);
+  - **the other kept files':** the step's words, that they are as they
+    were at the undo, a name it puts back, and the changes that marked
+    it (`asLeft`: "Renamed Yard to Garden, as it was when you undid it:
+    named Lawn, after B renamed Garden").
+
+  The same holds for a redo's inverse on the undo list. A refusal
+  shared with undo names Redo (`cannot_redo`, "so nothing was put
+  back"). The specific codes of a kept file's write stay as an undo has
+  them (`places_unreadable`, `places_changed`, `library_changed`,
+  `no_data`, `schedule_unreadable`, `not_saved`).
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
