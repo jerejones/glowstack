@@ -124,7 +124,11 @@ export function notAtDesk(title: string, route: string): Message {
   return { title, line: ON_PHONE.has(route) ? WORDS.notAtDeskOnPhone : WORDS.notAtDesk, to: '', action: WORDS.backToStudio };
 }
 
-/** deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back. */
-export function deskJob(title: string): Message {
+/**
+ * deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back: to
+ * the Workshop for one of its desk pages (Places, Travel paths, Schedule), which lists them, else to Tonight.
+ */
+export function deskJob(title: string, path = ''): Message {
+  if (path.startsWith('workshop/')) return { title, line: WORDS.deskJob, to: 'workshop', action: WORDS.backToWorkshop };
   return { title, line: WORDS.deskJob, to: '', action: WORDS.backToTonight };
 }

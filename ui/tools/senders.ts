@@ -49,6 +49,17 @@ import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, t
  * route; the test hook. `*` is a command named by a value.
  */
 export const COMPLETED_ACTIONS: Record<string, string> = {
+  'workshop/PlaceTree.tsx place.also saveOthers': "a press: the other names field's Save gives the place the names typed, naming the list shown; it changes no light",
+  'workshop/DeskSchedule.tsx schedule.switch flip': "a press: a timed look's switch in the list switches it on or off; it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.switch TimedEditor': "a press: the panel's Switched on switches the timed look on or off; it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.save save': "a press: the panel's Save keeps the timed look as set, naming the version shown; nothing on the house changes",
+  'workshop/TimedPanel.tsx schedule.remove TimedEditor': "a press: Remove takes the timed look out of the schedule (Undo brings it back); it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.locate save': "a press: Where the house is's Save keeps the location, for sunset; it changes no light",
+  'workshop/PlaceTree.tsx place.rename run': "a press: a row's menu's Use the config's name gives the place its config name back; it changes no light",
+  'workshop/PlaceTree.tsx place.rename save': "a press: Rename's Save gives the place, group, zone or strip the name typed; it changes no light",
+  'workshop/PlaceTree.tsx place.group run': "a press: a row's menu's Add to {group} adds the place to that group; it changes no light",
+  'workshop/PlaceTree.tsx place.ungroup RowBody': "a press: Delete group's question answered Delete group; looks that are on keep their places",
+  'workshop/DeskPlaces.tsx place.group save': "a press: the group editor's Save group makes the group, or gives it its places and name; it changes no light",
   'main.tsx * send': "the test hook: the end-to-end harness's own window.glowstack.send; no control sends through it",
   'studio/PanelTravel.tsx travel.save save': "a press: Save this travel names the look's travel moved on this screen and keeps it with the house's travels (a file the app keeps, E4); the look then travels along it, in the same change",
   'phone/Adjust.tsx tryon.start AdjustMenu': "a press: the menu's Try it on this screen first starts a try-on",

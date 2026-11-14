@@ -136,8 +136,8 @@ export function Message({ title, line, to, action, shell }: MessageWords & { she
 }
 
 /** DeskJob is a page the phone does not do: its name, that it is done at a desk, and the way back (page.ts, deskJob). */
-export function DeskJob({ title }: { title: string }) {
-  return <Message {...deskJob(title)} shell="phone" />;
+export function DeskJob({ title, path }: { title: string; path?: string }) {
+  return <Message {...deskJob(title, path)} shell="phone" />;
 }
 
 /** NotFound is a page that is not there: what is missing, and the way back (page.ts, notFound). */

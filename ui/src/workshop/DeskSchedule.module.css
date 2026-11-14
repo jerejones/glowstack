@@ -1,0 +1,641 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Schedule at a desk (d-schedule): the top line with the page's day and
+ * "Add a timed look", the day noon to noon (hours, flags, a row per zone,
+ * the home-automation row, the key), the list of every timed look, and
+ * the panel at the right. At a desk sentence-case text is 13 px or more
+ * (the m style); only labels in capitals are 12 px (W4's R6). */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-8) var(--space-20);
+}
+
+.titleBox {
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  margin: 0;
+}
+
+.says {
+  flex: 1 1 220px;
+  margin: 0;
+  padding-bottom: var(--space-4);
+  color: var(--t2);
+}
+
+.days {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.head {
+  white-space: nowrap;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  align-items: start;
+}
+
+/* From 1280 px the panel is at the right (d-schedule); under it, it follows the day and the list. */
+@media (min-width: 1280px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.chart,
+.list,
+.panel {
+  border: 1px solid var(--line2); /* not text: the panel's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  min-width: 0;
+}
+
+.chart {
+  padding: var(--space-8) var(--space-16) var(--space-12);
+}
+
+/* The day: a column of names at the left, the time across. */
+.grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  --names: 132px;
+}
+
+.corner {
+  display: block;
+}
+
+.hours,
+.flags {
+  position: relative;
+  height: 28px;
+  border-bottom: 1px solid var(--line); /* not text: the hours' hairline */
+}
+
+.flags {
+  height: 36px;
+}
+
+.hour {
+  position: absolute;
+  top: 4px;
+  left: calc(var(--at) * 100%);
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--line); /* not text: the hour's mark */
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.flag {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  left: calc(var(--at) * 100%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-6);
+  white-space: nowrap;
+  font-weight: var(--weight-semibold);
+}
+
+.sunsetFlag {
+  transform: translateX(-12px);
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.nowFlag {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.flagLeft {
+  transform: translateX(-100%);
+}
+
+.noLocation {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--t2);
+}
+
+.rowWrap {
+  display: contents;
+}
+
+.rowName {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+  padding: var(--space-6) var(--space-8) var(--space-6) 0;
+  border-bottom: 1px solid var(--line); /* not text: the row's hairline */
+  color: var(--t1);
+}
+
+.rowSub {
+  color: var(--t2);
+}
+
+.track {
+  position: relative;
+  min-height: calc(var(--lanes, 1) * 32px + 12px);
+  border-bottom: 1px solid var(--line); /* not text: the row's hairline */
+}
+
+.thin {
+  min-height: 26px;
+}
+
+.rowName.thin {
+  padding: 0;
+}
+
+.bar {
+  position: absolute;
+  z-index: 1; /* over the Sunset and Now lines, which run behind */
+  top: calc(6px + var(--lane) * 32px);
+  left: calc(var(--from) * 100%);
+  width: max(24px, calc((var(--to) - var(--from)) * 100%));
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border-radius: var(--radius-6);
+  background: var(--look);
+  background-color: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2); /* not text: the bar's edge over its own light */
+  cursor: pointer;
+}
+
+.barOff {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--t2); /* not text: a switched-off timed look's outline */
+}
+
+.barMissed {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--warn); /* not text: a missed start's amber outline */
+}
+
+.cutStart {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.cutEnd {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Chosen: the ring of "where I am", outside the bar, over its own light. Focus: the warm ring. */
+.barChosen {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--t1); /* not text: the chosen bar's ring */
+}
+
+.bar[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.plate {
+  margin-left: var(--space-4);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-4);
+  background: var(--bg);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.plate.after {
+  position: absolute;
+  left: calc(100% + var(--space-4));
+  margin: 0;
+  background: transparent;
+}
+
+.placeOf {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}
+
+.marks {
+  min-height: 56px;
+}
+
+.mark {
+  position: absolute;
+  z-index: 1;
+  top: calc(8px + var(--line) * 22px);
+  left: calc(var(--at) * 100%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding-right: var(--space-6);
+  background: var(--s1);
+  color: var(--t2);
+  white-space: nowrap;
+  transform: translateX(-4px);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--t2);
+}
+
+.markNone {
+  position: absolute;
+  z-index: 1;
+  padding-right: var(--space-6);
+  background: var(--s1);
+  top: 16px;
+  left: var(--space-8);
+  color: var(--t2);
+}
+
+.sunsetLine,
+.nowLine {
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: calc(var(--names) + (100% - var(--names)) * var(--at));
+  z-index: 0;
+  pointer-events: none;
+}
+
+.sunsetLine {
+  border-left: 1.5px dashed var(--t3); /* not text: sunset's dashed line */
+}
+
+.nowLine {
+  border-left: 2px solid var(--t1); /* not text: the Now line */
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-20);
+  margin: var(--space-12) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--t2);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.keyLit,
+.keyOff,
+.keyMissed {
+  width: 26px;
+  height: 12px;
+  border-radius: var(--radius-4);
+}
+
+.keyLit {
+  background: linear-gradient(90deg, var(--warn), var(--real));
+}
+
+.keyOff {
+  box-shadow: inset 0 0 0 1.5px var(--t2); /* not text: the key's outline */
+}
+
+.keyMissed {
+  box-shadow: inset 0 0 0 1.5px var(--warn); /* not text: the key's amber outline */
+}
+
+.keySunset {
+  width: 0;
+  height: 14px;
+  border-left: 1.5px dashed var(--t3); /* not text: the key's dashed line */
+}
+
+.keyMark {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--t2);
+}
+
+.list {
+  padding: var(--space-12) var(--space-12) var(--space-8);
+}
+
+.listHead {
+  margin: 0 var(--space-8) var(--space-8);
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: var(--radius-14);
+}
+
+.itemChosen {
+  background: var(--s3);
+}
+
+.itemMain {
+  display: grid;
+  grid-template-columns: 40px minmax(160px, 2fr) minmax(130px, 1.4fr) minmax(80px, 0.8fr) minmax(130px, 1.2fr);
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 44px;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: start;
+}
+
+.itemMain[data-hovered] {
+  background: var(--s2);
+}
+
+.itemMain[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.itemName b {
+  font-weight: var(--weight-semibold);
+}
+
+.itemName,
+.itemTimes,
+.itemDays,
+.itemStatus {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemTimes,
+.itemDays,
+.itemStatus {
+  color: var(--t2);
+}
+
+.itemStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.itemSwitch {
+  padding-right: var(--space-4);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-8);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.error {
+  grid-column: 1 / -1;
+  margin: var(--space-4) var(--space-8);
+  color: var(--bad);
+}
+
+.panel {
+  padding: var(--space-16);
+}
+
+@media (min-width: 1280px) {
+  .panel {
+    position: sticky;
+    top: var(--space-16);
+  }
+}
+
+.panelIdle {
+  margin: 0;
+  color: var(--t2);
+}
+
+.panelHead {
+  margin: 0;
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-14);
+}
+
+.sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t2);
+}
+
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.pickLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.select {
+  appearance: none;
+  max-width: 100%;
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-32) 0 var(--space-12);
+  border: 1px solid var(--edge); /* not text: the field's edge, 3 to 1 */
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+}
+
+.select:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.select:disabled {
+  background: var(--s1);
+  color: var(--t2);
+}
+
+.pickArrow {
+  position: absolute;
+  right: var(--space-10);
+  pointer-events: none;
+  color: var(--t2);
+}
+
+.daysField,
+.brightness,
+.switchField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line); /* not text: the panel's hairline */
+}
+
+.daysHead {
+  display: flex;
+  justify-content: space-between;
+}
+
+.fieldName {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.fieldValue {
+  color: var(--t2);
+}
+
+.note {
+  margin: 0;
+  color: var(--t2);
+}
+
+.warnLine {
+  margin: 0;
+  color: var(--warn);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-6) var(--space-12);
+  margin: 0;
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line); /* not text: the panel's hairline */
+  color: var(--t1);
+}
+
+.facts dt {
+  color: var(--t2);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: end;
+}
+
+.detail {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  color: var(--t2);
+}
+
+.facts dd.detail {
+  text-align: start;
+}
+
+.detail.warn {
+  color: var(--warn);
+}
+
+.why {
+  margin-left: auto;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.panelFoot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--line); /* not text: the panel's hairline */
+}
+
+/* The timed look changed on another screen under the open form (review 1, M1): said, with both ways on. */
+.conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--warn-line); /* not text: the notice's edge */
+  border-radius: var(--radius-14);
+  color: var(--t1);
+}
+
+.conflict p {
+  margin: 0;
+}
+
+.zone {
+  display: block;
+  color: var(--t2);
+}

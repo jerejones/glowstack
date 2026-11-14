@@ -168,6 +168,13 @@ type Entry struct {
 	// end as the schedule worked them out then, which a later change to
 	// the timed look does not change.
 	Run *Run `json:"run,omitempty"`
+	// Looks, on a change to the house's looks, are their names as they
+	// were at the change, in the order of IDs' looks (WP18: what the
+	// home-automation system did reads "put on Warm white" from the
+	// record, whatever the look is called or whether it is on now).
+	Looks []string `json:"looks,omitempty"`
+	// Level, on a dimmer's change, is the level it was set to, 0 to 1.
+	Level *float64 `json:"level,omitempty"`
 }
 
 // Run is a timed look's run (Entry.Run).

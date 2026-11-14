@@ -274,6 +274,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/show/Timeline.module.css .ruler: none',
     'src/studio/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too
     'src/studio/Stack.module.css .handle: pan-y', // a bar's end in the stack (D3a): dragged sideways; up and down scroll the rows
+    'src/workshop/DeskPlaces.module.css .grip: none', // a Places row's grip: dragged up and down its list, which a touch would otherwise scroll
   ]);
   // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above
   const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx') && read(f).includes('gripProps'));

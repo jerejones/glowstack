@@ -57,6 +57,7 @@ export const SENDER_HOOKS: Record<string, string> = {
   'src/phone/settings/useTryScreen.ts useTryScreen': "a try-on's sentence, from its settings screens: tryon.change {item}",
   'src/studio/useTryEdit.ts useEditSender': "the studio's panel: tryon.change {edit} for a look on the house and its edit, {item} for a new look",
   'src/workshop/paths/usePathSender.ts usePathSender': "Travel paths' chosen path: travel.draft {travel}, this screen's moved path (WP16)",
+  'src/workshop/useMoveSender.ts useMoveSender': "a row of the Places tree: place.move {place} for the row's place, from its grip's drop and its menu's Move up and Move down",
   'src/show/send.ts useCueSender': "the show editor's cue (subjects show and cue): show.cue.change of its times, a drag's end",
   'src/show/send.ts useCueSettingsSender': "the show editor's cue panel (subjects show and cue): show.cue.change of its pattern's settings, a gesture's end",
   'src/show/send.ts useActSender': "the show editor's act (subjects show and act): show.act.change of its times, a drag's end",
@@ -92,6 +93,12 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/paths/TravelPaths.tsx travel t.id': "a row of Travel paths' list: its path (its menu's Move up, Move down, Rename and Duplicate)",
   'src/workshop/paths/TravelPaths.tsx travel gone': "Travel paths' path the address names that is not saved (deleted on another screen): this screen's move of it, its Save as a new path and Discard (review 1, M4)",
   'src/workshop/paths/TravelPaths.tsx travel path.id': "Travel paths' chosen path: the one the address names, or the first when it names none (resolved before the boundary; review 1, M4): its handle, its panel and their presses",
+  'src/workshop/PlaceTree.tsx place row.id': "a row of the Places tree: its place, group, zone or strip's own place (its rename, move, group and delete)",
+  'src/workshop/DeskPlaces.tsx group ":new"': "the group editor for a new group (place.group with no group)",
+  'src/workshop/DeskPlaces.tsx group row.id': "the group editor in a group's row: the group it changes",
+  'src/workshop/DeskSchedule.tsx timed t.id': "a row of the Schedule's list: its timed look (its switch)",
+  'src/workshop/TimedPanel.tsx timed ":new"': "the Schedule's panel for a new timed look (schedule.save with no timed look)",
+  'src/workshop/TimedPanel.tsx timed t.id': "the Schedule's panel: the timed look chosen (its Save, switch and Remove)",
   'src/show/ShowEditor.tsx root opened(steps, id)': "the show the editor was opened for: the outermost of the trail, or the show in view (what Save keeps and Put on puts on)",
   'src/show/ShowEditor.tsx show id': "the show in view: the route's (\":new\", at /shows/:new)",
   'src/show/ShowEditor.tsx cue chosenCue.key': "the chosen cue's panel: the cue's key (it carries its revision)",
@@ -234,6 +241,7 @@ const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropT
  * function: each with why (decision 31's addendum, item 1).
  */
 export const COMMANDS: Record<string, string> = {
+  'src/workshop/TimedPanel.tsx schedule.locate Locate': "where the house is: one location for the site, named by nothing; the fields typed are what it sets",
   'src/show/send.ts show.undo undoShow': "the show editor's Undo names no show: the session's one list of steps across every show, by the version of the list shown (decision 32); the server undoes exactly that step or refuses",
   'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
   'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",

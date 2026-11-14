@@ -382,10 +382,13 @@ func (c *conn) write(ctx context.Context) error {
 	topics := slices.Clone(watchable)
 	st := sent{topics: map[string]uint64{}, sess: c.sess}
 	// Whether this socket watches health, for the hub's reread (E5.1).
-	watchesHealth := false
+	watchesHealth, watchesSchedule := false, false
 	defer func() {
 		if watchesHealth {
 			u.hub.healthWatchers.Add(-1)
+		}
+		if watchesSchedule {
+			u.hub.scheduleWatchers.Add(-1)
 		}
 	}()
 	send := func(typ websocket.MessageType, b []byte) error {
@@ -435,6 +438,14 @@ func (c *conn) write(ctx context.Context) error {
 					u.hub.healthWatchers.Add(-1)
 				}
 				watchesHealth = slices.Contains(topics, topicHealth)
+				switch now := slices.Contains(topics, topicSchedule); {
+				case now && !watchesSchedule:
+					u.hub.scheduleWatchers.Add(1)
+					u.hub.mark(topicSchedule) // built now: nothing built it while nobody watched
+				case !now && watchesSchedule:
+					u.hub.scheduleWatchers.Add(-1)
+				}
+				watchesSchedule = slices.Contains(topics, topicSchedule)
 				for t := range st.topics {
 					if !slices.Contains(topics, t) {
 						delete(st.topics, t) // sent whole again if watched again
