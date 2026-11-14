@@ -199,6 +199,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await card.innerText(), /^YOU POINTED AT\n/i);
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => document.querySelector('[data-card]')?.dataset.card === '');
+      // Review 1, S1: after a pick, history to another address shows what that address names.
+      await page.locator('[data-controller="porch"]').click();
+      await page.locator('[data-controller="porch"][aria-pressed="true"]').waitFor();
+      await page.evaluate(() => { history.pushState(null, '', 'wiring?controller=tower-base'); dispatchEvent(new PopStateEvent('popstate')); });
+      await page.locator('[data-controller="tower-base"][aria-pressed="true"]').waitFor();
+      assert.equal(await page.locator('[data-controller][aria-pressed="true"]').count(), 1, 'only the controller the address names');
       // The key wraps and never clips from 1024 px (W2b).
       const legend = await page.evaluate(() => {
         const ul = document.querySelector('main ul[aria-label="Key"]');

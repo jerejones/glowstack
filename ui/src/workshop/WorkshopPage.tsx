@@ -74,7 +74,8 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
   if (name === 'view' && match.params.view === 'wiring') {
     return (
       <Suspense fallback={<Shape kind="workshop" />}>
-        <DeskView title={title} query={match.query} />
+        {/* One subject per instance (decision 31): what the address names; history to another is a fresh page, never a kept pick. */}
+        <DeskView key={`${match.query.controller ?? ''}|${match.query.strip ?? ''}`} title={title} query={match.query} />
       </Suspense>
     );
   }
