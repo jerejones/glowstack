@@ -156,7 +156,10 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
     case 'travel': {
       const id = v.kind === 'text' ? v.value : '';
       const t = travels.find((x) => x.id === id);
-      return <ListRow name={row.label} value={t?.name ?? (id ? id : "The place's own")} onPress={open} {...g} />;
+      // A travel moved by hand is the look's own (an inline mapping), never the place's (S41).
+      const raw = values[row.key];
+      const own = raw !== null && typeof raw === 'object' && !Array.isArray(raw);
+      return <ListRow name={row.label} value={own ? 'Moved by hand' : (t?.name ?? (id ? id : "The place's own"))} onPress={open} {...g} />;
     }
     case 'seeThrough': {
       if (v.kind !== 'seeThrough') return null;

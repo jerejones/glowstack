@@ -272,8 +272,12 @@
   padding: 0;
 }
 
-.travelMoved .line {
+.travelMoved .lineScreen {
   color: var(--screen);
+}
+
+.follows {
+  color: var(--t2);
 }
 
 .travelSave {

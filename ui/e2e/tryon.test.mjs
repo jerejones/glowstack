@@ -3430,8 +3430,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       const k = JSON.parse(byKey);
       // The grip redrawn where the key put it, before a pointer starts from it.
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
-      await page.locator('[data-travel-moved]').waitFor();
-      assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
+      await page.locator('[data-travel-moved="screen"]').waitFor();
+      assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved by hand');
+      assert.equal(await page.locator('[data-travel-where]').innerText(), 'This screen only · Put on the house sends it');
       assert.equal(await refusal.count(), 0, 'a change that was done cleared the refusal');
       // A drag moves it too, through its press (claimed at the grip's own pointer-down). Its first change's answer is
       // held (review 3, M2): with it unanswered and the released value waiting behind it, Save this travel is disabled,
@@ -3520,6 +3521,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       const phonePage = await phoneCtx.newPage();
       await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
       await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
+      // S2, S4 (all three reviewers): a travel moved on a look that is on, then put on the house, is said to be on the
+      // house, in the neutral color, and Save this travel can be pressed: the panel no longer says "this screen only"
+      // and no wait is left that cannot end. The row chosen, its pin stepped (the first change makes the edit), Put on.
+      await page.locator(`[data-row-name="${on.id}"] button`).first().click();
+      await within(page, 'the look on the house in the panel, its pin drawn', page.locator('[data-handle="pin"]').waitFor());
+      await page.locator('[data-handle="pin"]').focus();
+      await page.keyboard.press('ArrowRight');
+      await within(page, 'the moved travel said to be this screen only', page.locator('[data-travel-moved="screen"]').waitFor());
+      const putMoved = page.waitForResponse((r) => r.url().includes('/do/tryon.put_on'));
+      await page.getByRole('button', { name: /^Put on/ }).click();
+      await within(page, 'the Put on of the moved travel answered', (await putMoved).finished());
+      await within(page, 'the moved travel said to be on the house', page.locator('[data-travel-moved="plain"]').waitFor());
+      assert.equal(await page.locator('[data-travel-where]').innerText(), 'On the house now');
+      assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved by hand');
+      const colors = await page.locator('[data-travel-where]').evaluate((e) => {
+        const cool = document.createElement('span');
+        cool.style.color = 'var(--screen)';
+        e.after(cool);
+        const out = { line: getComputedStyle(e).color, cool: getComputedStyle(cool).color };
+        cool.remove();
+        return out;
+      });
+      assert.notEqual(colors.line, colors.cool, `not in the try-on color: ${JSON.stringify(colors)}`);
+      const saveHere = page.locator('[data-travel-moved] button', { hasText: 'Save this travel' });
+      await within(page, 'Save this travel pressable on the house', page.waitForFunction(() => [...document.querySelectorAll('[data-travel-moved] button')].some((b) => b.textContent === 'Save this travel' && !b.disabled)));
+      assert.equal(await saveHere.count(), 1);
       // A narrower desk, as it loads (review 4, S1): a look chosen, then Sweep. The straight-down switch is on the
       // picture, whole with its focus ring, and stands by its arrow: on it, or moved in beside it no further than its
       // own inset. One reading, of the switch and its arrow's projection together.

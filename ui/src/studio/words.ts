@@ -114,7 +114,17 @@ export const WORDS = {
   notPlaced: 'Not placed on the house',
   /** The panel's travel (D6). */
   travels: 'Travels',
-  movedHere: 'Moved on this screen only',
+  /** A travel moved by hand (an inline mapping), said once (S40); where it is, under it (S2). */
+  movedByHand: 'Moved by hand',
+  /** Waits that are not this screen's change (S4: every wait says for what, and none is left that cannot end). */
+  waitForPicture: 'Wait for the house to be drawn.',
+  noPitch: "This look's settings can't be shown here: Glowstack can't tell how far apart its lights are.",
+  movedScreenOnly: 'This screen only · Put on the house sends it',
+  movedOnHouse: 'On the house now',
+  /** Before the travel's name on its token: what the token chooses (S40). */
+  follows: 'Follows',
+  /** Saved from a look on the house: the travel is kept, the look keeps its own copy (decision 17). */
+  savedKeepsCopy: (name: string, look: string) => `Saved as ${name}. ${look} keeps its own copy on the house: choose ${name} under Travels to follow the saved one.`,
   saveTravel: 'Save this travel',
   saveTravelAs: 'Name for this travel',
   savingTravel: 'Saving…',

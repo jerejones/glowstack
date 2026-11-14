@@ -335,6 +335,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
               site={site}
+              lookName={look.name}
               values={shown.values}
               effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
               tried={subject.kind === 'item'}
@@ -348,7 +349,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             />
             </ShareReason>
             {perMeter === null ? (
-              <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
+              <p className={cx(text.m, styles.line)}>{WORDS.noPitch}</p>
             ) : (
               <div className={styles.settings}>
               <SettingsColumn

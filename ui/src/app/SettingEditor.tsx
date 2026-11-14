@@ -35,6 +35,8 @@ import { SeeThrough } from '../kit/SeeThrough.tsx';
 import { ListEditor, SettingRow } from '../kit/SettingsColumn.tsx';
 import { fromColors, readBands, setColor, writeBands } from '../kit/bands.ts';
 import { read, type Row } from '../kit/settings.ts';
+import { humanize } from '../kit/labels.ts';
+import { motionOf } from '../kit/travels.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 
 export interface SettingEditorProps {
@@ -52,6 +54,14 @@ export interface SettingEditorProps {
   onRecolor: (i: number) => void;
   /** Why its controls cannot act now (a try-on's lock, app/lock.ts), or null: they are inert, and a press under way ends. */
   disabled?: string | null | undefined;
+}
+
+/** The list's row for a travel moved by hand: not a travel's id (those are the site's words, never this). */
+const OWN_TRAVEL = '\u0000own';
+
+/** isOwnTravel says a look's travel is its own (an inline mapping), moved by hand and not saved. */
+export function isOwnTravel(v: unknown): boolean {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 /** sent records a whole list this editor is sending, so its echo is not another hand's; a claim or a cancel sends none. */
@@ -139,17 +149,27 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
     case 'choices':
       body = <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={(x) => set(x, true)} {...common} />;
       break;
-    case 'travel':
+    case 'travel': {
+      // The list ticks what the look follows (S41): a travel moved by hand (an inline mapping) is its own row, ticked,
+      // and choosing it again changes nothing. Each saved travel says how it moves (S25).
+      const own = isOwnTravel(values[row.key]);
       body = (
         <ChoiceList
           label={row.label}
-          rows={[{ id: '', name: "The place's own", says: 'The travel set for where the look is' }, ...(travels).map((t) => ({ id: t.id, name: t.name }))]}
-          value={v.kind === 'text' ? v.value : ''}
-          onChange={(x) => set(x === '' ? null : x, true)}
+          rows={[
+            ...(own ? [{ id: OWN_TRAVEL, name: 'Moved by hand', says: 'Its own travel, not saved' }] : []),
+            { id: '', name: "The place's own", says: 'The travel set for where the look is' },
+            ...travels.map((t) => ({ id: t.id, name: t.name, says: motionOf(t.kind, t.def, humanize) })),
+          ]}
+          value={own ? OWN_TRAVEL : v.kind === 'text' ? v.value : ''}
+          onChange={(x) => {
+            if (x !== OWN_TRAVEL) set(x === '' ? null : x, true);
+          }}
           {...common}
         />
       );
       break;
+    }
     case 'seeThrough': {
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
