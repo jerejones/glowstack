@@ -41,7 +41,7 @@
 // its brightness and its place; the cells are hidden from assistive
 // technology.
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
@@ -489,6 +489,46 @@ function RowTag({ id, children }: { id: string | null; children: (m: { tag: stri
   return <>{children(useRowMark(id))}</>;
 }
 
+/**
+ * ResultCell is one place in the result row. A place dark there (hatched, or at 0%) opens its light path (S1) by a
+ * press of the cell, reported through the kit with the place as its offer, kept at the down (decision 34; review 2,
+ * S1): a release opens the place pressed, never another drawn there since. The keyboard's way is the place's line.
+ */
+function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, resultPlace, children }: {
+  place: string | null;
+  onWhy: (place: string) => void;
+  className: string;
+  /** Its grid column. */
+  gc: number;
+  band: number | undefined;
+  onHover: () => void;
+  shows: string;
+  out: number;
+  resultPlace: string | undefined;
+  children: ReactNode;
+}) {
+  const { report, guard } = useGated({});
+  const open = report('why', (p: string) => p && onWhy(p), place ?? '');
+  const hovered = report('hover', onHover);
+  return (
+    <Guarded guard={guard}>
+      <div
+        className={className}
+        style={vars({ '--gc': String(gc) })}
+        data-band={band}
+        onPointerEnter={hovered}
+        onClick={place ? open : undefined}
+        title={place ? WORDS.whyDark : undefined}
+        data-result={resultPlace}
+        data-shows={shows}
+        data-out={out}
+      >
+        {children}
+      </div>
+    </Guarded>
+  );
+}
+
 export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
@@ -756,11 +796,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     });
     if (!shows && on[0] !== undefined) reveal(on[0]);
   };
-  // A dark result cell's click: the light path of the place the cell shows, as drawn.
-  const whyOfCell = useCallback((e: { currentTarget: Element }) => {
-    const p = e.currentTarget.getAttribute('data-result');
-    if (p) onWhy(p);
-  }, [onWhy]);
   // Published at the commit, never written in a render (decision 34): the resize observer brings with this commit's rows.
   useLayoutEffect(() => {
     bringRef.current = bring;
@@ -1018,24 +1053,23 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
               {result.map((cell, ci) => {
                 const out = outOf(ci, cell.row);
                 const full = cell.row ? (fullOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM];
+                const dark = cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0);
                 return (
-                  <div
-                    key={ci}
-                    className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, (cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0)) && styles.resWhy)}
-                    style={vars({ '--gc': String(gridCol(ci)) })}
-                    data-band={placeCols.includes(ci) ? ci : undefined}
-                    onPointerEnter={() => hover(ci)}
-                    // A place dark here, hatched or at 0%, opens its light path (S1); the keyboard's way is the place's line.
-                    // The place is the cell's as drawn (its data-result, committed with it), read at the click, never a
-                    // render's closure (S-F4); onWhy is the committed record's (Studio's acts).
-                    onClick={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? whyOfCell : undefined}
-                    title={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? WORDS.whyDark : undefined}
-                    data-result={cols[ci]?.place}
-                    data-shows={cell.row ?? ''}
-                    data-out={Math.round(out * 100)}
+                  // Keyed by its place: another place there is another cell (S-F4, review 2 S1).
+                  <ResultCell
+                    key={cols[ci]?.place ?? `#${ci}`}
+                    place={dark ? (cols[ci]?.place ?? null) : null}
+                    onWhy={onWhy}
+                    className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, dark && styles.resWhy)}
+                    gc={gridCol(ci)}
+                    band={placeCols.includes(ci) ? ci : undefined}
+                    onHover={() => hover(ci)}
+                    shows={cell.row ?? ''}
+                    out={Math.round(out * 100)}
+                    resultPlace={cols[ci]?.place}
                   >
                     <ResultPic cell={cell} colors={dimRGB(full, swatchLevel(out))} dark={out <= 0} />
-                  </div>
+                  </ResultCell>
                 );
               })}
             </div>
