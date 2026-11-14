@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -76,30 +75,19 @@ type touchedMessage struct {
 	Gap     bool
 }
 
-// touchesOf waits until sc's socket has listed the writes of thing want
-// asks for, and returns every write of thing it has listed, each once, in
-// the order first listed: a write may be listed twice (early, and again
-// with the message that holds its value; hub.go, update).
+// touchesOf waits until sc's socket has listed a write of thing by want
+// (a screen's public name), and returns every write of thing it has
+// listed, in order.
 func touchesOf(t *testing.T, sc *screen, thing string, want func([]Touch) bool) []Touch {
 	t.Helper()
 	var out []Touch
 	sc.c.until("the writes of "+thing, func() bool {
 		out = out[:0]
-		seen := map[string]bool{}
 		for _, s := range sc.c.states {
 			for _, w := range s.msg.Touched {
-				if !slices.ContainsFunc(w.Things, func(f string) bool { return f == thing || covers(f, thing) }) {
-					continue
+				if slices.ContainsFunc(w.Things, func(f string) bool { return f == thing || covers(f, thing) }) {
+					out = append(out, w)
 				}
-				key := fmt.Sprintf("%s/%s/%d/%v", w.By.Kind, w.By.Screen, w.Seq, w.Things)
-				if w.Seq == 0 {
-					key += fmt.Sprintf("/%d", w.V) // a write with no seq is told apart only by when it was listed
-				}
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				out = append(out, w)
 			}
 		}
 		return want(out)
@@ -259,7 +247,6 @@ func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
 	// Before the build: one message, the value and its write together, and nothing after.
 	value = "another-reorder"
 	h.touch(foreign)
-	h.mark(topicHouse) // the write's listener marks its topic, as the app's do
 	h.update()
 	house4, by4 := read()
 	if house4 != `"another-reorder"` || !slices.Equal(by4, []string{"other"}) {

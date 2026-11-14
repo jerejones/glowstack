@@ -75,7 +75,7 @@ type hub struct {
 	// published, and the last keepChanges published, oldest first; dropped
 	// is the V of the newest one dropped from them.
 	pending []Touch
-	carry   []carried // listed early, kept until a build of their topics lists them again (update)
+	carry   []Touch // listed during the last build: listed again with the next one (update)
 	touched []Touch
 	dropped uint64
 	ready   chan struct{}
@@ -186,24 +186,6 @@ func (h *hub) touch(t Touch) {
 	h.pending = append(h.pending, t)
 	h.mu.Unlock()
 	h.poke()
-}
-
-// carried is a write the hub has listed early and lists again with the first build of its topics after it was taken.
-type carried struct {
-	t      Touch
-	listed bool
-	age    int
-}
-
-// keepCarried is how many builds a write is kept for when none reads its topics.
-const keepCarried = 8
-
-func carriedOf(ts []Touch) []carried {
-	out := make([]carried, len(ts))
-	for i, t := range ts {
-		out[i] = carried{t: t}
-	}
-	return out
 }
 
 // touchTopics are the topics a write of these things is shown in: its
@@ -325,13 +307,17 @@ func (h *hub) update() uint64 {
 	h.mu.Lock()
 	dirty, entries := h.dirty, h.entries
 	h.dirty, h.entries = map[string]bool{}, nil
-	// The writes listed before this build begins, and those kept from earlier builds: their values are committed (a
-	// write is listed at its marking point, inside its commit, before anyone can read it), so a build of their topics
-	// now reads them. Nothing is built for them that is not marked: a change and its effect stay in one message (the
-	// listeners mark a write's topics with its history entry; TestChangeIsPublishedWithItsEffect, and
-	// TestStateAheadOfAFrameOnItsWay, which K2d's first form of this broke by building the house ahead of its change).
-	before := append(h.carry, carriedOf(h.pending)...)
+	// The writes listed before this build begins (and those carried from the last): their values are committed (a
+	// write is listed at its marking point, inside its commit, before anyone can read it), so this build reads them.
+	// Their topics are built whatever else is marked, so the message that lists them holds their values (decision 34;
+	// K2d review 1, M1).
+	before := append(h.carry, h.pending...)
 	h.carry, h.pending = nil, nil
+	for _, t := range before {
+		for _, tp := range touchTopics(t.Things) {
+			dirty[tp] = true
+		}
+	}
 	// A screen's own topic reads the house, the dimmers and the library.
 	allMine := h.allMine || dirty[topicHouse] || dirty[topicDimmers] || dirty[topicLooks]
 	dirtyMine := h.dirtyMine
@@ -398,30 +384,13 @@ func (h *hub) update() uint64 {
 	// listed in the message that first holds its value, whichever side of this build it landed on, and a screen
 	// ends what began between the two messages (K2d review 1, M1). A write listed twice ends an interaction twice;
 	// it never lets one survive.
-	// So each write is listed when it is first taken (an early notice: its value may not be in this message), and
-	// again with the first build of its topics that began after it was taken (its value is in that message, if it
-	// changed one), and is then let go: a write is listed in the message that first holds its value, whichever side
-	// of a build it landed on, and a screen ends what began between the two (K2d review 1, M1). A write listed twice
-	// ends an interaction twice; it never lets one survive. One whose topics no build reads after keepCarried builds
-	// (none marks them: its write changed nothing shown) is let go.
-	var pending []Touch
-	for _, c := range before {
-		built := slices.ContainsFunc(touchTopics(c.t.Things), func(tp string) bool { return dirty[tp] })
-		switch {
-		case built:
-			pending = append(pending, c.t) // with its value
-		case !c.listed:
-			pending = append(pending, c.t) // early
-			h.carry = append(h.carry, carried{t: c.t, listed: true, age: 1})
-		case c.age < keepCarried:
-			h.carry = append(h.carry, carried{t: c.t, listed: true, age: c.age + 1})
-		}
-	}
-	for _, c := range carriedOf(h.pending) { // listed while this build ran: early, and kept for a later build
-		pending = append(pending, c.t)
-		h.carry = append(h.carry, carried{t: c.t, listed: true, age: 1})
-	}
+	during := h.pending
 	h.pending = nil
+	h.carry = slices.Clone(during)
+	pending := append(before, during...)
+	if len(h.carry) > 0 {
+		defer h.poke() // the next build, for what was carried
+	}
 	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 && len(pending) == 0 {
 		return h.v
 	}

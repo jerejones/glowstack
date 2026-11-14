@@ -1418,6 +1418,23 @@ Numbered by slice, so slices built side by side never collide.
   raises `v`, because the house's order changed. Changes made before the
   hub listened (looks a start drops) are already in the stack and the
   history the first state is read from.
+
+  The order contract, all a screen may rely on: a change's effect is in
+  the message that lists it or an earlier one, never a later one; a
+  write's touch is listed with the value it describes (the update that
+  takes it builds its topics) and may be listed again (a write that lands
+  while a build is under way is listed on both sides of it). The
+  change and its effect are not promised one message: when the house is
+  built before the history records the change (the write's touch woke the
+  hub first, or something else had already marked the house), the effect
+  comes a message ahead and the change's own message carries no house,
+  its bytes unchanged. A test reads what arrived as a screen holds it,
+  message by message, and never waits for one message holding both
+  (`TestAChangeAndItsEffectInEveryOrder` forces each order against a real
+  stack write; `TestStateAheadOfAFrameOnItsWay` reads the socket so; K2d
+  review 3, M2). The one screen that reads changes, the others' marks
+  (`app/useOthers.ts`), keys them by look or dimmer and needs only the
+  effect not to be later.
 - **F3b.3. At most one frame is on its way.** The client acknowledges each
   frame as it arrives (`{"type":"ack"}`), and the server sends the next
   only then; every frame it could not send is dropped and the next is the
