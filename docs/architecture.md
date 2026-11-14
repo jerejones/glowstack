@@ -5148,6 +5148,108 @@ node test); the screens draw them.
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
 
+### The Workshop: Places and Schedule (WP18: W6a, W7)
+
+Two desk pages (lazy, beside the Workshop's side list); on the phone the
+Workshop lists them under "At a desk" and their addresses are a desk job
+that leads back to the Workshop. `ui/src/workshop/places.ts` and
+`schedule.ts` are pure (the tree, the menus, the name and group rules, the
+day's axis, bars and lanes, the statuses, the marks, the draft Save
+sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
+`DeskSchedule.tsx` and `TimedPanel.tsx` draw them.
+
+- **WP18.1. Places' tree is the site document's.** Everything, the
+  groups (made here, or a config place that is several columns), each zone
+  with its columns in the stack's order and then its places that are no
+  column (a whole-strip place another division took, then a part of a
+  strip), each marked so, and the places across zones. Which strips make a
+  place is the config's: no control for it is drawn, enabled or disabled,
+  and the foot says so. The order line is true of the rows shown
+  (`footLines`).
+- **WP18.2. A row moves in the list it is shown in.** Each list (the
+  groups, the zones, a zone's columns, a zone's other places, the places
+  across the same zones) is a run of the server's own sibling list
+  (`siblingIDs`), so `place.move {place, before}` naming the row shown
+  above or below is a move the server makes and the page then shows. The
+  grip's drag is a press (decision 29) whose setting goes only on release,
+  through the row's own sender (`useMoveSender`, under the row's
+  subject); Move up and Move down are its completed changes. The lists are
+  inside `WholeList`: another hand's reorder while a drag or a field is
+  live ends it and draws the list from the server, sending nothing.
+- **WP18.2a. Until K2d, no reorder is offered** (review 1, M4; decision 34):
+  `places.ts`'s `REORDER` is off, so neither the grips nor Move up / Move
+  down are drawn. Decision 34 replaces `WholeList`'s contract with the
+  server's word of who changed a list; the move's code waits for it.
+- **WP18.3. Names and groups are checked before Save** by the server's
+  own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
+  reason; the server still decides. A rename open while another screen
+  renames the place says so and Save writes this one.
+- **WP18.4. The Schedule's last row is the record.** The history keeps a
+  change's looks' names (`journal.Entry.Looks`) and a dimmer's level
+  (`Level`), additive; `ScheduleNight.Automation` is what the
+  home-automation system (a WLED device) did in that noon-to-noon day,
+  before now, in the order recorded. The page folds changes less than a
+  minute apart into one mark whose words begin with its time. Nothing in
+  the row is worked out from what was planned. The hub rebuilds the
+  schedule topic for those changes and for every take-off (a run's "Taken
+  off at").
+- **WP18.5. A collision is shown, not prevented.** A timed look and the
+  home-automation system in the same minute: the bar starts at its minute,
+  the mark is at its time in the last row, and the panel says what the
+  home-automation system did in that minute; whether the timed look shows
+  is the house topic's (On, hidden under …), as on Tonight. Nothing on the
+  page reorders or delays either.
+- **WP18.6. Statuses say what is, and when a start is.** In Tonight's
+  words, from a run's record and the house topic ("On, hidden", "Taken off
+  at 8:12 pm", "Starts at 9:30 pm", "First runs Wed at 5:32 pm"); never
+  what will light (decision 20). Words about time are the house clock's
+  (the schedule topic's zone), about the clock, not the page.
+- **WP18.7. Every command names its subject and the version shown.**
+  `schedule.save`, `switch` and `remove` name the timed look open (its
+  subject) and its `rev`; `place.*` name the row's place. Each is a
+  completed press listed in `tools/senders.ts`; none puts light on the
+  house, and "off" is a timed look switched off or a look ending, never a
+  power-off.
+- **WP18.9. Every editor names what it showed** (review 1, M1 and M2;
+  decision 19). `place.rename` (`expect`: the name), `place.move` (its
+  kind's order as the site document has it), `place.group` and
+  `place.ungroup` (the group's name and places) and `schedule.locate`
+  (where the house was) take an optional, additive `expect`, decided from
+  the published value under the data gate and refused `changed`; the
+  pages always send it. An open editor keeps the version its fields were
+  read from (`formAgainst`; the group editor's `base`): when that moves
+  under typed fields the editor says so, keeps what was typed, offers Use
+  theirs and Keep mine, and Save waits. A name being typed is kept by the
+  page by place, outside every list's remount (M3). What is typed is kept
+  by its page, outside the editor's life, so a removal on another screen
+  never drops it (review 2): a timed look removed under its open form
+  stays as a form offering "Keep it as a new timed look" or Discard; a
+  group deleted under its editor stays as an editor offering "Make it
+  again" or Cancel.
+- **WP18.10. One clock** (review 1, M5). The schedule topic names its zone
+  (`time_zone`, `time_zone_from`): the site's, the server's own from `$TZ`
+  or `/etc/localtime`, or its own offset now as an offset zone
+  (`+05:30`, fractional hours kept; review 2), never Go's "Local" and
+  never UTC unless that is the server's clock. The page
+  reads every time in it and says once whose clock it is.
+- **WP18.11. The schedule topic is built only while watched** (review 1,
+  S2): it reads the whole history, so, like health, the hub leaves it
+  unbuilt with no watcher and marks it when a watch begins.
+  `BenchmarkTheScheduleTopic` keeps the cost visible.
+- **WP18.12. A place's other names** (FX1's `also`) are shown on its row
+  ("Also found as …") and edited in place: `place.also {place, also,
+  expect}`, added here (FX1 brought no command for them), on the places
+  overlay's kept-file path like `place.rename`: set whole, each 1 to 40
+  characters, not blank, not said twice, not the name of a place, group
+  or zone; one step for Undo (`also:<id>` is its thing, marked by every
+  reload); refused `changed` when the list shown has moved. The page
+  says the rules before Save, keeps the text typed by place, and says
+  when another screen changed them.
+- **WP18.8. The page's Save is the Go test's.** `saveOf` (a new timed
+  look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
+  `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake
+  clock.
+
 ### Places kept by the app (slice E7)
 
 The places overlay, `places.yaml` in the data folder (`config.Places`;
