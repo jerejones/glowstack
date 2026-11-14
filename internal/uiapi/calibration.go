@@ -145,8 +145,16 @@ func calCommands() map[string]command {
 			}
 			return op.Aim(t, calibrate.AimOptions{From: c.From, IfIdle: c.IfIdle})
 		}),
-		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, x *run, a any) (calibrate.State, error) {
 			c := a.(*CalStart)
+			if x.s != nil && (c.Expect == nil || c.Expect.Rev == 0) {
+				// A screen's Start names the revision its screen showed,
+				// so one pressed on a view a Stop has passed is refused
+				// (review 3, S1). 0 is the old API's "not asked", and
+				// glowctl's, which have no screen.
+				return calibrate.State{}, &calibrate.Error{Status: calibrate.StatusInvalid,
+					Message: "a screen's Start must name the session's revision its screen showed (expect.rev)"}
+			}
 			t := c.Target
 			if c.Point != "" {
 				p, ok := point(c.Point)

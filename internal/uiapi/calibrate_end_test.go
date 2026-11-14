@@ -256,3 +256,31 @@ func TestAStopFromAnEvictedSessionStopsNothing(t *testing.T) {
 		_, _ = r.cal().As(calibrate.Call{}).Stop()
 	}
 }
+
+// A screen's Start names a revision (WP17 review 3, S1): one that names
+// none, or 0, is refused and lights nothing, even pressed on a view a Stop
+// has since passed. A Start with no screen (the old API's form, glowctl's)
+// still starts without one.
+func TestAScreensStartMustNameARevision(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	a, b := r.screen("Phone"), r.screen("Desk")
+	obsolete := b.req("")
+	a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	a.do("cal.stop", "", map[string]any{}).must(t)
+	for _, expect := range []any{nil, map[string]any{"idle": true}, map[string]any{"idle": true, "rev": 0}} {
+		q := obsolete
+		got := r.send("cal.start", q, map[string]any{"target": eaveMid, "expect": expect})
+		if got.err.Code != "bad_request" {
+			t.Errorf("a screen's Start with expect %v: %d %+v, want bad_request", expect, got.status, got.err)
+		}
+		if r.cal().State().Lighting {
+			t.Fatalf("a screen's Start with expect %v lit", expect)
+		}
+	}
+	r.send("cal.start", CommandRequest{}, map[string]any{"target": eaveMid}).must(t)
+	if !r.cal().State().Lighting {
+		t.Fatal("a Start with no screen and no revision did not light")
+	}
+	r.send("cal.stop", CommandRequest{}, nil).must(t)
+}
