@@ -4838,6 +4838,69 @@ node test); the screens draw them.
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
 
+### The Workshop: Places and Schedule (WP18: W6a, W7)
+
+Two desk pages (lazy, beside the Workshop's side list); on the phone the
+Workshop lists them under "At a desk" and their addresses are a desk job
+that leads back to the Workshop. `ui/src/workshop/places.ts` and
+`schedule.ts` are pure (the tree, the menus, the name and group rules, the
+day's axis, bars and lanes, the statuses, the marks, the draft Save
+sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
+`DeskSchedule.tsx` and `TimedPanel.tsx` draw them.
+
+- **WP18.1. Places' tree is the site document's.** Everything, the
+  groups (made here, or a config place that is several columns), each zone
+  with its columns in the stack's order and then its places that are no
+  column (a whole-strip place another division took, then a part of a
+  strip), each marked so, and the places across zones. Which strips make a
+  place is the config's: no control for it is drawn, enabled or disabled,
+  and the foot says so. The order line is true of the rows shown
+  (`footLines`).
+- **WP18.2. A row moves in the list it is shown in.** Each list (the
+  groups, the zones, a zone's columns, a zone's other places, the places
+  across the same zones) is a run of the server's own sibling list
+  (`siblingIDs`), so `place.move {place, before}` naming the row shown
+  above or below is a move the server makes and the page then shows. The
+  grip's drag is a press (decision 29) whose setting goes only on release,
+  through the row's own sender (`useMoveSender`, under the row's
+  subject); Move up and Move down are its completed changes. The lists are
+  inside `WholeList`: another hand's reorder while a drag or a field is
+  live ends it and draws the list from the server, sending nothing.
+- **WP18.3. Names and groups are checked before Save** by the server's
+  own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
+  reason; the server still decides. A rename open while another screen
+  renames the place says so and Save writes this one.
+- **WP18.4. The Schedule's last row is the record.** The history keeps a
+  change's looks' names (`journal.Entry.Looks`) and a dimmer's level
+  (`Level`), additive; `ScheduleNight.Automation` is what the
+  home-automation system (a WLED device) did in that noon-to-noon day,
+  before now, in the order recorded. The page folds changes less than a
+  minute apart into one mark whose words begin with its time. Nothing in
+  the row is worked out from what was planned. The hub rebuilds the
+  schedule topic for those changes and for every take-off (a run's "Taken
+  off at").
+- **WP18.5. A collision is shown, not prevented.** A timed look and the
+  home-automation system in the same minute: the bar starts at its minute,
+  the mark is at its time in the last row, and the panel says what the
+  home-automation system did in that minute; whether the timed look shows
+  is the house topic's (On, hidden under …), as on Tonight. Nothing on the
+  page reorders or delays either.
+- **WP18.6. Statuses say what is, and when a start is.** In Tonight's
+  words, from a run's record and the house topic ("On, hidden", "Taken off
+  at 8:12 pm", "Starts at 9:30 pm", "First runs Wed at 5:32 pm"); never
+  what will light (decision 20). Words about time are the house clock's
+  (the schedule topic's zone), about the clock, not the page.
+- **WP18.7. Every command names its subject and the version shown.**
+  `schedule.save`, `switch` and `remove` name the timed look open (its
+  subject) and its `rev`; `place.*` name the row's place. Each is a
+  completed press listed in `tools/senders.ts`; none puts light on the
+  house, and "off" is a timed look switched off or a look ending, never a
+  power-off.
+- **WP18.8. The page's Save is the Go test's.** `saveOf` (a new timed
+  look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
+  `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake
+  clock.
+
 ### Places kept by the app (slice E7)
 
 The places overlay, `places.yaml` in the data folder (`config.Places`;
