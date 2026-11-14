@@ -32,12 +32,13 @@ import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
+import { parseGeometry } from '../src/house/geometry.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -825,6 +826,48 @@ describe('the Workshop', { concurrency: 1 }, () => {
       let m = st.cursors[0];
       await until(phone.page, `the ruler's mark at ${m.controller}:${m.index} on the fake`, async () => white(await px(m.controller, m.index)));
       await bothSizes(phone.page, 'the corner');
+
+      // The locator frames the strip being measured on its first load (review 5, S3): another phone opens the walk
+      // with the picture's geometry held, so the picture is ready before it has any; released, the strip fills much
+      // of the canvas, not a sliver of the whole house. Read through the picture's own projection of the strip's
+      // lights (window.glowstack.house(); the positions are the server's table, parsed as the page parses it).
+      {
+        const ctx = await browser.newContext(PHONE);
+        const page = await ctx.newPage();
+        const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry\?/); // its answer held (harness.mjs)
+        try {
+          await goto(page, `${gs.url}/v2/workshop/calibrate`);
+          await within(page, 'the corner, its picture waiting for its geometry', page.locator('[data-calibrate="corner"]').waitFor());
+          await within(page, 'the picture asking for its geometry', geometry.arrived);
+          assert.notEqual(await page.evaluate(() => window.glowstack.house()?.state), 'drawn', 'the picture is not drawn while its geometry is held');
+          await geometry.release();
+          const strip = site.strips.find((x) => x.id === first.run);
+          const g = parseGeometry(await (await get(`${gs.url}/api/ui/v1/geometry?gen=${site.gen}`)).arrayBuffer());
+          const lights = [];
+          for (let i = strip.first; i <= strip.last; i++) {
+            const at = [g.positions[i * 3], g.positions[i * 3 + 1], g.positions[i * 3 + 2]];
+            if (!at.some(Number.isNaN)) lights.push(at);
+          }
+          assert.ok(lights.length > 1, `the strip ${strip.id} has lights with known positions`);
+          let share = 0;
+          await until(page, `the strip framed: ${strip.id} across much of the locator`, async () => {
+            share = await page.evaluate((pts) => {
+              const d = window.glowstack.house();
+              const c = document.querySelector('[data-locator] canvas');
+              if (!d || d.state !== 'drawn' || !c) return 0;
+              const seen = d.project(pts).filter((p) => p.visible);
+              if (seen.length < 2) return 0;
+              const xs = seen.map((p) => p.x);
+              const ys = seen.map((p) => p.y);
+              return Math.max((Math.max(...xs) - Math.min(...xs)) / c.clientWidth, (Math.max(...ys) - Math.min(...ys)) / c.clientHeight);
+            }, lights);
+            return share >= 0.4;
+          });
+        } finally {
+          geometry.stop();
+          await ctx.close();
+        }
+      }
       await phone.page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
       const confirm = phone.page.getByRole('button', { name: /^It’s on the corner/ });
       const box = await confirm.boundingBox();
@@ -880,6 +923,43 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await phone.page.getByRole('button', { name: /^Something is in the way/ }).click();
         await within(phone.page, 'back on the walk', phone.page.waitForURL(/workshop\/calibrate$/));
         await within(phone.page, 'the line says it was skipped', phone.page.locator('[data-done]', { hasText: 'skipped' }).waitFor());
+
+        // That light is out, and then works after all from the Strips detail (review 5, S4): the phone records the
+        // light out; the Strips detail lists it on the phone, its button 56 px at both text sizes, and at a desk; the
+        // desk's press takes the record back, and the list goes on both.
+        await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^That light is out/ }).click();
+        await within(phone.page, 'back on the walk, the light recorded out', phone.page.waitForURL(/workshop\/calibrate$/));
+        await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
+        {
+          const strips = await opened(PHONE, 'workshop/health/strips');
+          const deskStrips = await opened(DESK, 'workshop/health/strips');
+          try {
+            const phoneOut = strips.page.locator('[data-lights-out]');
+            const deskOut = deskStrips.page.locator('[data-lights-out]');
+            await within(strips.page, 'the phone\'s Strips detail lists the light out', phoneOut.waitFor());
+            await within(deskStrips.page, 'the desk\'s Strips detail lists the light out', deskOut.waitFor());
+            const works = phoneOut.getByRole('button', { name: 'That light works after all' });
+            await works.scrollIntoViewIfNeeded();
+            for (const size of ['', '130%']) {
+              await strips.page.evaluate((f) => (document.documentElement.style.fontSize = f), size);
+              const h = (await works.boundingBox())?.height ?? 0;
+              assert.ok(h >= 56, `the phone's That light works after all is 56 px or more at ${size || '100%'} text: ${h}`);
+            }
+            await strips.page.evaluate(() => (document.documentElement.style.fontSize = ''));
+            assert.deepEqual(strips.sent, [], 'the phone\'s Strips detail sends nothing by opening');
+            await deskOut.getByRole('button', { name: 'That light works after all' }).first().click();
+            await until(deskStrips.page, 'the record taken back', async () => !(await cal()).strips.some((p) => (p.out ?? []).length > 0));
+            await within(deskStrips.page, 'the desk\'s list gone', deskOut.waitFor({ state: 'detached' }));
+            await within(strips.page, 'the phone\'s list gone', phoneOut.waitFor({ state: 'detached' }));
+            assert.deepEqual(deskStrips.sent, ['cal.restore'], 'the desk sent the one restore');
+            assert.equal((await cal()).lighting, true, 'taking the record back leaves the session as it was (lit, on its corner)');
+          } finally {
+            await strips.ctx.close();
+            await deskStrips.ctx.close();
+          }
+        }
 
         // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
         await phone.page.locator('[data-progress-button]').click();
