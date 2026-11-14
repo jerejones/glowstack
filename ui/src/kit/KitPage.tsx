@@ -183,6 +183,37 @@ function HeldThenAble() {
       <p className={text.m} aria-live="polite" data-held-count={n}>
         {n === 0 ? 'Not counted yet.' : `Counted ${n === 1 ? 'once' : `${n} times`}.`}
       </p>
+      <HeldKinds able={able} />
+    </div>
+  );
+}
+
+/**
+ * HeldKinds: every other kind of kit control over React Aria's press, held with the button above and let act with it
+ * (FX2 review 4, R4-N1: the guard stops an inert pointer down on any of them, not on Button alone). Each counts its own
+ * presses (data-held-kind's count), so kit.test.mjs runs one schedule on each.
+ */
+function HeldKinds({ able }: { able: boolean }) {
+  const [count, setCount] = useState<Record<string, number>>({});
+  const [chosen, setChosen] = useState(false);
+  const [on, setOn] = useState(false);
+  const why = able ? null : 'Something else comes first';
+  const counted = (k: string) => heard(() => setCount((c) => ({ ...c, [k]: (c[k] ?? 0) + 1 })));
+  return (
+    <div className={s.line}>
+      <span data-held-kind="icon" data-count={count.icon ?? 0}>
+        <IconButton icon="plus" label="Tally by its icon" disabled={why} onPress={counted('icon')} />
+      </span>
+      <span data-held-kind="chip" data-count={count.chip ?? 0}>
+        <ChipRow label="Tally by a chip" reason={why}>
+          <Chip chosen={chosen} disabled={why} onChange={(c) => { setChosen(c); counted('chip')(); }}>
+            Count by a chip
+          </Chip>
+        </ChipRow>
+      </span>
+      <span data-held-kind="switch" data-count={count.switch ?? 0}>
+        <Switch label="Tally by a switch" on={on} disabled={why} onChange={(v) => { setOn(v); counted('switch')(); }} />
+      </span>
     </div>
   );
 }

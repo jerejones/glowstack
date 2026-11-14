@@ -22,18 +22,36 @@
   color: var(--t1);
   text-align: center;
   cursor: default;
-}
-
-/* Only pointer-over and pressed fade, one step (--dur-step). A change of state (disabled, busy, enabled again) is
-   instant, fill and words together: a fill that fades under words that do not is unreadable while it fades (FX1b:
-   a held Put on read at 2.93:1, its disabled words on the warm fill still fading out). */
-.btn[data-hovered],
-.btn[data-pressed] {
+  /* A change of state (disabled, busy, enabled again, an error) is instant, fill and words together: a fill that fades
+     under words that do not is unreadable while it fades (a held try-on's Put on and Raise read at 2.93 and 1.81 to 1,
+     their disabled words on a fill part-way back). Only pointer-over and pressed ease, in and out: their fill is the
+     overlay below, whose opacity fades; the button's own fill and words never do. */
+  position: relative;
+  isolation: isolate;
   transition:
-    background-color var(--dur-step),
-    border-color var(--dur-step),
     box-shadow var(--dur-step),
     transform var(--dur-step);
+}
+
+/* Pointer over it and pressed: the fill the state names (--over), laid over the button's own and under its words,
+   fading in and out (--dur-step; none under reduced motion). Opaque, so it reads as the button's fill. */
+.btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--over, transparent);
+  opacity: 0; /* not text: the pointer-over fill under the words, none at rest */
+  pointer-events: none;
+  transition: opacity var(--dur-step);
+}
+
+.btn[data-hovered]::before,
+.btn[data-pressed]::before,
+.btn[data-demo='hover']::before,
+.btn[data-demo='pressed']::before {
+  opacity: 1;
 }
 
 .words {
@@ -71,12 +89,12 @@
  * shrinks a little on the phone while it is held. */
 .gray[data-hovered],
 .gray[data-demo='hover'] {
-  background: var(--s4);
+  --over: var(--s4);
 }
 
 .gray[data-pressed],
 .gray[data-demo='pressed'] {
-  background: var(--s2);
+  --over: var(--s2);
 }
 
 :global(html[data-shell='phone']) .btn[data-pressed] {
@@ -99,18 +117,19 @@
 
 .primary[data-hovered],
 .primary[data-demo='hover'] {
-  background: var(--real-hover);
+  --over: var(--real-hover);
 }
 
 .primary[data-pressed],
 .primary[data-demo='pressed'] {
-  background: var(--real-press);
+  --over: var(--real-press);
 }
 
 /* Waiting: the same words, no glow, and a ring that turns. */
 .primary.busy {
   background: var(--real-busy);
   box-shadow: none;
+  --over: transparent;
 }
 
 .spin {
@@ -144,12 +163,12 @@
 
 .quiet[data-hovered],
 .quiet[data-demo='hover'] {
-  background: var(--s2);
+  --over: var(--s2);
 }
 
 .quiet[data-pressed],
 .quiet[data-demo='pressed'] {
-  background: var(--s1);
+  --over: var(--s1);
 }
 
 /* cool: on this screen only */
@@ -160,12 +179,12 @@
 
 .cool[data-hovered],
 .cool[data-demo='hover'] {
-  background: var(--screen-hover);
+  --over: var(--screen-hover);
 }
 
 .cool[data-pressed],
 .cool[data-demo='pressed'] {
-  background: var(--screen-press);
+  --over: var(--screen-press);
 }
 
 /* warn: amber, it needs you */
@@ -176,12 +195,12 @@
 
 .warn:not(.pill)[data-hovered],
 .warn:not(.pill)[data-demo='hover'] {
-  background: var(--warn-hover);
+  --over: var(--warn-hover);
 }
 
 .warn:not(.pill)[data-pressed],
 .warn:not(.pill)[data-demo='pressed'] {
-  background: var(--warn-press);
+  --over: var(--warn-press);
 }
 
 /* pill: a small outlined button with an icon and an arrow (Dimmers · 100%) */
@@ -208,18 +227,19 @@
 
 .pill[data-hovered],
 .pill[data-demo='hover'] {
-  background: var(--s3);
+  --over: var(--s3);
 }
 
 .pill[data-pressed],
 .pill[data-demo='pressed'] {
-  background: var(--s1);
+  --over: var(--s1);
 }
 
 .pill.warn {
   background: var(--s2);
   border-color: var(--warn-line);
   color: var(--warn);
+  --over: transparent; /* its own fill, over and pressed alike, as before */
 }
 
 .pill.warn > svg:first-child {
@@ -235,14 +255,18 @@
   background: transparent;
   border-color: var(--bad);
   color: var(--bad);
+  --over: transparent;
 }
 
 /* Disabled: a quieter surface and the reason under it, never faded words.
- * Filled when enabled: a flat fill, no ring, no glow. An outline when
- * enabled: no fill, a hairline. */
+ * Filled when enabled: a flat fill, no ring, no glow, and the disabled
+ * hairline round it, so the pill is still seen as a button: the fill alone
+ * is 1.07 to 1 against the page, and a disabled Save read as bare text
+ * beside its Cancel (the Workshop's council, WS20). An outline when
+ * enabled: no fill, the same hairline. */
 .btn[data-disabled] {
   background: var(--dis-fill);
-  border-color: transparent;
+  border-color: var(--dis-edge);
   color: var(--dis-text);
   box-shadow: none;
 }
@@ -253,6 +277,11 @@
   border-color: var(--dis-edge);
 }
 
+.btn[data-disabled]::before {
+  opacity: 0; /* not text: no pointer-over fill on a disabled button */
+  transition: none;
+}
+
 .btn[data-disabled] svg {
   color: var(--dis-text);
 }
@@ -261,6 +290,9 @@
 .row {
   display: flex;
   flex-wrap: wrap;
+  /* Each at its own height, from the top: a button with its reason under it does not stretch its neighbours to that
+     height, so a pair is one height on one line whichever is disabled (the Workshop's council, WS35). */
+  align-items: flex-start;
   gap: var(--space-8);
 }
 
