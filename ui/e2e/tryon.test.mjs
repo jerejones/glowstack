@@ -2088,7 +2088,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual([changed.params.brightness, changed.params.mapping, changed.target, Boolean(changed.lifetime)], [0.51, 'from-the-tower', 'porch', true], 'the visit reached the house');
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.locator('main h1', { hasText: 'Tonight' }).waitFor();
-      await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
+      // Done, the button says what it undid before it offers anything older, and a second tap then undoes nothing
+      // (FX1, D14), read with the page's clock stopped so the reading time cannot run out under the read.
+      const undoPosts = [];
+      const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
+      page.on('request', onUndo);
+      await paused(page, async () => {
+        await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
+        const doneButton = page.getByRole('button', { name: /^Undone: / });
+        await doneButton.waitFor();
+        await doneButton.click();
+      }, { live: true });
+      page.off('request', onUndo);
+      assert.equal(undoPosts.length, 1, 'a tap on "Undone" undoes nothing more');
       await until(async () => {
         const l = await layer(id);
         return l.params.brightness === 0.5 && !l.params.mapping && l.target === 'porch-rail' && !l.lifetime;

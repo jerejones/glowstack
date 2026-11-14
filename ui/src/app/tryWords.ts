@@ -105,6 +105,7 @@ export const WORDS = {
   /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */
 
   undoWhat: (what: string) => `Undo: ${what}`,
+  undone: (what: string) => `Undone: ${what}`,
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */

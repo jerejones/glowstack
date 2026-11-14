@@ -14,7 +14,7 @@ import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
 import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
-import { answered, IDLE, undoCommand, undoLine, type Undoing } from './undoing.ts';
+import { answered, IDLE, undoCommand, undoLine, undoneText, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
 import { Waiting } from './Shape.tsx';
 
@@ -81,33 +81,44 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
     setBusy(true);
     setU(IDLE);
     // Settled: the button is busy until the state shows what the undo did.
+    const said = undo.text ?? '';
     void act('undo', sent.args, sent.opts).outcome.then((out) => {
       setBusy(false);
-      setU(answered(sent.args.step, out));
+      setU(answered(sent.args.step, out, said, Date.now()));
     });
   };
   const ask = u.ask;
+  // A done undo is said, "Undone: …", long enough to read, before the next older step is offered; a press
+  // meanwhile does nothing (FX1, D14). The timer only ends the saying: what it says is undoneText's.
+  const said = undoneText(u, Date.now());
+  useEffect(() => {
+    if (!u.done) return;
+    const t = setTimeout(() => setU((x) => (x.done === u.done ? IDLE : x)), Math.max(0, u.done.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [u.done]);
   // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name.
   press.current = () => {
-    if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
+    if (!lights.live || busy || ask || said || !undo.text || !undo.step) return false;
     go(undo.step, false);
     return true;
   };
-  if (!undo.text && !undo.restarted) return null;
+  if (!undo.text && !undo.restarted && !said) return null;
   return (
     <div className={cx(!short && className)}>
       <Button
         tone="quiet"
         size={short ? 'lg' : size}
         className={short ? className : undefined}
-        icon="undo"
+        icon={said ? 'check' : 'undo'}
         busy={busy}
         error={undoLine(u, undo.step)}
         changesLights
-        disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
-        onPress={() => go(undo.step, false)}
+        disabled={said || (undo.text && undo.step) ? null : WORDS.restartedUndo}
+        onPress={() => {
+          if (!said) go(undo.step, false);
+        }}
       >
-        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
+        {said ?? (undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo)}
       </Button>
       {ask && (
         <Suspense fallback={<Waiting />}>

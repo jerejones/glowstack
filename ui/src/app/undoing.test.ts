@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../api/commands.ts';
-import { answered, IDLE, undoCommand, undoLine } from './undoing.ts';
+import { answered, UNDONE_MS, undoneText, IDLE, undoCommand, undoLine } from './undoing.ts';
 import { WORDS } from './tryWords.ts';
 
 test('a press names the step its words describe, asks to confirm only when told to, and sends nothing with no step', () => {
@@ -37,4 +37,12 @@ test('"changed": "That changed." while the screen still shows the step pressed; 
   assert.equal(undoLine(u, null), WORDS.changedNow, 'no step now is another');
   assert.equal(undoLine(answered('s1', { kind: 'unconfirmed' }), 's1'), WORDS.undoUnconfirmed);
   assert.equal(undoLine(IDLE, 's1'), null);
+});
+
+test('a done undo says what it took back, long enough to read, before the next is offered; a press meanwhile does nothing (FX1, D14)', () => {
+  const u = answered('s1', { kind: 'done', reply: {} } as Outcome, 'Put Ember glow back on Porch', 1000);
+  assert.equal(undoneText(u, 1000), 'Undone: Put Ember glow back on Porch');
+  assert.equal(undoneText(u, 1000 + UNDONE_MS - 1), 'Undone: Put Ember glow back on Porch', 'still said just before it ends');
+  assert.equal(undoneText(u, 1000 + UNDONE_MS), null, 'then the next older step is offered');
+  assert.equal(undoneText(answered('s1', { kind: 'refused', code: 'changed', text: 'No.' } as Outcome, 'x', 1000), 1000), null, 'only a done undo is said done');
 });
