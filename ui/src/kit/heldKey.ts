@@ -52,3 +52,34 @@ export function createHeldKeys<S>(): HeldKeys<S> {
     },
   };
 }
+
+/**
+ * listenHeld holds every shell to the rule (K2c, after K2b review 1, M2): the document's keydowns, keyups and focus
+ * changes, in the capture phase, before any control or the browser's own action sees them (a native range's step
+ * among them), feed one record, the subject being the focused element. A repeat that may not act is stopped there:
+ * its default prevented and its propagation ended, so no control, shell or dispatcher after it acts on it. A fresh
+ * press always acts, and an ordinary field's held key repeats where it went down. control.tsx starts it with the
+ * guard; the desk dispatchers keep their own (they listen on the window, before the document) as users of the same
+ * rule. Its stop is returned.
+ */
+export function listenHeld(doc: EventTarget, active: () => unknown): () => void {
+  const held = createHeldKeys<unknown>();
+  const capture = { capture: true };
+  const down = (e: Event) => {
+    const k = e as Event & { key?: string; repeat?: boolean; isComposing?: boolean };
+    if (k.isComposing) return;
+    if (held.down(k.key ?? '', k.repeat ?? false, active())) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const up = (e: Event) => held.up((e as Event & { key?: string }).key ?? '');
+  const moved = () => held.moved();
+  doc.addEventListener('keydown', down, capture);
+  doc.addEventListener('keyup', up, capture);
+  doc.addEventListener('focusin', moved, capture);
+  return () => {
+    doc.removeEventListener('keydown', down, capture);
+    doc.removeEventListener('keyup', up, capture);
+    doc.removeEventListener('focusin', moved, capture);
+  };
+}

@@ -116,7 +116,7 @@
 // and the outcome's: nothing here sends it again.
 
 import { paced, type Paced, type PacedOptions } from './paced.ts';
-import { newest, type Newest, type Outcome, type Pressed } from './commands.ts';
+import { newest, type Newest, type Outcome, type Pressed, type Sent } from './commands.ts';
 import type { Phase } from '../kit/setting.ts';
 
 export type Values = Record<string, unknown>;
@@ -165,13 +165,41 @@ export interface SenderOptions extends PacedOptions {
   queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void, alive?: (v: Values) => boolean) => Newest<Values>) | undefined;
 }
 
+/** Who is told of each command as it leaves (onFired). */
+const fires = new Set<(values: Values, outcome: Promise<Outcome>) => void>();
+
+/**
+ * onFired tells fn of every command a sender fires, as it leaves (the queue's fire: what was sent, never a step the
+ * pacer dropped or a cancel retired), with its values and its outcome. A list editor uses it to know what its
+ * interaction sent (kit/members.ts, K2c after K2b review 1, M3). Its stop is returned.
+ */
+export function onFired(fn: (values: Values, outcome: Promise<Outcome>) => void): () => void {
+  fires.add(fn);
+  return () => fires.delete(fn);
+}
+
+/** told is press, whose fire tells onFired's listeners once, as the command leaves. */
+const told = (press: (v: Values) => Pressed) => (v: Values): Pressed => {
+  const p = press(v);
+  let sent: Sent | null = null;
+  return {
+    id: p.id,
+    fire() {
+      if (sent) return sent;
+      sent = p.fire();
+      for (const f of [...fires]) f(v, sent.outcome);
+      return sent;
+    },
+  };
+};
+
 /** createSender presses each value as the command it carries (press) and sends it through one queue per key. */
 export function createSender(press: (values: Values, key: string) => Pressed, o: SenderOptions = {}): Sender {
   const { outcome, queue: makeQueue = newest, ...pace } = o;
   // Each step's Lease: a step whose gesture is no longer live is not sent, from the pacer or the queue.
   const leaseOf = new WeakMap<Values, Lease>();
   const alive = (v: Values) => leaseOf.get(v)?.live() ?? true;
-  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out), alive);
+  const open = (key: string) => makeQueue(told((v) => press(v, key)), (v, out) => outcome?.(key, v, out), alive);
   // The Lease holding each key.
   const holders = new Map<string, Lease>();
   const senders = new Map<string, { paced: Paced<Values>; queue: Newest<Values> }>();

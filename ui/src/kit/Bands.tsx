@@ -119,13 +119,18 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   // press (press.ts), not here: a new press starts from its own.
   type Start = { bands: Band[]; x: number; i: number; moved?: boolean };
   const settings = setting ? [setting] : [];
+  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  const moved = report('moved', onMoved);
+  const opened = report('open', onOpen);
+  const chose = report('choose', onChoose);
+  const complete = report('complete', (v: Band[]) => setting?.complete(v));
   const drawn = (v: unknown) => {
     const w = v as { tap?: number; moved?: number };
-    if (w.moved !== undefined) report(onMoved)(w.moved);
+    if (w.moved !== undefined) moved(w.moved);
     if (w.tap !== undefined) {
       const i = w.tap;
-      if (i === now.current.chosen) report(onOpen)(i);
-      else report(onChoose)(i);
+      if (i === now.current.chosen) opened(i);
+      else chose(i);
     }
   };
 
@@ -201,7 +206,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
     if (!delta) return;
     e.preventDefault();
     const next = moveEdge(bands, chosen, side, delta);
-    report(() => setting?.complete(next))();
+    complete(next);
   };
 
   // The handles stay in the page while the strip is disabled (last known), unseen and out of reach,
@@ -280,6 +285,9 @@ interface RowsProps extends Gated {
 /** The list in words, left to right: one row per band, one open. */
 export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, recolorOpens, ...gate }: RowsProps) {
   const { reason, report, guard } = useGated(gate);
+  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  const change = report('change', onChange);
+  const recolor = report('recolor', onRecolor);
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
@@ -325,14 +333,14 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
               <div className={styles.body}>
                 {widths && (
                   <>
-                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => report(onChange)(setWidth(bands, i, v), i)} disabled={reason} />
+                    <Stepper label={`Width of band ${i + 1}`} value={b.width} words={lightsWords} minReason={WORDS.oneLeast} onChange={(v) => change(setWidth(bands, i, v), i)} disabled={reason} />
                     <p className={cx(text.b, styles.also)}>
                       {meters(b.width / perMeter)} · {feet(b.width / perMeter)}
                     </p>
                   </>
                 )}
                 <ButtonRow>
-                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => report(onRecolor)(i)} disabled={reason}>
+                  <Button size="md" tone="gray" opens={recolorOpens} onPress={() => recolor(i)} disabled={reason}>
                     <span className={styles.withDot}>
                       <ColorDot color={b.color} size={20} />
                       Change color
@@ -340,7 +348,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   </Button>
                   <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} onPress={() => {
                     const r = remove(bands, i);
-                    members.membership(report(onChange))(r.bands, r.open);
+                    members.membership(change)(r.bands, r.open);
                   }}>
                     Remove
                   </Button>
@@ -348,13 +356,13 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                 <ButtonRow>
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
-                    members.membership(report(onChange))(r.bands, r.at);
+                    members.membership(change)(r.bands, r.at);
                   }} disabled={reason}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
-                    members.membership(report(onChange))(r.bands, r.at);
+                    members.membership(change)(r.bands, r.at);
                   }} disabled={reason}>
                     Move right
                   </Button>
@@ -368,7 +376,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : reason}
         onPress={() => {
           const r = add(bands, open);
-          members.membership(report(onChange))(r.bands, r.at);
+          members.membership(change)(r.bands, r.at);
         }}
       >
         {widths ? 'Add a band' : 'Add a color'}
