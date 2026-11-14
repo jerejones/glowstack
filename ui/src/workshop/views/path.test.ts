@@ -46,7 +46,7 @@ test("Stretch's marks are spaced by the step: further apart the more stretched",
   const strip = new Uint16Array(10);
   const lit = (s: number) => {
     const out = paintSteps(new Uint8Array(10).fill(s), strip, pos, [[10, 0, 0], [0, 10, 0], [0, 0, 10]]);
-    return [...Array(10).keys()].filter((i) => out[i * 3] + out[i * 3 + 1]! + out[i * 3 + 2]! > 0).length;
+    return [...Array(10).keys()].filter((i) => out[i * 3]! + out[i * 3 + 1]! + out[i * 3 + 2]! > 0).length;
   };
   assert.ok(lit(0) > lit(2) && lit(2) > lit(4), `marks: squeezed ${lit(0)}, even ${lit(2)}, stretched ${lit(4)}`);
   assert.equal(lit(4), 2);
@@ -88,7 +88,7 @@ test('Stretch: rows furthest from ×1 first; the most stretched and squeezed, fi
   assert.deepEqual(mostStretched(p).map((r) => r.strip), [2, 1]);
   assert.deepEqual(mostSqueezed(p).map((r) => r.strip), [1]);
   assert.match(oneIs(p), /Measured the way the pattern travels, not along the strip\. One turn of this path is 36\.0 m of pattern, so it is even 5\.7 m from the middle\./);
-  assert.doesNotMatch(oneIs(pv()), /the way the pattern travels/, 'along the roofline the stretch is along the strip');
+  assert.ok(!/the way the pattern travels/.test(oneIs(pv())), 'along the roofline the stretch is along the strip');
   assert.match(oneIs(pv({ kind: 'radial', even: true })), /Nothing on this path is stretched or squeezed\. Strips a pattern reaches all at once are marked in Travel\./);
   assert.deepEqual(stepMeters(pv()).map((s) => s.meters), ['3 m', '11 m', '30 m', '96 m', '180 m']);
 });

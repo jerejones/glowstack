@@ -45,6 +45,7 @@ import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import type { Setting } from './setting.ts';
 import { Specimen } from '../styles/Specimen.tsx';
+import { HandleKinds } from './KitHandles.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Fed, heard, Section, States } from './KitParts.tsx';
 import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
@@ -905,6 +906,7 @@ function Kit() {
       <Sheets />
       <Cards />
       <Icons />
+      <HandleKinds />
       <Specimen />
       <SubjectKinds />
     </main>

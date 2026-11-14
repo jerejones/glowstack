@@ -129,18 +129,21 @@
   border: 2px solid var(--screen);
 }
 
-.grip:hover {
+.grip:hover,
+.grip[data-demo='hover'] {
   background: var(--screen-hover);
 }
 
 .grip:active,
+.grip[data-demo='pressed'],
 .grip[data-dragging] {
   background: var(--screen-press);
   cursor: grabbing;
 }
 
 /* Focus is the warm ring, 3 px out (standing difference 9), on the grip's own circle. */
-.grip:focus-visible {
+.grip:focus-visible,
+.grip[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
