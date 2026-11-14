@@ -33,6 +33,23 @@ type House struct {
 	// also are changes to state beyond the house (a screen's try-on),
 	// made at the commit with the house's (Also).
 	also []func()
+	// lit are the levels KeepLastLit stages, by zone.
+	lit map[string]float64
+}
+
+// KeepLastLit stages v as the level zone had before it was set to 0
+// (LastLit), in place of the level it had just before this change: for a
+// change that ends one adjustment made of several (a screen's run of key
+// steps), what the raise goes back to is the level before the adjustment.
+// It takes effect at the commit, and only if the zone is then at 0.
+func (h *House) KeepLastLit(zone string, v float64) {
+	if v <= 0 {
+		return
+	}
+	if h.lit == nil {
+		h.lit = map[string]float64{}
+	}
+	h.lit[zone] = v
 }
 
 // Also stages a change to something beyond the house that is made with
@@ -93,6 +110,11 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	for i, c := range h.changes {
 		_, ev := a.setLevelLocked(h.by[i], c.Zone, c.Level)
 		evs = append(evs, ev)
+	}
+	for zone, v := range h.lit {
+		if h.Level(zone) == 0 {
+			lv.lit[zone] = v
+		}
 	}
 	dimmersDone := func() {}
 	if len(evs) > 0 {
