@@ -2039,7 +2039,28 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Lights keep one right edge, whatever the row's end says.
       const rights = await page.locator('[data-kind="zone"] > div [class*="lights"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
       assert.equal(rights.length, 1, `the zones' light counts at one right edge: ${rights}`);
+      // Review 1, S2: the dock says what it is editing and where a new group goes; at 1024 px, six places chosen, it
+      // keeps most of the tree for the tree; changing a group, it names the group as it was.
+      assert.match(await dock.locator('[data-dock-says]').innerText(), /^New group · it goes last among the groups/i);
+      assert.equal(await page.locator('[data-new-spot]').count(), 1, 'where the new group will sit');
+      await page.setViewportSize({ width: 1024, height: 900 });
+      for (let i = 0; i < 6; i++) await page.getByRole('button', { name: /^Add .* to the group$/ }).first().click();
+      const [d6, t6] = [await dock.boundingBox(), await tree.boundingBox()];
+      assert.ok(d6.height < 0.6 * t6.height, `six places in the dock at 1024 px: ${Math.round(d6.height)} of ${Math.round(t6.height)} px`);
+      await page.setViewportSize(DESK.viewport);
       await dock.getByRole('button', { name: 'Cancel' }).click();
+      const changed = page.locator('[data-move-list] > [data-move-row="groups"]').first();
+      const was = await changed.getAttribute('data-place');
+      const wasName = (await changed.locator('[aria-label^="What to do with "]').first().getAttribute('aria-label')).slice('What to do with '.length);
+      await changed.getByRole('button', { name: `What to do with ${wasName}`, exact: true }).first().click();
+      const change = page.getByRole('menuitem', { name: 'Change its places' });
+      if (await change.count()) {
+        await change.click();
+        await within(page, 'the docked editor for a group', dock.waitFor());
+        await dock.getByRole('textbox', { name: 'Name' }).fill('Something else');
+        assert.match(await dock.locator('[data-dock-says]').innerText(), new RegExp(`^Changing ${wasName}`, 'i'), `the dock names ${was} as it was`);
+        await dock.getByRole('button', { name: 'Cancel' }).click();
+      } else await page.keyboard.press('Escape');
       assert.deepEqual(places.errors, []);
       assert.deepEqual(view.errors, []);
     } finally {
@@ -2121,6 +2142,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ed.getByRole('button', { name: 'Discard' }).focus();
       await page.keyboard.press('Escape');
       await within(page, 'Escape discards', ed.waitFor({ state: 'detached' }));
+      // Review 1, S3: Escape from a closed list discards too (an open list takes its own Escape).
+      ed = await fresh();
+      await ed.getByLabel('Starts').focus();
+      await page.keyboard.press('Escape');
+      await within(page, 'Escape from a closed list discards', ed.waitFor({ state: 'detached' }));
       assert.deepEqual(saves, [], 'nothing sent');
       assert.deepEqual(desk.errors, []);
     } finally {

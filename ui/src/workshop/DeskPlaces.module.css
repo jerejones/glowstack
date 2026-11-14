@@ -285,6 +285,50 @@ h2.heading {
   background: linear-gradient(to bottom, var(--s1) calc(100% - var(--space-16)), transparent); /* not text: the fade under the docked editor */
 }
 
+/* What the dock is editing (review 1, S2). */
+.dockSays {
+  margin: 0 0 var(--space-6);
+  color: var(--t2);
+}
+
+/* In the dock, one column: its name, its places across the editor's width, then Save and Cancel side by side, so a
+   few chips take few rows and the tree keeps room under it (review 1, S2). */
+.editorDock .editor {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14);
+}
+
+.editorDock .editorName {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.editorDock .editorName > :last-child {
+  flex: 1;
+}
+
+/* Said in the dock's own line instead. */
+.editorDock .editor > .says {
+  display: none;
+}
+
+/* A field's name beside it, in the field-label style. */
+.editorField {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+/* Where a new group will sit among the groups. */
+.newSpot {
+  margin: var(--space-2) 0 var(--space-8);
+  padding: var(--space-6) var(--space-12);
+  border: 1px dashed var(--line2); /* not text: the new group's place */
+  border-radius: var(--radius-14);
+  color: var(--t2);
+}
+
 /* Why a row cannot be added to the group being made (WS45), first on its second line. */
 .joinWhy {
   color: var(--t2);

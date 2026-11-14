@@ -160,7 +160,9 @@ function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edi
   return (
     <form className={styles.editor} aria-label={gone ? 'A deleted group, kept here' : edit.group ? `Change ${nameOf(site, edit.group)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id}>
       <div className={styles.editorName}>
-        <TextField label="Name" showLabel value={edit.name} onChange={(name) => setEditing({ ...edit, name })} disabled={off} />
+        {/* Its name beside its field (the field-label style), so the docked editor keeps its height down (S2). */}
+        <span className={cx(text.m, styles.editorField)} aria-hidden="true">Name</span>
+        <TextField label="Name" value={edit.name} onChange={(name) => setEditing({ ...edit, name })} disabled={off} />
       </div>
       <div className={styles.editorPlaces}>
         <span className={cx(text.m, styles.editorLabel)}>
@@ -393,6 +395,10 @@ export default function DeskPlaces({ title }: { title: string }) {
                   of a list takes its name, its chips or the keyboard. */}
               {editing && (
                 <div className={styles.editorDock} data-editor-dock>
+                  {/* What it is editing, in view whatever is typed or scrolled (review 1, S2). */}
+                  <p className={cx(text.cap, styles.dockSays)} data-dock-says>
+                    {editingNew || editingGone ? 'New group · it goes last among the groups' : `Changing ${editing.base?.name ?? nameOf(site, editing.group)}`} · {PLACES.editorSays}
+                  </p>
                   {editingGone ? (
                     <Subject kind="group" id=":new">
                       <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
@@ -425,6 +431,12 @@ export default function DeskPlaces({ title }: { title: string }) {
               </div>
               {tree.groups.length === 0 && !editingNew && <p className={cx(text.b, styles.empty)}>{PLACES.noGroups}</p>}
               <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups" />
+              {/* Where a new group will sit: last among the groups (review 1, S2). */}
+              {editingNew && (
+                <p className={cx(text.m, styles.newSpot)} data-new-spot>
+                  {editing.name.trim() || 'The new group'} goes here, last among the groups.
+                </p>
+              )}
               <h2 className={cx(text.cap, styles.heading)}>{PLACES.zones}</h2>
               {tree.zones.length === 0 && <p className={cx(text.b, styles.empty)}>{PLACES.noPlaces}</p>}
               <RowList rows={tree.zones} ctx={ctx} depth={0} label="Zones" />

@@ -236,9 +236,11 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
     setTyped(null);
     if (!t || gone) setPanel(null);
   };
-  // Escape does what Discard does, while Discard is offered and no field has the key's own use (a list open).
+  // Escape does what Discard does, while Discard is offered.
   const escape = (e: KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !(!t || state !== 'shown') || e.target instanceof HTMLSelectElement) return;
+    // A list that is open takes its own Escape (the browser closes it, and the page does not hear it); from a closed
+    // one, as from any field, it discards (review 1, S3).
+    if (e.key !== 'Escape' || e.defaultPrevented || !(!t || state !== 'shown')) return;
     e.preventDefault();
     discard();
   };
