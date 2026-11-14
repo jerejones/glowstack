@@ -524,10 +524,22 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
       const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
       setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
     };
+    // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
+    // a card added, the text size). Each part is watched, and the list of parts as it changes.
     const o = new ResizeObserver(measure);
-    o.observe(el);
-    measure();
-    return () => o.disconnect();
+    const watch = () => {
+      o.disconnect();
+      o.observe(el);
+      for (const c of el.children) o.observe(c);
+      measure();
+    };
+    const parts = new MutationObserver(watch);
+    parts.observe(el, { childList: true });
+    watch();
+    return () => {
+      parts.disconnect();
+      o.disconnect();
+    };
   }, [el]);
   return { ref: setEl, height };
 }

@@ -278,6 +278,9 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   // The control a quick light was pressed on stays in view when the look it put on lengthens the list above it
   // (FX1b, P40): once the list has the look, the page scrolls only as far as that control needs.
   const pressedOn = useRef<Element | null>(null);
+  // The quick lights' own buttons: a touch press does not focus a button, so the one pressed is known by its ref.
+  const whiteButton = useRef<HTMLButtonElement>(null);
+  const darkButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const e = pressedOn.current;
     if (!e) return;
@@ -287,7 +290,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
 
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
-    pressedOn.current = document.activeElement;
+    pressedOn.current = color === 'white' ? whiteButton.current : darkButton.current;
     setQuick({ busy: color, error: null });
     const sent = act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) });
     void sent.outcome.then((out) => {
@@ -406,11 +409,11 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
           }}
         />
         <div className={cx(styles.quick)}>
-          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} onPress={() => quickLight('white')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} buttonRef={whiteButton} onPress={() => quickLight('white')}>
             <span className={cx(styles.swatch, styles.white)} aria-hidden="true" />
             {SAY.white}
           </Button>
-          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} onPress={() => quickLight('dark')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} buttonRef={darkButton} onPress={() => quickLight('dark')}>
             <span className={cx(styles.swatch, styles.black)} aria-hidden="true" />
             {SAY.dark}
           </Button>

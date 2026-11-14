@@ -65,3 +65,9 @@
 .sheetLine {
   padding: var(--space-4) var(--space-20) var(--space-8);
 }
+
+/* With the tab bar shown, what is scrolled into view (a pressed control kept in view, a field the keyboard reaches)
+   stops above the bar, never under it (FX1b, P40): the bar's 80 px and a gap. */
+:global(html:has([data-column][data-tabs])) {
+  scroll-padding-bottom: calc(80px + var(--space-8));
+}

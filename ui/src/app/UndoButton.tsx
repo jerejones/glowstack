@@ -85,12 +85,14 @@ export interface UndoButtonProps {
 
 export function UndoButton({ layout = 'bar', ...props }: UndoButtonProps = {}) {
   const undo = useUndo();
+  // While Undo says "Undone: …" the row is that one line, at Undo's height (FX1, D9); Redo comes under it after.
+  const [undoSaying, setUndoSaying] = useState(false);
   if (layout === 'row') {
     // The row is there only while one of its buttons has something to say; each says nothing (null) otherwise.
     return (
       <div className={cx(styles.row, props.className)} data-undo>
-        <StepButton {...props} className={undefined} row w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
-        <StepButton {...(props.onAsking ? { onAsking: props.onAsking } : {})} armAfter={props.armAfter ?? 0} row w={REDO_WORDS} label={undo.redo?.label ?? null} full={undo.redo?.full ?? null} step={undo.redo?.step ?? null} restarted={false} />
+        <StepButton {...props} className={undefined} row onSaying={setUndoSaying} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
+        {!undoSaying && <StepButton {...(props.onAsking ? { onAsking: props.onAsking } : {})} armAfter={props.armAfter ?? 0} row w={REDO_WORDS} label={undo.redo?.label ?? null} full={undo.redo?.full ?? null} step={undo.redo?.step ?? null} restarted={false} />}
       </div>
     );
   }
@@ -112,9 +114,11 @@ interface StepProps extends UndoButtonProps {
   restarted: boolean;
   /** The phone's row form (UndoButton's layout "row"). */
   row?: boolean;
+  /** Told when its "Undone: …" begins and ends being said (the row's Undo: Redo waits under it until then). */
+  onSaying?: (saying: boolean) => void;
 }
 
-function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false }: StepProps) {
+function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false, onSaying }: StepProps) {
   const [busy, setBusy] = useState(false);
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
   const [u, setU] = useState<Undoing>(IDLE);
@@ -154,6 +158,11 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
   // A done press is said, "Undone: …", long enough to read, before the next older step is offered; a press
   // meanwhile does nothing (FX1, D14). The timer only ends the saying: what it says is undoneText's.
   const said = undoneText(u, Date.now(), w);
+  const saying = said !== null;
+  useEffect(() => {
+    onSaying?.(saying);
+  }, [saying, onSaying]);
+  useEffect(() => () => onSaying?.(false), [onSaying]);
   useEffect(() => {
     if (!u.done) return;
     const t = setTimeout(() => setU((x) => (x.done === u.done ? IDLE : x)), Math.max(0, u.done.until - Date.now()));

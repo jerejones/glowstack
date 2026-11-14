@@ -156,9 +156,9 @@ test('every screen that shows Undo, its words at their longest, after a change, 
     if (state !== 'changed') {
       // Another source changes the look since: the undo asks first, and is confirmed; Redo then applies that value.
       await put(`/api/v1/layers/${look}`, 'PATCH', { params: { brightness: 0.93 - (nth % 25) / 100 } });
+      // Sent confirmed, as the person's yes to its question would be (the question itself, a 409, would be a page
+      // error to the sweep; tryon.test.mjs reads the question).
       const step = await page.evaluate(() => window.glowstack.mine()?.undo_step);
-      const asked = await send('undo', { step });
-      assert.equal(asked.code, 'needs_confirm', `the undo asked first: ${JSON.stringify(asked)}`);
       const undone = await send('undo', { step }, { confirm: true });
       assert.equal(undone.kind, 'done', `the undo was confirmed: ${JSON.stringify(undone)}`);
       await page.waitForFunction(() => window.glowstack.mine()?.redo_step, null, { timeout: 20_000 });
@@ -434,8 +434,8 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
       await white.click();
       await within(page, 'the list has the look White put on', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rowsBefore, { timeout: 0 }));
       await within(page, 'its control at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
-      const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; });
-      assert.ok(after.top >= 0 && after.bottom <= after.vh, `White still on screen once the list has its look: ${JSON.stringify(after)}`);
+      const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight; return { top: Math.round(r.top), bottom: Math.round(r.bottom), above: Math.round(tabs) }; });
+      assert.ok(after.top >= 0 && after.bottom <= after.above, `White still on screen, above the tabs, once the list has its look: ${JSON.stringify(after)}`);
       // P7: a look's list of places, scrolled to its end: its top still on screen.
       await open(`/v2/look/${encodeURIComponent(looksOn[0].id)}/place`);
       const top = await page.evaluate(() => {
