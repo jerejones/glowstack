@@ -19,20 +19,33 @@
 // end's mark makes it nothing, decision 28), but not the other crossing: a
 // change pressed after an end, arriving before it, would be emptied by it.
 // With the hold the screen never has an end and a later change both on
-// their way, so for that pair press order is arrival order. The hold ends
-// with the end's answer, or with its unconfirmed outcome: CONFIRM_MS, 5 s
-// after the press (api/commands.ts), is later than the server's last
-// moment to admit it, commandMaxAge, 4 s after the pong it names, which
-// came before the press (internal/uiapi/sessions.go). So an end whose
-// answer was lost can no longer be done once the hold is gone. A drop
-// would be held the same way; this screen sends none.
+// their way, so for that pair press order is arrival order. A drop would
+// be held the same way; this screen sends none.
+//
+// The hold lasts until the end's outcome is definite, or until the end can
+// no longer be admitted (review 6 of WP8, M1). Definite: done (its state
+// in the store, api/settle.ts), a refusal the server's handler made (an
+// error it wrote, below 500: nothing was done), nothing sent (NOT_SENT), or
+// a restart (every command from before is refused by its boot). Not
+// definite: unconfirmed, whatever made it (the fetch rejected, an answer
+// that is not JSON, a 5xx, the confirm timer): a proxy can fail the
+// answer while the request is still on its way, and the socket stay live.
+// Such an end may still be admitted until commandMaxAge (4 s) after the
+// pong its stamp names (internal/uiapi/sessions.go), on the hub's clock;
+// that pong came before the press, so the server's last moment comes
+// before 4 s after the press, and the hold lasts until CONFIRM_MS (4 s and
+// the 1 s margin, api/commands.ts) after the press on this page's clock
+// (Outcome.pressed, read with the stamp). The command is not stamped,
+// sent or put off again: only the hold waits. An end admitted in time
+// runs, and commits, before any later command (the server serializes
+// them, and checks its deadline again at the commit).
 //
 // The raise carries its whole meaning: the zones at 0% and the levels its
 // button names, read at the press, sent as dimmer.set in one undo group.
 
 import { useSyncExternalStore } from 'react';
 import { act } from '../api/client.ts';
-import { randomID, type Outcome } from '../api/commands.ts';
+import { CONFIRM_MS, randomID, type Outcome } from '../api/commands.ts';
 import type { RaisedDimmer, TryOnChange } from '../api/types.gen.ts';
 import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
@@ -41,13 +54,35 @@ import { forget, frozen, putting, subscribePutting } from './putting.ts';
 let ends = 0;
 const endListeners = new Set<() => void>();
 
-/** ending holds every change of this screen's from now until outcome, an end's (a clear, a replacing start), is known. */
+/** The page's monotonic clock and its timers, as api/commands.ts reads it (performance.now); a test gives its own. */
+let clock = { now: () => performance.now(), later: (fn: () => void, ms: number): unknown => setTimeout(fn, ms) };
+export function setLockClock(c: typeof clock): void {
+  clock = c;
+}
+
+/** definite says whether an outcome settles what the server did: all but unconfirmed (above). */
+export function definite(out: Outcome): boolean {
+  return out.kind !== 'unconfirmed';
+}
+
+/**
+ * ending holds every change of this screen's from now until outcome, an end's (a clear, a replacing start), is
+ * definite, or, unconfirmed, until CONFIRM_MS after its press, when it can no longer be admitted (above). An
+ * outcome that does not say when it was pressed counts from now, which is no earlier.
+ */
 export function ending(outcome: Promise<Outcome>): Promise<Outcome> {
+  const called = clock.now();
   ends++;
   for (const fn of endListeners) fn();
-  void outcome.then(() => {
+  const release = () => {
     ends--;
     for (const fn of endListeners) fn();
+  };
+  void outcome.then((out) => {
+    if (definite(out)) return release();
+    const left = (out.kind === 'unconfirmed' && out.pressed !== undefined ? out.pressed : called) + CONFIRM_MS - clock.now();
+    if (left <= 0) release();
+    else clock.later(release, left);
   });
   return outcome;
 }

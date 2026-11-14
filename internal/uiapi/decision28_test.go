@@ -279,9 +279,12 @@ func TestD28ThePhonesFormsAreUnchanged(t *testing.T) {
 
 // Review 5 of WP8, M1: the other crossing, forced. An end pressed, then a change pressed, the change delivered first:
 // the server orders by arrival here, so the end, arriving after, wins (clear empties the try-on; drop takes the edit
-// out; a replacing start replaces it), and an older Put on is refused changed (decision 19). One screen never
-// produces this: while an end of its own is unanswered its changes are held (ui/src/app/lock.ts, ending; its table
-// is lock.test.ts), so for that pair press order is arrival order. These say what the server does if it is forced.
+// out; a replacing start replaces it), and an older Put on is refused changed (decision 19). What keeps one screen
+// from sending this pair is its lock, not the server: from an end's press its changes are held (ui/src/app/lock.ts,
+// ending) until the end's outcome is definite (done, a refusal the server made, a restart) or, unconfirmed, until
+// CONFIRM_MS after its press, past its last moment to be admitted (commandMaxAge after a pong that came before the
+// press). A screen that does not hold them (another client, or one forced) gets what these record: what the server
+// does with the crossing, unchanged by decision 28 (review 6 of WP8, M1; its table is lock.test.ts).
 func TestD28AnEndPressedBeforeAChangeArrivingAfterIt(t *testing.T) {
 	t.Parallel()
 	t.Run("a clear", func(t *testing.T) {
