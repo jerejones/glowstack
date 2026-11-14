@@ -1040,4 +1040,6 @@ test("a render calls only listed reads of the kit's own objects, and a listed re
   const render = (body: string) => renderWriteProblems('src/kit/useX.ts', parseTree('src/kit/useX.ts', `export function useX(s: { claim(): void; shown(v: number): number }) { ${body} }`), methods).join('\n');
   assert.match(render('s.claim(); return null;'), /useX: s.claim is called in the render, and claim is a method of the kit's own objects/);
   assert.equal(render('const v = s.shown(1); return () => s.claim();'), '');
+  // A map the render made itself is its own, whatever its method is named (FX2's merge: LooksPanel's on.set).
+  assert.equal(render('const on = new Map(); on.claim(); return null;'), '');
 });

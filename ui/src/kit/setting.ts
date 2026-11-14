@@ -37,7 +37,8 @@
 //                 abandon it too (press.ts's endings)
 //   completed     one whole change with no gesture held (complete): a key's
 //                 step on the native input, a value typed and applied, a
-//                 choice
+//                 choice. Its value is shown until its own command is
+//                 settled (S50, below), so the next key steps from it
 //
 // A gesture's destination is fixed when it begins (WP7 review 7, M1): a
 // press's binding sends to the send its consumer gave at the claim, and
@@ -64,6 +65,31 @@ export interface SettingOptions<T> {
   send?: ((v: T, phase: Phase) => void) | undefined;
   /** The setting goes to the house only when the gesture ends. */
   release?: boolean | undefined;
+  /**
+   * What the value is, as the server names its writes ("look:<id>/settings/brightness", "dimmer:<zone>"; members.ts's
+   * useValueThings): another hand's write of one of them ends a completed value's showing (S50). Empty: the value is
+   * this screen's own (a try-on, a show's draft, a form not yet saved), which no other hand's write ends (FX2 review
+   * 2, B1: "any other hand's write" ended a cue's completed steps on an unrelated dimmer's change). useSetting asks
+   * every caller for it.
+   */
+  things?: readonly string[] | undefined;
+}
+
+/**
+ * The facts a completed value is shown by (S50), from the commands and the state messages: never from the values
+ * themselves (decision 34). useSetting gives the store's; a setting made without them shows the server's value
+ * after a completed change at once, as before.
+ */
+export interface Answers {
+  /** Runs fn (the send) and gives the ids of the commands it pressed, in order (api/commands.ts). */
+  collect(fn: () => void): string[];
+  /**
+   * The command's answer, settled: done once the store holds the state at its reply's version (api/settle.ts), or
+   * refused, unconfirmed, restarted; and a way to stop waiting (a command replaced in its queue never fires).
+   */
+  settled(id: string): { outcome: Promise<unknown>; cancel: () => void };
+  /** Tells fn when a state message lists a write of one of things by another hand, or a gap (members.ts's foreign); never for none. */
+  onForeign(things: readonly string[], fn: () => void): () => void;
 }
 
 /** The press side of a setting: what press.ts binds and gives. Not for controls. */
@@ -123,6 +149,7 @@ const holding = new Set<Setting<unknown>>();
 /** lapseAll abandons every setting that holds a value: called by press.ts's endings for every press and every typed value. */
 export function lapseAll(): void {
   for (const s of [...holding]) s.lapse();
+  for (const s of [...showingGiven]) s.lapse();
 }
 
 let gens = 0;
@@ -130,10 +157,16 @@ let gens = 0;
 const ownGen = () => --gens;
 
 /**
+ * Completed values shown (S50): what the window's blur and the lost link end too (lapseAll), as they end what a
+ * gesture holds.
+ */
+const showingGiven = new Set<Setting<unknown>>();
+
+/**
  * createSetting makes a setting. opts is read at each call, so its owner
  * can hand its newest send.
  */
-export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
+export function createSetting<T>(opts: () => SettingOptions<T>, answers: Answers | null = null): Setting<T> {
   let h: Held<T> = IDLE;
   let bound: number | null = null; // the generation of the live binding, if any
   // The live press binding's send, under its Lease (api/sender.ts): its values are that gesture's.
@@ -142,6 +175,28 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
   let known: T | undefined;
   // Typing's send, fixed at its first value, as a press's is at its claim.
   let typing: ((v: T, phase: Phase) => void) | null = null;
+  // A completed change's value, shown in place of the server's until its own command is settled (S50: ten quick
+  // arrow presses moved a look's brightness 1%, each stepping from the server's value, not yet moved, instead of
+  // from the one the person had just made). Which command is its own is the commands' fact (the id it pressed), and
+  // when it is settled the store's (the state at its reply's version); never a guess from the value. Each way it
+  // ends is explicit:
+  //   settled       done and in the store, refused, unconfirmed, or restarted: the server's value, which holds
+  //                 this change and anything after it, or says it did not happen
+  //   another hand  a state message lists another hand's write of the value (or a gap): the server's value, at
+  //                 once, so the next step is from what the other hand wrote
+  //   a newer one   a later completed change replaces it (its own command replaces this one's in the queue)
+  //   a gesture     a press or typing begins: what it holds is shown, then the server's value
+  //   inert, lost   the control goes inert, the window blurs, the link is lost (lapse, lapseAll): the server's
+  //   gone          the control unmounts (useSetting's lapse): nothing is kept
+  // No clock: nothing here waits for a time.
+  let given: { value: T; off: () => void } | null = null;
+  const forget = (): boolean => {
+    if (!given) return false;
+    given.off();
+    given = null;
+    showingGiven.delete(self as Setting<unknown>);
+    return true;
+  };
   const subs = new Set<() => void>();
   let version = 0;
   const tell = () => {
@@ -158,6 +213,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
    * its key), then the binding ends, then the subscribers are told.
    */
   const abandon = (later: (tell: () => void) => void = (t) => t()) => {
+    forget();
     const was = h;
     const send = gesture ?? typing ?? ((v: T, p: Phase) => opts().send?.(v, p));
     set(IDLE);
@@ -171,17 +227,55 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
     get active() {
       return h.active;
     },
-    shown: (server) => shown(h, server),
+    // Pure: what to show, changing nothing (a render React abandons leaves nothing behind). known, which a claim
+    // names its key with, is published at commit (showing, from useSetting's layout effect; K2e, FX2's review).
+    shown: (server) => {
+      if (given && !h.active) return given.value;
+      return shown(h, server);
+    },
     showing(server) {
       known = server;
     },
     complete(v) {
-      opts().send?.(v, true);
+      forget();
+      const send = opts().send;
+      if (!answers) {
+        send?.(v, true);
+        tell();
+        return;
+      }
+      const ids = answers.collect(() => send?.(v, true));
+      const own = ids.at(-1);
+      if (own !== undefined) {
+        const answer = answers.settled(own);
+        let ended = false;
+        const end = () => {
+          if (ended) return;
+          ended = true;
+          if (given === mine) {
+            forget();
+            tell();
+          }
+        };
+        const offForeign = answers.onForeign(opts().things ?? [], end);
+        const mine = {
+          value: v,
+          off: () => {
+            ended = true;
+            answer.cancel();
+            offForeign();
+          },
+        };
+        given = mine;
+        showingGiven.add(self as Setting<unknown>);
+        void answer.outcome.then(end);
+      }
       tell();
     },
     type(v) {
       if (bound !== null && bound > 0) return; // a press holds it: typing is not this gesture
       if (bound === null) {
+        forget(); // a gesture begins: what it holds is shown, then the server's value
         bound = ownGen();
         const dest = opts().send;
         typing = (x: T, p: Phase) => dest?.(x, p);
@@ -210,6 +304,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
     },
     lapse() {
       if (bound !== null || h.active) abandon();
+      else if (forget()) tell();
     },
     [FEED]: {
       bind(gen, alive = () => true) {
@@ -227,6 +322,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
           bound = null; // another gesture holds the key: this press feeds nothing
           return null;
         }
+        if (forget()) tell(); // a gesture begins: what it holds is shown, then the server's value
         gesture = send;
         return {
           gen,

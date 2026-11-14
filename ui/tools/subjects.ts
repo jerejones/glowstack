@@ -328,7 +328,9 @@ const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropT
 export const COMMANDS: Record<string, string> = {
   'src/workshop/TimedPanel.tsx schedule.locate Locate': "where the house is: one location for the site, named by nothing; the fields typed are what it sets",
   'src/show/send.ts show.undo undoShow': "the show editor's Undo names no show: the session's one list of steps across every show, by the version of the list shown (decision 32); the server undoes exactly that step or refuses",
-  'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
+  'src/app/UndoButton.tsx undo StepButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
+  'src/app/UndoButton.tsx redo StepButton': 'Redo names the redo entry this screen shows (decisions 19, 33): one per screen; the server puts back exactly it or nothing',
+  'src/studio/PanelTravel.tsx travel.save PanelTravel': "Save this travel (FX2, S4): from a try-on it names the panel's subject's item (`open`, the subject open here) and the version shown, so the save and that item change together or not at all (decision 19); from a look on the house it names no item, a library write only (decision 17)",
   'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",
   'src/app/useSeed.ts tryon.start useSeed': 'a start from the route: the look, pattern or edit the link names, once, as the screen opens; no control is pressed',
   'src/app/useSeed.ts addTryOn useSeed': "a link's 'try another look with it': what the link names, once; no control",

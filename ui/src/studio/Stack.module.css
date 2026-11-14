@@ -91,6 +91,16 @@
   box-shadow: 0 0 0 1.5px var(--screen);
 }
 
+.swatch.dimmedMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--trough);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+  color: var(--t2);
+}
+
 .swatch.bridgeMark {
   height: 2px;
   border-radius: 1px;
@@ -114,7 +124,7 @@
 
 /* The narrow arrangement: the title loses its sentence. */
 @media (max-width: 1279.98px) {
-  .explain {
+  .explain:not(.explainKeys) {
     display: none;
   }
 
@@ -193,7 +203,13 @@
 }
 
 .head {
-  grid-template-rows: 22px auto;
+  grid-template-rows: auto auto;
+}
+
+/* A place's name only partly in the window: its words hidden, never shown cut beside the pill (S12); its column's pill
+   counts it. The button stays, so it can still be pressed or take the stack's stop (and then scrolls into view). */
+.colName[data-part] .nameButton > * {
+  visibility: hidden;
 }
 
 /* The place names are above the fades: cut at the window's edge, never faded, so they read whole where they show. */
@@ -226,7 +242,7 @@
   flex: 1;
   min-width: 0;
   min-height: 24px;
-  padding: 0 0 2px 2px;
+  padding: 3px 6px 4px; /* the ring, drawn inside, clear of the words (S69) */
   border-bottom: 1px solid var(--line2); /* not text: the zone's rule over its columns */
   border-radius: var(--radius-6) var(--radius-6) 0 0;
   color: var(--t2);
@@ -252,7 +268,7 @@
   align-items: flex-end;
   width: 100%;
   min-height: 24px;
-  padding: 0;
+  padding: 3px 3px 4px; /* the ring, drawn inside, clear of the words (S69) */
   border-radius: var(--radius-6);
   cursor: pointer;
 }
@@ -319,7 +335,10 @@
 }
 
 .body {
-  flex: 0 1 auto;
+  /* Its rows, and any room the stack has past them: the result row stays at the stack's foot. A scroll comes to
+     rest at a row's start, so none is left cut under the place names (S33); the lowest is under the fade. */
+  flex: 1 1 auto;
+  scroll-snap-type: y proximity;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -330,12 +349,29 @@
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-bottom: var(--space-4);
+  min-height: 100%;
+  padding-bottom: var(--tail, 0px); /* the room to bring a row near the end to the top (Stack.tsx bring) */
 }
 
+/* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */
 .rows .names {
-  padding: 1px var(--space-8);
+  padding: 2.5px var(--space-8);
+}
+
+.rows .cols {
+  height: 100%;
+}
+
+/* The bar stays level with the row's first line however tall the row grows (a long name, its why, its tools). */
+.rows .slot {
+  align-items: flex-start;
+  padding-top: 3px;
+}
+
+/* Under the last row, down to the result row: the chosen place's band goes on through the empty room. */
+.filler {
+  flex: 1 1 auto;
+  min-height: var(--space-4);
 }
 
 .section {
@@ -404,7 +440,9 @@
 .handle {
   grid-row: 1;
   z-index: 1;
-  align-self: center;
+  position: relative;
+  align-self: start; /* on the bar, level with the row's first line (.rows .slot) */
+  margin-top: -2px;
   display: flex;
   justify-content: center;
   width: 24px;
@@ -514,6 +552,15 @@
   outline-offset: -1px;
 }
 
+/* A place that puts out nothing (S8): dark, with the dimmer's mark, not by brightness alone. */
+.dimmed {
+  align-items: center;
+  justify-content: center;
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+  color: var(--t2);
+}
+
 /* A look being tried on, on a place not wired yet: shown faintly, as it will look. */
 .ghost {
   outline: 1px dashed var(--screen-line);
@@ -613,10 +660,84 @@
 /* More rows below: a fade over the lowest row's pictures in view, just above the result row (the names stay whole, to be read). */
 .below {
   position: absolute;
-  left: var(--names);
+  left: 0;
   right: 0;
   bottom: 56px;
-  height: 24px;
-  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 85%); /* not text: rows scrolled out of view, above the result row */
+  height: 32px;
+  /* Over the names too (S33): a row cut at the fold is under the fade, never cut bare. */
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 80%); /* not text: rows scrolled out of view, above the result row */
   pointer-events: none;
+}
+
+/* A row's why (S1): its look's reason in one line, with Why? to the light path. */
+.rowWhy {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-4) var(--space-20);
+  color: var(--t2);
+}
+
+.rowWhyWarn {
+  color: var(--warn);
+}
+
+.whyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
+/* A dark place in the result row leads to its light path (S1). */
+.resWhy {
+  cursor: pointer;
+}
+
+
+.body [data-row-line] {
+  scroll-snap-align: start;
+}
+
+/* The handle's grip: two short lines across its pill, so it reads as something to drag (S28). */
+.grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  background: repeating-linear-gradient(to bottom, var(--bg) 0 1.5px, var(--bg-clear) 1.5px 3px); /* not text: the grip's lines */
+  pointer-events: none;
+}
+
+/* Said, not shown (the handle's description). */
+.hideText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The keys of the place names, said where the heading's line is while they have the keyboard (S54). */
+.explainKeys {
+  color: var(--t1);
+}
+
+/* The white LED makes it (S46): its W on the cell, over a dark pill so it reads on any color. */
+.w {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 3px;
+  border-radius: var(--radius-4);
+  background: var(--on-picture);
+  color: var(--t1);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
 }

@@ -19,20 +19,49 @@
 // what it holds (its layout cleanup below).
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { createSetting, type Setting, type SettingOptions } from './setting.ts';
+import { createSetting, type Answers, type Setting, type SettingOptions } from './setting.ts';
 import { useSubject } from './subject.ts';
+import { answerOf, collectPresses } from '../api/commands.ts';
+import { settle } from '../api/settle.ts';
+import { store } from '../api/store.ts';
+import { foreign, storeAttribution, type Attribution } from './members.ts';
+
+/**
+ * answersOf is a completed value's facts (setting.ts, S50) from the commands, the store, and who wrote what
+ * (attribution): the commands a send pressed, a command's answer once the store holds it, and another hand's write of
+ * one of the value's things, never of anything else (decision 34; FX2 review 2, B1). A value that is this screen's own
+ * (things: []) is ended by no other hand's write, nor a gap.
+ */
+export function answersOf(from: Attribution): Answers {
+  return {
+    collect: collectPresses,
+    settled(id) {
+      const a = answerOf(id);
+      return { outcome: settle(store, a.outcome), cancel: a.cancel };
+    },
+    onForeign: (things, fn) =>
+      from.onTouched((touched, gap) => {
+        if (foreign(touched, gap, things, from.me())) fn();
+      }),
+  };
+}
 
 export type { Phase, Setting } from './setting.ts';
+
+/** The store's facts: what every setting a screen makes is shown by. */
+export const storeAnswers: Answers = answersOf(storeAttribution);
 
 export interface SettingHookOptions<T> extends SettingOptions<T> {
   /** The screen holds it still now: whatever it holds is abandoned. */
   inert?: boolean | undefined;
+  /** What the value is, as the server names its writes; [] for this screen's own (setting.ts, S50; review 2, B1). Every caller says. */
+  things: readonly string[];
 }
 
 /** A setting as a screen holds it: the setting, and what it shows now. */
 export type HeldSetting<T> = Setting<T> & { readonly value: T };
 
-export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): HeldSetting<T> {
+export function useSetting<T>(server: T, opts: SettingHookOptions<T>): HeldSetting<T> {
   useSubject('useSetting');
   // Its options, as the render committed last gave them (decision 34): what an event of the setting reads.
   const o = useRef(opts);
@@ -41,7 +70,7 @@ export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): Held
   });
   const made = useRef<{ setting: Setting<T>; held: { value: T } & Setting<T> } | null>(null);
   made.current ??= (() => {
-    const setting = createSetting<T>(() => o.current);
+    const setting = createSetting<T>(() => o.current, storeAnswers);
     // One object for the screen's whole life (a claim binds it), whose value is the committed render's.
     const held = Object.create(setting, { value: { value: server, writable: true } }) as { value: T } & Setting<T>;
     return { setting, held };

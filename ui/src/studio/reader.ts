@@ -89,7 +89,7 @@ export interface Pin {
   id: string;
 }
 
-export type Act = 'put' | 'takeOff' | 'dim' | 'undo';
+export type Act = 'put' | 'takeOff' | 'dim' | 'undo' | 'why';
 
 export type Time = { for: number; unit: 'min' | 'h' } | { until: { h: number; m: number } };
 
@@ -145,6 +145,10 @@ const UNITS: Record<string, 'min' | 'h'> = {
   h: 'h', hr: 'h', hrs: 'h', hour: 'h', hours: 'h',
 };
 const SMALL = new Set(['on', 'for', 'at', 'to', 'until', 'the']);
+/** Words around the name after "why" that are read as nothing (S1): "why is the garage dark". */
+const WHY_FILLER = new Set(['is', 'isnt', 'dark', 'lit', 'not']);
+/** The words that begin an act, for a first word still being typed (S61). */
+const ACT_WORDS = ['take', 'dim', 'undo', 'why'] as const;
 
 /** words splits what was typed into words with where each is, pinned names whole. */
 function words(text: string, pins: readonly Pin[]): Tok[] {
@@ -335,10 +339,24 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
   } else if (first.kind === 'word' && first.w === 'undo') {
     act = 'undo';
     i = 1;
+  } else if (first.kind === 'word' && first.w === 'why') {
+    // S1: "why" and a place or a look on the house opens the light path for it; "is", "dark" and "lit" around the
+    // name are what a person types ("why is the garage dark") and are read as nothing.
+    act = 'why';
+    i = 1;
+  } else if (first.kind === 'word' && first.w === 'take' && toks.slice(2).some((t) => t.kind === 'word' && t.w === 'off')) {
+    // S27: "take {look} off {place}", the order the app's own Undo label uses: the "off" reads as "on" does, so the
+    // words after it can only be a place.
+    act = 'takeOff';
+    i = 1;
   } else if (first.kind === 'word' && first.w === 'put') {
     i = second?.kind === 'word' && second.w === 'on' ? 2 : 1;
   }
-  const rest = toks.slice(i);
+  const offAt = act === 'takeOff' && i === 1 ? toks.findIndex((t, k) => k > 1 && t.kind === 'word' && t.w === 'off') : -1;
+  const rest = toks
+    .slice(i)
+    .map((t) => (toks.indexOf(t) === offAt ? { ...t, w: 'on' } : t))
+    .filter((t) => !(act === 'why' && t.kind === 'word' && WHY_FILLER.has(t.w)));
 
   if (act === 'undo') {
     if (rest.length > 0) return invalid([{ at: (rest[0] as Tok).start, end: (rest[rest.length - 1] as Tok).end, line: 'Undo takes no other words.' }]);
@@ -432,13 +450,14 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
     takeOff: { look: 'on', place: true },
     dim: { look: null, place: true },
     undo: { look: null, place: false },
+    why: { look: 'on', place: true },
   };
   const may = kinds[act];
   const allowed: Filter = { tag: 'act', ok: (e) => (e.kind === 'place' ? may.place : e.kind === may.look) };
   const looksAndPlaces: Filter = { tag: 'any', ok: (e) => e.kind === 'look' || e.kind === 'place' };
 
   // A word no name of the kinds looked for starts: the red line names it and the kind.
-  const lookWord = act === 'takeOff' ? 'look on the house' : 'look';
+  const lookWord = act === 'takeOff' || act === 'why' ? 'look on the house' : 'look';
   for (const r of runs) {
     let onBefore = r.place;
     for (const t of r.toks) {
@@ -458,11 +477,17 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
       const look = may.look ? any((e) => e.kind === may.look) : false;
       if (place || look) continue;
       // A look that is not on, or a look given to dim: said below, by what it is.
-      if ((act === 'takeOff' || act === 'dim') && any((e) => e.kind === 'look')) continue;
+      if ((act === 'takeOff' || act === 'dim' || act === 'why') && any((e) => e.kind === 'look')) continue;
       if (t.kind === 'num') fault(t, `${t.w} what? Type ${t.w} min or ${t.w}%.`);
       else if (afterOn || act === 'dim') fault(t, `No place starts with ${quote(t.w)}.`);
       else fault(t, `No ${may.look ? `${lookWord} or place` : 'place'} starts with ${quote(t.w)}.`);
     }
+  }
+  // S61: a first word still being typed that begins an act ("di", "ta") is not a fault: the red line is for a
+  // sentence that cannot be read, not for one not finished.
+  if (faults.length && toks.length === 1 && first.kind === 'word') {
+    const act = ACT_WORDS.find((w) => w !== first.w && w.startsWith(first.w));
+    if (act) return { kind: 'incomplete', reading: { act: 'put', look: null, on: null, place: null, placeFrom: 'everything', time: null, level: null, pieces: [] }, ask: `Keep typing: “${act}”…` };
   }
   if (faults.length) return invalid(faults);
 
@@ -554,7 +579,7 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
 
   if (found.length === 0) {
     // No reading. Say why, about the first fault by position.
-    if (act === 'takeOff') {
+    if (act === 'takeOff' || act === 'why') {
       // A look that is not on the house.
       const lib = readings(false, looksAndPlaces, 2).find((r) => r.some((p) => p.kind === 'look'));
       const l = lib?.find((p) => p.kind === 'look');
@@ -665,19 +690,24 @@ function judge(r: Reading, names: Names): Result {
       return { kind: 'resolved', reading: r };
     case 'takeOff': {
       if (r.time || r.level !== null) return at(r.pieces[0], 'Take off takes no time or level.');
-      if (!r.on) return at(piece('place') ?? r.pieces[0], 'Take off which look?');
+      // Not yet a look: still being typed, so asked, not red (S61).
+      if (!r.on) return { kind: 'incomplete', reading: r, ask: 'Take off which look?' };
       if (r.place && r.place.kind !== 'everything' && !overlaps(r.on.spans, r.place.spans)) return at(piece('place'), `${r.on.name} is not on ${r.place.name}.`);
       return { kind: 'resolved', reading: r };
     }
     case 'dim': {
       const p = piece('place');
       if (r.time) return at(r.pieces[0] ?? p, 'A dimmer takes no time.');
-      if (!r.place) return at(r.pieces[0], 'Dim what? The house or a zone.');
+      if (!r.place) return { kind: 'incomplete', reading: r, ask: 'Dim what? The house or a zone.' };
       if (r.place.kind !== 'everything' && r.place.kind !== 'zone') return at(p, 'Dimmers are for the house and the zones.');
       if (r.level === null) return at(p, `Dim ${r.place.kind === 'everything' ? 'the house' : r.place.name} to what? Type a level, like 40%.`);
       return { kind: 'resolved', reading: r };
     }
     case 'undo':
+      return { kind: 'resolved', reading: r };
+    case 'why':
+      if (r.time || r.level !== null) return at(r.pieces[0], 'Why takes no time or level: type a place or a look.');
+      if (!r.on && !r.place) return { kind: 'incomplete', reading: r, ask: 'Why is which place or look dark?' };
       return { kind: 'resolved', reading: r };
   }
   void names;

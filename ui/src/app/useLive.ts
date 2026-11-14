@@ -18,7 +18,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
-import { useSetting, type HeldSetting } from '../kit/useSetting.ts';
+import { storeAnswers, useSetting, type HeldSetting } from '../kit/useSetting.ts';
 import { useSubjectOf } from '../kit/subject.ts';
 import { hold } from './touching.ts';
 
@@ -48,6 +48,8 @@ export interface LiveControl {
 }
 
 export interface LiveOptions {
+  /** What the value is, as the server names its writes (a dimmer's "dimmer:<zone>", a look's brightness), or [] for this screen's own (a try-on's): kit/setting.ts. */
+  things: readonly string[];
   /** The control is inert now (the lost link ends a press by itself): what the setting holds lapses. */
   inert?: boolean | undefined;
   /** Asked before each step and end: false abandons the gesture instead (the try-on's lock). */
@@ -60,7 +62,7 @@ export interface LiveOptions {
  * subject open here of one of kinds (decision 31): its id is given to press,
  * which names nothing else, so the control and its command name one subject.
  */
-export function useLive(kinds: readonly string[], server: number, press: (value: number, group: string, id: string) => Pressed, opts: LiveOptions = {}): LiveControl {
+export function useLive(kinds: readonly string[], server: number, press: (value: number, group: string, id: string) => Pressed, opts: LiveOptions): LiveControl {
   const { id } = useSubjectOf(kinds, 'useLive');
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const latest = useRef({ press, allow: opts.allow });
@@ -79,10 +81,16 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
     [],
   );
   useEffect(() => store.subscribe(() => live.check()), [live]);
+  // One ending for what the control shows (FX2 review 3, R3-B1): another hand's write of the value ends the released
+  // value here as it ends the setting's completed value (kit/setting.ts), so what the control shows, and what a next
+  // key steps from, is the server's. An unrelated write, or this screen's own, ends nothing.
+  const thingsKey = opts.things.join('\u0000');
+  useEffect(() => storeAnswers.onForeign(thingsKey ? thingsKey.split('\u0000') : [], () => live.forget()), [live, thingsKey]);
   // The instance goes (its screen, or its subject): the steps not yet sent are retired, its leases revoked; an end
   // let go of still goes. At commit, in a layout cleanup (decision 29: nothing waits on a passive effect).
   useLayoutEffect(() => () => live.leave(), [live]);
   const h = useSetting<number>(server, {
+    things: opts.things,
     inert: opts.inert,
     send(v, phase) {
       const allow = latest.current.allow;
@@ -97,7 +105,9 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
     return () => hold(-1);
   }, [h.active]);
   return {
-    value: h.active ? h.value : (live.value() ?? server),
+    // The gesture's value; else the released value until the house holds it; else what the setting shows (its
+    // completed value until its own command settles, or the server's).
+    value: h.active ? h.value : (live.value() ?? h.value),
     error: failure(live.failed()),
     setting: h,
   };

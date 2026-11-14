@@ -113,7 +113,7 @@ function BandsHarness() {
   return (
     <div data-k2-bands>
       <WholeList setting="bands" things={BANDS} from={kitAttribution}>
-        <SettingValue server={bands} send={(v: Band[], phase) => sender.set({ bands: v }, phase)}>
+        <SettingValue server={bands} things={[]} send={(v: Band[], phase) => sender.set({ bands: v }, phase)}>
           {(h) => <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />}
         </SettingValue>
       </WholeList>

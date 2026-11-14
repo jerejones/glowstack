@@ -75,8 +75,8 @@ function withGroups(refs: readonly { id: string; name: string }[], groups: reado
 }
 
 export interface PlaceLineOptions {
-  /** The site's places, to find one whose lights are exactly the set's. */
-  places?: readonly Pick<Place, 'name' | 'spans'>[] | null | undefined;
+  /** The site's places, in the list of places' order: the one with exactly the set's lights, and the parts its shortest form names. */
+  places?: readonly (Pick<Place, 'name' | 'spans'> & Partial<Pick<Place, 'id' | 'zone' | 'everything'>>)[] | null | undefined;
   groups?: readonly Group[];
   joiner?: Joiner;
 }
@@ -97,6 +97,69 @@ export function placeLine(where: Pick<Where, 'targets' | 'except' | 'name' | 'sp
     const same = places.find((p) => sameSpans(p.spans, where.spans));
     if (same) return same.name;
   }
+  // The shortest way that is true (the design's "The place line", S36): the zones it holds whole and then its other
+  // places, or "X, except a, b" where that names fewer things; worked out from the lights, whatever made the set.
+  const shortest = places && (where.spans?.length ?? 0) > 0 ? shortestOf(normal(where.spans), places) : null;
+  if (shortest) {
+    const list = joinNames(shortest.names, joiner);
+    return shortest.except.length === 0 ? list : `${list}, except ${joinNames(shortest.except, joiner)}`;
+  }
   const text = joinNames(withGroups(on, groups), joiner);
   return off.length === 0 ? text : `${text}, except ${joinNames(withGroups(off, groups), joiner)}`;
+}
+
+type Ranges = [number, number][];
+
+const size = (a: Ranges) => a.reduce((n, [lo, hi]) => n + hi - lo + 1, 0);
+/** within says every light of b is in a (both normal). */
+const within = (a: Ranges, b: Ranges) => b.every(([lo, hi]) => a.some(([l, h]) => l <= lo && hi <= h));
+/** apart says a and b share no light. */
+const apart = (a: Ranges, b: Ranges) => a.every(([lo, hi]) => b.every(([l, h]) => hi < l || h < lo));
+/** minus is the lights of a that are not in b (both normal). */
+function minus(a: Ranges, b: Ranges): Ranges {
+  let out: Ranges = a.map(([lo, hi]) => [lo, hi]);
+  for (const [l, h] of b) {
+    out = out.flatMap(([lo, hi]): Ranges => (h < lo || hi < l ? [[lo, hi]] : [...(lo < l ? [[lo, l - 1] as [number, number]] : []), ...(h < hi ? [[h + 1, hi] as [number, number]] : [])]));
+  }
+  return out;
+}
+
+type Unit = { name: string; at: number; spans: Ranges; zone: boolean; everything: boolean };
+
+/**
+ * cover writes a set of lights as the fewest named parts that make it exactly: zones whole first, then the largest
+ * other places inside what is left, in the list's order; null when the parts cannot make it exactly.
+ */
+function cover(set: Ranges, units: readonly Unit[]): Unit[] | null {
+  if (set.length === 0) return [];
+  const inside = units.filter((u) => !u.everything && u.spans.length > 0 && within(set, u.spans));
+  const chosen: Unit[] = [];
+  let left = set;
+  const take = (list: Unit[]) => {
+    for (const u of list) {
+      if (left.length === 0) break;
+      if (within(left, u.spans) && chosen.every((c) => apart(c.spans, u.spans))) {
+        chosen.push(u);
+        left = minus(left, u.spans);
+      }
+    }
+  };
+  take(inside.filter((u) => u.zone));
+  take(inside.filter((u) => !u.zone).sort((a, b) => size(b.spans) - size(a.spans) || a.at - b.at));
+  return left.length === 0 ? chosen.sort((a, b) => a.at - b.at) : null;
+}
+
+/** shortestOf is the set's shortest true line: a list of parts, or a part less some others (only when fewer); null with no form. */
+function shortestOf(set: Ranges, places: NonNullable<PlaceLineOptions['places']>): { names: string[]; except: string[] } | null {
+  const units: Unit[] = places.map((p, at) => ({ name: p.name, at, spans: normal(p.spans), zone: !!p.zone && p.zone === p.id, everything: !!p.everything }));
+  const list = cover(set, units);
+  let best: { names: string[]; except: string[]; n: number } | null = list && list.length > 0 ? { names: list.map((u) => u.name), except: [], n: list.length } : null;
+  for (const x of units) {
+    if (x.spans.length === 0 || !within(x.spans, set) || size(x.spans) === size(set)) continue;
+    const rest = cover(minus(x.spans, set), units);
+    if (!rest) continue;
+    const n = 1 + rest.length;
+    if (!best || n < best.n) best = { names: [x.name], except: rest.map((u) => u.name), n };
+  }
+  return best ? { names: best.names, except: best.except } : null;
 }

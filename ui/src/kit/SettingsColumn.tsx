@@ -23,7 +23,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
-import { useKeepFocus, useMembers } from './members.ts';
+import { useKeepFocus, useMembers, useValueThings } from './members.ts';
 import { WholeList } from './WholeList.tsx';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
@@ -37,7 +37,7 @@ import { Ribbon } from './Ribbon.tsx';
 import { Length, Seed } from './Settings.tsx';
 import { Slider } from './Slider.tsx';
 import { Switch } from './Switch.tsx';
-import { paletteColors, isPalette } from './PaletteList.tsx';
+import { paletteColors, paletteShown, isPalette } from './PaletteList.tsx';
 import { readBands, fromColors } from './bands.ts';
 import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, SPEED_STEP, speedAt, speedPos, speedScale, steady, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
@@ -102,14 +102,26 @@ export function SettingsColumn({ sections, errors, ...rest }: SettingsColumnProp
   );
 }
 
+/** A light that works and has nothing on it, as a picture shows it (tokens.css --off-dot). */
+const OFF_DOT: RGB = [106, 99, 90];
+
+/** lookColorsAt is the look's own colors beside a palette setting (its part's), as the setting's editor reads them. */
+export function lookColorsAt(values: Readonly<Record<string, unknown>>, key: string): RGB[] {
+  const prefix = key.slice(0, key.lastIndexOf('.') + 1);
+  const raw = values[prefix + 'colors'] ?? values[prefix + 'color'] ?? values.colors ?? values.color;
+  const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
+  return list.map((c) => (typeof c === 'string' ? parseLed(c)?.rgb : undefined)).filter((x): x is RGB => !!x).slice(0, 3);
+}
+
 function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
   const bands = readBands(raw, perMeter)?.bands ?? fromColors(raw) ?? [];
   const out: RGB[] = [];
   for (const b of bands) {
     const c = parseLed(b.color);
-    if (c) out.push(onScreen(c));
+    // A color that is black is a light that is off: drawn as one (the off dot), never as nothing (S68).
+    if (c) out.push(c.rgb.every((x) => x === 0) ? OFF_DOT : onScreen(c));
   }
-  return out.length ? out : [[0, 0, 0]];
+  return out.length ? out : [OFF_DOT];
 }
 
 /** SettingRow draws one row's control. */
@@ -151,12 +163,16 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       if (v.kind === 'stops') return <ListRow name={row.label} picture={<Ribbon colors={paletteColors({ stops: v.stops })} width={56} height={28} round />} value={OWN_PALETTE} onPress={open} {...g} />;
       const name = v.kind === 'text' ? v.value : '';
       const p = palettes.find((x) => isPalette(x, name));
-      return <ListRow name={row.label} picture={p && <Ribbon colors={paletteColors(p)} width={56} height={28} round />} value={p?.name ?? name} onPress={open} {...g} />;
+      const shown = p ? paletteShown(p, lookColorsAt(values, row.key)) : null;
+      return <ListRow name={row.label} picture={shown && <Ribbon colors={shown.colors} width={56} height={28} round />} value={shown?.name ?? name} onPress={open} {...g} />;
     }
     case 'travel': {
       const id = v.kind === 'text' ? v.value : '';
       const t = travels.find((x) => x.id === id);
-      return <ListRow name={row.label} value={t?.name ?? (id ? id : "The place's own")} onPress={open} {...g} />;
+      // A travel moved by hand is the look's own (an inline mapping), never the place's (S41).
+      const raw = values[row.key];
+      const own = raw !== null && typeof raw === 'object' && !Array.isArray(raw);
+      return <ListRow name={row.label} value={own ? 'Moved by hand' : (t?.name ?? (id ? id : "The place's own"))} onPress={open} {...g} />;
     }
     case 'seeThrough': {
       if (v.kind !== 'seeThrough') return null;
@@ -207,8 +223,8 @@ type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, en
  * scale is held for its length (steady; review 1, M1). For a setting that
  * goes only on release, its steps are shown and not sent.
  */
-function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
-  const setting = useSetting(server, { send, release, inert });
+function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean, key: string) {
+  const setting = useSetting(server, { send, release, inert, things: useValueThings(key) });
   const held = useRef<Bounds | null>(null);
   // The bounds as drawn: this render's, kept from the last committed while a value is held (published at commit).
   const bounds = steady(held.current, fresh, setting.value, setting.active);
@@ -220,7 +236,7 @@ function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: n
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
   const deg = v.kind === 'number' ? v.value : 0;
-  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end), !!g.disabled);
+  const gesture = useGesture({ min: 0, max: 359 }, deg, false, (d, end) => set(writeAngle(d), end), !!g.disabled, row.key);
   return (
     <div className={styles.stack}>
       <p className={cx(text.h, styles.name)}>{row.label}</p>
@@ -231,14 +247,14 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
 
 function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
   const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
-  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled);
+  const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled, row.key);
   return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} setting={gesture.setting} {...g} />;
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
   const [unit, setUnit] = useState<Unit>(HOME_UNIT);
   const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
-  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled);
+  const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled, row.key);
   return (
     <div className={styles.stack}>
       <Length
@@ -263,7 +279,7 @@ function SpeedRow({ row, v, set, release, g }: RowProps) {
   // speed curve (speedPos), so a slow look's thumb, its words and its spoken value say the one speed (FX1, D1).
   const held = useRef<Bounds | null>(null);
   const span = (held.current ?? { max: speedScale(mps).max }).max;
-  const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled);
+  const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled, row.key);
   const fresh = speedScale(mps).max;
   const bounds = steady(held.current, { min: -fresh, max: fresh }, mps, gesture.setting.active);
   useLayoutEffect(() => {
@@ -309,7 +325,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
         return x;
     }
   };
-  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end), !!g.disabled);
+  const gesture = useGesture({ min: sc.min, max: sc.max }, value, release, (x, end) => set(write(x), end), !!g.disabled, row.key);
   const { min, max } = gesture.bounds;
   // The step is the held scale's, not a fresh one's: a value the server has must be one the slider can show.
   const held = scale(row, (row.measure === 'fraction' ? 1 : 0.5) * max);

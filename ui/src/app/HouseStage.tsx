@@ -28,6 +28,7 @@ import { keyBreaks } from './keyRows.ts';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
+import { Link } from './Link.tsx';
 import { feed, takes, type FeedShow } from '../api/feed.ts';
 import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
@@ -161,6 +162,8 @@ export interface StageAPI {
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
   /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
   position(pixel: number): Vec | null;
+  /** The picture's own view again (its Reset view): what a handle off the picture's marker brings back (FX2, S49). */
+  resetView(): void;
   /** How far points are from the camera, in meters (a view names a place on the house that sees it nearer, W5b). */
   distance(points: readonly Vec[]): number[];
   /**
@@ -226,6 +229,8 @@ export interface HouseStageProps {
   highlight?: string | null;
   /** What the keys on the picture do, for its spoken name, where a screen gives them other meanings (the studio's walk, D5). */
   keysLabel?: string | undefined;
+  /** A key entry that leads somewhere: the desk's "Not wired yet" to the light path of those strips (FX2, S1). */
+  keyLinks?: Partial<Record<KeyEntry, string>> | undefined;
   /** Told the strip under the pointer, or null. */
   onHoverStrip?: (strip: number | null) => void;
   /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
@@ -246,7 +251,7 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -407,6 +412,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
           return h.pick(x - r.left, y - r.top);
         },
         project: (p) => h.project([[p[0], p[1], p[2]]])[0] ?? { x: NaN, y: NaN, visible: false },
+        resetView: () => h.resetView(),
         unproject: (x, y, onto) => {
           const v = h.unproject(x, y, onto);
           return v ? [v[0], v[1], v[2]] : null;
@@ -452,8 +458,24 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
         },
       });
       offs.push(() => readyRef.current?.(null));
-      // A screen that reads the frames is told at most twice a second.
+      // A screen that reads the frames is told at most twice a second, and always of the newest frame: one that comes
+      // inside the half second is told at its end, since a still house sends no frame after it (S24: the count of
+      // what is lit followed a dimmer only at the next change).
       let told = 0;
+      let later: ReturnType<typeof setTimeout> | null = null;
+      let newest: { rgb: Uint8Array; ranges: readonly (readonly [number, number])[] } | null = null;
+      const tell = () => {
+        later = null;
+        const v = viewRef.current;
+        const f = newest;
+        newest = null;
+        if (!f || !frameRef.current || v.kind !== 'drawn') return;
+        told = performance.now();
+        frameRef.current(f.rgb, f.ranges, v.site);
+      };
+      offs.push(() => {
+        if (later !== null) clearTimeout(later);
+      });
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
@@ -476,10 +498,11 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
         FPS,
         (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
-          const v = viewRef.current;
-          if (frameRef.current && v.kind === 'drawn' && performance.now() - told > 500) {
-            told = performance.now();
-            frameRef.current(frame.rgb, watching.ranges ?? [], v.site);
+          if (frameRef.current) {
+            newest = { rgb: frame.rgb, ranges: watching.ranges ?? [] };
+            const since = performance.now() - told;
+            if (since > 500) tell();
+            else if (later === null) later = setTimeout(tell, 500 - since);
           }
           log.push({ seq: frame.seq, time: frame.time });
           if (log.length > 128) log.shift();
@@ -671,7 +694,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
       )}
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
-        <div className={styles.keyline}>
+        <div className={styles.keyline} data-house-keyline>
           <div className={styles.start}>
             {keyStart}
             {moved && (
@@ -692,7 +715,13 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
                 {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
                 <li className={cx(text.m, styles.entry)}>
                   <KeyMark entry={k} />
-                  {WORDS.keys[k]}
+                  {keyLinks?.[k] ? (
+                    <Link to={keyLinks[k] as string} className={cx(styles.keyLink)}>
+                      {WORDS.keys[k]}
+                    </Link>
+                  ) : (
+                    WORDS.keys[k]
+                  )}
                 </li>
               </Fragment>
             ))}

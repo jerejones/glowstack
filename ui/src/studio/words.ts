@@ -15,6 +15,8 @@ export const WORDS = {
   allN: (n: number) => `All ${n}`,
   looksFor: (place: string) => `Looks for ${place}`,
   onTheHouseNow: 'On the house now',
+  /** A look on the house that a newer look covers everywhere (S38, the design's words). */
+  onHidden: (under: string) => (under ? `On, hidden under ${under}` : 'On, hidden'),
   clickToTry: 'Click a look to try it on',
   clickToAdd: 'Click a look to try it on with the rest',
   /** The cool label on the house, and the heading of the try-on's rows. */
@@ -26,10 +28,17 @@ export const WORDS = {
   discardWhy: 'Drop what is tried on here. Nothing on the house changes.',
   /** The stack. */
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
+  namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   theStack: 'The stack',
-  willGoOnTop: (name: string) => `${name} will go on top of everything and cover it.`,
-  willChange: (name: string) => `${name} will change in its place.`,
+  /** The stack's heading while trying on (S9; stack.ts tryLine): the place, and what is on there now, by name. */
+  tryLine: {
+    overAll: (name: string) => `${name} will go on top of everything and cover it.`,
+    over: (name: string, place: string, under: readonly string[]) =>
+      `${name} will go on ${place}, on top of ${under.length > 2 ? `${under[0]} and ${under.length - 1} more` : under.join(' and ')} there.`,
+    alone: (name: string, place: string) => `${name} will go on ${place}, where nothing else is on.`,
+    change: (names: string) => `${names} will change in its place.`,
+  },
   onTheHouseNowCap: 'On the house now',
   houseShows: 'The house shows',
   afterPutOn: 'After you put it on',
@@ -37,6 +46,7 @@ export const WORDS = {
   stackKey: 'Key to the stack',
   keyCovered: 'Covered by a newer look',
   keyNotWired: 'Not wired yet, stays dark',
+  keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',
   keyGap: 'Not on this place',
   seeThrough: 'See-through',
@@ -45,10 +55,11 @@ export const WORDS = {
   rowSays: (name: string, percent: number, place: string, sheer: boolean) => `${name}, ${percent}%, on ${place}${sheer ? ', see-through' : ''}`,
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
-  dimmersLevel: (level: string) => `Dimmers · ${level}`,
   /** Working a row (D3a). */
   leftEnd: (name: string) => `Left end of ${name}`,
   rightEnd: (name: string) => `Right end of ${name}`,
+  /** What dragging an end does, on its handle (S28). */
+  dragEnd: 'Drag, or ← →, to change where it is',
   menuFor: (name: string) => `Menu for ${name}`,
   dimmersTitle: 'Dimmers',
   /** The light path at a desk (D3b). */
@@ -57,6 +68,12 @@ export const WORDS = {
   whyGone: 'It ended or was taken off, so there is nothing to explain. The stack shows what is on now.',
   whyFailed: "The light path couldn't be read. It will be read again when the house changes.",
   why: 'Why?',
+  whyDark: 'Why is it dark?',
+  whyOf: (name: string) => `Why is ${name} dark?`,
+  placeSays: (place: string, words: string) => `${place}: ${words.charAt(0).toLowerCase()}${words.slice(1)}`,
+  rowNotWired: 'Its places are not wired yet, so it stays dark.',
+  /** A row whose look shows in part (S-F1): what stops some of its lights, and what that leaves. */
+  rowPartDark: (why: string, known: boolean) => (known ? `${why}, so part of it stays dark.` : `${why}, so what part of it shows is not known.`),
   tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,
@@ -90,21 +107,23 @@ export const WORDS = {
   barNotShown: "We couldn't confirm this screen is showing that. Type on, or press Escape.",
   barUnconfirmed: "We couldn't confirm that went through. The house and the stack show what is on now.",
   choose: 'choose',
-  withTryOn: (names: string) => `With ${names}, which you are trying on: Enter puts them all on.`,
   quickLine: 'A quick light, on top of everything',
   aGroup: 'A group',
   aZone: 'A zone',
   lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** Walking the strips on the house (D5). */
-  walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
+  /** Walking the strips (S39): a strip is read by the nearest named place that holds it, never its own file name. */
+  walkOn: (place: string) => `On a strip of ${place} · Enter chooses ${place} · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
   /** A show's row in Looks, and the footer's New show (WP20). */
   editShow: (show: string) => `Open ${show} in the show editor`,
   newShow: 'New show',
   /** The travel handles on the house (D6). */
   handleStart: 'Where the path starts',
-  handleTurn: 'Which way it sweeps',
+  handleTurn: 'Which way it sweeps: drag its head around to turn it',
   handlePin: 'Where it spreads from',
+  /** A handle off the picture: its marker at the edge (S49). */
+  offPicture: (handle: string) => `${handle}: off the picture. Show it`,
   handleMiddle: 'What it goes around',
   handleDown: 'Points down',
   down: 'Down',
@@ -117,7 +136,40 @@ export const WORDS = {
   notPlaced: 'Not placed on the house',
   /** The panel's travel (D6). */
   travels: 'Travels',
-  movedHere: 'Moved on this screen only',
+  /** A travel moved by hand (an inline mapping), said once (S40); where it is, under it (S2). */
+  /** What Put on sends, beside it (S5, S7; studio/sends.ts). */
+  /** Put on's question when its list is not wholly in view (M2). */
+  sendsAskTitle: 'Put all of this on the house?',
+  /** Its Put on, held until the list has been seen to its end (B2). */
+  sendsAskScroll: 'Go to the end of the list first',
+  sendsAskList: 'What Put on sends',
+  sends: {
+    head: (n: number) => (n === 1 ? 'Put on sends this:' : `Put on sends these ${n}:`),
+    change: (name: string, place: string) => `Change ${name} on ${place}`,
+    put: (name: string, place: string) => `${name} on ${place}`,
+    time: (words: string) => ` · ${words}`,
+  },
+  /** The panel's time, typed (S18, S30). */
+  typeATime: 'Or type a length or an end time',
+  typeATimeHint: '45 min, 2 h, until 10pm',
+  typeATimeFirst: 'Type a length, like 45 min, or an end time, like until 10pm.',
+  useTime: (words: string | null) => (words ? `Stay on ${words}` : 'Use this time'),
+  addALook: 'Add a look',
+  findPlace: 'Find a place',
+  noPlaceFits: (q: string) => `No place is called “${q}”.`,
+  tieWhy: (name: string | null) => (name ? `Choose one: Tab takes the highlighted ${name}, or ↑ ↓ moves the highlight.` : 'Choose one: Tab takes the highlighted name.'),
+  manageLooks: 'Manage looks',
+  manageLine: 'Each look’s menu (•••) renames it, duplicates it, makes it a favorite or deletes it.',
+  movedByHand: 'Moved by hand',
+  /** Waits that are not this screen's change (S4: every wait says for what, and none is left that cannot end). */
+  waitForPicture: 'Wait for the house to be drawn.',
+  noPitch: "This look's settings can't be shown here: Glowstack can't tell how far apart its lights are.",
+  movedScreenOnly: 'This screen only · Put on the house sends it',
+  movedOnHouse: 'On the house now',
+  /** Before the travel's name on its token: what the token chooses (S40). */
+  follows: 'Follows',
+  /** Saved from a look on the house: the travel is kept, the look keeps its own copy (decision 17). */
+  savedKeepsCopy: (name: string, look: string) => `Saved as ${name}. ${look} keeps its own copy on the house: choose ${name} under Travels to follow the saved one.`,
   saveTravel: 'Save this travel',
   saveTravelAs: 'Name for this travel',
   savingTravel: 'Saving…',

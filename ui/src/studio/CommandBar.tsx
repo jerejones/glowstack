@@ -103,9 +103,14 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
   });
 
   // A click or the keyboard leaving the bar and its panel closes it (D4: "a click outside the bar and its panel").
+  // Put on's question, opened by the bar's Enter, is the bar's own (FX2 review 2, B3): the look the bar reads is in
+  // its list, so moving into it closes nothing and sends no "none"; its Put on and Cancel say what becomes of it.
   useEffect(() => {
     if (!bar.open) return;
-    const inside = (t: EventTarget | null) => t instanceof Element && t.closest('[data-command-bar], [data-command-panel]') !== null;
+    // While the question is open its modal covers the page, so every pointer and focus is the question's (FX2 review 3,
+    // R3-B3): its backdrop dismisses it as Cancel does, and the bar keeps its look. A later click outside closes the bar.
+    const inside = (t: EventTarget | null) =>
+      t instanceof Element && (t.closest('[data-command-bar], [data-command-panel]') !== null || document.querySelector('[data-sends-ask]') !== null);
     const away = (e: Event) => {
       if (!inside(e.target)) closeBar(false);
     };
@@ -244,6 +249,10 @@ export interface BarPanelProps {
   error: string | null;
   /** Lines under the reading: what it goes on top of, what is waiting with it. */
   notes: readonly string[];
+  /** How many times Enter was pressed on a tie (S17): each says again what to press. */
+  nudge?: number;
+  /** What Put on sends (studio/Sends.tsx), shown above the warm button, in the foot that never gives way (S5). */
+  sends?: ReactNode;
   /** The dimmers at 0% that keep the reading's place dark (O2). */
   dark: readonly RaisedDimmer[];
   /** Each look's picture, by id. */
@@ -281,7 +290,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -316,6 +325,12 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         <span className={cx(text.m, styles.name)}>{item.name}</span>
         <span className={cx(text.m, styles.sub)}>{item.kind === 'place' ? placeLine(item.id) : lookLine(item)}</span>
       </span>
+      {/* On a tie, the highlighted row is the one Tab takes, and says so (S17). */}
+      {r.kind === 'ambiguous' && i === model.hi && (
+        <kbd className={cx(text.m, styles.kbd, styles.takes)} data-tab-takes>
+          Tab
+        </kbd>
+      )}
     </li>
   );
   const looksN = list?.looks.length ?? 0;
@@ -331,6 +346,13 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         {r.kind === 'ambiguous' && (
           <p className={cx(text.d2, styles.ask)} data-ask>
             {r.ask}
+          </p>
+        )}
+        {/* Enter on a tie: said again to a screen reader; on the screen the button's line says it and the highlighted
+            row carries the Tab it waits for (S17). */}
+        {r.kind === 'ambiguous' && nudge > 0 && (
+          <p key={nudge} className={styles.hide} role="alert" data-tie-nudge>
+            {why}
           </p>
         )}
         {reading && (
@@ -395,9 +417,12 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
             </Button>
           </div>
         )}
+        {/* Everything Put on sends, the bar's look and what was waiting before it, in full above the button: the foot
+            never scrolls or gives way, so nothing it sends is out of view (S5). */}
+        {warm && sends}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (

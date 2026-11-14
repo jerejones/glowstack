@@ -205,6 +205,8 @@ describe('the house', { concurrency: 1 }, () => {
       assert.ok(f.lit.peaks >= 2 && f.lit.thin >= 1.5, say('lit'));
       assert.ok(f.off.marks >= 2 && f.off.thin >= 1.5, say('off'));
       assert.ok(f.lit.top >= f.off.top + 40, `lit ${f.lit.top} against off ${f.off.top}`);
+      // S23 (FX2): a lit light reads at a glance: a dot at least a pixel thicker than an off one (2.1 px before, 3.1 now).
+      assert.ok(f.lit.thin >= f.off.thin + 1, `lit ${f.lit.thin} px against off ${f.off.thin} px`);
       assert.ok(f.not_wired.marks >= 2 && f.not_wired.thin < 1.5 && f.not_wired.bars.length === 0, say('not_wired'));
       assert.ok(f.off.top < f.not_wired.top || f.off.thin > f.not_wired.thin, 'off and not wired differ');
       assert.equal(f.repair.bars.length, 1, say('repair'));

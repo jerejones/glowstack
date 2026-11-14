@@ -67,3 +67,14 @@ test('abandonWithin ends the presses claimed inside a list editor, and none outs
   assert.deepEqual(heard, ['out:move'], 'only the press outside hears its pointer');
   presses.stop();
 });
+
+// FX2 review 2, B1: a completed value is ended only by another hand's write of what it is (kit/setting.ts, S50): an
+// unrelated write (a dimmer's, while a cue's brightness waits for its answer) ends nothing, and a value that is this
+// screen's own (things: [], a show's draft, a try-on) is ended by no one else's write, nor a gap.
+test("a completed value is ended only by another hand's write of what it is", () => {
+  const look = 'look:busy-04/settings/brightness';
+  assert.equal(foreign([wrote('s2', 'dimmer:shed')], false, [look], 's1'), false, "another hand's dimmer");
+  assert.equal(foreign([wrote('s2', 'dimmer:shed')], false, [], 's1'), false, 'a private value: an unrelated write');
+  assert.equal(foreign([wrote('s2', look)], true, [], 's1'), false, 'a private value: not even its look written, nor a gap');
+  assert.equal(foreign([wrote('s2', 'look:busy-04/*')], false, [look], 's1'), true, 'the whole look written by another hand');
+});

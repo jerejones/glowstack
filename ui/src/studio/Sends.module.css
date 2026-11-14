@@ -1,0 +1,39 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* What Put on will send: a head and one line per look. A long name wraps. Where the foot is too short for all of it,
+   Put on asks first with it whole (sendsSeen.ts). */
+.sends {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+}
+
+.headLine {
+  min-height: 32px; /* the panel's held foot counts on it (Panel.module.css .footGhost) */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.head {
+  margin: 0;
+  color: var(--t1);
+}
+
+.list {
+  margin: 0;
+  padding: 0 0 0 var(--space-16);
+  list-style: disc;
+}
+
+.row {
+  overflow-wrap: anywhere;
+}
+
+.row::marker {
+  color: var(--t3);
+}

@@ -453,6 +453,7 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
   'src/kit/Overlays.tsx:armAfter': "a question's confirm waits this long before it can be pressed (WP6, Eyes up): time to read it and a stray touch's end, not motion drawn",
   'src/kit/press.ts:ms': "a press's own timer (a held stepper's hold and repeats), on the clock it is given: the delays are pressRepeat.ts's, checked there, not motion drawn",
+  'src/kit/setting.ts:GIVEN_MS': "how long a completed step's value is shown while the server's has not moved (FX2, S50): about a command's deadline, a fallback for a step refused or lost, not motion drawn",
 };
 
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
@@ -1496,7 +1497,10 @@ export function renderWriteProblems(file: string, t: Tree, methods: ReadonlySet<
         const recv = c?.kind === K.PropertyAccessExpression ? unwrap(field(c, 'expression')) : null;
         const imp = recv?.kind === K.Identifier ? t.importOf(recv) : null;
         const foreign = !!imp && !/^src\/(kit|api|app)\//.test(join(dirname(file), imp.from));
-        if (m && direct && !foreign && methods.has(m) && RENDER_READS[m] === undefined)
+        // An object the render made there (const on = new Map(): ownLocal's proof) is the render's own, whatever its
+        // method is named: on.set is not a kit object's.
+        const made = c?.kind === K.PropertyAccessExpression && ownLocal(c);
+        if (m && direct && !foreign && !made && methods.has(m) && RENDER_READS[m] === undefined)
           out.push(`${file}:${t.line(n)}: ${d.name}: ${callee} is called in the render, and ${m} is a method of the kit's own objects (a create… factory's): list it in RENDER_READS (tools/style.ts) if it writes nothing, or call it from an event or an effect`);
       }
     }

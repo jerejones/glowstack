@@ -26,18 +26,18 @@ const SAY = {
 };
 
 /** The manage menu's actions for a library look: the phone's, by its kind (app/manage.ts's facts). */
-export function manageActions(l: Pick<LibraryLook, 'source' | 'shadows' | 'show' | 'original_changed' | 'favorite'>, on: readonly string[]): (MenuAction & { icon?: 'sliders' | 'layers' | 'star' | 'x' | 'retry' })[] {
+export function manageActions(l: Pick<LibraryLook, 'source' | 'shadows' | 'show' | 'original_changed' | 'favorite'>, on: readonly string[]): (MenuAction & { icon?: 'pencil' | 'layers' | 'star' | 'bin' | 'retry' })[] {
   const f = facts(l);
-  const out: (MenuAction & { icon?: 'sliders' | 'layers' | 'star' | 'x' | 'retry' })[] = [
-    { id: 'rename', label: SAY.rename, says: SAY.renameSays, icon: 'sliders' },
+  const out: (MenuAction & { icon?: 'pencil' | 'layers' | 'star' | 'bin' | 'retry' })[] = [
+    { id: 'rename', label: SAY.rename, says: SAY.renameSays, icon: 'pencil' },
     { id: 'duplicate', label: SAY.duplicate, says: SAY.duplicateSays, icon: 'layers' },
     { id: 'favorite', label: l.favorite ? SAY.unfavorite : SAY.favorite, icon: 'star' },
   ];
   // Delete, Restore original, or a Delete that cannot be, saying why: the phone's line goes with it.
   const why = reasonLine(l, on);
-  if (f.fourth === 'delete') out.push({ id: 'delete', label: SAY.del, says: why ? `${SAY.delSays} ${why}` : SAY.delSays, icon: 'x' });
+  if (f.fourth === 'delete') out.push({ id: 'delete', label: SAY.del, says: why ? `${SAY.delSays} ${why}` : SAY.delSays, icon: 'bin' });
   else if (f.fourth === 'restore') out.push({ id: 'restore', label: SAY.restore, says: why ? `${SAY.restoreSays} ${why}` : SAY.restoreSays, icon: 'retry' });
-  else out.push({ id: 'delete', label: SAY.del, disabled: why ?? SAY.configWhy, icon: 'x' });
+  else out.push({ id: 'delete', label: SAY.del, disabled: why ?? SAY.configWhy, icon: 'bin' });
   return out;
 }
 
