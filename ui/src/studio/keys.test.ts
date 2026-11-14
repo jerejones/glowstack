@@ -187,6 +187,9 @@ test('D5: on the house the arrows walk the strips, Enter chooses the one the key
   assert.equal(keyFor('Enter', 'house', { ...quiet, waiting: true, canPutOn: true }), 'putOn', 'on the house with no strip, Enter has no other job');
   // Review 1, S2: Ctrl and an arrow turn and tilt the picture; anywhere else they are the focused control's (a word in a field).
   for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' || w === 'view' ? 'turn' : 'native', w);
+  // WP9 review 1, S2: Shift and an arrow is the focused control's everywhere: a brightness strip steps a tenth (the
+  // chosen row's at a desk, kit/range.ts's shiftStep), the picture its own; no row of the stack takes it.
+  for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('ShiftArrow', w, c), 'native', w);
   assert.equal(keyFor('Escape', 'house', { ...quiet, walking: true, place: true }), 'widen', 'a chosen place widens a rung');
   assert.equal(keyFor('Escape', 'none', { ...quiet, place: true }), 'widen');
   assert.equal(keyFor('Escape', 'house', { ...quiet, walking: true }), 'endWalk');

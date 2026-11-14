@@ -52,3 +52,14 @@ export function valueAt(x: number, box: { left: number; width: number; pad: numb
 export function spokenPercent(pct: number, limited = false, shows?: string): string {
   return limited ? `${pct} percent, held back by the power supply${shows ? `: ${shows}` : ''}` : `${pct} percent`;
 }
+
+/**
+ * shiftStep is a brightness strip's Shift and an arrow (the design's desk keys, D3a): a tenth of its range, down for
+ * Left and Down, up for Right and Up, clamped; null for any other key (a plain arrow is the native input's own step).
+ */
+export function shiftStep(key: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }, value: number, min: number, max: number): number | null {
+  if (!key.shiftKey || key.ctrlKey || key.altKey || key.metaKey) return null;
+  const dir = key.key === 'ArrowRight' || key.key === 'ArrowUp' ? 1 : key.key === 'ArrowLeft' || key.key === 'ArrowDown' ? -1 : 0;
+  if (!dir) return null;
+  return Math.min(max, Math.max(min, value + (dir * (max - min)) / 10));
+}

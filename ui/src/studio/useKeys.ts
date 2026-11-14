@@ -62,6 +62,7 @@ export function keyOf(e: KeyboardEvent): Key | null {
   if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';
   if (e.key === 'Delete' && !ctrl && !e.altKey && !e.shiftKey) return 'Delete';
   if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && !e.shiftKey) return 'Arrow';
+  if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && e.shiftKey) return 'ShiftArrow';
   if (e.key.startsWith('Arrow') && ctrl && !e.altKey && !e.shiftKey) return 'CtrlArrow';
   // The menu key, or Shift F10 (D3a).
   if ((e.key === 'ContextMenu' && !ctrl && !e.altKey) || (e.key === 'F10' && e.shiftKey && !ctrl && !e.altKey)) return 'Menu';

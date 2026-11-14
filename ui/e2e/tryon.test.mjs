@@ -2347,13 +2347,16 @@ describe('the try-on', { concurrency: 16 }, () => {
         await bctx.close();
       }
 
-      // E3: the chosen row's strip, a step left, tried on; Enter puts it on.
+      // E3: the chosen row's strip, a step left, then Shift and Left a tenth (review 1, S2), tried on; Enter puts it on.
       await choose('busy-02');
-      await page.locator('[data-row-tools] input[type=range]').focus();
+      const strip2 = page.locator('[data-row-tools] input[type=range]');
+      await strip2.focus();
       await page.keyboard.press('ArrowLeft');
       await editShown('busy-02');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.waitForFunction(() => document.querySelector('[data-row-tools] input[type=range]')?.value === '89');
       await putOnByEnter();
-      await until(async () => Math.abs(((await layer('busy-02')).params?.brightness ?? 1) - 0.99) < 0.001, 'busy-02 at 99%');
+      await until(async () => Math.abs(((await layer('busy-02')).params?.brightness ?? 1) - 0.89) < 0.001, 'busy-02 at 89%');
 
       // E4 and D3b: with a try-on waiting, a dimmer in the popover acts on the house at once; Enter closes it and the try-on still waits.
       await settledPanel();
