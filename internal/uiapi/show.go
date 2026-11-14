@@ -108,17 +108,14 @@ func newPartKey(kind string) string { return kind + strconv.FormatUint(partKeys.
 
 // libraryKeys are the keys of saved show key's cues ("cue-1.<rev>", …)
 // and acts ("act-1.<rev>", …) as lib publishes it: made from their places
-// and the document's revision, so the same for every publication of the
-// same revision, never one newPartKey makes, and never one another
-// revision publishes. A draft keeps the keys of the revision it was copied
+// and the whole of the document's revision, so the same for every
+// publication of the same revision, never one newPartKey makes, and never
+// one another revision publishes (but for a collision of SHA-256). A draft keeps the keys of the revision it was copied
 // from, so a key a screen took from another revision finds nothing in it
 // and is refused, never rebound to whatever is now at that place (WP19b
 // review 1, M3).
 func libraryKeys(lib map[string]config.Show, key string) (cues, acts []string) {
-	s, rev := lib[key], revision(lib, key)
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
+	s, rev := lib[key], revision(lib, key) // all of it (WP19b review 2, N1)
 	cues = make([]string, len(s.Cues))
 	for i := range s.Cues {
 		cues[i] = "cue-" + strconv.Itoa(i+1) + "." + rev
@@ -1094,7 +1091,7 @@ func revision(lib map[string]config.Show, key string) string {
 	if !ok || key == newShow {
 		return ""
 	}
-	return showHash(withID(s, key))[:24]
+	return showHash(withID(s, key)) // all of its SHA-256
 }
 
 // showsByID is shows by id.
