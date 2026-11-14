@@ -305,7 +305,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
   };
 
   useShowKeys(
-    { chosen: chosen !== null, showCue: chosenCue?.is_show === true && (document.activeElement?.getAttribute('data-cue') ?? '') === chosenCue.key, inner: around.length > 0 },
+    () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: around.length > 0 }),
     {
       play: () => {
         if (reason === null && !draft.problem) void transport({ draft: draft.draft, play: !playing });

@@ -41,8 +41,8 @@ function keyOf(e: KeyboardEvent): Key | null {
   return null;
 }
 
-/** useShowKeys installs the dispatcher while the editor is on screen; context is read at each key. */
-export function useShowKeys(context: ShowContext, doers: ShowDoers): void {
+/** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
+export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void {
   const ctx = useRef(context);
   ctx.current = context;
   const act = useRef(doers);
@@ -54,10 +54,10 @@ export function useShowKeys(context: ShowContext, doers: ShowDoers): void {
       if (!key) return;
       // A held Space repeats: the rehearsal is played or paused once a press.
       if (key === 'Space' && e.repeat) {
-        if (showKeyFor('Space', showWhereOf(showFactsOf(document.activeElement)), ctx.current) === 'play') e.preventDefault();
+        if (showKeyFor('Space', showWhereOf(showFactsOf(document.activeElement)), ctx.current()) === 'play') e.preventDefault();
         return;
       }
-      const a = showKeyFor(key, showWhereOf(showFactsOf(document.activeElement)), ctx.current);
+      const a = showKeyFor(key, showWhereOf(showFactsOf(document.activeElement)), ctx.current());
       if (a === 'native') return;
       e.preventDefault();
       e.stopPropagation();
