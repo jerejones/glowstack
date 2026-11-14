@@ -3157,6 +3157,31 @@ Numbered by slice, so slices built side by side never collide.
   then backs out of a show inside a show; Enter opens a chosen show
   inside the show; Ctrl Enter does nothing. No key puts anything on.
   The top bar's Undo is the editor's there (`studio/editorSlot.ts`).
+  A held key's sequence is the kit's rule (`kit/heldKey.ts`,
+  `listenHeld`: over on any focus movement); the dispatcher listens after
+  it on the document's capture and keeps no record of its own.
+- **WP20.7. Save never gets ahead of this screen's own work** (review 2,
+  M1; `show/send.ts`, `useEditsUnsettled`; `show/closure.ts`,
+  `saveHeld`): every edit this screen sends is counted until its answer
+  comes, and every edit sender says whether it is idle. Save and Save as
+  a new show wait while either is so, or while a drag is held in the
+  editor (asked at the press), saying why once; at the press they name
+  the closure as last drawn. Nothing is queued to save later.
+- **WP20.8. A show's address is its id** (review 2, M2;
+  `show/route.ts`, `showPath`): `/shows/{id}` for a saved show and
+  `/shows/:new` for the creation slot, which no saved id can be (an id
+  begins with a letter or a digit), so a show saved as "New" opens as
+  itself. Every link to the editor goes through `showPath`.
+- **WP20.9. The opened show, or that it is gone** (review 2, S4;
+  `closure.ts`, `openedOf`): a root the screen has no view of holds Save
+  and Put on and says so; it is never the show in view in its place.
+  "The show around" is the row the opened cue plays in (`around.ts`,
+  `inRowOf`), and where that block is shorter than the show inside, the
+  inner timeline marks where the show around moves on (`movesOnOf`), the
+  cues after it quiet (S5). A cue's button is at least `HIT_W` (24 px),
+  reaching out evenly around a cue drawn narrower, and a row's lanes are
+  laid out by those reaches (S2). The trail is measured again on the
+  window's resize and a change of the text's size (S1).
 - **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
   `place`): a row and a place can be chosen together (the design's "A row
   and a place can be chosen together"), so they no longer share
@@ -5829,6 +5854,21 @@ map and `/api/v1/` unchanged.
   cannot see, and what backs it. **A full run
   (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
   the selection delays a failure until then; it does not let one through.
+  **A file that stops working is ended** (`lanes`' watchdog; WP20 review 2,
+  M3 and M4): progress is a completed operation, never output (a test
+  taken up or finished, through the reporter; a checkpoint a test wrote,
+  `ui/e2e/progress.mjs`: each bounded wait met, through the harness's
+  `within`, each page loaded, through `goto`, each screen the sweep
+  measured). A file with none for `STALL_MS` (five minutes) is ended and
+  fails, naming the tests in flight and the last checkpoint; each run
+  prints each file's longest gap between operations against it. Every
+  process of a file carries its lane's token in its environment, so one
+  detached or reparented is still found (`/proc` on Linux): ending a file
+  is SIGTERM, then SIGKILL after `GRACE_MS`, awaited, and the lane takes
+  its next file only once none is alive. A browser case's every wait is
+  bounded and names what it waited for (`within`; a process's exit,
+  `ended`; `paused`'s retries, `PAUSE_TRIES`): the watchdog is the last
+  line, not the cure.
   Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or
