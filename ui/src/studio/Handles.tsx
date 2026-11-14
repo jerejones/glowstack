@@ -83,11 +83,15 @@ function useMoves(stage: StageAPI): number {
 }
 
 export function Handles({ el, ...props }: HandlesProps): ReactNode {
-  return createPortal(<Layer {...props} />, el);
+  return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ stage, def, nodes, set, disabled, speed }: Omit<HandlesProps, 'el'>) {
+function Layer({ el, stage, def, nodes, set, disabled, speed }: HandlesProps) {
   useMoves(stage);
+  // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
+  // drawn only where it fits inside the picture whole, never cut by its edge.
+  box.w = el.clientWidth;
+  box.h = el.clientHeight;
   const g = stage.geometry();
   if (!g) return null;
   const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
@@ -260,15 +264,25 @@ function pointWords(p: Point | null): string {
   return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
 }
 
-/** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view. */
+/** The picture's size, as the layer last read it. */
+const box = { w: Infinity, h: Infinity };
+
+/** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
+const EDGE = 20;
+
+/** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view, or so near the picture's edge that its mark would be cut. */
 function placed(at: Vec | null, lens: Lens): { x: string; y: string; shown: boolean } {
   const s = at ? lens.project(at) : null;
-  return { x: `${(s?.x ?? 0).toFixed(1)}px`, y: `${(s?.y ?? 0).toFixed(1)}px`, shown: !!s && s.visible };
+  const inside = !!s && s.visible && s.x >= EDGE && s.y >= EDGE && s.x <= box.w - EDGE && s.y <= box.h - EDGE;
+  return { x: `${(s?.x ?? 0).toFixed(1)}px`, y: `${(s?.y ?? 0).toFixed(1)}px`, shown: inside };
 }
+
+/** How far below the picture's top a label's point must be: the label stands above it (18 px and its own height). */
+const LABEL_TOP = 64;
 
 function Label({ at, lens, words }: { at: Vec; lens: Lens; words: string }) {
   const p = placed(at, lens);
-  if (!p.shown) return null;
+  if (!p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   return (
     <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
       {words}
