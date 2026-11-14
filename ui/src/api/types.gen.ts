@@ -124,6 +124,7 @@ export interface CommandReply {
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
+  why?: ErrorDetail;
   look?: string;
   kept?: LookRef[];
 }
@@ -274,6 +275,15 @@ export interface TryOnItem {
 export interface TryOnPutOn {
   only?: boolean;
   expect?: string;
+}
+
+export interface TryOnBar {
+  look?: string;
+  quick?: 'white' | 'dark';
+  place?: PlaceSet;
+  settings?: Record<string, unknown>;
+  lifetime?: LifetimeSet;
+  none?: boolean;
 }
 
 export interface LooksSave {
@@ -1365,6 +1375,8 @@ export interface TryOnLook {
   brightness: number;
   lifetime: LifetimeSet | null;
   gone?: boolean;
+  bar?: boolean;
+  seq?: number;
   sets: string[] | null;
 }
 
