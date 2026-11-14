@@ -497,6 +497,8 @@ export interface TravelOf {
   saved: { id: string; name: string; def: Def } | null;
   /** It carries a travel not saved (an inline mapping: a handle was turned on this screen). */
   moved: boolean;
+  /** The id of the travel it names that is no longer saved (deleted, or its saving undone): it travels each strip by itself (review 3, S5); "" for none. */
+  gone: string;
 }
 
 /**
@@ -505,10 +507,10 @@ export interface TravelOf {
  * (deleted meanwhile) draws nothing.
  */
 export function travelOf<T extends { id: string; name: string; def: Def | null }>(raw: unknown, effective: string, travels: readonly T[]): TravelOf {
-  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) return { def: raw as Def, saved: null, moved: true };
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) return { def: raw as Def, saved: null, moved: true, gone: '' };
   const id = typeof raw === 'string' && raw !== '' ? raw : effective;
   const t = travels.find((x) => x.id === id) ?? null;
-  return { def: t?.def ?? null, saved: t ? { id: t.id, name: t.name, def: t.def ?? {} } : null, moved: false };
+  return { def: t?.def ?? null, saved: t ? { id: t.id, name: t.name, def: t.def ?? {} } : null, moved: false, gone: t || !id ? '' : id };
 }
 
 /** How many wave fronts a sweep draws across the ground, and how far apart they spread along it (a share of its length). */

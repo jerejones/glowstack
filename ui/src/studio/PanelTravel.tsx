@@ -22,6 +22,7 @@ import { act } from '../api/client.ts';
 import type { Site } from '../api/types.gen.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { Button } from '../kit/Button.tsx';
+import { humanize } from '../kit/labels.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TravelTiles, Token } from '../kit/Settings.tsx';
 import { TextField } from '../kit/TextField.tsx';
@@ -110,7 +111,7 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
       <div className={styles.travelHead}>
         <h3 className={cx(text.h, styles.travelTitle)}>{WORDS.travels}</h3>
         <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
-          <span data-travel-name>{t.saved ? t.saved.name : t.moved ? WORDS.movedHere : WORDS.placeOwn}</span>
+          <span data-travel-name>{t.saved ? t.saved.name : t.moved ? WORDS.movedHere : t.gone ? WORDS.travelGone(humanize(t.gone)) : WORDS.placeOwn}</span>
         </Token>
       </div>
       <TravelTiles
@@ -123,6 +124,12 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
           if (pick && pick.id !== t.saved?.id) set({ mapping: pick.id }, true);
         }}
       />
+      {/* A travel the look names that is no longer saved (review 3, S5): what it does now, as the engine draws it. */}
+      {t.gone && (
+        <p className={cx(text.m, styles.line, styles.travelNote)} data-travel-gone>
+          {WORDS.travelGoneWhy}
+        </p>
+      )}
       {/* A travel with no handle says why (review 3, S2): the plan's own order, the wiring's, each strip by itself. */}
       {def && !isPath(def) && (
         <p className={cx(text.m, styles.line, styles.travelNote)} data-travel-no-handle>

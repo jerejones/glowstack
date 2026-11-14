@@ -194,11 +194,12 @@ test('each strip by itself, the wiring’s order and the plan’s draw no handle
 
 test('a look’s mapping: its own (moved), a saved travel by id, or its place’s', () => {
   const travels = [{ id: 'sweep', name: 'Sweep', def: { kind: 'axis', angle: '0 deg' } }, { id: 'front', name: 'Front', def: { origin: 'a' } }];
-  assert.deepEqual(travelOf({ kind: 'axis', angle: '5 deg' }, 'front', travels), { def: { kind: 'axis', angle: '5 deg' }, saved: null, moved: true });
+  assert.deepEqual(travelOf({ kind: 'axis', angle: '5 deg' }, 'front', travels), { def: { kind: 'axis', angle: '5 deg' }, saved: null, moved: true, gone: '' });
   assert.equal(travelOf('sweep', 'front', travels).saved?.name, 'Sweep');
   assert.equal(travelOf('', 'front', travels).saved?.id, 'front', 'none named: its place’s');
   assert.equal(travelOf(undefined, 'front', travels).saved?.id, 'front');
-  assert.deepEqual(travelOf('gone', 'front', travels), { def: null, saved: null, moved: false }, 'a travel deleted meanwhile draws nothing');
+  assert.deepEqual(travelOf('gone', 'front', travels), { def: null, saved: null, moved: false, gone: 'gone' }, 'a travel deleted meanwhile draws nothing, and is said to be gone');
+  assert.equal(travelOf('', 'front', travels).gone, '', 'its place’s is not gone');
 });
 
 test('a sweep’s wave fronts: square to its heading, over the middle of the arrow, as wide as the lights; none upright', () => {

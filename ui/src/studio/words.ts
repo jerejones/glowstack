@@ -110,6 +110,8 @@ export const WORDS = {
   routeAdd: 'Click strips on the house in order to add them to the route.',
   routeDropLast: 'Take the last strip off',
   routeShort: 'A route keeps at least one strip',
+  travelGone: (name: string) => `${name}, deleted`,
+  travelGoneWhy: 'The travel this look names was deleted, so it travels each strip by itself. Choose another travel to aim it.',
   noHandle: (kind: string) =>
     kind === 'plan'
       ? 'This travel runs across the plan’s drawing in its own order, so there is nothing to aim on the house.'
