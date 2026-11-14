@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
+import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -1976,7 +1976,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       const library = (await (await fetch(url + '/api/v1/presets')).json()).presets;
       const siteDoc = await (await fetch(url + '/api/ui/v1/site')).json();
       const place = siteDoc.places?.[0]?.id ?? siteDoc.strips[0].place;
-      await goto(page, `${url}/v2/`);
+      // The try-on screen is a lazy part of the phone (PhoneShell, later): its first render in a document can suspend,
+      // and React shows suspended content on a timer, which the stopped clock below never runs: the seed would never
+      // be sent (K2b review 1, M4). So it is committed once in this document with the clock running (Nothing is being
+      // tried on), and left for Tonight in the same document, before the clock stops; then nothing the window needs
+      // waits on the page's time. Each wait is bounded and names what it waited for (within, harness.mjs).
+      await goto(page, `${url}/v2/try`);
+      await live(page);
+      await within(page, 'the try-on screen committed once, the clock running', page.getByRole('heading', { name: 'Nothing is being tried on' }).waitFor());
+      await page.evaluate(() => {
+        history.pushState(null, '', '/v2/');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
       await live(page);
       const start = await commandAnswer(page, 'tryon.start', { hold: true });
       const read = await paused(page, async () => {
@@ -1985,8 +1996,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           dispatchEvent(new PopStateEvent('popstate'));
         }, `/v2/try?look=${library[0].id}&on=${place}`);
         await start.arrived;
-        await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
-        await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
+        await within(page, "the seed's try-on on the socket, its start unanswered", page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1));
+        await within(page, "the try-on's Leave drawn", page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor());
         const out = await page.evaluate(() =>
           [...document.querySelectorAll('main button, main [role="slider"], main input')]
             .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
@@ -2021,7 +2032,8 @@ describe('the try-on', { concurrency: 16 }, () => {
             dispatchEvent(new PopStateEvent('popstate'));
           }, `/v2/try?look=${library[0].id}&on=${place}`);
           await deskStart.arrived;
-          await dp.locator('[data-panel="settings"] [data-part="place"]').waitFor();
+          // The studio is loaded at /v2/ and its panel is not lazy: nothing here waits on a first lazy render.
+          await within(dp, "the panel's place token drawn, the start unanswered", dp.locator('[data-panel="settings"] [data-part="place"]').waitFor());
           const out = await dp.evaluate(() =>
             [...document.querySelectorAll('[data-panel="settings"] button, [data-panel="settings"] [role="slider"], [data-panel="settings"] input')]
               .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
@@ -3095,9 +3107,25 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, startWords);
       // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
       const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
+      // The key held (review 3, S4; the kit's heldKey, which the studio's dispatcher asks first): its first keydown
+      // moves the pin; with the keyboard taken to the picture and back, a repeat of the same held key sends nothing
+      // (K2b: a held key's sequence ends on any change of focus, back to the same grip included; review 4, N2).
+      const changes = [];
+      const count = (r) => r.method() === 'POST' && r.url().includes('/do/tryon.change') && changes.push(r.url());
+      page.on('request', count);
       await pin.focus();
-      await page.keyboard.press('ArrowRight');
+      await page.keyboard.down('ArrowRight');
       await page.waitForFunction(() => Array.isArray(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center));
+      const sentOnce = changes.length;
+      await page.locator('canvas').focus();
+      await pin.focus();
+      await page.keyboard.down('ArrowRight'); // the same key, still held: a repeat
+      const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?d6-held'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?d6-held'));
+      await marker;
+      await page.keyboard.up('ArrowRight');
+      page.off('request', count);
+      assert.equal(changes.length, sentOnce, 'a repeat of a key held across the keyboard leaving the grip sends nothing');
       const byKey = await center();
       const k = JSON.parse(byKey);
       // The grip redrawn where the key put it, before a pointer starts from it.

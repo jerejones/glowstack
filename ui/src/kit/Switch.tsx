@@ -27,8 +27,8 @@ export interface SwitchProps extends Gated {
   demo?: Demo | undefined;
 }
 
-export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...gate }: SwitchProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, busy = false, ...gate }: SwitchProps) {
+  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
   const id = useId();
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -43,6 +43,10 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...ga
           <AriaButton
             className={cx(styles.switch, on && styles.on)}
             isDisabled={isDisabled}
+            // Waiting for what it asked (busy: inert, gestures.ts), said as the kit's Button says it: React Aria's
+            // pending state (aria-disabled, data-pending, and its own announcement to a focused switch), and the
+            // pending look below. A press on it then is refused visibly, not dropped by a switch that looks ready.
+            isPending={busy}
             aria-labelledby={id}
             {...defined({ 'aria-describedby': describedBy })}
             {...demoAttrs(demo)}
