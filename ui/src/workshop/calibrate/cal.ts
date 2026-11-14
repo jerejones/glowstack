@@ -73,6 +73,8 @@ export const SAY = {
   tryAgain: 'Try again',
   startGap: 'Start at the gap · lights the real house',
   notSaved: 'Not saved',
+  sent: 'Sent',
+  waiting: 'Waiting to hear what Glowstack holds',
   setNow: 'Set now:',
   link: 'Calibrate',
 };
@@ -858,8 +860,10 @@ export function saveSays(kind: SaveKind, out: Outcome, entered: string, found: {
     return `${upper(what[kind])} ${did ? 'was not done' : 'was not saved'}: ${why}.${found ? ` ${now(found)}` : ''}`;
   }
   const lost = out.kind === 'restarted' ? 'Glowstack restarted before it answered' : 'No answer came';
-  if (found === undefined) return `${lost} for ${what[kind]}. Reading what Glowstack holds now…`;
-  if (found === null) return `${lost} for ${what[kind]}, and Glowstack could not be reached to say what is set.`;
+  // Not known (FX3b review 2, M1): nothing here says saved or not saved, only that it is not known yet.
+  const whether = `whether it ${did ? 'was done' : 'was saved'}`;
+  if (found === undefined) return `${lost} for ${what[kind]}, so it is not known yet ${whether}. Reading what Glowstack holds now…`;
+  if (found === null) return `${lost} for ${what[kind]}, and Glowstack has not answered a read of what it holds, so it is not known ${whether}. Nothing is sent again until it is.`;
   if (found.done) return `${lost}, but ${what[kind]} ${did ? 'was done' : 'was saved'}. ${now(found)}`;
   return `${lost}, and ${what[kind]} ${did ? 'was not done' : 'was not saved'}: Glowstack holds no such change. ${now(found)}`;
 }

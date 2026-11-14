@@ -18,8 +18,7 @@ import type { Box } from '../../house/geometry.ts';
 import { boxOf, CAL_THINGS } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
 import { press } from '../../api/client.ts';
-import { apiURL, pageAPIBase } from '../../api/base.ts';
-import type { Outcome, Sent } from '../../api/commands.ts';
+import { CONFIRM_MS, type Outcome, type Sent } from '../../api/commands.ts';
 import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/types.gen.ts';
 import { Button } from '../../kit/Button.tsx';
 import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
@@ -36,6 +35,7 @@ import { store } from '../../api/store.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import { setUnit, useUnit } from './unit.ts';
+import { calNow, offer, readSession, useWaiting, wait } from './readback.ts';
 import {
   answers, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
   progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
@@ -67,11 +67,10 @@ export function Foot({ shell, children }: { shell: Shell; children: ReactNode })
  */
 function backFrom(shell: Shell): (out: Outcome) => void {
   return (out) => {
-    if (out.kind === 'done' && shell === 'phone' && returnsToList(store.getSnapshot().topics.calibration?.session)) navigate('workshop/calibrate/strips');
+    if (out.kind === 'done' && shell === 'phone' && returnsToList(calNow() ?? undefined)) navigate('workshop/calibrate/strips');
   };
 }
 
-/** useOutcome keeps a press's answer: busy while it is unanswered, and the line to show when it was not done. */
 /** A save's words and what it would leave in the session, for what it says when its answer is not "done" (saveSays). */
 export interface SaveSpec {
   kind: SaveKind;
@@ -80,71 +79,138 @@ export interface SaveSpec {
   unit?: LengthUnit;
 }
 
-/** readSession reads the calibration session as the server holds it now (/api/v1/calibration); null when it cannot. */
-async function readSession(): Promise<Session | null> {
-  try {
-    const res = await fetch(apiURL(pageAPIBase(document), '../../v1/calibration'), { cache: 'no-store' });
-    return res.ok ? ((await res.json()) as Session) : null;
-  } catch {
-    return null;
-  }
+/** A save found done from the session, its answer having not come: what follows a done answer follows it too. */
+const foundDone = (): Outcome => ({ kind: 'done', reply: { v: store.getSnapshot().v, text: '', ids: null, undo: null, undo_step: null } });
+
+/**
+ * known settles a save whose answer did not come (FX3b review 2, M1). It is not known until one of these says, the
+ * first that comes: the topic's next state (newer than the one shown when the answer was lost, or a new socket's, the
+ * link back), a read of the session (readback.ts: bounded, aborted when settled, its answer offered to the one source
+ * every screen shows), or a read made when the link comes back. Each is judged from calNow, so what is said and every
+ * control agree. Found done, it is done (whenever it is found). Found not done, it was not saved only once it can no
+ * longer be admitted (CONFIRM_MS after its press; at once after a restart, from which nothing more comes); before
+ * that, it is read again then. A read that gets no answer says so, and it stays not known. It runs whether or not
+ * the screen that pressed is still mounted (the waiting it holds is the whole screen's); say is told each change.
+ */
+function known(out: Outcome, save: SaveSpec, say: (k: Known) => void, then?: (out: Outcome) => void): () => void {
+  const deadline = out.kind === 'unconfirmed' && out.pressed !== undefined ? out.pressed + CONFIRM_MS : out.kind === 'unconfirmed' ? performance.now() + CONFIRM_MS : 0;
+  const release = wait();
+  const abort = new AbortController();
+  const snap0 = store.getSnapshot();
+  const rev0 = calNow()?.rev ?? -1;
+  let epoch = snap0.epoch;
+  let seen = snap0.topics.calibration?.session;
+  let down = snap0.status.kind !== 'open';
+  let over = false;
+  let reading = false;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  const finish = () => {
+    over = true;
+    release();
+    unsubscribe();
+    abort.abort();
+    clearTimeout(again);
+  };
+  const judge = (now: Session) => {
+    if (over) return;
+    const found = savedNow(save.ref, now, save.unit);
+    if (found.done) {
+      finish();
+      say({ state: null, error: saveSays(save.kind, out, save.entered, found), set: null }); // "No answer came, but … was saved."
+      then?.(foundDone());
+    } else if (performance.now() >= deadline) {
+      finish();
+      say({ state: 'refused', error: saveSays(save.kind, out, save.entered, found), set: found.set });
+    } else if (again === undefined) {
+      again = setTimeout(read, Math.max(0, deadline - performance.now()));
+    }
+  };
+  const read = () => {
+    if (over || reading) return;
+    reading = true;
+    void readSession(abort.signal).then((now) => {
+      reading = false;
+      if (over) return;
+      if (now) offer(now);
+      const shown = now && calNow();
+      if (shown) judge(shown);
+      else say({ state: 'unknown', error: saveSays(save.kind, out, save.entered, null), set: null });
+    });
+  };
+  const unsubscribe = store.subscribe(() => {
+    const snap = store.getSnapshot();
+    const t = snap.topics.calibration?.session;
+    if (t && t !== seen && (t.rev > rev0 || snap.epoch !== epoch)) {
+      seen = t;
+      epoch = snap.epoch;
+      const now = calNow();
+      if (now) judge(now);
+    }
+    if (snap.status.kind !== 'open') down = true;
+    else if (down) {
+      down = false;
+      read();
+    }
+  });
+  say({ state: 'unknown', error: saveSays(save.kind, out, save.entered, undefined), set: null });
+  const held = calNow();
+  if (held && savedNow(save.ref, held, save.unit).done) judge(held);
+  else read();
+  return finish;
+}
+
+/** What a save's outcome shows: refused (not saved, what is set, Try again), unknown (no answer yet known), or neither. */
+interface Known {
+  state: 'refused' | 'unknown' | null;
+  error: string | null;
+  set: string | null;
 }
 
 /**
- * useOutcome runs a press and keeps what its answer says when it was not done. For a save (WS3; FX3b review 1, M1): a
- * refusal says what is set from the session the page holds (a refusal changed nothing); an answer that did not come
- * says so, then reads the session from the server and says what is set from that read alone, or that the save was
- * done after all. Without a save, the app's own line (failure). failed: the last answer was not done (and, with no
- * answer, the read did not find it done), until the next press.
+ * useOutcome runs a press and keeps what its answer says when it was not done. A save's outcome is one of three
+ * (FX3b review 2, M1), each with its own words and controls: refused (not saved: what was refused and why, what is set
+ * from the session shown, which a refusal did not change; Try again), not known (no answer came: the words say only
+ * that, and that it is being read; the value sent is kept apart, labeled as sent; no Try again, and what acts on the
+ * session as it was waits, until known settles it), and done. Without a save, the app's own line (failure), and
+ * refused for any answer not done.
  */
-export function useOutcome(): { busy: boolean; error: string | null; failed: boolean; set: string | null; run: (sent: Sent, then?: (out: Outcome) => void, save?: SaveSpec) => void } {
+export function useOutcome(): { busy: boolean; error: string | null; refused: boolean; unknown: boolean; set: string | null; run: (sent: Sent, then?: (out: Outcome) => void, save?: SaveSpec) => void } {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  // What is set, as the save's outcome found it: the held session for a refusal, the read one when no answer came.
-  const [set, setSet] = useState<string | null>(null);
+  const [k, setK] = useState<Known>({ state: null, error: null, set: null });
   const live = useRef(true);
+  const settling = useRef<(() => void) | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
+  const say = (next: Known) => {
+    if (live.current) setK(next);
+  };
   return {
     busy,
-    error,
-    failed,
-    set,
+    error: k.error,
+    refused: k.state === 'refused',
+    unknown: k.state === 'unknown',
+    set: k.set,
     run: (sent, then, save) => {
+      settling.current?.();
+      settling.current = null;
       setBusy(true);
-      setError(null);
-      setFailed(false);
-      setSet(null);
+      setK({ state: null, error: null, set: null });
       void sent.outcome.then((out) => {
         // What follows the answer (a sheet closing on it, the list coming back) happens even when the answer moved the
         // session to another point and this instance went with the old one (decision 31); only its own state is gone.
-        if (live.current) {
-          setBusy(false);
-          if (!save || out.kind === 'done') {
-            setError(save ? null : failure(out));
-            setFailed(out.kind !== 'done');
-          } else if (out.kind === 'refused') {
-            const held = store.getSnapshot().topics.calibration?.session;
-            const found = held ? savedNow(save.ref, held, save.unit) : null;
-            setError(saveSays(save.kind, out, save.entered, found));
-            setSet(found?.set ?? null);
-            setFailed(true);
-          } else {
-            setError(saveSays(save.kind, out, save.entered, undefined));
-            setFailed(true);
-            void readSession().then((now) => {
-              if (!live.current) return;
-              const found = now ? savedNow(save.ref, now, save.unit) : null;
-              setError(saveSays(save.kind, out, save.entered, found));
-              setSet(found?.set ?? null);
-              setFailed(!found?.done);
-            });
-          }
+        if (live.current) setBusy(false);
+        if (!save || out.kind === 'done') {
+          say({ state: out.kind === 'done' ? null : 'refused', error: save ? null : failure(out), set: null });
+        } else if (out.kind === 'refused') {
+          const held = calNow();
+          const found = held ? savedNow(save.ref, held, save.unit) : null;
+          say({ state: 'refused', error: saveSays(save.kind, out, save.entered, found), set: found?.set ?? null });
+        } else {
+          settling.current = known(out, save, say, then);
         }
         then?.(out);
       });
@@ -414,6 +480,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   const endNow = s.strips?.find((p) => p.run === s.target?.run)?.end;
   const ends = end ? endSays(s, shown) : null;
   const other = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
     <>
       {lead}
@@ -439,7 +506,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         icon="check"
         className={cx(styles.main, shell === 'phone' && styles.big)}
         changesLights
-        busy={busy || moving || s.writing === true}
+        busy={busy || moving || waiting || s.writing === true}
         error={error}
         onPress={() => {
           tick();
@@ -464,11 +531,11 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
             {ends.line}
           </p>
           <div className={cx(styles.others)}>
-            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
+            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy || waiting} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
               {ends.noChange}
             </Button>
             {ends.config && (
-              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.restore(s.rev), undefined, { kind: 'config', entered: `${(endNow?.config ?? 0).toLocaleString('en-US')} lights`, ref: { kind: 'config', end: s.target?.run ?? '' } })}>
+              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy || waiting} error={other.error} onPress={() => other.run(acts.restore(s.rev), undefined, { kind: 'config', entered: `${(endNow?.config ?? 0).toLocaleString('en-US')} lights`, ref: { kind: 'config', end: s.target?.run ?? '' } })}>
                 {ends.config}
               </Button>
             )}
@@ -487,6 +554,7 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
   const acts = useCalActs();
   const skip = useOutcome();
   const ends = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const inPass = !!s.pass;
   const end = s.strips?.find((p) => p.run === s.target?.run)?.end.end ?? 'last';
   return (
@@ -494,10 +562,10 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
       <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} opens="dialog" changesLights onPress={onCantSee}>
         {SAY.cantSee}
       </Button>
-      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={ends.busy} error={ends.error} disabled={inPass ? 'Finish or stop measuring all again first.' : null} onPress={() => ends.run(acts.endsEarly(end))}>
+      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={ends.busy || waiting} error={ends.error} disabled={inPass ? 'Finish or stop measuring all again first.' : null} onPress={() => ends.run(acts.endsEarly(end))}>
         {SAY.endsEarly}
       </Button>
-      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev), backFrom(shell))}>
+      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy || waiting} error={skip.error} onPress={() => skip.run(acts.skip(s.rev), backFrom(shell))}>
         {SAY.skip}
       </Button>
     </div>
@@ -510,6 +578,7 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
   const acts = useCalActs();
   const m = mark(s);
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const light = `light ${(m?.light ?? 0).toLocaleString('en-US')}`;
   return (
     <div className={cx(styles.answers)}>
@@ -519,12 +588,12 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
             <AnswerButton
               a={a}
               shell={shell}
-              busy={busy}
+              busy={busy || waiting}
               onPress={() =>
                 run(
                   a.id === 'way' ? acts.skip(s.rev) : a.id === 'dark' ? acts.dark(s.rev) : acts.out(a.id === 'works', m?.light ?? 0, s.rev),
                   (out) => {
-                    if (out.kind === 'done') onDone(returnsToList(store.getSnapshot().topics.calibration?.session));
+                    if (out.kind === 'done') onDone(returnsToList(calNow() ?? undefined));
                   },
                   a.id === 'out' || a.id === 'works' ? { kind: a.id, entered: light, ref: { kind: a.id, controller: m?.controller ?? '', index: m?.index ?? -1 } } : undefined,
                 )
@@ -565,6 +634,7 @@ export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: n
   const d = doneLine(s, unit);
   const undo = useOutcome();
   const keep = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   const left = s.lighting && s.stops_at ? (Date.parse(s.stops_at) - now) / 1000 : null;
   const stops = stopsLine(left);
   if (!d && !stops) return null;
@@ -576,7 +646,7 @@ export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: n
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
-            <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy} error={undo.error} onPress={() => undo.run(acts.undo(d.step!), undefined, { kind: 'undo', entered: `"${d.text}"`, ref: { kind: 'undo', step: d.step! } })}>
+            <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy || waiting} error={undo.error} onPress={() => undo.run(acts.undo(d.step!), undefined, { kind: 'undo', entered: `"${d.text}"`, ref: { kind: 'undo', step: d.step! } })}>
               {d.undoWords}
             </Button>
           ) : null}
@@ -598,8 +668,9 @@ export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: n
 function BackButton({ back, shell, rev }: { back: string; shell: Shell; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
-    <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Back: ${back}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={busy} error={error} onPress={() => run(acts.back(rev))}>
+    <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Back: ${back}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={busy || waiting} error={error} onPress={() => run(acts.back(rev))}>
       {SAY.back}
     </Button>
   );
@@ -652,6 +723,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
   const main = useOutcome();
   const back = useOutcome();
   const other = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (M1)
   const swap = () => setUnit(unit === 'ft' ? 'm' : 'ft');
   const lim: PadLimits = { lo: 0.01, hi: 100, loReason: null, hiReason: null };
   const steps = (dir: 1 | -1, big: boolean) => setLen((x) => Math.min(lim.hi, Math.max(lim.lo, gapStep(x, unit, dir, big))));
@@ -662,10 +734,11 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         {instruction(s)}
       </h2>
       <div className={cx(styles.gapNumber)}>
-        {/* A save that was not done (WS3): the length typed stays, labeled as not saved, apart from the one set. */}
-        {main.failed && !typing && (
-          <p className={cx(text.cap, styles.gapLabel)} data-gap-entered>
-            {SAY.notSaved}
+        {/* A save refused (WS3): the length typed stays, labeled as not saved, apart from the one set. Its answer not
+            come (FX3b review 2, M1): labeled as sent, saying neither saved nor not saved, until it is known. */}
+        {(main.refused || main.unknown) && !typing && (
+          <p className={cx(text.cap, styles.gapLabel)} data-gap-entered={main.unknown ? 'sent' : 'not-saved'}>
+            {main.unknown ? SAY.sent : SAY.notSaved}
           </p>
         )}
         {typing ? (
@@ -678,7 +751,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         <AriaButton className={cx(text.b, styles.gapOther)} aria-label={`${says.other}: show it in ${unit === 'ft' ? 'meters' : 'feet and inches'}`} data-gap-unit onPress={swap}>
           {says.other} · {says.config}
         </AriaButton>
-        {main.failed && main.set && (
+        {main.refused && main.set && (
           <p className={cx(text.b, styles.gapSet)} data-gap-set>
             {SAY.setNow} {main.set}
           </p>
@@ -694,12 +767,12 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} name={unit === 'ft' ? 'One foot longer' : 'Ten centimeters longer'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
         </div>
       </div>
-      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell), { kind: 'gap', entered: lengthText(len, unit), unit, ref: { kind: 'gap', from: s.target?.from ?? '', to: s.target?.to ?? '', meters: len } })}>
-        {main.failed ? SAY.tryAgain : SAY.confirmGap}
+      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || waiting || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell), { kind: 'gap', entered: lengthText(len, unit), unit, ref: { kind: 'gap', from: s.target?.from ?? '', to: s.target?.to ?? '', meters: len } })}>
+        {main.refused ? SAY.tryAgain : SAY.confirmGap}
       </Button>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
       <div className={cx(styles.others)}>
-        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
+        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy || waiting} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
           {says.skip}
         </Button>
         {says.restore && (
@@ -709,7 +782,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
             block
             className={cx(shell === 'phone' && styles.big)}
             changesLights
-            busy={back.busy}
+            busy={back.busy || waiting}
             error={back.error}
             onPress={() => back.run(acts.restore(s.rev), undefined, { kind: 'config', entered: lengthText(g.config, unit), unit, ref: { kind: 'config', from: s.target?.from ?? '', to: s.target?.to ?? '' } })}
           >
@@ -984,6 +1057,7 @@ function PointTile({ title, sub, outlined, lighting, onPoint, shell }: { title: 
   const acts = useCalActs();
   const sub2 = useSubjectKey();
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
     <TileButton
       title={title}
@@ -991,7 +1065,7 @@ function PointTile({ title, sub, outlined, lighting, onPoint, shell }: { title: 
       outlined={outlined}
       shell={shell}
       changesLights={lighting}
-      busy={busy}
+      busy={busy || (lighting && waiting)}
       error={error}
       onPress={() => (lighting ? run(acts.aim(), (o) => o.kind === 'done' && onPoint(sub2, true)) : onPoint(sub2, false))}
     />
@@ -1031,8 +1105,9 @@ function PointRow({ title, name, sub, verb, lighting, onPoint, shell }: { title:
 function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
-    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.pass(rev), (o) => o.kind === 'done' && shell === 'phone' && navigate('workshop/calibrate'))}>
+    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy || waiting} error={error} onPress={() => run(acts.pass(rev), (o) => o.kind === 'done' && shell === 'phone' && navigate('workshop/calibrate'))}>
       Measure all {total} again
     </Button>
   );

@@ -15,7 +15,7 @@
 import { type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
-import { useWorkshopTopic } from '../api/useTopic.ts';
+import { useCal } from './calibrate/useCal.ts';
 import { workshopLine } from './calibrate/cal.ts';
 import { tryNow } from '../api/retry.ts';
 import { setDevice } from '../app/device.ts';
@@ -213,9 +213,9 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
 
 /** The Calibrate row (W1's three forms): corners measured and the walk's next strip, or the gaps left, or that everything that can light is measured. Opening it lights nothing. */
 function CalibrateRow() {
-  const cal = useWorkshopTopic('calibration');
+  const cal = useCal().s; // the one source Calibrate's screens read (FX3b review 2, M1)
   const site = useSite();
-  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal.session, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
+  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
 }
 
 export function Workshop() {

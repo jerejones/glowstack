@@ -34,6 +34,7 @@ import { Subject } from '../../kit/subject.ts';
 import { fromOf, pointKey, targetOf, useCalActs, useSessionActs, type OpenedFrom } from './acts.ts';
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { useWaiting } from './readback.ts';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -226,8 +227,9 @@ function dropCorner(out: Outcome): void {
 export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: OpenedFrom; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
+  const waiting = useWaiting(); // a save's outcome not known: what acts on the session as it was waits (FX3b review 2, M1)
   return (
-    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from, rev), dropCorner)}>
+    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy || waiting} error={error} data-start onPress={() => run(acts.start(from, rev), dropCorner)}>
       {practice ? label.replace('lights the real house', 'practice: the real lights are not connected') : label}
     </Button>
   );

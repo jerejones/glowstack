@@ -32,14 +32,14 @@ import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, failAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, socketSwitch, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
 import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
-import { lengthText, readLength } from '../src/workshop/calibrate/cal.ts';
+import { inUnit, lengthText, readLength, screenOf } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -1007,8 +1007,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
         // The header's Stop is behind the sheet; Stop calibrating is one press inside it (FX3b review 1, M2).
         await hittable(phone.page, 'Stop calibrating on Can\'t see it', phone.page.locator('dialog[open] [data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
-        // Its answer lost after the server did it (FX3b review 1, M1): the screen says no answer came, reads the session,
-        // and says the write was done, never what was set before it.
+        // Its answer lost after the server did it (FX3b review 1, M1; review 2, M1): the write is found done from the
+        // session (the topic's next state or the read, whichever comes first), so it is done: the sheet closes as on a done
+        // answer and the line says what was done, never what was set before it. The ways it is learned: the next case.
         await paused(phone.page, async () => {
           const lostOut = await commandAnswer(phone.page, 'cal.out', { lost: true });
           try {
@@ -1019,7 +1020,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }, { live: true });
         await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
-        await within(phone.page, 'no answer, and the write found done', phone.page.getByRole('alert').filter({ hasText: /^No answer came, but recording light [\d,]+ as out was done\. It is recorded as out\.$/ }).waitFor());
+        await within(phone.page, 'no answer, and the write found done: the sheet closed', phone.page.locator('dialog[open]').waitFor({ state: 'detached' }));
+        await within(phone.page, 'no answer, and the write found done: the line says it', phone.page.locator('[data-done]', { hasText: /^Light [\d,]+ .*recorded as out/ }).waitFor());
+        assert.equal(await phone.page.getByRole('alert').filter({ hasText: /was not (saved|done)|not known/ }).count(), 0, 'nothing says it was not done, or not known');
         await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
         await within(phone.page, 'back on the walk, the light recorded out', phone.page.locator('[data-calibrate="corner"]').waitFor());
         {
@@ -1198,8 +1201,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().click();
           const start2 = phone.page.getByRole('button', { name: /lights the real house$/ });
           await within(phone.page, 'the start screen on the strip\'s first corner', start2.filter({ hasText: `corner ${est[0].number}` }).waitFor());
+          assert.ok(new URL(phone.page.url()).searchParams.has('corner'), `the start screen's address names the corner tapped: ${phone.page.url()}`);
           await start2.click();
           await within(phone.page, 'the first corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          // A Start that is done keeps of the address only its strip (WS10): opened again after a stop, the start screen
+          // works out the strip's first corner not measured, never the corner it was first opened on.
+          await within(phone.page, 'the address keeps only its strip once Start is done', phone.page.waitForURL((u) => !u.searchParams.has('corner') && u.searchParams.get('strip') === s3.run));
           const onCorner = phone.page.getByRole('button', { name: /^It’s on the corner/ });
           await onCorner.click();
           await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
@@ -1248,6 +1255,159 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(phone.errors, []);
     } finally {
       await phone.ctx.close();
+    }
+  });
+
+  // O2, a save's answer that never came (FX3b review 2, M1). A gap, a strip's end and an out record are each saved with
+  // the answer lost after the server did it, four ways: the topic held and the read answering (the screen takes what
+  // the read returns, as the topic would bring it: the step, the line and its controls agree with the alert while the
+  // topic is still held); the topic held and the read held past its bound (the screen says the read got no answer and
+  // stays not known until the topic brings the change); the topic held and the read failing (not known, until the
+  // link comes back); and the read held with the topic bringing the change. While not known, nothing says saved or not
+  // saved, the gap's typed length is labeled as sent, there is no Try again, and the controls that would act on the
+  // session as it was wait. Then a gap saved that the server never saw: not known while it could still arrive (the
+  // page's clock stopped), and not saved once it no longer can, with Try again.
+  test('O2: a save whose answer did not come is not known until the topic, the read or the link says, on one screen', { skip }, async () => {
+    const get = (url) => fetch(url, { signal: AbortSignal.timeout(5000) });
+    const cal = async () => (await get(`${gs.url}/api/v1/calibration`)).json();
+    const api = async (path, body) => {
+      const res = await fetch(`${gs.url}/api/v1/calibration/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+      const said = await res.text();
+      assert.ok(res.ok, `POST ${path}: ${res.status} ${said}`);
+      return JSON.parse(said);
+    };
+    const READ = /\/api\/v1\/calibration$/;
+    const ctx = await browser.newContext(PHONE);
+    await ctx.clock.install(); // the page's clock, stopped (paused) to read the window in which a save could still arrive
+    await ctx.addInitScript(() => localStorage.setItem('glowstack.calibrate.unit', 'm'));
+    const link = await socketSwitch(ctx);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      let s = await cal();
+      const strip = s.strips.find((p) => p.lights && p.group !== 'waiting' && (p.corners ?? []).length > 0 && p.end);
+      assert.ok(strip, 'the large site has a strip that lights, with a corner and an end');
+      const gapT = s.gaps?.[0]?.target;
+      assert.ok(gapT, 'the large site has a gap');
+      const endT = { kind: 'end', run: strip.run, end: strip.end.end };
+      const cornerT = { kind: 'anchor', run: strip.run, node: strip.corners[0].node };
+      await api(s.lighting ? 'target' : 'start', s.lighting ? gapT : { target: gapT });
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+
+      const alert = page.getByRole('alert');
+      /** notKnown reads the screen while the outcome is not known: its words, and nothing that says saved or not saved. */
+      const notKnown = async (what, words, main) => {
+        await within(page, `${what}: not known (${words})`, alert.filter({ hasText: words }).waitFor());
+        const said = await alert.allInnerTexts();
+        for (const t of said) assert.doesNotMatch(t, /(?<!whether it )was (not )?(saved|done)\b|It is set at/, `${what}: nothing says saved or not saved: ${t}`);
+        assert.equal(await page.getByRole('button', { name: /^Try again/ }).count(), 0, `${what}: no Try again while not known`);
+        assert.equal(await page.getByText('Not saved', { exact: true }).count(), 0, `${what}: no "Not saved" while not known`);
+        assert.ok(await main().evaluate((b) => b.hasAttribute('data-pending')), `${what}: the control that acts on the session as it was waits`);
+      };
+      /** settled reads the screen once the save is found done: no alert, the step and the line as the server holds them. */
+      const settled = async (what, { held = false } = {}) => {
+        // Done: the alert, while its step is still shown, says only that it was done after all.
+        await within(page, `${what}: found done`, page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].every((a) => /^No answer came, but .+ was (saved|done)\./.test(a.textContent ?? ''))));
+        const now = await cal();
+        if (held) assert.ok(link.heldStates() > 0, `${what}: the topic is still held`);
+        // The step the server holds, or progress by strip when the save, done, returns there (backFrom).
+        const step = /\/calibrate\/strips/.test(page.url()) ? 'strips' : screenOf(now);
+        await within(page, `${what}: the screen on the server's step (${step})`, page.locator(`[data-calibrate="${step}"]`).waitFor());
+        await within(page, `${what}: the line as the server holds it`, page.locator('[data-done]', { hasText: inUnit(now.done.text, 'm') }).first().waitFor());
+        await within(page, `${what}: nothing waits once it is known`, page.waitForFunction(() => document.querySelectorAll('[data-calibrate] button[data-pending]').length === 0));
+      };
+      const ways = ['the topic held, the read answering', 'the topic held, the read held', 'the topic held, the read failing', 'the read held, the topic flowing'];
+      /** lost saves one record (press) with its answer lost, the server having done it, the way way says. */
+      const lost = async (what, way, command, press, main, sentLabel) => {
+        const topicHeld = way.startsWith('the topic held');
+        const read = way === ways[0] ? null : way === ways[2] ? await failAnswer(page, READ) : await holdAnswer(page, READ, { times: 0 });
+        if (topicHeld) link.holdState();
+        const answer = await commandAnswer(page, command, { lost: true });
+        try {
+          await press();
+          await within(page, `${what}: sent, its answer lost`, answer.arrived);
+        } finally {
+          await answer.stop();
+        }
+        const name = `${what}, ${way}`;
+        if (way === ways[0]) {
+          await settled(name, { held: true });
+        } else if (way === ways[1] || way === ways[2]) {
+          await notKnown(name, /has not answered a read of what it holds, so it is not known whether it was (saved|done)\. Nothing is sent again until it is\.$/, main);
+          if (sentLabel) assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', `${name}: the typed length labeled as sent`);
+          if (way === ways[1]) {
+            link.releaseState();
+          } else {
+            // The link comes back: a new socket's first state.
+            await link.down();
+            link.releaseState();
+            link.up();
+          }
+          await settled(name);
+        } else {
+          await settled(name);
+        }
+        await read?.stop();
+        link.releaseState();
+      };
+
+      // The gap: each way, then its measurement forgotten and the gap aimed at again.
+      const gapMain = () => page.getByRole('button', { name: /^That’s the gap/ });
+      for (const way of ways) {
+        await within(page, `the gap step (${way})`, page.locator('[data-calibrate="gap"]').waitFor());
+        await lost('the gap', way, 'cal.confirm', () => gapMain().click(), gapMain, true);
+        await api('forget', { target: gapT });
+        await api('target', gapT);
+        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      }
+      // The end: the same.
+      const endMain = () => page.getByRole('button', { name: /^It’s the last light/ });
+      for (const way of ways) {
+        await api('target', endT);
+        await goto(page, `${gs.url}/v2/workshop/calibrate`);
+        await within(page, `the end step (${way})`, page.locator('[data-calibrate="end"]').waitFor());
+        await lost('the end', way, 'cal.confirm', () => endMain().click(), endMain, false);
+        await api('forget', { target: endT });
+      }
+      // The out record: That light is out, then That light works after all, by turns, from Can't see it on a corner.
+      await api('target', cornerT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      for (const [i, way] of ways.entries()) {
+        const words = i % 2 === 0 ? /^That light is out/ : /^That light works after all/;
+        const answerOf = () => page.locator('dialog[open]').getByRole('button', { name: words });
+        await within(page, `a corner (${way})`, page.locator('[data-calibrate="corner"]').waitFor());
+        await page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(page, `Can't see it (${way})`, answerOf().waitFor());
+        await lost(i % 2 === 0 ? 'the light recorded as out' : 'the record taken back', way, 'cal.out', () => answerOf().click(), answerOf, false);
+        if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+        await within(page, `Can't see it closed (${way})`, page.locator('dialog[open]').waitFor({ state: 'detached' }));
+      }
+
+      // A gap's save the server never saw: not known while it could still arrive (the page's clock stopped, the read
+      // answering that nothing changed), then not saved, with what is set and Try again, once it no longer can.
+      await api('target', gapT);
+      await goto(page, `${gs.url}/v2/workshop/calibrate`);
+      await within(page, 'the gap step, for a save never seen', page.locator('[data-calibrate="gap"]').waitFor());
+      await paused(page, async () => {
+        const unsent = await commandAnswer(page, 'cal.confirm', { unsent: true });
+        try {
+          await gapMain().click();
+          await within(page, 'the save sent, never seen', unsent.arrived);
+        } finally {
+          await unsent.stop();
+        }
+        await notKnown('a save never seen, while it could still arrive', /^No answer came for the gap at .+, so it is not known yet whether it was saved\. Reading what Glowstack holds now…$/, gapMain);
+        assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'sent', 'the typed length labeled as sent');
+      }, { live: true });
+      await within(page, 'not saved once it can no longer arrive', alert.filter({ hasText: /^No answer came, and the gap at .+ was not saved: Glowstack holds no such change\. It is set at .+\.$/ }).waitFor());
+      await within(page, 'Try again, once it is known', page.getByRole('button', { name: /^Try again/ }).waitFor());
+      assert.equal(await page.locator('[data-gap-entered]').getAttribute('data-gap-entered'), 'not-saved', 'the typed length labeled not saved');
+      assert.deepEqual(errors, []);
+    } finally {
+      link.releaseState();
+      await api('end', {}).catch(() => {});
+      await ctx.close();
     }
   });
 

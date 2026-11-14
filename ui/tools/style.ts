@@ -439,7 +439,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/app/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
   'src/app/device.ts': "This phone's rename: fetches apiURL(pageAPIBase(document), 'sessions') only",
   'src/phone/CardControls.tsx': "the dashboard card's Open in Glowstack: window.open of hrefFor(pathTo(…)), a path under the mount",
-  'src/workshop/calibrate/Parts.tsx': "after a save's answer did not come, reads the session as the server holds it: fetches apiURL(pageAPIBase(document), '../../v1/calibration') only, the old API's read beside the UI API, under the same mount (FX3b review 1, M1)",
+  'src/workshop/calibrate/readback.ts': "after a save's answer did not come, reads the session as the server holds it: fetches apiURL(pageAPIBase(document), '../../v1/calibration') only, the old API's read beside the UI API, under the same mount (FX3b review 1, M1)",
   'src/phone/Looks.tsx': "a look's cell in the grid list: href is pathTo(…), relative to the mount, which the router resolves (hrefFor)",
 };
 

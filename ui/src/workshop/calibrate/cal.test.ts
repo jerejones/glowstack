@@ -227,7 +227,7 @@ test('a save whose answer was not "done" says so in its own words; with no answe
     [['gap', refused, '3 ft 10 in', { done: false, set: '3 ft 9 in' }], 'The gap at 3 ft 10 in was not saved: Calibrate moved on before this press arrived; nothing was done. It is set at 3 ft 9 in.'],
     [['works', refused, 'light 140', { done: false, set: 'recorded as out' }], 'Taking back the record that light 140 is out was not done: Calibrate moved on before this press arrived; nothing was done. It is recorded as out.'],
     // No answer, while the session is read: nothing said of what is set.
-    [['corner', lost, 'light 141', undefined], 'No answer came for the corner at light 141. Reading what Glowstack holds now…'],
+    [['corner', lost, 'light 141', undefined], 'No answer came for the corner at light 141, so it is not known yet whether it was saved. Reading what Glowstack holds now…'],
     // No answer, read: found done.
     [['out', lost, 'light 140', { done: true, set: 'recorded as out' }], 'No answer came, but recording light 140 as out was done. It is recorded as out.'],
     [['gap', lost, '3 ft 10 in', { done: true, set: '3 ft 10 in' }], 'No answer came, but the gap at 3 ft 10 in was saved. It is set at 3 ft 10 in.'],
@@ -237,7 +237,7 @@ test('a save whose answer was not "done" says so in its own words; with no answe
     [['config', restarted, '420 lights', { done: false, set: 'light 400, measured' }], 'Glowstack restarted before it answered, and going back to the config’s 420 lights was not saved: Glowstack holds no such change. It is set at light 400, measured.'],
     [['undo', lost, '"Corner 2 measured at light 140"', { done: true, set: 'taken back' }], 'No answer came, but the Undo of "Corner 2 measured at light 140" was done. The step is taken back.'],
     // No answer, and the server could not be read.
-    [['corner', lost, 'light 141', null], 'No answer came for the corner at light 141, and Glowstack could not be reached to say what is set.'],
+    [['corner', lost, 'light 141', null], 'No answer came for the corner at light 141, and Glowstack has not answered a read of what it holds, so it is not known whether it was saved. Nothing is sent again until it is.'],
   ];
   for (const [args, want] of table) assert.equal(saveSays(...args), want, String(args[0]) + ' ' + args[1].kind);
   for (const [args] of table) assert.ok(!/shows what is set now/.test(saveSays(...args) ?? ''), 'never the generic line');

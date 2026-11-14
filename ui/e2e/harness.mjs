@@ -653,6 +653,8 @@ export function planAborted(e, urls) {
 export async function socketSwitch(ctx) {
   let isUp = true;
   const open = new Set();
+  // While held (holdState), each socket's state messages wait here, in order, for release; its pongs and acks go on.
+  let held = null;
   const firsts = [];
   const sent = [];
   await ctx.routeWebSocket(/\/api\/ui\/v1\/ws\?/, (ws) => {
@@ -683,6 +685,10 @@ export async function socketSwitch(ctx) {
       if (typeof m === 'string') {
         const msg = JSON.parse(m);
         if (msg.type === 'state' && msg.first) firsts.push({ session: msg.session, screen: msg.screen, epoch: msg.epoch });
+        if (msg.type === 'state' && held && !msg.first) {
+          held.push({ pair, m });
+          return;
+        }
       }
       ws.send(m);
     });
@@ -700,6 +706,20 @@ export async function socketSwitch(ctx) {
       }
     },
     up: () => { isUp = true; },
+    /**
+     * holdState holds the state messages the open sockets bring after it (a new socket's first goes on, so a link
+     * that comes back is live): the page's topics stay as they were while its pongs keep the link live. heldStates is
+     * how many wait; releaseState sends them on, in order, to the sockets still open, and holds no more.
+     */
+    holdState: () => {
+      held = held ?? [];
+    },
+    heldStates: () => held?.length ?? 0,
+    releaseState: () => {
+      const q = held ?? [];
+      held = null;
+      for (const { pair, m } of q) if (open.has(pair)) pair.ws.send(m);
+    },
   };
 }
 
@@ -833,6 +853,15 @@ function freshPong(page, at) {
  */
 export async function holdAnswer(page, pattern, { times = 1 } = {}) {
   return intercept(page, pattern, { hold: true }, times);
+}
+
+/**
+ * failAnswer fails this page's next request matching pattern (times of them, 0 for every one until stop()), as a
+ * link that drops it would: the page's fetch rejects and nothing reaches the server. For a read (a GET), never a
+ * command (commandAnswer's { unsent: true } is that). Resolves to { arrived, stop }, as holdAnswer's.
+ */
+export async function failAnswer(page, pattern, { times = 1 } = {}) {
+  return intercept(page, pattern, { unsent: true }, times);
 }
 
 /**
