@@ -423,7 +423,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await row.click();
       const start = phone.page.getByRole('button', { name: /lights the real house$/ });
       await within(phone.page, 'the start screen', start.waitFor());
-      assert.match(await phone.page.locator('[data-idle-line]').innerText(), /^Nothing is lit yet\. /);
+      assert.match(await phone.page.locator('[data-idle-line]').innerText(), /^Calibrate lights nothing yet\. /);
       await bothSizes(phone.page, 'the start screen');
       assert.deepEqual(phone.sent, [], 'arriving sends nothing');
       assert.equal((await cal()).lighting, false, 'arriving lights nothing');

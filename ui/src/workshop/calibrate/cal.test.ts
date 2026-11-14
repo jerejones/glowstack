@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, calibrateIt, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 
@@ -169,4 +169,10 @@ test('after a press, the phone goes back to the list when the session, as the pr
   assert.equal(returnsToList(session({ origin: 'walk' })), false, 'the walk goes on');
   assert.equal(returnsToList(session({ origin: 'corner' })), false, 'an end returns to its corner');
   assert.equal(returnsToList(undefined), false);
+});
+
+test('the locator frames the strip being measured: the box round its known lights, a meter out (N2)', () => {
+  const at = (p: number): [number, number, number] | null => (p === 12 ? null : [p, 2 * p, 1]);
+  assert.deepEqual(boxOf(10, 14, at), [9, 19, 0, 15, 29, 2]);
+  assert.equal(boxOf(12, 12, at), null, 'no light with a known position');
 });

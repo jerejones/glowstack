@@ -33,8 +33,9 @@ export const SAY = {
   rulerOn: (strip: string) => `Calibrating · the ruler is on ${strip}`,
   practice: 'Practice mode · the real lights are not connected',
   blocks: 'The real house is lit in blocks',
-  nothingLit: 'Nothing is lit yet.',
-  nothingLitNow: 'Nothing is lit.',
+  // Calibration's own light, not the house's looks, which may be on (review 2, N2).
+  nothingLit: 'Calibrate lights nothing yet.',
+  nothingLitNow: 'Calibrate lights nothing now.',
   start: 'Start · lights the real house',
   confirm: 'It’s on the corner',
   confirmPractice: 'It’s on the corner (practice)',
@@ -598,3 +599,28 @@ export function calibrateIt(p: Pick<StripProgress, 'run' | 'group' | 'total'> | 
 export function returnsToList(s: Session | undefined): boolean {
   return !!s && s.origin === 'progress' && !s.pass;
 }
+
+/**
+ * boxOf is the box (meters, with a margin) around a strip's lights whose positions are known, sampling at most 64 of
+ * them, or null when none is. Pure.
+ */
+export function boxOf(first: number, last: number, position: (pixel: number) => readonly [number, number, number] | null): [number, number, number, number, number, number] | null {
+  const n = last - first + 1;
+  const step = Math.max(1, Math.floor(n / 64));
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  let any = false;
+  for (let p = first; p <= last; p += step) {
+    const at = position(p);
+    if (!at) continue;
+    any = true;
+    for (let i = 0; i < 3; i++) {
+      lo[i] = Math.min(lo[i]!, at[i]!);
+      hi[i] = Math.max(hi[i]!, at[i]!);
+    }
+  }
+  if (!any) return null;
+  const pad = 1; // a meter round it, so the strip is seen in its place
+  return [lo[0]! - pad, lo[1]! - pad, lo[2]! - pad, hi[0]! + pad, hi[1]! + pad, hi[2]! + pad];
+}
+

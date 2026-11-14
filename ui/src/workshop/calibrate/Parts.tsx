@@ -13,6 +13,8 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { HouseStage } from '../../app/HouseStage.tsx';
+import type { Box } from '../../house/geometry.ts';
+import { boxOf } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
 import { press } from '../../api/client.ts';
 import type { Outcome, Sent } from '../../api/commands.ts';
@@ -134,7 +136,15 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
   const st = site?.strips?.find((x) => x.id === run);
   const corners = (s.strip?.corners ?? []).filter((c) => c.source === 'measured' && c.node !== s.target?.node);
   const markAt = st && light ? light - 1 + st.first : null;
-  const [pos, setPos] = useState<{ position: (pixel: number) => [number, number, number] | null } | null>(null);
+  const [pos, setPos] = useState<{ position: (pixel: number) => [number, number, number] | null; frame: (box: Box) => void } | null>(null);
+  // The picture is framed on the strip being measured (N2), once the picture can say where its lights are, and again
+  // when the strip changes; the person can still turn it.
+  const span = st ? `${st.first}-${st.last}` : '';
+  useEffect(() => {
+    if (!pos || !st) return;
+    const box = boxOf(st.first, st.last, pos.position);
+    if (box) pos.frame(box);
+  }, [pos, span]);
   return (
     <div className={cx(styles.locator, shell === 'desktop' && styles.deskLocator)} data-locator data-calibrate-locator>
       <HouseStage
@@ -148,7 +158,7 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
           const st = e.strip !== null ? site?.strips?.[e.strip] : undefined;
           if (st && !e.hold) onStrip(st.id);
         } : undefined}
-        onReady={(api) => setPos(api ? { position: (p) => api.position(p) as [number, number, number] | null } : null)}
+        onReady={(api) => setPos(api ? { position: (p) => api.position(p) as [number, number, number] | null, frame: (b) => api.frame(b) } : null)}
         overlay={(project) => {
           if (!st || !pos) return null;
           const pts = [...corners.map((c) => st.first + c.light - 1), ...(markAt !== null ? [markAt] : [])].map((p) => pos.position(p));
