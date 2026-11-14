@@ -249,7 +249,7 @@ export interface RowWork {
   menu: { menu: RowMenu; at: 'cell' | 'button' | 'row'; place: string | null } | null;
   onMenu: () => void;
   /** A take-off of the menu's answered: its line, and the row let go when the look is off the house (the screen's). */
-  onTookOff: (place: string | null, out: Outcome) => void;
+  onTookOff: (look: string, place: string | null, out: Outcome) => void;
   onMenuClose: () => void;
 }
 
@@ -423,7 +423,7 @@ function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anc
     onLine(null);
     // A press that removes a member of the stack, or changes it, ends every press at its source first (decision 31).
     abandonEverywhere();
-    void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(place, out));
+    void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
   return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }

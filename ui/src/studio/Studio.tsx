@@ -73,6 +73,7 @@ import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
+import { afterTakeOff } from './tookOff.ts';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -420,12 +421,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
       if (!a || a === document.body) rowButton()?.focus();
     });
   };
-  // What a take-off's answer does at the screen: its line, and, off the house, the row let go. The press itself is
-  // the row menu's, under the row's subject (Stack.tsx), or Delete's (here, the screen's key, below).
-  const tookOff = (place: string | null, out: Outcome) => {
-    if (out.kind === 'refused') setRowError(out.fix ? `${out.text} ${out.fix}` : out.text);
-    else if (out.kind !== 'done') setRowError(WORDS.barUnconfirmed);
-    else if (!place && studio.get().menu === null) {
+  // What a take-off's answer does at the screen (tookOff.ts): its line, and, off the house, the row let go, only while
+  // the address still names the look it took off (this is the latest render's, acts below). The press itself is the
+  // row menu's, under the row's subject (Stack.tsx), or Delete's (here, the screen's key, below).
+  const tookOff = (look: string, place: string | null, out: Outcome) => {
+    const does = afterTakeOff(look, place, out, { chosen: chosenID, menuOpen: studio.get().menu !== null }, WORDS.barUnconfirmed);
+    if (does.line !== undefined) setRowError(does.line);
+    if (does.letGo) {
         // Off the house: the row is let go, and the keyboard goes to the stack's names.
         navigate(home(studio.get().place), { replace: true });
         // Only if its row's going left the keyboard on nothing: never taken from where it has gone since.
@@ -439,7 +441,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const takeOffChosen = (place: string | null) => {
     if (!chosen || !lights.live) return;
     setRowError(null);
-    void takeOff(chosen.id, place).then((out) => tookOff(place, out));
+    const look = chosen.id;
+    void takeOff(look, place).then((out) => acts.current.tookOff(look, place, out));
   };
   // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
   // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
@@ -461,7 +464,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           placeLine: (set) => lineOf(whereOf(set, lookup), { places: site.places, joiner: 'commas' }),
           menu: menuNow && st.menu ? { menu: menuNow, at: st.menu.at, place: forPlace } : null,
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
-          onTookOff: (place: string | null, out: Outcome) => acts.current.tookOff(place, out),
+          onTookOff: (look: string, place: string | null, out: Outcome) => acts.current.tookOff(look, place, out),
           onMenuClose: () => acts.current.closeMenu(),
         }
       : null,
