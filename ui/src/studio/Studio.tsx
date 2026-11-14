@@ -22,6 +22,7 @@
 //   - The panel's look: the chosen row's (/look/{id}), its edit if one is
 //     waiting; otherwise the newest look being tried on.
 
+import { NEW_SHOW, showPath } from '../show/route.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn } from './actions.ts';
@@ -207,8 +208,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
   // The show editor's ways in (WP20, review 1, M6): a show's row opens its show (a look that plays a show opens that
   // show); New show opens the editor on a new one. Navigation: nothing is sent.
-  const editShow = useCallback((l: LibraryLook) => navigate(pathTo('show', { show: l.pattern || l.id })), []);
-  const newShow = useCallback(() => navigate(pathTo('show', { show: 'new' })), []);
+  const editShow = useCallback((l: LibraryLook) => navigate(showPath(l.pattern || l.id)), []);
+  const newShow = useCallback(() => navigate(showPath(NEW_SHOW)), []);
 
 
   // The command bar (D4): the names it reads, what it reads now, and what its button says and does.

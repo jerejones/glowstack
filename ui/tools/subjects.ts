@@ -88,7 +88,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/HealthDetail.tsx controller c.id': "the phone's Health detail: the row's controller (its Expected to be off switch)",
   'src/workshop/DeskHealth.tsx controller c.id': "the desk's Health, its open row: the row's controller (its Expected to be off switch)",
   'src/show/ShowEditor.tsx root opened(steps, id)': "the show the editor was opened for: the outermost of the trail, or the show in view (what Save keeps and Put on puts on)",
-  'src/show/ShowEditor.tsx show id': "the show in view: the route's (\":new\" for /shows/new)",
+  'src/show/ShowEditor.tsx show id': "the show in view: the route's (\":new\", at /shows/:new)",
   'src/show/ShowEditor.tsx cue chosenCue.key': "the chosen cue's panel: the cue's key (it carries its revision)",
   'src/show/ShowEditor.tsx act chosenAct.key': "the chosen act's panel: the act's key",
   'src/show/ShowEditor.tsx show v.show': "a copy listed under the cap's refusal: its show (its Throw away)",

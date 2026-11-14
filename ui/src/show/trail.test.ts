@@ -31,3 +31,9 @@ test('one show used twice: opened from each cue, the trail tells them apart', ()
   assert.equal(opened(deep, 'inner'), 'outer', 'the warm button puts on the show the editor was opened for');
   assert.equal(opened([], 'inner'), 'inner');
 });
+
+test('the creation slot in a trail (review 2, M2): ":new" around a show, with and without its cue, and a saved show called "new"', () => {
+  for (const steps of [[{ show: ':new', cue: 'c1' }], [{ show: ':new', cue: '' }], [{ show: 'new', cue: 'c2' }, { show: ':new', cue: 'c3' }]]) {
+    assert.deepEqual(parseTrail(formatTrail(steps)), steps, formatTrail(steps));
+  }
+});

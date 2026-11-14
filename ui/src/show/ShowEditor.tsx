@@ -67,17 +67,12 @@ import { changedIn, joinNames, putOnGate, saveExpect, saveHeld, type ClosureView
 import { AroundRow } from './AroundRow.tsx';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, type RowDef } from './timeline.ts';
+import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
 
-/** The route's id for the new show, and the engine's (decision 32): /shows/new is ":new". */
-export const NEW_ROUTE = 'new';
-export const NEW_SHOW = ':new';
-/** showOfRoute is the show a route's id names; routeOf, the route's id of a show. */
-export const showOfRoute = (id: string) => (id === NEW_ROUTE ? NEW_SHOW : id);
-export const routeOf = (show: string) => (show === NEW_SHOW ? NEW_ROUTE : show);
 /** How long a cue a look makes is, at first. */
 const NEW_CUE = 10;
 /** The rehearsal of a show with no slot of its own: drawn paused at 0:00, with no command (decision 32, item 7). */
@@ -127,7 +122,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
     ro.observe(el);
     return () => ro.disconnect();
   }, [key, tight]);
-  const href = (i: number) => pathTo('show', { show: routeOf(steps[i]?.show as string) }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
+  const href = (i: number) => showPath(steps[i]?.show as string, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   const shownOuter = tight ? -1 : steps.length - 1;
   // The current name is cut last: with the show around folded and the status gone, cut to what the bar holds, at
   // least eight characters and "…" (its whole on hover and focus, as a title), never by an overflow.
@@ -383,12 +378,12 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   };
   const open = (cue: ShowViewCue) => {
     // Navigation, and nothing sent: the trail carries the cue it was opened from (one show can be used twice).
-    navigate(pathTo('show', { show: routeOf(cue.pattern) }, { in: formatTrail(inside(steps, draft.show, cue.key)) }));
+    navigate(showPath(cue.pattern, { in: formatTrail(inside(steps, draft.show, cue.key)) }));
   };
   const backOut = () => {
     const out = outOf(steps);
     if (!out) return;
-    navigate(pathTo('show', { show: routeOf(out.show) }, out.steps.length ? { in: formatTrail(out.steps) } : {}));
+    navigate(showPath(out.show, out.steps.length ? { in: formatTrail(out.steps) } : {}));
   };
   // The show the editor was opened for (the root): Save keeps its closure, and Put on puts it on (closure.ts).
   const rootId = opened(steps, draft.show);
@@ -413,7 +408,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
       return rootPresses.save(saveExpect(shown), name).then((o) => {
         // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
-        if (o.kind === 'done' && name && o.reply.look) navigate(pathTo('show', { show: routeOf(o.reply.look) }), { replace: true });
+        if (o.kind === 'done' && name && o.reply.look) navigate(showPath(o.reply.look), { replace: true });
         return o;
       });
     },
@@ -585,7 +580,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             innerLength={draft.length}
             openOther={(c) => {
               const out = outOf(steps);
-              if (out) navigate(pathTo('show', { show: routeOf(c.pattern) }, { in: formatTrail(inside(out.steps, out.show, c.key)) }));
+              if (out) navigate(showPath(c.pattern, { in: formatTrail(inside(out.steps, out.show, c.key)) }));
             }}
           />
         )}

@@ -3263,7 +3263,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone; from the studio, by its New show (M6).
       await goto(page, `${gs.url}/v2/`);
       await page.getByRole('button', { name: 'New show', exact: true }).click();
-      await page.waitForURL(/\/shows\/new$/);
+      await page.waitForURL(/\/shows\/(%3A|:)new$/);
       await page.waitForSelector('[data-show-editor][data-show=":new"]');
       from = sent.length;
       await page.waitForSelector('[data-panel=looks] [data-look]');
@@ -3299,6 +3299,39 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('link', { name: 'The house' }).click();
       await page.locator('header button', { hasText: /^Undo: / }).click();
       await page.waitForFunction(async (n) => (await (await fetch('/api/v1/layers')).json()).layers.length === n, before);
+
+      // Review 2, M2: a show saved as "New" is a saved show like any other, at its own address, never the creation
+      // slot's: saved, it opens with its cue; opened again by its address and from the studio's Looks, it is that show.
+      await page.getByRole('button', { name: 'New show', exact: true }).click();
+      await page.waitForSelector('[data-show-editor][data-show=":new"]');
+      await page.waitForSelector('[data-panel=looks] [data-look]');
+      await page.locator('[data-panel=looks] [data-look]').nth(1).locator('button, [role=button]').first().press('Enter');
+      await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await page.getByLabel('The new show’s name').fill('New');
+      await page.getByRole('button', { name: 'Save as a new show' }).click();
+      await page.waitForURL(/\/shows\/new$/);
+      await page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'new' && x.name === 'New'));
+      const saved = await page.evaluate(() => window.glowstack.shows().shows.find((x) => x.show === 'new'));
+      assert.equal(saved.cues.length, 1, 'kept with its cue');
+      const opensNew = async (how) => {
+        await within(page, `${how}: the editor on the saved show called New (not the creation slot)`, page.waitForSelector('[data-show-editor][data-show="new"]', { timeout: 0 }));
+        // Its cues as saved, by name (this screen's copy and the library's view key a cue each their own way).
+        const want = saved.cues.map((c) => c.name).join();
+        const drawn = () => page.evaluate(() => ({ cues: [...document.querySelectorAll('[data-timeline] [data-cue-box]')].map((e) => e.getAttribute('aria-label') ?? e.textContent), editor: document.querySelector('[data-show-editor]')?.getAttribute('data-show') }));
+        await page.waitForFunction((k) => document.querySelectorAll('[data-timeline] [data-cue-box]').length === k, saved.cues.length, { timeout: 10000 })
+          .catch(async (e) => assert.fail(`${how}: the show New's ${saved.cues.length} cue(s) not drawn within 10 s: ${JSON.stringify(await drawn())} (${e.message})`));
+        assert.equal((await page.evaluate(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === 'new') ?? window.glowstack.shows()?.shows?.find((x) => x.show === 'new'))).cues.map((c) => c.name).join(), want, `${how}: its cues`);
+        assert.equal(await page.locator('[data-panel=show] [data-panel-title]').innerText(), 'New', `${how}: the show called New`);
+      };
+      await opensNew('saved');
+      await goto(page, `${gs.url}/v2/shows/new`);
+      await opensNew('opened by its address');
+      await goto(page, `${gs.url}/v2/`);
+      await page.getByRole('button', { name: 'Open New in the show editor' }).click();
+      await page.waitForURL(/\/shows\/new$/);
+      await opensNew('opened from Looks');
     } finally {
       await ctx.close();
     }

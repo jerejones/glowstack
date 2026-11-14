@@ -23,7 +23,8 @@ export function parseTrail(s: string | undefined): Step[] {
     .filter(Boolean)
     .map((part) => {
       const i = part.lastIndexOf(':');
-      return i < 0 ? { show: part, cue: '' } : { show: part.slice(0, i), cue: part.slice(i + 1) };
+      // A colon at the start is the creation slot's own (":new", show/route.ts), not a cue's.
+      return i <= 0 ? { show: part, cue: '' } : { show: part.slice(0, i), cue: part.slice(i + 1) };
     })
     .filter((st) => st.show !== '');
 }

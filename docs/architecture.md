@@ -3097,7 +3097,7 @@ Numbered by slice, so slices built side by side never collide.
 
 - **WP20.1. The show editor draws a show with nothing sent** (`show/`,
   lazy: its own chunk, out of the phone's first load and the studio's;
-  decision 32). `/shows/{id}` (`/shows/new` is `:new`; `?in=show:cue,…`
+  decision 32). `/shows/{id}` (`/shows/:new` is `:new`, the creation slot, disjoint from every saved id, `new` included (show/route.ts); `?in=show:cue,…`
   is the trail of the shows around one opened from inside them, each
   with the cue's key, since one show can be used twice) draws the show
   from this session's changes (`mine.editing.shows`) where there are any,
