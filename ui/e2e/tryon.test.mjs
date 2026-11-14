@@ -2613,6 +2613,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('ArrowRight');
       await page.waitForFunction(() => Array.isArray(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center));
       const byKey = await center();
+      const k = JSON.parse(byKey);
+      // The grip redrawn where the key put it, before a pointer starts from it.
+      await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
       await page.locator('[data-travel-moved]').waitFor();
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
       // A drag moves it too, through its press (claimed at the grip's own pointer-down).
@@ -2622,8 +2625,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.move(box.x - 80, box.y + 50, { steps: 5 });
       await page.mouse.up();
       await page.waitForFunction((k) => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null) !== k, byKey);
+      // Let go near a node it snaps to it (handles.test.ts holds which); either way the pin says where it is.
       const moved = JSON.parse(await center());
-      assert.equal(await pin.getAttribute('aria-valuetext'), `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m`, 'the pin says where it is');
+      const words = Array.isArray(moved) ? `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m` : null;
+      const said = await pin.getAttribute('aria-valuetext');
+      if (words) assert.equal(said, words, 'the pin says where it is');
+      else assert.ok(said.startsWith('At ') && !/ m, /.test(said), `snapped to a node, the pin names it: ${said} (${JSON.stringify(moved)})`);
       // Saved by name: the look travels along the saved travel, and the panel names it.
       await page.getByRole('button', { name: 'Save this travel' }).click();
       await page.getByLabel('Name for this travel').fill('Ripple from the yard');
@@ -2636,8 +2643,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-handle="flip"]').waitFor();
       assert.equal(await page.locator('[data-arrow]').getAttribute('data-arrow'), 'upright');
       assert.equal(await page.locator('[data-handle="flip"]').innerText(), 'Down');
-      // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.
+      // A route (the site's fence walk): its points numbered; a tap on a strip adds it, Take the last strip off takes it back.
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === 'falling');
+      await page.getByRole('radio', { name: /Route/ }).click();
+      const points = () => page.locator('[data-route-point]').count();
+      await page.locator('[data-route-point="1"]').waitFor();
+      const drawn = await points();
+      const p1 = await page.locator('[data-route-point="1"] circle').boundingBox();
+      await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2); // the point is ink: the tap reaches the picture under it
+      await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n + 2, drawn);
+      await page.getByRole('button', { name: 'Take the last strip off' }).click();
+      await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n, drawn);
+      // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.
       await page.locator('[data-travel-name]').click();
       await page.locator('[data-panel="settings"]').getByText('Ripple from the yard', { exact: true }).click();
       await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === id, saved);
