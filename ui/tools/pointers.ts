@@ -82,7 +82,14 @@
 //       nothing from React and nothing that sends, and calls no listener
 //       and no timer: an adapter is a reducer (its state is the press's).
 //   A view (VIEWS) listens to pointers to move what is seen, and imports
-//   nothing that sends. A file in OUTSIDE may add a document pointerdown
+//   nothing that sends. (4) Its pointer listeners start no timer
+//   (setTimeout, setInterval, requestAnimationFrame, requestIdleCallback,
+//   called in the function given to addEventListener for a pointer event,
+//   written there or a const or function of its file it names): a timer
+//   beside a press outlives it (WP9 review 2, M2: a hold's timer fired
+//   after the window's blur); a tap told from a hold is a press's, its
+//   timer the press's own. It does not follow a call into another
+//   function, or a listener given by an expression it cannot name. A file in OUTSIDE may add a document pointerdown
 //   listener for a completed action at the press (a press outside closes
 //   the command bar), and nothing of the pointer's later events.
 //
@@ -91,6 +98,9 @@
 // (kit/press.test.ts) and each reducer's own suite.
 
 import { field, idText, isFunction, keyName, list, str, SyntaxKind, textOf, unwrap, type Node, type Tree } from './ast.ts';
+
+/** The timers rule (4) reads in a view's pointer listener. */
+const TIMERS = ['setTimeout', 'setInterval', 'requestAnimationFrame', 'requestIdleCallback'];
 
 /** The owner's files: the press (press.ts), and the guard (its record of gestures, and its capture handler on a control) that a press asks once, for its permit. */
 export const OWNER: Record<string, string> = {
@@ -101,7 +111,7 @@ export const OWNER: Record<string, string> = {
 
 /** View files: their pointer listeners move what is seen and change no light, and the file imports nothing that sends. */
 export const VIEWS: Record<string, string> = {
-  'src/house/house.ts': "the house's orbit and pick: it moves the camera and names a place; it sends nothing to the lights",
+  'src/house/house.ts': "the house's orbit and hover: it moves the camera and names the strip a mouse points at; it sends nothing to the lights. A tap and a hold are a press's (house/tapHold.ts, app/HouseCanvas.tsx)",
 };
 
 /**
@@ -348,6 +358,24 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
     }
   };
 
+  /** A timer started in a listener: its function, or the const or function of its file it names, searched through. */
+  const timerIn = (t: Tree, e: Node | undefined): Node | null => {
+    let x = unwrap(e);
+    if (x?.kind === K.Identifier) {
+      const d = t.decl(x);
+      x = d?.kind === K.VariableDeclaration ? unwrap(field(d, 'initializer')) : d?.kind === K.FunctionDeclaration ? d : undefined;
+    }
+    if (!x || !isFunction(x)) return null;
+    let found: Node | null = null;
+    const walk = (m: Node) => {
+      if (found) return;
+      if (m.kind === K.CallExpression && TIMERS.includes(calleeName(m) ?? '')) found = m;
+      m.forEachChild(walk);
+    };
+    walk(x);
+    return found;
+  };
+
   for (const t of files.values()) {
     if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
     const ownerFile = owner[t.file] !== undefined;
@@ -404,6 +432,13 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       }
       if (name === 'addEventListener' || name === 'removeEventListener') {
         const ev = str(list(n, 'arguments')[0]);
+        // (4) a view's pointer listener keeps no timer (WP9 review 2, M2): a tap told from a hold by a timer the
+        // press does not own outlives the press (a blur, a release elsewhere), so it is the press's (useGated's
+        // timer), stopped when the press ends.
+        if (viewFile && name === 'addEventListener' && ev !== null && /^pointer/.test(ev)) {
+          const timer = timerIn(t, list(n, 'arguments')[1]);
+          if (timer) at(t, timer, `${calleeName(timer)} in a view's ${ev} listener: a timer that outlives its press; a tap and a hold are a press's, its timer the press's own (useGated's timer, decision 29)`);
+        }
         if (ev === null && !free) at(t, n, `${name} with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)`);
         else if (ev === 'pointerdown' && name === 'addEventListener' && !free) {
           if (outsideFiles[t.file] !== undefined) usedOutside.add(t.file);

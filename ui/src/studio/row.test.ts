@@ -58,36 +58,53 @@ test('placeStep: along the places and gaps of the bar; none chosen goes to an en
   assert.equal(placeStep([true, true, false, false], [2, 3], -1), 1, 'a zone chosen: from its first column');
 });
 
-// This screen's try-on (a private row, Spark trail) above the house's three; the chosen row is Ember sweep.
+// The house, top first, each on its house place (Eave 0-9, Ridge 10-19, Fence 20-29, Gate 30-39), and this screen's
+// work: a new look, Spark trail, on Eave; the chosen row is Ember sweep (a), on Eave and Fence.
 const around: Around = {
-  rows: [
-    { key: 't1', name: 'Spark trail', section: 'try', cells: [{ mark: 'lit', part: false }, { mark: 'empty', part: false }, { mark: 'empty', part: false }, { mark: 'empty', part: false }] },
-    { key: 'a', name: 'Ember sweep', section: 'house', cells: [{ mark: 'lit', part: false }, { mark: 'gap', part: false }, { mark: 'lit', part: false }, { mark: 'empty', part: false }] },
-    { key: 'b', name: 'Glitter', section: 'house', cells: [{ mark: 'empty', part: false }, { mark: 'lit', part: false }, { mark: 'lit', part: false }, { mark: 'lit', part: false }] },
-    { key: 'c', name: 'Warm base', section: 'house', cells: [{ mark: 'covered', part: false }, { mark: 'lit', part: false }, { mark: 'covered', part: false }, { mark: 'lit', part: false }] },
+  house: [
+    { id: 'a', name: 'Ember sweep', spans: [[0, 9], [20, 29]] },
+    { id: 'b', name: 'Glitter', spans: [[10, 39]] },
+    { id: 'c', name: 'Warm base', spans: [[0, 39]] },
   ],
+  waiting: [{ name: 'Spark trail', edit: null, spans: [[0, 9]] }],
 };
+const EAVE = [[0, 9]] as const;
+const FENCE = [[20, 29]] as const;
 
-// What else is on a column, as the stack has it (decision 20; review 1, M3): never what shows once a look is taken
-// off, which a dimmer at 0% or a look above can make dark.
-test('onHere: the first look under it on the house, told apart from what waits on this screen', () => {
-  const table: [string, Around, string, number[], { under: string | null; waiting: string[] }][] = [
-    ['under it on the house: the first below that is on the column (Glitter is not on column 0)', around, 'a', [0], { under: 'Warm base', waiting: ['Spark trail'] }],
-    ['the first below on column 2, see-through or not', around, 'a', [2], { under: 'Glitter', waiting: [] }],
-    ['a look above it is not under it', around, 'c', [0], { under: null, waiting: ['Spark trail'] }],
-    ['a private row is never named as on the house, ghost cells included', { rows: [{ ...around.rows[0]!, cells: [{ mark: 'ghost', part: false }] }, around.rows[1]!] }, 'a', [0], { under: null, waiting: ['Spark trail'] }],
-    ['nothing else on it', { rows: [around.rows[1]!] }, 'a', [0], { under: null, waiting: [] }],
+// What else is on a place, from the house's facts and this screen's own changes (review 1, M3; review 2, M1), never
+// from the stack's drawing, which mixes an edit waiting into its house row: and never what shows once a look is
+// taken off, which a dimmer at 0% or a look above can make dark.
+test('onHere: the first look under it on the house, by the house, told apart from the changes waiting here', () => {
+  const lighthouse = { id: 'd', name: 'Lighthouse sweep', spans: [[30, 39]] as [number, number][] };
+  // Lighthouse sweep is on Gate on the house, under Ember sweep; this screen has moved it onto Eave (an edit), and
+  // moved Warm base off Eave.
+  const moved: Around = {
+    house: [around.house[0]!, lighthouse, around.house[1]!, around.house[2]!],
+    waiting: [...around.waiting, { name: 'Lighthouse sweep', edit: 'd', spans: [[0, 9]] }, { name: 'Warm base', edit: 'c', spans: [[10, 39]] }],
+  };
+  const table: [string, Around, string, readonly (readonly [number, number])[], ReturnType<typeof onHere>][] = [
+    ['under it on the house: the first below that is on it (Glitter is not on Eave)', around, 'a', EAVE, { under: 'Warm base', waiting: [{ name: 'Spark trail', edit: false }] }],
+    ['the first below on Fence', around, 'a', FENCE, { under: 'Glitter', waiting: [] }],
+    ['a look above it is not under it', around, 'c', EAVE, { under: null, waiting: [{ name: 'Spark trail', edit: false }] }],
+    [
+      "a look moved here on this screen only is a change waiting, not the house's; a look moved away on this screen only is still under it on the house",
+      moved, 'a', EAVE,
+      { under: 'Warm base', waiting: [{ name: 'Spark trail', edit: false }, { name: 'Lighthouse sweep', edit: true }] },
+    ],
+    ["the row's own change is not another's", { house: around.house, waiting: [{ name: 'Ember sweep', edit: 'a', spans: [[0, 39]] }] }, 'a', EAVE, { under: 'Warm base', waiting: [] }],
+    ['nothing else on it', { house: [around.house[0]!], waiting: [] }, 'a', EAVE, { under: null, waiting: [] }],
   ];
-  for (const [what, ar, key, cols, want] of table) assert.deepEqual(onHere(ar, key, cols), want, what);
+  for (const [what, ar, id, here, want] of table) assert.deepEqual(onHere(ar, id, here), want, what);
 });
 
 test('rowMenu: Take off here, Take off on a zone, Put back here on a gap, and Take off alone', () => {
-  const base = { name: 'Ember sweep', rowKey: 'a', house: S(['eave', 'fence']), on: GAPPED, drawn: S(['eave', 'fence']), cols, look, around, site: SITE };
+  const base = { name: 'Ember sweep', rowKey: 'a', id: 'a', house: S(['eave', 'fence']), on: GAPPED, drawn: S(['eave', 'fence']), cols, look, around, site: SITE };
   const ids = (m: ReturnType<typeof rowMenu>) => m.items.map((i) => i.id);
   let m = rowMenu({ ...base, place: 'eave' });
   assert.equal(m.title, 'Ember sweep on Eave');
   assert.deepEqual(ids(m), ['takeOffHere', 'takeOff']);
   assert.equal(m.items[0]?.says, 'It stays on Fence. Under it on the house here: Warm base. Waiting on this screen here, not on the house: Spark trail.');
+  assert.equal(rowMenu({ ...base, place: 'eave', around: { ...around, waiting: [{ name: 'Glitter', edit: 'b', spans: [[0, 9]] }] } }).items[0]?.says, 'It stays on Fence. Under it on the house here: Warm base. Waiting on this screen here, not on the house: a change to Glitter.', 'a change to a house look, in words that say so');
   assert.equal(m.items[1]?.says, 'From Eave and Fence');
   m = rowMenu({ ...base, place: 'ridge' });
   assert.deepEqual(ids(m), ['putBack', 'takeOff'], 'a gap');
