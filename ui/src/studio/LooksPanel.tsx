@@ -16,7 +16,7 @@
 // lights, and is one step for Undo; Delete and Restore ask first
 // (app/LookDialogs.tsx).
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
@@ -68,7 +68,7 @@ function Seen({ url }: { url: string }) {
 }
 
 
-function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void }) {
+function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
   const [error, setError] = useState<string | null>(null);
   // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the look of
   // the row's subject (kind library, decision 31).
@@ -81,11 +81,18 @@ function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: Library
     e.dataTransfer.effectAllowed = 'copy';
   };
   return (
-    <li className={styles.item} draggable={disabled === null} onDragStart={drag} data-look={look.id}>
+    <li className={styles.item} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
       <div className={styles.itemRow}>
         <span className={styles.itemMain} data-try>
-          <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
+          {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's), under its row. */}
+          <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
         </span>
+        {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor (WP20). */}
+        {look.show && onEdit && (
+          <span className={styles.edit}>
+            <IconButton icon="sliders" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)} />
+          </span>
+        )}
         <span className={styles.itemMenu} data-manage-menu>
           <Menu
             label={manageLabel(look.name)}
@@ -113,7 +120,40 @@ function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: Library
 /** A look's row is drawn again only when what it shows changes. */
 const Item = memo(ItemRow);
 
-export const LooksPanel = memo(function LooksPanel({ forName, manage = false, placeWhy = null, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; /** Opened as Manage looks (S10): titled so, and says where managing is done. */ manage?: boolean; placeWhy?: { words: string; to: string | null } | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
+export const LooksPanel = memo(function LooksPanel({
+  forName,
+  manage = false,
+  placeWhy = null,
+  onTry,
+  disabled,
+  adding = false,
+  onDoneAdding,
+  reasonFor,
+  hint,
+  head,
+  onEdit,
+  onNew,
+}: {
+  forName: string | null;
+  /** Opened as Manage looks (S10): titled so, and says where managing is done. */
+  manage?: boolean;
+  /** The chosen place's lights not all showing, with its light path (S1). */
+  placeWhy?: { words: string; to: string | null } | null;
+  onTry: (look: LibraryLook) => void;
+  disabled: string | null;
+  adding?: boolean;
+  onDoneAdding?: () => void;
+  /** Why one look cannot be used here (the show editor's: it contains the show), or null. */
+  reasonFor?: ((look: LibraryLook) => string | null) | undefined;
+  /** The foot's line, where a press does something else than try on (the show editor adds a cue). */
+  hint?: string | undefined;
+  /** More under the title (the show editor's row to add to). */
+  head?: ReactNode;
+  /** The studio's: a show's row opens it in the show editor (WP20). */
+  onEdit?: ((look: LibraryLook) => void) | undefined;
+  /** The studio's: "New show", in the panel's footer, opens the show editor on a new show (WP20). */
+  onNew?: (() => void) | undefined;
+}) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
@@ -153,6 +193,8 @@ export const LooksPanel = memo(function LooksPanel({ forName, manage = false, pl
           )}
         </p>
       )}
+      {/* More under the title, on its own line, so the title keeps its room (the show editor's rows: WP20 review 1, S4). */}
+      {head && <div className={styles.under}>{head}</div>}
       {library === undefined ? (
         <Shape kind="list" />
       ) : (
@@ -170,14 +212,19 @@ export const LooksPanel = memo(function LooksPanel({ forName, manage = false, pl
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
                 <Subject key={l.id} kind="library" id={l.id}>
-                  <Item look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} onTry={onTry} onDialog={onDialog} />
+                  <Item look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
                 </Subject>
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
           </div>
           <div className={styles.foot}>
-            <span className={cx(text.m, styles.hint)}>{disabled ?? (adding ? WORDS.clickToAdd : WORDS.clickToTry)}</span>
+            <span className={cx(text.m, styles.hint)}>{disabled ?? hint ?? (adding ? WORDS.clickToAdd : WORDS.clickToTry)}</span>
+            {onNew && (
+              <Button tone="quiet" size="sm" icon="plus" className={styles.all} onPress={onNew}>
+                {WORDS.newShow}
+              </Button>
+            )}
             {filter.kind !== 'all' && (
               <Button tone="quiet" size="sm" trail="right" className={styles.all} onPress={() => setChosen({ kind: 'all' })}>
                 {WORDS.allN(looks.length)}

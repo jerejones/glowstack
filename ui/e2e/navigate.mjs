@@ -34,6 +34,8 @@
 //   - A request's identity is let go once it settles.
 
 /** The pages follow() watches: page → its state. */
+import { checkpoint } from './progress.mjs';
+
 const followed = new WeakMap();
 
 /**
@@ -128,7 +130,9 @@ export async function leave(page, go) {
   }
 }
 
-/** goto is page.goto(url, opts) through leave. */
-export function goto(page, url, opts) {
-  return leave(page, () => page.goto(url, opts));
+/** goto is page.goto(url, opts) through leave; a load that finished is a checkpoint (progress.mjs). */
+export async function goto(page, url, opts) {
+  const out = await leave(page, () => page.goto(url, opts));
+  checkpoint(`loaded ${url}`);
+  return out;
 }

@@ -1,0 +1,450 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The editor's panel, on the right (d-show): the chosen cue's settings
+// (where, starts at, lasts, fades, see-through; a show inside the show has
+// Open), the chosen act's, or, with nothing chosen, the show's own (its
+// name, what it does at its end, its speed, Save). Its foot is the one warm
+// button, "Put the show on the house" (Foot).
+//
+// Every field changes the draft, never the house: a typed time is set by
+// Enter (one completed show.cue.change), a choice at once. The words of
+// See-through are the list's ("Mixes with it", "Off"), never "On" as
+// d-show draws (M2 review 2, note 4).
+
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
+import { Button } from '../kit/Button.tsx';
+import { Choice } from '../kit/Choice.tsx';
+import { TextField } from '../kit/TextField.tsx';
+import { choose, ROWS, type Reading, type Row } from '../kit/seeThrough.ts';
+import { SettingsColumn } from '../kit/SettingsColumn.tsx';
+import { sections } from '../kit/settings.ts';
+import type { Phase } from '../kit/useSetting.ts';
+import type { Sender } from '../api/sender.ts';
+import { SettingEditor } from '../app/SettingEditor.tsx';
+import { cueGaps, cueSeeThrough } from './cue.ts';
+import { cx } from '../styles/cx.ts';
+import text from '../styles/type.module.css';
+import { baseOf, useActPresses, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
+import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
+import type { Outcome } from '../api/commands.ts';
+import { clockText, parseClock } from './timeline.ts';
+import { SHOW_WORDS as W } from './words.ts';
+import styles from './Panels.module.css';
+
+/** TimeField: a time of the show typed as 1:05.4, set by Enter; it shows the draft's again when that changes. */
+function TimeField({ label, value, disabled, onSet }: { label: string; value: number; disabled: string | null; onSet: (t: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setTyped(null);
+    setBad(false);
+  }, [value]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (typed === null) return;
+    const t = parseClock(typed);
+    if (t === null) return setBad(true);
+    setBad(false);
+    if (t !== value) onSet(t);
+    else setTyped(null);
+  };
+  return (
+    <form className={styles.time} onSubmit={submit}>
+      <TextField label={label} value={typed ?? clockText(value, true)} onChange={setTyped} decimal disabled={disabled} error={bad ? W.badTime : null} />
+    </form>
+  );
+}
+
+function Line({ name, children, id }: { name: string; children: ReactNode; id?: string }) {
+  return (
+    <div className={styles.line}>
+      <span className={cx(text.m, styles.name)} id={id}>
+        {name}
+      </span>
+      <span className={styles.value}>{children}</span>
+    </div>
+  );
+}
+
+/** The places a cue can be on: the show's whole place, each zone, then the site's other places. */
+function placeOptions(site: Site): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [{ id: '', name: W.wholeShow }];
+  for (const z of site.zones ?? []) out.push({ id: z.place, name: z.name });
+  for (const p of site.places ?? []) if (!p.everything && !out.some((o) => o.id === p.id)) out.push({ id: p.id, name: p.name });
+  return out;
+}
+
+/** perMeterOf is the lights per meter of a cue's place: its strips' lights over their length, the whole house for none. */
+function perMeterOf(site: Site, place: string): number {
+  const strips = site.strips ?? [];
+  const ids = place === '' ? null : (site.places?.find((p) => p.id === place)?.strips ?? site.zones?.find((z) => z.place === place)?.strips ?? null);
+  const of = ids ? ids.map((i) => strips[i]).filter((x): x is NonNullable<typeof x> => !!x) : strips;
+  const meters = of.reduce((n, x) => n + x.length, 0);
+  const lights = of.reduce((n, x) => n + x.lights, 0);
+  return meters > 0 && lights > 0 ? lights / meters : 30;
+}
+
+/**
+ * CueSettings: the cue's pattern's own settings, the same settings column as any look's (kit/SettingsColumn,
+ * generated from the pattern's schema), each sent as show.cue.change of this cue's settings through its own sender,
+ * the end of a gesture only (one change is one step of the draft's undo). Keyed by its cue with the panel
+ * (decision 31). A setting that opens its own editor (a palette, a color) opens it here, in the panel.
+ */
+function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; cue: ShowViewCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
+  // Its own sender, for the cue of its subject (decision 31): made once, left when it goes.
+  const s = useCueSettingsSender(baseOf(draft));
+  const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
+  const secs = sections(cue.name, pattern.settings ?? [], [], new Set(['brightness']));
+  const rows = secs.flatMap((x) => x.rows);
+  const schema = pattern.settings ?? [];
+  const perMeter = perMeterOf(site, cue.place);
+  const values = cue.settings ?? {};
+  // A step is drawn by the control and not sent; the end is one change; an abandonment retires what waits.
+  const set = (v: Record<string, unknown>, phase: Phase) => {
+    if (phase === false) return;
+    s.set(v, phase);
+  };
+  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? cueGaps(pattern, values) : null, replaceBelowFull: 'over' });
+  const row = open ? rows.find((r) => r.key === open.key) : undefined;
+  if (row && open) {
+    return (
+      <div className={styles.block}>
+        <Button tone="quiet" size="sm" icon="left" onPress={() => (open.band !== null ? setOpen({ ...open, band: null }) : setOpen(null))}>
+          {W.backToSettings}
+        </Button>
+        <SettingEditor row={row} values={values} schema={schema} perMeter={perMeter} palettes={site.palettes ?? []} travels={site.travels ?? []} reading={reading} band={open.band} set={set} disabled={reason} onRecolor={(i) => setOpen({ key: row.key, band: i })} />
+      </div>
+    );
+  }
+  return (
+    <div className={styles.cueSettings} data-cue-settings>
+      <SettingsColumn sections={secs} values={values} schema={schema} perMeter={perMeter} palettes={site.palettes ?? []} travels={site.travels ?? []} reading={reading} disabled={reason} onSet={set} onOpen={(r) => setOpen({ key: r.key, band: null })} />
+    </div>
+  );
+}
+
+export interface CuePanelProps {
+  draft: ShowView;
+  cue: ShowViewCue;
+  site: Site;
+  reason: string | null;
+  /** The act the cue starts in, for its eyebrow. */
+  act: string | null;
+  onOpen: (cue: ShowViewCue) => void;
+  onRemoved: () => void;
+}
+
+/** The chosen cue's settings. */
+export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
+  const whereId = useId();
+  const seeId = useId();
+  const cp = useCuePresses(baseOf(draft));
+  const change = (c: Parameters<typeof cp.change>[0]) => void cp.change(c);
+  // The pattern the cue plays (a show inside the show has no settings of its own here: it is opened instead).
+  const pattern = cue.is_show ? undefined : site.patterns?.find((p) => p.id === cue.pattern);
+  // See-through's reading: the list's rule with the pattern's own gaps and the cue's strength, zero included (review 1, S3).
+  const row = cueSeeThrough(cue, pattern);
+  const order = (draft.cues ?? []).map((c) => c.key);
+  const at = order.indexOf(cue.key);
+  // A layer up (nearer the top: under the cue two above, or on top) or down (under the cue below it).
+  const upBefore = at + 1 >= order.length ? null : (order[at + 2] ?? '');
+  const downBefore = at <= 0 ? null : (order[at - 1] as string);
+  return (
+    <>
+      <div className={styles.head}>
+        <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
+        <h2 className={cx(text.d2, styles.title)} data-panel-title>
+          {cue.name}
+          {cue.is_show && <span className={cx(text.m, styles.aShow)}> {W.aShow}</span>}
+        </h2>
+      </div>
+      <div className={styles.scroll}>
+        <Line name={W.where} id={whereId}>
+          <select className={cx(text.m, styles.select)} aria-labelledby={whereId} value={cue.place} disabled={reason !== null} onChange={(e) => change({ place: e.currentTarget.value })}>
+            {placeOptions(site).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Line>
+        <Line name={W.startsAt}>
+          <TimeField label={W.startsAt} value={cue.at} disabled={reason} onSet={(t) => change({ at: t })} />
+        </Line>
+        <Line name={W.lasts}>
+          <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} onSet={(t) => change({ for: t })} />
+        </Line>
+        <Line name={W.fades}>
+          <span className={styles.pair}>
+            <TimeField label={`${W.fades}, ${W.fadeIn}`} value={cue.fade_in} disabled={reason} onSet={(t) => change({ fade_in: t })} />
+            <TimeField label={`${W.fades}, ${W.fadeOut}`} value={cue.fade_out} disabled={reason} onSet={(t) => change({ fade_out: t })} />
+          </span>
+        </Line>
+        <Line name={W.seeThrough} id={seeId}>
+          <select
+            className={cx(text.m, styles.select)}
+            aria-labelledby={seeId}
+            value={row}
+            disabled={reason !== null}
+            data-see-through
+            onChange={(e) => {
+              const w = choose(row, cue.opacity ?? 1, e.currentTarget.value as Row);
+              change({ blend: w.blend, opacity: w.opacity });
+            }}
+          >
+            {ROWS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Line>
+        {pattern && <CueSettings draft={draft} cue={cue} site={site} pattern={pattern} reason={reason} />}
+        <div className={styles.layers} role="group" aria-label={W.layers}>
+          <Button tone="gray" size="sm" icon="up" disabled={reason ?? (upBefore === null ? W.onTop : null)} reasonElsewhere onPress={() => upBefore !== null && void cp.move(upBefore)}>
+            {W.layerUp}
+          </Button>
+          <Button tone="gray" size="sm" icon="down" disabled={reason ?? (downBefore === null ? W.atBottom : null)} reasonElsewhere onPress={() => downBefore !== null && void cp.move(downBefore)}>
+            {W.layerDown}
+          </Button>
+        </div>
+        <div className={styles.actions}>
+          {cue.is_show && (
+            <Button tone="gray" size="md" icon="right" onPress={() => onOpen(cue)}>
+              {W.openShow(cue.name)}
+            </Button>
+          )}
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void cp.remove().then((o) => o.kind === 'done' && onRemoved())}>
+            {W.takeOut}
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The chosen act's settings: its name, its start and length, and Take the act out. */
+export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
+  const ap = useActPresses(baseOf(draft));
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => setName(null), [act.name]);
+  return (
+    <>
+      <div className={styles.head}>
+        <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
+        <h2 className={cx(text.d2, styles.title)} data-panel-title>
+          {act.name}
+        </h2>
+      </div>
+      <div className={styles.scroll}>
+        <form
+          className={styles.block}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name !== null && name.trim() && name.trim() !== act.name) void ap.change({ name: name.trim() });
+          }}
+        >
+          <TextField label={W.actName} showLabel value={name ?? act.name} onChange={setName} disabled={reason} />
+        </form>
+        <Line name={W.startsAt}>
+          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
+        </Line>
+        <Line name={W.lasts}>
+          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void ap.change({ for: t })} />
+        </Line>
+        <div className={styles.actions}>
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void ap.remove().then((o) => o.kind === 'done' && onRemoved())}>
+            {W.takeActOut}
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+type End = 'loop' | 'hold' | 'stop';
+
+/** What Save does from the show's panel (the editor knows the opened show's closure): its words, and its press. */
+export interface SaveProps {
+  /** "Saves Harvest and Ember", or null when nothing of the closure is changed. */
+  words: string | null;
+  /** Why Save and Save as wait for this screen's own last change (review 2, M1), or for a root that is gone (S4), or null. */
+  held: string | null;
+  /** The reason is said elsewhere (the foot says a gone root's). */
+  heldElsewhere?: boolean;
+  /** Save (no name), or Save as a new show (a name): refused `wait` when, at the press, it must still wait. */
+  run: (name?: string) => Promise<Outcome>;
+}
+
+/** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
+export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
+  const [name, setName] = useState<string | null>(null);
+  const [asNew, setAsNew] = useState('');
+  // Save as a new show pressed with no name: said under it, until a name is typed.
+  const [nameless, setNameless] = useState(false);
+  useEffect(() => {
+    if (asNew.trim()) setNameless(false);
+  }, [asNew]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setName(null), [draft.name]);
+  const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
+  // A press that found, at its release, an edit still on its way: said under the button pressed, until it settles.
+  const [waited, setWaited] = useState<{ on: 'save' | 'new'; text: string } | null>(null);
+  useEffect(() => {
+    if (!save.held) setWaited(null);
+  }, [save.held]);
+  const press = (n?: string) => {
+    setBusy(true);
+    void save.run(n).then((o) => {
+      setBusy(false);
+      if (o.kind === 'done') setAsNew('');
+      setWaited(o.kind === 'refused' && o.code === 'wait' ? { on: n ? 'new' : 'save', text: o.text } : null);
+    });
+  };
+  const saveOff = reason ?? save.held;
+  const fresh = draft.source === 'new';
+  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
+  const sp = useShowPresses(baseOf(draft));
+  return (
+    <>
+      <div className={styles.head}>
+        <p className={cx(text.cap, styles.eyebrow)}>{W.showTitle}</p>
+        <h2 className={cx(text.d2, styles.title)} data-panel-title>
+          {draft.name}
+        </h2>
+        <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
+          {status}
+        </p>
+      </div>
+      <div className={styles.scroll}>
+        <form
+          className={styles.block}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name !== null && name.trim() && name.trim() !== draft.name) void sp.setShow({ name: name.trim() });
+          }}
+        >
+          <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
+        </form>
+        <div className={styles.block}>
+          <p className={cx(text.m, styles.blockName)} aria-hidden="true">
+            {W.loopsAtEnd}
+          </p>
+          <Choice<End>
+            label={W.loopsAtEnd}
+            options={[
+              { id: 'loop', label: W.endLoop },
+              { id: 'hold', label: W.endHold },
+              { id: 'stop', label: W.endStop },
+            ]}
+            equal
+            value={end}
+            disabled={reason}
+            onChange={(v) => void sp.setShow({ loop: v === 'loop', hold: v === 'hold' })}
+          />
+        </div>
+        <div className={styles.block}>
+          <p className={cx(text.m, styles.blockName)} aria-hidden="true">
+            {W.showSpeed}
+          </p>
+          <Choice<string>
+            label={W.showSpeed}
+            options={['0.5', '1', '2'].map((s) => ({ id: s, label: W.speedShort(Number(s)) }))}
+            equal
+            value={String(draft.speed)}
+            disabled={reason}
+            onChange={(v) => void sp.setShow({ speed: Number(v) })}
+          />
+        </div>
+        <div className={styles.actions}>
+          {/* Save while something of the opened show's closure is changed; else the status says it is saved. */}
+          {!fresh && !draft.gone && save.words && (
+            <Button tone="gray" size="md" icon="save" busy={busy} disabled={saveOff} error={waited?.on === 'save' ? waited.text : null} onPress={() => press()}>
+              {save.words}
+            </Button>
+          )}
+          <form
+            className={styles.saveNew}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (asNew.trim()) press(asNew.trim());
+            }}
+          >
+            <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
+            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} reasonElsewhere={!!save.held && (!!save.heldElsewhere || (!fresh && !draft.gone && !!save.words))} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
+              {W.saveNew}
+            </Button>
+          </form>
+          {draft.draft && (
+            <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void discard()}>
+              {W.discard(draft.name)}
+            </Button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Foot: "Put the show on the house", the one warm button, the only control
+ * in the editor whose press reaches the house. It puts on the show the
+ * editor was opened for (the root), at the saved version the engine's
+ * condition allows (closure.ts, putOnGate), never an inner show's; inside a
+ * show inside a show a line says which. While it cannot be pressed it says
+ * why: which shows to save first. A refusal that comes anyway (changed,
+ * unsaved, not_found) is said under it.
+ */
+export function Foot({ gate, rootName, inside, live }: { gate: PutOnGate; rootName: string; inside: boolean; live: string | null }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const why = live ?? (gate.ok ? null : gateWords(gate.why));
+  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
+  const root = useRootPresses();
+  return (
+    <div className={styles.foot} data-put-show>
+      {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
+      <Button
+        tone="primary"
+        icon="arrowup"
+        block
+        busy={busy}
+        changesLights
+        disabled={why}
+        error={error}
+        onPress={() => {
+          if (!gate.ok) return;
+          setBusy(true);
+          setError(null);
+          void root.putOn(gate.expect).then((o) => {
+            setBusy(false);
+            if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
+          });
+        }}
+      >
+        {W.putOn}
+      </Button>
+    </div>
+  );
+}
+
+/** gateWords says why Put on cannot be pressed. */
+function gateWords(w: PutOnWhy): string {
+  switch (w.kind) {
+    case 'gone':
+      return W.rootGone(w.show);
+    case 'new':
+      return W.newFirst;
+    case 'unsaved':
+      return W.saveFirstNamed(joinNames(w.names));
+    case 'unsaved-unknown':
+      return W.saveFirst;
+    case 'moved':
+      return W.movedFirst;
+    case 'problem':
+      return w.text;
+  }
+}

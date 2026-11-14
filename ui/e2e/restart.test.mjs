@@ -26,7 +26,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, goto, leave } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, within, goto, leave } from './harness.mjs';
 import { appliedDrawnInPage } from './houseDrawn.mjs';
 
 // On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
@@ -100,7 +100,7 @@ async function colored(page) {
   const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
   return page.evaluate(async (src) => {
     const img = new Image();
-    await new Promise((ok) => { img.onload = ok; img.src = 'data:image/png;base64,' + src; });
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('the picture\'s screenshot did not decode')); img.src = 'data:image/png;base64,' + src; });
     const c = new OffscreenCanvas(img.width, img.height);
     const g = c.getContext('2d');
     g.drawImage(img, 0, 0);
@@ -162,7 +162,9 @@ test('a try-on kept across screens; the server stopped and started again', { ski
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
         return looks.length && favs ? favs.getBoundingClientRect().top - looks.at(-1).getBoundingClientRect().bottom : null;
       };
-      for (let was = read(); ;) {
+      // Bounded (WP20 review 2, M3): a layout still moving after 600 frames fails, named.
+      for (let was = read(), n = 0; ; n++) {
+        if (n === 600) throw new Error(`the gap above Favorites still moving after 600 frames (${was})`);
         await new Promise((ok) => requestAnimationFrame(ok));
         const now = read();
         if (now === was) return now;
@@ -320,7 +322,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       for (let i = 0; i < 16; i++) {
         const s = await (await fetch(gs.url + '/api/ui/v1/sessions', { method: 'POST', body: JSON.stringify({ device: 'desktop', name: '' }) })).json();
         const ws = new WebSocket(gs.url.replace('http', 'ws') + '/api/ui/v1/ws?session=' + s.session);
-        await new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = fail; });
+        await within(null, `another session's socket ${i + 1}: its first message`, new Promise((ok, fail) => { ws.onmessage = ok; ws.onerror = () => fail(new Error(`another session's socket ${i + 1} failed`)); ws.onclose = () => fail(new Error(`another session's socket ${i + 1} closed first`)); }));
         others.push(ws);
       }
       link.up();
