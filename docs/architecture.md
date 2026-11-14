@@ -5339,6 +5339,13 @@ pages draw them.
   sender counts a frame still being sent when the next was ready as late
   for that controller (`Stats.Late`); the health topic carries both, and
   late frames this hour by controller.
+- **W5b.3. A controller's last figures are kept at every round of checks**
+  (T-power). The health topic's last figures for a controller that stops
+  answering (Power's "then") are those of its last check that answered,
+  kept by the once-a-second sample and at the end of every round of
+  checks (`output.RoundWatcher`), before that round's asks are answered;
+  a controller found down by the check after one that answered, with no
+  sample between, still has them.
 - **W6b.1. A moved path is this screen's draft on the server.**
   `travel.draft {travel, def}` (private, through the page's one sender,
   `paths/usePathSender.ts`, under the path's subject) sets it whole; the

@@ -166,7 +166,7 @@ func (f *fleet) requests() map[string][]string {
 }
 
 // healthRig is the large site on its fakes, checked every 20 ms.
-func healthRig(t *testing.T, data string) (*rig, *fleet) {
+func healthRig(t *testing.T, data string, opts ...rigOptions) (*rig, *fleet) {
 	t.Helper()
 	site := "../../examples/fictional-large"
 	f := newFleet(t, filepath.Join(site, "config"), largeSkipped)
@@ -178,7 +178,12 @@ func healthRig(t *testing.T, data string) (*rig, *fleet) {
 		return out, err
 	}
 	run := func(ctx context.Context, _ *app.App) error { return out.Run(ctx) }
-	r := newRig(t, rigOptions{site: "fictional-large", data: data, sink: sink, services: []app.Service{run}})
+	o := rigOptions{}
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	o.site, o.data, o.sink, o.services = "fictional-large", data, sink, []app.Service{run}
+	r := newRig(t, o)
 	return r, f
 }
 
@@ -558,5 +563,43 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 	f := u.healthTopic().controller(t, "shed-low").Frames
 	if f == nil || f.Late != 6 || f.LateHour != 4 {
 		t.Fatalf("shed-low's frames: %+v, want 6 late since the start and 4 in the hour", f)
+	}
+}
+
+// T-power: a controller answers a check, a screen is told so, and the next
+// check finds it down with no once-a-second sample between the two (the
+// hub's clock is manual here, so nothing samples but the test). Its figures
+// from the answered check are kept all the same, at the end of the round
+// that checked it (output.RoundWatcher), and said as then: the Power view's "Not answering: its figures are its last"
+// needs them (workshop.test.mjs, review 1, M5). Before T-power only the
+// sample kept them, and a check that answered less than a second before the
+// one that did not left the controller with no figures from before.
+func TestTheLastFiguresAreKeptWithNoSampleBetweenTwoChecks(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	r, f := healthRig(t, data, rigOptions{clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	u := r.uiOf()
+	topic := func(what string, ok func(ControllerHealth) bool) ControllerHealth {
+		t.Helper()
+		// Built again every 20 ms (the checks' own interval here), a recheck, not a deadline: the test's own timeout is the only one.
+		for {
+			if c := u.healthTopic().controller(t, "awning"); ok(c) {
+				return c
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	told := topic("awning answering", func(c ControllerHealth) bool { return c.Answers != nil && *c.Answers })
+	if told.Power == nil || !told.Power.Known {
+		t.Fatalf("awning answering, its figures: %+v", told.Power)
+	}
+	f.stop("awning")
+	c := topic("awning found down", func(c ControllerHealth) bool { return c.State == "not_answering" })
+	if c.Last == nil || c.Last.Power == nil || !c.Last.Power.Known {
+		t.Fatalf("awning not answering, with no sample since its last answered check: its last figures %+v; want the answered check's", c.Last)
+	}
+	if c.LastAnswered == nil || !c.Last.At.Equal(*c.LastAnswered) {
+		t.Errorf("its last figures at %v, want its last answered check's time %v", c.Last.At, c.LastAnswered)
 	}
 }

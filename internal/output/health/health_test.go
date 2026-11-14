@@ -265,6 +265,20 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 			t.Fatalf("no round of checks %s", what)
 		}
 	}
+	// OnRound is told after each round, before that round's asks are answered (T-power).
+	var told atomic.Int32
+	var answeredFirst atomic.Bool
+	var pending atomic.Pointer[<-chan struct{}]
+	m.OnRound(func() {
+		told.Add(1)
+		if p := pending.Load(); p != nil {
+			select {
+			case <-*p:
+				answeredFirst.Store(true)
+			default:
+			}
+		}
+	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
 	go func() { done <- m.Run(ctx) }()
@@ -282,7 +296,11 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 		t.Fatalf("checks after a minute's tick: %d", n)
 	}
 	answered := m.CheckNow()
+	pending.Store(&answered)
 	round("after CheckNow")
+	if told.Load() != 3 || answeredFirst.Load() {
+		t.Fatalf("OnRound told %d times (want a round's 3), the ask answered before it: %v", told.Load(), answeredFirst.Load())
+	}
 	select {
 	case <-answered:
 	default:

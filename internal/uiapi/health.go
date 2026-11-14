@@ -160,13 +160,7 @@ func (m *healthModel) sample() {
 			m.ctlMinute[id] += h.Late - prev
 		}
 		m.ctlLate[id] = h.Late
-		// The last good figures are taken when a check has just answered,
-		// and carry that check's time: between checks Glowstack does not
-		// know that it still answers (S1).
-		if h.Reachable != nil && *h.Reachable && h.LastSeen != nil && !h.LastSeen.Equal(m.seen[id]) {
-			m.seen[id] = *h.LastSeen
-			m.last[id] = &LastFigures{At: *h.LastSeen, Power: power[id], FPS: m.fps[id]}
-		}
+		m.keepLast(id, h, power[id])
 	}
 	// The minute's frames: late frames counted, the rate averaged.
 	if !m.at.IsZero() && late >= m.late {
@@ -193,6 +187,32 @@ func (m *healthModel) sample() {
 		m.minute, m.minLate, m.minFPS, m.minCount = now.Truncate(time.Minute), 0, 0, 0
 	}
 	m.at, m.late = now, late
+}
+
+// keepLast takes a controller's last good figures when a check has just
+// answered, carrying that check's time: between checks Glowstack does not
+// know that it still answers (S1). The once-a-second sample takes them, and
+// so does the end of every round of checks (roundDone, T-power): a check
+// that answered has its figures kept, so when the next check finds the
+// controller down they are said as then, whether or not a sample fell
+// between the two checks. Under m.mu.
+func (m *healthModel) keepLast(id string, h output.ControllerHealth, power *ControllerDraw) {
+	if h.Reachable != nil && *h.Reachable && h.LastSeen != nil && !h.LastSeen.Equal(m.seen[id]) {
+		m.seen[id] = *h.LastSeen
+		m.last[id] = &LastFigures{At: *h.LastSeen, Power: power, FPS: m.fps[id]}
+	}
+}
+
+// roundDone keeps each controller's last good figures at the end of a
+// round of checks (output.RoundWatcher; T-power).
+func (m *healthModel) roundDone() {
+	checks := healthOf(m.a)
+	power := powerOf(m.a)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, h := range checks {
+		m.keepLast(id, h, power[id])
+	}
 }
 
 // healthTopic is the health topic now.

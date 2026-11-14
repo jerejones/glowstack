@@ -165,6 +165,9 @@ type Monitor struct {
 	// asked are CheckNow's waiters for the next round to start: each is
 	// closed when that round is done.
 	asked []chan struct{}
+	// rounds are told when a round of checks is done, its results in
+	// Status, before that round's asks are answered (OnRound).
+	rounds []func()
 
 	// ticks, in a test, is the schedule Run waits on in place of a
 	// time.Ticker of the interval (the test sends each tick); checked is
@@ -181,6 +184,17 @@ func (m *Monitor) kicker() chan struct{} {
 		m.kick = make(chan struct{}, 1)
 	}
 	return m.kick
+}
+
+// OnRound has fn told after every round of checks Run makes, with the
+// round's results in Status, before CheckNow's asks of that round are
+// answered: the UI API keeps each controller's last good figures there,
+// so a check that answered has its figures kept whatever reads them later
+// (T-power). fn must not block.
+func (m *Monitor) OnRound(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rounds = append(m.rounds, fn)
 }
 
 // CheckNow asks Run for a round of checks at once, outside its schedule
@@ -245,6 +259,12 @@ func (m *Monitor) Run(ctx context.Context) error {
 		m.asked = nil
 		m.mu.Unlock()
 		m.Check(ctx)
+		m.mu.Lock()
+		rounds := slices.Clone(m.rounds)
+		m.mu.Unlock()
+		for _, fn := range rounds {
+			fn()
+		}
 		for _, a := range asked {
 			close(a)
 		}

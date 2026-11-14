@@ -77,6 +77,7 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/httpserver"
+	"github.com/jerejones/glowstack/internal/output"
 )
 
 const (
@@ -127,6 +128,10 @@ func Mount(opts Options) httpserver.Mount {
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
 		u.health = newHealthModel(a)
+		// Each controller's last good figures are kept when a round of checks ends, too (T-power).
+		if rw, ok := a.Sink().(output.RoundWatcher); ok {
+			rw.OnRound(u.health.roundDone)
+		}
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
 		a.WatchLibrary(u.watchLibrary)
