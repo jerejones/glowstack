@@ -1380,9 +1380,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
   const dragOnto = async (page, id, onto, { release = true } = {}) => {
     // Both where the pointer can reach them (a zone's row may be below an open zone's places): the target's top first.
     await page.locator(onto).evaluate((e) => e.scrollIntoView({ block: 'start' }));
-    const h = page.viewportSize()?.height ?? 900;
+    // The grip under the pointer, not only in the window: its panel scrolls, and a row above the panel's edge is
+    // drawn under what is above it.
+    const hit = () => page.locator(`[data-grip="${id}"]`).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !!at && e.contains(at);
+    });
     let g = await page.locator(`[data-grip="${id}"]`).boundingBox();
-    if (g.y < 0 || g.y + g.height > h) {
+    if (!(await hit())) {
       await page.locator(`[data-grip="${id}"]`).scrollIntoViewIfNeeded();
       g = await page.locator(`[data-grip="${id}"]`).boundingBox();
     }
@@ -1534,7 +1540,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       ];
       for (const [what, name, args] of changes) {
         const id = group.id;
-        const onto = before.find((g) => g !== id);
+        // A real move: onto the row above it, or for the first row onto the third (it would land after the second).
+        const at = before.indexOf(id);
+        const onto = at > 0 ? before[at - 1] : before[2];
+        assert.ok(onto, 'a row to drag it onto');
         const epoch = Number(await tree.getAttribute('data-epoch'));
         await paused(page, async () => {
           await dragOnto(page, id, `[data-move-row="${list}"][data-place="${onto}"]`, { release: false });
