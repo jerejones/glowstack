@@ -3191,7 +3191,12 @@ Numbered by slice, so slices built side by side never collide.
   it, top first, apart from the looks waiting on this screen, and its
   dimmers' levels; never what it shows (decision 20). Why is it dark?
   opens the light path for its strip; Choose chooses its place. Its words
-  are the desk's own (review 1, S1). The row's brightness strip steps a
+  are the desk's own (review 1, S1). Only the server's 404 says there is
+  no such light; another failure says it couldn't be read, with Read it
+  again; a read is shown only on the site's generation it was asked for
+  (`lightFor`; review 2, S2 and S3). Take off here that lets go of a
+  change waiting on that place only says so on the row's line, from the
+  reply's `dropped` (review 2, S1). The row's brightness strip steps a
   tenth with Shift and an arrow (`kit/range.ts`'s `shiftStep`, a completed
   step like the input's own; the key table's `ShiftArrow` column is the
   control's everywhere; review 1, S2).

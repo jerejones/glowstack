@@ -2591,6 +2591,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
       const known = await (await fetch(`${gs.url}/api/ui/v1/lights/${px}`)).json();
       assert.equal(new URL(page.url()).searchParams.get('for'), known.place, "the light's place chosen: Looks for it");
+      // Review 2, S2: a light that could not be read is not said to be absent; Read it again reads it.
+      const errs0 = seen.errors.length;
+      await page.route('**/api/ui/v1/lights/**', (r) => r.fulfill({ status: 503, body: 'held for the read' }));
+      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-panel="light"] [data-light-failed]');
+      assert.equal(await page.locator('#light-title').textContent(), 'This light couldn’t be read');
+      await page.unroute('**/api/ui/v1/lights/**');
+      // The forced 503 is this read's own, and nothing else went wrong while it held.
+      for (const e of seen.errors.splice(errs0)) assert.match(e, /503/, `only the forced failure: ${e}`);
+      await page.locator('[data-panel="light"]').getByRole('button', { name: 'Read it again' }).click();
+      await page.waitForFunction((t) => document.querySelector('#light-title')?.textContent === t, `${strip.name} · light 1`);
+      await page.locator('[data-panel="light"]').getByRole('button', { name: /^Choose / }).click();
+      await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
 
       // Review 2, M2: a hold on the house is the kit's one press, its timer the press's own. The reviewer's schedule:
       // down on a light, the window's blur, the release outside the picture; the page's time then moves on past the
