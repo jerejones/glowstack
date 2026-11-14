@@ -152,7 +152,9 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
   const rest = item && model.list && model.list.end === bar.text.length && bar.caret === bar.text.length && item.name.toLowerCase().startsWith(typed) ? item.name.slice(typed.length) : '';
 
   return (
-    <div className={styles.field} data-command-bar data-open={bar.open || undefined}>
+    // The key cap at the field's right end is the field's own drawing (data-cap), not a box laid over the input:
+    // the input is the whole pill and has the ring; the shortcut is said by aria-keyshortcuts.
+    <div className={styles.field} data-command-bar data-open={bar.open || undefined} data-cap={bar.open ? WORDS.esc : WORDS.ctrlK}>
       <Icon name="search" size={18} className={styles.glass} />
         <input
           ref={input}
@@ -163,6 +165,7 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
           aria-expanded={bar.open && model.items.length > 0}
           aria-controls={LIST_ID}
           aria-autocomplete="list"
+          aria-keyshortcuts="Control+K"
           {...(bar.open && model.hi >= 0 ? { 'aria-activedescendant': optionId(model.hi) } : {})}
           autoComplete="off"
           spellCheck={false}
@@ -190,7 +193,6 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
             </span>
           </span>
         )}
-      <kbd className={cx(text.m, styles.cap)}>{bar.open ? WORDS.esc : WORDS.ctrlK}</kbd>
     </div>
   );
 }
