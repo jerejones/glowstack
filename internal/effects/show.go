@@ -35,7 +35,10 @@ type Cue struct {
 	Reverse bool        // flip the cue's u
 	Blend   string      // onto the cues below; default over
 	Opacity float64     // 0–1
-	Params  map[string]any
+	// Brightness scales the cue's own light before it is blended (WP20b), as a layer's brightness scales its
+	// layer's; nil is 1, so a cue made without it is drawn as before.
+	Brightness *float64
+	Params     map[string]any
 }
 
 // ShowSpec is a show's timing.
@@ -114,6 +117,13 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		if c.Opacity < 0 || c.Opacity > 1 {
 			return nil, fmt.Errorf("show %q: cue %s: opacity %v is outside 0–1", id, c.Name, c.Opacity)
 		}
+		bright := 1.0
+		if c.Brightness != nil {
+			bright = *c.Brightness
+		}
+		if bright < 0 || bright > 1 {
+			return nil, fmt.Errorf("show %q: cue %s: brightness %v is outside 0–1", id, c.Name, bright)
+		}
 		if c.At < 0 || c.For < 0 || c.FadeIn < 0 || c.FadeOut < 0 {
 			return nil, fmt.Errorf("show %q: cue %s: times can't be negative", id, c.Name)
 		}
@@ -140,6 +150,7 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		bp.Name, bp.Default, bp.Doc = c.Name+".blend", c.Blend, "how "+c.Name+" blends onto the cues below"
 		d.Params = append(d.Params, bp,
 			render.Param{Name: c.Name + ".opacity", Type: render.TFraction, Default: c.Opacity},
+			render.Param{Name: c.Name + ".brightness", Type: render.TFraction, Default: bright, Doc: "how bright " + c.Name + "'s own light is"},
 			render.Param{Name: c.Name + ".at", Type: render.TDuration, Default: dur(c.At), Doc: "when " + c.Name + " starts"},
 			render.Param{Name: c.Name + ".for", Type: render.TDuration, Default: dur(c.For), Doc: "how long " + c.Name + " plays; 0 means to the end"},
 			render.Param{Name: c.Name + ".fade_in", Type: render.TDuration, Default: dur(c.FadeIn)},
@@ -262,6 +273,7 @@ type show struct {
 	timing []cueTiming
 	blend  []string
 	op     []float32
+	bri    []float32
 	rev    []bool
 
 	acc, pc []color.Color
@@ -284,12 +296,13 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	if ctx.Params != s.params {
 		s.params = ctx.Params
-		s.sub, s.timing, s.blend, s.op, s.rev = s.sub[:0], s.timing[:0], s.blend[:0], s.op[:0], s.rev[:0]
+		s.sub, s.timing, s.blend, s.op, s.bri, s.rev = s.sub[:0], s.timing[:0], s.blend[:0], s.op[:0], s.bri[:0], s.rev[:0]
 		for _, c := range s.cues {
 			s.sub = append(s.sub, v.Sub(c.Name))
 			s.timing = append(s.timing, timingOf(v, c.Name))
 			s.blend = append(s.blend, v.Enum(c.Name+".blend"))
 			s.op = append(s.op, float32(v.Fraction(c.Name+".opacity")))
+			s.bri = append(s.bri, float32(v.Fraction(c.Name+".brightness")))
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
 		}
 	}
@@ -339,8 +352,12 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		pc := s.pc[:len(g.pix)]
 		clear(pc)
 		s.fx[k].Render(&child, pc)
+		bri := s.bri[k]
 		for j, i := range g.src {
 			col := pc[j]
+			if bri != 1 {
+				col = col.Scale(bri) // the cue's own brightness, as the compositor scales a layer's
+			}
 			if g.gain != nil {
 				col.A *= g.gain[j]
 			}
@@ -627,7 +644,7 @@ func buildShow(get func(string) (*render.Def, bool), s *config.Show) (*render.De
 			errs = append(errs, config.Errorf(c.Pos, "show %s: no effect %q", s.ID, c.Effect))
 			continue
 		}
-		cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Params: c.Params}
+		cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Brightness: c.Brightness, Params: c.Params}
 		if c.Opacity != nil {
 			cue.Opacity = *c.Opacity
 		}

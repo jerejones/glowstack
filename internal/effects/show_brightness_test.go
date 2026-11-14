@@ -1,0 +1,79 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package effects
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jerejones/glowstack/internal/color"
+	"github.com/jerejones/glowstack/internal/config"
+)
+
+// A cue's brightness (WP20b) scales its own light before it is blended, as
+// a layer's brightness scales its layer's: half is half the light, in
+// linear terms; none is full, so a cue made without it is drawn as before.
+func TestShowCueBrightness(t *testing.T) {
+	s := newStrip(10, 1.0/60, 1)
+	half, zero := 0.5, 0.0
+	draw := func(cues []Cue, params map[string]any) color.Color {
+		t.Helper()
+		d, err := Show("b", "B", ShowSpec{Length: 10, Cues: cues})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]color.Color, len(s.pixels))
+		d.New().Render(s.showCtx(resolve(t, d, params, s.pitch), 1), out)
+		return out[3]
+	}
+	white := func(b *float64) Cue {
+		return Cue{Name: "w", Effect: Solid(), Opacity: 1, Brightness: b, Params: map[string]any{"color": "#ffffff"}}
+	}
+	full := draw([]Cue{white(nil)}, nil)
+	if !near(full, lin("#ffffff"), 1e-5) {
+		t.Fatalf("no brightness: %+v, want white as before", full)
+	}
+	if c := draw([]Cue{white(&half)}, nil); !near(c, full.Scale(0.5).WithAlpha(full.A), 1e-5) {
+		t.Fatalf("half: %+v, want half of %+v", c, full)
+	}
+	if c := draw([]Cue{white(&zero)}, nil); c.R != 0 || c.G != 0 || c.B != 0 {
+		t.Fatalf("zero: %+v, want no light", c)
+	}
+	// It is a parameter of the show's, as the cue's opacity is: set there, it is what is drawn.
+	if c := draw([]Cue{white(nil)}, map[string]any{"w.brightness": 0.5}); !near(c, full.Scale(0.5).WithAlpha(full.A), 1e-5) {
+		t.Fatalf("w.brightness 0.5: %+v", c)
+	}
+	// Over another cue it is the upper cue's light that is dimmed, before the blend: red under a half white, added.
+	red := Cue{Name: "r", Effect: Solid(), Opacity: 1, Params: map[string]any{"color": "#ff0000"}}
+	add := white(&half)
+	add.Blend = "add"
+	if c, want := draw([]Cue{red, add}, nil), lin("#ff0000"); !near(c, color.Color{R: want.R + full.R*0.5, G: full.G * 0.5, B: full.B * 0.5, A: 1}, 1e-5) {
+		t.Fatalf("red + half white: %+v", c)
+	}
+	for _, bad := range []float64{-0.1, 1.5} {
+		if _, err := Show("x", "x", ShowSpec{Cues: []Cue{white(&bad)}}); err == nil || !strings.Contains(err.Error(), "brightness") {
+			t.Errorf("brightness %v: err %v, want refused", bad, err)
+		}
+	}
+}
+
+// From the config: a show cue's brightness is the cue's; a cue without it is full.
+func TestRegisterShowsCueBrightness(t *testing.T) {
+	r := registry(t)
+	half := 0.5
+	if err := RegisterShows(r, []config.Show{{ID: "dim", Cues: []config.ShowCue{
+		{Name: "a", Effect: "solid", Brightness: &half},
+		{Name: "b", Effect: "solid"},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := r.Get("dim")
+	for name, want := range map[string]float64{"a.brightness": 0.5, "b.brightness": 1} {
+		p, ok := d.Param(name)
+		if !ok || p.Default != want {
+			t.Errorf("%s: %+v (%v), want default %v", name, p, ok, want)
+		}
+	}
+}
