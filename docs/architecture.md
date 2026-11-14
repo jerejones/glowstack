@@ -2412,6 +2412,27 @@ Numbered by slice, so slices built side by side never collide.
   there, says what could not apply, and the step goes. Nothing is kept
   outside the steps. The price: it asks even when the other change was
   reverted, and a Home Assistant dimmer write makes a dimmer undo ask.
+- **F5a.12a. Redo** (decision 33; package E-redo). Applying a step's
+  inverses, by an undo or a redo, replaces values; what each replaced is
+  kept as the step that takes it back (`run.inverse`): for a look taken
+  off, the look as it was with its key; for a look put back, the look; for
+  values, the values replaced; for a dimmer, its level; for a kept file's
+  entry, the entry its write replaced (a look, a show, a places value, a
+  timed look), read under the write's locks. An undo's goes on the
+  screen's redo list, a redo's back on its undo list, as a step of its
+  own: a new id, the undone step's footprint and a mark of its own,
+  registered at the command's commit with the rest. So a redo is an
+  ordinary step: `redo` names the newest entry (`step`, decision 19,
+  refused `changed` for another), asks first (`needs_confirm`) when
+  another source changed what it covers since the undo, and is applied by
+  the path an undo of its kind takes (the house's transaction, or the data
+  gate for a kept file, decision 25). This screen's next change of its own
+  (any step it registers that is not an undo or a redo) empties its redo
+  list; other screens' changes only mark. Several undos give several
+  redos, put back newest first. A redo says what the step its undo took
+  back did, as that command said it (`undoStep.did`, "Put White on
+  Porch"), in the mine topic (`redo`, `redo_step`) and the reply. Nothing
+  of it is on disk.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
