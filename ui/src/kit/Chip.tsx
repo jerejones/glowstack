@@ -14,7 +14,7 @@
 // every chip, and the browser scrolls the focused one into view. The fade
 // is a mask on the row, so it dims only the cut chip at the edge.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ToggleButton } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
@@ -32,13 +32,17 @@ export interface ChipProps extends Gated {
   demo?: Demo | undefined;
 }
 
+/** A row whose chips are one Tab stop (its chosen chip), the arrows moving between them (FX2, S26). */
+const Roving = createContext(false);
+
 /** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
   const { isDisabled, report, guard } = useGated(gate);
   const why = useSharedReason();
+  const roving = useContext(Roving);
   return (
     <Guarded guard={guard}>
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report('change', onChange), 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} excludeFromTabOrder={roving && !chosen} {...defined({ onChange: onChange && report('change', onChange), 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>
@@ -51,7 +55,7 @@ export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
  * draws one line under the whole row: a disabled row always says why,
  * since a pressed chip and a disabled one look alike without it.
  */
-export function ChipRow({ label, reason, children }: { label: string; reason?: string | null | undefined; children: ReactNode }) {
+export function ChipRow({ label, reason, roving = false, children }: { label: string; reason?: string | null | undefined; /** One Tab stop, the chosen chip, and the arrows between chips (a desk's filters, S26). Its chips are single choice. */ roving?: boolean; children: ReactNode }) {
   const scroller = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
@@ -94,15 +98,28 @@ export function ChipRow({ label, reason, children }: { label: string; reason?: s
             aria-label={label}
             {...defined({ 'aria-describedby': describedBy })}
             onScroll={measure}
+            {...(roving ? { onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => moveAmong(e, scroller.current) } : {})}
             style={vars({ '--fade-l': more.left ? '44px' : '0px', '--fade-r': more.right ? '44px' : '0px' })}
           >
-            {children}
+            <Roving.Provider value={roving}>{children}</Roving.Provider>
           </div>
           {more.right && <IconButton icon="right" label={`More ${label.toLowerCase()}`} className={cx(styles.arrow)} onPress={() => step(1)} />}
         </div>
       )}
     </Reasoned>
   );
+}
+
+/** moveAmong moves the keyboard along a roving row's chips: Left and Right one, Home and End to the ends. */
+function moveAmong(e: KeyboardEvent<HTMLDivElement>, row: HTMLElement | null): void {
+  if (!row || e.altKey || e.ctrlKey || e.metaKey) return;
+  const chips = [...row.querySelectorAll<HTMLElement>('button')].filter((c) => !c.hasAttribute('disabled'));
+  const at = chips.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? chips.length - 1 : null;
+  if (to === null) return;
+  e.preventDefault();
+  chips[Math.max(0, Math.min(chips.length - 1, to))]?.focus();
 }
 
 /** endChip is the first or last chip of a row that can take focus. */

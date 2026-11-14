@@ -2351,6 +2351,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       // S38 (FX2): a look on the house that a newer look covers everywhere is "On, hidden under …" in Looks, never
       // "On the house now" (the busy site has one: its house says which, by hidden_by).
       await within(page, 'Looks says a look covered everywhere is hidden', page.locator('[data-panel="looks"] [data-look]', { hasText: /On, hidden under / }).first().waitFor());
+      // S26 (FX2): the filter chips are one Tab stop, the chosen chip, and the arrows move along them.
+      const chipStops = await page.evaluate(() => [...document.querySelectorAll('[data-panel="looks"] [role="group"] button')].filter((b) => b.tabIndex >= 0).map((b) => b.textContent));
+      assert.equal(chipStops.length, 1, `one chip is a Tab stop: ${JSON.stringify(chipStops)}`);
+      await page.locator('[data-panel="looks"] [role="group"] button[aria-pressed="true"]').focus();
+      await page.keyboard.press('ArrowRight');
+      assert.notEqual(await page.evaluate(() => document.activeElement?.textContent), chipStops[0], 'Right moves to the next chip');
 
       const layer = async (id) => (await layers()).find((l) => l.id === id) ?? null;
       const mine = () => page.evaluate(() => window.glowstack.mine());
@@ -2388,6 +2394,8 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // E8 by the keys: the names are the stack's Tab stop; Down to the rows, Enter chooses, Right the bar's first place, the menu key, Enter on Take off here.
       await page.locator('[data-stack-names] [data-stop][tabindex="0"]').focus();
+      // S54 (FX2): with the keyboard on the names, the heading's line says how to reach the rows.
+      await within(page, "the names' keys said", page.locator('[data-stack] [data-names-keys]', { hasText: '↓ to the looks’ rows' }).waitFor());
       await page.keyboard.press('ArrowDown');
       assert.equal(await focused(), 'busy-11', 'Down from the names: the top row');
       await row('busy-01').focus();

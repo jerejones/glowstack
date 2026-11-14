@@ -747,7 +747,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   };
   const tops = rows.filter((r) => r.section === 'try');
   const title = trying ? WORDS.theStack : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
-  const line = trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
+  // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
+  const [onNames, setOnNames] = useState(false);
+  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -763,7 +765,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.cap, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain)} data-shrinks>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
           {line}
         </p>
         <span className={styles.grow} data-grow />
@@ -798,7 +800,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           </div>
           <div className={styles.win} data-win data-stack-scroller>
             {/* The stack's one Tab stop: the zones' and places' names, in their order, the arrows along them (D3a). */}
-            <div className={cx(styles.cols, styles.head)} data-stack-names role="group" aria-label={WORDS.columnsOf}>
+            <div
+              className={cx(styles.cols, styles.head)}
+              data-stack-names
+              role="group"
+              aria-label={WORDS.columnsOf}
+              onFocus={() => setOnNames(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOnNames(false);
+              }}
+            >
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
                   <button type="button" className={cx(text.cap, styles.zoneName, place === z.place && styles.chosenName)} tabIndex={stop === `z:${z.id}` ? 0 : -1} data-stop={z.from * 2} data-place={z.place} aria-current={place === z.place || undefined} onFocus={() => reveal(z.from)} onClick={() => onPlace(z.place)}>

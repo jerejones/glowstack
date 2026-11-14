@@ -28,6 +28,7 @@ export const WORDS = {
   discardWhy: 'Drop what is tried on here. Nothing on the house changes.',
   /** The stack. */
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
+  namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   theStack: 'The stack',
   /** The stack's heading while trying on (S9; stack.ts tryLine): the place, and what is on there now, by name. */

@@ -206,7 +206,7 @@ export const LooksPanel = memo(function LooksPanel({
       ) : (
         <>
           <div className={styles.chips}>
-            <ChipRow label={WORDS.showLooks}>
+            <ChipRow label={WORDS.showLooks} roving>
               {row.map((c) => (
                 <Chip key={c.key} chosen={c.key === filterKey(filter)} onChange={() => setChosen(c.filter)}>
                   {c.label}
