@@ -165,6 +165,18 @@ type Monitor struct {
 	// asked are CheckNow's waiters for the next round to start: each is
 	// closed when that round is done.
 	asked []chan struct{}
+	// rounds are told when a round of checks is done, its results in
+	// Status, before that round's asks are answered (OnRound). inRound is
+	// set while Run is in a round, from before its checks until every
+	// watcher in rounds, those registered meanwhile included, has been
+	// told; done counts the rounds finished.
+	rounds  []func()
+	inRound bool
+	done    int
+	// roundMu is held by Run for a whole round, and by OnRound while it
+	// tells a new watcher of the last finished round: no round's checks
+	// change Status while a watcher reads it as a finished round's.
+	roundMu sync.Mutex
 
 	// ticks, in a test, is the schedule Run waits on in place of a
 	// time.Ticker of the interval (the test sends each tick); checked is
@@ -181,6 +193,30 @@ func (m *Monitor) kicker() chan struct{} {
 		m.kick = make(chan struct{}, 1)
 	}
 	return m.kick
+}
+
+// OnRound has fn told after every round of checks Run makes, with the
+// round's results in Status, before CheckNow's asks of that round are
+// answered: the UI API keeps each controller's last good figures there,
+// so a check that answered has its figures kept whatever reads them later
+// (T-power). A watcher registered during a round is told at that round's
+// end; one registered between rounds is told at once of the last finished
+// round, with no round's checks running meanwhile; one registered before
+// any round, at the first (T-power review 1, M2). So a watcher misses no
+// answered round, however its registration and the rounds interleave. fn
+// must not block, and must not call OnRound.
+func (m *Monitor) OnRound(fn func()) {
+	m.mu.Lock()
+	m.rounds = append(m.rounds, fn)
+	in, finished := m.inRound, m.done > 0
+	m.mu.Unlock()
+	if in || !finished {
+		return // the round under way, or the first, tells it
+	}
+	// Between rounds: tell it of the last finished one, holding off the next round's checks while it reads.
+	m.roundMu.Lock()
+	defer m.roundMu.Unlock()
+	fn()
 }
 
 // CheckNow asks Run for a round of checks at once, outside its schedule
@@ -240,11 +276,27 @@ func (m *Monitor) Run(ctx context.Context) error {
 	defer stop()
 	for {
 		// The asks made before this round are answered by it; one made during it, by the next (its kick waits).
+		m.roundMu.Lock()
 		m.mu.Lock()
 		asked := m.asked
 		m.asked = nil
+		m.inRound = true
 		m.mu.Unlock()
 		m.Check(ctx)
+		// Every watcher, by its place in the list as it now stands, so one registered during the round is told too.
+		for i := 0; ; i++ {
+			m.mu.Lock()
+			if i >= len(m.rounds) {
+				m.inRound = false
+				m.done++
+				m.mu.Unlock()
+				break
+			}
+			fn := m.rounds[i]
+			m.mu.Unlock()
+			fn()
+		}
+		m.roundMu.Unlock()
 		for _, a := range asked {
 			close(a)
 		}

@@ -688,9 +688,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
   // Review 1, M5: a controller that stops answering after it answered keeps its last figures, and Power says so
   // wherever one is read: the desk's card and total (left out of now, said apart), the phone's rows and its words
-  // (worked out, not measured). Its own server: the large site's awning fake answers, then is stopped (fakewled's
-  // --stoppable, SIGUSR1), and Glowstack is asked for a round of checks at once (SIGUSR1 with --loopback), so nothing
-  // waits for the minute's check (its schedule is health_test.go's TestRunChecksAtStartEveryMinuteAndWhenAsked).
+  // (worked out, not measured). Its own server: a round of checks is asked for while the large site's awning fake
+  // answers, then the fake is stopped (fakewled's --stoppable, SIGUSR1), and another round is asked for at once
+  // (SIGUSR1 with --loopback), so nothing waits for the minute's check (its schedule is health_test.go's
+  // TestRunChecksAtStartEveryMinuteAndWhenAsked).
   test('review 1, M5: Power marks every last-known figure as then, and leaves it out of the total of now', { skip }, async () => {
     const own = await startGlowstack(undefined, { fakes: true });
     const ctx = await browser.newContext(DESK);
@@ -703,6 +704,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const card = page.locator('[data-controller="awning"]');
       await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
       assert.doesNotMatch(await card.innerText(), /then/);
+      // A card with figures is not a check that answered: a controller not yet checked shows its figures too. So a
+      // round of checks is asked for while awning answers; when it is done, its figures are kept (T-power: the end of
+      // every round keeps them, before the round's ask is answered), and only then is awning stopped.
+      await within(null, 'glowstack: a round of checks with awning answering, done', own.checkControllers());
+      assert.doesNotMatch(own.log(), /msg="controller unreachable" controller=awning/, 'awning answered that round');
       await within(null, 'fakewled: awning stopped', own.stopFakes());
       await within(null, 'glowstack: a round of checks asked for, done', own.checkControllers());
       // The round found awning down (Glowstack's own word for it), so what follows is the page's to show.
