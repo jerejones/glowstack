@@ -1420,6 +1420,13 @@ layer:
   since, it says so first. Changing where a WLED device's look is makes
   it the screen's.
 
+  Undo and Redo say what was done, the thing first: "Undo: Warm white
+  put on", then "Undone: Warm white put on Porch"; "Undo: Porch set to
+  70%". A redo says what it will apply. One adjustment of one control is one
+  step: the screen says which commands belong to it, as it does for a
+  drag (decision 36), and a command it does not group is a step of its
+  own.
+
   Redo puts back what this screen's undo took back. What it puts back
   is what the undo replaced, as it was then, not the original command
   again: if someone else had changed it in between and the undo was

@@ -295,6 +295,9 @@ func (i *undoItem) merge(later undoItem) {
 		if v.text == "" {
 			v.text = later.value.text
 		}
+		if v.moved != later.value.moved {
+			v.moved = "" // a group that moved more than one thing: its label reads the orders (E-words review 1, M1)
+		}
 		i.value = &v
 		return
 	}
@@ -1071,7 +1074,7 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, valueID(v))
 		// The same value, its footprint and its words: what taking this
 		// back says is what the step it was says (twice inverted).
-		inv = append(inv, undoItem{value: &valueItem{key: v.key, before: was, after: v.before, things: v.things, text: v.text}})
+		inv = append(inv, undoItem{value: &valueItem{key: v.key, before: was, after: v.before, things: v.things, text: v.text, moved: keptMoved(v, was), made: v.made}})
 	}
 	// Orders go back last, once the groups and names are.
 	var positions []*valueItem
