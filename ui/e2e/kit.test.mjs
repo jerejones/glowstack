@@ -1851,6 +1851,126 @@ describe('the controls kit', () => {
     }
   });
 
+  // K2f: a kit Menu's action from the keys. React Aria's line clicks itself on Enter's or Space's down (a script's
+  // click), which the guard refuses; the kit takes the key's own down, on the line it went down on (Overlays.tsx,
+  // Menu). Positive and negative, as WP18c's review asked (M1, N2): once per key, never on the key and its click;
+  // nothing on a repeat, under a held key on a new instance, on an unavailable menu, for an unrelated key or target,
+  // or for a script's click after the key or with none.
+  test('K2f: a menu line chosen by Enter or Space acts once; a repeat, an unrelated key, a later click, an inert or new menu, a bare script click do nothing', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const part = page.locator('[data-k2f-menu]');
+      await part.scrollIntoViewIfNeeded();
+      const opener = part.getByRole('button', { name: 'Keys for the lantern' });
+      const menu = page.getByRole('menu', { name: 'Keys for the lantern' });
+      const line = (name) => menu.getByRole('menuitem', { name });
+      const ran = () => page.evaluate(() => [...(window.__k2fRan ?? [])]);
+      const clear = () => page.evaluate(() => { window.__k2fRan = []; });
+      const opened = async () => {
+        await opener.focus();
+        await page.keyboard.press('Enter');
+        await within(page, 'the menu open, its first line focused', menu.waitFor());
+        await within(page, 'its first line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
+      };
+      const closed = () => within(page, 'the menu closed', menu.waitFor({ state: 'detached' }));
+      // A task the page runs after the key's whole dispatch: what it did by then is all it did.
+      const settled = () => page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
+
+      // Enter on the first line, Space on the second: each acts once, closes the menu and gives focus back.
+      await opened();
+      await page.keyboard.press('Enter');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one'], 'Enter: its line, once');
+      await within(page, 'focus back on its button', page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Keys for the lantern'));
+      await opened();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press(' ');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one', 'two'], 'Space: its line, once (not on its down and again on its up or click)');
+
+      // A line that cannot be done is off the arrows' path, so no key lands on it; and a keydown a script dispatches
+      // on a line is no one's.
+      await clear();
+      await opened();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      assert.notEqual(await page.evaluate(() => document.activeElement?.textContent ?? ''), 'Not nowIt cannot be done here', 'the arrows skip a disabled line');
+      await page.evaluate(() => {
+        for (const key of ['Enter', ' ']) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      });
+      await settled();
+      assert.deepEqual(await ran(), [], "a script's keydown on a line");
+
+      // An unrelated key's listener clicking a line, and Enter's own listener clicking another: a script's clicks.
+      await line(/First action/).focus();
+      await page.evaluate(() => {
+        const two = [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Second action/.test(e.textContent ?? ''));
+        window.__k2fUnrelated = (e) => { if (e.key === 'x' || e.key === 'Enter') two?.click(); };
+        document.addEventListener('keydown', window.__k2fUnrelated, true);
+      });
+      await page.keyboard.press('x');
+      await settled();
+      assert.deepEqual(await ran(), [], 'an unrelated key whose listener clicks a line grants nothing');
+      await page.keyboard.press('Enter');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one'], "Enter acts on the line it went down on, and its listener's click on another is refused");
+      await page.evaluate(() => document.removeEventListener('keydown', window.__k2fUnrelated, true));
+
+      // A key whose propagation a component stops, then a click after its dispatch; and a bare script click.
+      await clear();
+      await opened();
+      await page.evaluate(() => {
+        const one = document.activeElement;
+        one.addEventListener('keydown', (e) => e.stopPropagation(), { once: true });
+      });
+      await page.keyboard.down('ArrowDown');
+      await settled();
+      await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /First action/.test(e.textContent ?? ''))?.click());
+      await page.keyboard.up('ArrowDown');
+      await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Second action/.test(e.textContent ?? ''))?.click());
+      await settled();
+      assert.deepEqual(await ran(), [], 'a click after a stopped key, while it is held, and a script click with no key: refused');
+      assert.equal(await menu.count(), 1, 'and the menu is still open');
+
+      // Unavailable while open: its lines' keys do nothing.
+      await page.evaluate(() => window.__k2fOff(true));
+      await line(/First action/).focus();
+      await page.keyboard.press('Enter');
+      await settled();
+      assert.deepEqual(await ran(), [], 'an unavailable menu');
+      await page.evaluate(() => window.__k2fOff(false));
+      await page.keyboard.press('Escape');
+      await closed();
+
+      // A held Enter: its down opens the menu on its button; its repeats land on a line, then on a new instance's.
+      await clear();
+      await opener.focus();
+      await page.keyboard.down('Enter');
+      await within(page, 'the menu open under the held key', menu.waitFor());
+      await within(page, 'a line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
+      await page.keyboard.down('Enter'); // a repeat, on the line
+      await page.keyboard.down('Enter');
+      await page.evaluate(() => window.__k2fRemount());
+      await page.keyboard.down('Enter'); // a repeat, after the menu is drawn again
+      await page.keyboard.up('Enter');
+      await settled();
+      assert.deepEqual(await ran(), [], 'a repeat, and a repeat on the new instance, send nothing');
+
+      // A pointer's click on a line acts once, as before.
+      await opener.click();
+      await within(page, 'the menu open by the pointer', menu.waitFor());
+      await line(/Second action/).click();
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['two'], "a pointer's click: once");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes

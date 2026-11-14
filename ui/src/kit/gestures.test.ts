@@ -237,3 +237,25 @@ test('a guard inside another judges the click on its own, after the outer one ha
   assert.equal(g.clickOn(outer), true);
   assert.equal(g.clickOn(inner), false);
 });
+
+// K2f: a kit Menu runs a line's action for the key's own down (control.tsx, keyed), so a listener's click inside
+// that down's dispatch (refused, current then unmatched) changes nothing of the key's gesture or its permit.
+test("a key's gesture is the one its latest down began, whatever a click inside it left current", () => {
+  const { g, c } = rig();
+  g.keyDown('Enter', false);
+  const key = g.keyOf('Enter');
+  assert.ok(key && key.kind === 'key');
+  assert.equal(clicked(g, c, 'script'), false, "a listener's script click inside the down: refused");
+  assert.equal(g.current?.kind, 'unmatched', 'and it leaves current unmatched');
+  assert.equal(g.keyOf('Enter'), key, "the key's own gesture is unchanged");
+  assert.equal(g.judge(key, c), true, 'and it holds its permit');
+  g.keyDown('Enter', true);
+  assert.equal(g.keyOf('Enter'), key, 'a repeat is the same gesture');
+  g.keyUp('Enter');
+  g.keyDown('Enter', false);
+  assert.notEqual(g.keyOf('Enter'), key, 'a new down is a new gesture');
+  assert.equal(g.keyOf(' '), null, 'a key never pressed has none');
+  const off = rig(true);
+  off.g.keyDown('Enter', false);
+  assert.equal(off.g.judge(off.g.keyOf('Enter'), off.c), false, 'a key on an inert control has no permit');
+});

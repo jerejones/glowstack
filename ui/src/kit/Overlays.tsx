@@ -51,11 +51,38 @@ export interface MenuAction extends MenuWords {
 export function Menu({ label, title, actions, onAction, trigger = 'more', words, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined }) {
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
-  const { report, guard } = useGated(gate);
+  const { report, keyed: keyAct, guard } = useGated(gate);
   const action = report('action', onAction);
+  // The menu is open while it says so: a key's action closes it, as the library's own click would have.
+  const [open, setOpen] = useState(false);
+  /**
+   * K2f: Enter's or Space's down on a line is the kit's, never the library's. React Aria's item clicks itself on
+   * that down (a script's click), which the guard rightly matches to no pointer and refuses, so a menu chosen by
+   * the keys did nothing. Now the key's own down, on the line it went down on, is the action: run through the
+   * menu's report there and then, for the key's own gesture (useGated's keyed: the key's permit, judged at its down;
+   * the handler and offer committed then; never the gesture a listener's click inside the down left current), once
+   * (a repeat does nothing), and stopped before the line's own handler, so the library makes no click to act
+   * again. Nothing is kept for a later event: a click after the down, or one an unrelated key's listener makes,
+   * is a script's, and refused as before. A pointer's click and an assistive one (a trusted click with no key)
+   * reach the library's onAction as they did.
+   */
+  const keyed = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const line = e.target instanceof Element ? e.target.closest('[role^="menuitem"]') : null;
+    if (!line || !e.currentTarget.contains(line)) return;
+    e.preventDefault();
+    e.stopPropagation(); // the line's own handler (its click) never runs: this key is the kit's
+    // A person's key, once: a repeat does nothing, and a keydown a script dispatches is no one's.
+    if (e.repeat || !e.nativeEvent.isTrusted) return;
+    const id = line.getAttribute('data-key');
+    const a = m.items.find((x) => x.action.id === id)?.action;
+    if (!a || a.disabled || line.getAttribute('aria-disabled') === 'true') return;
+    setOpen(false);
+    keyAct(e.key, 'action', a.id); // the key's own gesture, kept at its down: a listener's click inside it changes nothing
+  };
   return (
     <Guarded guard={guard}>
-    <MenuTrigger>
+    <MenuTrigger isOpen={open} onOpenChange={setOpen}>
       {words ? (
         <Button tone="quiet" size="sm" icon={trigger} label={label}>
           {words}
@@ -66,6 +93,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
+          <div onKeyDownCapture={keyed} className={cx(styles.lines)}>
           <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => action(String(k))}>
             {m.items.map(({ action: a, line }) => (
               <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label}>
@@ -77,6 +105,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
               </MenuItem>
             ))}
           </AriaMenu>
+          </div>
         </GateRegion>
       </Popover>
     </MenuTrigger>

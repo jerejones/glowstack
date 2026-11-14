@@ -103,6 +103,11 @@ export interface Gestures {
   pointerLift(pointerId: number): void;
   keyDown(key: string, repeat: boolean): void;
   keyUp(key: string): void;
+  /**
+   * keyOf is the gesture a key's latest down began (its repeats are the same), whatever else ran since: a click a
+   * listener made inside that down's dispatch changes current, never this (K2f).
+   */
+  keyOf(key: string): Gesture | null;
   /** Focus entered a text field. */
   focusText(): void;
   click(trusted: boolean, detail: number): void;
@@ -200,6 +205,9 @@ export function createGestures(): Gestures {
       if (!repeat || !g) keys.set(key, (g = begin('key')));
       current = g;
       lastKey = { g, key, up: false };
+    },
+    keyOf(key) {
+      return keys.get(key) ?? null;
     },
     keyUp(key) {
       const g = keys.get(key) ?? begin('key');

@@ -161,6 +161,8 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   reason: string | null;
   why: string | null;
   report: Report;
+  /** Runs a reported name for a key's own down, from that down's handler (K2f): see keyed below. */
+  keyed: (key: string, name: string, ...a: unknown[]) => boolean;
   take: () => Taken;
   /** Claim the press of this pointerdown for an adapter and the settings it feeds (press.ts): it needs this control's permit. */
   claim: Claim;
@@ -248,6 +250,15 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   }, []);
   const touched = useCallback(() => presses?.touchmove(seen.current as Seen), []);
   const timer = useCallback((fn: () => void, ms: number) => presses?.timer(seen.current as Seen, fn, ms) ?? null, []);
+  // K2f: a report run for a key's own down, from that down's handler (the kit's Menu: Enter or Space on a line). Its
+  // gesture is the key's, as the document recorded its down (keyOf), not whatever a listener's click left current;
+  // the names and offers committed at that down are kept for it, and its permit is judged as any gesture's.
+  const keyed = useCallback((key: string, name: string, ...a: unknown[]): boolean => {
+    const g = gestures.keyOf(key);
+    if (!g) return false;
+    record.down(g);
+    return record.run(g, gestures.judge(g, seen.current as Seen), name, a);
+  }, [record]);
   const take = useCallback((): Taken => {
     const g = gestures.current;
     return (fn) => (...a) => {
@@ -260,6 +271,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
     reason: reasonElsewhere ? null : why,
     why,
     report,
+    keyed,
     take,
     claim,
     touched,
