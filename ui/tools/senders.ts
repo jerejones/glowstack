@@ -376,7 +376,7 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
     }
   }
   // Follow names from each region to what they are bound to.
-  const reached: Region[] = [];
+  const reached: (Region & { seed: Region })[] = [];
   const seen = new Set<Node>();
   const propSites = (comp: string, prop: string): Region[] => {
     const out: Region[] = [];
@@ -406,7 +406,7 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
     }
     return [];
   };
-  const work = [...seeds];
+  const work = seeds.map((r) => ({ ...r, seed: r }));
   while (work.length) {
     const r = work.pop()!;
     if (seen.has(r.node)) continue;
@@ -417,12 +417,12 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
       if (id.kind !== K.Identifier || !inside(id, r.node)) continue;
       const d = declOf(t, id);
       if (!d || inside(d.node, r.node)) continue;
-      for (const next of regionOf(d)) if (!seen.has(next.node)) work.push(next);
+      for (const next of regionOf(d)) if (!seen.has(next.node)) work.push({ ...next, seed: r.seed });
     }
   }
   for (const { t, call, key } of completed) {
     const r = reached.find((x) => x.file === t.file && inside(call, x.node));
-    if (r) at(t, call, `${key.split(' ')[2]} sends ${key.split(' ')[1]}, listed as a completed action, but a gesture's handler reaches it (from ${r.file}:${files.get(r.file)!.line(r.node)}): a gesture's values go through createSender or useLive (decision 27)`);
+    if (r) at(t, call, `${key.split(' ')[2]} sends ${key.split(' ')[1]}, listed as a completed action, but the gesture's handler at ${r.seed.file}:${files.get(r.seed.file)!.line(r.seed.node)} reaches it: a gesture's values go through createSender or useLive (decision 27)`);
   }
   return { problems, used };
 }

@@ -37,11 +37,11 @@ test("review 4's plants, each of which passed before (R4-M3), fail", () => {
   // listed-drag: a drag in the file of a listed action, unlisted by its function
   fails({ 'src/kit/Slider.tsx': SLIDER, 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import { Slider } from '../kit/Slider.tsx'; export function Probe(){return <Slider onChange={(v)=>act('look.change',{settings:{brightness:v}})}/>;}` }, /Probe sends look\.change with act\(\) outside/, { 'phone/Adjust.tsx look.change StaysOnRows': 'a press' });
   //   and listed by its own function: a range's change reaches it
-  fails({ 'src/kit/Slider.tsx': SLIDER, 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import { Slider } from '../kit/Slider.tsx'; export function Probe(){return <Slider onChange={(v)=>act('look.change',{settings:{brightness:v}})}/>;}` }, /Probe sends look\.change, listed as a completed action, but a gesture's handler reaches it/, { 'phone/Adjust.tsx look.change Probe': 'a press' });
+  fails({ 'src/kit/Slider.tsx': SLIDER, 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import { Slider } from '../kit/Slider.tsx'; export function Probe(){return <Slider onChange={(v)=>act('look.change',{settings:{brightness:v}})}/>;}` }, /Probe sends look\.change, listed as a completed action, but the gesture's handler at \S+ reaches it/, { 'phone/Adjust.tsx look.change Probe': 'a press' });
   // listed-repeat
   fails({ 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import {createPressRepeat} from '../kit/pressRepeat.ts'; export const repeat=createPressRepeat(()=>act('look.change',{}),take,clock);` }, /\(top\) sends look\.change with act\(\) outside/, { 'phone/Adjust.tsx look.change StaysOnRows': 'a press' });
   //   and listed: press-and-repeat's handler reaches it
-  fails({ 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import {createPressRepeat} from '../kit/pressRepeat.ts'; const tick = () => act('look.change',{}); export const repeat=createPressRepeat(tick,take,clock);` }, /tick sends look\.change, listed as a completed action, but a gesture's handler reaches it/, { 'phone/Adjust.tsx look.change tick': 'a press' });
+  fails({ 'src/phone/Adjust.tsx': `import {act} from '../api/client.ts'; import {createPressRepeat} from '../kit/pressRepeat.ts'; const tick = () => act('look.change',{}); export const repeat=createPressRepeat(tick,take,clock);` }, /tick sends look\.change, listed as a completed action, but the gesture's handler at \S+ reaches it/, { 'phone/Adjust.tsx look.change tick': 'a press' });
   // helper-definition
   fails({ 'src/phone/helper.ts': `import {act} from '../api/client.ts'; export const change = (v:number)=>act('look.change',{settings:{brightness:v}});` }, /change sends look\.change with act\(\) outside/);
   // alias-helper
@@ -72,11 +72,11 @@ test('a listed action handed to a gesture control through a prop, or through an 
   const swipe = `export function Swipe({ onAway }: { onAway: () => void }) { const h = useHeldValue(false, { send: (v, p) => p === true && v && onAway() }); return null; }`;
   const actions = { 'phone/Card.tsx look.take_off takeOff': 'a press' };
   fails({ 'src/kit/Swipe.tsx': swipe, 'src/phone/Card.tsx': `import { act } from '../api/client.ts'; import { Swipe } from '../kit/Swipe.tsx';
-export function Card({ id }: { id: string }) { const takeOff = () => act('look.take_off', { look: id }); return <Swipe onAway={takeOff} />; }` }, /takeOff sends look\.take_off, listed as a completed action, but a gesture's handler reaches it/, actions);
+export function Card({ id }: { id: string }) { const takeOff = () => act('look.take_off', { look: id }); return <Swipe onAway={takeOff} />; }` }, /takeOff sends look\.take_off, listed as a completed action, but the gesture's handler at \S+ reaches it/, actions);
   fails({ 'src/kit/Swipe.tsx': swipe, 'src/phone/Card.tsx': `import { act } from '../api/client.ts'; import { Swipe } from '../kit/Swipe.tsx';
 function useOff() { const takeOff = (id: string) => act('look.take_off', { look: id }); return { takeOff }; }
 function Row({ acts, id }: { acts: { takeOff: (id: string) => void }; id: string }) { return <Swipe onAway={() => acts.takeOff(id)} />; }
-export function Card() { const acts = useOff(); return <Row acts={acts} id="x" />; }` }, /takeOff sends look\.take_off, listed as a completed action, but a gesture's handler reaches it/, actions);
+export function Card() { const acts = useOff(); return <Row acts={acts} id="x" />; }` }, /takeOff sends look\.take_off, listed as a completed action, but the gesture's handler at \S+ reaches it/, actions);
   // The same action given only to a menu's press passes.
   const menu = check({ 'src/kit/Swipe.tsx': swipe, 'src/phone/Card.tsx': `import { act } from '../api/client.ts';
 export function Card({ id }: { id: string }) { const takeOff = () => act('look.take_off', { look: id }); return <Menu onAction={takeOff} />; }` }, actions);
