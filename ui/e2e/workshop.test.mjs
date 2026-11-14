@@ -407,7 +407,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.ok(parseFloat(await tag.evaluate((e) => getComputedStyle(e).fontSize)) >= 13, 'the tag is 13 px or more');
       await page.locator('[data-moved-chip]').waitFor();
       const save = page.getByRole('button', { name: 'Save', exact: true });
-      await within(page, 'Save, once the move is answered', page.locator('button:text-is("Save"):not([disabled]):not([aria-disabled="true"])').waitFor());
+      await within(page, 'Save, once the move is answered', page.waitForFunction(() => {
+        const b = [...document.querySelectorAll('[data-question] button')].find((x) => x.textContent === 'Save');
+        return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+      }));
       await save.click();
       const q = page.locator('[data-question="save"]');
       await q.waitFor();
