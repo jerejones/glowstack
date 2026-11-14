@@ -265,7 +265,10 @@ func House(l Lights, strips, dark int, why Reason) string {
 	if n := l.Dark(); n > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n)))
 	}
-	if unknown > 0 {
+	if unknown > 0 && why == StripNotWorking {
+		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
+		parts = append(parts, fmt.Sprintf("%s of %s are on strips that can't light yet", Count(unknown), Count(l.n)))
+	} else if unknown > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
 	}
 	s := capFirst(strings.Join(parts, "; "))
