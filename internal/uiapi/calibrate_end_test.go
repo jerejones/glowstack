@@ -284,3 +284,33 @@ func TestAScreensStartMustNameARevision(t *testing.T) {
 	}
 	r.send("cal.stop", CommandRequest{}, nil).must(t)
 }
+
+// The commands that skip the command locks are exactly cal.stop, and it
+// is one that may (WP17 review 3, S2): a calibration command (direct, no
+// house run), neither kept, nor a places or schedule one, nor private,
+// nor a screen's only. A command added to the set, or a change to its
+// shape, fails here before it can end up outside the transaction.
+func TestOnlyStopSkipsTheCommandLocks(t *testing.T) {
+	t.Parallel()
+	var ends []string
+	for name, c := range commandTable {
+		if !c.ends {
+			continue
+		}
+		ends = append(ends, name)
+		if c.direct == nil || c.run != nil || c.kept || c.places || c.sched || c.private || c.screen {
+			t.Errorf("%s skips the command locks but is not a plain calibration command: direct %v, run %v, kept %v, places %v, sched %v, private %v, screen %v",
+				name, c.direct != nil, c.run != nil, c.kept, c.places, c.sched, c.private, c.screen)
+		}
+	}
+	if len(ends) != 1 || ends[0] != "cal.stop" {
+		t.Errorf("the commands that skip the command locks are %v, want [cal.stop]", ends)
+	}
+	// And a ui's own table, which tests may change, starts as it.
+	r := newRig(t, rigOptions{live: true})
+	for name, c := range r.uiOf().commandTable {
+		if c.ends != (name == "cal.stop") {
+			t.Errorf("the ui's table: %s ends %v", name, c.ends)
+		}
+	}
+}
