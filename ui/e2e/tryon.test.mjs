@@ -1406,7 +1406,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Escape');
       await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
       assert.equal(await opener.evaluate((e) => e === document.activeElement), true, 'the keyboard is back on the picture');
-      assert.deepEqual(sent.slice(sentAtPanel), [], 'nothing was sent');
+      assert.deepEqual(sent.slice(sentAtPanel).filter((c) => c !== 'tryon.bar'), [], 'nothing but the bar\'s own try-on (a dim tries nothing on) was sent');
 
       // Review 1, S1: on the busy site (a long "goes on top of" note), the bar's list keeps three whole rows clear of its
       // fade at 1440 and 1024 px, and the row the arrows reach is scrolled into view.

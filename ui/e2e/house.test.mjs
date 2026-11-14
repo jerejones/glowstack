@@ -110,7 +110,7 @@ describe('the house', { concurrency: 1 }, () => {
       assert.equal(await canvas.isVisible(), true);
       // Its name, and a key reaching it: Reset view shows only once the view has moved, and the move is drawn.
       // At a desk the plain arrows walk the strips (WP10, D5; studio/walk.ts), so Shift and an arrow, the picture's own, move it.
-      assert.match(await canvas.getAttribute('aria-label'), /^The house, drawn from its lights\. Arrow keys walk the strips.*Shift and an arrow move the picture/);
+      assert.match(await canvas.getAttribute('aria-label'), /^The house, drawn from its lights\. Arrow keys walk the strips.*Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it/);
       const reset = page.getByRole('button', { name: 'Reset view' });
       assert.equal(await reset.count(), 0, 'no Reset view before the view moved');
       await canvas.focus();
