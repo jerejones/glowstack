@@ -78,7 +78,9 @@ describe('the try-on', { concurrency: 16 }, () => {
     busy(g.url);
     return g;
   });
-  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { return d1.gs[key]; } } } });
+  // D6's (aiming travel on the house, job O5): the large site, nothing on, no output; its own, since it saves a travel.
+  const d6 = ownServers(() => startGlowstack());
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { try { return d1.gs[key]; } catch { return d6.gs[key]; } } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
@@ -1525,6 +1527,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Escape');
         await lostNone.arrived;
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        // Its outcome read, so a refusal (a stale press under load) is said as one, not as the wait below running out.
         const changed = await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
         assert.equal(changed.kind, 'done', `the row's change: ${JSON.stringify(changed)}`);
         await page.waitForFunction((id) => { const l = window.glowstack.mine()?.tryon?.looks ?? []; return l.some((x) => x.bar) && l.some((x) => x.edit === id); }, second.id);
@@ -2915,4 +2918,212 @@ describe('the try-on', { concurrency: 16 }, () => {
   // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
   // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
   // with a new id, are each red there.
+
+  // D6, job O5: try a look on at a desk, turn its travel with the handle on the house, see the try-on follow, save the
+  // travel by name, put it on and find it on the phone. Each handle's rule is handles.test.ts's; this reads that the
+  // studio draws and wires them: a grip where its point projects, still there when the camera turns; a key and a drag
+  // each change the try-on (the one sender, decision 27); the path straight down's switch; Save this travel.
+  d6.test('D6, job O5: a handle on the house turns the try-on, stays on its strips as the camera moves, and the travel saved by name is on the phone', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const phoneCtx = await browser.newContext(VIEWPORTS[0]);
+    try {
+      await ctx.clock.install(); // this desk's clock, so a held answer's reads can stop it (paused)
+      const page = await ctx.newPage();
+      const seen = watch(page);
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await page.locator('[data-house="drawn"]').waitFor();
+      await page.locator('[data-look]').first().click();
+      await page.locator('[data-panel="settings"] [data-setting="mapping"]').waitFor();
+      // Ripple: a pin, on the site's radial travel's center.
+      await page.getByRole('radio', { name: /Ripple/ }).click();
+      const pin = page.locator('[data-handle="pin"]');
+      await pin.waitFor();
+      // Where the grip is drawn is where its point projects through the renderer, in the canvas's pixels.
+      const offBy = () =>
+        page.evaluate(() => {
+          const g = document.querySelector('[data-handle="pin"]');
+          const at = g.getAttribute('data-at').split(',').map(Number);
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const r = g.getBoundingClientRect();
+          const want = window.glowstack.house().project([at])[0];
+          return { dx: r.left + r.width / 2 - o.left - want.x, dy: r.top + r.height / 2 - o.top - want.y, x: want.x, y: want.y };
+        });
+      const before = await offBy();
+      assert.ok(Math.abs(before.dx) < 1 && Math.abs(before.dy) < 1, `the pin is drawn where its point is: ${JSON.stringify(before)}`);
+      // The camera turned (Ctrl and an arrow, the picture's own): the pin is redrawn where its point now is. Waited
+      // for as one reading of both, the drawn grip and its point's projection, which it returns (review 3, M1).
+      await page.locator('canvas').focus();
+      await page.keyboard.press('Control+ArrowRight');
+      const turned = await (
+        await page.waitForFunction((b) => {
+          const g = document.querySelector('[data-handle="pin"]');
+          const at = g?.getAttribute('data-at')?.split(',').map(Number);
+          if (!at) return null;
+          const w = window.glowstack.house().project([at])[0];
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const r = g.getBoundingClientRect();
+          const dx = r.left + r.width / 2 - o.left - w.x;
+          const dy = r.top + r.height / 2 - o.top - w.y;
+          // The camera has moved the point, and the grip is drawn where the point now projects.
+          return Math.hypot(w.x - b.x, w.y - b.y) > 2 && Math.abs(dx) < 1 && Math.abs(dy) < 1 ? { dx, dy, x: w.x, y: w.y } : null;
+        }, before)
+      ).jsonValue();
+      assert.ok(turned, 'turned, the pin is still on its point');
+      // A handle's change refused (review 3, M3): said under Travels, with its fix; the pin stays at the server's travel;
+      // the next change that is done clears it.
+      const startWords = await pin.getAttribute('aria-valuetext');
+      await commandAnswer(page, 'tryon.change', { refuse: { code: 'busy', text: 'This travel can\'t be changed now.', fix: 'Choose another point.' } });
+      await pin.focus();
+      await page.keyboard.press('ArrowRight');
+      const refusal = page.locator('[data-setting="mapping"] [data-travel-refused][role="alert"]');
+      await refusal.waitFor();
+      assert.equal(await refusal.innerText(), 'This travel can\'t be changed now. Choose another point.');
+      await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, startWords);
+      // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
+      const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
+      await pin.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => Array.isArray(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center));
+      const byKey = await center();
+      const k = JSON.parse(byKey);
+      // The grip redrawn where the key put it, before a pointer starts from it.
+      await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
+      await page.locator('[data-travel-moved]').waitFor();
+      assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
+      assert.equal(await refusal.count(), 0, 'a change that was done cleared the refusal');
+      // A drag moves it too, through its press (claimed at the grip's own pointer-down). Its first change's answer is
+      // held (review 3, M2): with it unanswered and the released value waiting behind it, Save this travel is disabled,
+      // with its reason; answered, it is pressable once the released value is answered and shown.
+      const saveTravel = page.getByRole('button', { name: 'Save this travel' });
+      const box = await pin.boundingBox();
+      const held = await commandAnswer(page, 'tryon.change', { hold: true });
+      await paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 80, box.y + 50, { steps: 5 });
+        await page.mouse.up();
+        await held.arrived;
+        assert.equal(await saveTravel.isDisabled(), true, 'Save this travel waits while the drag\'s changes are unanswered');
+        await held.release();
+        // Settled: nothing of the drag unanswered or waiting (Save pressable again, the panel's own mark), and the
+        // grip shows the server's value.
+        await page.waitForFunction(() => {
+          const b = [...document.querySelectorAll('[data-travel-moved] button')].find((x) => x.textContent === 'Save this travel');
+          return b && !b.disabled;
+        });
+      }, { live: true });
+      // The point and the pin's words, read together: one settled value (review 3, M1). Let go near a node, the pin
+      // snaps to it (handles.test.ts holds which); either way it says where it is.
+      const settled = await page.evaluate(() => ({
+        center: window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null,
+        said: document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext'),
+      }));
+      const moved = settled.center;
+      assert.notEqual(JSON.stringify(moved), byKey, 'the drag moved it');
+      const humanize = (id) => { const t = id.replace(/[_-]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+      assert.equal(settled.said, Array.isArray(moved) ? `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m` : `At ${humanize(moved)}`, 'the pin says where it is');
+      // Saved by name: the look travels along the saved travel, and the panel names it.
+      await page.getByRole('button', { name: 'Save this travel' }).click();
+      await page.getByLabel('Name for this travel').fill('Ripple from the yard');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('[data-travel-name]')?.textContent === 'Ripple from the yard');
+      const saved = await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping);
+      assert.equal(typeof saved, 'string', `the try-on travels along the saved travel: ${JSON.stringify(saved)}`);
+      // What was kept is the released value, the one the look carried (review 3, M2).
+      const kept = (await (await fetch(gs.url + '/api/ui/v1/site')).json()).travels.find((t) => t.id === saved);
+      assert.deepEqual(kept?.def?.center, moved, 'the saved travel holds the released point');
+      // The path straight down (the site's "falling", the Sweep tile's first): upright beside the house, its switch Down.
+      await page.getByRole('radio', { name: /Sweep/ }).click();
+      await page.locator('[data-handle="flip"]').waitFor();
+      assert.equal(await page.locator('[data-arrow]').getAttribute('data-arrow'), 'upright');
+      assert.equal(await page.locator('[data-handle="flip"]').innerText(), 'Down');
+      // A route (the site's fence walk): its points numbered; a tap on a strip adds it, Take the last strip off takes it back.
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === 'falling');
+      await page.getByRole('radio', { name: /Route/ }).click();
+      // Steps, not pills: points at one place share one pill that reads each step (review 3, S3).
+      const points = () => page.evaluate(() => [...document.querySelectorAll('[data-route-steps]')].reduce((n, e) => n + e.getAttribute('data-route-steps').split(',').length, 0));
+      await page.locator('[data-route-point="1"]').waitFor();
+      const drawn = await points();
+      const p1 = await page.locator('[data-route-point="1"]').boundingBox();
+      await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2); // the point is ink: the tap reaches the picture under it
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 2, drawn);
+      // The same strip again: added there and back, so its far end is a point twice, and its pill reads both steps.
+      await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2);
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 4, drawn);
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-route-steps]')].some((e) => e.getAttribute('data-route-steps').includes(',') && e.textContent.includes(', '))), 'a place twice on the route reads both steps');
+      await page.getByRole('button', { name: 'Take the last strip off' }).click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 2, drawn);
+      await page.getByRole('button', { name: 'Take the last strip off' }).click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n, drawn);
+      // The design's drawn cues (review 3, S1): a roofline's arrows along its path (its pieces from the server's solve),
+      // a sweep's wave fronts with its heading in degrees, an Around's curved arrow.
+      await page.getByRole('radio', { name: /Roofline/ }).click();
+      await page.locator('[data-path-arrow]').first().waitFor();
+      await page.locator('[data-travel-name]').click();
+      await page.locator('[data-panel="settings"]').getByText('Across the yard', { exact: true }).click();
+      await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
+      assert.match(await page.locator('[data-handle-label]').innerText(), /^Heading 0°/, 'a sweep along x is labeled with its heading');
+      await page.getByRole('radio', { name: /Around/ }).click();
+      await page.locator('[data-arc]').waitFor();
+      // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.
+      await page.locator('[data-travel-name]').click();
+      await page.locator('[data-panel="settings"]').getByText('Ripple from the yard', { exact: true }).click();
+      await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === id, saved);
+      const putting = page.waitForResponse((r) => r.url().includes('/do/tryon.put_on'));
+      await page.getByRole('button', { name: /^Put on/ }).click();
+      await (await putting).finished();
+      const on = (await layers()).find((l) => l.params?.mapping === saved);
+      assert.ok(on, `the look on the house travels along ${saved}`);
+      // On the phone: the look's Travels names the saved travel.
+      const phonePage = await phoneCtx.newPage();
+      await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
+      await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
+      // A narrower desk, as it loads (review 4, S1): a look chosen, then Sweep. The straight-down switch is on the
+      // picture, whole with its focus ring, and stands by its arrow: on it, or moved in beside it no further than its
+      // own inset. One reading, of the switch and its arrow's projection together.
+      const narrow = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+      try {
+        const np = await narrow.newPage();
+        await goto(np, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await np.locator('[data-house="drawn"]').waitFor();
+        await np.locator('[data-look]').first().click();
+        await np.getByRole('radio', { name: /Sweep/ }).click();
+        const sw = await (
+          await np.waitForFunction(() => {
+            const f = document.querySelector('[data-handle="flip"]');
+            if (!f) return null;
+            const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+            const b = f.getBoundingClientRect();
+            const css = getComputedStyle(f);
+            const ring = parseFloat(css.getPropertyValue('--focus-width')) + parseFloat(css.getPropertyValue('--focus-offset'));
+            const at = f.getAttribute('data-at').split(',').map(Number);
+            const arrow = window.glowstack.house().project([at])[0];
+            return {
+              ring,
+              left: b.left - ring - o.left,
+              top: b.top - ring - o.top,
+              right: o.right - (b.right + ring),
+              bottom: o.bottom - (b.bottom + ring),
+              dx: b.left + b.width / 2 - o.left - arrow.x,
+              dy: b.top + b.height / 2 - o.top - arrow.y,
+              arrow,
+              frame: { w: o.width, h: o.height },
+            };
+          })
+        ).jsonValue();
+        const r = JSON.stringify(sw);
+        assert.ok(sw.ring > 0, `the focus ring is read: ${r}`);
+        assert.ok(sw.left >= 0 && sw.top >= 0 && sw.right >= 0 && sw.bottom >= 0, `the switch is whole inside the picture: ${r}`);
+        assert.ok(Math.abs(sw.dx) <= 48.5 && Math.abs(sw.dy) <= 24.5, `the switch stands by its arrow: ${r}`);
+        assert.equal(await np.locator('[data-handle="flip"]').innerText(), 'Down');
+      } finally {
+        await narrow.close();
+      }
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the desk but the planted refusal');
+    } finally {
+      await ctx.close();
+      await phoneCtx.close();
+    }
+  });
 });

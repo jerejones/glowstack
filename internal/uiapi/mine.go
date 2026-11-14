@@ -112,6 +112,11 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		if tl.Values == nil {
 			tl.Values = tl.Settings
 		}
+		// The travel it moves along: the one it names, else its place's; "" while it carries one not saved (an
+		// inline mapping in its settings, which the studio's handles draw from).
+		if f.travel != "custom" {
+			tl.Travel = f.travel
+		}
 		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
 			tl.Pitch = L.Pitch
 			st := lookdesc.ReadSeeThrough(L.Def, L.Params, L.Common)

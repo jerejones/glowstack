@@ -258,10 +258,12 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 		if c, err := render.ResolveCommon(common, render.Env{Pitch: 1, Palettes: v.Palettes}); err == nil {
 			f.brightness = float64(c.Brightness)
 		}
-		if m, ok := params[render.ParamMapping].(string); ok && m != "" {
-			f.travel = m
-		} else if params[render.ParamMapping] != nil {
+		// The travel it moves along, as the renderer chooses it (engine.Engine.Travels: its own, or its place's when
+		// it names none, "" included); "custom" for one of its own not saved (an inline mapping).
+		if _, inline := params[render.ParamMapping].(map[string]any); inline {
 			f.travel = "custom"
+		} else if ts, _, err := v.Engine.Travels(&l); err == nil && len(ts) > 0 {
+			f.travel = ts[0]
 		}
 	}
 	if f.travel == "" {

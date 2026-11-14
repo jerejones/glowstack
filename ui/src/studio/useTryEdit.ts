@@ -101,7 +101,10 @@ export function panelSubject(subject: Subject): { kind: 'edit' | 'item'; id: str
  * destination is the subject open here (panelSubject's, decision 31), not an
  * argument; made once, as another subject is another panel.
  */
-export function useEditSender(line: Lines['line']): (values: Values, phase: Phase) => void {
+/** The panel's one path: a change, and whether nothing of it waits (paced, in flight or queued: Save this travel's gate, D6). */
+export type EditSet = ((values: Values, phase: Phase) => void) & { idle(): boolean };
+
+export function useEditSender(line: Lines['line']): EditSet {
   const open = useSubjectOf(['edit', 'item'], 'useEditSender');
   const [sender] = useState(() => {
     const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
@@ -124,7 +127,12 @@ export function useEditSender(line: Lines['line']): (values: Values, phase: Phas
   // The open panel's sender, for Discard (openPanel.ts); the panel goes (or its subject: another panel): what of a
   // gesture was not sent is retired, and an end let go of still goes. At commit (decision 29).
   useLayoutEffect(() => openPanel.hold(sender), [sender]);
-  return sender.set;
+  const [send] = useState(() => {
+    const f = ((values: Values, phase: Phase) => sender.set(values, phase)) as EditSet;
+    f.idle = () => sender.idle();
+    return f;
+  });
+  return send;
 }
 
 /** shownOf is what the panel shows of its subject: the server's values and brightness (the try-on item's, or the look's on the house). */
