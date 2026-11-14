@@ -20,7 +20,7 @@ import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
-import { heading, parentPath, ROUTES, tileOf, type Match } from '../app/routes.ts';
+import { heading, parentPath, ROUTES, tileOf, viewName, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
 import { Shape, Waiting } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
@@ -57,7 +57,7 @@ const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotL
 // The Workshop (W1, W2a): its own chunk, loaded when its tab is first opened.
 const Workshop = later(() => import('../workshop/Workshop.tsx').then((m) => m.Workshop), NotLoaded);
 const HealthDetail = later(() => import('../workshop/HealthDetail.tsx').then((m) => m.HealthDetail), NotLoaded);
-const PhoneWiring = later(() => import('../workshop/views/PhoneWiring.tsx').then((m) => m.PhoneWiring), NotLoaded);
+const PhoneViews = later(() => import('../workshop/views/PhoneViews.tsx').then((m) => m.PhoneViews), NotLoaded);
 const CalibrateScreen = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateScreen), NotLoaded);
 const CalibrateStrips = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateStrips), NotLoaded);
 const CalibrateProblem = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateProblem), NotLoaded);
@@ -150,10 +150,11 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
-        if (m.route.name === 'view' && m.params.view === 'wiring') {
+        if (m.route.name === 'view' && viewName(m.params.view ?? '')) {
           screen = (
             <Suspense fallback={<Shape kind="picture" />}>
-              <PhoneWiring key={loc.search} query={m.query} />
+              {/* One screen for every view, not keyed: switching views keeps the house and its camera. It sends nothing. */}
+              <PhoneViews view={m.params.view ?? 'wiring'} query={m.query} />
             </Suspense>
           );
           break;

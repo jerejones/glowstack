@@ -493,3 +493,70 @@ func TestTheHourOfFramesGoesByTheMinute(t *testing.T) {
 		t.Errorf("%d late frames in an hour of none", h.Frames.LateHour)
 	}
 }
+
+// WP16's figures: each strip's estimate by the output stage (the same
+// estimate as its output's, worked out from its own lights), each
+// output's draw fully on, and late frames by controller, since the start
+// and in the hour. On the large site, Shed low's four outputs each feed
+// one strip, so each strip's figure is its output's.
+func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Date(2026, 1, 1, 18, 0, 30, 0, time.UTC))
+	r := newRig(t, rigOptions{site: "fictional-large", manual: true, clock: clk})
+	r.push("shed-eave", "#ffffff")
+	r.frame()
+	clk.Advance(10 * time.Second) // past its fade
+	u := r.uiOf()
+	u.healthTopic() // asks the stage for strips' estimates on the next frame
+	r.frame()
+	h := u.healthTopic()
+	c := h.controller(t, "shed-low")
+	if c.Power == nil || !c.Power.Known || len(c.Power.Strips) != 4 {
+		t.Fatalf("shed-low's power: %+v", c.Power)
+	}
+	site := u.gens.get(r.a).site
+	for _, sd := range c.Power.Strips {
+		s := site.Strips[sd.Strip]
+		ctl := site.Controllers[s.Controller]
+		var out *OutputDraw
+		for _, o := range ctl.Outputs {
+			if int(s.First-ctl.First) == o.Start {
+				for i := range c.Power.Outputs {
+					if c.Power.Outputs[i].Output == o.Output {
+						out = &c.Power.Outputs[i]
+					}
+				}
+			}
+		}
+		if out == nil {
+			t.Fatalf("no output starts at strip %s", s.ID)
+		}
+		if sd.DrawnMA != out.DrawnMA || sd.DrawnMA <= float64(s.Lights) {
+			t.Errorf("strip %s draws %.0f mA, its output %d %.0f: want the same, and more than its idle current", s.ID, sd.DrawnMA, out.Output, out.DrawnMA)
+		}
+		if want := float64(s.Lights) * (12 + 12 + 12 + 1); out.FullMA != want {
+			t.Errorf("output %d fully on: %.0f mA, want %.0f", out.Output, out.FullMA, want)
+		}
+	}
+	// Late frames by controller: what the sender counts, since the start and in the hour.
+	rec := r.sent
+	report := func(late uint64) {
+		rec.mu.Lock()
+		rec.checks = map[string]output.ControllerHealth{"shed-low": {Sending: true, Late: late}}
+		rec.mu.Unlock()
+	}
+	u.health.mu.Lock()
+	u.health.now = clk.Now
+	u.health.mu.Unlock()
+	report(2)
+	u.health.sample()
+	report(5)
+	clk.Advance(time.Minute)
+	u.health.sample() // 3 late in the minute that ended
+	report(6)
+	u.health.sample() // 1 in this one
+	f := u.healthTopic().controller(t, "shed-low").Frames
+	if f == nil || f.Late != 6 || f.LateHour != 4 {
+		t.Fatalf("shed-low's frames: %+v, want 6 late since the start and 4 in the hour", f)
+	}
+}
