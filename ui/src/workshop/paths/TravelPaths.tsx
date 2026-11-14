@@ -340,7 +340,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           onOverlay={setOverlay}
           overlay={(project) => {
             const el = box.current?.querySelector('canvas');
-            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null, noWords: true };
+            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null, fewWords: true, side };
             const saved = moved && savedAt ? project([[savedAt.x, savedAt.y, savedAt.z]])[0] : null;
             return (
               <>

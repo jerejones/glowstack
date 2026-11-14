@@ -96,6 +96,10 @@ export interface OverlayArgs {
   nearer?: ((p: Vec) => boolean) | undefined;
   /** Leave out the start's pin and the words: the page draws the path's own handle and its label (Travel paths). */
   noWords?: boolean | undefined;
+  /** Only the words that say which end is which (the start, the end, a lap): Travel paths, where the handle is moved (review 1, S8). */
+  fewWords?: boolean | undefined;
+  /** Which picture this is, for "None of this path shows from the front" (review 1, S8). */
+  side?: 'front' | 'back' | undefined;
 }
 
 /** A view as the pages draw it. */
@@ -266,7 +270,7 @@ export function travelParts(input: ViewInput): ViewParts {
       { id: 'arrow', mark: <KeyMark kind="arrow" />, text: 'The way a pattern travels' },
       ...(together ? [{ id: 'together', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'No arrow: lit together' }] : []),
       ...(pv.start ? [{ id: 'pin', mark: <KeyMark kind="pin" />, text: pv.kind === 'angular' ? 'The middle the path goes around, and where a lap starts' : 'Where the path starts' }] : []),
-      ...((pv.gaps ?? []).length ? [{ id: 'gap', mark: <KeyMark kind="gap" />, text: 'A gap the pattern crosses in step, with its length when it is 1 m or more' }] : []),
+      ...((pv.gaps ?? []).length ? [{ id: 'gap', mark: <KeyMark kind="gap" />, text: `A gap the pattern crosses in step, with its length when it is ${pathMeters(1)} or more` }] : []),
       ...((pv.joins ?? []).length ? [{ id: 'join', mark: <KeyMark kind="join" />, text: 'Two strips joined: the same distance on both' }] : []),
       ...(wiredOff ? [{ id: 'off', mark: <KeyMark kind="hair" />, text: 'Not on this path' }] : []),
       ...(dashedOff || strips.some((s, k) => s.condition === 'not_wired' && reached.has(k)) ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet' }] : []),
@@ -410,9 +414,13 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
   const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
   const pieces = pv.pieces ?? [];
   const ends = a.project(pieces.flatMap((p) => [v(p.from), v(p.to), v(p.mid)]));
-  const ms = a.noWords ? [] : marks(pv);
+  const ms = a.noWords ? [] : marks(pv).filter((m) => !a.fewWords || m.kind === 'start' || m.kind === 'end' || m.kind === 'lap');
   const at = a.project(ms.map((m) => v(m.at)));
-  const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: m.kind === 'start' ? -1 : i }));
+  // Behind the house from this picture (the other's camera is nearer it): its words are gray, and give way to the others (review 1, S8).
+  const behind = (p: { x: number; y: number; z: number }) => !!a.nearer && !a.nearer(v(p));
+  const back = ms.map((m) => behind(m.at));
+  const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: (back[i] ? 1000 : 0) + (m.kind === 'start' ? -1 : i) }));
+  const noneShows = !!a.nearer && pieces.length > 0 && pieces.every((p) => behind(p.mid));
   const keep = keepApart(boxes);
   const start = pv.start && !a.noWords ? a.project([v(pv.start)])[0]! : null;
   const lap = pv.lap_line && pv.lap_line.length === 2 ? a.project(pv.lap_line.map(v)) : null;
@@ -441,7 +449,8 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
           </g>
         )}
       </svg>
-      {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind}>{m.text}</Pill> : null))}
+      {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind} behind={back[i]!}>{m.text}</Pill> : null))}
+      {noneShows && <p className={cx(text.m, styles.noneShows)} data-none-shows>None of this path shows from the {a.side ?? 'this side'}: it is behind the house here.</p>}
     </>
   );
 }
@@ -883,7 +892,7 @@ export function powerParts(input: ViewInput): ViewParts {
 /** Each output's figure where it begins, a bolt where its limit holds it back, gray where it is behind the house. */
 function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers'>; a: OverlayArgs }) {
   if (!a.position) return null;
-  const items: { id: string; text: string; held: boolean; at: ScreenPoint }[] = [];
+  const items: { id: string; text: string; held: boolean; at: ScreenPoint; behind: boolean }[] = [];
   // A last figure is said as then on the house too (review 1, M5).
   for (const c of h.controllers) {
     const d = drawOf(c);
@@ -894,10 +903,10 @@ function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers
       const pos = od ? a.position(meta.first + o.start) : null;
       if (!od || !pos) continue;
       const at = a.project([pos])[0]!;
-      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: d.then ? `${amps(od.drawn_ma)} then` : amps(od.drawn_ma), held: od.held, at });
+      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: d.then ? `${amps(od.drawn_ma)} then` : amps(od.drawn_ma), held: od.held, at, behind: !!a.nearer && !a.nearer(pos) });
     }
   }
-  const boxes = items.map((it, i) => ({ x: it.at.x - pillWidth(it.text) / 2, y: it.at.y - PILL_H - 8, w: pillWidth(it.text) + (it.held ? 18 : 0), h: PILL_H, order: i }));
+  const boxes = items.map((it, i) => ({ x: it.at.x - pillWidth(it.text) / 2, y: it.at.y - PILL_H - 8, w: pillWidth(it.text) + (it.held ? 18 : 0), h: PILL_H, order: (it.behind ? 1000 : 0) + i }));
   const keep = keepApart(boxes);
   return (
     <>
@@ -905,7 +914,7 @@ function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers
         {items.map((it, i) => <circle key={i} cx={it.at.x} cy={it.at.y} r={3.5} className={styles.outStart} />)}
       </svg>
       {items.map((it, i) => (keep[i] ? (
-        <Pill key={it.id} x={it.at.x} y={it.at.y - PILL_H / 2 - 10} kind="output">
+        <Pill key={it.id} x={it.at.x} y={it.at.y - PILL_H / 2 - 10} kind="output" behind={it.behind}>
           {it.held && <Bolt size={14} />}
           {it.text}
         </Pill>

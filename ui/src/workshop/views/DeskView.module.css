@@ -142,7 +142,8 @@
   gap: var(--space-16);
 }
 
-@media (min-width: 1280px) {
+/* Side by side from 960 px: stacked, the two pictures pushed the key and the list a long way down (review 1, S8). */
+@media (min-width: 960px) {
   .houses {
     grid-template-columns: 1fr 1fr;
   }
