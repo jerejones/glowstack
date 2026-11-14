@@ -136,6 +136,8 @@ interface Tok {
   n?: number;
   unit?: 'min' | 'h';
   pin?: Pin;
+  /** A small word typed whole (on, for, at, to, until, the): part of a name that has it, or dropped between names. */
+  small?: boolean;
 }
 
 const UNITS: Record<string, 'min' | 'h'> = {
@@ -217,15 +219,24 @@ const wordsOf = (name: string) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).fi
 
 /** fit says whether each typed word starts a different word of the name (any order), and whether all are the name in full. */
 export function fit(typed: readonly string[], name: readonly string[]): { fits: boolean; full: boolean } {
+  return fitWords(typed.map((w) => ({ w, small: false })), name);
+}
+
+/**
+ * fitWords is fit for the words of a piece, whose small words (typed whole) must each be a word of the name
+ * itself. A name is typed in full when each of its words but the small ones is typed whole: "lanterns drifting
+ * past far cart gate" is that name in full, with or without its "the" (review 1, M3).
+ */
+function fitWords(typed: readonly { w: string; small?: boolean | undefined }[], name: readonly string[]): { fits: boolean; full: boolean } {
   const match = (eq: boolean): boolean => {
     const used = new Array<boolean>(name.length).fill(false);
     const go = (i: number): boolean => {
       if (i === typed.length) return true;
-      const t = typed[i] as string;
+      const t = typed[i] as { w: string; small?: boolean | undefined };
       for (let j = 0; j < name.length; j++) {
         if (used[j]) continue;
         const n = name[j] as string;
-        if (eq ? n === t : n.startsWith(t)) {
+        if (eq || t.small ? n === t.w : n.startsWith(t.w)) {
           used[j] = true;
           if (go(i + 1)) return true;
           used[j] = false;
@@ -237,7 +248,8 @@ export function fit(typed: readonly string[], name: readonly string[]): { fits: 
   };
   if (typed.length === 0 || typed.length > name.length) return { fits: false, full: false };
   const fits = match(false);
-  return { fits, full: fits && typed.length === name.length && match(true) };
+  const full = fits && match(true) && name.every((n) => SMALL.has(n) || typed.some((t) => t.w === n));
+  return { fits, full };
 }
 
 interface Entry {
@@ -264,10 +276,14 @@ function entries(names: Names): Entry[] {
 
 interface Run {
   toks: Tok[];
-  /** Right after "on": a place only. */
+  /** Right after an "on" (across a time or a level): its first name is a place only. */
   place: boolean;
-  /** The "on" before it, to ignore on a second reading. */
-  onAt: number;
+}
+
+/** A piece of a run: its words, small ones inside it included, and whether an "on" came right before it. */
+interface Cut {
+  toks: Tok[];
+  place: boolean;
 }
 
 interface Filter {
@@ -374,32 +390,29 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
     if (t.kind === 'word' && t.w === 'until') fault(t, 'Until when? Type until 10pm or until 22:00.');
   }
 
-  // Step 4: small words out; what is left is runs.
+  // Step 4: what is left is runs, broken by a time, a level or a fixed name. A small word typed whole stays in its
+  // run, marked: it is part of a name that has that word, or it is dropped between two names (review 1, M3).
   const runs: Run[] = [];
   let cur: Run | null = null;
-  let afterOn = -1;
+  let lastOn = false;
   for (const t of rest) {
     if (gone.has(t) || t.kind === 'clock') {
       cur = null;
       continue;
     }
-    if (t.kind === 'word' && SMALL.has(t.w)) {
-      cur = null;
-      afterOn = t.w === 'on' ? t.start : -1;
-      continue;
-    }
     if (t.kind === 'pin') {
-      runs.push({ toks: [t], place: false, onAt: -1 });
+      runs.push({ toks: [t], place: false });
       cur = null;
-      afterOn = -1;
+      lastOn = false;
       continue;
     }
+    if (t.kind === 'word' && SMALL.has(t.w)) t.small = true;
     if (!cur) {
-      cur = { toks: [], place: afterOn >= 0, onAt: afterOn };
+      cur = { toks: [], place: lastOn };
       runs.push(cur);
-      afterOn = -1;
     }
     cur.toks.push(t);
+    lastOn = !!t.small && (t.w === 'on' || (t.w === 'the' && lastOn));
   }
 
   // What each act may name.
@@ -417,7 +430,11 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
   // A word no name of the kinds looked for starts: the red line names it and the kind.
   const lookWord = act === 'takeOff' ? 'look on the house' : 'look';
   for (const r of runs) {
+    let onBefore = r.place;
     for (const t of r.toks) {
+      const afterOn = onBefore;
+      onBefore = !!t.small && (t.w === 'on' || (t.w === 'the' && onBefore));
+      if (t.small) continue;
       if (t.kind === 'pin') {
         // A name fixed by Tab is read by its id and nothing else (review 1, M2): when that id is gone (a reload
         // took the place or the look away, the look came off the house) or is not a kind this act reads, it is a
@@ -433,7 +450,7 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
       // A look that is not on, or a look given to dim: said below, by what it is.
       if ((act === 'takeOff' || act === 'dim') && any((e) => e.kind === 'look')) continue;
       if (t.kind === 'num') fault(t, `${t.w} what? Type ${t.w} min or ${t.w}%.`);
-      else if (r.place || act === 'dim') fault(t, `No place starts with ${quote(t.w)}.`);
+      else if (afterOn || act === 'dim') fault(t, `No place starts with ${quote(t.w)}.`);
       else fault(t, `No ${may.look ? `${lookWord} or place` : 'place'} starts with ${quote(t.w)}.`);
     }
   }
@@ -445,14 +462,14 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
     const key = `${toks[0]?.start}-${toks[toks.length - 1]?.end}-${placeOnly}-${kindsOK.tag}`;
     const hit = cache.get(key);
     if (hit) return hit;
-    const typed = toks.map((t) => t.w);
+    const typed = toks.map((t) => ({ w: t.w, small: t.small }));
     const start = (toks[0] as Tok).start;
     const end = (toks[toks.length - 1] as Tok).end;
     const out: Piece[] = [];
     const seen = new Set<string>();
     for (const e of all) {
       if (!kindsOK.ok(e) || (placeOnly && e.kind !== 'place')) continue;
-      const f = e.whole ? { fits: typed.length === 1 && typed[0] === e.words[0], full: true } : fit(typed, e.words);
+      const f = e.whole ? { fits: typed.length === 1 && typed[0]?.w === e.words[0], full: true } : fitWords(typed, e.words);
       if (!f.fits) continue;
       const k = `${e.kind}:${e.id}`;
       const was = out.findIndex((p) => `${p.kind}:${p.id}` === k);
@@ -478,28 +495,33 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
         if (e) pinned.push({ start: p.start, end: p.end, kind: e.kind, id: e.id, name: e.name, full: true });
       } else loose.push(r);
     }
-    // Every way to cut the runs into pieces, no more than limit in all.
-    const cuts: Tok[][][] = [];
-    const cut = (ri: number, acc: Tok[][]) => {
+    // Every way to cut the runs into pieces, no more than limit in all. A piece starts and ends on a word that
+    // is not small; a small word between pieces is dropped, and an "on" dropped (with any "the" after it) makes the
+    // next piece a place only.
+    const cuts: Cut[][] = [];
+    const cut = (ri: number, acc: Cut[]) => {
       if (acc.length + pinned.length > limit) return;
       if (ri === loose.length) {
         cuts.push(acc);
         return;
       }
-      const toks = (loose[ri] as Run).toks;
-      const parts = (from: number, got: Tok[][]) => {
+      const run = loose[ri] as Run;
+      const toks = run.toks;
+      const parts = (from: number, got: Cut[], onBefore: boolean) => {
+        if (acc.length + got.length + pinned.length > limit) return;
         if (from === toks.length) return cut(ri + 1, [...acc, ...got]);
-        for (let to = from + 1; to <= toks.length; to++) {
-          if (acc.length + got.length + 1 + pinned.length > limit) return;
-          parts(to, [...got, toks.slice(from, to)]);
+        const t = toks[from] as Tok;
+        if (t.small) return parts(from + 1, got, t.w === 'on' || (t.w === 'the' && onBefore));
+        for (let to = from; to < toks.length; to++) {
+          if ((toks[to] as Tok).small) continue;
+          parts(to + 1, [...got, { toks: toks.slice(from, to + 1), place: onBefore }], false);
         }
       };
-      parts(0, []);
+      parts(0, [], run.place);
     };
     cut(0, []);
-    const placeRun = (toks: Tok[]) => useOn && loose.some((r) => r.place && r.toks.includes(toks[0] as Tok));
     for (const c of cuts) {
-      const options = c.map((toks) => candidates(toks, placeRun(toks), kindsOK));
+      const options = c.map((x) => candidates(x.toks, useOn && x.place, kindsOK));
       if (options.some((o) => o.length === 0)) continue;
       const pick = (k: number, acc: Piece[]) => {
         if (k === options.length) {
@@ -517,7 +539,8 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
   };
 
   let found = readings(true, allowed, 2);
-  if (found.length === 0 && runs.some((r) => r.place)) found = readings(false, allowed, 2);
+  // The words after an "on" read as no place: read again with that "on" ignored.
+  if (found.length === 0) found = readings(false, allowed, 2);
 
   if (found.length === 0) {
     // No reading. Say why, about the first fault by position.

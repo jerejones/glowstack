@@ -237,6 +237,16 @@ const TABLE: [string, string][] = [
   // Punctuation is ignored; case does not matter.
   ['Hearth, on Shed!', 'put Hearth glow on Shed'],
   ['UNDO', 'undo'],
+  // Review 1, M3: the large site's literal names, typed whole with their small words, a look and a place together.
+  // A name keeps its identity across the small words it has; one look, one place and asking are unchanged.
+  ['lanterns drifting past the far cart gate on far west fence sections past the cart gate', 'put Lanterns drifting past the far cart gate on Far west fence sections past the cart gate'],
+  ['far west fence sections past the cart gate lanterns drifting past the far cart gate', 'put Lanterns drifting past the far cart gate on Far west fence sections past the cart gate'],
+  ['lanterns drifting past the far cart gate on under the porch roof for 10 min', 'put Lanterns drifting past the far cart gate on Under the porch roof for 10 min'],
+  ['put on lanterns drifting past the far cart gate', 'put Lanterns drifting past the far cart gate on Everything (everything)'],
+  ['hearth glow on the far west fence sections past the cart gate', 'put Hearth glow on Far west fence sections past the cart gate'],
+  ['lanterns on the lane on the shed', 'put Lanterns on the lane on Shed'],
+  ['lanterns on porch', 'ask: Which lanterns? Lanterns drifting past the far cart gate | Lanterns on the lane'],
+  ['lanterns drifting past the far cart gate cinder walk', 'red: One look at a time: Lanterns drifting past the far cart gate or Cinder walk.'],
   // With faults in two places, the first by position.
   ['purpel hearth at 150%', 'red: No look or place starts with “purpel”.'],
 ];
