@@ -511,7 +511,8 @@ export function AnswerButton({ a, shell, busy = false, error, onPress, demo, dis
 /** noBack: the line is drawn outside a point's subject (wall photo mode), so a pass's Back is not offered there. */
 export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: number; shell: Shell; noBack?: boolean }) {
   const acts = useSessionActs();
-  const d = doneLine(s);
+  const [unit] = useState<LengthUnit>(() => storedUnit()); // a gap's length in this device's unit (WS37)
+  const d = doneLine(s, unit);
   const undo = useOutcome();
   const keep = useOutcome();
   const left = s.lighting && s.stops_at ? (Date.parse(s.stops_at) - now) / 1000 : null;
@@ -786,13 +787,25 @@ export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Ses
   const rows = progressRows(s);
   const head = progressHead(s);
   const [open, setOpen] = useState<string | null>(() => opened ?? (s.target?.run && s.target.kind !== 'gap' ? s.target.run : null));
-  const gapRow = (g: GapProgress) => (
-    <li key={`${g.target.from}~${g.target.to}`}>
-      <Subject kind="cal" id={pointKey(g.target, 'progress')}>
-        <PointRow name={g.name} sub={g.source === 'measured' ? `saved as ${lengthText(g.length, 'ft')} · the config says ${lengthText(g.config, 'ft')}` : `the config says ${lengthText(g.config, 'ft')}`} verb={g.source === 'measured' ? 'Measure again' : 'Measure'} lighting={s.lighting} onPoint={onPoint} shell={shell} />
-      </Subject>
-    </li>
-  );
+  const lit = (s.gaps ?? []).filter((x) => x.lights);
+  const gapRow = (g: GapProgress) => {
+    const i = lit.findIndex((x) => x.target.from === g.target.from && x.target.to === g.target.to);
+    return (
+      <li key={`${g.target.from}~${g.target.to}`}>
+        <Subject kind="cal" id={pointKey(g.target, 'progress')}>
+          <PointRow
+            title={i >= 0 ? `Gap ${count(i + 1)} of ${count(lit.length)}` : 'A gap'}
+            name={g.name}
+            sub={g.source === 'measured' ? `Saved as ${lengthText(g.length, 'ft')} · the config says ${lengthText(g.config, 'ft')}` : `The config says ${lengthText(g.config, 'ft')}`}
+            verb={g.source === 'measured' ? 'Measure again' : 'Measure'}
+            lighting={s.lighting}
+            onPoint={onPoint}
+            shell={shell}
+          />
+        </Subject>
+      </li>
+    );
+  };
   const stripRows = (list: StripProgress[]) =>
     list.map((p) => (
       <li key={p.run} className={cx(styles.stripItem)}>
@@ -808,7 +821,12 @@ export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Ses
       </div>
       {(rows.left.length > 0 || rows.gapsLeft.length > 0) && (
         <section aria-label="Left to do today">
-          <h3 className={cx(text.cap, styles.label)}>Left to do today{rows.gapsLeft.length ? ` · ${rows.gapsLeft.length === 1 ? '1 gap' : `${rows.gapsLeft.length} gaps`}` : ''}</h3>
+          {/* Counted as its rows are: gaps and strips each by their number (WS41). */}
+          <h3 className={cx(text.cap, styles.label)}>
+            Left to do today
+            {rows.gapsLeft.length ? ` · ${rows.gapsLeft.length === 1 ? '1 gap' : `${count(rows.gapsLeft.length)} gaps`}` : ''}
+            {rows.left.length ? ` · ${rows.left.length === 1 ? '1 strip' : `${count(rows.left.length)} strips`}` : ''}
+          </h3>
           <ul className={cx(styles.rows)}>
             {rows.gapsLeft.map(gapRow)}
             {stripRows(rows.left)}
@@ -959,7 +977,8 @@ function useSubjectKey(): string {
 }
 
 /** A gap's row in progress by strip. */
-function PointRow({ name, sub, verb, lighting, onPoint, shell }: { name: string; sub: string; verb: string; lighting: boolean; onPoint: (key: string, lighting: boolean) => void; shell: Shell }) {
+/** A gap's row (WS62): a short title, its full name in ordinary weight under it, then what is known of its length. */
+function PointRow({ title, name, sub, verb, lighting, onPoint, shell }: { title: string; name: string; sub: string; verb: string; lighting: boolean; onPoint: (key: string, lighting: boolean) => void; shell: Shell }) {
   const acts = useCalActs();
   const key = useSubjectKey();
   const { busy, error, run } = useOutcome();
@@ -969,7 +988,8 @@ function PointRow({ name, sub, verb, lighting, onPoint, shell }: { name: string;
         <AriaButton className={cx(styles.gapRow, shell === 'phone' && styles.big)} isPending={busy} data-gap-row onPress={() => (lighting ? run(acts.aim(), (o) => o.kind === 'done' && onPoint(key, true)) : onPoint(key, false))}>
           <Icon name="stripgap" />
           <span className={cx(styles.stripWords)}>
-            <span className={cx(text.h, styles.stripName)}>{name}</span>
+            <span className={cx(text.h, styles.stripName)}>{title}</span>
+            <span className={cx(text.b, styles.gapFull)}>{name}</span>
             <span className={cx(text.m, styles.stripSub)}>{sub}</span>
           </span>
           <span className={cx(text.b, styles.measure)}>{verb}</span>

@@ -1435,7 +1435,7 @@ func (m *Manager) confirm(o Op, opts ConfirmOptions) error {
 			}
 			ms.setGap(t.From, t.To, l)
 			what = fmt.Sprintf("%s measured at %s", t, formatMeters(l))
-			done = fmt.Sprintf("%s saved as %s", m.gapName(t), formatMeters(l))
+			done = fmt.Sprintf("%s saved as %s", m.gapName(t), lengthWords(l))
 		case KindDead:
 			ms.addDead(t.Controller, cs[0].Index, cs[1].Index)
 			what = fmt.Sprintf("%s:%d–%d marked dead", t.Controller, cs[0].Index, cs[1].Index)

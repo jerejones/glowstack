@@ -679,3 +679,23 @@ func TestACornerFromProgressGoesOnAlongItsStrip(t *testing.T) {
 		t.Fatalf("a corner measured again: %v (%s), want it alone, the list back", st.Target, st.Origin)
 	}
 }
+
+// A gap's line says its length as a person reads it, in both units, each to
+// the step its buttons move in (FX3b, WS37), never the stored meters at
+// full precision.
+func TestAGapsLengthIsSaidInBothUnits(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		m    float64
+		want string
+	}{
+		{1.1684, "3 ft 10 in (1.17 m)"},
+		{0.3048, "1 ft (0.30 m)"},
+		{0.1, "4 in (0.10 m)"},
+		{2.0, "6 ft 7 in (2.00 m)"},
+	} {
+		if got := lengthWords(c.m); got != c.want {
+			t.Errorf("%v m: %q, want %q", c.m, got, c.want)
+		}
+	}
+}

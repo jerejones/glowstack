@@ -706,6 +706,12 @@
   color: var(--t2);
 }
 
+/* A gap's full name, under its short title, in ordinary weight (WS62). */
+.gapFull {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
 .stripCount {
   color: var(--t2);
   white-space: nowrap;

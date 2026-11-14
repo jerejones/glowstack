@@ -71,6 +71,7 @@ export const SAY = {
   confirmEnd: 'It’s the last light',
   confirmGap: 'That’s the gap',
   tryAgain: 'Try again',
+  startGap: 'Start at the gap · lights the real house',
   notSaved: 'Not saved',
   setNow: 'Set now:',
   link: 'Calibrate',
@@ -182,7 +183,8 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
   if (asked.gap) {
     const [a, b] = asked.gap.split('~');
     const g = s.gaps?.find((x) => x.target.from === a && x.target.to === b);
-    if (g) return { target: g.target, from, label: `Start at ${lowerGap(g.name)} · lights the real house`, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
+    // A gap's name is a sentence: the button says "the gap" and the line above names it (WS40, choice a).
+    if (g) return { target: g.target, from, label: SAY.startGap, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
   }
   let note: string | undefined;
   let list: string | undefined;
@@ -209,13 +211,15 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
   const next = whatNext(s, site);
   const extra = { ...(note ? { note } : {}), ...(list ? { list } : {}) };
   if (!next) return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null, ...extra };
-  if (next.aimed) return { target: next.target, from: next.from, label: `Start at ${inSentence(next.what)} · lights the real house`, what: next.what, cannot: null, ...extra };
+  if (next.aimed) return { target: next.target, from: next.from, label: next.target.kind === 'gap' ? SAY.startGap : `Start at ${inSentence(next.what)} · lights the real house`, what: next.what, cannot: null, ...extra };
   return { target: next.target, from: 'walk', label: SAY.start, what: next.what, cannot: null, ...extra };
 }
 
 /** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
 export function idleLine(s: Session): { lead: string; rest: string } {
-  const left = `${leftLine(s)}.`;
+  // What is left today, and how many more wait for wiring, so the header's count of all corners adds up here (WS36).
+  const waiting = counts(s).waiting;
+  const left = `${leftLine(s)}.${waiting > 0 ? ` ${plural(waiting, 'more corner waits', 'more corners wait')} for wiring.` : ''}`;
   const st = s.stopped;
   if (!st) return { lead: SAY.nothingLit, rest: left };
   const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
@@ -610,7 +614,8 @@ export function progressHead(s: Session): { title: string; sub: string } {
 export function cornerTile(c: CornerInfo): { title: string; sub: string; estimated: boolean } {
   const where = c.name ? ` · ${c.name}` : '';
   if (c.held) return { title: `Corner ${c.number}`, sub: `Held at light ${n(c.held)}, not saved yet`, estimated: false };
-  if (c.source !== 'measured') return { title: `Corner ${c.number}`, sub: `Estimated · light ${n(c.light)}${where}`, estimated: true };
+  // The design's caption, on one line (WS40): "Estimated", or the light with the config's name for the point.
+  if (c.source !== 'measured') return { title: `Corner ${c.number}`, sub: `Estimated${where}`, estimated: true };
   return { title: `Corner ${c.number}`, sub: `Light ${n(c.light)}${where}`, estimated: false };
 }
 
@@ -632,7 +637,15 @@ export function photoRow(blocks: number, rest: number): string {
 }
 
 /** doneLine is the line that says what was just done, with what Undo takes back; a pending confirmation inside a pass is not saved. */
-export function doneLine(s: Session): { text: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+/**
+ * inUnit says a length the server wrote in both units, "3 ft 10 in (1.17 m)", in the one this device uses (FX3b, WS37):
+ * feet and inches, or meters to the centimeter, as the gap's buttons move. Words with no such length are as they are.
+ */
+export function inUnit(words: string, unit: LengthUnit): string {
+  return words.replace(/(\d+ ft(?: \d+ in)?|\d+ in) \((\d+\.\d{2}) m\)/g, (_, imp: string, m: string) => (unit === 'ft' ? imp : `${m} m`));
+}
+
+export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
   const inPass = !!s.pass;
@@ -640,9 +653,9 @@ export function doneLine(s: Session): { text: string; undo: string | null; undoW
   // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
   const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
   return {
-    text: d.text,
-    undo: s.undo ? s.undo : null,
-    undoWords: s.undo ? (own ? 'Undo' : s.undo.replace(/^Take back: /, 'Undo: ')) : null,
+    text: inUnit(d.text, unit),
+    undo: s.undo ? inUnit(s.undo, unit) : null,
+    undoWords: s.undo ? (own ? 'Undo' : inUnit(s.undo.replace(/^Take back: /, 'Undo: '), unit)) : null,
     step: s.undo_step ?? null,
     back: inPass && s.pass?.back ? s.pass.back : null,
   };

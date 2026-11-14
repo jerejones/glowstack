@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, idleLine, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -44,7 +44,7 @@ test('the warm Start: what it lights, from the address, else the aim, else the w
     ['a corner the address names, measured: again', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 again · lights the real house', null],
     ['a strip alone: its first corner not measured', { strip: 'shed-eave' }, s, 'Start at Shed eave, corner 2 · lights the real house', null],
     ['a strip’s end', { strip: 'shed-eave', end: '1' }, s, 'Start at the end of Shed eave · lights the real house', null],
-    ['a gap', { gap: 'gate-w~gate-e' }, s, 'Start at the gap at the gate · lights the real house', null],
+    ['a gap: the button says the gap, the line above names it (WS40)', { gap: 'gate-w~gate-e' }, s, 'Start at the gap · lights the real house', null],
     ['a strip that cannot light', { strip: 'fence-w7' }, s, 'Start at Fence w7, corner 2 · lights the real house', 'It has to light before it can be measured.'],
     ['the point the session is aimed at, not measured', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' } }), 'Start at Shed eave, corner 2 · lights the real house', null],
     ['the session aimed at a corner just measured: the walk\u2019s next', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start · lights the real house', null],
@@ -297,8 +297,15 @@ test('what the start screen aims at and says, from the session as it is now (FX3
   assert.equal(all.note, 'Every corner of Shed eave is measured.');
   assert.equal(all.list, 'shed-eave');
   // What was kept after a stop.
-  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2 } })).rest, '2 steps saved while it was lit; nothing measured is lost. 2 corners and 1 gap left to measure.');
+  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2 } })).rest, '2 steps saved while it was lit; nothing measured is lost. 2 corners and 1 gap left to measure. 2 more corners wait for wiring.');
   // Nothing left: no Start; and the start screen and the Workshop's row read one source (WS60).
   assert.equal(startAim(session({ strips: measuredBoth, walk: [], gaps: [] }), site, {}).target, null);
   assert.equal(whatNext(session(), site)?.what, 'Shed eave, corner 2');
+});
+
+test('a gap\'s length in the line is said in this device\'s unit, to the step its buttons move in (WS37)', () => {
+  assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'ft'), 'The gap at the gate saved as 3 ft 10 in');
+  assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'm'), 'The gap at the gate saved as 1.17 m');
+  assert.equal(inUnit('Undid: the gap at the gate saved as 7 in (0.18 m)', 'm'), 'Undid: the gap at the gate saved as 0.18 m');
+  assert.equal(inUnit('Corner 2 measured at light 140', 'm'), 'Corner 2 measured at light 140');
 });
