@@ -23,6 +23,8 @@ import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
 import { SettingValue } from './useSetting.ts';
 import { WholeList } from './WholeList.tsx';
+import type { Attribution } from './members.ts';
+import type { Touch } from '../api/types.gen.ts';
 
 let made = 0;
 
@@ -47,10 +49,27 @@ const START: Band[] = [
 const DONE = { kind: 'done', reply: { v: 0, text: '', ids: [], undo: null, undo_step: null } } as unknown as Outcome;
 let pressedHere = 0;
 
+/** /kit's stand-in for the server's attribution (decision 34): its own sends are this screen's, __k2Other another hand's. */
+const KIT_SCREEN = 'kit-screen';
+const BANDS = ['kit:bands'];
+const kitListeners = new Set<(touched: readonly Touch[], gap: boolean) => void>();
+const kitAttribution: Attribution = {
+  onTouched: (fn) => {
+    kitListeners.add(fn);
+    return () => kitListeners.delete(fn);
+  },
+  me: () => KIT_SCREEN,
+};
+/** A write of the bands by screen, told before its list is drawn, as the store tells a state message's. */
+const wrote = (...screens: string[]) => {
+  const ts = screens.map((screen) => ({ v: 0, by: { kind: 'screen', label: screen, screen }, things: BANDS }) as unknown as Touch);
+  for (const fn of [...kitListeners]) fn(ts, false);
+};
+
 /**
  * The bands list as a settings screen holds it (SettingEditor): its membership boundary on the list as the server
  * has it (WholeList), outside the held value, and its sends through a real sender (api/sender.ts: paced, one in
- * flight, each command told to onFired as it leaves). Every list a command carries is kept as it leaves
+ * flight). Every list a command carries is kept as it leaves
  * (window.__k2Bands) and taken at once, as a server would answer, unless window.__k2Quiet holds the server's echo;
  * window.__k2Other(change, list?) is another hand changing the list from elsewhere.
  */
@@ -64,36 +83,33 @@ function BandsHarness() {
           const w = window as unknown as { __k2Bands?: Band[][]; __k2Quiet?: boolean };
           const v = values.bands as Band[];
           (w.__k2Bands ??= []).push(v);
-          if (!w.__k2Quiet) setBands(v);
+          if (!w.__k2Quiet) {
+            wrote(KIT_SCREEN);
+            setBands(v);
+          }
           return { id: `kit-${pressedHere}`, outcome: Promise.resolve(DONE) };
         },
       })),
     [],
   );
   useEffect(() => {
-    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[]) => void };
-    w.__k2Other = (change, list) => setBands((b) => (change === 'reverse' ? [...b].reverse() : change === 'set' ? (list ?? b) : b.slice(1)));
+    // withOwn: the other hand's write arrives in the same message as one of this screen's own (decision 34's forced schedule).
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[], o?: { withOwn?: boolean }) => void };
+    w.__k2Other = (change, list, o) => {
+      if (o?.withOwn) wrote('another-screen', KIT_SCREEN);
+      else wrote('another-screen');
+      setBands((b) => (change === 'reverse' ? [...b].reverse() : change === 'set' ? (list ?? b) : b.slice(1)));
+    };
     return () => {
       delete w.__k2Other;
     };
   }, []);
   return (
     <div data-k2-bands>
-      <WholeList list={bands}>
-        {(whole, holding) => (
-          <SettingValue
-            server={bands}
-            send={(v: Band[], phase) => {
-              if (phase === true || phase === false) whole.sent(v);
-              sender.set({ bands: v }, phase);
-            }}
-          >
-            {(h) => {
-              holding.current = () => h.active;
-              return <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />;
-            }}
-          </SettingValue>
-        )}
+      <WholeList setting="bands" things={BANDS} from={kitAttribution}>
+        <SettingValue server={bands} send={(v: Band[], phase) => sender.set({ bands: v }, phase)}>
+          {(h) => <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />}
+        </SettingValue>
       </WholeList>
       <Button size="md" tone="quiet" onPress={() => setBands(START)}>
         Start the bands again

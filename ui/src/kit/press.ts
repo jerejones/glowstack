@@ -195,19 +195,6 @@ const kindOf = (t: string | undefined): Kind => (t === 'mouse' ? 'mouse' : t ===
 /** The page's owners (one, in the app; a test's each): what abandonEverywhere reaches. */
 const owners = new Set<Presses>();
 
-/** Who is told of each press claimed, by the element it was claimed on (onPressClaimed). */
-const claimed = new Set<(el: Element | null) => void>();
-
-/**
- * onPressClaimed tells fn of every press as it is claimed, with the element it was claimed on, before the press gives
- * anything: the beginning of an interaction there (a list editor's record of what it sent, kit/members.ts: K2c after
- * K2b review 1, M3). Its stop is returned.
- */
-export function onPressClaimed(fn: (el: Element | null) => void): () => void {
-  claimed.add(fn);
-  return () => claimed.delete(fn);
-}
-
 /** pressesWithin says whether any owner has a live press claimed on an element inside root. */
 export function pressesWithin(root: { contains(n: Node): boolean }): boolean {
   return [...owners].some((o) => o.within(root));
@@ -407,8 +394,6 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       p.permitted = permitted;
       p.claim = { token, adapter: spec.adapter as Adapter<unknown, unknown>, ctx: spec.ctx, state: started[0], bound, spec: spec as ClaimSpec<unknown, unknown> };
       byToken.set(token, p);
-      // An interaction begins on spec.el (onPressClaimed), before the press gives anything.
-      for (const f of [...claimed]) f(spec.el ?? null);
       apply(p, started[1], dom);
       return true;
     },

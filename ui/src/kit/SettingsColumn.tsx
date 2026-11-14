@@ -23,7 +23,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
-import { useKeepFocus, useMembers, type WholeList as Whole } from './members.ts';
+import { useKeepFocus, useMembers } from './members.ts';
 import { WholeList } from './WholeList.tsx';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
@@ -329,20 +329,20 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
 
 /** A list of parts with their own settings (a firework's centers): each part's settings in turn, generated the same way. */
 export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...gate }: Gated & { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number }) {
-  // Written whole: another hand's list under a live interaction (a press inside, a field being typed in) ends it and
-  // remounts the parts on the server's list (WholeList; decision 31's addendum, item 3).
-  return <WholeList list={raw}>{(whole) => <ListParts {...{ row, raw, palettes, travels, onSet, perMeter, gate, whole }} />}</WholeList>;
+  // Written whole: another hand's write of the list, as the server lists it, ends what is under way and remounts the
+  // parts on the server's list (WholeList; decision 31's addendum, item 3; decision 34).
+  return (
+    <WholeList setting={row.key}>
+      <ListParts {...{ row, raw, palettes, travels, onSet, perMeter, gate }} />
+    </WholeList>
+  );
 }
 
 /** ListParts is ListEditor's parts, inside its membership boundary on the server's list (WholeList). */
-function ListParts({ row, raw, palettes, travels, onSet, perMeter, gate, whole }: { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number; gate: Gated; whole: Whole }) {
+function ListParts({ row, raw, palettes, travels, onSet, perMeter, gate }: { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number; gate: Gated }) {
   const fields = row.setting.fields ?? [];
   const items = raw.map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {}));
-  // What it writes is recorded, so its echo is not another hand's (decision 31's addendum, item 3).
-  const write = (next: Record<string, unknown>[], end: Phase = true) => {
-    if (end === true || end === false) whole.sent(next);
-    onSet({ [row.key]: next }, end);
-  };
+  const write = (next: Record<string, unknown>[], end: Phase = true) => onSet({ [row.key]: next }, end);
   // Its parts by the list's shape (decision 31, members.ts): Remove and Add end every press before they send, and
   // remount the parts; a part's own changes keep it.
   const members = useMembers(items.length);

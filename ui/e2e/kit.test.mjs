@@ -1989,13 +1989,18 @@ describe('the controls kit', () => {
       assert.deepEqual(all.slice(dragged), [], `nothing after the other hand's removal: Red is not written back (${JSON.stringify(all)})`);
       await bands.getByText('2 bands, left to right').waitFor();
 
-      // K2b, item 1 (review 2, M1: list_completed_space, list_completed_pointer): Remove held under band 1 (Red), the list
-      // reversed from elsewhere while it is held, then let go: the band removed is the one pressed on (Red), whatever
-      // arrived at its position. Once by Space, once by the pointer.
+      // Decision 34 (it settles K2b's item 1 the other way): Remove held under band 1 (Red), the list reversed by
+      // another hand while it is held (its write listed as another hand's), then let go: the other hand's write ended
+      // the interaction and remounted the editor, so the release sends nothing; a fresh press removes the row shown.
+      // Once by Space, once by the pointer.
+      const open = () => page.evaluate(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent ?? '');
+      // What came before it has been handled: the harness's server is in the page, so two of the page's frames.
+      const mark = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       for (const how of ['Space', 'pointer']) {
         await again();
         const remove = bands.getByRole('button', { name: 'Remove', exact: true });
         await remove.scrollIntoViewIfNeeded();
+        const pressed = await remove.elementHandle();
         if (how === 'Space') {
           await remove.focus();
           await page.keyboard.down('Space');
@@ -2005,15 +2010,51 @@ describe('the controls kit', () => {
           await page.mouse.down();
         }
         await page.evaluate(() => window.__k2Other('reverse'));
-        await page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue'));
+        await within(page, 'the reversed list drawn', page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue')));
+        assert.equal(await pressed.evaluate((e) => e.isConnected), false, `${how}: the editor remounted: the Remove pressed is gone`);
         const before = (await sent()).length;
         if (how === 'Space') await page.keyboard.up('Space');
         else await page.mouse.up();
-        await bands.getByText('2 bands, left to right').waitFor();
-        const removed = (await sent()).slice(before);
-        assert.equal(removed.length, 1, `${how}: one list sent at the release: ${JSON.stringify(removed)}`);
-        assert.ok(!removed[0].includes('#ff0000') && removed[0].includes('#00ff00') && removed[0].includes('#0000ff'), `${how}: the band removed is Red, the one pressed on: ${JSON.stringify(removed)}`);
+        await mark();
+        assert.deepEqual((await sent()).slice(before), [], `${how}: the release sends nothing`);
+        const shown = await open();
+        await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+        await within(page, 'the fresh Remove sent', page.waitForFunction((n) => (window.__k2Bands ?? []).length > n, before));
+        const fresh = (await sent()).slice(before);
+        assert.equal(fresh.length, 1, `${how}: a fresh press sends one list: ${JSON.stringify(fresh)}`);
+        assert.ok(shown.startsWith('Blue') && !fresh[0].includes('#0000ff') && fresh[0].includes('#ff0000'), `${how}: the fresh Remove removes the row shown (${shown}): ${JSON.stringify(fresh)}`);
       }
+
+      // The schedule the council named to force first (decision 34): Space held on Remove under Red; this screen's own
+      // earlier list (Red moved right: Green, Red, Blue) sent and its answer held; another hand writes that same list,
+      // and it arrives in the same message as this screen's own echo. The editor has remounted, the keyup sends nothing,
+      // and a fresh press removes the row shown.
+      await again();
+      await page.evaluate(() => (window.__k2Quiet = true)); // this screen's answers held: nothing echoed
+      await bands.getByRole('button', { name: 'Move Red right', exact: true }).click();
+      await within(page, "this screen's Move right left", page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const earlier = await page.evaluate(() => window.__k2Bands[0]);
+      await page.evaluate(() => (window.__k2Quiet = false));
+      await page.getByRole('button', { name: 'Start the bands again' }).click(); // the editor shows Red, Green, Blue again
+      await bands.getByText('3 bands, left to right').waitFor();
+      await page.evaluate(() => (window.__k2Bands = []));
+      const remove = bands.getByRole('button', { name: 'Remove', exact: true });
+      await remove.scrollIntoViewIfNeeded();
+      const pressed = await remove.elementHandle();
+      await remove.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate((list) => window.__k2Other('set', list, { withOwn: true }), earlier);
+      // The editor remounts (its pressed Remove gone), though the message also held its own echo and the list equals one
+      // it sent; bounded, and named, so a remount that never comes fails here.
+      await within(page, 'the editor remounted on the other hand\'s list', page.waitForFunction((e) => !e.isConnected, pressed));
+      await within(page, "the other hand's list drawn", page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Green')));
+      await page.keyboard.up('Space');
+      await mark();
+      assert.deepEqual(await sent(), [], 'the keyup sends nothing');
+      await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+      await within(page, 'the fresh Remove sent', page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const forced = await sent();
+      assert.ok(!forced[0].includes('#00ff00') && forced[0].includes('#ff0000') && forced[0].includes('#0000ff'), `the fresh Remove removes the row shown (Green): ${JSON.stringify(forced)}`);
       assert.deepEqual(seen.errors, [], 'no error on the page');
     } finally {
       await ctx.close();

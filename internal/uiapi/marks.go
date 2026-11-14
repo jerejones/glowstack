@@ -56,6 +56,17 @@ type touch struct {
 // marks is every retained item's mark, for the watch to find.
 type marks struct {
 	all map[*itemMark]bool
+	// listed is told of every write the watches see, with its source and
+	// the things it touched, before any mark (the hub's touch: decision
+	// 34). Nil in a test that makes marks alone.
+	listed func(by journal.By, things []string)
+}
+
+// list tells listed of a write.
+func (m *marks) list(by journal.By, things []string) {
+	if m.listed != nil {
+		m.listed(by, things)
+	}
 }
 
 // footprint is what an item's inverse depends on or could overwrite: a
@@ -247,6 +258,7 @@ func changedMarks(old, now []*undoStep) (off, on []*itemMark) {
 // things overlaps. Called by the watches, with the stack's or the dimmers'
 // lock held.
 func (m *marks) touched(t touch, things []string) {
+	m.list(t.by, things)
 	markMu.Lock()
 	defer markMu.Unlock()
 	for mk := range m.all {
@@ -268,6 +280,7 @@ func (m *marks) touched(t touch, things []string) {
 // mark's (all kept in places.yaml or read from the config): a reload
 // marks them whatever it changed (WP12 review 8).
 func (m *marks) reloaded(t touch) {
+	m.list(t.by, []string{"reload:places"})
 	markMu.Lock()
 	defer markMu.Unlock()
 	for mk := range m.all {
@@ -285,6 +298,7 @@ func (m *marks) reloaded(t touch) {
 // thing starting with prefix ("show:", "library:"): a reload marks them
 // whatever it changed (WP19 review 1, R2).
 func (m *marks) reloadedThings(t touch, prefix string) {
+	m.list(t.by, []string{"reload:" + strings.TrimSuffix(prefix, ":")})
 	markMu.Lock()
 	defer markMu.Unlock()
 	for mk := range m.all {
@@ -348,6 +362,10 @@ func (u *ui) watchStack(ev stack.Event) {
 			}
 			if len(things) > 0 {
 				u.marks.touched(touch{by: ev.By, what: "changed", look: l}, things)
+			} else if writer(ev.By) {
+				// An equal value written is still a write (decision 34): which key the writer set is not in the
+				// event, so it is listed as touching the whole look. Nothing is marked: nothing changed.
+				u.marks.list(ev.By, []string{"look:" + l.ID + "/*"})
 			}
 			continue
 		}
@@ -364,6 +382,18 @@ func (u *ui) watchStack(ev stack.Event) {
 		}
 		u.marks.touched(touch{by: ev.By, what: what, look: l}, []string{"look:" + l.ID, "look:" + l.ID + "/*"})
 	}
+}
+
+// writer reports whether a source writes values on a person's behalf (a
+// screen, an automation, the command line, the API): one whose equal
+// write is still listed (watchStack). The system's own passes that change
+// nothing (a reload, the schedule's recomputing) are not writes.
+func writer(b journal.By) bool {
+	switch b.Kind {
+	case journal.KindScreen, journal.KindAutomation, journal.KindCLI, journal.KindAPI:
+		return true
+	}
+	return false
 }
 
 // watchDimmer is app.App.WatchDimmers: every change of a dimmer marks the

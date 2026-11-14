@@ -66,7 +66,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
-import { barProblems, COMPLETED_ACTIONS, senderProblems } from './senders.ts';
+import { barProblems, COMPLETED_ACTIONS, firedProblems, senderProblems } from './senders.ts';
 import { pointerProblems } from './pointers.ts';
 import { subjectProblems } from './subjects.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
@@ -1555,7 +1555,7 @@ function main(ui: string): number {
   }
   // The one path for a gesture's values (senders.ts), over every script at once; COMPLETED_ACTIONS stays true.
   const sends = senderProblems(trees);
-  problems.push(...sends.problems, ...barProblems(trees));
+  problems.push(...sends.problems, ...barProblems(trees), ...firedProblems(trees));
   // A pointer's candidate is the guard's from its pointerdown (pointers.ts).
   problems.push(...pointerProblems(trees));
   // One subject per instance (decision 31; subjects.ts): who makes a sender, and every boundary listed.

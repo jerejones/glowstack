@@ -66,6 +66,12 @@ type hub struct {
 	v       uint64
 	topics  map[string]topicData
 	changes []Change // the last keepChanges, oldest first
+	// The writes the marking point listed (decision 34): those not yet
+	// published, and the last keepChanges published, oldest first; dropped
+	// is the V of the newest one dropped from them.
+	pending []Touch
+	touched []Touch
+	dropped uint64
 	ready   chan struct{}
 	// What the listeners marked since the last update.
 	dirty   map[string]bool
@@ -156,6 +162,17 @@ func (h *hub) record(e journal.Entry) {
 	if e.By.Kind == journal.KindSchedule {
 		h.dirty[topicSchedule] = true // a run put on or ended: its status
 	}
+	h.mu.Unlock()
+	h.poke()
+}
+
+// touch lists a write as the marking point saw it (decision 34), for the
+// next update to publish; it wakes the hub, so a write that changed no
+// topic (an equal value written) is still published.
+func (h *hub) touch(t Touch) {
+	h.mu.Lock()
+	t.Things = slices.Clone(t.Things)
+	h.pending = append(h.pending, t)
 	h.mu.Unlock()
 	h.poke()
 }
@@ -316,10 +333,22 @@ func (h *hub) update() uint64 {
 			}
 		}
 	}
-	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 {
+	// The writes listed until now, taken after the topics were built: a
+	// write's touch is never published after the value it made.
+	pending := h.pending
+	h.pending = nil
+	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 && len(pending) == 0 {
 		return h.v
 	}
 	h.v++
+	for _, t := range pending {
+		t.V = h.v
+		h.touched = append(h.touched, t)
+	}
+	if n := len(h.touched); n > keepChanges {
+		h.dropped = h.touched[n-keepChanges-1].V
+		h.touched = slices.Clone(h.touched[n-keepChanges:])
+	}
 	for _, t := range changed {
 		h.topics[t] = topicData{v: h.v, gen: gen, raw: built[t]}
 	}
@@ -391,11 +420,16 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 		names = append(names, topicMine)
 	}
 	var changes []Change
+	var touched []Touch
+	gap := false
 	if first == nil {
 		i, _ := slices.BinarySearchFunc(h.changes, s.v+1, func(c Change, v uint64) int { return int(c.V) - int(v) })
 		changes = h.changes[i:]
+		j, _ := slices.BinarySearchFunc(h.touched, s.v+1, func(t Touch, v uint64) int { return int(t.V) - int(v) })
+		touched = h.touched[j:]
+		gap = h.dropped > s.v // a write since this socket's last message is no longer listed
 	}
-	if first == nil && len(names) == 0 && len(changes) == 0 {
+	if first == nil && len(names) == 0 && len(changes) == 0 && len(touched) == 0 && !gap {
 		s.v = h.v
 		return nil
 	}
@@ -440,6 +474,15 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	}
 	raw, _ := json.Marshal(changes)
 	b.Write(raw)
+	b.WriteString(`,"touched":`)
+	if touched == nil {
+		touched = []Touch{}
+	}
+	raw, _ = json.Marshal(touched)
+	b.Write(raw)
+	if gap {
+		b.WriteString(`,"gap":true`)
+	}
 	b.WriteByte('}')
 	s.v = h.v
 	return b.Bytes()

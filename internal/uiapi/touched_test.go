@@ -1,0 +1,154 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/journal"
+)
+
+// Decision 34: every write is listed for the screens, with who made it and
+// the things it touched, as decision 18's marking point saw it, so a
+// screen tells its own write from another hand's by the source, never by
+// comparing values.
+
+// The hub lists the writes in order and no later than the message whose
+// topics hold them: a foreign write and then this screen's own, coalesced
+// into one message, are both there, the foreign one first; and a socket
+// left behind the writes the hub still keeps is told of the gap.
+func TestTouchesAreListedInOrderAndAGapIsSaid(t *testing.T) {
+	t.Parallel()
+	content := map[string]string{}
+	for _, tp := range knownTopics {
+		content[tp] = "0"
+	}
+	h := newHub(func(tp string) any { return content[tp] }, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} })
+	st := sent{topics: map[string]uint64{}}
+	h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
+	bands := "look:L/settings/bands"
+	h.touch(Touch{By: Source{Kind: "screen", Screen: "s2"}, Things: []string{bands}})
+	h.touch(Touch{By: Source{Kind: "screen", Screen: "s1"}, Things: []string{bands}, Seq: 7})
+	h.update()
+	var m touchedMessage
+	if err := json.Unmarshal(h.message(&st, knownTopics, 1, nil), &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Touched) != 2 || m.Touched[0].By.Screen != "s2" || m.Touched[1].By.Screen != "s1" || m.Touched[1].Seq != 7 || m.Gap {
+		t.Fatalf("one message, the foreign write then this screen's own: %+v (gap %v)", m.Touched, m.Gap)
+	}
+	// A write that changed no topic is still published.
+	h.touch(Touch{By: Source{Kind: "automation"}, Things: []string{bands}})
+	h.update()
+	if raw := h.message(&st, knownTopics, 1, nil); raw == nil || !strings.Contains(string(raw), `"touched":[{`) {
+		t.Fatalf("a write with no topic changed was not published: %s", raw)
+	}
+	// A socket behind more writes than the hub keeps is told of the gap.
+	behind := sent{topics: map[string]uint64{}, v: st.v}
+	for range keepChanges + 2 {
+		h.touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
+		h.update()
+	}
+	var g touchedMessage
+	if err := json.Unmarshal(h.message(&behind, knownTopics, 1, nil), &g); err != nil {
+		t.Fatal(err)
+	}
+	if !g.Gap || len(g.Touched) != keepChanges {
+		t.Fatalf("behind the kept writes: gap %v, %d listed", g.Gap, len(g.Touched))
+	}
+	var n touchedMessage
+	h.touch(Touch{By: Source{Kind: "api"}, Things: []string{bands}})
+	h.update()
+	if err := json.Unmarshal(h.message(&behind, knownTopics, 1, nil), &n); err != nil || n.Gap {
+		t.Fatalf("up to date again, no gap: %v %v", n.Gap, err)
+	}
+}
+
+// touchedMessage is what a state message lists of the writes.
+type touchedMessage struct {
+	Touched []Touch
+	Gap     bool
+}
+
+// touchesOf waits until sc's socket has listed a write of thing by want
+// (a screen's public name), and returns every write of thing it has
+// listed, in order.
+func touchesOf(t *testing.T, sc *screen, thing string, want func([]Touch) bool) []Touch {
+	t.Helper()
+	var out []Touch
+	sc.c.until(5*time.Second, "the writes of "+thing, func() bool {
+		out = out[:0]
+		for _, s := range sc.c.states {
+			for _, w := range s.msg.Touched {
+				if slices.ContainsFunc(w.Things, func(f string) bool { return f == thing || covers(f, thing) }) {
+					out = append(out, w)
+				}
+			}
+		}
+		return want(out)
+	})
+	return out
+}
+
+// Through the commands: this screen's write and another screen's write of
+// the same value are each listed by who made it, whichever came first (the
+// other's after this screen's answer, or before its write); the equal
+// value written is listed too; this screen's own carries its seq; and a
+// command skipped by its seq writes nothing and lists nothing.
+func TestEveryWriteIsListedByWhoMadeIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("A"), r.screen("B")
+	look := r.push("yard", "#0000ff")
+	color := "look:" + look + "/settings/color"
+	set := func(sc *screen, c string) CommandReply {
+		return sc.do("look.change", "", map[string]any{"look": look, "settings": map[string]any{"color": c}}).must(t)
+	}
+	by := func(ws []Touch, screen string) int {
+		return len(slices.DeleteFunc(slices.Clone(ws), func(w Touch) bool { return w.By.Screen != screen }))
+	}
+	sa, sb := a.session.Screen, b.session.Screen
+
+	// After this screen's answer: A sets red, then B sets red too, an equal value.
+	set(a, "#ff0000")
+	ownSeq := a.seq
+	set(b, "#ff0000")
+	ws := touchesOf(t, a, color, func(ws []Touch) bool { return by(ws, sa) >= 1 && by(ws, sb) >= 1 })
+	if i := slices.IndexFunc(ws, func(w Touch) bool { return w.By.Screen == sa }); ws[i].Seq != ownSeq {
+		t.Fatalf("this screen's own write carries its seq %d: %+v", ownSeq, ws[i])
+	}
+	if i := slices.IndexFunc(ws, func(w Touch) bool { return w.By.Screen == sb }); !slices.Contains(ws[i].Things, "look:"+look+"/*") {
+		t.Fatalf("the other's equal write is listed as touching the look: %+v", ws[i])
+	}
+	if ws[len(ws)-1].By.Screen != sb {
+		t.Fatalf("the other's write is listed after this screen's: %+v", ws)
+	}
+
+	// Before this screen's write: B sets green, then A sets green: listed in that order.
+	set(b, "#00ff00")
+	set(a, "#00ff00")
+	ws = touchesOf(t, a, color, func(ws []Touch) bool { return by(ws, sb) >= 2 && by(ws, sa) >= 2 })
+	if w := ws[len(ws)-2:]; w[0].By.Screen != sb || w[1].By.Screen != sa {
+		t.Fatalf("the other's write, then this screen's equal one: %+v", w)
+	}
+
+	// A command skipped by its seq (an older one of A's arriving after a newer one) writes nothing and lists nothing.
+	before := len(touchesOf(t, a, color, func([]Touch) bool { return true }))
+	newer := a.req("")
+	older := a.req("")
+	newer.Seq, older.Seq = older.Seq, newer.Seq
+	r.send("look.change", newer, map[string]any{"look": look, "settings": map[string]any{"color": "#ffffff"}}).must(t)
+	r.send("look.change", older, map[string]any{"look": look, "settings": map[string]any{"color": "#000000"}}).must(t)
+	set(b, "#123456") // a write after both, to know the socket has caught up
+	ws = touchesOf(t, a, color, func(ws []Touch) bool { return len(ws) > before && ws[len(ws)-1].By.Screen == sb })
+	mine := slices.DeleteFunc(slices.Clone(ws[before:]), func(w Touch) bool { return w.By.Screen != sa })
+	if len(mine) != 1 || mine[0].Seq != newer.Seq {
+		t.Fatalf("the newer command's write alone is listed, the skipped one's not: %+v", mine)
+	}
+}

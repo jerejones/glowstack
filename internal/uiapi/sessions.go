@@ -62,6 +62,10 @@ type session struct {
 	// try-on, its editing and its rehearsal. (Its records are the sessions'
 	// lock's, memory.go.)
 	cmd sync.Mutex
+	// doing is the seq of the command of this session running now (its
+	// cmd held), or 0: the marking point lists a write with it (Touch.Seq,
+	// decision 34).
+	doing atomic.Uint64
 
 	// The commands' records (memory.go): what each id answered, the ids
 	// oldest first, and the seq below which an id no longer recorded is
@@ -375,6 +379,21 @@ func (t *sessions) source(b journal.By) Source {
 		t.mu.Unlock()
 	}
 	return out
+}
+
+// doingSeq is the seq of the command running now for b's session, or 0.
+func (t *sessions) doingSeq(b journal.By) uint64 {
+	screen, instance, ok := strings.Cut(b.Session, "@")
+	if b.Kind != journal.KindScreen || !ok || instance != t.instance {
+		return 0
+	}
+	t.mu.Lock()
+	s := t.screens[screen]
+	t.mu.Unlock()
+	if s == nil {
+		return 0
+	}
+	return s.doing.Load()
 }
 
 // Refusals of the command gate.

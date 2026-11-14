@@ -365,6 +365,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if s := u.sessions.get(req.Session); s != nil {
 			u.lockSession(s)
 			defer s.cmd.Unlock()
+			if req.Seq > 0 {
+				s.doing.Store(req.Seq) // the marking point lists its writes with it (Touch.Seq)
+				defer s.doing.Store(0)
+			}
 		} else if priv {
 			return nil, &errNoSession
 		}

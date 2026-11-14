@@ -60,6 +60,8 @@ export interface StateMessage {
   seq?: number;
   topics: Topics;
   changes: Change[] | null;
+  touched: Touch[] | null;
+  gap?: boolean;
 }
 
 export interface WorkshopTopics {
@@ -720,6 +722,13 @@ export interface Change {
   what: string;
   ids: string[] | null;
   text: string;
+}
+
+export interface Touch {
+  v: number;
+  by: Source;
+  things: string[] | null;
+  seq?: number;
 }
 
 export interface Health {
