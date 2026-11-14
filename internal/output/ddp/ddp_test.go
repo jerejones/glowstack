@@ -359,19 +359,16 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 	}
 }
 
-// TestLateFrames (WP16): a frame still being sent when the next is ready
-// reached its controller late, and is counted so, by controller. The
-// sender is held after it took the first frame and before it sends it
-// (Sink.Sending); the second frame is handed over meanwhile. The second
-// goes out with nothing behind it, so it is not late.
-// A controller's late frames (FX3a, WS2): a send that outlasted its frame
-// period (its MaxFPS gap here, 25 ms). On the sender's manual clock, the
-// first frame's send is where the test acts (Sending): the next frame is
-// given during it, and the clock is moved by how long the send "takes".
-// A frame that arrives during a send that takes 2 ms is the next frame, sent
-// on time: none late (WP16's counter counted it). A send that takes 60 ms
-// fed the controller slower than it takes frames: one late. Nothing waits
-// on the clock: the test moves it.
+// TestLateFrames: a controller's late frames (FX3a, WS2) are sends that
+// outlasted its frame period (its MaxFPS gap here, 25 ms). On the sender's
+// manual clock, the first frame's send is where the test acts (Sending):
+// the next frame is given during it, and the clock is moved by how long
+// the send "takes". A frame that arrives during a send that takes 2 ms is
+// the next frame, sent on time: none late (WP16's counter counted it). A
+// send that takes 60 ms overran its period: one late. The sender is held
+// once the first send is counted (Sent) while the clock is moved past the
+// gap, so nothing the test does lands inside a send it measures (FX3a
+// review 1, M1). Nothing waits on the clock: the test moves it.
 func TestLateFrames(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -385,17 +382,31 @@ func TestLateFrames(t *testing.T) {
 			s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr, MaxFPS: 40}}, ddp.Options{Clock: clk})
 			t.Cleanup(func() { _ = s.Close() })
 			first, second := solid("slow", 10, 1), solid("slow", 10, 2)
-			var once sync.Once
+			var once, sentOnce sync.Once
 			f := func(id string) {
 				once.Do(func() {
 					s.Send(&second) // the next frame, given while the first is going out
 					clk.Advance(tc.took)
 				})
 			}
+			counted, moved := make(chan struct{}), make(chan struct{})
+			g := func(id string) {
+				sentOnce.Do(func() {
+					close(counted) // the first send's time is read and counted
+					<-moved        // and the sender waits here while the clock moves
+				})
+			}
 			s.Sending.Store(&f)
+			s.Sent.Store(&g)
 			sendAll(t, s, []output.Frame{first})
-			waitFor(t, d, first.Data)
-			clk.Advance(30 * time.Millisecond) // past the controller's gap, so the second frame goes
+			select {
+			case <-counted:
+			case <-ctx.Done():
+				t.Fatal("the first send was never counted")
+			}
+			waitFor(t, d, first.Data)          // sent, and the second not yet: the sender is held
+			clk.Advance(30 * time.Millisecond) // past the controller's gap, so the second frame goes at once
+			close(moved)
 			waitFor(t, d, second.Data)
 			s.Close() // every frame counted once its sender has finished
 			st := s.Stats()[0]

@@ -89,6 +89,11 @@ type Sink struct {
 	// the controller's id after it has taken a frame and before it sends
 	// it, so a test can hand it the next frame while one is going out.
 	Sending atomic.Pointer[func(id string)]
+	// Sent, when set (tests), is called by a controller's sender with the
+	// controller's id once a frame's send is over and counted (Stats), so
+	// a test that moves the sender's clock knows the send's time is read
+	// (FX3a review 1, M1).
+	Sent atomic.Pointer[func(id string)]
 }
 
 // New starts a sender per target.
@@ -106,7 +111,7 @@ func New(targets []Target, opts Options) *Sink {
 	s := &Sink{workers: map[string]*worker{}, stop: make(chan struct{})}
 	for _, t := range targets {
 		w := &worker{t: t, opts: opts, wake: make(chan struct{}, 1), stop: s.stop,
-			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking, sending: &s.Sending}
+			now: c.Now, timers: clock.TimersOf(c), taking: &s.Taking, sending: &s.Sending, sent: &s.Sent}
 		w.stats.ID, w.stats.Addr = t.ID, t.Addr
 		if t.MaxFPS > 0 {
 			w.minGap = time.Duration(float64(time.Second) / t.MaxFPS)
@@ -188,6 +193,7 @@ type worker struct {
 	timers  clock.Timers
 	taking  *atomic.Pointer[func(id string)]
 	sending *atomic.Pointer[func(id string)]
+	sent    *atomic.Pointer[func(id string)]
 
 	mu         sync.Mutex
 	next       []byte // waiting frame
@@ -254,6 +260,9 @@ func (w *worker) run() {
 			w.stats.Late++
 		}
 		w.mu.Unlock()
+		if f := w.sent.Load(); f != nil {
+			(*f)(w.t.ID)
+		}
 	}
 }
 
