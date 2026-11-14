@@ -124,7 +124,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
   const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
   const forPlace = match.route.name === 'looks' ? (match.query.for ?? null) : null;
-  const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? forPlace) : null;
+  const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? forPlace) : null;
 
   const model = useMemo(
     () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
@@ -334,7 +334,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
+    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen && !bar.open ? 'settings' : 'looks'} data-bar={bar.open || undefined}>
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
         {bar.open && cmd ? (
@@ -379,7 +379,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             keyExtra={
               walkStrip ? (
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
-                  {WORDS.walkOn(walkStrip.name, site.places?.find((p) => p.id === walkStrip.ladder?.[0]?.place)?.name ?? walkStrip.name)}
+                  {WORDS.walkOn(walkStrip.name)}
                 </span>
               ) : !waiting && lit ? (
                 <span className={cx(text.m, styles.count)} data-lit-count>

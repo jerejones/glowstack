@@ -44,7 +44,7 @@ export function focusBar(): void {
   const input = document.querySelector<HTMLInputElement>('[data-command-bar] input');
   if (!input) return;
   const was = document.activeElement;
-  if (was instanceof HTMLElement && !was.closest('[data-command-bar], [data-command-panel]')) returnTo = was;
+  if (was instanceof HTMLElement && was !== document.body && !was.closest('[data-command-bar], [data-command-panel]')) returnTo = was;
   input.focus();
   input.select();
 }
@@ -56,7 +56,7 @@ export function closeBar(giveBack: boolean): void {
   returnTo = null;
   if (giveBack) {
     if (to && to.isConnected && !to.closest('[data-command-bar], [data-command-panel]')) to.focus();
-    else document.querySelector<HTMLElement>('main [data-heading]')?.focus();
+    else (document.activeElement as HTMLElement | null)?.blur();
   }
 }
 
@@ -346,7 +346,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, error, notes, dar
         )}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (

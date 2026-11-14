@@ -21,7 +21,7 @@ export const QUICK: readonly LookName[] = [
 ];
 
 /** namesOf is what the reader reads from: the library and the quick lights, the places in the list's order, the looks on the house. */
-export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everything'>, library: readonly Pick<LibraryLook, 'id' | 'name' | 'favorite' | 'show'>[], house: readonly (Pick<HouseLook, 'id' | 'name'> & { spans?: readonly (readonly [number, number])[] | null })[], chosen: string | null): Names {
+export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everything'> & { strips?: Site['strips'] }, library: readonly Pick<LibraryLook, 'id' | 'name' | 'favorite' | 'show'>[], house: readonly (Pick<HouseLook, 'id' | 'name'> & { spans?: readonly (readonly [number, number])[] | null })[], chosen: string | null): Names {
   const zones = new Map((site.zones ?? []).map((z) => [z.place, z.id]));
   const groups = new Set((site.groups ?? []).map((g) => g.id));
   const places: PlaceName[] = [];
@@ -38,7 +38,10 @@ export function namesOf(site: Pick<Site, 'places' | 'groups' | 'zones' | 'everyt
   // A library look of the same name as a quick light is the library's.
   for (const q of QUICK) if (!looks.some((l) => l.name.toLowerCase() === q.name.toLowerCase())) looks.push(q);
   const on: OnLook[] = house.map((l) => ({ id: l.id, name: l.name, spans: l.spans ?? null }));
-  return { looks, places, on, chosen };
+  // A strip's own place, chosen on the house (D5): the reading names it, though it cannot be typed.
+  const strip = chosen && !places.some((p) => p.id === chosen) ? site.strips?.find((x) => x.place === chosen) : undefined;
+  const chosenPlace: PlaceName | null = strip ? { id: strip.place, name: strip.name, kind: 'place', spans: [[strip.first, strip.last]], lights: strip.lights } : null;
+  return { looks, places, on, chosen, chosenPlace };
 }
 
 // ---- the caret's word and its list ----

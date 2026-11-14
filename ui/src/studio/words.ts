@@ -78,7 +78,7 @@ export const WORDS = {
   aZone: 'A zone',
   lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** Walking the strips on the house (D5). */
-  walkOn: (strip: string, place: string) => `On ${strip} (${place}) · Enter chooses · Esc stops`,
+  walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
   houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Shift and an arrow move the picture, plus and minus zoom, 0 puts it back.',
 } as const;

@@ -75,6 +75,8 @@ export interface Names {
   on: readonly OnLook[];
   /** The chosen place, if one is chosen: what a put-on with no place typed is put on. */
   chosen?: string | null;
+  /** The chosen place when it is not one of places (a strip's own, chosen on the house): it cannot be typed. */
+  chosenPlace?: PlaceName | null;
 }
 
 export type Kind = 'look' | 'place' | 'on';
@@ -536,7 +538,7 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
     const op = ps.find((p) => p.kind === 'on');
     const pp = ps.find((p) => p.kind === 'place');
     const place = pp ? (names.places.find((x) => x.id === pp.id) ?? null) : null;
-    const chosen = names.chosen ? (names.places.find((x) => x.id === names.chosen) ?? null) : null;
+    const chosen = names.chosen ? (names.places.find((x) => x.id === names.chosen) ?? (names.chosenPlace?.id === names.chosen ? names.chosenPlace : null)) : null;
     const everything = names.places.find((x) => x.kind === 'everything') ?? null;
     return {
       act,
