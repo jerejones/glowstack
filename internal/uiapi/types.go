@@ -101,6 +101,7 @@ var Wire = []any{
 	LooksDescribe{},
 	Why{},
 	PlaceRename{},
+	PlaceAlso{},
 	PlaceMove{},
 	PlaceGroupSet{},
 	PlaceUngroup{},
@@ -1715,6 +1716,22 @@ type QuickLight struct {
 type PlaceRename struct {
 	Place string `json:"place"`
 	Name  string `json:"name"`
+	// Expect, when given, is the name the screen showed: the command is
+	// refused "changed" if the place is called something else now
+	// (decision 19; WP18 review 1, M2).
+	Expect *string `json:"expect,omitempty"`
+}
+
+// PlaceAlso is place.also (WP18, after FX1): the other names Place is
+// found by (places.yaml's also), set whole; none clears them. Each is 1 to
+// 40 characters, not blank, and none is the name of a place, a group or a
+// zone, whatever the capitals, nor said twice. Expect, when given, is the
+// list the screen showed: refused "changed" if it is not the list now. It
+// changes no light, and is one step for Undo.
+type PlaceAlso struct {
+	Place  string   `json:"place"`
+	Also   []string `json:"also"`
+	Expect []string `json:"expect,omitempty"`
 }
 
 // PlaceMove is place.move: Place goes before Before, another of its kind,
@@ -1724,6 +1741,10 @@ type PlaceRename struct {
 type PlaceMove struct {
 	Place  string `json:"place"`
 	Before string `json:"before"`
+	// Expect, when given, is the order the screen showed of the places
+	// Place moves among (its kind's list, as the site document orders
+	// it): refused "changed" if that order is not the same now.
+	Expect []string `json:"expect,omitempty"`
 }
 
 // PlaceGroupSet is place.group: with no group (its field is "place", as
@@ -1735,6 +1756,16 @@ type PlaceGroupSet struct {
 	Group  string   `json:"place,omitempty"`
 	Name   string   `json:"name"`
 	Places []string `json:"places"`
+	// Expect, when given with a group, is the group as the screen showed
+	// it: refused "changed" if its name or places are not those now.
+	Expect *ShownGroup `json:"expect,omitempty"`
+}
+
+// ShownGroup is a group as a screen showed it: its name and its places,
+// in their order.
+type ShownGroup struct {
+	Name   string   `json:"name"`
+	Places []string `json:"places"`
 }
 
 // PlaceUngroup is place.ungroup: the group made here ("place") is
@@ -1742,6 +1773,8 @@ type PlaceGroupSet struct {
 // that is on keeps the places it is on.
 type PlaceUngroup struct {
 	Group string `json:"place"`
+	// Expect, when given, is the group as the screen showed it.
+	Expect *ShownGroup `json:"expect,omitempty"`
 }
 
 // TravelSave is travel.save (slice E4): with no travel, a new travel
@@ -2472,9 +2505,13 @@ type ScheduleTopic struct {
 	// "config" (glowstack.yaml).
 	Location     *SiteLocation `json:"location"`
 	LocationFrom string        `json:"location_from" ts:"'here' | 'config' | ''"`
-	// TimeZone is the zone every time of day is read in: the location's,
-	// or the server's own ("Local" when it has no name).
-	TimeZone string `json:"time_zone"`
+	// TimeZone is the zone every time of day is read in: an IANA name, the
+	// location's ("site") or the server's own ("server"), or, when the
+	// server has no name for its own, its own offset now, "+05:30"
+	// ("server_offset"), which does not follow a clock change. A screen reads every time in
+	// it, never in its own (WP18 review 1, M5).
+	TimeZone     string `json:"time_zone"`
+	TimeZoneFrom string `json:"time_zone_from" ts:"'site' | 'server' | 'server_offset'"`
 	// Problem, when set, is why schedule.json does not load: nothing in
 	// it runs and nothing is written over it until it is fixed.
 	Problem *ErrorDetail `json:"problem"`
@@ -2564,6 +2601,28 @@ type ScheduleNight struct {
 	To     time.Time  `json:"to"`
 	Sunset *time.Time `json:"sunset"`
 	Runs   []TimedRun `json:"runs"`
+	// Automation is what the home-automation system did in it, before
+	// now, from the record (the history), in the order recorded: the
+	// Schedule page's last row. A night ahead has none.
+	Automation []AutomationChange `json:"automation"`
+}
+
+// AutomationChange is one change the home-automation system made, as the
+// history recorded it.
+type AutomationChange struct {
+	At time.Time `json:"at"`
+	// What is put_on, change, take_off, take_off_all, put_back or dimmer.
+	What string `json:"what" ts:"'put_on' | 'change' | 'take_off' | 'take_off_all' | 'put_back' | 'dimmer'"`
+	// Text is the change as a person reads it ("Home Assistant put Warm
+	// white on Everything").
+	Text string `json:"text"`
+	// Looks are the looks' names as they were then (none for a dimmer, or
+	// a change recorded before the history kept names).
+	Looks []string `json:"looks"`
+	// Zone and Level, for a dimmer: which ("" for the whole house) and the
+	// level it was set to, 0 to 1 (null if the record has none).
+	Zone  string   `json:"zone,omitempty"`
+	Level *float64 `json:"level"`
 }
 
 // TimedRun is one run of a timed look.
@@ -2627,6 +2686,15 @@ type ScheduleRemove struct {
 // ScheduleLocate is schedule.locate: where the house is, kept in the data
 // folder; null forgets it (glowstack.yaml's, if any, is then used).
 type ScheduleLocate struct {
+	Location *SiteLocation `json:"location"`
+	// Expect, when given, is where the house was as the screen showed it
+	// (the schedule topic's location, null for none): refused "changed"
+	// if it is somewhere else now.
+	Expect *ShownLocation `json:"expect,omitempty"`
+}
+
+// ShownLocation is the location a screen showed: null for none.
+type ShownLocation struct {
 	Location *SiteLocation `json:"location"`
 }
 

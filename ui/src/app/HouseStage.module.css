@@ -303,11 +303,12 @@
   min-width: 0;
 }
 
-/* A picture that fills its box keeps filling it with something drawn over it (Calibrate's locator, WP17). */
+/* A filled picture with an overlay (the Places page, WP18; Calibrate's locator, WP17): the overlay's wrapper takes the
+   room the stage would. */
 .house[data-fill] .withOverlay {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
   min-height: 0;
 }
 

@@ -1,0 +1,183 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Site } from '../api/types.gen.ts';
+import { deleteQuestion, dropAt, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, nameProblem, PLACES, treeOf, type Row } from './places.ts';
+
+// A small made-up site in the large fictional site's words: two zones (Shed, Porch), a strip in no place, a
+// place of whole strips that is no column, a part of a strip, a place across both zones, a group made here and
+// one from the config files.
+const strip = (id: string, name: string, place: string, first: number, lights: number, condition = 'working') =>
+  ({ id, name, place, first, last: first + lights - 1, lights, condition, controller: 0, zone: '', ladder: [], dead: 0, length: 1, drawn: true });
+const place = (id: string, name: string, strips: number[], spans: [number, number][], zones: string[], more: Record<string, unknown> = {}) =>
+  ({ id, name, strips, spans, zones, partial: [], lights: spans.reduce((n, [a, b]) => n + b - a + 1, 0), ...more });
+const SITE = {
+  places: [
+    place('everything', 'Everything', [0, 1, 2, 3, 4], [[0, 499]], ['shed', 'porch'], { everything: true }),
+    place('shed', 'Shed', [0, 1, 2], [[0, 299]], ['shed'], { zone: 'shed' }),
+    place('shed-eave', 'Shed eave', [0, 1], [[0, 199]], ['shed']),
+    place('loft', 'Loft', [0], [[0, 99]], ['shed']),
+    place('door-top', 'Door top', [2], [[200, 249]], ['shed'], { partial: [2] }),
+    place('porch', 'Porch', [3, 4], [[300, 499]], ['porch'], { zone: 'porch' }),
+    place('porch-rail', 'Porch rail', [3], [[300, 399]], ['porch'], { renamed: true, config_name: 'Rail' }),
+    place('porch-steps', 'Porch steps', [4], [[400, 499]], ['porch']),
+    place('both-steps', 'Both steps', [2, 4], [[200, 299], [400, 499]], ['shed', 'porch']),
+    place('rail-and-steps', 'Rail and steps', [3, 4], [[300, 499]], ['porch']),
+  ],
+  groups: [
+    { id: 'group:way-in', name: 'Way in', places: ['porch-steps', 'loft'], lights: 200, spans: [[0, 99], [400, 499]], renamed: true },
+    { id: 'rail-and-steps', name: 'Rail and steps', places: ['porch-rail', 'porch-steps'], config: true, lights: 200, spans: [[300, 499]] },
+  ],
+  zones: [
+    { id: 'shed', name: 'Shed', place: 'shed', strips: [0, 1, 2], columns: [{ place: 'shed-eave', name: 'Shed eave', strips: [0, 1] }, { place: 'run:door', name: 'Door', strips: [2] }] },
+    { id: 'porch', name: 'Porch', place: 'porch', strips: [3, 4], columns: [{ place: 'porch-rail', name: 'Porch rail', strips: [3] }, { place: 'porch-steps', name: 'Porch steps', strips: [4] }] },
+  ],
+  strips: [strip('s1', 'Eave west', 'run:s1', 0, 100), strip('s2', 'Eave east', 'run:s2', 100, 100, 'not_wired'), strip('door', 'Door', 'run:door', 200, 100), strip('rail', 'Rail', 'porch-rail', 300, 100), strip('steps', 'Steps', 'porch-steps', 400, 100)],
+} as unknown as Site;
+
+const find = (rows: readonly Row[], id: string): Row => {
+  for (const r of rows) {
+    if (r.id === id) return r;
+    const c = r.children.find((x) => x.id === id);
+    if (c) return c;
+  }
+  throw new Error(`no row ${id}`);
+};
+
+test('the tree: Everything, the groups, each zone with its columns first, then the places that are not, then across zones', () => {
+  const t = treeOf(SITE);
+  assert.equal(t.everything?.name, 'Everything');
+  assert.deepEqual(t.groups.map((g) => [g.name, g.line, g.fromConfig]), [['Way in', 'Porch steps, Loft', false], ['Rail and steps', 'Porch rail, Porch steps', true]]);
+  const shed = t.zones[0]!;
+  assert.deepEqual(shed.children.map((r) => [r.name, r.kind, r.column, r.line]), [
+    ['Shed eave', 'place', true, null],
+    ['Door', 'strip', true, null], // a strip in no place is a column of its own
+    ['Loft', 'place', false, 'Not a column'],
+    ['Door top', 'place', false, 'Part of Door · not a column'],
+  ]);
+  // A place of several strips opens to them; a strip not wired says so.
+  assert.deepEqual(find(shed.children, 'shed-eave').children.map((r) => [r.name, r.notWired]), [['Eave west', false], ['Eave east', true]]);
+  assert.deepEqual(t.across.map((r) => [r.name, r.line]), [['Both steps', 'Not a column']]);
+  assert.equal(t.mixed, true);
+  // A config group is listed under Groups only, never again as a zone's place.
+  assert.ok(!t.zones[1]!.children.some((r) => r.id === 'rail-and-steps'));
+  assert.equal(lightsLine(shed), '4 places · 300 lights');
+  assert.equal(lightsLine(find(shed.children, 'shed-eave')), '2 strips · 200 lights');
+  assert.equal(lightsLine(find(shed.children, 'loft')), '100 lights');
+});
+
+test('rows that move name the list they move in, as shown; Everything, a strip and a part of a strip do not', () => {
+  const t = treeOf(SITE);
+  assert.deepEqual(t.lists, {
+    groups: ['group:way-in', 'rail-and-steps'],
+    zones: ['shed', 'porch'],
+    'zone:shed/columns': ['shed-eave'],
+    'zone:shed/others': ['loft'],
+    'zone:porch/columns': ['porch-rail', 'porch-steps'],
+    'across:shed+porch': ['both-steps'],
+  });
+  assert.equal(t.everything?.list, null);
+  assert.equal(find(t.zones[0]!.children, 'run:door').list, null);
+  assert.equal(find(t.zones[0]!.children, 'door-top').list, null);
+});
+
+test('a menu lists only what can be done', () => {
+  const t = treeOf(SITE);
+  const ids = (r: Row) => menuOf(r, t, true).items.map((i) => i.id);
+  assert.deepEqual(ids(t.everything!), []);
+  assert.deepEqual(ids(t.groups[0]!), ['rename', 'down', 'change', 'delete']);
+  // A group from the config: no Change its places, no Delete group, and the menu says why in one line.
+  assert.deepEqual(ids(t.groups[1]!), ['rename', 'up']);
+  assert.equal(menuOf(t.groups[1]!, t).title, PLACES.configGroup);
+  assert.deepEqual(ids(t.zones[0]!), ['rename', 'also', 'down', 'add:group:way-in', 'new-group']);
+  // A renamed place offers its config name back.
+  assert.deepEqual(ids(find(t.zones[1]!.children, 'porch-rail')), ['rename', 'also', 'down', 'add:group:way-in', 'new-group', 'config-name']);
+  // A strip: Rename, and nothing that moves it or groups it.
+  assert.deepEqual(ids(find(t.zones[0]!.children, 'run:door')), ['rename']);
+  // Until K2d (review 1, M4) the page offers no reorder: no Move up or Move down.
+  assert.deepEqual(menuOf(t.groups[0]!, t).items.map((i) => i.id), ['rename', 'change', 'delete']);
+});
+
+test('Move up and Move down name the row shown before which it goes', () => {
+  const t = treeOf(SITE);
+  const rail = find(t.zones[1]!.children, 'porch-rail');
+  const steps = find(t.zones[1]!.children, 'porch-steps');
+  assert.deepEqual(moveTo(t, steps, 'up'), { before: 'porch-rail' });
+  assert.deepEqual(moveTo(t, rail, 'down'), { before: '' }); // the last of its list: last
+  assert.equal(moveTo(t, rail, 'up'), null);
+  assert.deepEqual(moveTo(t, t.zones[0]!, 'down'), { before: '' });
+  // A drop: a line only where the row would land somewhere else.
+  const list = ['a', 'b', 'c'];
+  assert.deepEqual([0, 1, 2, 3].map((slot) => dropAt(list, 'b', slot)), [{ before: 'a' }, null, null, { before: '' }]);
+  assert.equal(dropAt(list, 'x', 0), null);
+});
+
+test('a name: 1 to 40 characters, no other place, group or zone’s, whatever the capitals, nor Everything; strips may share one', () => {
+  assert.equal(nameProblem(SITE, 'loft', '  ', false), 'A name needs at least one character.');
+  assert.equal(nameProblem(SITE, 'loft', 'x'.repeat(41), false), 'A name is at most 40 characters.');
+  assert.equal(nameProblem(SITE, 'loft', 'x'.repeat(40), false), null);
+  assert.equal(nameProblem(SITE, 'loft', 'everything', false), 'Another place is called Everything.');
+  assert.equal(nameProblem(SITE, 'loft', 'porch RAIL', false), 'Another place is called Porch rail.');
+  assert.equal(nameProblem(SITE, 'loft', 'way in', false), 'Another place is called Way in.');
+  assert.equal(nameProblem(SITE, 'loft', 'shed', false), 'Another place is called Shed.');
+  assert.equal(nameProblem(SITE, 'loft', 'LOFT', false), null); // its own name in other capitals
+  assert.equal(nameProblem(SITE, 'run:door', 'Porch rail', true), null);
+});
+
+test('Save group is disabled with the reason: the name, two places or more counting a zone as its places, not a place already there', () => {
+  assert.equal(groupProblem(SITE, '', '', ['loft', 'porch-steps']), 'A name needs at least one character.');
+  assert.equal(groupProblem(SITE, '', 'Front', ['loft']), 'A group needs two places or more.');
+  assert.equal(groupProblem(SITE, '', 'Front', ['shed']), 'That is all of Shed, which is already a place.'); // a zone counts as its places
+  assert.equal(groupProblem(SITE, '', 'Front', ['porch-rail', 'porch-steps']), 'That is all of Porch, which is already a place.');
+  assert.equal(groupProblem(SITE, '', 'Front', ['shed', 'porch']), 'That is all of Everything, which is already a place.');
+  assert.equal(groupProblem(SITE, '', 'Front', ['loft', 'porch-steps']), 'That is all of Way in, which is already a group.');
+  assert.equal(groupProblem(SITE, 'group:way-in', 'Way in', ['loft', 'porch-steps']), null); // itself
+  assert.equal(groupProblem(SITE, '', 'Front', ['loft', 'porch-rail']), null);
+  assert.equal(groupFigure(SITE, ['loft', 'porch-rail']), '2 places, 200 lights');
+});
+
+test('the foot’s lines: what the config decides, and an order line that is true of the rows shown', () => {
+  assert.deepEqual(footLines({ mixed: false }), [PLACES.configLine, PLACES.orderLine]);
+  assert.deepEqual(footLines({ mixed: true }), [PLACES.configLine, PLACES.mixedLine]);
+  assert.equal(treeOf({ ...SITE, places: (SITE.places ?? []).filter((p) => p.id !== 'loft' && p.id !== 'door-top') } as Site).mixed, false);
+});
+
+test('Delete group asks first and names what names it', () => {
+  const g = { id: 'group:way-in', name: 'Way in' };
+  assert.equal(deleteQuestion(g, []), 'Delete Way in? Nothing else names it. Looks that are on keep the places they are on.');
+  assert.equal(
+    deleteQuestion(g, [{ place: 'group:way-in', look_name: 'Quiet blue' }, { place: 'porch', look_name: 'Hearth glow' }]),
+    'Delete Way in? Quiet blue, a timed look, names Way in; it has no place then, and its starts are missed until it is given one. Looks that are on keep the places they are on. Undo brings the group back.',
+  );
+});
+
+test('a move and a group change name what the screen showed: the server’s order of the kind, the group whole', async () => {
+  const { siblingsOf, shownGroup, sameGroup } = await import('./places.ts');
+  assert.deepEqual(siblingsOf(SITE, 'porch-rail'), ['porch-rail', 'porch-steps']); // the config group is a group, not a sibling
+  assert.deepEqual(siblingsOf(SITE, 'loft'), ['shed-eave', 'loft']); // a column and a place that is not one: the server's one list
+  assert.deepEqual(siblingsOf(SITE, 'shed'), ['shed', 'porch']);
+  assert.deepEqual(siblingsOf(SITE, 'group:way-in'), ['group:way-in', 'rail-and-steps']);
+  assert.equal(siblingsOf(SITE, 'door-top'), null);
+  assert.equal(siblingsOf(SITE, 'everything'), null);
+  assert.deepEqual(shownGroup(SITE, 'group:way-in'), { name: 'Way in', places: ['porch-steps', 'loft'] });
+  assert.equal(sameGroup({ name: 'A', places: ['x', 'y'] }, { name: 'A', places: ['y', 'x'] }), false);
+  assert.equal(sameGroup({ name: 'A', places: ['x'] }, { name: 'A', places: ['x'] }), true);
+});
+
+test('a place’s other names (FX1’s also): shown on its row, typed separated by commas, under the name’s rules', async () => {
+  const { alsoLine, alsoOf, alsoProblem } = await import('./places.ts');
+  assert.equal(alsoLine(['Garden', 'Lawn']), 'Also found as Garden, Lawn');
+  assert.equal(alsoLine([]), null);
+  assert.deepEqual(alsoOf(' Garden, , Lawn ,'), ['Garden', 'Lawn']);
+  assert.equal(alsoProblem(SITE, ['Garden', 'Lawn']), null);
+  assert.equal(alsoProblem(SITE, ['Lawn', 'LAWN']), 'LAWN is in the list twice.');
+  assert.equal(alsoProblem(SITE, ['x'.repeat(41)]), 'An other name is at most 40 characters.');
+  assert.equal(alsoProblem(SITE, ['porch rail']), 'A place is called Porch rail, so it can’t be another name.');
+  assert.equal(alsoProblem(SITE, ['everything']), 'A place is called Everything, so it can’t be another name.');
+  const t = treeOf({ ...SITE, places: (SITE.places ?? []).map((p) => (p.id === 'loft' ? { ...p, also: ['Hayloft'] } : p)) } as Site);
+  assert.deepEqual(find(t.zones[0]!.children, 'loft').also, ['Hayloft']);
+  assert.equal(menuOf(find(t.zones[0]!.children, 'loft'), t).items[1]?.label, 'Change its other names');
+});

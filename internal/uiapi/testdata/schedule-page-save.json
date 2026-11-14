@@ -1,0 +1,10 @@
+{
+  "draft": {
+    "look": "aurora-drift",
+    "place": "porch",
+    "start": { "at": "18:00" },
+    "end": { "for": "1 h" },
+    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    "brightness": null
+  }
+}

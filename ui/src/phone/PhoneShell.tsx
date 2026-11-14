@@ -390,7 +390,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         );
         break;
       case 'deskJob':
-        screen = <DeskJob title={page.heading} />;
+        screen = <DeskJob title={page.heading} path={m.route.path} />;
         break;
     }
   }

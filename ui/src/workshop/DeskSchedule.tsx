@@ -1,0 +1,357 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Schedule at a desk (slice W7; d-schedule): looks that go on and come off
+// by themselves, drawn as one day, noon to noon, so a night is never cut
+// in two. Across is the time, marked every two hours; down is where on the
+// house, Everything and then each zone in the stack's order; each timed
+// look is a bar in its look's own light. Sunset is a dashed line with a
+// flag, now a solid one on today's page only. The last row is what the
+// home-automation system did that day, from the record of what happened
+// (schedule.ts, marksOf), never from what was planned: past only, its
+// changes less than a minute apart one mark. Under the day, every timed
+// look with its times, its days, what it is doing and its switch; at the
+// right the one chosen, in the panel (TimedPanel.tsx).
+//
+// The page has no warm button: nothing on it puts light on the house when
+// it is pressed. A timed look starts by itself at its time, through the
+// same command path a person's press takes (WP14). Saving, switching and
+// removing change the schedule only; what a run put on stays until the end
+// it started with. "Off" at a time is a look ending, never a power-off.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { act } from '../api/client.ts';
+import { apiURL, pageAPIBase } from '../api/base.ts';
+import type { Outcome } from '../api/commands.ts';
+import type { HouseLook, LibraryLook, ScheduleNight, ScheduleTopic, TimedLook } from '../api/types.gen.ts';
+import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
+import { useLights } from '../app/LightsGate.tsx';
+import { Heading } from '../app/Screens.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { useSprite } from '../app/Thumb.tsx';
+import { useSite } from '../app/useSite.ts';
+import { restColors } from '../api/thumbs.ts';
+import { Button } from '../kit/Button.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { lookGradient, Ribbon } from '../kit/Ribbon.tsx';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { Switch } from '../kit/Switch.tsx';
+import { useNow } from '../phone/Tonight.tsx';
+import {
+  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, listOrder, marksOf, nameSpot, nowFlagLeft, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type Zone,
+} from './schedule.ts';
+import { TimedPanel, type Panel } from './TimedPanel.tsx';
+import { failed } from './useMoveSender.ts';
+import { SideList } from './WorkshopPage.tsx';
+import styles from './DeskSchedule.module.css';
+import desk from './Desk.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
+
+/** The width of a character of the m style's semibold, for laying names out before they are drawn. */
+const CHAR = 7.6;
+
+/** The page's night: today's from the topic, another fetched (GET schedule/night) and fetched again when the topic moves. */
+function useNight(topic: ScheduleTopic | undefined, date: string | null): { night: ScheduleNight | null; failed: string | null } {
+  const [got, setGot] = useState<{ date: string; night: ScheduleNight | null; failed: string | null } | null>(null);
+  const today = topic?.night.date;
+  const ask = date && date !== today ? date : null;
+  // Asked again when the schedule moves (a run, a change, a reload): the topic object is new then.
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    fetch(apiURL(pageAPIBase(document), `schedule/night?date=${ask}`))
+      .then(async (res) => (res.ok ? { night: (await res.json()) as ScheduleNight, failed: null } : { night: null, failed: `Glowstack couldn’t read that day (${res.status}).` }))
+      .catch(() => ({ night: null, failed: 'Glowstack couldn’t be reached for that day.' }))
+      .then((r) => live && setGot({ date: ask, ...r }));
+    return () => {
+      live = false;
+    };
+  }, [ask, topic]);
+  if (!topic) return { night: null, failed: null };
+  if (!ask) return { night: topic.night, failed: null };
+  return got?.date === ask ? { night: got.night, failed: got.failed } : { night: null, failed: null };
+}
+
+/** A timed look's bar: in its look's own light, an outline when switched off, an amber outline when missed. */
+function BarView({ bar, t, library, chosen, onChoose, spot, full, z, night }: { bar: Bar; t: TimedLook; library: readonly LibraryLook[]; chosen: boolean; onChoose: () => void; spot: 'inside' | 'after' | 'none'; full: boolean; z: Zone; night: ScheduleNight }) {
+  const saved = library.find((l) => l.id === t.look);
+  const sprite = useSprite(saved ? { url: saved.thumb } : t.look ? { look: t.look } : null);
+  const colors = sprite ? restColors(sprite, 6) : null;
+  const run = night.runs?.find((r) => r.timed === t.id);
+  const span = run?.start && run.end ? `${timeOf(Date.parse(run.start), z)} to ${timeOf(Date.parse(run.end), z)}` : timesOf(t);
+  const name = t.look_name;
+  return (
+    <AriaButton
+      className={cx(styles.bar, bar.kind === 'off' && styles.barOff, bar.kind === 'missed' && styles.barMissed, chosen && styles.barChosen, bar.cutStart && styles.cutStart, bar.cutEnd && styles.cutEnd)}
+      style={vars({ '--from': bar.from, '--to': bar.to, '--lane': bar.lane, '--look': bar.kind === 'lit' && colors ? lookGradient(colors) : 'none' })}
+      aria-label={`${name} on ${t.place_name}, ${span}${bar.kind === 'off' ? ', switched off' : bar.kind === 'missed' ? ', missed' : ''}`}
+      aria-pressed={chosen}
+      data-bar={t.id}
+      onPress={onChoose}
+    >
+      {spot !== 'none' && (
+        <span className={cx(text.m, styles.plate, spot === 'after' && styles.after)}>
+          {name}
+          {full && t.place !== bar.row && <span className={styles.placeOf}> · {t.place_name}</span>}
+        </span>
+      )}
+    </AriaButton>
+  );
+}
+
+/** One row of the list: the look's picture, its name on its place, times, days, what it is doing, and its switch. */
+function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; status: ReturnType<typeof statusOf>; chosen: boolean; onChoose: () => void; library: readonly LibraryLook[] }) {
+  const { id } = useSubjectOf(['timed'], 'ListRow');
+  const lights = useLights();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saved = library.find((l) => l.id === t.look);
+  const sprite = useSprite(saved ? { url: saved.thumb } : null);
+  const nameId = `timed-${id}`;
+  const flip = (on: boolean) => {
+    setBusy(true);
+    setError(null);
+    void act('schedule.switch', { timed: id, on, expect: t.rev }).outcome.then((out: Outcome) => {
+      setBusy(false);
+      setError(failed(out));
+    });
+  };
+  return (
+    <li className={cx(styles.item, chosen && styles.itemChosen)} data-timed={t.id}>
+      <AriaButton className={cx(styles.itemMain)} aria-pressed={chosen} onPress={onChoose}>
+        <Ribbon colors={sprite ? restColors(sprite, 6) : [[255, 217, 168]]} width={40} height={22} off={!t.on || sprite === undefined} />
+        <span id={nameId} className={cx(text.m, styles.itemName)}>
+          <b>{t.look_name}</b> on {t.place_name}
+        </span>
+        <span className={cx(text.m, styles.itemTimes)}>{timesOf(t)}</span>
+        <span className={cx(text.m, styles.itemDays)}>{daysOf(t.days)}</span>
+        <span className={cx(text.m, styles.itemStatus, status.warn && styles.warn)} data-status>
+          {status.warn && <Icon name="alert" size={18} />}
+          {status.words}
+        </span>
+      </AriaButton>
+      <span className={styles.itemSwitch}>
+        <Switch label={`${t.look_name} on ${t.place_name}`} labelledBy={nameId} on={t.on} onChange={flip} busy={busy} disabled={lights.live ? null : lights.reason} />
+      </span>
+      {error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** A page's date as an address names it ("2026-11-10"), or null. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default function DeskSchedule({ title, date: asked = null }: { title: string; date?: string | null }) {
+  const topic = useWorkshopTopic('schedule');
+  const site = useSite();
+  const house = useTopic('house');
+  const library = useTopic('looks')?.looks ?? [];
+  const now = useNow();
+  // The page shown: the day the address asks for (?date=), else the one that holds now.
+  const [date, setDate] = useState<string | null>(asked && DATE.test(asked) ? asked : null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const { night, failed: nightFailed } = useNight(topic, date);
+  const track = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(800);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || 800));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const z = zoneOf(topic?.time_zone);
+  const timed = topic?.timed ?? [];
+  const bars = useMemo(() => (site && night ? barsOf(site, night, timed, 24 / Math.max(width, 1)) : []), [site, night, timed, width]);
+
+  if (!topic || !site) return <Shape kind="workshop" />;
+  const today = topic.night.date;
+  const page = date ?? today;
+  const isToday = page === today;
+  const looks: readonly HouseLook[] = house?.looks ?? [];
+  const from = night ? Date.parse(night.from) : 0;
+  const to = night ? Date.parse(night.to) : 1;
+  const ticks = night ? axisOf(from, to, z) : [];
+  // Every two hours where they fit (a label is about 48 px), every four where they do not.
+  const hourStep = ticks.length > 0 && width / ticks.length < 48 ? 2 : 1;
+  const rows = rowsOf(site);
+  const marks = night ? marksOf(night.automation ?? [], z) : [];
+  const recordFrom = topic.record_from ? Date.parse(topic.record_from) : null;
+  const beforeRecord = !!night && recordFrom !== null && Date.parse(night.to) < recordFrom;
+  const sunset = night?.sunset ? Date.parse(night.sunset) : null;
+  const nowAt = isToday && night ? placeOn(now, from, to) : null;
+  const chosenId = panel?.kind === 'timed' ? panel.id : null;
+  const choose = (id: string) => setPanel(chosenId === id ? null : { kind: 'timed', id });
+  const lanes = (row: string) => Math.max(1, ...bars.filter((b) => b.row === row).map((b) => b.lane + 1));
+  const ordered = night ? listOrder(timed, night, z) : timed;
+  const statusFor = (t: TimedLook) => statusOf(t, night?.runs?.find((r) => r.timed === t.id), looks, night ?? topic.night, now, z);
+  const missedOnPage = bars.some((b) => b.kind === 'missed');
+  const offOnPage = bars.some((b) => b.kind === 'off');
+
+  return (
+    <div className={cx(desk.frame)}>
+      <SideList current="schedule" />
+      <div className={styles.page} data-schedule={night ? 'drawn' : 'loading'}>
+        <header className={styles.top}>
+          <div className={styles.titleBox}>
+            <span className={text.cap}>Workshop</span>
+            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
+          </div>
+          <p className={cx(text.b, styles.says)}>
+            {SCHEDULE.says}
+            <span className={cx(text.m, styles.zone)} data-zone-note>
+              {zoneNote(topic.time_zone, topic.time_zone_from)}
+            </span>
+          </p>
+          <nav className={styles.days} aria-label="Days">
+            <IconButton icon="left" label="The day before" onPress={() => setDate(addDays(page, -1))} />
+            <span className={cx(text.h, styles.head)} aria-live="polite" data-page={page}>
+              {headOf(page)}
+            </span>
+            <IconButton icon="right" label="The day after" onPress={() => setDate(addDays(page, 1))} />
+            {!isToday && (
+              <Button tone="quiet" size="sm" onPress={() => setDate(null)}>
+                {SCHEDULE.today}
+              </Button>
+            )}
+          </nav>
+          <Button tone="gray" size="sm" icon="plus" opens="editor" onPress={() => setPanel({ kind: 'new' })}>
+            {SCHEDULE.add}
+          </Button>
+        </header>
+        <div className={styles.body}>
+          <div className={styles.main}>
+            <section className={styles.chart} aria-label={`The day: ${headOf(page)}`}>
+              <div className={styles.grid}>
+                <span className={styles.corner} />
+                <div className={styles.hours} aria-hidden="true">
+                  {ticks.filter((_, i) => i % hourStep === 0).map((t, i) => (
+                    <span key={i} className={cx(text.m, styles.hour)} style={vars({ '--at': t.at })}>
+                      {t.label}
+                    </span>
+                  ))}
+                </div>
+                <span className={styles.corner} />
+                <div className={styles.flags}>
+                  {sunset !== null && night && (
+                    <span className={cx(text.m, styles.flag, styles.sunsetFlag)} style={vars({ '--at': placeOn(sunset, from, to) })} data-sunset>
+                      <Icon name="sun" size={18} />
+                      Sunset {timeOf(sunset, z)}
+                    </span>
+                  )}
+                  {!topic.location && (
+                    <span className={cx(text.m, styles.noLocation)} data-no-location>
+                      {SCHEDULE.noLocation}
+                      <Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>
+                        Set where the house is
+                      </Button>
+                    </span>
+                  )}
+                  {nowAt !== null && nowAt >= 0 && nowAt <= 1 && (
+                    <span className={cx(text.m, styles.flag, styles.nowFlag, nowFlagLeft(nowAt, sunset !== null ? placeOn(sunset, from, to) : null, width, 13 * CHAR, (14 + timeOf(sunset ?? 0, z).length) * CHAR) && styles.flagLeft)} style={vars({ '--at': nowAt })} data-now>
+                      Now {timeOf(now, z)}
+                    </span>
+                  )}
+                </div>
+                {rows.map((r) => {
+                  const inRow = bars.filter((b) => b.row === r.place);
+                  return (
+                    <div key={r.place} className={styles.rowWrap} data-day-row={r.place}>
+                      <span className={cx(text.m, styles.rowName, inRow.length === 0 && styles.thin)}>
+                        <b>{r.name}</b>
+                        {r.places !== null && inRow.length > 0 && <span className={styles.rowSub}>{r.places} places</span>}
+                      </span>
+                      <div ref={r === rows[0] ? track : undefined} className={cx(styles.track, inRow.length === 0 && styles.thin)} style={vars({ '--lanes': lanes(r.place) })}>
+                        {inRow.map((b) => {
+                          const t = timed.find((x) => x.id === b.timed);
+                          if (!t || !night) return null;
+                          const words = t.look_name.length * CHAR;
+                          const where = nameSpot(b, inRow, words, width, t.place !== b.row ? words + 16 + t.place_name.length * CHAR : words);
+                          return (
+                            <BarView key={`${b.timed}:${b.from}`} bar={b} t={t} library={library} chosen={chosenId === t.id} onChoose={() => choose(t.id)}
+                              spot={where.spot} full={where.full} z={z} night={night} />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className={styles.rowWrap} data-day-row="automation">
+                  <span className={cx(text.m, styles.rowName)}>
+                    <b>{AUTOMATION}</b>
+                    <span className={styles.rowSub}>What it did</span>
+                  </span>
+                  <div className={cx(styles.track, styles.marks)} data-marks={marks.length}>
+                    {beforeRecord ? (
+                      <span className={cx(text.m, styles.markNone)}>{SCHEDULE.noRecord}</span>
+                    ) : marks.length === 0 ? (
+                      <span className={cx(text.m, styles.markNone)}>{SCHEDULE.nothingFrom}</span>
+                    ) : (
+                      marks.map((m, i) => (
+                        <span key={m.at} className={cx(text.m, styles.mark)} style={vars({ '--at': placeOn(m.at, from, to), '--line': i % 2 })} title={m.detail} data-mark>
+                          <span className={styles.dot} aria-hidden="true" />
+                          {m.words}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+                {sunset !== null && night && <span className={styles.sunsetLine} style={vars({ '--at': placeOn(sunset, from, to) })} aria-hidden="true" />}
+                {nowAt !== null && nowAt >= 0 && nowAt <= 1 && <span className={styles.nowLine} style={vars({ '--at': nowAt })} aria-hidden="true" />}
+              </div>
+              {nightFailed && <p className={cx(text.m, styles.error)}>{nightFailed}</p>}
+              <ul className={cx(text.m, styles.key)} aria-label="Key">
+                <li><span className={styles.keyLit} aria-hidden="true" />A timed look, in its own light</li>
+                {offOnPage && <li><span className={styles.keyOff} aria-hidden="true" />Switched off</li>}
+                {missedOnPage && <li><span className={styles.keyMissed} aria-hidden="true" />Missed</li>}
+                {sunset !== null && <li><span className={styles.keySunset} aria-hidden="true" />Sunset</li>}
+                <li><span className={styles.keyMark} aria-hidden="true" />What {AUTOMATION} changed in one minute</li>
+              </ul>
+            </section>
+            <section className={styles.list} aria-labelledby="every-timed-look">
+              <h2 id="every-timed-look" className={cx(text.cap, styles.listHead)}>
+                {SCHEDULE.list(timed.length)}
+              </h2>
+              {timed.length === 0 ? (
+                <div className={styles.empty}>
+                  <p className={cx(text.b)}>{SCHEDULE.empty}</p>
+                  <Button tone="gray" size="sm" icon="plus" opens="editor" onPress={() => setPanel({ kind: 'new' })}>
+                    {SCHEDULE.add}
+                  </Button>
+                </div>
+              ) : (
+                <ul className={styles.items}>
+                  {ordered.map((t) => (
+                    <Subject key={t.id} kind="timed" id={t.id}>
+                      <ListRow t={t} status={statusFor(t)} chosen={chosenId === t.id} onChoose={() => choose(t.id)} library={library} />
+                    </Subject>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+          <TimedPanel
+            panel={panel}
+            setPanel={setPanel}
+            topic={topic}
+            site={site}
+            library={library}
+            night={night}
+            now={now}
+            house={looks}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
