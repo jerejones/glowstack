@@ -75,7 +75,7 @@ import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
 import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
-import type { RowWork } from './Stack.tsx';
+import type { RowWork, StackNeed } from './Stack.tsx';
 import { WORDS } from './words.ts';
 import { sendsInView } from './sendsSeen.ts';
 import { SendsAsk } from './SendsAsk.tsx';
@@ -118,7 +118,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [hot, setHot] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const [stackNeed, setStackNeed] = useState<number | null>(null);
+  const [stackNeed, setStackNeed] = useState<StackNeed | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -730,8 +730,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       data-trying={waiting || undefined}
       data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
       data-bar={bar.open || undefined}
-      // What the stack needs for the chosen row whole (FX2b, SB2): the band above it gives that up, down to the house's floor.
-      style={vars({ '--stack-need': stackNeed !== null ? `${stackNeed}px` : '0px' })}
+      // What the stack needs (FX2b, SB5, SB2): the band above it has the rest, down to the house's floor.
+      style={vars(stackNeed ? { '--stack-content': `${stackNeed.content}px`, '--stack-row': `${stackNeed.row ?? 0}px` } : {})}
     >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>

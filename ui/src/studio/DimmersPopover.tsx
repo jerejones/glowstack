@@ -35,21 +35,26 @@ import { cx } from '../styles/cx.ts';
 export function DimmersPopover({ label, open, onOpen, onClose }: { label: string; open: boolean; onOpen: () => void; onClose: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  // Where it sits: its right edge on the button's, above the button down from the house's key and count, or below it
-  // over the stack where there is more room (S24: it never covers the key or the count it changes); no taller than
-  // that room (it scrolls).
+  // Where it sits (FX2b, SB7): its right edge on the button's, from just under the house's key and count down to the
+  // window's foot, over the stack it opens from (S24: it never covers the key or the count it changes, and may cover
+  // the stack), so every dimmer the window can hold is in view; past that it scrolls, and says so (data-more).
   const [at, setAt] = useState<{ right: number; top: number | null; bottom: number | null; room: number } | null>(null);
+  const [more, setMore] = useState(false);
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const r = button.current?.getBoundingClientRect();
       if (!r) return;
       const keys = document.querySelector('[data-house-keyline]')?.getBoundingClientRect();
-      const above = r.top - 8 - Math.max(16, keys ? keys.bottom + 8 : 16);
-      const below = innerHeight - 16 - (r.bottom + 8);
       const right = Math.max(16, innerWidth - r.right);
-      if (above >= Math.min(440, below)) setAt({ right, top: null, bottom: Math.max(16, innerHeight - r.top + 8), room: Math.max(160, above) });
-      else setAt({ right, top: r.bottom + 8, bottom: null, room: Math.max(160, below) });
+      // The larger room the key and count leave: under them (a desk's key at the house's top), or over them (a narrower
+      // desk's, under the house), to the window's edge.
+      const below = innerHeight - 10 - (keys ? keys.bottom + 4 : 10);
+      const above = keys ? keys.top - 4 - 10 : 0;
+      if (below >= above) setAt({ right, top: innerHeight - 10 - below, bottom: null, room: Math.max(160, below) });
+      else setAt({ right, top: null, bottom: innerHeight - (keys?.top ?? 0) + 4, room: Math.max(160, above) });
+      const d = dialog.current;
+      if (d) setMore(d.scrollTop + d.clientHeight < d.scrollHeight - 1);
     };
     place();
     const ro = new ResizeObserver(place);
@@ -91,7 +96,9 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
         }}
         onClick={backdrop}
         onKeyDown={key}
+        onScroll={(e) => setMore(e.currentTarget.scrollTop + e.currentTarget.clientHeight < e.currentTarget.scrollHeight - 1)}
         data-popover
+        data-more={more || undefined}
         data-dimmers-popover={open || undefined}
       >
         {open && (

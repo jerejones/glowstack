@@ -231,6 +231,16 @@
   color: var(--screen);
   white-space: nowrap;
   pointer-events: auto; /* a part of the handle: a drag that starts on it never turns the picture (SB3) */
+  cursor: pointer; /* it leads to the panel's Travels (SB8) */
+}
+
+.label:hover {
+  background: linear-gradient(var(--screen-hover), var(--screen-hover)), var(--bg);
+}
+
+.label:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 /* A handle off the picture (S49): a marker at the edge, pointing to it; pressed, the picture's own view comes back. */

@@ -34,6 +34,18 @@ export function WhyPanel({ claim, onClose }: { claim: Claim; onClose: () => void
   // The keyboard goes to the panel's title as it opens, as a sheet's does: what it says is read first.
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => head.current?.focus({ preventScroll: true }), []);
+  // The step that stops the light in view as the answer comes (FX2b, SB9): the path keeps its order of six, and the
+  // panel's window brings that step in when it is too short for all of them. Once for each answer it shows.
+  const scroll = useRef<HTMLDivElement>(null);
+  const shown = w ? `${w.name}|${w.first}` : null;
+  useEffect(() => {
+    const el = scroll.current;
+    const step = el?.querySelector<HTMLElement>('[data-break]');
+    if (!el || !step) return;
+    const a = step.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) el.scrollTop += a.bottom > b.bottom ? Math.min(a.bottom - b.bottom + 12, a.top - b.top) : a.top - b.top;
+  }, [shown]);
   return (
     <section className={styles.panel} aria-labelledby="why-title" data-panel="why">
       <div className={styles.top}>
@@ -42,7 +54,7 @@ export function WhyPanel({ claim, onClose }: { claim: Claim; onClose: () => void
         </h2>
         <IconButton icon="x" label={WORDS.close} onPress={onClose} />
       </div>
-      <div className={styles.scroll}>
+      <div ref={scroll} className={styles.scroll}>
         {claim.kind === 'gone' ? (
           <p className={cx(text.m, styles.sub)}>{WORDS.whyGone}</p>
         ) : claim.kind === 'failed' ? (

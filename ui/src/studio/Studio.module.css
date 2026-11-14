@@ -68,24 +68,23 @@
 
 .studio[data-side='both'] .upper {
   grid-template-columns: var(--looks-w) minmax(0, 1fr) 356px;
-  min-height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
+}
+
+/* With the panel open (the settings, a place's or a time's choice, the light path, a light's card), the band's height
+ * is the design's rule (FX2b, SB5): the stack takes what it needs and the band has the rest. What the stack needs
+ * (Stack.tsx onNeed) is every row with the room of a first change counted, so the first change of an edit moves nothing
+ * a person is holding or reading (S19, kept); up to 40% of the studio, past which its rows scroll and the band keeps
+ * 60%, the settings their floor (S13, S34, kept: FX2's band); and at least the chosen row whole (SB2), down to the house's floor. A change in the number of
+ * looks may move the band. Until the stack has said, half. */
+.studio:is([data-side='settings'], [data-side='both']) .upper {
   flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
+  --stack-h: max(min(var(--stack-content, 40%), 40%), var(--stack-row, 0px));
+  height: max(280px, calc(100% - var(--stack-h)));
+  min-height: max(280px, calc(100% - var(--stack-h)));
 }
 
 .studio[data-side='settings'] .upper {
-  /* With the settings panel open the band's height is fixed (S19): staging an edit adds the stack's try-on heading,
-     and nothing a person is holding or reading moves for it; the stack has the rest, and its rows scroll. The stack
-     takes what the chosen row needs whole (--stack-need, Stack.tsx onNeed; FX2b, SB2), down to the house's floor; that
-     need counts the room of the row's first change, so staging an edit still moves nothing. */
-  flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
   grid-template-columns: minmax(0, 1fr) 356px;
-  /* The settings panel needs room for its settings: with a long stack the
-   * band keeps 60% of the studio, and the stack's rows scroll; but never so
-   * much that the stack cannot show its names, one row and the result row
-   * (S33: no row cut mid-line). */
-  min-height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
 }
 
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the

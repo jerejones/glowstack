@@ -88,6 +88,16 @@ const GAP = 3;
 const ZONE_GAP = 7;
 /** A section heading's height over the rows (Stack.module.css .section). */
 const SECTION_H = 24;
+/** The headings a first change can bring (an edit in the middle: Trying on over it, On the house now above and under it). */
+const FIRST_HEADINGS = 3;
+/** The least room under the last row (Stack.module.css .filler). */
+const FILLER_LEAST = 4;
+
+/** What the stack needs, in px (Stack.onNeed): every row, and the chosen row alone (null with none chosen). */
+export interface StackNeed {
+  content: number;
+  row: number | null;
+}
 /** The name column's width (the design's 250 px). */
 export const NAMES = 250;
 
@@ -501,7 +511,7 @@ export interface StackProps {
    * The height the stack needs to show the chosen row whole (FX2b, SB2), with room for its first change counted (the
    * cool line, a heading): the studio gives it that, down to the house's floor. Null with no row chosen.
    */
-  onNeed?: (px: number | null) => void;
+  onNeed?: (need: StackNeed) => void;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -845,10 +855,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     bringRef.current = bring;
   });
-  // What the stack needs for the chosen row whole (FX2b, SB2): its parts outside the rows' window, the row, and the
-  // room of its first change (the cool line, measured by its probe while no edit waits, and one heading), so staging
-  // an edit grows nothing the studio must make room for (S19). Published at the commit and when anything resizes.
-  const needAt = useRef<number | null>(null);
+  // What the stack needs (FX2b, SB5 and SB2), published at the commit and when anything resizes: `content`, its parts
+  // outside the rows' window and every row, with the room of a first change counted (the try-on's headings, and the
+  // chosen row's cool line, measured by its probe), so the stack is as tall as its parts and the first change of an
+  // edit moves nothing (S19); and `row`, the same for the chosen row alone, which the studio gives it however many
+  // rows there are (SB2), down to the house's floor. While something is tried on with the same rows, both are what
+  // they were (the stack's title says other words then, and never moves the band).
+  const needAt = useRef<string>('');
   const needFor = useRef<string | null>(null);
   const needRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
@@ -856,18 +869,21 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const b = body.current;
       const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
       const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
-      // While something is tried on, the row's need is what it was when chosen: the try-on's own lines were counted
-      // then, and the stack's title, which says other words while trying, never moves the band (S19).
-      if (trying && key !== undefined && key === needFor.current) return;
-      needFor.current = key ?? null;
-      const line = key && b ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
-      let need: number | null = null;
-      if (b && stack && line) {
-        const probe = line.querySelector<HTMLElement>('[data-note-probe]')?.offsetHeight ?? 0;
-        need = Math.ceil(stack.offsetHeight - b.clientHeight + line.offsetHeight + probe + SECTION_H);
-      }
-      if (need === needAt.current) return;
-      needAt.current = need;
+      const latch = `${key ?? ''}|${rows.length}`;
+      if (trying && latch === needFor.current) return;
+      needFor.current = latch;
+      if (!b || !stack) return;
+      // Its parts outside the rows' window, as tall as they are whatever room the stack has now (its scroll height).
+      const fixed = stack.scrollHeight - b.clientHeight;
+      const line = key ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
+      const probe = line?.querySelector<HTMLElement>('[data-note-probe]')?.offsetHeight ?? 0;
+      const first = probe + (trying ? 0 : FIRST_HEADINGS * SECTION_H);
+      let all = 0;
+      for (const c of b.firstElementChild?.children ?? []) if (!(c as HTMLElement).classList.contains(styles.filler ?? '')) all += (c as HTMLElement).offsetHeight;
+      const need = { content: Math.ceil(fixed + all + first + FILLER_LEAST), row: line ? Math.ceil(fixed + line.offsetHeight + probe + SECTION_H) : null };
+      const said = JSON.stringify(need);
+      if (said === needAt.current) return;
+      needAt.current = said;
       onNeed?.(need);
     };
     needRef.current();

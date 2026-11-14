@@ -50,6 +50,9 @@ export const WORDS = {
   keyLevel: 'Below full: the bar is its level',
   /** The panel's Brightness while a value waits (SB24), beside the number it marks. */
   waitingWord: 'Waiting',
+  /** The row under Brightness that brings the panel's Travels into view (SB8). */
+  toTravels: 'Travels: aim it on the house',
+  labelToTravels: (said: string) => `${said}: its Travels`,
   keyNotWired: 'Not wired yet, stays dark',
   keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',

@@ -103,6 +103,13 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Travels a press away, under Brightness (FX2b, SB8). */
+.toTravels {
+  display: flex;
+  margin-top: var(--space-8);
+  margin-left: calc(0px - var(--space-8));
+}
+
 .group {
   padding: var(--space-12) 18px;
   border-bottom: 1px solid var(--line); /* not text: a hairline between groups */
@@ -359,35 +366,6 @@
 .foot[data-more] {
   border-top-color: var(--edge);
   background: linear-gradient(to bottom, var(--s3), var(--bg-clear) var(--space-12));
-}
-
-/* The foot of a look that is on before its first change: its line over a ghost the height of the Put on it will
-   have (Sends' head line and one item, the buttons), in one grid cell, so nothing moves when the change makes the edit. */
-.footHold {
-  display: grid;
-}
-
-.footHold > * {
-  grid-area: 1 / 1;
-}
-
-.footGhost {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  visibility: hidden;
-}
-
-.ghostHead {
-  height: 32px;
-}
-
-.ghostLine {
-  margin-bottom: var(--space-10);
-}
-
-.ghostButtons {
-  height: 44px;
 }
 
 /* Where it goes (S31): the filter, then the list; a place under its zone is set in. */

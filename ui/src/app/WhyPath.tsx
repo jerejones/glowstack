@@ -45,7 +45,7 @@ const SAY = {
   steps: 'The light path, from the look to the house',
 };
 
-function Step({ step, at, first, body }: { step: WhyStep; at: number; first: number; body: string | undefined }) {
+function Step({ step, at, first, body, brief }: { step: WhyStep; at: number; first: number; body: string | undefined; brief: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last step says what came of the others; only a step the light stops at is amber.
@@ -75,7 +75,7 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
     });
   };
   return (
-    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined}>
+    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined} data-break={at === first || undefined} {...(brief && step.text && (step.status === 'fine' || step.status === 'not_applicable') ? { title: step.text } : {})}>
       <span className={cx(styles.node)} aria-hidden="true">
         <Icon name={ICONS[step.step]} size={22} />
       </span>
@@ -97,7 +97,8 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
           )}
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
         </div>
-        {step.text && <p className={cx(body, styles.text)}>{step.text}</p>}
+        {/* At a desk a step that is fine is its one line (FX2b, SB9): its title and its mark; what it says is its tip. */}
+        {step.text && !(brief && (step.status === 'fine' || step.status === 'not_applicable')) && <p className={cx(body, styles.text)}>{step.text}</p>}
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
@@ -122,7 +123,7 @@ export function WhyPath({ why, dense = false }: { why: Why; /** At a desk, in a 
   return (
     <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={why.first} data-shows={why.shows}>
       {steps.map((s, i) => (
-        <Step key={s.step} step={s} at={i} first={flow} body={dense ? text.m : text.b} />
+        <Step key={s.step} step={s} at={i} first={flow} body={dense ? text.m : text.b} brief={dense} />
       ))}
     </ol>
   );

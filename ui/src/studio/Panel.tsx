@@ -255,7 +255,21 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     const el = scrollRef.current;
     if (!el) return;
     measureMore();
-    const ro = new ResizeObserver(measureMore);
+    // The settings' window loses room at its bottom when Put on arrives (SB6): the control just used stays where it is,
+    // unless the foot would cover it; then it comes up only as far as it must, never under the foot.
+    let tall = el.clientHeight;
+    const keepUsed = () => {
+      const shrank = el.clientHeight < tall;
+      tall = el.clientHeight;
+      const used = document.activeElement;
+      if (!shrank || !(used instanceof HTMLElement) || !el.contains(used)) return;
+      const over = used.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+      if (over > 0) el.scrollTop += Math.ceil(over) + 8;
+    };
+    const ro = new ResizeObserver(() => {
+      keepUsed();
+      measureMore();
+    });
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     const mo = new MutationObserver(measureMore);
@@ -265,6 +279,16 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       mo.disconnect();
     };
   }, []);
+  // Travels brought to the top of the settings' window, its first control given the keyboard (SB8): from the row
+  // under Brightness, and from the travel's label on the house (studio.ts toTravels).
+  const toTravels = () => {
+    const el = scrollRef.current;
+    const t = el?.querySelector<HTMLElement>('[data-setting="mapping"]');
+    if (!el || !t) return;
+    el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    t.querySelector<HTMLElement>('button:not(:disabled), [role="radio"]')?.focus({ preventScroll: true });
+  };
+  useEffect(() => studio.onTravels(toTravels));
   const was = useRef(sub);
   useLayoutEffect(() => {
     const before = was.current;
@@ -473,6 +497,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                   {lines.errors.brightness}
                 </p>
               )}
+              {/* Where it is aimed, a press away from the first view (FX2b, SB8): its Travels comes into view and takes
+                  the keyboard; the look's own settings stay first below (S20). */}
+              {perMeter !== null && (
+                <div className={styles.toTravels} data-travels-row>
+                  <Button tone="quiet" size="sm" icon="travel-sweep" trail="right" onPress={toTravels}>
+                    {WORDS.toTravels}
+                  </Button>
+                </div>
+              )}
             </div>
             {/* The look's own settings first, under the brightness, then its Travels, then what every look has (S20):
                 what makes this look this look is in the first view. */}
@@ -542,19 +575,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       {/* More below: the settings scroll, and the foot's edge says so (S20). */}
       <div className={styles.foot} data-more={more || undefined}>
         {foot.triedFirst ? (
-          // A look that is on, nothing changed yet: the foot already holds the room its Put on will take (its list's
-          // head and one line, the buttons), so the first change moves nothing a person is holding (S19).
-          <div className={styles.footHold}>
-            <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
-            {/* Not under a place, a time or a setting opened by itself: a choice there closes it (S31: the list has the room). */}
-            {isEdit && !sub && (
-              <div className={styles.footGhost} aria-hidden="true">
-                <span className={styles.ghostHead} />
-                <span className={cx(text.m, styles.ghostLine)}>&nbsp;</span>
-                <span className={styles.ghostButtons} />
-              </div>
-            )}
-          </div>
+          // A look that is on, nothing changed yet: its one note, and no room held under it (FX2b, SB6). The first change
+          // brings Put on, and the settings above give up room at the bottom of their window: nothing above moves, and
+          // the control just used is kept in view (keepUsed below).
+          <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
         ) : !foot.putOn ? (
           <div className={styles.buttons}>
             <span className={styles.discard}>

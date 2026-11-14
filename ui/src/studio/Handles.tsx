@@ -51,6 +51,7 @@ import {
   TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
+import { studio } from './state.ts';
 import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -328,10 +329,11 @@ const LABEL_TOP = 64;
 function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
   if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
+  // A press on it brings the panel's Travels into view (FX2b, SB8): the travel on the house leads to where it is set.
   return (
-    <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
+    <button type="button" className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} aria-label={WORDS.labelToTravels(words)} onClick={() => studio.toTravels()} data-handle-label>
       {words}
-    </span>
+    </button>
   );
 }
 

@@ -1387,7 +1387,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         const strip = document.querySelector('[data-panel="settings"] input[type=range]');
         const view = document.querySelector('[data-panel-scroll]')?.getBoundingClientRect();
         const s = strip?.getBoundingClientRect();
-        return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(strip), shown: !!(view && s && s.top >= view.top && s.bottom <= view.bottom), view: view ? Math.round(view.height) : null };
+        // Not the settings' window's height: it gives up room at its bottom when Put on arrives (FX2b, SB6).
+        return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(strip), shown: !!(view && s && s.top >= view.top && s.bottom <= view.bottom) };
       });
       const unmoved = await holding();
       const footBefore = await page.evaluate(() => [...(document.querySelector('[data-panel="settings"]')?.children ?? [])].map((e) => `${e.className.slice(0, 14)}@${Math.round(e.getBoundingClientRect().top)}+${Math.round(e.getBoundingClientRect().height)}: ${(e.textContent ?? '').slice(0, 160)}`).join(' | '));
@@ -1432,9 +1433,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
       assert.ok(after[1].params?.brightness < 0.5, `the dragged brightness went on: ${after[1].params?.brightness}`);
       await blur();
+      // Ctrl Z presses the Undo the screen shows: once it offers this change (FX2b: a run met Ctrl Z taking nothing back
+      // here; the label and the layer are said if it happens again).
+      await within(page, 'Undo offers the brightness put on', page.waitForFunction(() => /Brightness/.test(document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '')));
+      const undoSaid = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label'));
       const undone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo')); // answered before the page is loaded again (S3)
       await page.keyboard.press('Control+z');
-      await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back');
+      await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back').catch(async (e) => {
+        assert.fail(`${e.message}; Undo said ${JSON.stringify(undoSaid)}; the layer: ${JSON.stringify((await layers())[1])}; the keyboard on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
+      });
       await undone;
       const leaving = sent.length;
       await page.keyboard.press('Escape');
@@ -4624,6 +4631,95 @@ describe('the try-on', { concurrency: 16 }, () => {
         const h = head?.getBoundingClientRect();
         return head?.textContent === 'Trying on · this screen only' && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5;
       }, item));
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // FX2b, section 2 (SB5, SB6, SB7, SB8, SB9): at 1440x900 with one look on and its row chosen, the stack is as tall as
+  // its parts (no gap under its last row taller than a row), the foot no taller than what is in it, a control for
+  // Travels in the first view; Dimmers holds every dimmer inside itself and the window; the light path brings the step
+  // that stops the light into its window; and the first change of an edit moves nothing (S19). The settings' window is
+  // measured beside milestone 2's (450 px here, measured once at 5ec79079 on this site with one look on: FX2b's
+  // m2-figures.md) and said, not asserted: with the chosen row whole (SB2) and its first change's room counted (S19),
+  // it is shorter, which the report asks about. Holds: one look, a row with its why line, 1440 at 100% text.
+  d1.test('FX2b section 2: the stack as tall as its parts, the foot as its content, Travels in the first view, every dimmer in view, the stopping step in the light path\'s window', { skip }, async (t) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+      // One look on: the oldest (busy-01, on Everything); the rest taken off.
+      for (const l of (await layers()).filter((x) => x.id !== 'busy-01')) await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), l.id);
+      await within(page, 'one look on', page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length === 1));
+      await page.locator('[data-stack] [data-row="busy-01"]').click();
+      await within(page, 'its settings', page.locator('[data-panel="settings"] [data-panel-scroll]').waitFor());
+      await within(page, 'the band settled', page.waitForFunction(async () => {
+        const at = () => JSON.stringify([document.querySelector('section[data-stack]').getBoundingClientRect().height, document.querySelector('[data-panel-scroll]').getBoundingClientRect().height]);
+        const a = at();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return a === at();
+      }));
+      const m = await page.evaluate(() => {
+        const box = (e) => e.getBoundingClientRect();
+        const rows = document.querySelector('[data-stack-rows]');
+        const lines = [...rows.querySelectorAll('[data-row-line]')];
+        const last = lines.at(-1);
+        const foot = document.querySelector('[data-panel-scroll]').nextElementSibling;
+        const fs = getComputedStyle(foot);
+        const inner = [...foot.children].reduce((n, c) => n + box(c).height, 0) + parseFloat(fs.paddingTop) + parseFloat(fs.paddingBottom) + parseFloat(fs.borderTopWidth);
+        const sc = box(document.querySelector('[data-panel-scroll]'));
+        const tr = document.querySelector('[data-travels-row] button');
+        const tb = tr ? box(tr) : null;
+        return { gap: box(rows).bottom - box(last).bottom, row: box(last).height, foot: box(foot).height, footInner: inner, settings: sc.height, travels: !!tb && tb.top >= sc.top && tb.bottom <= sc.bottom };
+      });
+      const at = JSON.stringify(m);
+      assert.ok(m.gap <= m.row, `no gap under the last row taller than a row: ${at}`);
+      assert.ok(m.foot <= m.footInner + 1, `the foot as tall as what is in it: ${at}`);
+      assert.ok(m.travels, `a control for Travels in the first view: ${at}`);
+      t.diagnostic(`the settings' window: ${Math.round(m.settings)} px; milestone 2's: 450 px (5ec79079, one look, 1440x900)`);
+      // Travels, a press away: its section at the top of the settings' window.
+      await page.locator('[data-travels-row] button').click();
+      await within(page, 'Travels in view', page.waitForFunction(() => {
+        const sc = document.querySelector('[data-panel-scroll]').getBoundingClientRect();
+        const t = document.querySelector('[data-panel="settings"] [data-setting="mapping"]').getBoundingClientRect();
+        return Math.abs(t.top - sc.top) <= 2;
+      }));
+      // SB7: every dimmer inside the popover and the window.
+      await page.getByRole('button', { name: /^Dimmers/ }).click();
+      await within(page, 'Dimmers open', page.locator('[data-dimmers-popover] input[type=range]').first().waitFor());
+      const dims = await page.evaluate(() => {
+        const p = document.querySelector('[data-dimmers-popover]').getBoundingClientRect();
+        const s = [...document.querySelectorAll('[data-dimmers-popover] input[type=range]')].map((i) => i.closest('[data-zone], li, [data-dimmer]') ?? i).map((e) => e.getBoundingClientRect());
+        return { n: s.length, all: s.every((b) => b.top >= p.top - 0.5 && b.bottom <= p.bottom + 0.5 && b.bottom <= innerHeight) };
+      });
+      assert.ok(dims.n > 1 && dims.all, `every dimmer in view: ${JSON.stringify(dims)}`);
+      await page.keyboard.press('Escape');
+      await within(page, 'Dimmers closed', page.waitForFunction(() => !document.querySelector('[data-dimmers-popover]')));
+      // SB9: the light path of the look, the step that stops the light in its window.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'why/look/busy-01');
+      await within(page, 'its light path', page.locator('[data-panel="why"] [data-break]').waitFor());
+      await within(page, 'the stopping step in view', page.waitForFunction(() => {
+        const p = document.querySelector('[data-panel="why"] [class*="_scroll_"]').getBoundingClientRect();
+        const b = document.querySelector('[data-panel="why"] [data-break]').getBoundingClientRect();
+        return b.top >= p.top - 1 && b.bottom <= p.bottom + 1;
+      }));
+      // S19, kept: back to its settings; the first change moves nothing a person is holding or reading.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01');
+      const strip = page.locator('[data-panel="settings"] input[data-track="strip"]');
+      await within(page, 'its strip', strip.waitFor());
+      await strip.scrollIntoViewIfNeeded();
+      const still = () => page.evaluate(() => {
+        const r = (e) => (e ? [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top)] : null);
+        return JSON.stringify({ house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(document.querySelector('[data-panel="settings"] input[data-track="strip"]')) });
+      });
+      const before = await still();
+      await strip.focus();
+      await page.keyboard.press('PageDown');
+      await within(page, 'the edit waiting', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === 'busy-01' && !l.gone)));
+      await within(page, 'Put on shown', page.locator('[data-put-on]').waitFor());
+      assert.equal(await still(), before, 'the house, Close and the strip where they were');
     } finally {
       await ctx.close();
     }
