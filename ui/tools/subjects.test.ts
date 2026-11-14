@@ -54,7 +54,7 @@ test("review 1, S1: a sender hook's destination is the subject's value, whatever
   assert.match(problems, /takes its destination as a parameter \(id\)/, 'read by the property it destructures, under any name it is bound to');
   assert.match(problems, /its sender's press does not name the subject it asked for/);
   // Asked for and used through a derived name: passes.
-  assert.equal(check({ 'src/phone/useEdit.ts': `${SENDER}export function useEdit() { const open = useSubjectOf(['edit', 'item'], 'x'); const target = open.kind === 'edit' ? { edit: open.id } : { item: open.id }; return createSender(() => ({ id: '', fire: () => null as never, target })); }` }), '');
+  assert.equal(check({ 'src/phone/useEdit.ts': `${SENDER}export function useEdit() { const open = useSubjectOf(['edit', 'item'], 'x'); const target = open.kind === 'edit' ? { edit: open.id } : { item: open.id }; return createSender(() => ({ id: '', fire: () => null as never, ...target })); }` }), '');
 });
 
 test("decision 31's addendum, item 1: a command a component sends names its destination from its subject, or is listed with why", () => {
@@ -125,9 +125,28 @@ test('K2d, S1: a destination given by a call, a choice with another value, or an
   assert.match(check(control('const extra = { look: id }; extra.look = prop; const go = () => act("look.take_off", { ...extra })'), {}, {}), refused, 'an object written after it is made');
   // And their kin: an object handed to a function (which may change it), a member counted, a template.
   assert.match(check(control('const extra = { look: id }; Object.assign(extra, { look: prop }); const go = () => act("look.take_off", { ...extra })'), {}, {}), refused, 'an object handed to a function');
-  assert.match(check(control('const go = () => act("look.take_off", { look: `${id}` })'), {}, {}), refused, 'a template');
+  assert.match(check(control('const go = () => act("look.take_off", { look: `${prop}${id}` })'), {}, {}), refused, 'a template with another value in it');
+  assert.equal(check(control('const go = () => act("look.take_off", { look: `e${id}` })'), {}, {}), '', 'a template of the subject alone');
   // Proven: a subject name, a member of one, a choice of two of them, an object only spread.
   assert.equal(check(control('const go = () => act("look.take_off", { look: open.id })'), {}, {}), '', 'a member of a subject');
   assert.equal(check(control('const go = (c: boolean) => act("look.take_off", { look: c ? id : open.id })'), {}, {}), '', 'a choice of two subject values');
   assert.equal(check(control('const extra = { look: id }; const go = () => act("look.take_off", { ...extra })'), {}, {}), '', 'an object only spread');
+});
+
+// K2d review 1, S1 (reviewer-subjects.ts): a name derived from the subject by the same proof a destination takes,
+// recursively, never by containing a subject name.
+test('K2d review 1, S1: an alias is the subject\'s only by the proof: a choice with another value, a template with one, a member of an object holding one, are not', () => {
+  const ACT = "import { act } from '../api/client.ts';\nimport { useSubjectOf } from '../kit/subject.ts';\n";
+  const control = (body: string) => ({ 'src/phone/Test.tsx': `${ACT}export function Control({ prop }: { prop: string }) { const { id } = useSubjectOf(['look'], 'Control'); const open = useSubjectOf(['look'], 'Control'); ${body}; return null; }` });
+  const refused = /look.take_off in Control/;
+  // The reviewer's three.
+  assert.match(check(control('const target = prop ? prop : id; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a choice with another value');
+  assert.match(check(control('const target = `${prop}${id}`; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a template with another value');
+  assert.match(check(control('const both = { id, wrong: prop }; const target = both.wrong; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a member of an object holding another value');
+  // The proof, recursively: an alias of an alias, a member of a proven object, an object only spread, the place
+  // picker's choice of the subject's or nothing, the show editor's object with another value spread in before it.
+  assert.equal(check(control('const a = id; const b = a; const go = () => act("look.take_off", { look: b })'), {}, {}), '', 'an alias of an alias');
+  assert.equal(check(control('const both = { look: open.id }; const target = both.look; const go = () => act("look.take_off", { look: target })'), {}, {}), '', 'a member of a proven object');
+  assert.equal(check(control('const target = prop ? (open?.id ?? "") : ""; const go = () => act("look.take_off", { look: target })'), {}, {}), '', "the subject's or nothing");
+  assert.match(check(control('const both = { id }; both.id = prop; const target = both.id; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a proven object changed after it is made');
 });

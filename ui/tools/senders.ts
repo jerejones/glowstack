@@ -189,20 +189,39 @@ interface Region { file: string; node: Node }
  * senderProblems reads every script at once (files: path under ui/ → its
  * tree) and returns the problems, and the COMPLETED_ACTIONS keys it used.
  */
+/** What the sender (src/api/sender.ts) exports as values: making a sender, and giving a gesture's Lease. */
+export const SENDER_EXPORTS = new Set(['createSender', 'under']);
+
 /**
- * firedProblems (decision 34): nothing subscribes to fired commands. Whose write a value is, the server says
- * (StateMessage.touched); a screen that kept what its sender fired to compare with what arrives would be guessing by
- * value again. So the sender (src/api/sender.ts) exports no subscription (no function named on…), and nothing under
- * src/ names onFired.
+ * firedProblems (decision 34; K2d review 1, S1): nothing subscribes to fired commands. Whose write a value is, the
+ * server says (StateMessage.touched). What a subscription needs is a value the sender exports for others to call: so
+ * the sender's value exports are SENDER_EXPORTS and nothing else (a function, a const, a let, a class, an export
+ * list, a default: any other is refused, whatever it is named); its types are free. And nothing under src/ names
+ * onFired. What this does not check: a subscription built elsewhere from a sender's own options (its outcome), which
+ * tells the caller of its own command only.
  */
 export function firedProblems(files: ReadonlyMap<string, Tree>): string[] {
   const out: string[] = [];
+  const exported = (n: Node) => ((n as unknown as { modifiers?: { kind: number }[] }).modifiers ?? []).some((m) => m.kind === SyntaxKind.ExportKeyword);
   for (const t of files.values()) {
     if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
     for (const n of t.all) {
       if (n.kind === SyntaxKind.Identifier && idText(n) === 'onFired') out.push(`${t.file}:${t.line(n)}: onFired: nothing subscribes to fired commands (decision 34): who wrote a value is the server's to say (StateMessage.touched)`);
-      if (t.file === 'src/api/sender.ts' && n.kind === SyntaxKind.FunctionDeclaration && /^on[A-Z]/.test(idText(field(n, 'name')) ?? '') && (n as unknown as { modifiers?: { kind: number }[] }).modifiers?.some((m) => m.kind === SyntaxKind.ExportKeyword))
-        out.push(`${t.file}:${t.line(n)}: ${idText(field(n, 'name'))}: the sender exports no subscription to what it fires (decision 34)`);
+    }
+    if (t.file !== 'src/api/sender.ts') continue;
+    const refuse = (n: Node, name: string) => out.push(`${t.file}:${t.line(n)}: ${name}: the sender exports only ${[...SENDER_EXPORTS].join(' and ')} as values (decision 34: nothing subscribes to what it fires)`);
+    for (const st of list(t.sf, 'statements')) {
+      if ((st.kind === SyntaxKind.FunctionDeclaration || st.kind === SyntaxKind.ClassDeclaration) && exported(st)) {
+        const name = idText(field(st, 'name')) ?? 'default';
+        if (!SENDER_EXPORTS.has(name)) refuse(st, name);
+      } else if (st.kind === SyntaxKind.VariableStatement && exported(st)) {
+        for (const d of list(field(st, 'declarationList'), 'declarations')) refuse(d, idText(field(d, 'name')) ?? '?');
+      } else if (st.kind === SyntaxKind.ExportDeclaration && !(st as unknown as { isTypeOnly?: boolean }).isTypeOnly) {
+        for (const e of list(field(st, 'exportClause'), 'elements')) if (!(e as unknown as { isTypeOnly?: boolean }).isTypeOnly && !SENDER_EXPORTS.has(idText(field(e, 'name')) ?? '')) refuse(e, idText(field(e, 'name')) ?? '?');
+        if (!field(st, 'exportClause')) refuse(st, 'export *');
+      } else if (st.kind === SyntaxKind.ExportAssignment) {
+        refuse(st, 'export default');
+      }
     }
   }
   return out;

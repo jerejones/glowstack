@@ -593,12 +593,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // the chosen row is drawn: a menu opened with the choice of its row waits a render for it.
   const menuButton = useRef<HTMLButtonElement>(null);
   const cellAnchor = useRef<Element | null>(null);
-  const menuAnchor = useRef<Element | null>(null);
   const rowEl = work ? frame.current?.querySelector(`[data-row="${CSS.escape(work.rowKey)}"]`) ?? null : null;
-  menuAnchor.current = !work?.menu ? null : work.menu.at === 'cell' && cellAnchor.current?.isConnected ? cellAnchor.current : work.menu.at === 'button' ? (menuButton.current ?? rowEl) : rowEl;
+  const anchorNow = !work?.menu ? null : work.menu.at === 'cell' && cellAnchor.current?.isConnected ? cellAnchor.current : work.menu.at === 'button' ? (menuButton.current ?? rowEl) : rowEl;
+  // This render's anchor, given to the menu as a ref of its own (decision 34: a render writes no ref; a new anchor
+  // is a new object, so the menu reads the one this render drew).
+  const menuAnchor = useMemo<RefObject<Element | null>>(() => ({ current: anchorNow }), [anchorNow]);
   const [, redraw] = useState(0);
   useLayoutEffect(() => {
-    if (work?.menu && !menuAnchor.current) redraw((n) => n + 1);
+    if (work?.menu && !anchorNow) redraw((n) => n + 1);
   });
 
   const move = (side: 'before' | 'after') => {
