@@ -2477,7 +2477,7 @@ Numbered by slice, so slices built side by side never collide.
   refused (`gone`) until it is dropped. Lifetimes are kept beside the
   looks, not on them, so a look that would end while tried is still
   drawn. Its looks are drawn on the try-on's own clock (a
-  `clock.Preview` following the house; a draft show has a clock of its own, E9a.2),
+  `clock.Preview` following the house; a rehearsal has a clock of its own, E9a.2),
   and a speed change made in a try-on is anchored at that clock's time,
   as `stack.SetDrawnClock` does for a stack (E2b's report). `tryon.start`,
   `add`, `change`, `drop` and `clear` never touch the house stack (its
@@ -4968,61 +4968,72 @@ A screen's draft show and its rehearsal clock (`internal/uiapi/show.go`,
 `internal/app/shows.go`, `config/shows.go`), and the copy of a show each
 layer owns.
 
-- **E9a.1. A draft is one screen's, drawn in its own frames.** `show.open`
-  gives a session a draft: a copy of a saved show, or a new one. The
-  `show.*` commands change it (`set`, `cue.add`, `cue.change`,
-  `cue.move`, `cue.remove`, `act.add`, `act.change`, `act.remove`,
-  `undo`, `close`); `rehearse` moves its clock. A draft is an immutable
-  `draftState` replaced whole and staged with `House.Also`, so a draft
-  command is a house transaction that changes nothing on the house: its
-  deadline is checked at its commit and a refusal leaves nothing
-  (`TestEveryShowCommandIsRefusedWhenLate`,
-  `TestEveryShowCommandLeavesTheHouseAlone`). While a draft is open the
-  screen's own frames (`tryDraw`, flagged as its own, and paused when the
-  rehearsal is) are the draft by itself, never the try-on and never the
-  house; it counts toward the eight screens drawn at once. A draft is
-  never registered: its layer owns a copy of it (E9b.2), which the
-  engine plays. It is not a step of the screen's undo: it keeps up to 50
-  earlier drafts for `show.undo`, which names the version shown
-  (decision 19). Every version of every draft, and every cue's and act's
-  key (`c3`, `a7`), comes from a counter for the whole start of the
-  server that only goes up, so none is given twice, to another draft or
-  another screen's (WP19 review 1, R1;
-  `TestR1ADraftsVersionsAndKeysAreNeverReused`). A draft also has a life
-  (`ShowDraft.Draft`), from its `show.open` to its close or the open that
-  replaces it, from the same kind of counter. Every command that changes,
-  rehearses or closes a draft (`show.set`, the cue and act commands,
-  `rehearse`, `show.close`) names the life it was pressed on, and one
-  guard (`draftFor`), inside the command's transaction, refuses it as
-  `changed` when the screen's draft is another one; edits in a row on one
-  draft name the same life and never refuse each other. `show.save` and
-  `show.undo` name a version, which no other draft has. `show.open`
-  replacing a draft with changes not kept must name it (`replace`). So a
-  press made on a draft since closed or replaced is refused, never
-  applied to the draft there is now, and never closes or replaces one
-  with unsaved work (WP19 review 2, M1;
-  `TestM1ACommandForAReplacedDraftChangesNothing`). Order is the draft's
-  list, and an undo puts back the whole earlier draft, so a cue comes
-  back where it was. Only its own screen changes a draft, so nothing else
-  can move a cue. Nothing in a command's path loops without a bound: a
-  new cue's name is the first free of `base`, `base-2` … `base-999`, over
-  an id cut to leave room for the number, and is refused with the reason
-  past that; a step is clamped to the marks there are (R5).
-- **E9a.2. The rehearsal clock.** A `clock.Preview` of the house's clock
-  per draft, paused at 0:00 when opened (paused first, then its origin
-  read, so the draft's age is exactly 0). The draft's layer was made at
-  the clock's origin, so the show's time is the show clock of its age.
+- **E9a.1. A draft is this screen's changes to one show, made by the
+  first change** (decision 32). A session keeps its drafts in a map by
+  the show's id, with one more key, `new`, for its one new show not yet
+  saved (`editing`, an immutable value replaced whole and staged with
+  `House.Also`, so a draft command is a house transaction that changes
+  nothing on the house: `TestEveryShowCommandIsRefusedWhenLate`,
+  `TestEveryShowCommandLeavesTheHouseAlone`). Nothing opens or closes
+  one. Every change (`show.set`, `show.cue.*`, `show.act.*`) names
+  `show`, and goes through one function, `draftFor`: the show's mark
+  first (a change pressed before a `show.discard` or `show.save` of that
+  show, arriving after it, is skipped, making nothing), then the
+  session's draft if it has one, else the library's version the screen
+  showed (`base`, refused `changed` if the library moved), then the cap
+  (16 drafts, refused `too_many`), then a copy of the library's show,
+  which the change is applied to and staged with as one state. A refusal
+  stages nothing and records no ordering state. Saved shows are
+  published read-only, with their cues and acts, in the `shows` topic,
+  which only a screen that names it in its watch is sent (the phone's
+  watch never does). A saved show's cues and acts have keys made from
+  their places (`cue-1`, `act-1`), the same for every publication of the
+  same version, which the draft keeps when the first change makes it, so
+  the cue a change began on is the same before and after; a cue or act
+  added to a draft gets a key from a counter for the whole start of the
+  server (`c3`, `a7`), as every draft's version does (R1). A draft ends
+  only by `show.discard` (an end: it names the version shown, records
+  its mark even with no draft, and is a step of the editor's undo), the
+  session's end or a restart. The editor's undo is one list per session,
+  across every show, each step naming its show and its draft before
+  (`show.undo` names the list's version); undoing the change that made a
+  draft leaves none, unless it was saved since. Every show is drawn and
+  checked as the session has it (`asHad`, over the library with the
+  session's drafts in place): the rehearsal, the seek, the views
+  published, and every change's check that the show can still be drawn.
+  Loops of shows are refused against that overlay. Nothing in a
+  command's path loops without a bound: a new cue's name is the first
+  free of `base`, `base-2` … `base-999`, over an id cut to leave room for
+  the number, and is refused with the reason past that; a step is
+  clamped to the marks there are (R5).
+- **E9a.2. The rehearsal: one slot, and feeds named by what is watched**
+  (decision 32). A session has one rehearsal (`rehearsal`), set whole by
+  `rehearse {show, …}`: a rehearse of another show sets the slot to it at
+  0:00, paused, and records its seq as the slot's mark, below which a
+  rehearse is skipped. Playing makes no draft and no undo step. A
+  rehearsal draws its show as the session has it, alone, so a show
+  inside another plays by itself from its own 0:00; its layer is built
+  again when that changes, anchored from the one before. A screen's
+  frames are named by its watch: `mine` is the house with its try-on and
+  never a draft or a rehearsal; `rehearsal` with `of` is that show, on
+  the slot's clock when the slot is of it, else paused at 0:00, drawn
+  into a stream named by the session and the show, and never falls back
+  to the house's frames. A clock is a `clock.Preview` of the house's
+  clock, paused at 0:00 when made (paused first, then its origin read, so
+  the show's age is exactly 0). The layer is made at the clock's origin,
+  so the show's time is the show clock of its age.
   A change of a speed (the show's own, or a cue's) is anchored at the
   rehearsal clock's time, as the try-on's are at its clock
   (`stack.SetDrawnClock`'s rule): `TestARehearsalSeeksAcrossASpeedChange`
   seeks back across a turn and a change 0.3 s after it, then forward, and
-  draws the same frame. A seek is to a moment of the show: the clock is
+  draws the same frame (a cue's rename carries its anchors in the slot).
+  A seek is to a moment of the show: the clock is
   set on the line the show's time follows since its latest change of
   speed (before that line, the look is drawn as it is now, with no turn,
   as `clock.Slack` says). The rehearsal's loop decides what is drawn,
   both ways, whatever the show's own setting: the drawn layer's `loop`
   is the clock's, so the clock never says one thing and draws another. A
-  draft opens looping as its show does, and `show.set loop` sets the
+  rehearsal starts looping as its show does, and `show.set loop` sets the
   rehearsal's too, until `rehearse loop` says otherwise (R4,
   `TestR4TheRehearsalsLoopDecides`). Turning it off stays where it was. Nothing on the house runs on this
   clock: a look on the house ends on the house's clock alone
@@ -5067,8 +5078,19 @@ layer owns.
   the one the name makes if no show, pattern or look has it, else the
   next free one, and hands back the id written, so it never replaces a
   show, even one a reload brought in after the press (WP19 review 3, M1;
-  `TestM1SavingAsNewNeverReplacesAShow`). Saving over the show a draft
-  was opened from stays a replacement. `TestNoShowsWriterBypassesTheWatch` and
+  `TestM1SavingAsNewNeverReplacesAShow`). `show.save` keeps every show in
+  the named show's closure (as the session has it) that the session has
+  changed, in one write (`ShowChange.More`) and one undo step of one item
+  per show; it names each as the screen showed it, the draft's version
+  and the library's, and the library's are judged by `Check` under the
+  write's lock, so a save by anyone else since refuses the whole save,
+  keeping nothing and leaving every draft (WP20 review 1, M1;
+  `TestReviewerConcurrentShowSave`). A save is a checkpoint: the drafts
+  stay, each now not changed, and the editor's undo list stays; saved as
+  new, the named show's draft goes to the new id. `show.put_on` is
+  refused while the session draws the show otherwise than the version
+  named (`unsaved`, naming its shows with changes; WP20 review 1, M2;
+  `TestReviewerNestedSavedVersion`). `TestNoShowsWriterBypassesTheWatch` and
   `TestEveryShowWriteRegistersAtTheMarkingPoint` fail if a writer
   bypasses either. So undo asks exactly when someone else changed the
   show since, or a reload happened

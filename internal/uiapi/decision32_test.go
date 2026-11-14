@@ -355,7 +355,7 @@ func TestD32AnInnerDraftShowsInTheOuterRehearsal(t *testing.T) {
 	porch := func(sc *screen, what string, want func([]byte) bool) {
 		t.Helper()
 		if fr := sc.ownFrame(outer); fr == nil || !want(fr.RGB[994*3:]) {
-			t.Fatalf("%s: %+v", what, fr)
+			t.Fatalf("%s: no frame, or the porch not as it should be", what)
 		}
 	}
 	porch(a, "A's outer, before", blue)
