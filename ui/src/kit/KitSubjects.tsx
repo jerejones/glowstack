@@ -8,14 +8,15 @@
 // membership changes under a held stepper (review 8's harness: the hold
 // ends with its band, and the next band's stepper is a new instance).
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bands } from './Bands.tsx';
 import type { Band } from './bands.ts';
 import { Button } from './Button.tsx';
 import { Section } from './KitParts.tsx';
 import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
-import { useSetting } from './useSetting.ts';
+import { SettingValue } from './useSetting.ts';
+import { WholeList } from './WholeList.tsx';
 
 let made = 0;
 
@@ -36,20 +37,41 @@ const START: Band[] = [
   { color: led(0, 0, 255), width: 40 },
 ];
 
-/** The bands list, its every completed change kept (window.__k2Bands) and shown at once, as a server would answer. */
+/**
+ * The bands list as a settings screen holds it (SettingEditor): its membership boundary on the list as the server
+ * has it (WholeList), outside the held value. Every value it sends is kept (window.__k2Bands) and taken at once, as
+ * a server would answer; window.__k2Other(change) is another hand changing the list from elsewhere.
+ */
 function BandsHarness() {
   const [bands, setBands] = useState<Band[]>(START);
-  const h = useSetting<Band[]>(bands, {
-    send: (v, phase) => {
-      if (phase !== true) return;
-      const w = window as unknown as { __k2Bands?: Band[][] };
-      (w.__k2Bands ??= []).push(v);
-      setBands(v);
-    },
-  });
+  useEffect(() => {
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first') => void };
+    w.__k2Other = (change) => setBands((b) => (change === 'reverse' ? [...b].reverse() : b.slice(1)));
+    return () => {
+      delete w.__k2Other;
+    };
+  }, []);
   return (
     <div data-k2-bands>
-      <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />
+      <WholeList list={bands}>
+        {(whole, holding) => (
+          <SettingValue
+            server={bands}
+            send={(v: Band[], phase) => {
+              if (phase !== true && phase !== false) return;
+              whole.sent(v);
+              const w = window as unknown as { __k2Bands?: Band[][] };
+              (w.__k2Bands ??= []).push(v);
+              setBands(v);
+            }}
+          >
+            {(h) => {
+              holding.current = () => h.active;
+              return <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />;
+            }}
+          </SettingValue>
+        )}
+      </WholeList>
       <Button size="md" tone="quiet" onPress={() => setBands(START)}>
         Start the bands again
       </Button>

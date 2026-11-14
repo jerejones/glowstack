@@ -17,13 +17,21 @@
 // something else the moment a member goes, before React unmounts anything.
 // A tick already made has gone; the newer end replaces it in the queue.
 //
-// What is not distinguishable, and is not claimed: another screen
-// replacing one member with another in one change of the same length looks
-// like a change of value, and a hold then steps the member now at that
-// position, the one shown.
+// Another hand (decision 31's addendum, item 3): a list is written whole (a
+// tick, a drag, a typed width, a band's color all write every member from
+// what this screen showed), and the wire gives its members no ids, so a
+// change of membership from another screen cannot always be told from
+// changes of value (a reorder, a replacement of the same length). So the
+// rule is on what is known: while an interaction is live on the list (a
+// press claimed inside its editor, a value held, focus in one of its
+// fields), a value of the list from the server that this editor did not
+// send ends every interaction on it and remounts the whole editor, strip
+// and rows, on the server's list (useWholeList). Nothing is sent by
+// ending: the person sees the other hand's list and starts again. The
+// editor's own echo is not another hand, and is continuous.
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { abandonEverywhere } from './press.ts';
+import { abandonEverywhere, abandonWithin, pressesWithin } from './press.ts';
 
 /**
  * membershipPress is a membership press's handler: every press ended at its source (press.ts), then the shape
@@ -94,4 +102,47 @@ export function useKeepFocus(list: RefObject<HTMLElement | null>, shape: string,
     const lost = !active || active === document.body || !document.contains(active);
     if (inside.current && lost) to()?.focus();
   }, [shape, to]);
+}
+
+/**
+ * handOf says whose a list's new value is, by its JSON: 'same' (nothing changed), 'own' (a value this editor sent:
+ * its echo), or 'other' (another hand's). A value equal to one this editor sent is taken as its own: nothing on the
+ * wire can tell them apart, and it holds what this editor wrote, so going on from it writes back nobody's change.
+ */
+export function handOf(was: string, now: string, sent: ReadonlySet<string>): 'same' | 'own' | 'other' {
+  if (now === was) return 'same';
+  return sent.has(now) ? 'own' : 'other';
+}
+
+export interface WholeList {
+  /** What keys the whole editor (strip and rows): raised when another hand changed the list under a live interaction. */
+  readonly gen: number;
+  /** A whole list this editor is sending: its echo will not be another hand. */
+  sent(list: unknown): void;
+}
+
+/**
+ * useWholeList watches a list's server value for another hand (decision 31's addendum, item 3), outside the editor's
+ * held value: root is the editor's element; held says whether a value is held now (a drag, typing); lapse lets it go.
+ * Another hand's value while an interaction is live ends the presses inside root and what is held, and raises gen.
+ */
+export function useWholeList(list: unknown, root: RefObject<HTMLElement | null>, held: () => boolean = () => false, lapse: () => void = () => {}): WholeList {
+  const [gen, setGen] = useState(0);
+  const mine = useRef(new Set<string>());
+  const now = JSON.stringify(list);
+  const was = useRef(now);
+  useLayoutEffect(() => {
+    const hand = handOf(was.current, now, mine.current);
+    was.current = now;
+    if (hand !== 'other') return;
+    mine.current.clear(); // the other hand's list is where this editor starts again
+    const el = root.current;
+    const focused = !!el && document.activeElement instanceof HTMLElement && el.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+    const live = held() || (!!el && pressesWithin(el)) || focused;
+    if (!live) return;
+    if (el) abandonWithin(el);
+    lapse();
+    setGen((g) => g + 1);
+  }, [now, root, held, lapse]);
+  return { gen, sent: (v) => mine.current.add(JSON.stringify(v)) };
 }

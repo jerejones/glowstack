@@ -1846,6 +1846,55 @@ describe('the controls kit', () => {
       assert.deepEqual(read.after, read.atRemove, `nothing after Remove: the hold ended with its band (${JSON.stringify(read.after)})`);
       assert.equal(await held.evaluate((e) => e.isConnected), false, "the first band's stepper is a new instance: the held one is gone");
       await bands.getByText('2 bands, left to right').waitFor();
+
+      // Decision 31's addendum, item 3: a list written whole ends its interactions when another hand changes it.
+      // K2 review 1, Q1 (remote-reorder.json): a hold on "One more" of band 1, the list reversed from elsewhere (the same
+      // length, so no key of the rows can see it): the hold ends, and nothing more is sent.
+      const again = async () => {
+        await page.getByRole('button', { name: 'Start the bands again' }).click();
+        await bands.getByText('3 bands, left to right').waitFor();
+        await page.evaluate(() => (window.__k2Bands = []));
+      };
+      await again();
+      const more1 = bands.getByRole('group', { name: 'Width of band 1', exact: true }).getByRole('button', { name: /^One more/ });
+      await more1.scrollIntoViewIfNeeded();
+      const held1 = await more1.elementHandle();
+      const box1 = await more1.boundingBox();
+      const reorder = await paused(page, async () => {
+        await page.mouse.move(box1.x + box1.width / 2, box1.y + box1.height / 2);
+        await page.mouse.down();
+        await page.clock.runFor(450 + 80 + 10);
+        const before = (await sent()).length;
+        await page.evaluate(() => window.__k2Other('reverse'));
+        await page.clock.runFor(3 * 80 + 10);
+        const after = await sent();
+        await page.mouse.up();
+        return { before, after };
+      }, { live: true });
+      assert.ok(reorder.before >= 2, `the hold stepped band 1 first: ${JSON.stringify(reorder.after)}`);
+      assert.equal(reorder.after.length, reorder.before, `nothing after the other hand's reorder: ${JSON.stringify(reorder.after)}`);
+      assert.equal(await held1.evaluate((e) => e.isConnected), false, "the held stepper is gone: the editor remounted on the other hand's list");
+      assert.match(await bands.getByRole('button', { expanded: true }).first().innerText().catch(() => ''), /Blue|^$/, "the other hand's list is shown");
+
+      // K2 review 1, M3 (band-drag-removal.json): band 1's right edge held and dragged, the first band removed from
+      // elsewhere, then the old pointer moved on and let go: nothing writes Red back.
+      await again();
+      const edge = bands.locator('[role="slider"][aria-label="Right edge of band 1"]');
+      await edge.scrollIntoViewIfNeeded();
+      const eb = await edge.boundingBox();
+      const ey = eb.y + eb.height / 2;
+      await page.mouse.move(eb.x + eb.width / 2, ey);
+      await page.mouse.down();
+      await page.mouse.move(eb.x + eb.width / 2 + 30, ey, { steps: 4 });
+      const dragged = (await sent()).length;
+      await page.evaluate(() => window.__k2Other('drop-first'));
+      await bands.getByText('2 bands, left to right').waitFor();
+      await page.mouse.move(eb.x + eb.width / 2 + 60, ey, { steps: 4 });
+      await page.mouse.up();
+      const all = await sent();
+      assert.ok(dragged >= 1, `the drag wrote the list first: ${JSON.stringify(all)}`);
+      assert.deepEqual(all.slice(dragged), [], `nothing after the other hand's removal: Red is not written back (${JSON.stringify(all)})`);
+      await bands.getByText('2 bands, left to right').waitFor();
       assert.deepEqual(seen.errors, [], 'no error on the page');
     } finally {
       await ctx.close();
