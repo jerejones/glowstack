@@ -113,10 +113,17 @@ function ClockField({ label, value, onSet, disabled }: { label: string; value: s
 }
 
 /** The check Save is told first (POST schedule/check): problems, when it first runs, the dates it does not. */
-function useCheck(timed: string | null, form: Form): ScheduleCheckReply | null {
+/**
+ * useCheck asks the server's check for the draft, and gives its reply only while that reply is the one for what is
+ * on the page now (review 1, M2): the draft, and what the check worked from beside it, the house's location, its
+ * clock's zone and the house's date. Anything of those changed (a location set on another screen, the day moving
+ * on) asks again, and nothing of the old reply is shown while the new one is asked; an answer to an older asking,
+ * whichever order the answers come in, is never taken.
+ */
+function useCheck(timed: string | null, form: Form, basis: unknown): ScheduleCheckReply | null {
   const [got, setGot] = useState<{ key: string; reply: ScheduleCheckReply } | null>(null);
   const draft = draftOf(form);
-  const key = JSON.stringify([timed, draft]);
+  const key = JSON.stringify([timed, draft, basis]);
   useEffect(() => {
     if (!form.look) return;
     let live = true;
@@ -127,7 +134,7 @@ function useCheck(timed: string | null, form: Form): ScheduleCheckReply | null {
     return () => {
       live = false;
     };
-    // key names the draft exactly.
+    // key names the draft and what the check worked from, exactly.
   }, [key]);
   return got?.key === key ? got.reply : null;
 }
@@ -162,7 +169,10 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
   const [busy, setBusy] = useState<'save' | 'switch' | 'remove' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const check = useCheck(t ? id : null, form);
+  // The house's date, as its clock reads now: the check looks a year ahead from it.
+  const today = wall(now, z);
+  const todayDate = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
+  const check = useCheck(t ? id : null, form, [topic.location ?? null, topic.time_zone, todayDate]);
   const dirty = !t || state !== 'shown';
   const moved = state === 'moved';
   // A change goes on what is typed; with nothing typed that differs (or nothing typed), it starts from what is shown
@@ -213,8 +223,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   const sameMinute = run?.start && night ? marksOf(night.automation ?? [], z).find((m) => Math.abs(m.at - Date.parse(run.start!)) < 60_000) : undefined;
   const sunset = form.startKind === 'sunset';
   // Every sentence about when it runs, from one function (WS42): waiting with no location, else the check's.
-  const today = wall(now, z);
-  const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`, days: 365 }, now, z);
+  const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: todayDate, days: 365 }, now, z);
   const noLocation = words.waiting;
   return (
     <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} onKeyDown={escape}>

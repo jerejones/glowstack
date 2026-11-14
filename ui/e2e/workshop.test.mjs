@@ -1262,6 +1262,71 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await offer.count(), 0, 'the offer is gone');
       assert.deepEqual(locates.map((l) => [l.location.latitude, l.location.longitude, l.expect.location?.latitude ?? null]), [[52, 5, 50]], 'Save sent what the fields showed, naming the location it replaced');
 
+      // Review 1, M2: the location set on another screen under an open draft. A sunset draft equal to the saved
+      // timed look on the yard is open; every check it asks is held by one route of the test's (none with times), so
+      // each answer is released when the case says. The location then moves on another screen; old and new answers
+      // are released in both orders: nothing of an old answer is shown, nothing at all while the new one is asked,
+      // and once answered the draft's first run is the saved row's.
+      {
+        const draft = await add('aurora-drift', 'yard', async (e) => e.getByLabel('Starts').selectOption('sunset:0'));
+        const first = draft.locator('[data-first-runs]');
+        await within(page, 'the draft’s first run', first.waitFor());
+        const held = [];
+        let came = null;
+        const hold = async (route) => {
+          const answer = await route.fetch();
+          const body = await answer.body();
+          held.push(() => route.fulfill({ status: answer.status(), headers: answer.headers(), body }));
+          came?.();
+        };
+        const heldNow = (n) => within(page, `${n} checks held`, new Promise((ok) => { const look = () => (held.length >= n ? ok() : (came = look)); look(); }));
+        const CHECK = /\/api\/ui\/v1\/schedule\/check$/;
+        await page.route(CHECK, hold);
+        const shown = () => draft.locator('[data-first-runs], [data-run-words="skips"]').count();
+        const settled = (what) => within(page, what, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+        const saturday = draft.getByRole('button', { name: 'Saturday' });
+        const moveTo = async (latitude, from) => {
+          const done = await sendFrom(other.page, `the house moved to ${latitude}° on the other screen`, 'schedule.locate', { location: { latitude, longitude: 5, time_zone: 'Europe/Amsterdam' }, expect: { location: from } });
+          assert.equal(done.kind, 'done', JSON.stringify(done));
+        };
+        // New, then old.
+        let base = held.length;
+        await saturday.click();
+        await saturday.click();
+        await heldNow(base + 2);
+        await moveTo(46, { latitude: 52, longitude: 5, time_zone: 'Europe/Amsterdam' });
+        await heldNow(base + 3);
+        assert.equal(await shown(), 0, 'nothing of the old answer while the new one is asked');
+        await held[base + 2]();
+        await within(page, 'the new answer drawn', first.waitFor());
+        const answered = await first.innerText();
+        await held[base + 1]();
+        await held[base]();
+        await settled('the old answers taken');
+        assert.equal(await first.innerText(), answered, 'old answers change nothing');
+        assert.equal(await draft.locator('[data-run-words="skips"]').filter({ hasText: 'any of its days' }).count(), 0);
+        // Old, then new.
+        base = held.length;
+        await saturday.click();
+        await saturday.click();
+        await heldNow(base + 2);
+        await moveTo(48, { latitude: 46, longitude: 5, time_zone: 'Europe/Amsterdam' });
+        await heldNow(base + 3);
+        await held[base]();
+        await held[base + 1]();
+        await settled('the old answers taken');
+        assert.equal(await shown(), 0, 'old answers draw nothing while the new one is asked');
+        await held[base + 2]();
+        await within(page, 'the newest answer drawn', first.waitFor());
+        await page.unroute(CHECK, hold);
+        // The saved row and the equal draft agree.
+        const row = page.locator(`[data-timed="${waiting}"] [data-status]`);
+        await within(page, 'the saved row located', page.waitForFunction((id) => !/Waiting/.test(document.querySelector(`[data-timed="${id}"] [data-status]`)?.textContent ?? 'Waiting'), waiting));
+        const at = (t) => t.replace(/^(First runs|Next:) /, '');
+        assert.equal(at(await first.innerText()), at(await row.innerText()), 'the draft and the saved row say one first run');
+        await draft.getByRole('button', { name: 'Discard' }).click();
+        assert.deepEqual(other.errors, []);
+      }
       // WS42, located: a start at sunset ending at 8:00 pm writes its first run and the summer it misses, the range
       // in the clock's words, its first date not after its last.
       const summer = await add('aurora-drift', 'porch', async (e) => {

@@ -568,8 +568,9 @@ const dayWords = (date: string, year: boolean) => {
 };
 
 /**
- * runWords is every sentence about when a timed look runs (FX3c, WS42), so the panel, the list and Save cannot
- * disagree: with a start tied to sunset and no location, it waits and nothing else is said (no date, no time). A
+ * runWords is every sentence the timed look's panel and Save say about when it runs (FX3c, WS42). The list's words
+ * are statusOf's, from the server's own run and next; the two share what decides waiting (waitsForLocation) and how
+ * a time is written (whenOf), and the browser reads that a saved row and an equal open draft agree: with a start tied to sunset and no location, it waits and nothing else is said (no date, no time). A
  * stretch it does not run is written only when it is one: its first date not after its last, within the days the
  * check looked at; a stretch across a new year, or in a later year than the day looked from, gives its years. One that runs on every day it is set for, and one
  * that never runs in the year ahead, each have a sentence of their own.
@@ -583,6 +584,9 @@ export function runWords(f: RunFacts, now: number, zone: Zone): RunWords {
     const why = real[0]?.why ?? f.skips[0]?.why;
     return { waiting: false, first: null, skips: why ? `It does not run on any of its days in the year ahead: ${why}.` : 'It does not run on any of its days in the year ahead.' };
   }
+  // A stretch that is not one (backward, or outside the year looked at) is evidence of nothing: no claim is made of
+  // the days it does not run (review 1's note on WS42), rather than "every day".
+  if (real.length !== f.skips.length) return { waiting: false, first, skips: null };
   if (real.length === 0) return { waiting: false, first, skips: 'It runs on every day it is set for.' };
   const said = real.map((k) => {
     // Its years when it crosses a new year, or lies in a later year than the day looked from.
