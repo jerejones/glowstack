@@ -152,6 +152,7 @@ var Wire = []any{
 	ShowActAdd{},
 	ShowActChange{},
 	ShowUndo{},
+	ShowRedo{},
 	ShowDiscard{},
 	ShowSave{},
 	ShowID{},
@@ -2902,22 +2903,70 @@ type ShowViewCue struct {
 
 // ShowEditing is this screen's show editing (decision 32): its drafts,
 // one for each show it has changed (made by the first change, ended only
-// by show.discard, the session's end or a restart), and the editor's one
-// undo list, across every show.
+// by show.discard, the session's end or a restart), and what the editor's
+// Undo and Redo offer (decision 35).
 type ShowEditing struct {
-	// Version changes with every change to the drafts or the list:
-	// show.undo names the version the screen showed (decision 19).
+	// Version changes with every change to the drafts or the lists. Going:
+	// the old show.undo (expect alone) names it; show.undo and show.redo
+	// name an offer's step instead.
 	Version string `json:"version"`
-	// Undo is what show.undo would take back, and UndoShow the show it is
-	// in; null for nothing.
+	// Undo is the newest step of the editor's list, whichever show it is
+	// in, and UndoShow that show; null for nothing. Going (decision 35,
+	// item 5): an editor reads Offers; these are left for the editor on
+	// main until FX4 moves it, and then deleted.
 	Undo     *string `json:"undo"`
 	UndoShow *string `json:"undo_show"`
+	// Offers is what Undo and Redo offer in an editor opened for each show
+	// (its root: the first show of the trail, the one Put on puts on), by
+	// the root's id (":new" for the new show). A root that is not here has
+	// nothing to undo or redo. The offer is the newest step whose show is
+	// the root or a show inside it at any depth, as this screen has them;
+	// the steps of other shows wait for an editor opened for them.
+	Offers map[string]ShowEditOffers `json:"offers"`
 	// Shows are this screen's drafts (Draft), and every saved show one of
 	// them is inside (not Draft): each as this screen draws it, so its
 	// Drawn, Length, cue lights and Problem say what this screen's
 	// rehearsal draws. A screen draws a show from here when it is here,
 	// else from the shows topic.
 	Shows []ShowView `json:"shows"`
+}
+
+// ShowEditOffers is what an editor opened for one root offers: its Undo
+// and its Redo, each null for nothing (at least one is not).
+type ShowEditOffers struct {
+	Undo *ShowEditOffer `json:"undo"`
+	Redo *ShowEditOffer `json:"redo"`
+}
+
+// ShowEditOffer is one step Undo (or Redo) offers. Step is what show.undo
+// (show.redo) names, with the root (within). Show is the show it changes,
+// and Name that show's name as this screen has it. Text is what the step
+// did, in the design's form ("comets moved", "Act Opening added"), with
+// the show left out: the screen says "Undo: {text}" for the show in view
+// and "In {name}: {text}" for another; a redo's Text is what it will
+// apply, which is what the step did. Saved says the show was saved after
+// the step: undoing it goes back past the save ("past the save"). Refused
+// is set when it can't be done as things are; it is offered all the same,
+// disabled, with the reason.
+type ShowEditOffer struct {
+	Step    string           `json:"step"`
+	Show    string           `json:"show"`
+	Name    string           `json:"name"`
+	Text    string           `json:"text"`
+	Saved   bool             `json:"saved"`
+	Refused *ShowEditRefusal `json:"refused"`
+}
+
+// ShowEditRefusal is why an offered step can't be done now: code
+// "contains" (it would put a show inside itself; Show is the show to open
+// to take it out) or "too_many" (it would bring back a draft past the
+// most a screen holds; Show is ""). Text and Fix are what show.undo or
+// show.redo would answer.
+type ShowEditRefusal struct {
+	Code string `json:"code" ts:"'contains' | 'too_many'"`
+	Text string `json:"text"`
+	Fix  string `json:"fix,omitempty"`
+	Show string `json:"show"`
 }
 
 // RehearsalState is this screen's rehearsal (decision 32): one slot, set
@@ -3054,14 +3103,32 @@ type ShowActChange struct {
 	For  *float64 `json:"for,omitempty"`
 }
 
-// ShowUndo is show.undo: take back the newest step of this screen's
-// editor undo list, whichever show it is in. Expect is the list's version
-// the screen showed (ShowEditing.Version), which must be given; another
-// is refused as "changed" (decision 19). Undoing the change that made a
-// draft leaves no draft; after a save, it makes the show changed again
-// (the library is not touched).
+// ShowUndo is show.undo (decision 35): take back the step that the editor
+// opened for Within (its root) offers, ShowEditing.Offers[Within].Undo,
+// named by its Step. The offer for Within is worked out again inside the
+// command; when it is not Step, it is refused "changed" (decision 19). It
+// is refused "contains" or "too_many" with the offer's reason, changing
+// nothing and keeping the step. Undoing the change that made a draft
+// leaves no draft; after a save, it makes the show changed again (the
+// library is not touched). Steps of other shows stay where they are.
+//
+// The old shape, going: Expect alone (no Within, no Step) takes back the
+// newest step of the list, whichever show it is in, named by the list's
+// version (ShowEditing.Version). The editor on main sends it until FX4.
 type ShowUndo struct {
-	Expect string `json:"expect"`
+	Within string `json:"within,omitempty"`
+	Step   string `json:"step,omitempty"`
+	Expect string `json:"expect,omitempty"`
+}
+
+// ShowRedo is show.redo (decisions 33 and 35): put back what an undo took,
+// ShowEditing.Offers[Within].Redo, named by its Step, with show.undo's
+// refusals. The step goes back on the undo list with a new id. The
+// screen's next change that is not an undo or a redo (an edit of any
+// show, a discard, a save that writes) clears the redo list.
+type ShowRedo struct {
+	Within string `json:"within"`
+	Step   string `json:"step"`
 }
 
 // ShowDiscard is show.discard: this screen's changes to Show are thrown

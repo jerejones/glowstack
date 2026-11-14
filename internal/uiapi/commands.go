@@ -143,6 +143,7 @@ func init() {
 		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true, private: true},
 		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true, private: true},
 		"show.undo":           {args: func() any { return &ShowUndo{} }, run: showUndo, screen: true, private: true},
+		"show.redo":           {args: func() any { return &ShowRedo{} }, run: showRedo, screen: true, private: true},
 		"show.discard":        {args: func() any { return &ShowDiscard{} }, run: showDiscard, screen: true, private: true},
 		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, kept: true},
 		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, kept: true},
@@ -243,6 +244,14 @@ type run struct {
 	priv  bool
 	alsos []func()
 	snap  []stack.Layer
+	// libRead, when set, is the library (the published config) a private
+	// command's staged state was checked on: it is committed only while
+	// that is still the config there is, with no config published
+	// between the check and the commit (App.WhileConfig), and otherwise
+	// refused, recording nothing (WP E-show review 1, M1). at is the view
+	// the commit holds, for what it stages to read (view).
+	libRead *config.Config
+	at      *app.View
 	// redoing is set for redo (decision 33): the step it applies is the
 	// newest of the session's redo list (run.target). redoAfter changes
 	// that list, as after the undo list; pushUndo and pushRedo, when set,
@@ -294,6 +303,19 @@ func (x *run) inOrder(object string) bool {
 	}
 	x.set = append(x.set, object)
 	return true
+}
+
+// errLibraryMoved refuses a private command at its commit: the library
+// it was checked on was published again since (run.libRead).
+var errLibraryMoved = errors.New("the library changed while the command went on")
+
+// view is the house's view a staged change reads at the commit: the one
+// the commit holds (run.at), else the current one.
+func (x *run) view() app.View {
+	if x.at != nil {
+		return *x.at
+	}
+	return x.u.app.Current()
 }
 
 // mark records this command's seq as a mark on object, committed with
@@ -710,11 +732,18 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 					return
 				}
 			}
-			if err = u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
-				return
+			commit := func() {
+				if err = u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+					return
+				}
+				for _, fn := range x.alsos {
+					fn()
+				}
 			}
-			for _, fn := range x.alsos {
-				fn()
+			if x.libRead == nil {
+				commit()
+			} else if !u.app.WhileConfig(x.libRead, func(v app.View) { x.at = &v; commit() }) {
+				err = errLibraryMoved
 			}
 		}()
 	} else {
@@ -774,6 +803,9 @@ func (u *ui) do(ctx context.Context, name string, cmd command, req CommandReques
 		var tr *timedRefusal
 		errors.As(err, &tr)
 		return nil, &ErrorDetail{Code: tr.code, Text: tr.text}
+	case errors.Is(err, errLibraryMoved):
+		return nil, &ErrorDetail{Code: "changed", Text: "The library changed meanwhile, so that wasn't done.",
+			Fix: "Look at it again, and press again if you still want it."}
 	case errors.Is(err, errScheduleMoved):
 		return nil, &ErrorDetail{Code: "moved", Text: "The schedule changed while that went on, so it wasn't done."}
 	case errors.Is(err, errSessionEnded):
