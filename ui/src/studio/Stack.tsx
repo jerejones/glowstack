@@ -69,7 +69,11 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine } from './stack.ts';
+import { dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { Link } from '../app/Link.tsx';
+import { pathTo } from '../app/routes.ts';
+import { navigate } from '../app/router.ts';
+import { WORDS as ROOT } from '../words.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
 import text from '../styles/type.module.css';
@@ -269,6 +273,8 @@ export interface RowWork {
   /** A take-off of the menu's answered: its line, and the row let go when the look is off the house (the screen's). */
   onTookOff: (look: string, place: string | null, out: Outcome) => void;
   onMenuClose: () => void;
+  /** "Take off on one place…": the menu's second step, the look's places (S16). */
+  onOnePlace: () => void;
 }
 
 /** A drag of a handle under way: which end and where it rests now. */
@@ -426,15 +432,27 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
  * The chosen row's menu, open, under the row's subject (decision 31): its take-offs name the look of that subject, and
  * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
  */
+/** An item's action: its id, and its place where the menu's second step has several of one id (S16). */
+const actionOf = (menu: RowMenu, i: RowMenu['items'][number]) => (menu.items.filter((x) => x.id === i.id).length > 1 ? `${i.id}:${i.place ?? ''}` : i.id);
+
 function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null> }) {
   const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const edit = useTryEdit(line);
   const pick = (which: string) => {
-    const item = menu.items.find((i) => i.id === which);
+    // A second step's items share an id: each is told by its place.
+    const item = menu.items.find((i) => actionOf(menu, i) === which);
     if (!item) return;
+    if (item.id === 'onePlace') {
+      work.onOnePlace();
+      return;
+    }
     work.onMenuClose();
+    if (item.id === 'why') {
+      navigate(pathTo('why-look', { look: id }));
+      return;
+    }
     if (item.id === 'putBack') {
       if (item.set) edit.change({ place: item.set }, 'place');
       return;
@@ -445,7 +463,7 @@ function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anc
     abandonEverywhere();
     void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
-  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
+  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }
 
 export interface StackProps {
@@ -482,6 +500,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const { cols, zones, rows, result, key, trying } = model;
   const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
   const dimmers = useTopic('dimmers');
+  const houseTopic = useTopic('house');
+  const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
@@ -845,6 +865,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
+                          {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
+                          {(() => {
+                            const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
+                            const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired }) : null;
+                            return why && l ? (
+                              <p className={cx(text.m, styles.rowWhy, why.tone === 'warn' && styles.rowWhyWarn)} data-row-why={r.key}>
+                                <span>{why.words}</span>{' '}
+                                <Link to={pathTo('why-look', { look: l.id })} className={cx(styles.whyLink)} aria-label={WORDS.whyOf(r.name)}>
+                                  {WORDS.why}
+                                </Link>
+                              </p>
+                            ) : null;
+                          })()}
                           {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>

@@ -30,7 +30,7 @@ export interface Bar {
 export const CLOSED: Bar = { open: false, text: '', pins: [], caret: 0, pick: null, opening: 0 };
 
 /** The chosen row's menu (D3a): open, anchored at a cell right-clicked, at the row's menu button, or at the row (the menu key). */
-export type RowMenuOpen = { at: 'cell' | 'button' | 'row'; row: string } | null;
+export type RowMenuOpen = { at: 'cell' | 'button' | 'row'; row: string; /** Its second step, the look's places (S16). */ one?: boolean } | null;
 
 export interface StudioState {
   where: Where;

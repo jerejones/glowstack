@@ -63,6 +63,9 @@ export const WORDS = {
   whyGone: 'It ended or was taken off, so there is nothing to explain. The stack shows what is on now.',
   whyFailed: "The light path couldn't be read. It will be read again when the house changes.",
   why: 'Why?',
+  whyDark: 'Why is it dark?',
+  whyOf: (name: string) => `Why is ${name} dark?`,
+  rowNotWired: 'Its places are not wired yet, so it stays dark.',
   tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,

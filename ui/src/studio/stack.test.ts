@@ -197,3 +197,14 @@ test('what a column puts out, how strongly a swatch is drawn, and what Dimmers s
   ];
   for (const [name, dd, want] of rows) assert.equal(dimmersSay(dd, pct), want, name);
 });
+
+// S1: a row whose look does not show carries its reason and "Why?", chosen or not; a covered look's is the stack's.
+test('a row says why its look does not show (S1)', async () => {
+  const { whyLine } = await import('./stack.ts');
+  const w = { notShowing: (t: string) => `Not showing: ${t}`, notWired: 'Its places are not wired yet' };
+  const ns = (step: string, cause: string, text = 'x') => ({ showing: 'none', not_showing: { step, cause, text } }) as never;
+  assert.equal(whyLine({ showing: 'all', not_showing: null } as never, w), null);
+  assert.deepEqual(whyLine(ns('dimmers', 'zero', 'Shed is at 0%'), w), { words: 'Not showing: Shed is at 0%', tone: 'warn' });
+  assert.deepEqual(whyLine(ns('strips', 'not_wired'), w), { words: 'Its places are not wired yet', tone: 'plain' });
+  assert.equal(whyLine(ns('look', 'covered'), w), null);
+});

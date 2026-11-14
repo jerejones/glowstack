@@ -99,6 +99,8 @@ function say(r: Result): string {
           return `${head}dim ${g.place?.name} to ${g.level}%`;
         case 'undo':
           return 'undo';
+        case 'why':
+          return `${head}why ${g.on ? g.on.id : (g.place?.name ?? '…')}`;
       }
     }
   }
@@ -260,6 +262,21 @@ const TABLE: [string, string][] = [
   ['hearth on gate-2', 'put Hearth glow on Gate 2'],
   // With faults in two places, the first by position.
   ['purpel hearth at 150%', 'red: No look or place starts with “purpel”.'],
+  // FX2, S1: "why" and a place or a look on the house opens the light path; what a person types around it is nothing.
+  ['why shed', 'why Shed'],
+  ['why is the shed dark', 'why Shed'],
+  ['why cinder', 'why busy-11'],
+  ['why is cinder walk not lit', 'why busy-11'],
+  ['why', 'gap (Why is which place or look dark?): why …'],
+  ['why northern veil', 'red: Northern veil is not on the house.'],
+  ['why shed at 40%', 'red: Why takes no time or level: type a place or a look.'],
+  ['why purpel', 'red: No look on the house or place starts with “purpel”.'],
+  ['why on eave', 'ask: Which eave? Shed eave | Loft eave'],
+  // FX2, S27: "take {look} off {place}", the Undo label's order, as well as "take off {look} {place}".
+  ['take hearth off shed', 'take off busy-03 on Shed'],
+  ['take hearth glow off shed', 'take off busy-03 on Shed'],
+  ['take hearth off porch', 'red: Hearth glow is not on Porch.'],
+  ['take northern veil off tower', 'red: Northern veil is not on the house.'],
 ];
 
 for (const [typed, want] of TABLE) {

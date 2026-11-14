@@ -2372,6 +2372,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => (await layer('busy-03'))?.except?.includes(at), `busy-03 taken off ${at} alone`);
       assert.ok(await layer('busy-03'), 'and still on the rest');
 
+      // E8 from the menu button, no place chosen (FX2, S16): "Take off on one place…", then the look's places, each its
+      // own Take off; one taken off, the rest stays.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
+      await page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]'));
+      await choose('busy-01');
+      await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
+      await page.locator('[data-row-menu-open] [data-action="onePlace"]').click();
+      const one = page.locator('[data-row-menu-open] [data-action^="takeOffHere:"]').first();
+      await within(page, "the look's places, each its own Take off", one.waitFor());
+      const onePlace = (await one.getAttribute('data-action')).split(':')[1];
+      assert.match(await one.innerText(), /^Take off .+\nIt stays on /, 'each says where it stays');
+      await one.click();
+      await until(async () => (await layer('busy-01'))?.except?.includes(onePlace), `busy-01 taken off ${onePlace} alone`);
+
       // E6 by a handle's keys (busy-04 out over the next column), then by a drag (busy-06's left end out by one); both
       // are tried on in their rows, and one Enter puts both on.
       const before4 = JSON.stringify((await layer('busy-04')).targets ?? [(await layer('busy-04')).target]);
@@ -2528,6 +2542,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(shedCells.length > 0 && shedCells.every(([, m]) => m === 'dimmed' || m === 'hatched'), `the shed's places dark by their mark: ${JSON.stringify(shedCells)}`);
       assert.ok(shedCells.some(([, m]) => m === 'dimmed'), `one shed place where a look shows is dimmed: ${JSON.stringify(shedCells)}`);
       assert.ok(await page.locator('[data-stack-key] [data-key="dimmed"]').isVisible(), 'the key names the mark');
+      // S1 (FX2): from the studio, with no address typed: busy-09, on the shed, has its reason and Why? on its row before
+      // it is chosen, and the command bar's "why" opens its light path in the panel.
+      await within(page, "busy-09's row says why, not chosen", page.locator('[data-row-why="busy-09"] a', { hasText: 'Why?' }).waitFor());
+      const busy9 = (await page.locator('[data-stack] [data-row="busy-09"]').getAttribute('aria-label')).split(', ')[0];
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.keyboard.press('Control+k');
+      await page.keyboard.type(`why is ${busy9.toLowerCase()} dark`);
+      await within(page, 'the bar reads why', page.locator('[data-command-panel] [data-bar-button] button', { hasText: `Why is ${busy9} dark?` }).waitFor());
+      await page.keyboard.press('Enter');
+      await within(page, "the bar's why opens the light path", page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]'));
+      assert.ok(page.url().endsWith('/why/look/busy-09'), page.url());
+      await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       await choose('busy-09');
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();

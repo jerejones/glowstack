@@ -25,7 +25,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
-import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, type Item } from './bar.ts';
+import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, whyOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
@@ -261,7 +261,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const cmd = useMemo(() => (names ? barModel(bar, names) : null), [bar, names]);
   const reading = cmd && 'reading' in cmd.result ? cmd.result.reading : null;
   const barAct = reading?.act ?? actOf(bar.text);
-  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : 'Undo';
+  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
   // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
   // while it is open and the link is live (so a link come back sends the reading again, as a new press).
   const barTry = useMemo(() => createBarTry(), []);
@@ -339,6 +339,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
       putOn(shown, false);
       return;
     }
+    // "why": the light path opens in the panel at the right, as its address opens it (S1); nothing is sent.
+    const why = whyOf(cmd.result.reading);
+    if (why) {
+      const to = whyPathOf(why);
+      if (!to) return;
+      closeBar(false, true);
+      navigate(to);
+      return;
+    }
     const send = sendOf(cmd.result.reading);
     if (!send || barWhy !== null || barBusy) return;
     setBarBusy(true);
@@ -355,6 +364,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
       else setBarError(WORDS.restartedPending);
     });
   };
+  // Where a light path is (S1): a look's, or a place's.
+  function whyPathOf(w: { kind: 'look' | 'place'; id: string }): string | null {
+    if (w.kind === 'look') return pathTo('why-look', { look: w.id });
+    return whyPlacePath(w.id);
+  }
   const thumbOf = (id: string) => library?.looks?.find((l) => l.id === id)?.thumb ?? null;
   // What shows on each place now, for the dots of its row in the bar's list (review 2, N1): the stack's columns and
   // its result row for the house as it is, without what this screen tries on. Built only while the bar is open.
@@ -367,6 +381,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (p) return [...(p.strips ?? []), ...(p.partial ?? [])];
     const g = site?.groups?.find((x) => x.id === id);
     return (g?.places ?? []).flatMap((m) => stripsOf(m));
+  };
+  // A place's light path. FX1's place path (why/place) is not on main yet: until it is merged, the place's first
+  // strip's, which names the place's strips that cannot light.
+  const whyPlacePath = (id: string): string | null => {
+    const i = stripsOf(id)[0];
+    const strip = i === undefined ? undefined : site?.strips?.[i];
+    return strip ? pathTo('why-strip', { strip: strip.id }) : null;
   };
   const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
@@ -409,7 +430,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const menuNow = useMemo(
     () =>
       st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
-        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, id: chosen.id, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: aroundOf(house?.looks ?? [], changing(mine?.tryon?.looks)), site })
+        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, id: chosen.id, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: aroundOf(house?.looks ?? [], changing(mine?.tryon?.looks)), site, onePlace: st.menu.one === true })
         : null,
     [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace, house, mine],
   );
@@ -472,6 +493,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
           onTookOff: (look: string, place: string | null, out: Outcome) => acts.current.tookOff(look, place, out),
           onMenuClose: () => acts.current.closeMenu(),
+          onOnePlace: () => {
+            const m = studio.get().menu;
+            if (m) studio.setMenu({ ...m, one: true });
+          },
         }
       : null,
     // menuNow is made from these and the menu's state.
