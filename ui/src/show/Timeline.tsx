@@ -38,7 +38,7 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { actSender, cueSender, refOf, scrubSender, type ShowRef } from './send.ts';
-import { clockText, layout, type Layout, type RowDef, type SitePart } from './timeline.ts';
+import { clockText, fit, layout, PLATE_PAD, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
 
@@ -58,6 +58,9 @@ export interface TimelineKeys {
   /** An arrow on the playhead: the rehearsal goes dt seconds along. */
   seek(dt: number): void;
 }
+
+/** plateWords is what a cue's plate says, whole: its name, and "a show" after a show's (measured and drawn the same). */
+const plateWords = (c: Pick<ShowDraftCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
 
 /** A cue's times as its drags and keys hold them. */
 const timesOf = (c: ShowDraftCue): CueTimes => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out });
@@ -120,10 +123,12 @@ interface CueProps {
   register: (key: string, n: ((el: Element, dt: number) => void) | null) => void;
   onChoose: (key: string) => void;
   onOpen: (cue: ShowDraftCue) => void;
+  /** The plate's own measure (useMeasure): what is drawn is what is measured. */
+  measure: (s: string) => number;
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen }: CueProps) {
+function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -149,7 +154,10 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
     return () => register(cue.key, null);
   }, [cue, span, register, setting]);
   const name = cue.is_show ? `${cue.name}, ${W.aShow}` : cue.name;
-  const tip = box.label.cut ? name : undefined;
+  // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
+  // drawn now, its width while a drag holds it too.
+  const label = setting.active ? fit(plateWords(cue), w - 2 * PLATE_PAD, measure) : box.label;
+  const tip = label.cut ? name : undefined;
   return (
     <Guarded guard={guard}>
       <div
@@ -176,10 +184,15 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
           onClick={() => choose()}
           onDoubleClick={report(() => cue.is_show && onOpen(cue))}
         >
-          {box.label.text !== null && (
+          {label.text !== null && (
             <span className={cx(text.m, styles.plate)} data-plate>
-              {box.label.text}
-              {cue.is_show && !box.label.cut && <span className={styles.aShow}> {W.aShow}</span>}
+              {cue.is_show && !label.cut ? (
+                <>
+                  {cue.name} <span className={styles.aShow}>{W.aShow}</span>
+                </>
+              ) : (
+                label.text
+              )}
             </span>
           )}
         </button>
@@ -345,7 +358,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
         length: draft.length,
         pps,
         measure,
-        cues: draft.cues.map((c) => ({ key: c.key, name: c.is_show ? `${c.name} ${W.aShow}` : c.name, at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
+        cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
         acts: draft.acts.map((a) => ({ key: a.key, name: a.name, at: a.at, end: a.end })),
       }),
     [rows, site, draft, pps, measure],
@@ -454,7 +467,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               ))}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
-                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} /> : null;
+                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} /> : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>
