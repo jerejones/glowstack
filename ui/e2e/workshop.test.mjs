@@ -348,7 +348,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // (views/path.test.ts, views/views.test.ts, paths/paths.test.ts) and for what only a browser decides (the camera
   // kept across views, the names' gaps as drawn, a tag's size as drawn). Three page loads: a desk, a phone, a desk.
   test('WP16: each view answers its question with its key, a chip keeps the camera, the phone lists it; Travel paths asks first and names the looks', { skip }, async () => {
-    const get = async (path) => (await fetch(`${gs.url}/api/ui/v1/${path}`)).json();
+    // Every read is bounded and names its route (review 1, S5).
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
     // The desk: Travel's key says the scale in the path's words, from the server's figures (path.ts, scaleWords).
     const desk = await open(DESK, 'workshop/views/travel?path=fence-walk');
     try {
@@ -358,7 +362,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, "Travel's key, once the path's figures are in", key.waitFor());
       assert.equal(await key.innerText(), scaleWords(pv));
       // The arrows are placed by the picture's projection: read once the house is drawn.
-      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
       await within(page, 'an arrow on the path, once the house is drawn', page.locator('[data-path-arrow]').first().waitFor());
       // A strip's name in the list points at it as the house does, and a press keeps it (review 1, S4); a place's
       // strips past eight open on demand.
@@ -377,7 +381,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const at = () => page.evaluate(() => window.glowstack.house().project([[0, 0, 0], [10, 5, 2]]).map((p) => [Math.round(p.x), Math.round(p.y)]));
       const turned = await at();
       await page.locator('[data-view-chip="stretch"]').click();
-      await page.waitForURL(/workshop\/views\/stretch\?path=fence-walk$/);
+      await within(page, "Stretch's address", page.waitForURL(/workshop\/views\/stretch\?path=fence-walk$/));
       await within(page, "Stretch's key", page.locator('main ul[aria-label="Key"] li[data-key="pair"]').waitFor());
       assert.deepEqual(await at(), turned, 'the camera kept across the chip');
       // Places: the names on the front house keep LABEL_GAP from one another, as drawn (places.ts, placeLabels).
@@ -405,6 +409,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, "Power's key, once health is in", scale.waitFor());
       assert.equal(await scale.innerText(), 'Current on the output that feeds it, from 0 A (darker) to 6.5 A (lighter)');
       assert.equal(await page.evaluate(() => window.glowstack.frames()), null, 'a view asks for no frames');
+      // A read of a path's figures that fails says so, with Try again, which reads it again (review 1, S7).
+      const failing = (r) => r.abort();
+      await page.route(/\/api\/ui\/v1\/views\/travel\?/, failing);
+      await goto(page, `${gs.url}/v2/workshop/views/travel?path=around-the-tower`);
+      const failed = page.locator('[aria-label="The path, laid straight"] [data-read-failed]');
+      await within(page, 'the failed read, said', failed.waitFor());
+      await page.unroute(/\/api\/ui\/v1\/views\/travel\?/, failing);
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await within(page, "Travel's key, once read again", key.waitFor());
+      assert.equal(await failed.count(), 0, 'the answer clears the failure');
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
@@ -442,7 +456,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const tag = page.locator('[data-path="yard-sweep"] [data-tag="moved"]');
       await within(page, 'the row tagged as moved', tag.waitFor());
       assert.ok(parseFloat(await tag.evaluate((e) => getComputedStyle(e).fontSize)) >= 13, 'the tag is 13 px or more');
-      await page.locator('[data-moved-chip]').waitFor();
+      await within(page, 'the moved chip', page.locator('[data-moved-chip]').waitFor());
       const save = page.getByRole('button', { name: 'Save', exact: true });
       await within(page, 'Save, once the move is answered', page.waitForFunction(() => {
         const b = [...document.querySelectorAll('[data-question] button')].find((x) => x.textContent === 'Save');
@@ -450,7 +464,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       }));
       await save.click();
       const q = page.locator('[data-question="save"]');
-      await q.waitFor();
+      await within(page, "Save's question", q.waitFor());
       const on = (await page.evaluate(() => window.glowstack.travelsOn())).filter((x) => x.travels.includes('yard-sweep'));
       assert.ok(on.length > 0, 'a look on the house travels along Yard sweep (the busy site)');
       const words = await q.innerText();
