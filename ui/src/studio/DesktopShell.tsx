@@ -90,7 +90,7 @@ function Screen({ page }: { page: Page }) {
       );
     case 'later':
       // Not the studio: a link here says what it is and that its desk view is not built yet (review 1, S4).
-      return <Message {...notAtDesk(page.heading)} shell="desktop" />;
+      return <Message {...notAtDesk(page.heading, route.name)} shell="desktop" />;
     default:
       // The studio, in whatever state (a row chosen, a try-on): the same screen.
       if (route.deskShape === 'studio') return <Studio match={page.match} title={page.heading} />;

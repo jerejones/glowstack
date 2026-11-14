@@ -46,7 +46,7 @@ export function appExpect(site, mount = '/v2/', looks = null) {
     const kit = m?.route.name === 'kit';
     const message = page.kind !== 'page' ? notFound(page, shell)
       : shell === 'phone' && m?.route.phone === 'deskJob' ? deskJob(page.heading)
-      : shell === 'desktop' && m?.route.desk === 'later' ? notAtDesk(page.heading) // a later package's desk view (review 1, S4)
+      : shell === 'desktop' && m?.route.desk === 'later' ? notAtDesk(page.heading, m.route.name) // a later package's desk view (review 1, S4)
       : null;
     return {
       title: documentTitle(pageTitle(page)),

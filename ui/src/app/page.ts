@@ -99,9 +99,12 @@ export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): M
   return { title, line, to: '', action: WORDS.goTo(shell) };
 }
 
-/** notAtDesk is what a page whose desk view a later package builds says at a desk: its name, that, and the way back to the studio. */
-export function notAtDesk(title: string): Message {
-  return { title, line: WORDS.notAtDesk, to: '', action: WORDS.backToStudio };
+/** The 'later' desk routes the phone has built: at a desk they say a phone has them now (review 2, S2). */
+const ON_PHONE = new Set(['place', 'light', 'house-places', 'dimmers', 'why-look', 'why-strip']);
+
+/** notAtDesk is what a page whose desk view a later package builds says at a desk: its name, that, where it is now if anywhere, and the way back to the studio. */
+export function notAtDesk(title: string, route: string): Message {
+  return { title, line: ON_PHONE.has(route) ? WORDS.notAtDeskOnPhone : WORDS.notAtDesk, to: '', action: WORDS.backToStudio };
 }
 
 /** deskJob is what a page the phone does not do says: its name, that it is done at a desk, and the way back. */
