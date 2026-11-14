@@ -122,8 +122,13 @@ export const FEED: unique symbol = Symbol('feed');
 export interface Setting<T> {
   /** A gesture holds a value of its own (a press's, or a typed one). */
   readonly active: boolean;
-  /** What to show, given the server's value. */
+  /** What to show, given the server's value. Pure: a render calls it, and a render React abandons leaves nothing. */
   shown(server: T): T;
+  /**
+   * The server's value the committed render showed, published at its commit (useSetting's layout effect): what a
+   * claim names its key with. Never from a render (FX2's review, K2e: shown() wrote it, in the render).
+   */
+  showing(server: T): void;
   /** One whole change with no gesture held: sent as an end. */
   complete(v: T): void;
   /** A typed field's: a valid value typed (a step); typed(true) ends it with the last, typed('cancel') abandons it. */
@@ -222,11 +227,14 @@ export function createSetting<T>(opts: () => SettingOptions<T>, answers: Answers
     get active() {
       return h.active;
     },
-    // Pure: what to show, changing nothing (a render React abandons leaves nothing behind).
+    // Pure: what to show, changing nothing (a render React abandons leaves nothing behind). known, which a claim
+    // names its key with, is published at commit (showing, from useSetting's layout effect; K2e, FX2's review).
     shown: (server) => {
-      known = server;
       if (given && !h.active) return given.value;
       return shown(h, server);
+    },
+    showing(server) {
+      known = server;
     },
     complete(v) {
       forget();
@@ -355,6 +363,7 @@ export function derive<T, U>(whole: Setting<T>, put: (part: U) => T): Setting<U>
       return whole.active;
     },
     shown: (server) => server,
+    showing: () => {}, // the whole's own claim names its key, from the whole's committed value
     complete: (v) => whole.complete(put(v)),
     type: (v) => whole.type(put(v)),
     typed: (how) => whole.typed(how),
