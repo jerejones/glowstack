@@ -1019,7 +1019,14 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await fits(phone.page, 'a gap after a step', '[data-gap-number]');
         const setBefore = (await cal()).gap?.length;
         assert.ok(typeof setBefore === 'number', 'the session names the gap\'s length');
-        await phone.page.getByRole('button', { name: /one (inch|centimeter) longer$/ }).click();
+        // Each of the four says which way and how far (WS39).
+        const lengthNames = await phone.page.locator('[aria-label="Change the length"] button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+        assert.ok(
+          JSON.stringify(lengthNames) === JSON.stringify(['One inch shorter', 'One inch longer', 'One foot shorter', 'One foot longer']) ||
+            JSON.stringify(lengthNames) === JSON.stringify(['One centimeter shorter', 'One centimeter longer', 'Ten centimeters shorter', 'Ten centimeters longer']),
+          `the gap's four buttons by name: ${JSON.stringify(lengthNames)}`,
+        );
+        await phone.page.getByRole('button', { name: /^One (inch|centimeter) longer$/ }).click();
         const typed = (await phone.page.locator('[data-gap-number]').innerText()).trim();
         await paused(phone.page, async () => {
           const refused = await commandAnswer(phone.page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });

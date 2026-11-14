@@ -645,15 +645,23 @@ export function inUnit(words: string, unit: LengthUnit): string {
   return words.replace(/(\d+ ft(?: \d+ in)?|\d+ in) \((\d+\.\d{2}) m\)/g, (_, imp: string, m: string) => (unit === 'ft' ? imp : `${m} m`));
 }
 
-export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+/**
+ * doneLine is the line that says what was done, with its Undo. While the walk is live it is the design's line; once
+ * Calibrate is idle, and in wall photo mode, it is a quiet row that says when the step was made, "Earlier, at 9:41 pm:
+ * …" (FX3b, WS14, choice a), so it never reads as something just done. The time is the step's own (Done.at, the
+ * server's), never the wall clock.
+ */
+export function doneLine(s: Session, unit: LengthUnit = 'ft'): { text: string; quiet: boolean; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
   const d = s.done;
   if (!d) return null;
+  const quiet = !s.lighting || !!s.photo;
   const inPass = !!s.pass;
   // Undo says what it takes back: just "Undo" beside the step's own line, else its own words (the line may be another
   // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
   const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
   return {
-    text: inUnit(d.text, unit),
+    text: quiet ? `Earlier, at ${clockTime(d.at)}: ${lowerStart(inUnit(d.text, unit))}` : inUnit(d.text, unit),
+    quiet,
     undo: s.undo ? inUnit(s.undo, unit) : null,
     undoWords: s.undo ? (own ? 'Undo' : inUnit(s.undo.replace(/^Take back: /, 'Undo: '), unit)) : null,
     step: s.undo_step ?? null,
@@ -745,6 +753,18 @@ export function markLine(s: Session): string | null {
   const k = Math.abs(m.light - from);
   const where = t.kind === 'end' ? (measured ? 'where it was measured' : 'the config’s end') : measured ? 'where it was measured' : 'the estimate';
   return k === 0 ? `${head} · on ${where}` : `${head} · ${plural(k, 'light', 'lights')} from ${where}`;
+}
+
+/** clockTime is a time of day as the line says it, "9:41 pm", from an ISO time; "" for none. */
+export function clockTime(iso: string | undefined): string {
+  const t = iso ? new Date(iso) : null;
+  if (!t || Number.isNaN(t.getTime())) return '';
+  return t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?AM$/, ' am').replace(/\s?PM$/, ' pm');
+}
+
+/** lowerStart writes a line's first word for the middle of a sentence, unless it is a name (a light, a strip, a corner). */
+function lowerStart(t: string): string {
+  return /^(Undid|Used|Took|Recorded)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
 }
 
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */

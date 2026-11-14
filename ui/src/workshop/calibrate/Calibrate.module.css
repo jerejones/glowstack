@@ -510,6 +510,16 @@
   border-radius: var(--radius-20);
 }
 
+/* Once Calibrate is idle (and in wall photo mode), the line is one quiet row that says when (FX3b, WS14). */
+.doneQuiet {
+  border-color: transparent;
+  padding-left: var(--space-4);
+}
+
+.doneQuiet .doneText {
+  color: var(--t2);
+}
+
 .deskDone {
   border-radius: var(--radius-14);
 }

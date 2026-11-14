@@ -521,8 +521,8 @@ export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: n
   return (
     <div className={cx(styles.lines)}>
       {d && (
-        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone)} data-done>
-          <p className={cx(text.b, styles.doneText)}>{d.text}</p>
+        <div className={cx(styles.done, shell === 'desktop' && styles.deskDone, d.quiet && styles.doneQuiet)} data-done data-quiet={d.quiet || undefined}>
+          <p className={cx(d.quiet ? text.m : text.b, styles.doneText)}>{d.text}</p>
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
@@ -645,8 +645,8 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           <LengthButton words={unit === 'ft' ? 'one inch longer' : 'one centimeter longer'} n="1" dir={1} onStep={() => steps(1, false)} shell={shell} big />
         </div>
         <div className={cx(styles.padRow)}>
-          <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} n={unit === 'ft' ? '1' : '10'} dir={-1} onStep={() => steps(-1, true)} shell={shell} big={false} />
-          <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
+          <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} name={unit === 'ft' ? 'One foot shorter' : 'Ten centimeters shorter'} n={unit === 'ft' ? '1' : '10'} dir={-1} onStep={() => steps(-1, true)} shell={shell} big={false} />
+          <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} name={unit === 'ft' ? 'One foot longer' : 'Ten centimeters longer'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
         </div>
       </div>
       <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell), (out) => saveSays('gap', out, lengthText(len, unit), setNow))}>
@@ -670,13 +670,14 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
 }
 
 /** A button of the gap's pad: the length typed changes on the screen only; nothing is sent until "That's the gap". */
-function LengthButton({ words, n, dir, onStep, shell, big }: { words: string; n: string; dir: 1 | -1; onStep: () => void; shell: Shell; big: boolean }) {
+/** name: its spoken name, which way and how far (WS39); else its number and words ("1 one inch longer"). */
+function LengthButton({ words, name, n, dir, onStep, shell, big }: { words: string; name?: string; n: string; dir: 1 | -1; onStep: () => void; shell: Shell; big: boolean }) {
   const g = useGated({});
   const { hold, ...pr } = usePressRepeat((r) => r(onStep)(), g.inert, g.take, g);
   return (
     <Guarded guard={g.guard}>
       <span className={cx(styles.hold)} onPointerDownCapture={hold}>
-        <AriaButton className={cx(styles.pad, big ? styles.padBig : styles.padTen, shell === 'desktop' && styles.padDesk)} aria-label={`${n} ${words}`} {...pr}>
+        <AriaButton className={cx(styles.pad, big ? styles.padBig : styles.padTen, shell === 'desktop' && styles.padDesk)} aria-label={name ?? upperFirst(words)} {...pr}>
           <span className={cx(styles.padTop)}>
             {dir < 0 && <Icon name="left" size={big ? 26 : 18} />}
             <span className={cx(big ? styles.padNum : styles.padTenNum, text.num)}>{n}</span>
@@ -1012,3 +1013,7 @@ function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: n
 }
 
 export { header };
+
+function upperFirst(t: string): string {
+  return t && t[0]!.toUpperCase() + t.slice(1);
+}

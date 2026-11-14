@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, clockTime, idleLine, inUnit, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -308,4 +308,19 @@ test('a gap\'s length in the line is said in this device\'s unit, to the step it
   assert.equal(inUnit('The gap at the gate saved as 3 ft 10 in (1.17 m)', 'm'), 'The gap at the gate saved as 1.17 m');
   assert.equal(inUnit('Undid: the gap at the gate saved as 7 in (0.18 m)', 'm'), 'Undid: the gap at the gate saved as 0.18 m');
   assert.equal(inUnit('Corner 2 measured at light 140', 'm'), 'Corner 2 measured at light 140');
+});
+
+test('the line that says what was done is the design\'s while the walk is live, and a quiet row that says when once idle (WS14)', () => {
+  const done = { seq: 3, text: 'Corner 2 measured at light 140', by: 'Phone', at: '2026-01-02T03:04:00Z', saved: true };
+  const live = doneLine(session({ lighting: true, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
+  assert.equal(live.text, 'Corner 2 measured at light 140');
+  assert.equal(live.quiet, false);
+  assert.equal(live.undoWords, 'Undo');
+  const idle = doneLine(session({ lighting: false, done, undo: 'Take back: Corner 2 measured at light 140', undo_step: 3 }))!;
+  assert.match(idle.text, /^Earlier, at \d{1,2}:\d{2} (am|pm): Corner 2 measured at light 140$/);
+  assert.equal(idle.quiet, true);
+  assert.equal(idle.step, 3, 'its Undo stays');
+  const photo = doneLine(session({ lighting: true, photo: { scope: 'strip' } as never, done }))!;
+  assert.equal(photo.quiet, true, 'in wall photo mode it stays quiet');
+  assert.equal(clockTime(undefined), '');
 });
