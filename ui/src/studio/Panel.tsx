@@ -50,6 +50,8 @@ import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
 import { shownOf, subjectKey, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
+import { PanelTravel } from './PanelTravel.tsx';
+import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -69,6 +71,8 @@ export interface PanelProps {
   onClose: () => void;
   /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
   putOnRef: Ref<HTMLButtonElement>;
+  /** The house's overlay and what the picture can be asked, for the travel's handles (D6); null until drawn. */
+  house: { el: HTMLElement | null; stage: StageAPI | null };
 }
 
 function Sub({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
@@ -85,7 +89,7 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef }: PanelProps) {
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its start, its place and time, its values), and the controls' path.
   const lines = useLines();
@@ -123,8 +127,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // row reads it, stack.ts seenThrough); a row chosen and not changed, the look on the house's (review 1, M3).
   const own = subject.kind === 'item' ? subject.item.see_through : subject.look.see_through;
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? (own?.gaps ?? null) : null, replaceBelowFull: 'over' });
-  const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness']));
-  const rows = secs.flatMap((s) => s.rows);
+  // Travels has its own group (PanelTravel, D6): its tiles, its handles on the house and Save this travel; the list of
+  // saved travels still opens from it, by its row.
+  const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness', 'mapping']));
+  const rows = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness'])).flatMap((s) => s.rows);
   const sub = st.sub;
   const close = () => studio.open(null);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
@@ -288,6 +294,18 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </p>
               )}
             </div>
+            <PanelTravel
+              site={site}
+              values={shown.values}
+              effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
+              item={subject.kind === 'item' ? subject.item.item : null}
+              show={pattern?.show === true}
+              set={set}
+              disabled={controlsWait}
+              house={houseAt}
+              subject={subjectKey(subject) ?? ''}
+              onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
+            />
             {perMeter === null ? (
               <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
             ) : (

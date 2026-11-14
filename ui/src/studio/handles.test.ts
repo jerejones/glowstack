@@ -1,0 +1,202 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addStrip, arrowAt, dropLast, ends, modelOf, nudge, pinTo, stepNode, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT,
+  type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
+} from './handles.ts';
+
+// A camera looking straight down at the house, 10 px a meter, the origin at (200, 200), +y up the screen; turned by
+// `yaw` degrees (the house turned counter-clockwise on the screen), as the orbit turns it. Ground or not, a point
+// keeps its x and y (straight down), so unproject is exact at any height.
+function lens(yaw = 0): Lens {
+  const r = (yaw * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return {
+    project: ([x, y]) => ({ x: 200 + 10 * (x * c - y * s), y: 200 - 10 * (x * s + y * c), visible: true }),
+    unproject: (sx, sy, onto) => {
+      const u = (sx - 200) / 10;
+      const v = (200 - sy) / 10;
+      return [u * c + v * s, -u * s + v * c, onto];
+    },
+  };
+}
+
+// A house of four strips: two level ones at 3 m, one level at 0 m, one upright from 0 to 3 m. Light 0 is first.
+const P: number[][] = [
+  [0, 0, 3], [2, 0, 3], [4, 0, 3], // strip 0, level, high
+  [4, 2, 3], [4, 4, 3], // strip 1, level, high
+  [0, 4, 0], [2, 4, 0], // strip 2, level, low
+  [6, 0, 0], [6, 0, 1.5], [6, 0, 3], // strip 3, upright
+];
+const STRIP = [0, 0, 0, 1, 1, 2, 2, 3, 3, 3];
+const LIGHTS: Lights = { count: P.length, positions: P.flat(), strip: STRIP };
+const NODES: NodeAt[] = [
+  { id: 'a', at: { x: 0, y: 0, z: 3 } },
+  { id: 'b', at: { x: 4, y: 4, z: 3 } },
+  { id: 'hidden', at: null },
+  { id: 'c', at: { x: 0, y: 4, z: 0 } },
+];
+
+const arrow = (m: Model) => {
+  assert.equal(m.kind, 'arrow');
+  return m as Extract<Model, { kind: 'arrow' }>;
+};
+const near = (a: Vec, b: readonly number[], what: string) =>
+  assert.ok(a.every((v, i) => Math.abs(v - (b[i] as number)) < 1e-9), `${what}: ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+
+// Each kind's handle onto the screen and back: where its grip is drawn, a drag to a point of the screen, and the
+// definition that comes back. One row per kind, and the path straight down among them.
+test('each handle onto the screen and back', () => {
+  const L = lens();
+  const rows: { name: string; def: Def; grip: (m: Model) => Vec | null; to: { x: number; y: number }; back: (m: Model, to: { x: number; y: number }) => unknown; want: unknown }[] = [
+    {
+      name: 'a path along the roofline: its start pin, dragged near another node, starts there',
+      def: { origin: 'a', loops: 'meet' },
+      grip: (m) => (m.kind === 'path' ? (m.start?.at ?? null) : null),
+      to: { x: 238, y: 162 }, // 4 px from node b
+      back: (_m, to) => {
+        const n = NODES.filter((x) => x.at).map((x) => ({ x, s: L.project([x.at!.x, x.at!.y, x.at!.z]) }));
+        return n.sort((p, q) => Math.hypot(p.s.x - to.x, p.s.y - to.y) - Math.hypot(q.s.x - to.x, q.s.y - to.y))[0]!.x.id;
+      },
+      want: 'b',
+    },
+    {
+      name: 'an arrow across the property: its head, dragged a quarter turn, points that way',
+      def: { kind: 'axis', angle: '0 deg' },
+      grip: (m) => arrowAt(arrow(m), L, LIGHTS).head,
+      to: { x: 230, y: 100 }, // straight up the screen from the arrow's middle (3, 2): +y
+      back: (m, to) => turnTo(arrow(m), to, L, LIGHTS),
+      want: { kind: 'axis', angle: '90 deg' },
+    },
+    {
+      name: 'a path straight down: upright beside the house, and a drag does not turn it',
+      def: { kind: 'axis', direction: [0, 0, -1] },
+      grip: (m) => arrowAt(arrow(m), L, LIGHTS).head,
+      to: { x: 300, y: 300 },
+      back: (m, to) => turnTo(arrow(m), to, L, LIGHTS),
+      want: null,
+    },
+    {
+      name: 'a pin out from a point: dragged to open ground, it stands there at its height',
+      def: { kind: 'radial', center: [1, 1, 3] },
+      grip: (m) => (m.kind === 'pin' ? (m.at?.at ?? null) : null),
+      to: { x: 225, y: 175 },
+      back: (m, to) => pinTo(m.kind === 'pin' ? m.at : null, to, L, NODES, 0),
+      want: [2.5, 2.5, 3],
+    },
+    {
+      name: 'a pin dragged within reach of a node snaps to it',
+      def: { kind: 'radial', center: [1, 1, 3] },
+      grip: (m) => (m.kind === 'pin' ? (m.at?.at ?? null) : null),
+      to: { x: 205, y: 205 }, // 5 px from node a
+      back: (m, to) => pinTo(m.kind === 'pin' ? m.at : null, to, L, NODES, 0),
+      want: 'a',
+    },
+    {
+      name: 'the middle a travel goes around, given as a node',
+      def: { kind: 'angular', center: 'c', lap: '30 m', angle: '90 deg' },
+      grip: (m) => (m.kind === 'around' ? (m.at?.at ?? null) : null),
+      to: { x: 260, y: 140 },
+      back: (m, to) => pinTo(m.kind === 'around' ? m.at : null, to, L, NODES, 0),
+      want: [6, 6, 0],
+    },
+  ];
+  for (const r of rows) {
+    const m = modelOf(r.def, NODES, LIGHTS);
+    const g = r.grip(m);
+    assert.ok(g, `${r.name}: a grip`);
+    const s = L.project(g!);
+    // Onto the screen and back to the world, exactly, at the grip's height.
+    near(L.unproject(s.x, s.y, g![2])!, g!, `${r.name}: the grip back from the screen`);
+    assert.deepEqual(r.back(m, r.to), r.want, r.name);
+  }
+});
+
+test('the start mark of a path straight down: upright, from the highest light to the lowest, at the corner furthest right on the screen, named at the light that comes first in the house’s order', () => {
+  const m = arrow(modelOf({ kind: 'axis', direction: [0, 0, -1] }, NODES, LIGHTS));
+  assert.equal(m.upright, true);
+  assert.equal(m.heading, null);
+  // Every light at 3 m ties for nearest: the first in the house's order is named.
+  assert.equal(m.near, 0);
+  // The bounds are x 0 to 6, y 0 to 4, z 0 to 3. Seen straight down and unturned, the furthest right corners are at
+  // x 6; the first of them in the corners' order is (6, 0). The arrow stands 1 m out from there, away from the middle.
+  const a = arrowAt(m, lens(), LIGHTS);
+  const out = Math.hypot(3, 2);
+  const at = [6 + (3 / out) * UPRIGHT_OUT, 0 - (2 / out) * UPRIGHT_OUT];
+  near(a.tail, [at[0]!, at[1]!, 3], 'from the highest light');
+  near(a.head, [at[0]!, at[1]!, 0], 'to the lowest, pointing down');
+  near(a.label, P[0]!, 'labeled at the light that comes first');
+  // The camera turned three eighths: the corner at (0, 0) is furthest right now, and the arrow moves to it.
+  const turned = arrowAt(m, lens(135), LIGHTS);
+  near(turned.head, [0 - (3 / out) * UPRIGHT_OUT, 0 - (2 / out) * UPRIGHT_OUT, 0], 'beside the house as it is seen now');
+  // Pointing up, it runs the other way; its switch flips it.
+  const up = arrowAt(arrow(modelOf({ kind: 'axis', direction: [0, 0.1, 1] }, NODES, LIGHTS)), lens(), LIGHTS);
+  assert.ok(up.head[2] > up.tail[2], 'up: from the lowest to the highest');
+  assert.deepEqual(turnBy(m, 5), { kind: 'axis', direction: [0, 0, 1] }, 'a key flips down to up');
+  // Tilted a little, it is across the ground: not upright.
+  assert.equal(arrow(modelOf({ kind: 'axis', direction: [1, 0, -0.9] }, NODES, LIGHTS)).upright, false);
+});
+
+test('an arrow across the ground spans the house the way it points, and a key turns it', () => {
+  const m = arrow(modelOf({ kind: 'axis', angle: '0 deg' }, NODES, LIGHTS));
+  const a = arrowAt(m, lens(), LIGHTS);
+  near(a.tail, [0, 2, 0], 'tail at the house’s west edge, on the ground');
+  near(a.head, [6, 2, 0], 'head at its east edge');
+  assert.deepEqual(turnBy(m, 5), { kind: 'axis', angle: '5 deg' });
+  assert.deepEqual(turnBy(m, -15), { kind: 'axis', angle: '345 deg' });
+  assert.equal(arrow(modelOf({ kind: 'axis', angle: '1.5708 rad' }, NODES, LIGHTS)).heading?.toFixed(1), '90.0');
+});
+
+test('ends: the smallest and the largest along a direction, ties to the light that comes first', () => {
+  assert.deepEqual(ends(LIGHTS, (p) => p[0]), { near: 0, far: 7 });
+  assert.equal(ends({ count: 1, positions: [NaN, NaN, NaN], strip: [0] }, (p) => p[0]), null);
+});
+
+test('a key moves a pin the way it points on the screen, whichever way the camera looks', () => {
+  const pin = { node: '', at: [1, 1, 3] as Vec };
+  assert.deepEqual(nudge(pin, 1, 0, 0.5, lens()), [1.5, 1, 3], 'right, seen straight down: +x');
+  assert.deepEqual(nudge(pin, 1, 0, 0.5, lens(90)), [1, 0.5, 3], 'right, the house turned a quarter: -y');
+  assert.deepEqual(nudge(pin, 0, -1, 2, lens()), [1, 3, 3], 'up the screen, by the big step');
+  assert.equal(nudge({ node: 'hidden', at: null }, 1, 0, 0.5, lens()), null, 'a pin with no position does not move');
+});
+
+test('a key steps a path’s start through the nodes with a position, in the layout’s order', () => {
+  assert.equal(stepNode(NODES, 'a', 1), 'b');
+  assert.equal(stepNode(NODES, 'b', 1), 'c', 'past a node with no position');
+  assert.equal(stepNode(NODES, 'c', 1), 'a', 'round to the first');
+  assert.equal(stepNode(NODES, 'a', -1), 'c');
+  assert.equal(stepNode(NODES, 'gone', 1), 'a', 'from a node not drawn: the first');
+});
+
+test('a route: a strip clicked is added along itself from the nearer end; the last taken away', () => {
+  const s1 = stripEnds(LIGHTS, 1)!;
+  near(s1[0], [4, 2, 3], 'strip 1 starts');
+  near(s1[1], [4, 4, 3], 'and ends');
+  const one = addStrip({ kind: 'route', points: [[0, 0, 3], [4, 0, 3]], closed: false }, s1);
+  assert.deepEqual(one['points'], [[0, 0, 3], [4, 0, 3], [4, 2, 3], [4, 4, 3]]);
+  // Strip 0 clicked after it: its end at (4, 0) is nearer (4, 4) than its start is, so it goes from there.
+  const two = addStrip(one, stripEnds(LIGHTS, 0)!);
+  assert.deepEqual((two['points'] as unknown[]).slice(4), [[4, 0, 3], [0, 0, 3]]);
+  assert.deepEqual(dropLast(two)?.['points'], one['points']);
+  assert.equal(dropLast({ kind: 'route', points: [[0, 0, 0], [1, 0, 0]] }), null, 'never fewer than two points');
+  const m = modelOf(two, NODES, LIGHTS);
+  assert.equal(m.kind === 'route' && m.points.length, 6, 'they number themselves: one point after another');
+});
+
+test('each strip by itself, the wiring’s order and the plan’s draw no handle', () => {
+  for (const kind of ['local', 'index', 'plan']) assert.equal(modelOf({ kind }, NODES, LIGHTS).kind, 'none');
+});
+
+test('a look’s mapping: its own (moved), a saved travel by id, or its place’s', () => {
+  const travels = [{ id: 'sweep', name: 'Sweep', def: { kind: 'axis', angle: '0 deg' } }, { id: 'front', name: 'Front', def: { origin: 'a' } }];
+  assert.deepEqual(travelOf({ kind: 'axis', angle: '5 deg' }, 'front', travels), { def: { kind: 'axis', angle: '5 deg' }, saved: null, moved: true });
+  assert.equal(travelOf('sweep', 'front', travels).saved?.name, 'Sweep');
+  assert.equal(travelOf('', 'front', travels).saved?.id, 'front', 'none named: its place’s');
+  assert.equal(travelOf(undefined, 'front', travels).saved?.id, 'front');
+  assert.deepEqual(travelOf('gone', 'front', travels), { def: null, saved: null, moved: false }, 'a travel deleted meanwhile draws nothing');
+});

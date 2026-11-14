@@ -71,7 +71,9 @@ describe('the try-on', { concurrency: 16 }, () => {
     busy(g.url);
     return g;
   });
-  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { return d1.gs[key]; } } } });
+  // D6's (aiming travel on the house, job O5): the large site, nothing on, no output; its own, since it saves a travel.
+  const d6 = ownServers(() => startGlowstack());
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { try { return d1.gs[key]; } catch { return d6.gs[key]; } } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
@@ -2562,4 +2564,96 @@ describe('the try-on', { concurrency: 16 }, () => {
   // The reply to Put on lost (Checking…, then the truth, and Try again with the same id, once) is
   // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
   // with a new id, are each red there.
+
+  // D6, job O5: try a look on at a desk, turn its travel with the handle on the house, see the try-on follow, save the
+  // travel by name, put it on and find it on the phone. Each handle's rule is handles.test.ts's; this reads that the
+  // studio draws and wires them: a grip where its point projects, still there when the camera turns; a key and a drag
+  // each change the try-on (the one sender, decision 27); the path straight down's switch; Save this travel.
+  d6.test('D6, job O5: a handle on the house turns the try-on, stays on its strips as the camera moves, and the travel saved by name is on the phone', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const phoneCtx = await browser.newContext(VIEWPORTS[0]);
+    try {
+      const page = await ctx.newPage();
+      const seen = watch(page);
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await page.locator('[data-house="drawn"]').waitFor();
+      await page.locator('[data-look]').first().click();
+      await page.locator('[data-panel="settings"] [data-setting="mapping"]').waitFor();
+      // Ripple: a pin, on the site's radial travel's center.
+      await page.getByRole('radio', { name: /Ripple/ }).click();
+      const pin = page.locator('[data-handle="pin"]');
+      await pin.waitFor();
+      // Where the grip is drawn is where its point projects through the renderer, in the canvas's pixels.
+      const offBy = () =>
+        page.evaluate(() => {
+          const g = document.querySelector('[data-handle="pin"]');
+          const at = g.getAttribute('data-at').split(',').map(Number);
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const r = g.getBoundingClientRect();
+          const want = window.glowstack.house().project([at])[0];
+          return { dx: r.left + r.width / 2 - o.left - want.x, dy: r.top + r.height / 2 - o.top - want.y, x: want.x, y: want.y };
+        });
+      const before = await offBy();
+      assert.ok(Math.abs(before.dx) < 1 && Math.abs(before.dy) < 1, `the pin is drawn where its point is: ${JSON.stringify(before)}`);
+      // The camera turned (Ctrl and an arrow, the picture's own): the pin is redrawn where its point now is.
+      await page.locator('canvas').focus();
+      await page.keyboard.press('Control+ArrowRight');
+      await page.waitForFunction((b) => {
+        const g = document.querySelector('[data-handle="pin"]');
+        const at = g?.getAttribute('data-at')?.split(',').map(Number);
+        const w = at && window.glowstack.house().project([at])[0];
+        return w && Math.hypot(w.x - b.x, w.y - b.y) > 2;
+      }, before);
+      const turned = await offBy();
+      assert.ok(Math.abs(turned.dx) < 1 && Math.abs(turned.dy) < 1, `turned, the pin is still on its point: ${JSON.stringify(turned)}`);
+      // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
+      const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
+      await pin.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => Array.isArray(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center));
+      const byKey = await center();
+      await page.locator('[data-travel-moved]').waitFor();
+      assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
+      // A drag moves it too, through its press (claimed at the grip's own pointer-down).
+      const box = await pin.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 80, box.y + 50, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForFunction((k) => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null) !== k, byKey);
+      const moved = JSON.parse(await center());
+      assert.equal(await pin.getAttribute('aria-valuetext'), `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m`, 'the pin says where it is');
+      // Saved by name: the look travels along the saved travel, and the panel names it.
+      await page.getByRole('button', { name: 'Save this travel' }).click();
+      await page.getByLabel('Name for this travel').fill('Ripple from the yard');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('[data-travel-name]')?.textContent === 'Ripple from the yard');
+      const saved = await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping);
+      assert.equal(typeof saved, 'string', `the try-on travels along the saved travel: ${JSON.stringify(saved)}`);
+      // The path straight down (the site's "falling", the Sweep tile's first): upright beside the house, its switch Down.
+      await page.getByRole('radio', { name: /Sweep/ }).click();
+      await page.locator('[data-handle="flip"]').waitFor();
+      assert.equal(await page.locator('[data-arrow]').getAttribute('data-arrow'), 'upright');
+      assert.equal(await page.locator('[data-handle="flip"]').innerText(), 'Down');
+      // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === 'falling');
+      await page.locator('[data-travel-name]').click();
+      await page.locator('[data-panel="settings"]').getByText('Ripple from the yard', { exact: true }).click();
+      await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === id, saved);
+      const putting = page.waitForResponse((r) => r.url().includes('/do/tryon.put_on'));
+      await page.getByRole('button', { name: /^Put on/ }).click();
+      await (await putting).finished();
+      const on = (await layers()).find((l) => l.params?.mapping === saved);
+      assert.ok(on, `the look on the house travels along ${saved}`);
+      // On the phone: the look's Travels names the saved travel.
+      const phonePage = await phoneCtx.newPage();
+      await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
+      await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
+      assert.deepEqual(seen.errors, [], 'no error on the desk');
+    } finally {
+      await ctx.close();
+      await phoneCtx.close();
+    }
+  });
 });

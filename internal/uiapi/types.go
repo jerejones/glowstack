@@ -1863,6 +1863,10 @@ type TryOnLook struct {
 	// Values are the settings it plays with: its look's, with its own
 	// over them (as HouseLook.Values), for a settings panel to show.
 	Values map[string]any `json:"values"`
+	// Travel is the saved travel it moves along: the one it names, else its
+	// place's default; absent while its settings carry a travel not saved
+	// (an inline mapping, the studio's handles moved: D6).
+	Travel string `json:"travel,omitempty"`
 	// Pitch is the meters a light of it takes, as HouseLook.Pitch; 0 when
 	// it cannot be inspected.
 	Pitch float64 `json:"pitch"`

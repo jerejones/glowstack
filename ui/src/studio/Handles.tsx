@@ -1,0 +1,388 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The travel handles on the house (slice D6, d-travel): the handle for the
+// way the panel's look travels, drawn over the picture where the travel
+// is (handles.ts says what each kind draws and what a drag or a key makes
+// of it). The panel renders this into the house's overlay (HouseStage's
+// onOverlay), so its one setting, the look's `mapping`, goes through the
+// panel's one sender for its subject (decision 27): turning a handle is a
+// change of the look being tried on, tryon.change, paced like any drag,
+// and the try-on follows it (decision 30). On a look that is on, the first
+// change makes this screen's edit of it (decision 28); nothing is sent when
+// the handles appear or go.
+//
+// The picture and the handles: the overlay takes no pointer itself, only
+// its grips do. A pointer-down on a grip is the grip's press, claimed at
+// the grip's own onPointerDown (kit/press.ts, decision 29): the owner then
+// delivers that pointer's later events to the drag's adapter (the kit's
+// usePointerDrag, a pure reducer), and the press never reaches the canvas,
+// which is under the overlay, not around it. A pointer-down beside a grip
+// lands on the canvas, whose orbit (a view that sends nothing) turns the
+// picture. So one pointer either turns a handle or turns the picture,
+// never both. A tap on a strip while the look travels a route adds the
+// strip to the route's end (the house's tap, StageAPI.onTap).
+//
+// The grips follow the picture: they are placed by projecting their points
+// through the renderer, again whenever it says the picture moved (the
+// camera turned, the canvas resized, another site shown), so a handle
+// stays on its strips while the camera moves. Each grip is a slider for
+// the keyboard (its arrows are its own, the key table's 'value' row): an
+// arrow's turn handle turns it 5° (15° with Shift), a pin and a path's
+// start move by the arrows, the upright arrow's switch flips down and up.
+//
+// One subject per instance (decision 31): the panel keys this by the look
+// and the travel it shows, so another look or another travel is another
+// instance, and nothing of one handle's press is carried to the next.
+
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { Values } from '../api/sender.ts';
+import type { StageAPI } from '../app/HouseStage.tsx';
+import { defined, Guarded, useGated } from '../kit/control.tsx';
+import type { Point as ClientPoint } from '../kit/arbiter.ts';
+import { usePointerDrag } from '../kit/usePointerDrag.ts';
+import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
+import {
+  addStrip, arrowAt, directionWords, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  TURN_BIG, TURN_STEP, turnBy, turnTo, withCenter, withOrigin, type Def, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
+} from './handles.ts';
+import { WORDS } from './words.ts';
+import styles from './Handles.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
+
+export interface HandlesProps {
+  /** The house's overlay, over its canvas, and what the picture can be asked. */
+  el: HTMLElement;
+  stage: StageAPI;
+  /** The travel's definition as the server has it now (the look's own not saved, or the saved travel's). */
+  def: Def;
+  nodes: readonly NodeAt[];
+  /** The panel's one sender: a handle's change is the look's `mapping`. */
+  set: (values: Values, phase: Phase) => void;
+  /** Disabled, and why (the panel says it). */
+  disabled: string | null;
+  /** The look's speed in words ("2 m/s"), for the label beside the handle; null when it has none. */
+  speed: string | null;
+}
+
+/** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
+function useMoves(stage: StageAPI): number {
+  const n = useRef(0);
+  return useSyncExternalStore(
+    (fn) =>
+      stage.onMove(() => {
+        n.current++;
+        fn();
+      }),
+    () => n.current,
+  );
+}
+
+export function Handles({ el, ...props }: HandlesProps): ReactNode {
+  return createPortal(<Layer {...props} />, el);
+}
+
+function Layer({ stage, def, nodes, set, disabled, speed }: Omit<HandlesProps, 'el'>) {
+  useMoves(stage);
+  const g = stage.geometry();
+  if (!g) return null;
+  const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
+  const lens: Lens = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto) };
+  return (
+    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} />}
+    </SettingValue>
+  );
+}
+
+interface DrawnProps {
+  h: HeldSetting<Def>;
+  model: Model;
+  lens: Lens;
+  lights: Lights;
+  nodes: readonly NodeAt[];
+  stage: StageAPI;
+  disabled: string | null;
+  speed: string | null;
+}
+
+const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
+
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnProps) {
+  const words = directionWords(model);
+  const label = speed ? `${words.forward} · ${speed}` : words.forward;
+  // A tap on a strip adds it to a route (the design's "click strips in order").
+  const route = model.kind === 'route';
+  useEffect(() => {
+    if (!route || disabled !== null) return undefined;
+    return stage.onTap((strip) => {
+      if (strip === null) return;
+      const e = stripEnds(lights, strip);
+      if (e) h.complete(addStrip(h.value, e));
+    });
+  }, [route, disabled, stage, lights, h]);
+
+  switch (model.kind) {
+    case 'path': {
+      const start = model.start;
+      return (
+        <>
+          <Grip
+            h={h}
+            at={start?.at ?? null}
+            lens={lens}
+            label={WORDS.handleStart}
+            valueText={WORDS.startsAt(start?.node ?? '')}
+            kind="pin"
+            disabled={disabled}
+            drag={(at) => {
+              const n = nearestNode(at, nodes, lens);
+              return n ? withOrigin(h.value, n.id) : null;
+            }}
+            keys={(e) => {
+              const by = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+              const id = by ? stepNode(nodes, start?.node ?? '', by) : null;
+              return id ? withOrigin(h.value, id) : null;
+            }}
+          />
+          {start?.at && <Label at={start.at} lens={lens} words={label} />}
+        </>
+      );
+    }
+    case 'arrow': {
+      const a = arrowAt(model, lens, lights);
+      const tail = lens.project(a.tail);
+      const head = lens.project(a.head);
+      const mid: Vec = [(a.tail[0] + a.head[0]) / 2, (a.tail[1] + a.head[1]) / 2, (a.tail[2] + a.head[2]) / 2];
+      return (
+        <>
+          <svg className={styles.ink} aria-hidden="true">
+            <defs>
+              <marker id="travel-arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" className={styles.head} />
+              </marker>
+            </defs>
+            <polyline points={`${xy(tail)} ${xy(head)}`} className={styles.line} markerEnd="url(#travel-arrowhead)" data-arrow={model.upright ? 'upright' : 'ground'} />
+            <circle cx={tail.x} cy={tail.y} r={6} className={styles.tail} />
+          </svg>
+          {model.upright ? (
+            <Flip h={h} at={a.head} lens={lens} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
+          ) : (
+            <Grip
+              h={h}
+              at={a.head}
+              lens={lens}
+              label={WORDS.handleTurn}
+              valueText={WORDS.heading(Math.round(model.heading ?? 0))}
+              kind="turn"
+              disabled={disabled}
+              drag={(at) => turnTo(model, at, lens, lights)}
+              keys={(e) => {
+                const step = e.shiftKey || e.key === 'PageUp' || e.key === 'PageDown' ? TURN_BIG : TURN_STEP;
+                const by = { ArrowLeft: step, ArrowUp: step, PageUp: step, ArrowRight: -step, ArrowDown: -step, PageDown: -step }[e.key];
+                return by === undefined ? null : turnBy(model, by);
+              }}
+            />
+          )}
+          <Label at={model.upright ? a.label : mid} lens={lens} words={label} />
+        </>
+      );
+    }
+    case 'pin':
+    case 'around': {
+      const center = model.at;
+      return (
+        <>
+          {model.kind === 'pin' && center?.at && <Rings at={center.at} lens={lens} />}
+          <Grip
+            h={h}
+            at={center?.at ?? null}
+            lens={lens}
+            label={model.kind === 'pin' ? WORDS.handlePin : WORDS.handleMiddle}
+            valueText={pointWords(center)}
+            kind="pin"
+            disabled={disabled}
+            drag={(at) => {
+              const c = pinTo(center, at, lens, nodes, lights.count ? groundOf(lights) : 0);
+              return c === null ? null : withCenter(h.value, c);
+            }}
+            keys={(e) => {
+              const d = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+              if (!d) return null;
+              const c = nudge(center, d[0] as number, d[1] as number, e.shiftKey ? NUDGE_BIG : NUDGE, lens);
+              return c ? withCenter(h.value, c) : null;
+            }}
+          />
+          {center?.at && <Label at={center.at} lens={lens} words={label} />}
+        </>
+      );
+    }
+    case 'route': {
+      const pts = model.points.map((p) => (p.at ? lens.project(p.at) : null));
+      return (
+        <svg className={styles.ink} aria-hidden="true">
+          <polyline points={pts.filter((p): p is NonNullable<typeof p> => p !== null).map(xy).join(' ')} className={styles.line} data-route />
+          {pts.map((p, i) =>
+            p ? (
+              <g key={i} data-route-point={i + 1}>
+                <circle cx={p.x} cy={p.y} r={9} className={styles.point} />
+                <text x={p.x} y={p.y + 4} textAnchor="middle" className={cx(text.m, styles.number)}>
+                  {i + 1}
+                </text>
+              </g>
+            ) : null,
+          )}
+        </svg>
+      );
+    }
+  }
+  return null;
+}
+
+/** The ground: the lowest light's height. */
+function groundOf(lights: Lights): number {
+  let z = Infinity;
+  for (let i = 0; i < lights.count; i++) {
+    const v = lights.positions[i * 3 + 2] as number;
+    if (!Number.isNaN(v) && v < z) z = v;
+  }
+  return Number.isFinite(z) ? z : 0;
+}
+
+function pointWords(p: Point | null): string {
+  if (!p) return WORDS.notPlaced;
+  if (p.node) return WORDS.atNode(p.node);
+  return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
+}
+
+/** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view. */
+function placed(at: Vec | null, lens: Lens): { x: string; y: string; shown: boolean } {
+  const s = at ? lens.project(at) : null;
+  return { x: `${(s?.x ?? 0).toFixed(1)}px`, y: `${(s?.y ?? 0).toFixed(1)}px`, shown: !!s && s.visible };
+}
+
+function Label({ at, lens, words }: { at: Vec; lens: Lens; words: string }) {
+  const p = placed(at, lens);
+  if (!p.shown) return null;
+  return (
+    <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
+      {words}
+    </span>
+  );
+}
+
+function Rings({ at, lens }: { at: Vec; lens: Lens }) {
+  const c = lens.project(at);
+  const edge = lens.project([at[0] + 1, at[1], at[2]]);
+  const r = Math.max(8, Math.hypot(edge.x - c.x, edge.y - c.y));
+  if (!c.visible) return null;
+  return (
+    <svg className={styles.ink} aria-hidden="true">
+      {[1, 2, 3].map((k) => (
+        <circle key={k} cx={c.x} cy={c.y} r={r * k} className={styles.ring} />
+      ))}
+    </svg>
+  );
+}
+
+interface GripProps {
+  h: HeldSetting<Def>;
+  at: Vec | null;
+  lens: Lens;
+  label: string;
+  valueText: string;
+  kind: 'pin' | 'turn';
+  disabled: string | null;
+  /** What a drag to a point of the overlay makes of the travel, or null for nothing. */
+  drag: (at: { x: number; y: number }) => Def | null;
+  /** What a key makes of it, or null when the key is not this grip's. */
+  keys: (e: KeyboardEvent) => Def | null;
+}
+
+/** A grip: dragged by a pointer (claimed at its own pointer-down), stepped by its keys. */
+function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: GripProps) {
+  const { isDisabled, claim, touched, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
+  const [dragging, setDragging] = useState(false);
+  const box = useRef<HTMLElement | null>(null);
+  // A pointer's point, in the overlay's (the canvas's) own pixels.
+  const local = (p: ClientPoint) => {
+    const r = box.current?.closest('[data-house-overlay]')?.getBoundingClientRect();
+    return { x: p.x - (r?.left ?? 0), y: p.y - (r?.top ?? 0) };
+  };
+  const pointer = usePointerDrag({
+    claim,
+    touched,
+    settings: [h],
+    view: (v) => setDragging(v === 'dragging'),
+    ended: () => setDragging(false),
+    act: (a, p) => {
+      const next = drag(local(p));
+      const give = next ? [{ do: 'give' as const, value: next, end: a === 'end' || a === 'tap' }] : [];
+      if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, ...give] };
+      if (a === 'move') return { effects: give };
+      return { effects: [{ do: 'view', view: 'still' }, ...give] };
+    },
+  });
+  const p = placed(at, lens);
+  if (!p.shown) return null;
+  return (
+    <Guarded guard={guard}>
+    <div
+      ref={(node) => {
+        box.current = node;
+        pointer.ref(node);
+      }}
+      role="slider"
+      tabIndex={isDisabled ? -1 : 0}
+      aria-label={label}
+      aria-valuetext={valueText}
+      aria-disabled={isDisabled || undefined}
+      className={cx(styles.grip, kind === 'turn' ? styles.turn : styles.pin)}
+      style={vars({ '--x': p.x, '--y': p.y })}
+      data-handle={kind}
+      data-at={at ? at.map((v) => v.toFixed(3)).join(',') : undefined}
+      {...defined({ 'data-dragging': dragging ? '' : undefined })}
+      onPointerDown={pointer.onPointerDown}
+      onKeyDown={
+        isDisabled
+          ? undefined
+          : (e) => {
+              const next = keys(e);
+              if (!next) return;
+              e.preventDefault();
+              report(() => h.complete(next))();
+            }
+      }
+    />
+    </Guarded>
+  );
+}
+
+/** The upright arrow's switch (the rule in handles.ts): down or up, a press flips it. */
+function Flip({ h, at, lens, down, disabled, flip }: { h: HeldSetting<Def>; at: Vec; lens: Lens; down: boolean; disabled: string | null; flip: () => Def }) {
+  const { isDisabled, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
+  const p = placed(at, lens);
+  if (!p.shown) return null;
+  return (
+    <Guarded guard={guard}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={down}
+      aria-label={WORDS.handleDown}
+      disabled={isDisabled}
+      className={cx(styles.grip, styles.flip, text.m)}
+      style={vars({ '--x': p.x, '--y': p.y })}
+      data-handle="flip"
+      data-at={at.map((v) => v.toFixed(3)).join(',')}
+      onClick={report(() => h.complete(flip()))}
+    >
+      {down ? WORDS.down : WORDS.up}
+    </button>
+    </Guarded>
+  );
+}

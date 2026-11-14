@@ -4961,6 +4961,46 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   given: the config has no north, so an arrow across the ground reads
   "The way the arrow points" and gives its heading in degrees.
 
+### Aiming travel on the house (slice D6)
+
+`ui/src/studio/handles.ts` (pure), `Handles.tsx` (the layer), `PanelTravel.tsx`
+(the panel's Travels and Save this travel); `docs/design.md`, "Travel, aimed on
+the house".
+
+- **D6.1. What a handle draws and makes is a pure function of the
+  travel's definition** (`Travel.def`, or the look's own inline mapping):
+  `modelOf` is the handle in meters, `arrowAt` places an arrow through a
+  lens (the renderer's project and unproject, `StageAPI`), and `turnTo`,
+  `pinTo`, `nudge`, `stepNode`, `addStrip` and `dropLast` are what a drag
+  to a canvas point or a key makes of the definition. Held by
+  `handles.test.ts`, a table of each kind onto the screen and back, with
+  the path straight down among its rows.
+- **D6.2. One sender, one press.** The panel renders the handles into the
+  house's overlay (`HouseStage`'s `onOverlay`, a box exactly over the
+  canvas that takes no pointer) through a portal, so a handle's setting
+  (the look's `mapping`) goes through the panel's one sender for its
+  subject (decision 27): `tryon.change`, paced, its first change making
+  the edit of a look that is on (decision 28). A grip claims its press at
+  its own `onPointerDown` (the kit's `usePointerDrag`, the drag reducer of
+  `arbiter.ts`; decision 29) and has no other pointer handler; a press
+  beside a grip lands on the canvas, whose orbit sends nothing. A grip's
+  keys are completed changes (`setting.complete`). A route's added strip
+  comes from the house's tap (`StageAPI.onTap`).
+- **D6.3. On its strips as the camera moves.** A grip is placed by
+  projecting its point, again at every move the renderer reports
+  (`StageAPI.onMove`: the camera's event, the canvas's resize, a site
+  committed). Held by the browser in `tryon.test.mjs`'s D6 case.
+- **D6.4. One instance per look and kind of travel** (decision 31, before
+  K2's `<Subject>`): `PanelTravel` keys the handles by the panel's
+  subject and the definition's kind. Not by the travel's id, because a
+  drag turns a saved travel into the look's own inline one at its first
+  answered step, and keying by id would end the drag there; another kind
+  is another handle and another instance.
+- **D6.5. Save this travel** is `travel.save {name, def, item}`, a
+  completed action (`tools/senders.ts`), E4's command: the travel is
+  kept in `mappings.saved.yaml`, and the try-on's look, named by its
+  item, travels along it in the same change.
+
 ### Shows drafted, rehearsed and saved (slices E9a, E9b)
 
 A screen's draft show and its rehearsal clock (`internal/uiapi/show.go`,

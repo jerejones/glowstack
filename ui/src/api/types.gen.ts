@@ -1388,6 +1388,7 @@ export interface TryOnLook {
   place: Where;
   settings: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
+  travel?: string;
   pitch: number;
   see_through: SeeThrough | null;
   brightness: number;

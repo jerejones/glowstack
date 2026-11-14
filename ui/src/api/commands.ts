@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -71,6 +71,12 @@ export interface CommandArgs {
   'looks.delete': LookID;
   'looks.favorite': LooksFavorite;
   'looks.restore': LookID;
+  'travel.save': TravelSave;
+  'travel.rename': TravelRename;
+  'travel.delete': TravelID;
+  'travel.restore': TravelID;
+  'travel.duplicate': TravelDuplicate;
+  'travel.move': TravelMove;
 }
 
 export type Outcome =

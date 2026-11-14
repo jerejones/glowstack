@@ -465,6 +465,7 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
   'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
   'src/kit/Wheel.tsx': 'it reads the disc at the pointer event it handles',
+  'src/studio/Handles.tsx': "a travel handle reads the house's overlay at the pointer event it handles, to put the pointer in the canvas's own pixels; the grips are placed by the renderer's projection, again at every move it reports (StageAPI.onMove, which a ResizeObserver on the canvas drives)",
   'src/phone/Tonight.tsx': "a card's swipe reads the card's width at the lift it handles",
   'src/phone/EyesUp.tsx': "a drag reads the surface's size at the pointerdown it handles, for that gesture's whole width and height",
 };
