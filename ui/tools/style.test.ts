@@ -978,3 +978,20 @@ test('a render write is found in a callback the render runs, as ++ or delete, an
   assert.equal(read('export function Box() { const r = useRef(0); useSetting(0, { send: () => { r.current = 1; } }); setTimeout(() => { r.current = 2; }, 1); return null; }'), '');
   assert.equal(read('export function useM() { return useMemo(() => { const ctx = make(); ctx.font = "x"; return ctx; }, []); }'), '');
 });
+
+// FX2's merge (S1's last plant): a component wrapped in memo was never read; main's Stack wrote menuAnchor.current
+// in its render, unflagged. Every wrapper form is read, and one the rule does not know is refused.
+test('a component wrapped in memo or forwardRef, bound by a const, an assignment or a default export, is read; an unknown wrapper is refused', async () => {
+  const { renderWriteProblems } = await import('./style.ts');
+  const { parseTree } = await import('./ast.ts');
+  const read = (src: string) => renderWriteProblems('src/kit/X.tsx', parseTree('src/kit/X.tsx', src)).join('\n');
+  const body = '{ const r = useRef(0); r.current = 1; return null; }';
+  assert.match(read(`export const Stack = memo(function Stack() ${body});`), /Stack: r.current is written in the render/);
+  assert.match(read(`export const Field = forwardRef(function Field(p, ref) ${body});`), /Field: r.current is written/);
+  assert.match(read(`export const Both = React.memo(React.forwardRef((p, ref) => ${body}));`), /Both: r.current is written/);
+  assert.match(read(`let Late;\nLate = memo(function Late() ${body});`), /Late: r.current is written/);
+  assert.match(read(`export default memo(function Panel() ${body});`), /Panel: r.current is written/);
+  assert.match(read(`export const Odd = observer(function Odd() ${body});`), /Odd: a component wrapped in observer is not read for render writes/);
+  // A loader (the component is read in its own file) and a constant are not components to read.
+  assert.equal(read("const Page = lazy(() => import('./Page.tsx'));\nconst TICKS = Array.from({ length: 4 }, (_, i) => i);"), '');
+});

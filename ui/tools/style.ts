@@ -1281,10 +1281,47 @@ export function renderWriteProblems(file: string, t: Tree): string[] {
     }
     return false; // a JSX child, a .map's row, useMemo's, a state's initializer: run in the render
   };
+  // The components and hooks to read: a top-level function declaration; a const bound to a function; and a
+  // component wrapped in memo or forwardRef (React.memo, React.forwardRef, in any nesting), bound by a const, an
+  // assignment (X = memo(…)) or a default export (FX2's merge: memo(function X…) was never read). A component-named
+  // const wrapped in any other call is a problem: fail-closed.
+  const WRAPPERS = /^(React\.)?(memo|forwardRef)$/;
+  const LOADERS = /^((React\.)?lazy|later)$/;
+  const unwrapped = (e: Node | undefined): Node | null => {
+    const x = unwrap(e);
+    if (!x) return null;
+    if (fnKinds.has(x.kind)) return x;
+    if (x.kind === K.CallExpression && WRAPPERS.test(textOf(t, field(x, 'expression')!))) return unwrapped(list(x, 'arguments')[0]);
+    return null;
+  };
+  const readers: { name: string; fn: Node; at: Node }[] = [];
   for (const d of topLevel(t)) {
+    if (d.kind === 'function') {
+      readers.push({ name: d.name, fn: d.node, at: d.node });
+      continue;
+    }
+    const init = unwrap(field(d.node, 'initializer'));
+    const fn = unwrapped(init);
+    if (fn) readers.push({ name: d.name, fn, at: d.node });
+    // A PascalCase const (a component's name; ALL_CAPS is a constant's) bound to another call given a function, unless
+    // the call loads a module (lazy, later: the component it loads is read in its own file).
+    else if (/^[A-Z][A-Za-z0-9]*[a-z]/.test(d.name) && init?.kind === K.CallExpression && !LOADERS.test(textOf(t, field(init, 'expression')!)) && list(init, 'arguments').some((a) => { const k = unwrap(a)?.kind; return k !== undefined && fnKinds.has(k); }))
+      out.push(`${file}:${t.line(d.node)}: ${d.name}: a component wrapped in ${textOf(t, field(init, 'expression')!)} is not read for render writes: only memo and forwardRef are (decision 34): unwrap it, or add the wrapper to renderWriteProblems with why`);
+  }
+  for (const st of list(t.sf, 'statements')) {
+    const assigned = st.kind === K.ExpressionStatement ? unwrap(field(st, 'expression')) : null;
+    if (assigned?.kind === K.BinaryExpression && field(assigned, 'operatorToken')?.kind === K.EqualsToken && unwrap(field(assigned, 'left'))?.kind === K.Identifier) {
+      const fn = unwrapped(field(assigned, 'right'));
+      if (fn) readers.push({ name: idText(unwrap(field(assigned, 'left'))) ?? '', fn, at: st });
+    }
+    if (st.kind === K.ExportAssignment) {
+      const fn = unwrapped(field(st, 'expression'));
+      if (fn) readers.push({ name: idText(field(fn, 'name')) ?? 'Default', fn, at: st });
+    }
+  }
+  for (const d of readers) {
     if (!/^(use[A-Z]|[A-Z])/.test(d.name) || RENDER_WRITES[`${file} ${d.name}`] !== undefined) continue;
-    const fn = d.kind === 'function' ? d.node : unwrap(field(d.node, 'initializer'));
-    if (!fn || !fnKinds.has(fn.kind)) continue;
+    const fn = d.fn;
     const inRender = (n: Node) => {
       for (let a = n.parent; a; a = a.parent) {
         if (a === fn) return true;
