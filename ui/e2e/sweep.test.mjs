@@ -30,7 +30,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, paused, playwright, startGlowstack, within } from './harness.mjs';
+import { busy, chrome, goto, leave, paused, playwright, startGlowstack, within } from './harness.mjs';
 import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
@@ -128,7 +128,7 @@ test('every screen that shows Undo, its words at their longest, after a change, 
   // own Undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
   const renamer = await browser.newContext();
   const renamePage = await renamer.newPage();
-  await renamePage.goto(gs.url + '/v2/', { waitUntil: 'load' });
+  await goto(renamePage, gs.url + '/v2/', { waitUntil: 'load' });
   await renamePage.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
   const renamed = await within(renamePage, 'the rename answered', renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]));
   assert.equal(renamed.kind, 'done', `the place was renamed: ${JSON.stringify(renamed)}`);
@@ -187,7 +187,7 @@ test('every screen that shows Undo, its words at their longest, after a change, 
     const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
     try {
       const page = await ctx.newPage();
-      await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
       await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
       await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
       const out = await within(page, 'the change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look));
@@ -242,7 +242,7 @@ test("the phone's Redo, held while what it offers changes, sends the step presse
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
     await within(page, 'the page live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
     const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
     // Three changes: after the two undos below an older step is still offered, so Undo stays and Redo stays under the
@@ -286,7 +286,7 @@ test('the card keeps its Undo row after its only step is undone: Undone, then Re
   const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
   try {
     const page = await ctx.newPage();
-    await page.goto(gs.url + '/v2/card', { waitUntil: 'load' });
+    await goto(page, gs.url + '/v2/card', { waitUntil: 'load' });
     await within(page, 'the card live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
     const out = await within(page, 'the first change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.41 } }), look));
     assert.equal(out.kind, 'done', `the change: ${JSON.stringify(out)}`);
@@ -302,7 +302,7 @@ test('the card keeps its Undo row after its only step is undone: Undone, then Re
     const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
     await within(page, 'Redo offered after the only step is undone', redo.waitFor({ timeout: 0 }));
     assert.equal(await page.locator('[data-undo] button', { hasText: /^Undo: / }).count(), 0, 'no undo left');
-    await page.reload({ waitUntil: 'load' });
+    await leave(page, () => page.reload({ waitUntil: 'load' }));
     await within(page, 'after a reload with a redo and no undo, Redo is there', redo.waitFor({ timeout: 0 }));
   } finally {
     await ctx.close();
@@ -332,7 +332,7 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
   try {
     const page = await ctx.newPage();
     const open = async (path) => {
-      await page.goto(gs.url + path, { waitUntil: 'load' });
+      await goto(page, gs.url + path, { waitUntil: 'load' });
       await within(page, `${path} live, the look on`, page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id) && window.glowstack.ready(), look, { timeout: 0 }));
     };
     const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
@@ -410,7 +410,7 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
     try {
       const page = await ctx.newPage();
       const open = async (path) => {
-        await page.goto(gs.url + path, { waitUntil: 'load' });
+        await goto(page, gs.url + path, { waitUntil: 'load' });
         await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
       };
       // P39: the place's sheet.
