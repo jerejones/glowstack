@@ -569,6 +569,19 @@
   text-align: center;
 }
 
+/* A save that was not done (WS3): the length typed, labeled, and the one set, apart from it. */
+.gapLabel {
+  color: var(--warn);
+  text-align: center;
+}
+
+.gapSet {
+  color: var(--t1);
+  text-align: center;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-6);
+}
+
 .gapOther {
   min-height: var(--hit-cal);
   border-radius: var(--radius-14);

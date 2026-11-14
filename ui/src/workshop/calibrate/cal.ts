@@ -19,6 +19,7 @@
 //   - Every press that acts on the session names what its screen showed
 //     (expect, decision 19), so a press on an old view does nothing.
 
+import type { Outcome } from '../../api/commands.ts';
 import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, ScreenOn, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
 
 export type Session = State;
@@ -69,6 +70,9 @@ export const SAY = {
   nothingPast: 'Nothing past here',
   confirmEnd: 'It’s the last light',
   confirmGap: 'That’s the gap',
+  tryAgain: 'Try again',
+  notSaved: 'Not saved',
+  setNow: 'Set now:',
   link: 'Calibrate',
 };
 
@@ -639,6 +643,43 @@ export function lightsOut(s: Session): { key: string; says: string }[] {
   const out: { key: string; says: string }[] = [];
   for (const p of s.strips ?? []) for (const o of p.out ?? []) out.push({ key: `${o.controller}:${o.index}`, says: `Light ${n(o.light)} on ${p.name}` });
   return out;
+}
+
+/** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */
+export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config' | 'undo';
+
+/**
+ * saveSays is what a save on these screens says when it was not done (WS3), in its own words: what was being saved,
+ * that it was not saved and why, and what is set now, by its value; null when it was done. entered is the value being
+ * saved ("light 141", "3 ft 10 in"); set is what the session as the server holds it says is set, as a sentence's end
+ * ("light 140", "3 ft 9 in", "not recorded as out"). A save not answered in time is refused by the server past its
+ * deadline (decision 25), so the words never suggest it may still land; what is set is the session's, so it is true
+ * either way.
+ */
+export function saveSays(kind: SaveKind, out: Outcome, entered: string, set: string): string | null {
+  if (out.kind === 'done') return null;
+  const what: Record<SaveKind, string> = {
+    corner: `The corner at ${entered}`,
+    end: `The end at ${entered}`,
+    gap: `The gap at ${entered}`,
+    out: `Recording ${entered} as out`,
+    works: `Taking back the record that ${entered} is out`,
+    config: `Going back to the config’s ${entered}`,
+    undo: `The Undo of ${entered}`,
+  };
+  const saved = kind === 'out' || kind === 'works' || kind === 'undo' ? 'was not done' : 'was not saved';
+  const why =
+    out.kind === 'refused'
+      ? lowerFirst(out.text.replace(/[.\s]+$/, ''))
+      : out.kind === 'restarted'
+        ? 'Glowstack restarted before it answered'
+        : 'Glowstack didn\u2019t answer in time, and nothing is saved after that';
+  const now = kind === 'out' || kind === 'works' ? `It is ${set}.` : kind === 'undo' ? `The step is ${set}.` : `It is set at ${set}.`;
+  return `${what[kind]} ${saved}: ${why}. ${now}`;
+}
+
+function lowerFirst(t: string): string {
+  return t && /^[A-Z][a-z]/.test(t) && !/^(Glowstack|Calibrate)\b/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t;
 }
 
 /** outsMore is a line for each strip whose lights recorded as out are more than are listed (review 5, N1). */

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, outsMore, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, lightsOut, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -213,4 +213,28 @@ test('the pad ends on another hand\'s change of the session, never on this scree
   assert.equal(ends([t(['cal:session'], { screen: 'Phone' })]), false, "this screen's own press");
   assert.equal(ends([t(['look:L/settings/color'], { screen: 'Desk' })]), false, 'a write of something else');
   assert.equal(ends([], true), true, 'a gap: writes no longer listed');
+});
+
+test('a save that was not done says what, that it was not saved, why, and what is set now, by its value (WS3)', () => {
+  const done = { kind: 'done', reply: {} } as never;
+  const refused = { kind: 'refused', code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } as const;
+  const late = { kind: 'unconfirmed' } as const;
+  const restarted = { kind: 'restarted' } as const;
+  // Done: nothing to say.
+  for (const k of ['corner', 'end', 'gap', 'out', 'works', 'config', 'undo'] as const) assert.equal(saveSays(k, done, 'x', 'y'), null);
+  const table: [Parameters<typeof saveSays>, string][] = [
+    [['gap', refused, '3 ft 10 in', '3 ft 9 in'], 'The gap at 3 ft 10 in was not saved: Calibrate moved on before this press arrived; nothing was done. It is set at 3 ft 9 in.'],
+    [['gap', late, '3 ft 10 in', '3 ft 9 in, the config’s'], 'The gap at 3 ft 10 in was not saved: Glowstack didn’t answer in time, and nothing is saved after that. It is set at 3 ft 9 in, the config’s.'],
+    [['gap', restarted, '1.30 m', '1.20 m'], 'The gap at 1.30 m was not saved: Glowstack restarted before it answered. It is set at 1.20 m.'],
+    [['corner', refused, 'light 141', 'light 140, estimated'], 'The corner at light 141 was not saved: Calibrate moved on before this press arrived; nothing was done. It is set at light 140, estimated.'],
+    [['corner', late, 'light 141', 'light 140'], 'The corner at light 141 was not saved: Glowstack didn’t answer in time, and nothing is saved after that. It is set at light 140.'],
+    [['end', late, 'light 400', 'light 420, from the config'], 'The end at light 400 was not saved: Glowstack didn’t answer in time, and nothing is saved after that. It is set at light 420, from the config.'],
+    [['out', late, 'light 140', 'not recorded as out'], 'Recording light 140 as out was not done: Glowstack didn’t answer in time, and nothing is saved after that. It is not recorded as out.'],
+    [['works', refused, 'light 140', 'still recorded as out'], 'Taking back the record that light 140 is out was not done: Calibrate moved on before this press arrived; nothing was done. It is still recorded as out.'],
+    [['config', late, '420 lights', 'light 400, measured'], 'Going back to the config’s 420 lights was not saved: Glowstack didn’t answer in time, and nothing is saved after that. It is set at light 400, measured.'],
+    [['undo', restarted, '"Corner 2 measured at light 140"', 'as it was'], 'The Undo of "Corner 2 measured at light 140" was not done: Glowstack restarted before it answered. The step is as it was.'],
+  ];
+  for (const [args, want] of table) assert.equal(saveSays(...args), want, args.join(' · '));
+  // Never the app's generic line about a change not confirmed.
+  for (const [args] of table) assert.ok(!/shows what is set now/.test(saveSays(...args) ?? ''), args.join(' · '));
 });

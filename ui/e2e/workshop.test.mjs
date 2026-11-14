@@ -961,6 +961,50 @@ describe('the Workshop', { concurrency: 1 }, () => {
           }
         }
 
+        // A gap's save refused (WS3): from progress by strip, a gap; one inch longer; "That's the gap" answered with a
+        // refusal by the harness (the server never sees it). The alert names the gap and says it was not saved, in its
+        // own words; the length typed stays, labeled as not saved, and the one set is shown apart, as the session on the
+        // wire still has it. "Try again" sends one command with the length typed, and the line with its Undo follows.
+        await phone.page.locator('[data-progress-button]').click();
+        await within(phone.page, 'the menu, for a gap', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^Progress by strip/ }).click();
+        await within(phone.page, 'progress by strip, for a gap', phone.page.locator('[data-calibrate="strips"]').waitFor());
+        const gapRow = phone.page.locator('[data-gap-row]').first();
+        await within(phone.page, 'a gap in progress by strip', gapRow.waitFor());
+        await gapRow.click();
+        await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
+        const setBefore = (await cal()).gap?.length;
+        assert.ok(typeof setBefore === 'number', 'the session names the gap\'s length');
+        await phone.page.getByRole('button', { name: /one (inch|centimeter) longer$/ }).click();
+        const typed = (await phone.page.locator('[data-gap-number]').innerText()).trim();
+        await paused(phone.page, async () => {
+          const refused = await commandAnswer(phone.page, 'cal.confirm', { refuse: { code: 'changed', text: 'Calibrate moved on before this press arrived; nothing was done.' } });
+          try {
+            await phone.page.getByRole('button', { name: /^That’s the gap/ }).click();
+            await within(phone.page, 'the gap\'s save sent and refused', refused.arrived);
+            await within(phone.page, 'the gap\'s own words', phone.page.getByRole('alert').filter({ hasText: /^The gap at .+ was not saved/ }).waitFor());
+          } finally {
+            await refused.stop();
+          }
+        }, { live: true });
+        const alert = await phone.page.getByRole('alert').filter({ hasText: /^The gap at/ }).innerText();
+        assert.match(alert, new RegExp(`^The gap at ${typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was not saved: .+\\. It is set at .+\\.$`), 'the alert names the length typed, says it was not saved and what is set');
+        assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
+        await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
+        assert.equal((await phone.page.locator('[data-gap-number]').innerText()).trim(), typed, 'the length typed is kept on screen');
+        assert.match(await phone.page.locator('[data-gap-set]').innerText(), /^Set now: /, 'which value is set: the one set, apart and labeled');
+        assert.equal((await cal()).gap?.length, setBefore, 'the session on the wire still has the length set');
+        const sentBefore = phone.sent.filter((c) => c === 'cal.confirm').length;
+        await phone.page.getByRole('button', { name: /^Try again/ }).click();
+        await until(phone.page, 'the gap saved on Try again', async () => (await cal()).done?.text?.includes('saved as') ?? false);
+        assert.equal(phone.sent.filter((c) => c === 'cal.confirm').length, sentBefore + 1, 'Try again sends one command');
+        await within(phone.page, 'the line that says the gap was saved, with its Undo', phone.page.locator('[data-done]', { hasText: 'saved as' }).waitFor());
+        await within(phone.page, 'its Undo', phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).waitFor());
+        if (await phone.page.locator('[data-calibrate="strips"]').count()) {
+          await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
+        }
+        await within(phone.page, 'back on the walk after the gap', phone.page.locator('[data-calibrate="corner"], [data-calibrate="gap"], [data-calibrate="end"]').first().waitFor());
+
         // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
         await phone.page.locator('[data-progress-button]').click();
         await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());
