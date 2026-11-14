@@ -125,26 +125,51 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
   async function dimmers(page, form) {
     const shed = form.slider(page, SHED);
     await within(page, "the shed's dimmer", shed.waitFor());
+    current = [[page, shed]];
     return shed;
   }
-  /** n presses of key on the focused dimmer, each answered before the next: a visit's keys, as a person gives them. */
+  /**
+   * What this screen's last command said it now offers (K2e review 2, M2r): its reply's version, and the undo and redo
+   * steps it names. A history press waits for exactly that offer to be what the screen holds, never for any offer: the
+   * reply comes over HTTP and the screen's state by the socket, in either order. Each case's page has its own.
+   */
+  const replies = new WeakMap();
+  /** n presses of key on the focused dimmer, each matched to its own request's answer before the next. */
   async function keys(page, n, key = 'ArrowLeft') {
     let v = 0;
     for (let i = 0; i < n; i++) {
-      const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/dimmer.set'));
+      // This key's own request (one sent after the key goes down), not any dimmer.set still outstanding.
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/dimmer.set'));
       await within(page, `a ${key}`, page.keyboard.press(key));
-      const r = await within(page, `a ${key}'s dimmer.set answered`, answered);
-      v = (await within(page, `its answer read`, r.json())).v ?? v;
+      const req = await within(page, `a ${key}'s dimmer.set sent`, sent);
+      const res = await within(page, `a ${key}'s dimmer.set answered`, req.response());
+      const reply = await within(page, 'its answer read', res.json());
+      replies.set(page, reply);
+      v = reply.v ?? v;
     }
     return v; // the last answer's version
   }
-  /** Undo or Redo, sent as this screen sends it (its command, naming the step it shows), once the screen shows one. */
+  /** offered waits until the screen holds the offer the last reply named: its version, and that undo (or redo) step. */
+  async function offered(page, field) {
+    const last = replies.get(page);
+    assert.ok(last, 'a reply before a history press');
+    await within(page, `the screen offers ${field} ${last[field]} at v${last.v}`, page.waitForFunction(({ field, step, v }) => window.glowstack.v() >= v && (window.glowstack.mine()?.[field] ?? null) === step, { field, step: last[field] ?? null, v: last.v }));
+  }
+  /** Undo or Redo, sent as this screen sends it (its command, naming the step it shows), once it shows the one its last reply named. */
   async function step(page, which) {
     const field = which === 'undo' ? 'undo_step' : 'redo_step';
-    await within(page, `a step to ${which}`, page.waitForFunction((f) => !!window.glowstack.mine()?.[f], field));
-    return within(page, `${which} sent and answered`, page.evaluate(async ({ which, field }) => window.glowstack.send(which, { step: window.glowstack.mine()[field] }), { which, field }));
+    await offered(page, field);
+    const out = await within(page, `${which} sent and answered`, page.evaluate(async ({ which, field }) => window.glowstack.send(which, { step: window.glowstack.mine()[field] }), { which, field }));
+    if (out.kind === 'done') replies.set(page, out.reply);
+    return out;
   }
-  const at = async (zone, v, what) => within(null, what, until(async () => (await level(zone)) === v, `${zone} at ${v}%`));
+  /** The house at v, and, where a case's keys start from it, its strip drawn at v too. */
+  const at = async (zone, v, what) => {
+    await within(null, what, until(async () => (await level(zone)) === v, `${zone} at ${v}%`));
+    for (const [page, slider] of current) await within(page, `${what}: drawn`, until(async () => (await slider.inputValue()) === String(v), `the strip at ${v}`));
+  };
+  /** The case's page and its shed's strip (at() waits for it to be drawn). */
+  let current = [];
 
   // K2e review 1, M1 (the reviewer's touch): a touch inside the strip that the browser takes for its scroll (its
   // pointercancel, no value, no focus change, no command) ends nothing: the keys either side are one visit.
@@ -176,6 +201,36 @@ describe('one adjustment is one visit (K2e, decision 36)', () => {
       await at('shed', 98, 'a key after the scroll');
       await step(page, 'undo');
       await at('shed', 100, 'one Undo takes back both keys: the scroll ended nothing');
+    } finally {
+      await within(null, 'the context closed', s.ctx.close());
+    }
+  });
+
+  // K2e review 2, M2r: a history press waits for the offer its last reply named, not for any offer. The reply comes
+  // first and the screen's state behind it (the socket's state messages held, let go a moment later, not by the
+  // case's own wait): the second Undo names the step the first one's reply offered, and is done.
+  test('phone: an Undo answered before its state arrives: the next Undo waits for the step that reply offered', { skip }, async () => {
+    await other('shed', 1);
+    const s = await screen(FORMS[0]);
+    try {
+      const page = await FORMS[0].open(s.page);
+      const shed = await dimmers(page, FORMS[0]);
+      await within(page, 'focus on the shed', shed.focus());
+      await keys(page, 3);
+      await within(page, 'Tab', page.keyboard.press('Tab'));
+      await within(page, 'Shift Tab', page.keyboard.press('Shift+Tab'));
+      await keys(page, 2);
+      await at('shed', 95, 'two visits');
+      s.hold();
+      const first = await step(page, 'undo');
+      assert.equal(first.kind, 'done', JSON.stringify(first));
+      assert.ok(first.reply.undo_step, 'its reply offers the first visit');
+      // The state behind the reply arrives a moment later, while the next Undo waits for exactly that offer.
+      const later = new Promise((ok) => setTimeout(() => { s.release(); ok(); }, 400));
+      const second = await step(page, 'undo');
+      await within(null, 'the held state let go', later);
+      assert.equal(second.kind, 'done', `the second Undo named the step the first one's reply offered: ${JSON.stringify(second)}`);
+      await at('shed', 100, 'both visits undone');
     } finally {
       await within(null, 'the context closed', s.ctx.close());
     }
