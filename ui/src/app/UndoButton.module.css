@@ -36,6 +36,11 @@
   padding: var(--space-4) var(--space-16);
 }
 
+/* With nothing to say (both buttons draw nothing) the row takes no room. */
+.row:empty {
+  display: none;
+}
+
 .rowButton {
   justify-content: flex-start;
   min-height: calc(var(--type-b-line) * 2 + var(--space-8) * 2);
