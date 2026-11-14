@@ -224,7 +224,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         );
         sheet = (
           <Suspense fallback={<Waiting />}>
-            <Sheet title={page.heading} onClose={close}>
+            <Sheet title={page.heading} icon={m.route.name === 'dimmers' ? 'dimmer' : undefined} onClose={close}>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
                   <Dimmers />

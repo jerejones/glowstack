@@ -105,3 +105,10 @@
   border-radius: var(--radius-pill);
   background: var(--s2);
 }
+
+/* A mark before the title, the chip's that opened it (FX1b, P25). */
+.titleIcon {
+  margin-right: var(--space-8);
+  vertical-align: -3px;
+  color: var(--t2);
+}

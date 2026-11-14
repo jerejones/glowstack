@@ -40,7 +40,6 @@ export const WORDS = {
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
   undo: 'Undo',
   thisPhone: 'This phone',
-  moreFavorites: (n: number) => `${count(n)} more ${n === 1 ? 'favorite' : 'favorites'}`,
   tryFirstLook: (look: string) => `Try changes to ${look} on this screen first`,
   brightnessOf: (name: string) => `Brightness of ${name}`,
   adjust: (look: string) => `Adjust ${look}`,

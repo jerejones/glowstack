@@ -28,6 +28,7 @@ import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
+import { KeyMark } from '../app/KeyMark.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -345,8 +346,9 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
         <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
           {row.title}
         </h2>
-        <ul className={cx(styles.tiles)}>
-          {row.looks.slice(0, 3).map((l) => (
+        {/* Every favorite in one row that scrolls sideways and fades at its right edge (the design's row; FX1b, P9, P22). */}
+        <ul className={cx(styles.tiles)} data-tiles>
+          {row.looks.map((l) => (
             <li key={l.id}>
               <Link to={tryOn(l)} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(l.name)}>
                 <span className={cx(styles.tileThumb)}>
@@ -357,13 +359,6 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
-        {/* Every favorite reachable: those past the three shown are said and led to (FX1, D32). */}
-        {row.looks.length > 3 && (
-          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-more-favorites>
-            <Icon name="star" size={22} />
-            {WORDS.moreFavorites(row.looks.length - 3)}
-          </Link>
-        )}
         <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
           <Icon name="looks" size={22} />
           {WORDS.seeAllLooks}
@@ -619,7 +614,7 @@ export function Tonight() {
       {/* A look that is on, part of which cannot show: said once, under the house, leading to its light path (FX1, D27). */}
       {dark && (
         <Link to={pathTo('why-look', { look: dark.look })} className={cx(text.b, styles.partDark)} data-part-dark>
-          <Icon name="stripgap" size={18} />
+          <KeyMark entry={dark.mark} />
           <span>
             {dark.says} <span className={cx(styles.partDarkWhy)}>{WORDS.why}</span>
           </span>

@@ -103,11 +103,14 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
  * leaves, in decision 20's words: dark for a strip that cannot light, not
  * known for a controller that does not answer. Null when no look has it.
  */
-export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; text: string } | null }[] | null | undefined): { look: string; says: string } | null {
+export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; cause?: string; text: string } | null }[] | null | undefined): { look: string; says: string; mark: 'not_wired' | 'repair' | 'replace' | 'unanswered' } | null {
   const l = (looks ?? []).find((x) => x.cant_light);
   if (!l?.cant_light) return null;
   const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
-  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.` };
+  // The key's own mark for what the line says (FX1b, P18).
+  const cause = l.cant_light.cause;
+  const mark = l.cant_light.step !== 'strips' ? 'unanswered' : cause === 'repair' || cause === 'replace' ? cause : 'not_wired';
+  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.`, mark };
 }
 
 /** spansMeet says whether two places, as their spans, share any light. */

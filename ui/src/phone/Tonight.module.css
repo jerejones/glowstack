@@ -262,7 +262,7 @@
   outline-offset: var(--focus-offset);
 }
 
-/* Nothing on: the favorites large, three across, then "See all looks". */
+/* Nothing on: the favorites large, in one row that scrolls sideways, then "See all looks". */
 .dark {
   margin-top: auto;
   padding: var(--space-24) var(--space-16) var(--space-8);
@@ -274,12 +274,19 @@
 }
 
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   gap: var(--space-10);
-  margin: 0;
-  padding: 0;
+  margin: 0 calc(var(--space-16) * -1);
+  padding: var(--space-4) var(--space-48) var(--space-4) var(--space-16);
   list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+/* Each wider than a third of the screen, so a name breaks between words, never one word a line (FX1b, P36). */
+.tiles > li {
+  flex: 0 0 148px;
 }
 
 .tile {

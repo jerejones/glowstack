@@ -74,7 +74,9 @@ test('Tonight says under the house what keeps part of a look dark, in decision 2
   assert.deepEqual(partDark([look('1', 'Ember glow', null), look('2', 'Meadow crawl', { step: 'strips', text: 'Gable east south isn\'t wired yet' })]), {
     look: '2',
     says: "Gable east south isn't wired yet, so part of Meadow crawl stays dark.",
+    mark: 'not_wired',
   });
+  assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.mark, 'unanswered', "the key's own mark for what it says (FX1b, P18)");
   assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.says, "Shed high isn't answering, so what part of Tide breath shows is not known.", 'not known is never said dark');
 });
 
