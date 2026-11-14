@@ -75,23 +75,49 @@ type touchedMessage struct {
 	Gap     bool
 }
 
-// touchesOf waits until sc's socket has listed a write of thing by want
-// (a screen's public name), and returns every write of thing it has
-// listed, in order.
+// touchesOf waits until the writes of thing sc's socket has listed hold
+// want, and returns them, each once, in the order they were first listed.
+//
+// A write may be listed twice (one that lands while a build is under way
+// is listed on both sides of it, docs/architecture.md, F3b.2), so a
+// listing is not a write: counting listings counted one write as two
+// (T-touched; TestAWriteListedTwiceIsOneWrite forces it). A write is known
+// by who made it, its command's seq and what it touched; its V is the
+// listing's.
 func touchesOf(t *testing.T, sc *screen, thing string, want func([]Touch) bool) []Touch {
 	t.Helper()
 	var out []Touch
 	sc.c.until("the writes of "+thing, func() bool {
-		out = out[:0]
+		var ws []Touch
 		for _, s := range sc.c.states {
 			for _, w := range s.msg.Touched {
 				if slices.ContainsFunc(w.Things, func(f string) bool { return f == thing || covers(f, thing) }) {
-					out = append(out, w)
+					ws = append(ws, w)
 				}
 			}
 		}
+		out = writesOnce(ws)
 		return want(out)
 	})
+	return out
+}
+
+// writesOnce keeps each write's first listing, in order.
+func writesOnce(ws []Touch) []Touch {
+	type write struct {
+		by     Source
+		seq    uint64
+		things string
+	}
+	seen := map[write]bool{}
+	var out []Touch
+	for _, w := range ws {
+		k := write{w.By, w.Seq, strings.Join(w.Things, "\x00")}
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, w)
+		}
+	}
 	return out
 }
 
@@ -255,5 +281,91 @@ func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
 	h.update()
 	if house5, by5 := read(); house5 != "" || by5 != nil {
 		t.Fatalf("nothing more: house %s, writes by %v", house5, by5)
+	}
+}
+
+// T-touched: the schedule that failed TestEveryWriteIsListedByWhoMadeIt by chance (at its lines 137 and 151 on main
+// 92865aa7). This screen's write lands while the hub is building the house (there, a build the hub's loop had begun
+// for something else; here, one the test holds), so the hub lists it on both sides of that build, as the contract
+// allows (F3b.2: "may be listed again"). The test counted listings: with this screen's one write listed twice, its
+// wait for "two writes of each" ended before this screen's second write had arrived, and the last two writes it read
+// were the other's (line 137); and a write listed again after the test's mark was taken for a second write of the
+// command's (line 151). The hub is right; a write is counted once (writesOnce).
+func TestAWriteListedTwiceIsOneWrite(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{quiet: true}) // no hub loop: the only build running beside a command is the held one
+	a, b := r.screen("A"), r.screen("B")
+	look := r.push("yard", "#0000ff")
+	color := "look:" + look + "/settings/color"
+	set := func(sc *screen, c string) {
+		sc.do("look.change", "", map[string]any{"look": look, "settings": map[string]any{"color": c}}).must(t)
+	}
+	sa, sb := a.session.Screen, b.session.Screen
+
+	// The hold: the next build of the house waits, before it reads anything, until a write has been listed. Every
+	// update builds under h.updating, so the build is swapped under it. Nothing but the held build reads the hub's
+	// wake in a quiet rig, so each poke (touch's among them) reaches it.
+	h := r.uiOf().hub
+	holding, held := make(chan struct{}), make(chan struct{})
+	h.updating.Lock()
+	build := h.build
+	hold := true
+	h.build = func(tp string) any {
+		if tp == topicHouse && hold {
+			hold = false
+			close(holding)
+			for {
+				h.mu.Lock()
+				n := len(h.pending)
+				h.mu.Unlock()
+				if n > 0 {
+					break
+				}
+				<-h.wake
+			}
+		}
+		return build(tp)
+	}
+	h.updating.Unlock()
+	select { // a poke from before the hold is not a write
+	case <-h.wake:
+	default:
+	}
+	go func() {
+		defer close(held)
+		h.mark(topicHouse)
+		h.update()
+	}()
+	<-holding
+	set(a, "#ff0000") // listed during the held build, then again by its own command's update
+	<-held
+
+	// The schedule: this screen's one write, listed at two versions. The command's reply came after its update
+	// published, so the socket is read once it holds the hub's version (it is sent every write listed).
+	v := h.version()
+	a.c.until("the socket at the hub's version", func() bool { n := len(a.c.states); return n > 0 && a.c.states[n-1].msg.V >= v })
+	var listings []Touch
+	a.c.mu.Lock()
+	for _, s := range a.c.states {
+		for _, w := range s.msg.Touched {
+			if w.By.Screen == sa && slices.Contains(w.Things, color) {
+				listings = append(listings, w)
+			}
+		}
+	}
+	a.c.mu.Unlock()
+	if len(listings) != 2 || listings[0].V == listings[1].V || listings[0].Seq != listings[1].Seq {
+		t.Fatalf("one write, listed on both sides of the build: %+v", listings)
+	}
+
+	// Line 137's wait, read before this screen's second write is made: two of the other's, and this screen's one.
+	set(b, "#ff0000")
+	set(b, "#00ff00")
+	count := func(ws []Touch, screen string) int {
+		return len(slices.DeleteFunc(slices.Clone(ws), func(w Touch) bool { return w.By.Screen != screen }))
+	}
+	ws := touchesOf(t, a, color, func(ws []Touch) bool { return count(ws, sb) >= 2 })
+	if n := count(ws, sa); n != 1 {
+		t.Fatalf("this screen has made one write of the color, listed twice; %d counted: %+v", n, ws)
 	}
 }
