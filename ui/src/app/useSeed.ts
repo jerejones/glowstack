@@ -10,8 +10,8 @@
 // than the one its address asked for without saying so. With no try-on,
 // the link starts one. With a try-on open, what happens is linkMeets's:
 // the link is met already; or the try-on is one untouched sentence of the
-// same look (nothing would be lost), and the link wins by a replacing
-// start, the command that makes the change; or work is waiting, and the
+// same look (nothing would be lost), and the link wins by the command that
+// changes that sentence's place (tryon.change); or work is waiting, and the
 // screen says so and offers both, losing nothing whichever is chosen:
 // "Try it with these" adds the link's look as a sentence (the design's
 // "Try another look with it": work waiting is added to, never discarded),
@@ -65,6 +65,13 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
     // ?swap= (1 for the first sentence, or a sentence's item) takes the place of that sentence's look,
     // through the lock, which refuses it while anything is unresolved; any other link by linkMeets.
     const meets = items.length > 0 && query.add !== '1' && !query.edit && !query.swap ? linkMeets(items, query) : null;
+    if (meets === 'wins' && query.on && items[0]) {
+      // The open sentence is an untouched copy of the link's look on another place: the link wins by the one
+      // command that changes the sentence's place (decision 28), nothing replaced and no end to wait on.
+      changeTryOn(partOf('place', items[0].item), { item: items[0].item, place: onPlace(query.on) });
+      navigate(pathTo('try'), { replace: true });
+      return;
+    }
     if (items.length > 0 && meets !== 'wins') {
       const swap = query.swap;
       if (query.add === '1' || query.edit) addTryOn({ ...what, ...place });
