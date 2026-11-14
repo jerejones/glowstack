@@ -579,7 +579,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
       assert.doesNotMatch(await card.innerText(), /then/);
       own.signalFakes('SIGUSR1');
-      await within(page, "awning's card marked then, after Glowstack's next check", card.getByText('Not answering: its figures are its last, from').waitFor(), 90_000);
+      await within(page, "awning's card marked then, after Glowstack's next check", card.getByText('Not answering: its figures are its last, from').waitFor({ timeout: 90_000 }), 95_000);
       assert.match(await card.locator('h2').innerText(), /then, at \d{1,2}:\d\d [ap]m/);
       for (const row of await card.locator('[data-output]').allInnerTexts()) assert.match(row, /then, at /, `an output row: ${row}`);
       const heading = page.locator('[aria-label="Power by controller"] > h2');

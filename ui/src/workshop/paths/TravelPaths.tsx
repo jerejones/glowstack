@@ -509,7 +509,8 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
               <p className={cx(text.m)}>{q.text}</p>
               <div className={styles.answers}>
                 <Button tone={q.warm ? 'primary' : 'gray'} changesLights={q.warm} busy={busy === 'save'} disabled={held} onPress={yes}>{q.yes}</Button>
-                <Button tone="quiet" onPress={() => setAsking(null)}>Cancel</Button>
+                {newName === null && <Button tone="gray" onPress={() => setNewName(nextName(t.name, taken))}>Save as a new path</Button>}
+                <Button tone="quiet" busy={busy === 'discard'} onPress={() => end('discard', act('travel.discard', { travel: open.id }))}>{other ? 'Keep theirs' : 'Discard'}</Button>
               </div>
             </>
           ) : (
