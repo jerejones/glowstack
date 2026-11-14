@@ -54,8 +54,8 @@ export function useCalActs() {
   // The point is the subject's id (pointKey), carried as it is: the server reads it (calibrate.PointOf).
   const { id } = useSubjectOf(['cal'], 'useCalActs');
   return {
-    /** The warm Start: the one press that lights anything (the ruler on this point), from a screen that showed the session idle. */
-    start: (from: From): Sent => act('cal.start', { point: id, from, expect: { idle: true } }),
+    /** The warm Start: the one press that lights anything (the ruler on this point), naming the idle view it was pressed on (its revision; review 2, M1): after any Start, Stop or lease in between it is refused. */
+    start: (from: From, rev: number): Sent => act('cal.start', { point: id, from, expect: { idle: true, rev } }),
     /** "It's on the corner" / "It's the last light": saves the light the mark was shown on. */
     confirm: (light: number, rev: number): Sent => act('cal.confirm', { expect: { point: id, light, rev } }),
     /** "That's the gap": saves the length on the screen, between the two points the session names. */

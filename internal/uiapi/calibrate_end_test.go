@@ -11,6 +11,40 @@ import (
 	"github.com/jerejones/glowstack/internal/calibrate"
 )
 
+// A Start pressed on an idle view that is no longer the session's is
+// refused (WP17 review 2, M1), through the UI's own command path: the desk
+// shows the session idle at revision R; the phone starts it and stops it;
+// the desk's Start, naming R, arrives after and is refused "changed", and
+// nothing lights. The revision is never 0 (0 is "not asked", the old
+// interfaces' form, which still starts).
+func TestALateStartFromAnOldIdleViewIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	phone, desk := r.screen("Phone"), r.screen("Desk")
+	shown := r.cal().State().Rev
+	if shown == 0 {
+		t.Fatal("the session's revision is 0, which a press uses for not asked")
+	}
+	start := func(sc *screen, rev uint64) answer {
+		return sc.do("cal.start", "", map[string]any{"target": eaveMid, "expect": map[string]any{"idle": true, "rev": rev}})
+	}
+	start(phone, shown).must(t)
+	phone.do("cal.stop", "", map[string]any{}).must(t)
+	late := start(desk, shown)
+	if late.err.Code != "changed" {
+		t.Fatalf("the desk's Start from its old idle view: %d %+v, want changed", late.status, late.err)
+	}
+	if r.cal().State().Lighting {
+		t.Fatal("a late Start lit the session")
+	}
+	// The same view seen again (its revision now) starts it.
+	start(desk, r.cal().State().Rev).must(t)
+	if !r.cal().State().Lighting {
+		t.Fatal("a Start from the idle view shown now did not light")
+	}
+	desk.do("cal.stop", "", map[string]any{}).must(t)
+}
+
 // Stop through HTTP never waits on a save's disk write (WP17 review 2, M2):
 // with a confirm's write held at the disk (the data gate held, the saving
 // screen's command lock and the shared one held by it), Stop from another

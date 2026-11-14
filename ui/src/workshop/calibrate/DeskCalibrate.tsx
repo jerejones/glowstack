@@ -74,7 +74,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           </p>
           {aim.target ? (
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
-              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} />
+              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} rev={s.rev} />
             </Subject>
           ) : (
             <p className={cx(text.h, styles.finished)} data-finished>

@@ -357,3 +357,29 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 		t.Fatalf("the desk's skip on its old view: %v, want changed", err)
 	}
 }
+
+// A Start names the idle view it was pressed on (WP17 review 2, M1): after
+// another screen's Start and the lease running out, the session is idle
+// again, but at another revision, and the old Start is refused.
+func TestAStartFromBeforeTheLeaseRanOutIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	shown := f.m.State().Rev
+	if shown == 0 {
+		t.Fatal("the revision is 0, which a press uses for not asked")
+	}
+	f.ok(f.m.As(screenA).Start(&eaveMid))
+	f.clock.Advance(Lease + time.Second)
+	if err := f.m.Keep(); err != nil {
+		t.Fatal(err)
+	}
+	if f.m.State().Lighting {
+		t.Fatal("the lease did not end the light")
+	}
+	if _, err := f.m.As(Call{By: screenB.By, Expect: &Expect{Idle: true, Rev: shown}}).Start(&eaveMid); !isCode(err, "changed") {
+		t.Fatalf("a Start from the idle view before: %v, want changed", err)
+	}
+	if f.m.State().Lighting {
+		t.Fatal("the old Start lit")
+	}
+}

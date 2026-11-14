@@ -172,6 +172,10 @@ func For(a *app.App) *Manager {
 // be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
 	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock)}
+	// The revision starts from the clock (WP17 review 2, M1): never 0, which
+	// a press uses for "not asked", and past any a screen saw before a
+	// restart (whose commands the boot refuses besides).
+	m.rev = uint64(max(1, a.Clock.Now().UnixMilli()))
 	m.view = a.Current()
 	a.OnReload(func() { m.reloaded.Store(true); m.changed() })
 	return m

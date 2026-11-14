@@ -136,7 +136,7 @@ function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site
           <>
             <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${aim.what}.` : ''}</p>
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
-              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} />
+              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} rev={s.rev} />
             </Subject>
           </>
         ) : (
@@ -158,11 +158,11 @@ function aimed(s: Session, t: Session['target'] | null): Session {
 }
 
 /** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
-export function StartButton({ label, cannot, practice, shell, from }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: From }) {
+export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: From; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
-    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from))}>
+    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from, rev))}>
       {practice ? label.replace('lights the real house', 'practice: the real lights are not connected') : label}
     </Button>
   );
