@@ -353,6 +353,32 @@ export interface Line {
   quiet?: boolean;
   /** Help text: a sentence or two under the row, ordinary weight, left-aligned, not a figure (FX3a, WS25). */
   help?: boolean;
+  /** A list of strips, as rows, grouped by place when long (FX3a, WS19); i is the strip's place in the row's strips. */
+  list?: StripList;
+}
+
+/** A condition's strips as a list (FX3a, WS19): groups of rows in the house's order, a group named by its place when the list is grouped. */
+export type StripList = { name: string | null; items: { name: string; i: number }[] }[];
+
+/** STRIP_LIST_PLAIN is how many strips one list holds before it is grouped by place. */
+export const STRIP_LIST_PLAIN = 12;
+
+/**
+ * stripList is a condition's strips as rows in the house's order (the site's order of strips), never a paragraph
+ * (FX3a, WS19): one group when it is short, else grouped by each strip's place, in the order the places first come.
+ */
+export function stripList(strips: readonly number[], site: Pick<Site, 'strips'> | null): StripList {
+  const items = strips.map((k, i) => ({ k, i, name: site?.strips?.[k]?.name ?? `Strip ${k + 1}` })).sort((a, b) => a.k - b.k);
+  if (items.length <= STRIP_LIST_PLAIN) return [{ name: null, items: items.map(({ name, i }) => ({ name, i })) }];
+  const out: StripList = [];
+  for (const it of items) {
+    const s = site?.strips?.[it.k];
+    const place = (s?.ladder ?? []).find((r) => !r.strip && !r.everything)?.name ?? 'In no place';
+    let g = out.find((x) => x.name === place);
+    if (!g) out.push((g = { name: place, items: [] }));
+    g.items.push({ name: it.name, i: it.i });
+  }
+  return out;
 }
 
 /** outputsOf is how many outputs a controller has, from the site document. */
@@ -526,7 +552,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         return {
           id: s.condition, name: CONDITION_WORDS[s.condition], line: plural(s.strips.length, 'strip', 'strips'),
           value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
-          lines: [{ label: 'Its strips', value: names.join(', '), names: { names, more: 0 } }],
+          lines: [{ label: 'Its strips', value: names.join(', '), list: stripList(s.strips, site) }],
           strips: s.strips,
         };
       });

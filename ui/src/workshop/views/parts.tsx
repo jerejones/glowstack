@@ -685,10 +685,11 @@ export function placesParts(input: ViewInput): ViewParts {
       <ul className={styles.zoneCards}>
         {zones.map((z) => (
           <li key={z.id} className={styles.card} data-zone={z.id}>
-            <h2 className={cx(text.h, styles.zoneName)}>
+            {/* One layout whatever the zone's name (FX3a, WS58): its mark and name, then its figures on their own line. */}
+            <h2 className={cx(text.h, styles.zoneHead)}>
               <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />
-              {z.name}
-              <span className={cx(text.m, styles.num)}>{z.strips.length === 1 ? '1 strip' : `${count(z.strips.length)} strips`} · {count(z.lights)} lights</span>
+              <span className={styles.zoneTitle}>{z.name}</span>
+              <span className={cx(text.m, styles.zoneFigures)}>{z.strips.length === 1 ? '1 strip' : `${count(z.strips.length)} strips`} · {count(z.lights)} lights</span>
             </h2>
             <ul className={styles.stepRows}>
               {z.places.map((p) => (

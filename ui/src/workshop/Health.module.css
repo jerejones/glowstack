@@ -69,7 +69,8 @@
 }
 
 .key {
-  padding: 0 var(--space-16) var(--space-16);
+  /* The card's own padding on every side: inside the desk's bordered list it no longer sits on the border (FX3a, WS54). */
+  padding: var(--space-16) var(--space-16) var(--space-12);
 }
 
 .rows {
@@ -326,4 +327,45 @@
   margin: 0;
   color: var(--t2);
   text-align: start;
+}
+
+/* A condition's strips as rows (FX3a, WS19): left-aligned, ordinary weight, grouped by place when long. */
+.listLine {
+  flex-direction: column;
+}
+
+.stripList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+}
+
+.stripGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.groupName {
+  color: var(--t2);
+}
+
+.stripRows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0 var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stripLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  color: var(--t1);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

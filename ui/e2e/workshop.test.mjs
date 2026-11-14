@@ -852,6 +852,50 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS31 and WS32 on the phone: the chosen view's chip is in view when the screen opens (Places, Power: the far
+  // end of the row); and the house stays drawn when the view changes with a strip chosen (Wiring, then Travel and on),
+  // never blank space.
+  test('FX3a, WS31 and WS32: the chosen chip is in view, and the house stays drawn across a change of view on the phone', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop/views/power');
+    try {
+      const { page, errors } = phone;
+      const inView = (v) => page.locator(`[data-view-chip="${v}"]`).evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left >= 0 && r.right <= window.innerWidth;
+      });
+      for (const v of ['power', 'places']) {
+        await goto(page, `${gs.url}/v2/workshop/views/${v}`);
+        await within(page, `${v}: its chip`, page.locator(`[data-view-chip="${v}"][aria-current="page"]`).waitFor());
+        await within(page, `${v}: its chip brought into view`, page.waitForFunction((x) => {
+          const r = document.querySelector(`[data-view-chip="${x}"]`)?.getBoundingClientRect();
+          return !!r && r.left >= 0 && r.right <= window.innerWidth;
+        }, v));
+        assert.equal(await inView(v), true);
+      }
+      // WS32: a strip chosen in Wiring, then each other view's chip in turn; the house is drawn each time.
+      const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+      const strip = site.strips.find((x) => x.condition === 'working').id;
+      await goto(page, `${gs.url}/v2/workshop/views/wiring?strip=${strip}`);
+      const drawn = (what) => within(page, what, page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && !!document.querySelector('main canvas')));
+      await drawn('Wiring: the house drawn');
+      for (const v of ['travel', 'stretch', 'measured', 'places', 'power', 'wiring']) {
+        await page.locator(`[data-view-chip="${v}"]`).click();
+        await within(page, `${v}: its address`, page.waitForURL(new RegExp(`workshop/views/${v}`)));
+        await drawn(`${v}: the house drawn after the change of view`);
+        const box = await page.locator('main canvas').first().boundingBox();
+        assert.ok(box && box.width > 100 && box.height > 100, `${v}: the house has room, ${JSON.stringify(box)}`);
+        // Drawn is not blank: the model is the scene, and the picture's pixels are not one flat field (a blank canvas's
+        // screenshot compresses to almost nothing).
+        assert.equal(await page.evaluate(() => window.glowstack.house().scene()), 'model', `${v}: the model is drawn`);
+        const shot = await page.locator('main canvas').first().screenshot();
+        assert.ok(shot.length > 8000, `${v}: the picture has something in it (${shot.length} bytes)`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

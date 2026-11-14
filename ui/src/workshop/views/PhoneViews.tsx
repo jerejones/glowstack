@@ -95,10 +95,13 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
   const { pv, error: pathError, retry: pathRetry } = usePathView(pathAsk, site?.gen ?? 0);
   const [paths, setPaths] = useState(false);
   useEffect(() => remember({ view }), [view]);
-  // The chosen chip in view in its row (the row scrolls sideways).
+  // The chosen chip in view in its row (the row scrolls sideways), whenever the screen opens or the view changes: once the
+  // chips are drawn, which is after the site arrives (FX3a, WS31: it ran before, on a screen still loading).
+  const drawn = site !== null && site !== undefined;
   useEffect(() => {
-    document.querySelector(`[data-view-chip="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [view]);
+    if (!drawn) return;
+    document.querySelector(`[data-view-chip="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [view, drawn]);
   useEffect(() => {
     if (pathAsk) remember({ path: pathAsk.path });
   }, [pathAsk?.path]);

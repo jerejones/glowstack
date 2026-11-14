@@ -75,7 +75,24 @@ function Names({ names, more, links, moreTo }: { names: string[]; more: number; 
 export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; stripLinks?: ((i: number) => string) | undefined; moreTo?: string | undefined }) {
   return (
     <dl className={styles.lines}>
-      {lines.map((l) => (l.help ? (
+      {lines.map((l) => (l.list ? (
+        // A list of strips: rows, left-aligned, each an ordinary link to its card (FX3a, WS19).
+        <div key={l.label} className={cx(styles.line, styles.listLine)}>
+          <dt className={styles.helpLabel}>{l.label}</dt>
+          <dd className={styles.stripList}>
+            {l.list.map((g, gi) => (
+              <div key={g.name ?? gi} className={styles.stripGroup}>
+                {g.name && <span className={cx(text.cap, styles.groupName)}>{g.name}</span>}
+                <ul className={styles.stripRows}>
+                  {g.items.map((it) => (
+                    <li key={it.i}>{stripLinks ? <Link to={stripLinks(it.i)} className={cx(text.m, styles.stripLink)}>{it.name}</Link> : <span className={text.m}>{it.name}</span>}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </dd>
+        </div>
+      ) : l.help ? (
         // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
         <div key={l.label} className={cx(styles.line, styles.helpLine)} data-help>
           <dt className={styles.helpLabel}>{l.label}</dt>

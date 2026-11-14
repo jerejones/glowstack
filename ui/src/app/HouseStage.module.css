@@ -272,6 +272,11 @@
   min-width: 0;
 }
 
+/* The same wrapper with no overlay: no box of its own, so the stage lays out as the house's child (FX3a, WS32). */
+.noOverlay {
+  display: contents;
+}
+
 /* A filled picture with an overlay (the Places page, WP18; Calibrate's locator, WP17): the overlay's wrapper takes the
    room the stage would. */
 .house[data-fill] .withOverlay {

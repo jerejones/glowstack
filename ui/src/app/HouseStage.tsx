@@ -655,18 +655,18 @@ export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk =
           its canvas and draws there again once a later site loads. A view's
           overlay sits beside the stage, not beside the canvas: its marks are
           over the picture, never a control's siblings. */}
-      {overlay ? (
-        <div className={styles.withOverlay}>
-          {stage}
-          {drawn && renderer.kind === 'ready' && (
-            <div className={styles.overlay} data-camera={cameraTick}>
-              {overlay((pts) => renderer.house.project(pts))}
-            </div>
-          )}
-        </div>
-      ) : (
-        stage
-      )}
+      {/* One shape of tree whether or not there is an overlay, so the stage (and its canvas, which the renderer is bound
+          to) is never remounted when a screen's overlay comes or goes: a phone view changing from Wiring (an overlay)
+          to Travel (none) left a fresh canvas that nothing drew (FX3a, WS32). Without an overlay the wrapper is
+          display: contents, a box of nothing. */}
+      <div className={overlay ? styles.withOverlay : styles.noOverlay}>
+        {stage}
+        {overlay && drawn && renderer.kind === 'ready' && (
+          <div className={styles.overlay} data-camera={cameraTick}>
+            {overlay((pts) => renderer.house.project(pts))}
+          </div>
+        )}
+      </div>
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline} data-house-keyline>

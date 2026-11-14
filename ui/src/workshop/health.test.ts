@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { setupLine, lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { STRIP_LIST_PLAIN, stripList, setupLine, lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -228,4 +228,13 @@ test('FX3a, WS26: under "Nothing needs you.", what is still to set up, opening i
   assert.equal(setupLine(noFigures)?.text, 'Still to set up: 3 strips not wired yet · no power figures in the config files');
   assert.deepEqual(setupLine({ ...noFigures, strips: [] }), { text: 'Still to set up: no power figures in the config files', to: 'workshop/health/power' });
   assert.equal(setupLine({ ...HEALTH, strips: [] }), null);
+});
+
+test("FX3a, WS19: a condition's strips are rows in the house's order, grouped by place when there are many, never a paragraph", () => {
+  const rung = (name: string) => [{ place: name.toLowerCase(), name, strip: true, lights: 1, also: [] }, { place: `p-${name}`, name: `Place ${name.at(-1)}`, lights: 2, also: [] }];
+  const site = { strips: Array.from({ length: 20 }, (_, k) => ({ id: `s${k}`, name: `Strip ${k}`, ladder: rung(k < 10 ? 'A' : 'B') })) } as never;
+  assert.deepEqual(stripList([3, 1, 2], site), [{ name: null, items: [{ name: 'Strip 1', i: 1 }, { name: 'Strip 2', i: 2 }, { name: 'Strip 3', i: 0 }] }], 'short: one list, the house\'s order');
+  const many = stripList(Array.from({ length: STRIP_LIST_PLAIN + 3 }, (_, i) => 19 - i), site);
+  assert.deepEqual(many.map((g) => [g.name, g.items.length]), [['Place A', 5], ['Place B', 10]], 'long: grouped by place, places in the house\'s order');
+  assert.deepEqual(many[0]!.items.map((x) => x.name), ['Strip 5', 'Strip 6', 'Strip 7', 'Strip 8', 'Strip 9']);
 });
