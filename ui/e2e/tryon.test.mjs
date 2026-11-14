@@ -2726,7 +2726,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         // picture round under the held button first).
         await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0 })));
         await page.clock.runFor(1500);
-      });
+      }, { live: true }); // the link proven at the stopped clock: the blur ends this hold, never the link's loss
       await page.mouse.up(); // the mouse's own button, let go where it went down: no press is live to hear it
       assert.equal(page.url(), from, 'an ended hold opens nothing');
       assert.deepEqual((await picksNow()).slice(before), [], 'and the picture told nothing');
@@ -2734,7 +2734,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.move(box.x + spot.x, box.y + spot.y);
         await page.mouse.down();
         await page.clock.runFor(600);
-      });
+      }, { live: true }); // T-hold: without it the page's own pings stop with its clock, and evidence 2.5 s old at the down
+      // shuts the gate inside runFor: the link's loss abandons every press, this hold with it, and nothing opens.
       await page.waitForURL((u) => u.pathname === `/v2/light/${spot.pixel}`);
       await page.mouse.up();
       await page.waitForSelector('[data-panel="light"]');
