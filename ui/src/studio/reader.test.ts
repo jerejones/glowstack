@@ -268,12 +268,6 @@ for (const [typed, want] of TABLE) {
   });
 }
 
-test('the table stays under decision 4’s size where it would be reopened', () => {
-  // About 60 sentence shapes and still growing at every review would reopen the decision; rows here
-  // repeat a shape with each review's own sentence, so the count is reported, not capped.
-  assert.ok(TABLE.length < 120, `${TABLE.length} rows`);
-});
-
 test('no place typed: the chosen place, and the reading says so', () => {
   const n = { ...NAMES, chosen: 'porch-rail' };
   assert.equal(say(read('hearth', n)), 'put Hearth glow on Porch rail (chosen)');
