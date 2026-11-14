@@ -368,6 +368,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await page.locator('[data-foot]').innerText(), /^Which strips make a place, and its zone, are set in the config files\.\n/);
       const tag = await page.getByText('From the config files').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       assert.ok(tag >= 13, `the config tag is ${tag} px`);
+      // Review 1, S1: a chosen place's name is written on the house.
+      await page.locator('[data-name="loft-eave"]').click();
+      await within(page, 'the chosen place’s name on the house', page.locator('[data-name-on="loft-eave"]').first().waitFor());
       // Put back.
       await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
       await page.getByRole('menuitem', { name: 'Use the config’s name' }).click();

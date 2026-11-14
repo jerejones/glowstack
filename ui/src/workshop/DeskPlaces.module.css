@@ -427,3 +427,28 @@ h2.heading {
 .editor > .conflict {
   grid-column: 1 / -1;
 }
+
+/* A place's name on the house (d-places): a pill at its middle, which takes no pointer, so a click reaches the house. */
+.nameOn {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  transform: translate(-50%, -150%);
+  pointer-events: none;
+}
+
+.nameDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+}

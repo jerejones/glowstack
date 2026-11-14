@@ -24,7 +24,9 @@ import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
+import type { ScreenPoint } from '../house/house.ts';
+import type { Vec } from '../house/camera.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -74,6 +76,41 @@ function spansOf(site: Site, id: string): [number, number][] {
   if (p) return (p.spans ?? []).map(([a, b]) => [a, b]);
   const s = site.strips?.find((x) => x.place === id);
   return s ? [[s.first, s.last]] : [];
+}
+
+/** middleOf is the light a place's name is written at: the middle of its longest run of lights. */
+function middleOf(spans: readonly (readonly [number, number])[]): number | null {
+  let best: readonly [number, number] | null = null;
+  for (const sp of spans) if (!best || sp[1] - sp[0] > best[1] - best[0]) best = sp;
+  return best ? Math.round((best[0] + best[1]) / 2) : null;
+}
+
+/**
+ * Names on the house (S1, d-places): the chosen place's name once, or each place of the group being made, written
+ * at the middle of its longest run of lights, placed by the renderer's projection on every camera move. A name
+ * whose light is behind the picture's edge, or has no known position, is not written on that side.
+ */
+function Names({ site, ids, project, position }: { site: Site; ids: readonly string[]; project: (points: readonly Vec[]) => ScreenPoint[]; position: ((pixel: number) => Vec | null) | null }) {
+  if (!position) return null;
+  const at = ids.map((id) => {
+    const m = middleOf(spansOf(site, id));
+    return { id, v: m === null ? null : position(m) };
+  }).filter((x): x is { id: string; v: Vec } => x.v !== null);
+  const seen = project(at.map((x) => x.v));
+  return (
+    <>
+      {at.map((x, i) => {
+        const p = seen[i];
+        if (!p?.visible) return null;
+        return (
+          <span key={x.id} className={cx(text.m, styles.nameOn)} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px` })} data-name-on={x.id}>
+            <span className={styles.nameDot} aria-hidden="true" />
+            {nameOf(site, x.id)}
+          </span>
+        );
+      })}
+    </>
+  );
 }
 
 /** The group being made or changed: its name, its places as chips, Save group and Cancel, under its own subject. */
@@ -174,6 +211,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const [stages, setStages] = useState<{ front?: StageAPI | null; back?: StageAPI | null }>({});
   useEffect(() => {
     if (!scrollTo) return;
     treeBox.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(scrollTo)}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -241,11 +279,14 @@ export default function DeskPlaces({ title }: { title: string }) {
     setScrollTo(row.key);
   };
   const [configLine, orderLine] = footLines(tree);
+  const named = editing ? editing.places : chosen ? [chosen.id] : [];
   const house = (side: 'front' | 'back') => (
     <figure className={styles.side} data-side={side}>
       <figcaption className={cx(text.cap, styles.sideName)}>{side === 'front' ? 'From the front' : 'From the back'}</figcaption>
       <HouseStage shell="desktop" show="view" ink={ink} side={side} chosen={shown && shown.length > 0 ? shown : null} keyLine={false} fill
-        keysLabel="Click a strip to choose its place. Ctrl and an arrow turn the picture." onPick={(e) => pick(e.strip)} />
+        keysLabel="Click a strip to choose its place. Ctrl and an arrow turn the picture." onPick={(e) => pick(e.strip)}
+        onReady={(api) => setStages((m) => (side === 'front' ? { ...m, front: api } : { ...m, back: api }))}
+        overlay={(project) => <Names site={site} ids={named} project={project} position={stages[side]?.position ?? null} />} />
     </figure>
   );
   const editingNew = editing && editing.group === '';
