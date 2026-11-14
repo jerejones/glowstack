@@ -351,9 +351,16 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
     // Nothing on: the favorites large, then every look.
     return (
       <section className={cx(styles.dark)} aria-labelledby="tonight-favs">
-        <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
-          {row.title}
-        </h2>
+        {/* The way to every look heads the row, so it is on the first screen whatever stands above it (FX1b, P9). */}
+        <div className={cx(styles.between)}>
+          <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
+            {row.title}
+          </h2>
+          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAllHead)} data-see-all>
+            <Icon name="looks" size={18} />
+            {WORDS.seeAllLooks}
+          </Link>
+        </div>
         {/* Every favorite in one row that scrolls sideways and fades at its right edge (the design's row; FX1b, P9, P22). */}
         <ul className={cx(styles.tiles)} data-tiles>
           {row.looks.map((l) => (
@@ -367,10 +374,6 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
-        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-see-all>
-          <Icon name="looks" size={22} />
-          {WORDS.seeAllLooks}
-        </Link>
         {row.choose && (
           <Link to={pathTo('looks-manage')} className={cx(text.b, styles.seeAll)}>
             <Icon name="star" size={22} />
@@ -503,8 +506,9 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const stage = el.querySelector('section[data-house]');
-      // The newest card, or with nothing on the way to the looks (FX1b, P9): what must end above the tab bar.
-      const card = el.querySelector('ol li[data-look]') ?? el.querySelector('[data-see-all]');
+      // The newest card: what must end above the tab bar. With nothing on, the picture keeps its own height (the way
+      // to the looks heads the favorites' row, FX1b, P9).
+      const card = el.querySelector('ol li[data-look]');
       const bar = document.querySelector('nav[data-tabs]');
       if (!stage || !card) {
         setHeight(undefined);

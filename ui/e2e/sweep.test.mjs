@@ -122,20 +122,14 @@ test('every screen that shows Undo, its words at their longest, after a change, 
     assert.ok(r.ok, `${method} ${path}: ${r.status} ${text}`);
     return text ? JSON.parse(text) : {};
   });
-  // The rename is a screen's command: sent from a page of its own, closed after.
-  const rename = async (name) => {
-    const ctx = await browser.newContext();
-    try {
-      const page = await ctx.newPage();
-      await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
-      await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
-      const out = await page.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, name]);
-      assert.equal(out.kind, 'done', `the place was renamed: ${JSON.stringify(out)}`);
-    } finally {
-      await ctx.close();
-    }
-  };
-  await rename(PLACE);
+  // The rename is a screen's command, sent from a page of its own kept open to the end, which takes it back by its
+  // own Undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
+  const renamer = await browser.newContext();
+  const renamePage = await renamer.newPage();
+  await renamePage.goto(gs.url + '/v2/', { waitUntil: 'load' });
+  await renamePage.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
+  const renamed = await renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]);
+  assert.equal(renamed.kind, 'done', `the place was renamed: ${JSON.stringify(renamed)}`);
   await put('/api/v1/presets/fx1b-longest', 'PUT', { name: NAME, effect: 'solid', params: { color: '#ffb060' } });
   const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: longest.id })).id;
   const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
@@ -214,7 +208,9 @@ test('every screen that shows Undo, its words at their longest, after a change, 
   } finally {
     await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
     await fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' });
-    await rename(longest.name);
+    const back = await renamePage.evaluate((step) => window.glowstack.send('undo', { step }, { confirm: true }), renamed.reply.undo_step);
+    await renamer.close();
+    assert.equal(back.kind, 'done', `the rename was taken back: ${JSON.stringify(back)}`);
   }
 });
 

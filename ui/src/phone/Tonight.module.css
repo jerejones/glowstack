@@ -262,7 +262,7 @@
   outline-offset: var(--focus-offset);
 }
 
-/* Nothing on: the favorites large, in one row that scrolls sideways, then "See all looks". */
+/* Nothing on: the favorites large, in one row that scrolls sideways, "See all looks" at the row's head. */
 .dark {
   margin-top: auto;
   padding: var(--space-24) var(--space-16) var(--space-8);
@@ -676,4 +676,31 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
+}
+
+/* "See all looks" at the head of the favorites' row (FX1b, P9): a pill of its own, a thumb's height. */
+.seeAllHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding-inline: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.seeAllHead[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAllHead[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.seeAllHead[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
