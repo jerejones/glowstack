@@ -2561,6 +2561,25 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(!/shows/.test(says), `nothing of what will show: ${says}`);
       await page.keyboard.press('Escape'); // the menu closed
       await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
+      // The reviewer's schedule (review 2, M1): busy-04 moved on this screen only onto the first place of busy-09's
+      // bar, its house look left where it is. busy-09's Take off here there names busy-04 as a change waiting, never
+      // as under it on the house.
+      await choose('busy-09');
+      await page.keyboard.press('ArrowRight');
+      const p9 = await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place'));
+      const house4 = JSON.stringify((await layer('busy-04')).targets);
+      const moved = await page.evaluate((p) => window.glowstack.send('tryon.change', { edit: 'busy-04', place: { targets: [p], except: [] } }), p9);
+      assert.equal(moved.kind, 'done', `busy-04 moved onto ${p9} on this screen: ${JSON.stringify(moved)}`);
+      const name4 = ((await mine()).tryon.looks.find((l) => l.edit === 'busy-04')).name;
+      assert.equal(JSON.stringify((await layer('busy-04')).targets), house4, 'its house look is where it was');
+      await row('busy-09').focus();
+      await page.keyboard.press('ContextMenu');
+      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
+      const says9 = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      assert.ok(!says9.includes(`on the house here: ${name4}`), `a change waiting here is never the house's: ${says9}`);
+      assert.ok(says9.includes(`a change to ${name4}`), `it is named as a change waiting on this screen: ${says9}`);
+      await page.keyboard.press('Escape'); // the menu closed
+      await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
       assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house back at 100%');
@@ -2616,6 +2635,59 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
       const known = await (await fetch(`${gs.url}/api/ui/v1/lights/${px}`)).json();
       assert.equal(new URL(page.url()).searchParams.get('for'), known.place, "the light's place chosen: Looks for it");
+      // Review 2, S2: a light that could not be read is not said to be absent; Read it again reads it.
+      const errs0 = seen.errors.length;
+      await page.route('**/api/ui/v1/lights/**', (r) => r.fulfill({ status: 503, body: 'held for the read' }));
+      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-panel="light"] [data-light-failed]');
+      assert.equal(await page.locator('#light-title').textContent(), 'This light couldn’t be read');
+      await page.unroute('**/api/ui/v1/lights/**');
+      // The forced 503 is this read's own, and nothing else went wrong while it held.
+      for (const e of seen.errors.splice(errs0)) assert.match(e, /503/, `only the forced failure: ${e}`);
+      await page.locator('[data-panel="light"]').getByRole('button', { name: 'Read it again' }).click();
+      await page.waitForFunction((t) => document.querySelector('#light-title')?.textContent === t, `${strip.name} · light 1`);
+      await page.locator('[data-panel="light"]').getByRole('button', { name: /^Choose / }).click();
+      await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
+
+      // Review 2, M2: a hold on the house is the kit's one press, its timer the press's own. The reviewer's schedule:
+      // down on a light, the window's blur, the release outside the picture; the page's time then moves on past the
+      // hold's 500 ms and nothing opens. Then a hold that is held: the light's card, once, and its release nothing more.
+      const canvas = page.locator('canvas[role="img"]');
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      const box = await canvas.boundingBox();
+      const spot = await page.evaluate(([w, h]) => {
+        for (let y = 12; y < h - 12; y += 6) for (let x = 12; x < w - 12; x += 6) {
+          const p = window.glowstack.house().pick(x, y);
+          if (p) return { x, y, pixel: p.pixel };
+        }
+        return null;
+      }, [box.width, box.height]);
+      assert.ok(spot, 'a light on the picture');
+      const picksNow = () => page.evaluate(() => window.glowstack.house().picks().map((p) => p.hold));
+      const before = (await picksNow()).length;
+      const from = page.url();
+      await paused(page, async () => {
+        await page.mouse.move(box.x + spot.x, box.y + spot.y);
+        await page.mouse.down();
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        // Its release, outside the picture (the reviewer's injected event: a real one off the picture would drag the
+        // picture round under the held button first).
+        await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0 })));
+        await page.clock.runFor(1500);
+      });
+      await page.mouse.up(); // the mouse's own button, let go where it went down: no press is live to hear it
+      assert.equal(page.url(), from, 'an ended hold opens nothing');
+      assert.deepEqual((await picksNow()).slice(before), [], 'and the picture told nothing');
+      await paused(page, async () => {
+        await page.mouse.move(box.x + spot.x, box.y + spot.y);
+        await page.mouse.down();
+        await page.clock.runFor(600);
+      });
+      await page.waitForURL((u) => u.pathname === `/v2/light/${spot.pixel}`);
+      await page.mouse.up();
+      await page.waitForSelector('[data-panel="light"]');
+      assert.deepEqual((await picksNow()).slice(before), [true], 'one hold; its release told nothing more');
 
       assert.deepEqual(seen.errors, []);
     } finally {

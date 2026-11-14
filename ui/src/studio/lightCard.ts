@@ -17,7 +17,10 @@ import type { Lookup } from './placeSet.ts';
 
 export const CARD = {
   noLight: 'There’s no such light',
-  noLightSays: 'This house has no light with that number, or it couldn’t be read just now.',
+  noLightSays: 'This house has no light with that number.',
+  unread: 'This light couldn’t be read',
+  unreadSays: 'Glowstack didn’t answer for this light just now, so nothing is known of it here yet.',
+  again: 'Read it again',
   strip: 'Strip',
   place: 'Place',
   zone: 'Zone',
@@ -78,4 +81,19 @@ export function cardOf(light: Light, a: { site: Pick<Site, 'strips' | 'zones' | 
     place: light.place ? { id: light.place, name: a.look.name(light.place) } : null,
     strip: strip?.id ?? null,
   };
+}
+
+/**
+ * What the card has of its light (review 2, S2 and S3): null while it is read; 'absent' when the house has no such
+ * light (the server's 404); 'failed' when it could not be read (anything else: the card offers to read it again); or
+ * the light, only when it is of the site's generation the card draws with, so a reload never mixes one site's strip
+ * numbers with another's facts.
+ */
+export type LightRead = Light | 'absent' | 'failed' | null;
+
+/** lightFor is what a read shows now: the answer for this light on this generation only, else still being read. */
+export function lightFor(got: { pixel: number; gen: number; read: Exclude<LightRead, null> } | null, pixel: number, gen: number): LightRead {
+  if (!got || got.pixel !== pixel || got.gen !== gen) return null;
+  if (typeof got.read === 'object' && got.read.gen !== gen) return null; // the server's answer of another generation
+  return got.read;
 }

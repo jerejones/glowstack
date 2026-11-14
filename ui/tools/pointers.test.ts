@@ -62,6 +62,15 @@ test('a view that sends fails; a view listed that listens to nothing is a stale 
   assert.match(check({ 'src/house/v.ts': 'export const v = 1;' }, { 'src/house/v.ts': 'orbit' }), /VIEWS lists src\/house\/v.ts, which listens to no pointer/);
 });
 
+test("WP9 review 2, M2: a view's pointer listener keeps no timer, written there or named", () => {
+  const hold = "export function pick(el: Element) { const onDown = () => { setTimeout(() => {}, 500); }; el.addEventListener('pointerdown', onDown); }";
+  assert.match(check({ 'src/house/v.ts': hold }, { 'src/house/v.ts': 'orbit' }), /setTimeout in a view's pointerdown listener: a timer that outlives its press/);
+  const inline = "export function pick(el: Element) { el.addEventListener('pointerup', function () { requestAnimationFrame(() => {}); }); }";
+  assert.match(check({ 'src/house/v.ts': inline }, { 'src/house/v.ts': 'orbit' }), /requestAnimationFrame in a view's pointerup listener/);
+  const hover = "export function hover(el: Element) { const t = setTimeout(() => {}, 1); el.addEventListener('pointermove', () => {}); }";
+  assert.equal(check({ 'src/house/v.ts': hover }, { 'src/house/v.ts': 'orbit' }), '', 'a timer elsewhere in the view is not its pointer listener\'s');
+});
+
 test("the forms that pass: a function that claims, a claiming hook's handler (named, destructured, chosen), a view that sends nothing", () => {
   const files = {
     'src/kit/grip.ts': ADAPTER,
