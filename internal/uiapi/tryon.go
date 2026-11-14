@@ -275,13 +275,13 @@ func (x *run) house() []stack.Layer {
 	case x.h == nil:
 		return x.u.app.Stack.List()
 	}
-	return x.house()
+	return x.h.Stack.List()
 }
 
 // houseLook is look id on the house as the command finds it (house).
 func (x *run) houseLook(id string) (stack.Layer, bool) {
 	if x.h != nil {
-		return x.houseLook(id)
+		return x.h.Stack.Get(id)
 	}
 	for _, l := range x.house() {
 		if l.ID == id {
