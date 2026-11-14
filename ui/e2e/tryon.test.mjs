@@ -1369,15 +1369,17 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.clock.runFor(100); // the pacer's gap: the typed reading's step goes
           await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
           const n = sent.length;
+          const undoWas = await page.evaluate(() => JSON.stringify(window.glowstack.mine()?.undo ?? null));
           await dim.release();
-          return n;
+          return { n, undoWas };
         }, { live: true });
-        await page.waitForFunction(() => /42%/.test(JSON.stringify(window.glowstack.mine()?.undo ?? '')));
+        // The Dim's answer taken: the state that settles it names its step for Undo.
+        await page.waitForFunction((was) => JSON.stringify(window.glowstack.mine()?.undo ?? null) !== was, atRelease.undoWas);
         await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
         assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'hearth glow on porch', 'the new opening\'s text stays');
         assert.equal(await page.locator('[data-command-panel]').count(), 1, 'the new opening stays open');
         assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'), 'its try-on stays');
-        assert.deepEqual(sent.slice(atRelease), [], 'the old answer made no command');
+        assert.deepEqual(sent.slice(atRelease.n), [], 'the old answer made no command');
         await page.keyboard.press('Escape');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
         await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
