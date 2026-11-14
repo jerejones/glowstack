@@ -2056,6 +2056,37 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(silent, [], `every control disabled while the start is unanswered says why: ${JSON.stringify(read)}`);
       for (const r of read.filter((x) => /^(Leave|Raise|Put )/.test(x.name))) assert.match(r.says, /Wait a moment: this screen's try-on is being started or discarded\./, `${r.name} says the lock's reason`);
 
+      // K2b review 1, S2: the window before the seed reaches the server (the request held unsent): the screen has no
+      // try-on yet, and the Leave, disabled by the lock, says why there too.
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.evaluate(() => {
+        history.pushState(null, '', '/v2/');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await live(page);
+      const unsent = await commandAnswer(page, 'tryon.start', { unsent: true, hold: true });
+      const before = await paused(page, async () => {
+        await page.evaluate((to) => {
+          history.pushState(null, '', to);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, `/v2/try?look=${library[0].id}&on=${place}`);
+        await unsent.arrived;
+        await within(page, "the try-on's Leave drawn, the seed not yet at the server", page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor());
+        const out = await page.evaluate(() =>
+          [...document.querySelectorAll('main button, main [role="slider"], main input')]
+            .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
+            .map((e) => ({
+              name: e.getAttribute('aria-label') ?? e.textContent?.trim().slice(0, 40),
+              tryon: window.glowstack.mine()?.tryon ?? null,
+              says: (e.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim(),
+            })),
+        );
+        await unsent.release();
+        return out;
+      }, { live: true });
+      assert.ok(before.some((r) => /^Leave, and drop the try-on/.test(r.name) && r.tryon === null), `before the seed's try-on, the Leave is disabled by the lock: ${JSON.stringify(before)}`);
+      assert.deepEqual(before.filter((r) => !r.says), [], `before the seed's try-on, every disabled control says why: ${JSON.stringify(before)}`);
+
       // The desk, the same window: the panel's sentence tokens (its place) say it too.
       const desk = await browser.newContext(VIEWPORTS[1]);
       await desk.clock.install();
