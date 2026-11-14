@@ -2994,9 +2994,25 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, startWords);
       // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
       const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
+      // The key held (review 3, S4; the kit's heldKey, which the studio's dispatcher asks first): its first keydown
+      // moves the pin; with the keyboard taken to the picture and back, a repeat of the same held key sends nothing
+      // (K2b: a held key's sequence ends on any change of focus, back to the same grip included; review 4, N2).
+      const changes = [];
+      const count = (r) => r.method() === 'POST' && r.url().includes('/do/tryon.change') && changes.push(r.url());
+      page.on('request', count);
       await pin.focus();
-      await page.keyboard.press('ArrowRight');
+      await page.keyboard.down('ArrowRight');
       await page.waitForFunction(() => Array.isArray(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center));
+      const sentOnce = changes.length;
+      await page.locator('canvas').focus();
+      await pin.focus();
+      await page.keyboard.down('ArrowRight'); // the same key, still held: a repeat
+      const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?d6-held'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?d6-held'));
+      await marker;
+      await page.keyboard.up('ArrowRight');
+      page.off('request', count);
+      assert.equal(changes.length, sentOnce, 'a repeat of a key held across the keyboard leaving the grip sends nothing');
       const byKey = await center();
       const k = JSON.parse(byKey);
       // The grip redrawn where the key put it, before a pointer starts from it.
