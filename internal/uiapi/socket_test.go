@@ -233,11 +233,17 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 	}
 }
 
-// Other hands' changes arrive within 100 ms, with who made them: the
-// control API, the command line, a WLED device (a look and a dimmer).
+// Other hands' changes arrive at once, with who made them: the control
+// API, the command line, a WLED device (a look and a dimmer). "At once"
+// is held by cause, not by a stopwatch (WP19b review 1, M10): on the
+// manual clock nothing that waits on time can run (no periodic reread, no
+// timer), so each change reaching the screen was sent because it was
+// made. How long it took is logged, as a figure, never asserted: under
+// load a correct delivery can take any time.
 func TestOtherHandsArriveQuickly(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{wled: true})
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{wled: true, manual: true, clock: clk})
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
 	cases := []struct {
@@ -268,6 +274,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 		}, Source{Kind: "automation", Label: "Home Assistant"}, "dimmer"},
 	}
 	for _, tc := range cases {
+		start := clk.Now()
 		c.mu.Lock()
 		from := len(c.states)
 		c.mu.Unlock()
@@ -285,9 +292,11 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 			}
 			return false
 		})
-		if lag := at.Sub(done); lag > 100*time.Millisecond {
-			t.Errorf("%s: the change arrived %v after the request returned", tc.name, lag)
+		if !clk.Now().Equal(start) {
+			t.Fatalf("%s: the clock moved, so a timer could have sent it", tc.name)
 		}
+		t.Logf("%s: arrived %v after the request returned (informational)", tc.name, at.Sub(done))
+		clk.Advance(time.Second) // the next hand is later, for presence's order
 	}
 	// The dimmers say who set them.
 	d, _ := latest(c, func(t Topics) *Dimmers { return t.Dimmers })
