@@ -56,6 +56,7 @@ import { changing, footOf } from './tryEdit.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
+import { Sends } from './Sends.tsx';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -443,6 +444,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </div>
             )}
+            {/* Everything Put on sends, by name and place, beside it (S5, S7): from the try-on shown, the version Put on
+                names; the foot never scrolls, so it is in view whenever the button is. */}
+            <Sends tryon={tryon} site={site} />
             {/* "Try another look with it": Looks opens beside the panel, and a look clicked there is added (Studio's onTry). */}
             {!st.adding && (
               <Button tone="quiet" size="sm" icon="plus" block onPress={() => studio.setAdding(true)}>

@@ -69,7 +69,7 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { nextZoneStart, pillCounts } from './stack.ts';
+import { nextZoneStart, pillCounts, tryLine } from './stack.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
 import text from '../styles/type.module.css';
@@ -580,9 +580,15 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const l = lefts[ci];
       if (!win || l === undefined) return;
       if (l < at.current) scrollTo(l - 8);
-      else if (l + COL > at.current + win.clientWidth) scrollTo(l + COL - win.clientWidth + 8);
+      else if (l + COL > at.current + win.clientWidth) {
+        // Scrolled on from the start, the window gives the pill at its left its room: count it now, or the column
+        // comes in and goes out again under the narrower window.
+        const f = frame.current;
+        const room = edges.before === 0 && f ? parseFloat(getComputedStyle(f).getPropertyValue('--pill-room')) || 0 : 0;
+        scrollTo(l + COL - (win.clientWidth - room) + 8);
+      }
     },
-    [lefts, scrollTo],
+    [lefts, scrollTo, edges.before],
   );
   const firstPlaceCol = placeCols[0];
   useEffect(() => {
@@ -641,15 +647,38 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // A chosen row is scrolled into view, and a row being tried on: once,
   // when it becomes the one, and within the rows only (the page and the
   // studio never move for it).
-  const target = chosen ?? rows.find((r) => r.section === 'try' || r.edit)?.key ?? null;
-  useEffect(() => {
+  // A row that starts waiting is the newest one (S5: everything Put on sends is in view, in the list beside it and here),
+  // so a second look tried on with the first, or the command bar's look beside an edit, comes into view too; and its
+  // bar comes into the columns' window when none of it shows there.
+  // A waiting row is new while its place is: the command bar's one slot keeps its key as the reading moves on.
+  const waitingKeys = rows.filter((r) => r.section === 'try' || r.edit).map((r) => `${r.key}\u0000${r.place}`);
+  const seenWaiting = useRef<readonly string[]>([]);
+  const newest = waitingKeys.filter((k) => !seenWaiting.current.includes(k)).at(-1)?.split('\u0000')[0] ?? null;
+  const [lastNew, setLastNew] = useState<{ key: string; n: number } | null>(null);
+  useLayoutEffect(() => {
+    seenWaiting.current = waitingKeys;
+    if (newest !== null) setLastNew((was) => ({ key: newest, n: (was?.n ?? 0) + 1 }));
+  });
+  const bring = (target: string | null) => {
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
     const top = row.offsetTop - b.offsetTop;
     if (top < b.scrollTop) b.scrollTop = top;
     else if (top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = Math.min(top, top + row.offsetHeight - b.clientHeight);
-  }, [target]);
+    const r = rows.find((x) => x.key === target);
+    const win = frame.current?.querySelector<HTMLElement>('[data-win]');
+    if (!r || !win) return;
+    const on = r.cells.flatMap((c, ci) => (c.mark !== 'empty' && c.mark !== 'gap' ? [ci] : []));
+    const shows = on.some((ci) => {
+      const l = lefts[ci];
+      return l !== undefined && l + COL > at.current && l < at.current + win.clientWidth;
+    });
+    if (!shows && on[0] !== undefined) reveal(on[0]);
+  };
+  // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
+  useEffect(() => bring(chosen), [chosen]);
+  useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
 
   // The columns' own grid, the same in every window: each column, with a little more room before each zone.
   const template = cols.map((c) => (c.first ? `${ZONE_GAP}px ${COL}px` : `${COL}px`)).join(' ');
@@ -660,11 +689,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   };
   const tops = rows.filter((r) => r.section === 'try');
   const title = trying ? WORDS.theStack : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
-  const line = trying
-    ? tops.length > 0
-      ? WORDS.willGoOnTop(tops.map((r) => r.name).join(', '))
-      : WORDS.willChange(rows.filter((r) => r.edit).map((r) => r.name).join(', '))
-    : WORDS.stackLine;
+  const line = trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;

@@ -384,3 +384,37 @@ export function placeFor(site: Pick<Site, 'strips'>, strip: number | null): stri
   if (!s) return null;
   return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
 }
+
+export interface TryLineWords {
+  /** A look on every place of the house: the one case "everything" is said of (S9). */
+  overAll: (name: string) => string;
+  /** A look on part of the house, and what is on there now that it goes on top of. */
+  over: (name: string, place: string, under: readonly string[]) => string;
+  /** A look on part of the house where nothing is on now. */
+  alone: (name: string, place: string) => string;
+  /** Looks already on that change in their place. */
+  change: (names: string) => string;
+}
+
+/**
+ * tryLine is the stack's heading while something is being tried on (S9): for each new look, the place it will go on
+ * and what is on there now that it goes on top of, by name; "everything" only of a look on every place; then the
+ * looks already on that will change in their place. From the rows' bars (structure, not light, as the result row
+ * is): a look on the house is under a new look where their bars share a column.
+ */
+export function tryLine(rows: readonly Row[], w: TryLineWords): string {
+  const inBar = (c: Cell) => c.mark !== 'empty' && c.mark !== 'gap';
+  const house = rows.filter((r) => r.section === 'house');
+  const parts: string[] = [];
+  for (const t of rows.filter((r) => r.section === 'try')) {
+    if (t.cells.length > 0 && t.cells.every(inBar)) {
+      parts.push(w.overAll(t.name));
+      continue;
+    }
+    const under = house.filter((h) => h.cells.some((c, i) => inBar(c) && t.cells[i] !== undefined && inBar(t.cells[i] as Cell))).map((h) => h.name);
+    parts.push(under.length > 0 ? w.over(t.name, t.place, under) : w.alone(t.name, t.place));
+  }
+  const edits = rows.filter((r) => r.edit !== null && r.section === 'house').map((r) => r.name);
+  if (edits.length > 0) parts.push(w.change(edits.join(', ')));
+  return parts.join(' ');
+}

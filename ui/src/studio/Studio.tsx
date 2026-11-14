@@ -75,6 +75,7 @@ import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
 import { afterTakeOff } from './tookOff.ts';
 import { LightCard } from './LightCard.tsx';
+import { Sends } from './Sends.tsx';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -305,8 +306,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
     // What it goes on top of, two names at most and then a count: the stack below names them all (review 1, S1).
     const under = onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans })));
     barNotes.push(under.length > 2 ? WORDS.onTopOfMany(under[0] as string, under.length - 1, reading.place.name) : overLine(under.map((name) => ({ id: '', name, place: '' })), reading.place.name));
-    const others = items.filter((l) => !l.bar);
-    if (others.length > 0 && reading.look) barNotes.push(WORDS.withTryOn(others.map((l) => l.name).join(', ')));
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
@@ -620,6 +619,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               quiet={barQuiet}
               error={barError}
               notes={barNotes}
+              sends={<Sends tryon={shown} site={site} />}
               dark={barDark}
               thumb={thumbFor}
               placeLine={placeLine}

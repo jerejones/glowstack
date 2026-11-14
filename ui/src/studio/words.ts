@@ -28,8 +28,14 @@ export const WORDS = {
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   theStack: 'The stack',
-  willGoOnTop: (name: string) => `${name} will go on top of everything and cover it.`,
-  willChange: (name: string) => `${name} will change in its place.`,
+  /** The stack's heading while trying on (S9; stack.ts tryLine): the place, and what is on there now, by name. */
+  tryLine: {
+    overAll: (name: string) => `${name} will go on top of everything and cover it.`,
+    over: (name: string, place: string, under: readonly string[]) =>
+      `${name} will go on ${place}, on top of ${under.length > 2 ? `${under[0]} and ${under.length - 1} more` : under.join(' and ')} there.`,
+    alone: (name: string, place: string) => `${name} will go on ${place}, where nothing else is on.`,
+    change: (names: string) => `${names} will change in its place.`,
+  },
   onTheHouseNowCap: 'On the house now',
   houseShows: 'The house shows',
   afterPutOn: 'After you put it on',
@@ -90,7 +96,6 @@ export const WORDS = {
   barNotShown: "We couldn't confirm this screen is showing that. Type on, or press Escape.",
   barUnconfirmed: "We couldn't confirm that went through. The house and the stack show what is on now.",
   choose: 'choose',
-  withTryOn: (names: string) => `With ${names}, which you are trying on: Enter puts them all on.`,
   quickLine: 'A quick light, on top of everything',
   aGroup: 'A group',
   aZone: 'A zone',
@@ -115,6 +120,13 @@ export const WORDS = {
   /** The panel's travel (D6). */
   travels: 'Travels',
   /** A travel moved by hand (an inline mapping), said once (S40); where it is, under it (S2). */
+  /** What Put on sends, beside it (S5, S7; studio/sends.ts). */
+  sends: {
+    head: (n: number) => (n === 1 ? 'Put on sends this:' : `Put on sends these ${n}:`),
+    change: (name: string, place: string) => `Change ${name} on ${place}`,
+    put: (name: string, place: string) => `${name} on ${place}`,
+    time: (words: string) => ` · ${words}`,
+  },
   movedByHand: 'Moved by hand',
   /** Waits that are not this screen's change (S4: every wait says for what, and none is left that cannot end). */
   waitForPicture: 'Wait for the house to be drawn.',

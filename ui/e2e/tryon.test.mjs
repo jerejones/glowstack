@@ -1380,6 +1380,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         await ready();
         assert.equal(counted('tryon.put_on', 0), putsBefore, 'the Enter pressed while it was held put nothing on, and was not kept');
         assert.match(await reads(), /^Put Hearth glow on Porch rail/);
+        // S5 (FX2): everything Enter sends is listed above the button, each look by name with its place, whole and in
+        // view (the foot never gives way): the row's edit, waiting from before, and the typed look.
+        const list = await page.locator('[data-command-panel] [data-sends]').evaluate((e) => {
+          const p = e.closest('[data-command-panel]').getBoundingClientRect();
+          const r = e.getBoundingClientRect();
+          return { n: e.getAttribute('data-sends'), text: e.innerText, whole: r.top >= p.top && r.bottom <= p.bottom && r.bottom <= innerHeight && r.height > 0 };
+        });
+        assert.equal(list.n, '2', `two looks listed: ${JSON.stringify(list)}`);
+        assert.ok(list.text.startsWith('Put on sends these 2:') && list.text.includes(`Change ${edited.name} on `) && list.text.includes('Hearth glow on Porch rail'), `each by name and place: ${JSON.stringify(list)}`);
+        assert.ok(list.whole, `the list is whole inside the bar's panel and the window: ${JSON.stringify(list)}`);
+        // S9 (FX2): the stack's heading names the place the typed look goes on, never "everything" for one place, and
+        // says the edit changes in its place.
+        const heading = await page.locator('[data-stack] header [data-shrinks]').innerText();
+        assert.match(heading, /^Hearth glow will go on Porch rail, (on top of .+ there|where nothing else is on)\. .+ will change in its place\.$/, `the try-on heading: ${heading}`);
         const atEnter = sent.length;
         await page.keyboard.press('Enter');
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
@@ -1388,7 +1402,6 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual([both[0].preset, both[0].target], ['hearth-glow', 'porch-rail'], 'the typed look, on top');
         assert.notEqual(both.find((l) => l.id === second.id)?.params?.brightness, beforeBar.find((l) => l.id === second.id)?.params?.brightness, 'and the edit, with it');
         assert.deepEqual([counted('tryon.put_on', atEnter), counted('tryon.start', sentBefore), counted('tryon.add', sentBefore), counted('quick_light', sentBefore)], [1, 0, 0, 0], 'one Put on, no start');
-        void edited;
         await blur();
         const bothUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
         await page.keyboard.press('Control+z');

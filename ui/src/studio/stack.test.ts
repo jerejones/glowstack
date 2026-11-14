@@ -152,3 +152,23 @@ test('a look dropped on a strip goes on the smallest named place that holds the 
   assert.equal(placeFor({ strips }, 9), null, 'no such strip');
 });
 
+
+// S9: the heading while trying on names the place a new look goes on and what is on there now; "everything" only of a
+// look on every place; an edit is said to change in its place. From the bars: shares a column means under it.
+test('the try-on heading names its place and what it goes on top of there (S9)', async () => {
+  const { tryLine } = await import('./stack.ts');
+  const { WORDS } = await import('./words.ts');
+  const cell = (m: string) => ({ mark: m, part: false }) as never;
+  const row = (key: string, name: string, place: string, section: 'try' | 'house', marks: string[], edit = false) =>
+    ({ key, id: section === 'house' ? key : null, name, place, section, edit: edit ? ({} as never) : null, cells: marks.map(cell) }) as never;
+  const ember = row('h1', 'Ember', 'Shed', 'house', ['lit', 'lit', 'empty', 'empty']);
+  const tide = row('h2', 'Tide breath', 'Fence', 'house', ['empty', 'empty', 'lit', 'covered']);
+  const rows: [string, never[], string][] = [
+    ['everything', [row('t', 'White', 'Everything', 'try', ['lit', 'lit', 'lit', 'hatched']), ember], 'White will go on top of everything and cover it.'],
+    ['one place, over one look', [row('t', 'White', 'Porch', 'try', ['empty', 'lit', 'empty', 'empty']), ember, tide], 'White will go on Porch, on top of Ember there.'],
+    ['nothing there', [row('t', 'White', 'Gate', 'try', ['empty', 'empty', 'empty', 'empty']), ember], 'White will go on Gate, where nothing else is on.'],
+    ['over two, a gap not counted', [row('t', 'White', 'Shed and Fence', 'try', ['lit', 'gap', 'empty', 'lit']), ember, tide], 'White will go on Shed and Fence, on top of Ember and Tide breath there.'],
+    ['a new look and an edit', [row('t', 'White', 'Porch', 'try', ['empty', 'lit', 'empty', 'empty']), row('h1', 'Ember', 'Shed', 'house', ['lit', 'lit', 'empty', 'empty'], true)], 'White will go on Porch, on top of Ember there. Ember will change in its place.'],
+  ];
+  for (const [name, rs, want] of rows) assert.equal(tryLine(rs as never, WORDS.tryLine), want, name);
+});

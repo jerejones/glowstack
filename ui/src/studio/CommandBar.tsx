@@ -244,6 +244,8 @@ export interface BarPanelProps {
   error: string | null;
   /** Lines under the reading: what it goes on top of, what is waiting with it. */
   notes: readonly string[];
+  /** What Put on sends (studio/Sends.tsx), shown above the warm button, in the foot that never gives way (S5). */
+  sends?: ReactNode;
   /** The dimmers at 0% that keep the reading's place dark (O2). */
   dark: readonly RaisedDimmer[];
   /** Each look's picture, by id. */
@@ -281,7 +283,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -395,6 +397,9 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
             </Button>
           </div>
         )}
+        {/* Everything Put on sends, the bar's look and what was waiting before it, in full above the button: the foot
+            never scrolls or gives way, so nothing it sends is out of view (S5). */}
+        {warm && sends}
         {words !== null && (
           <span data-bar-button>
             <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
