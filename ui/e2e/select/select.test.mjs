@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, IO, keep, lanes, line, merged, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1089,6 +1089,45 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the lanes end a file that makes no progress, naming the test in flight; a slow file that is working is left alone', { timeout: 60_000 }, async () => {
+  // WP20: a browser case awaited a loop that never ended and held the machine's one end-to-end slot for 19 minutes.
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-stall-'));
+  try {
+    const write = (name, body) => {
+      writeFileSync(join(dir, name), "import { test, describe } from 'node:test';\n" + body);
+      return relative(repo, join(dir, name));
+    };
+    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => {});\n  test('waits for an end', async () => { setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
+    // Slow, silent between its steps for well under the bound, and slower in all than the bound: working.
+    const slow = write('slow.test.mjs', "test('steps', async (t) => {\n  for (let i = 0; i < 8; i++) await t.test(`step ${i}`, () => new Promise((ok) => setTimeout(ok, 250)));\n});");
+    const results = join(dir, 'results.jsonl');
+    const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+    const printed = [];
+    const t0 = Date.now();
+    const { worst, launched } = await lanes([stuck, slow], 2, envOf, results, (b) => printed.push(String(b)), { stall: 1200 });
+    assert.ok(Date.now() - t0 < 20_000, 'the stuck file was ended, not waited out');
+    assert.equal(worst, 1, 'a stalled file is a failure, not an interruption');
+    assert.deepEqual(launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
+    assert.ok(launched.get(stuck).stalled.seconds >= 1);
+    assert.deepEqual(launched.get(slow), { code: 0, signal: null }, 'two seconds of work, never 1.2 s without a step');
+    assert.match(printed.join(''), /stuck\.test\.mjs made no progress for \d+ s with "the editor" › "waits for an end" in flight; ended it/);
+    const { passed: ok, problems } = account(readFileSync(results, 'utf8'), [stuck, slow], { launched });
+    assert.deepEqual(ok, [slow]);
+    assert.ok(problems.some((p) => /stuck: made no progress for \d+ s with "the editor" › "waits for an end" in flight; ended it/.test(p)), problems.join('\n'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(STALL_MS, 300_000);
+});
+
+test('inFlight names the tests taken up and not finished, outermost first', () => {
+  const l = (type, name, nesting) => JSON.stringify({ type, name, nesting });
+  assert.deepEqual(inFlight([l('test:dequeue', 'a', 0), l('test:dequeue', 'b', 1), l('test:complete', 'b', 1), l('test:dequeue', 'c', 1), 'not json'].join('\n')), ['a', 'c']);
+  assert.deepEqual(inFlight([l('test:dequeue', 'a', 0), l('test:complete', 'a', 0)].join('\n')), []);
+  assert.deepEqual(inFlight(''), []);
 });
 
 test('the sweep passes only if it measured every route it had to, and a full run every route listed', () => {

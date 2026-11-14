@@ -603,7 +603,8 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     if (launched && !run) mine.push('was never started');
     else if (!r.events) mine.push('reported nothing');
     else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.map(said).join('; ')})` : ''}`);
-    if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
+    if (run?.stalled) mine.push(`made no progress for ${run.stalled.seconds} s with ${run.stalled.inFlight.length ? run.stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight; ended it`);
+    else if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
       for (const s of r.skips) {
         if (s.kind === 'suite') mine.push(`skipped ${said(s)}: a full run refuses a skipped suite, whatever its reason`);
@@ -665,8 +666,18 @@ export function fingerprint() {
  * exit code (128 for a signal) and, for each file started, its { code,
  * signal }. jobs must be a whole number of at least 1, and the queue must
  * be empty when the lanes finish; either else throws.
+ *
+ * The watchdog: a file that makes no progress for stall ms (STALL_MS) is
+ * ended, every process under its node --test sent SIGTERM and, 10 s on,
+ * SIGKILL; it counts as a failure (worst 1, not an interruption), and its
+ * launched entry says so: { code: 1, signal: null, stalled: { seconds,
+ * inFlight } }, inFlight naming the tests taken up and not finished,
+ * outermost first. Progress is a byte of its output or a line of its
+ * reporter's (a test taken up or finished), so a slow file that is
+ * working is never ended: only one whose test in flight waits, silent,
+ * on something that never comes.
  */
-export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b)) {
+export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS } = {}) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
   const queue = [...files];
   const launched = new Map();
@@ -678,9 +689,24 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
     const child = spawn(process.execPath, ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout',
       `--test-reporter=${join(import.meta.dirname, 'results.mjs')}`, `--test-reporter-destination=${out}`, f], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks = [];
-    child.stdout.on('data', (c) => chunks.push(c));
-    child.stderr.on('data', (c) => chunks.push(c));
+    let moved = Date.now();
+    let size = -1;
+    let stalled = null;
+    child.stdout.on('data', (c) => { chunks.push(c); moved = Date.now(); });
+    child.stderr.on('data', (c) => { chunks.push(c); moved = Date.now(); });
+    const watch = setInterval(() => {
+      let now = -1;
+      try { now = statSync(out).size; } catch {}
+      if (now !== size) { size = now; moved = Date.now(); }
+      if (stalled || Date.now() - moved < stall) return;
+      stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(existsSync(out) ? readFileSync(out, 'utf8') : '') };
+      const tree = descendants(child.pid);
+      for (const pid of tree) { try { process.kill(pid, 'SIGTERM'); } catch {} }
+      setTimeout(() => { for (const pid of tree) { try { process.kill(pid, 'SIGKILL'); } catch {} } }, 10_000).unref();
+    }, Math.max(10, Math.min(5000, stall / 4)));
     child.on('close', (c, sig) => {
+      clearInterval(watch);
+      if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} made no progress for ${stalled.seconds} s with ${stalled.inFlight.length ? stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight; ended it\n`));
       print(Buffer.concat(chunks));
       // Each line is the file's whose lane it is: node names a test's file by where test() was called,
       // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
@@ -688,8 +714,13 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
       try { lines = existsSync(out) ? readFileSync(out, 'utf8') : ''; } catch {}
       const mine = lines.split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
       try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
-      launched.set(f, { code: c, signal: sig });
-      worst = Math.max(worst, sig ? 128 : c ?? 128);
+      if (stalled) {
+        launched.set(f, { code: 1, signal: null, stalled });
+        worst = Math.max(worst, 1);
+      } else {
+        launched.set(f, { code: c, signal: sig });
+        worst = Math.max(worst, sig ? 128 : c ?? 128);
+      }
       ok();
     });
   });
@@ -699,6 +730,49 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
   }));
   if (queue.length || launched.size !== new Set(files).size) throw new Error(`lanes: ${queue.length} files left in the queue, ${launched.size} of ${files.length} started`);
   return { worst, launched };
+}
+
+/**
+ * STALL_MS is how long a file may go without progress (lanes). The longest
+ * one test has gone silent in a correct run is the sweep's single test,
+ * 124 s for 1,344 screens with two other files running beside it; five
+ * minutes is more than twice that, and a test that is working prints or
+ * finishes its subtests long before it. A file can be slow for as long as
+ * it likes: what this bounds is silence, not time.
+ */
+export const STALL_MS = 300_000;
+
+/** inFlight reads a reporter's lines (results.mjs): the tests taken up and not finished, outermost first. */
+export function inFlight(lines) {
+  const open = [];
+  for (const text of lines.split('\n').filter(Boolean)) {
+    let e;
+    try { e = JSON.parse(text); } catch { continue; }
+    if (e.nesting === 0 && e.file && typeof e.name === 'string' && resolve(ROOT, e.name) === e.file) continue; // the file's own entry
+    if (e.type === 'test:dequeue') open.push({ name: String(e.name), nesting: e.nesting });
+    else if (e.type === 'test:complete') {
+      const i = open.findLastIndex((o) => o.name === String(e.name) && o.nesting === e.nesting);
+      if (i >= 0) open.splice(i, 1);
+    }
+  }
+  return open.sort((a, b) => a.nesting - b.nesting).map((o) => o.name);
+}
+
+/** descendants lists every process under pid, deepest first (ps, as on Linux and macOS). */
+function descendants(pid) {
+  let table = '';
+  try { table = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }); } catch { return [pid]; }
+  const kids = new Map();
+  for (const l of table.split('\n')) {
+    const [c, p] = l.trim().split(/\s+/).map(Number);
+    if (!c) continue;
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p).push(c);
+  }
+  const all = [];
+  const walk = (p) => { for (const c of kids.get(p) ?? []) { walk(c); all.push(c); } };
+  walk(pid);
+  return [...all, pid];
 }
 
 /** timer notes how long each phase took. */

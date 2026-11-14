@@ -46,6 +46,22 @@ async function topics(url) {
 }
 
 // Its tests share the browser, each with a server of its own: they run side by side.
+
+// zoomToEnd presses the editor's zoom until the timeline's scale stops changing: the zoom stays pressable at its
+// ends (review 1, S7), so the end is where a press changes nothing. Bounded: past 40 presses it fails, naming it.
+async function zoomToEnd(page, name) {
+  const pps = () => page.locator('[data-timeline]').getAttribute('data-pps');
+  let was = await pps();
+  for (let i = 0; i < 40; i++) {
+    await page.getByRole('button', { name }).click();
+    await page.waitForFunction((w) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') !== w, was, { timeout: 1000 }).catch(() => {});
+    const now = await pps();
+    if (now === was) return;
+    was = now;
+  }
+  assert.fail(`${name}: the timeline's scale still changed after 40 presses`);
+}
+
 describe('the try-on', { concurrency: 16 }, () => {
   const pw = playwright();
   const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -2814,7 +2830,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.setViewportSize({ width: w, height: h });
         await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
         for (const deepest of [false, true]) {
-          if (deepest) while (await page.getByRole('button', { name: 'Zoom in' }).isEnabled()) await page.getByRole('button', { name: 'Zoom in' }).click();
+          if (deepest) await zoomToEnd(page, 'Zoom in');
           const g = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
             const cues = [...document.querySelectorAll('[data-cue-box]')].map((e) => ({ key: e.getAttribute('data-cue-box'), r: e.getBoundingClientRect(), plate: e.querySelector('[data-plate]')?.getBoundingClientRect() ?? null }));
             const over = [];
@@ -2831,7 +2847,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.deepEqual(g.out, [], `${at}: names leave their cues`);
           assert.equal(g.rows, 1 + site.zones.length, `${at}: Everything and a row per zone`);
           assert.equal(g.scrolls, false, `${at}: the page scrolls`);
-          if (deepest) while (await page.getByRole('button', { name: 'Zoom out' }).isEnabled()) await page.getByRole('button', { name: 'Zoom out' }).click();
+          if (deepest) await zoomToEnd(page, 'Zoom out');
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 });
