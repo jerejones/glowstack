@@ -24,10 +24,12 @@ import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { Badge } from './Badge.tsx';
+import { useClaim } from '../../phone/claim.ts';
+import type { Health } from '../health.ts';
 import { STATE_ORDER, STATE_WORDS, stateLineFor, type State } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';
 import { useWiring } from './useWiring.ts';
-import { card, fedBy, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
+import { card, fedBy, type Corners, inks, placeOf, stripName, unassignedOf, type CardLine, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -78,7 +80,19 @@ export function WiringLegend({ unassigned, states }: { unassigned: boolean; stat
   );
 }
 
-function StripRow({ site, strip, open, onToggle, lines }: { site: Site; strip: number; open: boolean; onToggle: () => void; lines: CardLine[] }) {
+/**
+ * StripCard is a strip's technical card. Its "Showing now" is the server's
+ * light path for the strip (useClaim: one GET why?strip= while the card is
+ * on screen, asked again when the house, the measured power or a strip's
+ * state changes), never worked out here. One card per strip: keyed by it.
+ */
+export function StripCard({ site, strip, health, progress }: { site: Site; strip: number; health: Health | null; progress: readonly Corners[] | null }) {
+  const id = site.strips?.[strip]?.id;
+  const claim = useClaim(id ? `strip=${encodeURIComponent(id)}` : null);
+  return <CardLines lines={card(site, strip, claim, health, progress)} />;
+}
+
+function StripRow({ site, strip, open, onToggle, health, progress }: { site: Site; strip: number; open: boolean; onToggle: () => void; health: Health | null; progress: readonly Corners[] | null }) {
   const s = site.strips?.[strip];
   const fed = fedBy(site, strip);
   return (
@@ -95,7 +109,7 @@ function StripRow({ site, strip, open, onToggle, lines }: { site: Site; strip: n
       </Button>
       {open && (
         <div className={styles.card}>
-          <CardLines lines={lines} />
+          <StripCard key={strip} site={site} strip={strip} health={health} progress={progress} />
         </div>
       )}
     </li>
@@ -103,7 +117,7 @@ function StripRow({ site, strip, open, onToggle, lines }: { site: Site; strip: n
 }
 
 export function PhoneWiring({ query }: { query: { controller?: string; strip?: string } }) {
-  const { site, health, now: clock, looks, controllers, colors, progress } = useWiring();
+  const { site, health, now: clock, controllers, colors, progress } = useWiring();
   const [side, setSide] = useState<'front' | 'back'>('front');
   const [stage, setStage] = useState<StageAPI | null>(null);
   // What is open: a controller (or the unassigned row, ''), and a strip inside it. The address opens them first.
@@ -188,7 +202,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
                 <ul className={styles.rows}>
                   {c.strips.length === 0 && <li className={cx(text.b, styles.none)}>It feeds no strip yet.</li>}
                   {c.strips.map((k) => (
-                    <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health, progress)}
+                    <StripRow key={k} site={site} strip={k} open={now.strip === k} health={health} progress={progress}
                       onToggle={() => setOpen({ controller: c.id, strip: now.strip === k ? null : k })} />
                   ))}
                 </ul>
@@ -209,7 +223,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
             {now.controller === '' && (
               <ul className={styles.rows}>
                 {unassigned.map((k) => (
-                  <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health, progress)}
+                  <StripRow key={k} site={site} strip={k} open={now.strip === k} health={health} progress={progress}
                     onToggle={() => setOpen({ controller: '', strip: now.strip === k ? null : k })} />
                 ))}
               </ul>

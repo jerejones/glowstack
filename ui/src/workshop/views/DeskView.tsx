@@ -30,17 +30,17 @@ import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
 import { stateLineFor } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';
-import { CardLines, openFor, WiringLegend, WIRING } from './PhoneWiring.tsx';
+import { openFor, StripCard, WiringLegend, WIRING } from './PhoneWiring.tsx';
 import { useViewKeys } from './useViewKeys.ts';
 import { useWiring } from './useWiring.ts';
-import { card, inks, stripName, unassignedOf } from './wiring.ts';
+import { inks, stripName, unassignedOf } from './wiring.ts';
 import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 export default function DeskView({ title, query }: { title: string; query: { controller?: string; strip?: string } }) {
-  const { site, health, now, looks, controllers, colors, progress } = useWiring();
+  const { site, health, now, controllers, colors, progress } = useWiring();
   const asked = site ? openFor(site, controllers, query) : { controller: null, strip: null };
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [kept, setKept] = useState<number | null | undefined>(undefined);
@@ -130,7 +130,7 @@ export default function DeskView({ title, query }: { title: string; query: { con
               <>
                 <span className={text.cap}>{heading}</span>
                 <h2 className={cx(text.h, styles.cardName)}>{stripName(site, shown)}</h2>
-                <CardLines lines={card(site, shown, looks, health, progress)} />
+                <StripCard key={shown} site={site} strip={shown} health={health} progress={progress} />
               </>
             ) : (
               <p className={cx(text.m, styles.cardIdle)}>Point at a strip on either house, or walk them with the arrow keys, to see what feeds it.</p>

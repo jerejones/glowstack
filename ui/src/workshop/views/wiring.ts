@@ -21,9 +21,9 @@
 //
 // Nothing here changes the lights: a pick in a view chooses what to show.
 
-import type { HouseLook, Site } from '../../api/types.gen.ts';
+import type { Site } from '../../api/types.gen.ts';
+import type { Claim } from '../../phone/claim.ts';
 import type { Ink } from '../../house/frame.ts';
-import { percent } from '../../app/tonight.ts';
 import type { ControllerHealth, Health, State } from '../health.ts';
 
 /** How many controller colors there are; past that they repeat, and the number tells them apart. */
@@ -153,31 +153,29 @@ export function placeOf(site: Site, strip: number): string {
   return [place, zone].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ') || 'In no place';
 }
 
-/** sentTo names the looks on the house whose lights reach a strip's, top first: "Red comet, at 80%", "Warm white, at 100%, and 2 more under it", or null for none. What Glowstack sends it, which is what it shows only while its controller answers. */
-export function sentTo(looks: readonly HouseLook[], s: Pick<SiteStrip, 'first' | 'last'>): string | null {
-  const on = looks.filter((l) => (l.place.spans ?? []).some(([a, b]) => a <= s.last && b >= s.first));
-  if (on.length === 0) return null;
-  const first = on[0]!;
-  const level = percent(first.brightness);
-  return on.length === 1 ? `${first.name}, at ${level}` : `${first.name}, at ${level}, and ${on.length - 1} more under it`;
-}
-
 /**
- * showingNowLine is the card's "Showing now": what Glowstack sends a strip,
- * said as what shows only where that is known. A strip not wired yet shows
- * nothing. A strip whose controller does not answer has its light state
- * unknown (it may be showing frames, holding the last one or its own
- * fallback): that is said, and what is sent is said as sent. A strip that
- * needs repair or replacing says so, and what is sent to it; its condition
- * does not show that every light is out.
+ * showingNowLine is the card's "Showing now" (WP15 review 2, M1): what the
+ * server's light path for the strip says now (WP2's measured claim, GET
+ * why?strip=, the phone's "Why is it dark?"), never worked out here. Lit
+ * lights are counted, a look named as showing only where the server says
+ * so, and what holds the light back is the server's own sentence (a dimmer
+ * at 0%, the power limit, a look above, nothing sent). A strip not wired
+ * yet shows nothing; a controller that does not answer leaves its light
+ * state unknown; while the answer is not for the house as it is now, the
+ * card is checking.
  */
-export function showingNowLine(s: Pick<SiteStrip, 'first' | 'last' | 'condition'>, looks: readonly HouseLook[], ctl: { light_unknown?: boolean } | undefined): CardLine {
-  if (s.condition === 'not_wired') return { label: 'Showing now', value: 'Nothing. It is not wired yet' };
-  const sent = sentTo(looks, s);
-  const sentWords = sent ? `Glowstack is sending it ${sent}` : 'Glowstack is sending it nothing';
-  if (ctl?.light_unknown) return { label: 'Showing now', value: 'Light state unknown', more: `Its controller is not answering. ${sentWords}.` };
-  if (s.condition !== 'working') return { label: 'Showing now', value: s.condition === 'repair' ? 'It needs repair' : 'It is to be replaced', more: `${sentWords}.` };
-  return { label: 'Showing now', value: sent ?? 'Nothing is on it' };
+export function showingNowLine(s: Pick<SiteStrip, 'condition'>, claim: Claim, ctl: { light_unknown?: boolean } | undefined): CardLine {
+  const label = 'Showing now';
+  if (s.condition === 'not_wired') return { label, value: 'Nothing. It is not wired yet' };
+  if (claim.kind === 'checking') return { label, value: 'Checking…', more: 'What it shows is not known: the house has changed since it was last measured.' };
+  if (claim.kind !== 'ok') return { label, value: 'Not known', more: 'Glowstack did not say what it shows.' };
+  const w = claim.why;
+  const says = w.says || undefined;
+  if (ctl?.light_unknown || w.shows === 'unknown') return { label, value: 'Light state unknown', ...(says ? { more: says } : {}) };
+  if (w.shows === 'none') return { label, value: 'None of its lights is lit', ...(says ? { more: says } : {}) };
+  const top = (w.looks ?? []).find((l) => l.shows === 'all' || l.shows === 'part');
+  const lit = `${n(w.lit)} of ${n(w.lights)} lights lit`;
+  return { label, value: top ? `${top.name} · ${lit}` : lit, ...(says ? { more: says } : {}) };
 }
 
 export interface CardLine {
@@ -232,7 +230,7 @@ export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined): 
  * Power and Showing now (the design's six). A strip no controller feeds
  * reads "No controller yet". Every light number says what it counts from.
  */
-export function card(site: Site, strip: number, looks: readonly HouseLook[], health: Health | null, progress: readonly Corners[] | null = null): CardLine[] {
+export function card(site: Site, strip: number, claim: Claim, health: Health | null, progress: readonly Corners[] | null = null): CardLine[] {
   const s = site.strips?.[strip];
   if (!s) return [];
   const fed = fedBy(site, strip);
@@ -253,7 +251,7 @@ export function card(site: Site, strip: number, looks: readonly HouseLook[], hea
   lines.push({ label: 'Lights', value: `${n(s.lights)} · ${CONDITION[s.condition]}` });
   lines.push(cornersLine(s, progress));
   lines.push(...powerLines(fed, ctl));
-  lines.push(showingNowLine(s, looks, ctl));
+  lines.push(showingNowLine(s, claim, ctl));
   return lines;
 }
 

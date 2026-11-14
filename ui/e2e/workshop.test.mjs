@@ -17,7 +17,8 @@
 // command it sends, controller.mark_off, is a note (and is put back).
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, goto, playwright, startGlowstack } from './harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { chrome, glowctlBin, goto, playwright, startGlowstack } from './harness.mjs';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -231,6 +232,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(errors, []);
     } finally {
       await desk.ctx.close();
+    }
+  });
+
+  test('review 2, M1: with the whole house at 0%, a strip\'s card says what the light path says, not the look at its own brightness', { skip }, async () => {
+    const glowctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { encoding: 'utf8' });
+    glowctl('push', '--id', 'e2e-hearth', 'porch-rail-west', 'hearth-glow', 'fade_in=0');
+    glowctl('bri', '0');
+    const { page, ctx, errors } = await open(PHONE, 'workshop/views/wiring?strip=porch-rail-west');
+    try {
+      const card = page.locator('[data-strip="porch-rail-west"]');
+      // Wait on the answer itself: the line leaves "Checking…" once the light path answers for the house as it is.
+      await page.waitForFunction(() => {
+        const t = document.querySelector('[data-strip="porch-rail-west"]')?.innerText ?? '';
+        return /Showing now\n(?!Checking)/.test(t);
+      });
+      const words = await card.innerText();
+      assert.match(words, /Showing now\nNone of its lights is lit\n[^\n]*Dimmers: the whole house is at 0%/);
+      assert.doesNotMatch(words, /Hearth glow, at|at 100%|sending it/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      glowctl('bri', '1');
+      glowctl('rm', 'e2e-hearth');
     }
   });
 });

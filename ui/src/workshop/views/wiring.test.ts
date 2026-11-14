@@ -4,9 +4,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { HouseLook, Site } from '../../api/types.gen.ts';
+import type { Site, Why } from '../../api/types.gen.ts';
+import type { Claim } from '../../phone/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
-import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, sentTo, showingNowLine, stripName, unassignedOf } from './wiring.ts';
+import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
   ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
@@ -76,18 +77,20 @@ test('strips that share a name are numbered in the house\'s order', () => {
   assert.equal(stripName(SITE, 0), 'Shed eave');
 });
 
+/** A light-path answer for a strip, as the server gives it (GET why?strip=). */
+const why = (w: Partial<Why>): Claim => ({ kind: 'ok', why: { gen: 0, version: 'v1', kind: 'strip', id: 'x', name: 'X', shows: 'none', says: '', looks: [], lights: 300, lit: 0, unknown: 0, first: 1, steps: [], dark_strips: [], unknown_strips: [], ...w } as Why });
+
 test('the technical card: Fed by first, its numbers labeled; a strip with no controller says so', () => {
-  const looks = [{ name: 'Red comet', brightness: 0.8, place: { spans: [[0, 10]] } }, { name: 'Warm white', brightness: 1, place: { spans: [[5, 950]] } }] as unknown as HouseLook[];
-  const c = card(SITE, 0, looks, null);
+  const claim = why({ shows: 'all', lit: 900, lights: 900, looks: [{ id: 'a', name: 'Red comet', lights: 900, lit: 900, unknown: 0, shows: 'all', text: '' }] });
+  const c = card(SITE, 0, claim, null);
   assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Corners', 'Power', 'Showing now'], 'the design\'s six, Fed by first');
   assert.equal(c[0]!.value, 'Shed low, output 1 and output 2');
   assert.equal(c[0]!.more, 'The controller’s lights 0 to 899 (its own numbers, from 0). Data comes in at its light 1 (the strip’s numbers, from 1).');
   assert.equal(c[1]!.value, 'Porch rail · Porch');
   assert.equal(c[2]!.value, '900 · working');
-  assert.equal(c.at(-1)!.value, 'Red comet, at 80%, and 1 more under it');
-  assert.equal(sentTo(looks, { first: 1000, last: 1100 }), null);
-  assert.match(card(SITE, 1, looks, null)[0]!.more!, /its light 300, the end its numbers end at/);
-  const none = card(SITE, 4, looks, null);
+  assert.equal(c.at(-1)!.value, 'Red comet · 900 of 900 lights lit');
+  assert.match(card(SITE, 1, claim, null)[0]!.more!, /its light 300, the end its numbers end at/);
+  const none = card(SITE, 4, claim, null);
   assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It is not wired yet']);
 });
 
@@ -103,22 +106,33 @@ test('badges are kept apart on screen: none covers another, each as near its con
   }
 });
 
-test('"Showing now" under each strip: what is sent, said as shown only where that is known (review 1, M1)', () => {
-  const looks = [{ name: 'Red comet', brightness: 0.8, place: { spans: [[0, 10]] } }] as unknown as HouseLook[];
-  const at = { first: 0, last: 20 };
-  const line = (condition: string, ctl?: { light_unknown?: boolean }) => {
-    const l = showingNowLine({ ...at, condition } as never, looks, ctl);
+test('"Showing now" is the server\'s light path for the strip, never worked out here (review 2, M1)', () => {
+  const working = { condition: 'working' } as never;
+  const line = (c: Claim, ctl?: { light_unknown?: boolean }) => {
+    const l = showingNowLine(working, c, ctl);
     return [l.value, l.more ?? null];
   };
-  assert.deepEqual(line('working', { light_unknown: false }), ['Red comet, at 80%', null], 'its controller answers: what is sent shows');
-  assert.deepEqual(line('working', { light_unknown: true }), ['Light state unknown', 'Its controller is not answering. Glowstack is sending it Red comet, at 80%.'], 'not answering: unknown, and what is sent said as sent');
-  assert.deepEqual(line('repair'), ['It needs repair', 'Glowstack is sending it Red comet, at 80%.'], 'a condition, not a claim that it is all dark');
-  assert.deepEqual(line('replace'), ['It is to be replaced', 'Glowstack is sending it Red comet, at 80%.']);
-  assert.deepEqual(line('not_wired'), ['Nothing. It is not wired yet', null]);
-  assert.deepEqual(showingNowLine({ first: 100, last: 120, condition: 'working' } as never, looks, undefined).value, 'Nothing is on it');
-  // Through the card, for a strip whose controller's light state is unknown.
-  const h = { controllers: [{ id: 'shed-low', light_unknown: true }] } as unknown as Health;
-  assert.equal(card(SITE, 0, looks, h).at(-1)!.value, 'Light state unknown');
+  const comet = { id: 'a', name: 'Red comet', lights: 300, unknown: 0, text: '' };
+  // Showing: the look the server says shows, and the lights it counts lit.
+  assert.deepEqual(line(why({ shows: 'part', lit: 120, looks: [{ ...comet, lit: 120, shows: 'part' }], says: '120 of its 300 lights are lit.' })), ['Red comet · 120 of 300 lights lit', '120 of its 300 lights are lit.']);
+  // A dimmer at 0%: nothing lit, and the step that holds it, in the server's words; no brightness of the look's.
+  const zero = line(why({ shows: 'none', looks: [{ ...comet, lit: 0, shows: 'none' }], says: 'None of its lights is lit. The light stops at one step: Dimmers: the whole house is at 0%.' }));
+  assert.deepEqual(zero, ['None of its lights is lit', 'None of its lights is lit. The light stops at one step: Dimmers: the whole house is at 0%.']);
+  assert.ok(!/\d+%, and|at 100%/.test(zero.join(' ')), 'never a look at its asked brightness');
+  // Held back by the power limit.
+  assert.deepEqual(line(why({ shows: 'part', lit: 300, looks: [{ ...comet, lit: 300, shows: 'part' }], says: 'The power limit is holding these lights back.' })), ['Red comet · 300 of 300 lights lit', 'The power limit is holding these lights back.']);
+  // Nothing on it.
+  assert.deepEqual(line(why({ shows: 'none', says: 'Nothing is on it.' })), ['None of its lights is lit', 'Nothing is on it.']);
+  // Not sent (output left out): the server's words, no look said to be sent.
+  assert.deepEqual(line(why({ shows: 'none', says: 'Glowstack is not sending to its controller.' })), ['None of its lights is lit', 'Glowstack is not sending to its controller.']);
+  // Its controller not answering: unknown, from health or from the server.
+  assert.deepEqual(line(why({ shows: 'unknown', says: 'Its controller is not answering, so what it shows is not known.' })), ['Light state unknown', 'Its controller is not answering, so what it shows is not known.']);
+  assert.deepEqual(line(why({ shows: 'all', lit: 300, looks: [{ ...comet, lit: 300, shows: 'all' }] }), { light_unknown: true })[0], 'Light state unknown');
+  // No answer for the house as it is: checking, never what it said before; a failure says so.
+  assert.equal(line({ kind: 'checking' })[0], 'Checking…');
+  assert.equal(line({ kind: 'failed' })[0], 'Not known');
+  // Not wired: nothing, whatever is asked.
+  assert.equal(showingNowLine({ condition: 'not_wired' } as never, { kind: 'checking' }, undefined).value, 'Nothing. It is not wired yet');
 });
 
 test('Corners from calibration: measured of how many, none on a straight strip, not known before the topic (review 1, S5)', () => {
@@ -126,7 +140,7 @@ test('Corners from calibration: measured of how many, none on a straight strip, 
   assert.equal(cornersLine({ id: 'shed-eave' }, progress).value, '2 of 5 measured');
   assert.equal(cornersLine({ id: 'hoop-a' }, progress).value, 'None: it is straight');
   assert.equal(cornersLine({ id: 'shed-eave' }, null).value, 'Not known yet');
-  assert.equal(card(SITE, 0, [], null, progress)[3]!.value, '2 of 5 measured');
+  assert.equal(card(SITE, 0, { kind: 'checking' }, null, progress)[3]!.value, '2 of 5 measured');
 });
 
 test('Power: a strip\'s own figure only where its outputs feed it alone; otherwise not measured, the output said as the output\'s', () => {
