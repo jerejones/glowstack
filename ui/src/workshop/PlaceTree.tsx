@@ -31,18 +31,30 @@ import { TextField } from '../kit/TextField.tsx';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { WholeList } from '../kit/WholeList.tsx';
 import { useSetting } from '../kit/useSetting.ts';
-import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, type Action, type Row, type Tree } from './places.ts';
-import { failed, useMoveSender } from './useMoveSender.ts';
+import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
+import { failed, useMoveSender, type Move } from './useMoveSender.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
 
-/** A group being made (group '') or changed: its name and places as typed and chosen here. */
+/** A group being made (group '') or changed: its name and places as typed and chosen here, and the group as it was shown when the editing began (null for a new one): what Save names (decision 19). */
 export interface GroupEdit {
   group: string;
   name: string;
   places: string[];
+  base: ShownGroup | null;
+}
+
+/**
+ * A name being typed for a place. It is kept by the page, by the place's id, outside every list's remount (review
+ * 1, M3): another screen's reorder ends a drag and draws the list again, and the text typed stays. was is the name
+ * shown when the field opened; order, its list's order then, so the field can say the list changed.
+ */
+export interface RenameDraft {
+  value: string;
+  was: string;
+  order: string | null;
 }
 
 export interface TreeContext {
@@ -57,13 +69,18 @@ export interface TreeContext {
   setEditing: (e: GroupEdit | null) => void;
   /** A zone's swatch: its color in the house's picture, by zone place id. */
   swatch: (id: string) => string | null;
+  /** Names being typed, by place id (they outlive a row's remount), and setting one (null: none). */
+  renames: ReadonlyMap<string, RenameDraft>;
+  setRename: (id: string, draft: RenameDraft | null) => void;
+  /** The place whose name field has the keyboard, so a remounted field takes it back. */
+  focus: { current: string | null };
 }
 
 /** The grip: a press on it drags the row along its list, and a drop sends place.move; a line shows only where it can land. */
-function Grip({ row, list, send, disabled, onLanding }: { row: Row; list: readonly string[]; send: ReturnType<typeof useMoveSender>; disabled: string | null; onLanding: (l: Landing | null) => void }) {
+function Grip({ row, list, order, send, disabled, onLanding }: { row: Row; list: readonly string[]; order: string[]; send: ReturnType<typeof useMoveSender>; disabled: string | null; onLanding: (l: Landing | null) => void }) {
   const { claim, touched, guard, report } = useGated({ disabled });
   const at = useRef<HTMLSpanElement>(null);
-  const setting = useSetting<string | null>(null, { release: true, send: (v, phase) => send(v, phase) });
+  const setting = useSetting<Move | null>(null, { release: true, send: (v, phase) => send(v, phase) });
   // The landing line, reported in the render (kit/shown.ts): an inert grip draws none.
   const land = report('landing', onLanding);
   const slotAt = (y: number): number | null => {
@@ -88,8 +105,9 @@ function Grip({ row, list, send, disabled, onLanding }: { row: Row; list: readon
       const slot = slotAt(p.y);
       const lands = slot === null ? null : dropAt(list, row.id, slot);
       if (a === 'tap') return { effects: [{ do: 'view', view: null }] };
-      if (a === 'end') return { effects: [{ do: 'view', view: null }, ...(lands ? [{ do: 'give' as const, value: lands.before, end: true }] : [])] };
-      return { effects: [{ do: 'view', view: lands ? slot : null }, { do: 'give', value: lands?.before ?? null, end: false }] };
+      const move = lands ? { before: lands.before, expect: order } : null;
+      if (a === 'end') return { effects: [{ do: 'view', view: null }, ...(move ? [{ do: 'give' as const, value: move, end: true }] : [])] };
+      return { effects: [{ do: 'view', view: lands ? slot : null }, { do: 'give', value: move, end: false }] };
     },
   });
   return (
@@ -126,11 +144,19 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const off = lights.live ? null : lights.reason;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [renaming, setRenaming] = useState<{ value: string; was: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const send = useMoveSender(setError);
-  const setting = useSetting<string | null>(null, { send: (v, phase) => send(v, phase) });
+  const setting = useSetting<Move | null>(null, { send: (v, phase) => send(v, phase) });
   const { tree, site, editing } = ctx;
+  // Its kind's order as this screen shows it now: what a move names (decision 19).
+  const order = siblingsOf(site, id) ?? [];
+  const renaming = ctx.renames.get(id) ?? null;
+  const setRenaming = (d: RenameDraft | null) => ctx.setRename(id, d);
+  const field = useRef<HTMLInputElement>(null);
+  // A field remounted under the keyboard (another screen's reorder) takes the keyboard back, its text kept.
+  useEffect(() => {
+    if (renaming && ctx.focus.current === id) field.current?.focus();
+  }, []);
   const strip = row.kind === 'strip';
   const answered = (p: Promise<Outcome>, done?: () => void) => {
     setBusy(true);
@@ -144,30 +170,36 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   };
   const run = (a: Action) => {
     setError(null);
-    if (a === 'rename') setRenaming({ value: row.name, was: row.name });
+    if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null });
     else if (a === 'up' || a === 'down') {
       const to = moveTo(tree, row, a);
-      if (to) setting.complete(to.before);
-    } else if (a === 'config-name') answered(act('place.rename', { place: id, name: '' }).outcome);
+      if (to) setting.complete({ before: to.before, expect: order });
+    } else if (a === 'config-name') answered(act('place.rename', { place: id, name: '', expect: row.name }).outcome);
     else if (a === 'delete') setAsking(true);
     else if (a === 'change') {
-      const g = site.groups?.find((x) => x.id === id);
-      if (g) ctx.setEditing({ group: g.id, name: g.name, places: [...(g.places ?? [])] });
-    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id] });
+      const g = shownGroup(site, id);
+      if (g) ctx.setEditing({ group: id, name: g.name, places: [...g.places], base: g });
+    } else if (a === 'new-group') ctx.setEditing({ group: '', name: '', places: [id], base: null });
     else if (a.startsWith('add:')) {
-      const g = site.groups?.find((x) => x.id === a.slice(4));
-      if (g) answered(act('place.group', { place: g.id, name: g.name, places: [...(g.places ?? []).filter((p) => p !== id), id] }).outcome);
+      // The group as its menu item shows it now: "Add to {group}" names it whole.
+      const g = shownGroup(site, a.slice(4));
+      if (g) answered(act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
     }
   };
   const menu = menuOf(row, tree);
   const inGroup = editing?.places.includes(id) ?? false;
   const canJoin = row.kind === 'zone' || row.kind === 'place';
   const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
-  // Renamed on another screen while the field is open: the field stays, and Save writes this one.
-  const elsewhere = renaming && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen` : null;
+  // Renamed on another screen while the field is open: the field stays and says so, and Save, pressed with that
+  // shown, names the name shown now. Reordered on another screen: the text typed stays, and the field says so.
+  const elsewhere = renaming && renaming.was !== row.name && row.name !== renaming.value.trim() ? `Renamed to ${row.name} on another screen. Save gives it your name instead.` : null;
+  const reordered = renaming && renaming.order !== null && row.list && renaming.order !== JSON.stringify(tree.lists[row.list] ?? []) ? 'The order of this list changed on another screen. What you typed is kept.' : null;
   const save = () => {
     if (!renaming || problem) return;
-    answered(act('place.rename', { place: id, name: renaming.value.trim() }).outcome, () => setRenaming(null));
+    answered(act('place.rename', { place: id, name: renaming.value.trim(), expect: row.name }).outcome, () => {
+      ctx.focus.current = null;
+      setRenaming(null);
+    });
   };
   const chosen = ctx.chosen === row.key;
   const swatch = row.kind === 'zone' ? ctx.swatch(row.id) : null;
@@ -176,7 +208,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   return (
     <>
       <div className={cx(styles.line, chosen && styles.chosen, editing && inGroup && styles.inGroup)} style={vars({ '--depth': depth })}>
-        {row.list && !editing ? <Grip row={row} list={list} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
+        {row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
         {opens ? (
           <AriaButton className={cx(styles.arrow)} aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${row.name}`} onPress={() => ctx.toggle(row.key)}>
             <Icon name={isOpen ? 'down' : 'right'} size={18} />
@@ -209,20 +241,25 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
         </p>
       )}
       {renaming && (
-        <form className={styles.rename} style={vars({ '--depth': depth })} onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <TextField label={`New name for ${row.name}`} value={renaming.value} onChange={(value) => setRenaming({ ...renaming, value })} error={problem} disabled={off} />
+        <form className={styles.rename} style={vars({ '--depth': depth })} data-rename={id} onSubmit={(e) => { e.preventDefault(); save(); }}
+          onFocus={() => (ctx.focus.current = id)}
+          onBlur={(e) => {
+            // The keyboard moved elsewhere (not the field going away with its row's remount, which has no next target).
+            if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget) && ctx.focus.current === id) ctx.focus.current = null;
+          }}>
+          <TextField label={`New name for ${row.name}`} value={renaming.value} onChange={(value) => setRenaming({ ...renaming, value })} error={problem} disabled={off} inputRef={field} />
           <ButtonRow>
             <Button tone="gray" size="sm" submit disabled={problem ?? off} reasonElsewhere={!!problem} busy={busy}>Save</Button>
-            <Button tone="quiet" size="sm" onPress={() => { setRenaming(null); setError(null); }}>Cancel</Button>
+            <Button tone="quiet" size="sm" onPress={() => { ctx.focus.current = null; setRenaming(null); setError(null); }}>Cancel</Button>
           </ButtonRow>
-          <p className={cx(text.m, styles.says)}>{elsewhere ?? PLACES.renameSays}</p>
+          <p className={cx(text.m, styles.says)} data-rename-says>{elsewhere ?? reordered ?? PLACES.renameSays}</p>
         </form>
       )}
       {asking && (
         <div className={styles.ask} role="group" aria-label={`Delete ${row.name}`} style={vars({ '--depth': depth })}>
           <p className={cx(text.b)}>{deleteQuestion({ id, name: row.name }, ctx.timed)}</p>
           <ButtonRow>
-            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered(act('place.ungroup', { place: id }).outcome, () => setAsking(false))}>Delete group</Button>
+            <Button tone="warn" size="sm" disabled={off} busy={busy} onPress={() => answered(act('place.ungroup', { place: id, expect: shownGroup(site, id) ?? { name: row.name, places: [] } }).outcome, () => setAsking(false))}>Delete group</Button>
             <Button tone="quiet" size="sm" onPress={() => setAsking(false)}>Cancel</Button>
           </ButtonRow>
         </div>

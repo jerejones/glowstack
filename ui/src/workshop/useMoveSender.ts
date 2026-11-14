@@ -6,8 +6,8 @@
 // only on release, and its menu's Move up and Move down, each a completed
 // change, on the one sender (decision 27). Its destination is the place
 // open here (decision 31): the row's subject, never a prop. What it sends
-// is place.move {place, before}: the row goes before the row shown at its
-// landing, or last. It changes the places overlay and no light.
+// is place.move {place, before, expect}: the row goes before the row shown
+// at its landing, or last, naming its kind's order as shown (decision 19). It changes the places overlay and no light.
 //
 // The tree's lists are written whole (decision 31's addendum, item 3): the
 // rows are inside WholeList, so a reorder by another hand while a drag is
@@ -35,21 +35,28 @@ export function failed(out: Outcome): string | null {
   }
 }
 
-export type MoveSend = (before: string | null, phase: Phase) => void;
+/** A move: the row goes before `before` ('' for last), naming the order its kind had as the screen showed it (decision 19). */
+export interface Move {
+  before: string;
+  expect: string[];
+}
+
+export type MoveSend = (move: Move | null, phase: Phase) => void;
 
 /** useMoveSender sends the place open here to its new place in its list; said tells the row what went wrong. */
 export function useMoveSender(said: (words: string | null) => void): MoveSend {
   const open = useSubjectOf(['place'], 'useMoveSender');
   const [sender] = useState(() =>
-    createSender((values: Values) => pressAct('place.move', { place: open.id, before: String(values.before ?? '') }), {
+    createSender((values: Values) => pressAct('place.move', { place: open.id, before: String(values.before ?? ''), expect: (values.expect as string[]) ?? [] }), {
       outcome: (_key, _values, out) => said(failed(out)),
     }),
   );
   // The row goes (another subject is another row): what was not sent is retired; a drop let go of still goes.
   useLayoutEffect(() => () => sender.leave(), [sender]);
-  const [send] = useState<MoveSend>(() => (before: string | null, phase: Phase) => {
-    if (before === null && typeof phase === 'boolean') return; // no landing: nothing to send
-    sender.set({ before: before ?? '' }, phase);
+  // One shape of values for every phase, so a claim, a cancel and the move it ends name the same key.
+  const [send] = useState<MoveSend>(() => (move: Move | null, phase: Phase) => {
+    if (move === null && typeof phase === 'boolean') return; // no landing: nothing to send
+    sender.set({ before: move?.before ?? '', expect: move?.expect ?? [] }, phase);
   });
   return send;
 }

@@ -151,3 +151,16 @@ test('Delete group asks first and names what names it', () => {
     'Delete Way in? Quiet blue, a timed look, names Way in; it has no place then, and its starts are missed until it is given one. Looks that are on keep the places they are on. Undo brings the group back.',
   );
 });
+
+test('a move and a group change name what the screen showed: the server’s order of the kind, the group whole', async () => {
+  const { siblingsOf, shownGroup, sameGroup } = await import('./places.ts');
+  assert.deepEqual(siblingsOf(SITE, 'porch-rail'), ['porch-rail', 'porch-steps']); // the config group is a group, not a sibling
+  assert.deepEqual(siblingsOf(SITE, 'loft'), ['shed-eave', 'loft']); // a column and a place that is not one: the server's one list
+  assert.deepEqual(siblingsOf(SITE, 'shed'), ['shed', 'porch']);
+  assert.deepEqual(siblingsOf(SITE, 'group:way-in'), ['group:way-in', 'rail-and-steps']);
+  assert.equal(siblingsOf(SITE, 'door-top'), null);
+  assert.equal(siblingsOf(SITE, 'everything'), null);
+  assert.deepEqual(shownGroup(SITE, 'group:way-in'), { name: 'Way in', places: ['porch-steps', 'loft'] });
+  assert.equal(sameGroup({ name: 'A', places: ['x', 'y'] }, { name: 'A', places: ['y', 'x'] }), false);
+  assert.equal(sameGroup({ name: 'A', places: ['x'] }, { name: 'A', places: ['x'] }), true);
+});

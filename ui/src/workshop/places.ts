@@ -337,3 +337,34 @@ export function isAppGroupId(site: Site, id: string): boolean {
   const g = site.groups?.find((x) => x.id === id);
   return !!g && isAppGroup(g);
 }
+
+/**
+ * siblingsOf is the order a place moves in, as the server keeps it (place_commands.go, siblingIDs): a group among
+ * the groups, a zone among the zones, a whole-strip place among the places with exactly its zones, in the site
+ * document's order. A move names it as shown (place.move's expect; decision 19). Null for one that does not move.
+ */
+export function siblingsOf(site: Site, id: string): string[] | null {
+  const groups = site.groups ?? [];
+  if (groups.some((g) => g.id === id)) return groups.map((g) => g.id);
+  const p = site.places?.find((x) => x.id === id);
+  if (!p || p.everything || (p.partial?.length ?? 0) > 0) return null;
+  if (p.zone) return (site.zones ?? []).map((z) => z.place);
+  const same = (q: Place) => (q.zones ?? []).length === (p.zones ?? []).length && (q.zones ?? []).every((z, i) => z === p.zones?.[i]);
+  return (site.places ?? []).filter((q) => !q.everything && !q.zone && (q.partial?.length ?? 0) === 0 && same(q) && !groups.some((g) => g.id === q.id)).map((q) => q.id);
+}
+
+/** A group as a screen shows it: what a command that changes or deletes it names (place.group's and place.ungroup's expect). */
+export interface ShownGroup {
+  name: string;
+  places: string[];
+}
+
+/** shownGroup is a group as the site document has it now, or null. */
+export function shownGroup(site: Site, id: string): ShownGroup | null {
+  const g = site.groups?.find((x) => x.id === id);
+  return g ? { name: g.name, places: [...(g.places ?? [])] } : null;
+}
+
+/** sameGroup says whether two showings of a group are the same. */
+export const sameGroup = (a: ShownGroup | null, b: ShownGroup | null): boolean =>
+  a === b || (!!a && !!b && a.name === b.name && a.places.length === b.places.length && a.places.every((p, i) => p === b.places[i]));

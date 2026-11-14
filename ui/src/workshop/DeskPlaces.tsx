@@ -35,8 +35,8 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { footLines, groupFigure, groupProblem, nameOf, PLACES, treeOf, union, type Row, type Tree } from './places.ts';
-import { RowList, type GroupEdit, type TreeContext } from './PlaceTree.tsx';
+import { footLines, groupFigure, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
+import { RowList, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { wireColors } from './views/useWiring.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -83,13 +83,17 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
   const off = lights.live ? null : lights.reason;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const problem = groupProblem(site, edit.group, edit.name, edit.places);
+  // Changed on another screen since the editing began: said, with both ways on, and Save waits for the choice
+  // (decision 19: Save names the group as it was shown; a silent mix of the two is never sent).
+  const now = edit.group ? shownGroup(site, edit.group) : null;
+  const moved = !!edit.base && !sameGroup(edit.base, now);
+  const problem = moved ? (now ? 'It changed on another screen: choose which to keep' : 'It was deleted on another screen') : groupProblem(site, edit.group, edit.name, edit.places);
   const save = () => {
     if (problem) return;
     setBusy(true);
     setError(null);
     const name = edit.name.trim();
-    void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places }).outcome.then((out: Outcome) => {
+    void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }).outcome.then((out: Outcome) => {
       setBusy(false);
       const words = failed(out);
       if (words) setError(words);
@@ -114,6 +118,23 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
           ))}
         </ul>
       </div>
+      {moved && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-group-conflict>
+          {now ? (
+            <>
+              <p>
+                Changed on another screen while you were changing it: now {now.name}, {now.places.map((p) => nameOf(site, p)).join(', ')}.
+              </p>
+              <ButtonRow>
+                <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, name: now.name, places: [...now.places], base: now })}>Use theirs</Button>
+                <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, base: now })}>Keep mine</Button>
+              </ButtonRow>
+            </>
+          ) : (
+            <p>It was deleted on another screen. What you chose is still here: Cancel, or make it a new group.</p>
+          )}
+        </div>
+      )}
       <ButtonRow className={styles.editorButtons}>
         <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>Save group</Button>
         <Button tone="quiet" size="sm" onPress={() => setEditing(null)}>Cancel</Button>
@@ -146,6 +167,9 @@ export default function DeskPlaces({ title }: { title: string }) {
   const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
   const [open, setOpen] = useState<Set<string> | null>(null);
   const [editing, setEditing] = useState<GroupEdit | null>(null);
+  // Names being typed, by place: kept here, outside every list's remount (review 1, M3).
+  const [renames, setRenames] = useState<ReadonlyMap<string, RenameDraft>>(new Map());
+  const renameFocus = useRef<string | null>(null);
   const treeBox = useRef<HTMLDivElement>(null);
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -184,7 +208,21 @@ export default function DeskPlaces({ title }: { title: string }) {
       if (e) setChosen(null);
     },
     swatch,
+    renames,
+    setRename: (id, d) =>
+      setRenames((m) => {
+        const next = new Map(m);
+        if (d) next.set(id, d);
+        else next.delete(id);
+        return next;
+      }),
+    focus: renameFocus,
   };
+  // A name typed for a place that is gone (another screen's reload or rename of the config): said, never dropped.
+  const rowIds = new Set<string>();
+  const walk = (rows: readonly Row[]) => rows.forEach((r) => (rowIds.add(r.id), walk(r.children)));
+  walk([...(tree.everything ? [tree.everything] : []), ...tree.groups, ...tree.zones, ...tree.across]);
+  const orphans = [...renames].filter(([id]) => !rowIds.has(id));
   const pick = (strip: number | null) => {
     const row = strip === null ? null : columnOf(tree, site, strip);
     if (editing) {
@@ -233,11 +271,17 @@ export default function DeskPlaces({ title }: { title: string }) {
         <div className={styles.body}>
           <section className={styles.treePanel} aria-label="The places">
             <div ref={treeBox} className={styles.tree} data-tree>
+              {orphans.map(([id, d]) => (
+                <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
+                  <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>
+                  <Button tone="quiet" size="sm" onPress={() => ctx.setRename(id, null)}>Dismiss</Button>
+                </div>
+              ))}
               {tree.everything && <RowList rows={[tree.everything]} ctx={ctx} depth={0} />}
               <div className={styles.heading}>
                 <h2 className={cx(text.cap)}>{PLACES.groups}</h2>
                 {!editing && (
-                  <Button tone="quiet" size="sm" icon="plus" disabled={off} onPress={() => ctx.setEditing({ group: '', name: '', places: [] })}>
+                  <Button tone="quiet" size="sm" icon="plus" disabled={off} onPress={() => ctx.setEditing({ group: '', name: '', places: [], base: null })}>
                     New group
                   </Button>
                 )}
