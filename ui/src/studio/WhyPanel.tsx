@@ -30,7 +30,7 @@ import { cx } from '../styles/cx.ts';
 export function WhyPanel({ claim, onClose }: { claim: Claim; onClose: () => void }) {
   const w = claim.kind === 'ok' ? claim.why : null;
   // The heading follows the state (FX1's whyHeading: lit, part, dark, not known), as the phone's does (S43).
-  const title = claim.kind === 'gone' ? LOOK_GONE : w ? whyHeading(w.name, w.shows) : WORDS.whyTitle;
+  const title = claim.kind === 'gone' ? LOOK_GONE : w ? whyHeading(w.name, w) : WORDS.whyTitle;
   // The keyboard goes to the panel's title as it opens, as a sheet's does: what it says is read first.
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => head.current?.focus({ preventScroll: true }), []);

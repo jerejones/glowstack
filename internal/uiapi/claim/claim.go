@@ -256,6 +256,8 @@ func House(l Lights, strips, dark int, why Reason) string {
 		return "What it shows is not known: " + l.Reason().Text()
 	case lit == l.n:
 		return "Lit on " + plural(strips, "strip", "strips") + "."
+	case lit+unknown == l.n && lit == 0 && why == StripNotWorking:
+		return Checking(why) // it stays dark (FX2b, SB18)
 	case lit+unknown == l.n && lit == 0:
 		return "What it shows is not known: " + why.Text()
 	case lit == 0 && unknown == 0:
@@ -263,7 +265,13 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	var parts []string
 	if n := l.Dark(); n > 0 {
-		parts = append(parts, fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n)))
+		d := fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n))
+		if dark > 0 {
+			// The strips outlined are the dark lights' (FX2b, SB17): said with them, so the count is never read as the
+			// strips step's count of strips not wired or not answering.
+			d += fmt.Sprintf(", on %s %s, outlined above", these(dark), plural(dark, "strip", "strips"))
+		}
+		parts = append(parts, d)
 	}
 	if unknown > 0 && why == StripNotWorking {
 		// One phrase for one state (FX1, D11): on strips that cannot light, never "not known".
@@ -271,11 +279,7 @@ func House(l Lights, strips, dark int, why Reason) string {
 	} else if unknown > 0 {
 		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
 	}
-	s := capFirst(strings.Join(parts, "; "))
-	if dark > 0 {
-		s += fmt.Sprintf(", all of %s %s, outlined above", these(dark), plural(dark, "strip", "strips"))
-	}
-	return s + "."
+	return capFirst(strings.Join(parts, "; ")) + "."
 }
 
 // Showing is the house topic's showing for a look: "unknown" while it is
@@ -457,6 +461,10 @@ func Checking(r Reason) string {
 	}
 	if r == NoSample || r == Changed {
 		return "Checking… What it shows is not known: " + r.Text()
+	}
+	if r == StripNotWorking {
+		// Its cause is known (FX2b, SB18): lights on strips that cannot light stay dark; one phrase for one state (FX1, D11).
+		return "It stays dark: " + r.Text()
 	}
 	return "What it shows is not known: " + r.Text()
 }
