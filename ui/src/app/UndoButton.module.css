@@ -25,6 +25,37 @@
   max-width: 100%;
 }
 
+/* The phone's row (FX1b): a block of its own, full width, each button's words wrapped and never cut, in at least
+   two lines' height (the look's name shortens first, so the longest of today's labels takes three only at large
+   text); with nothing to say there is no row. */
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  padding: var(--space-4) var(--space-16);
+}
+
+/* With nothing to say (both buttons draw nothing) the row takes no room. */
+.row:empty {
+  display: none;
+}
+
+.rowButton {
+  justify-content: flex-start;
+  min-height: calc(var(--type-b-line) * 2 + var(--space-8) * 2);
+  text-align: left;
+}
+
+.rowButton span {
+  white-space: normal;
+}
+
+.fit {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 /* Its words in full, under it, on hover (where there is a pointer that hovers) and on keyboard focus (FX2, S11). */
 .full {
   position: absolute;

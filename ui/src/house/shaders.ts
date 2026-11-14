@@ -90,15 +90,22 @@ void main() {
 }
 `;
 
-/** A soft disc around each marked light: the chosen place, or the one under the pointer. */
+/**
+ * A mark around each marked light: the one under the pointer a soft disc;
+ * the chosen place a thin ring (uRing), told from light by its form, never
+ * a glow light could be mistaken for (FX1b, P10).
+ */
 export const HALO_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 uniform float uStrength;
 uniform float uGray;
+uniform float uRing;
 varying float vAlpha;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = (1.0 - smoothstep(0.55, 1.0, d)) * uStrength * vAlpha * (1.0 - uGray);
+  float disc = 1.0 - smoothstep(0.55, 1.0, d);
+  float ring = smoothstep(0.6, 0.68, d) - smoothstep(0.82, 0.9, d);
+  float a = mix(disc, ring, uRing) * uStrength * vAlpha * (1.0 - uGray);
   if (a < 0.005) discard;
   gl_FragColor = vec4(uColor, a);
 }

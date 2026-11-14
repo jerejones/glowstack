@@ -18,10 +18,14 @@
 
 /* The place in the title: the list of places opens from it. */
 .place {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
   min-height: var(--hit-phone);
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-10);
-  color: var(--t2);
+  padding: 0 var(--space-10) 0 var(--space-12);
+  border: 1px solid var(--edge); /* not text: the place's own shape, a control (FX1b, P5) */
+  border-radius: var(--radius-pill);
+  color: var(--t1);
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -137,5 +141,10 @@
 
 .sheetLine {
   margin: 0;
+  color: var(--t2);
+}
+
+.placeChevron {
+  flex: none;
   color: var(--t2);
 }
