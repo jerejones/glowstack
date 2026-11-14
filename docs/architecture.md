@@ -3139,7 +3139,7 @@ Numbered by slice, so slices built side by side never collide.
   press can change what it does, and no screen locks its editing while a
   command is unanswered. Undo, which acts on what the server holds, is
   WP3's button and names the step it shows (decision 19, item 1).
-- **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
+- **P4b.1. Other hands** (`app/others.ts`, `app/useOthers.ts`; moved from `phone/` by WP9, which shares them with the desk). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,
   `dimmer` marks dimmers ("" is the whole house, whose change names no
@@ -3149,7 +3149,7 @@ Numbered by slice, so slices built side by side never collide.
   for one minute; with no such card nothing happens. A tag waits while
   any control on the screen is being dragged (`app/touching.ts`), so
   nothing moves under the thumb; the pulse moves nothing, so it plays.
-- **P4b.2. The dimmers sheet** (`phone/Dimmers.tsx`, `phone/dimmers.ts`)
+- **P4b.2. The dimmers sheet** (`app/Dimmers.tsx`, `app/dimmers.ts`)
   says who set a dimmer at 0% and when, and "who set it is not known"
   when the server does not know, never a guess. A zone says how many
   looks show in it (`showing` all or part, whose lights reach the zone's
@@ -3189,7 +3189,7 @@ Numbered by slice, so slices built side by side never collide.
   dimmers) or the power topic's `measured` (each sample that adds to what
   is known; the house is never resent for a sample) changes,
   or a strip's state does, and shows an answer only while it is for the
-  house as it is now (`phone/claim.ts`); between a change and its answer
+  house as it is now (`app/claim.ts`); between a change and its answer
   every row says "Checking…". Nothing is worked out on the phone and
   nothing is kept from before a change. Each look not wholly covered
   there has "Take off here" (`look.take_off` with the place), which cuts
@@ -3220,7 +3220,7 @@ Numbered by slice, so slices built side by side never collide.
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
 - **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
-  as P5.3's claims are (`phone/claim.ts`): again whenever the house
+  as P5.3's claims are (`app/claim.ts`): again whenever the house
   topic's `version` or the power topic's `measured` changes, and shown only while it is for
   the house as it is now (WP4 review 2, R2). So after its fix it says
   "Checking…" until a measurement of the house after the fix arrives,
@@ -3503,7 +3503,7 @@ Numbered by slice, so slices built side by side never collide.
   Stays on sheet and Eyes up load when first opened, as every phone
   screen but Tonight does.
 - **P9a.1. Manage looks** (`/looks/manage`, `phone/ManageLooks.tsx`,
-  `phone/manage.ts`) opens from "Manage" at the right of Looks' header.
+  `app/manage.ts`) opens from "Manage" at the right of Looks' header.
   One row per look: the looks on the house first in Tonight's order (a
   look's topmost layer decides), then the rest from A to Z; a search
   keeps that order. A tap anywhere on a row opens it and closes the one

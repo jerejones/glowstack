@@ -430,7 +430,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
   'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
   'src/phone/Place.tsx': "one light's details: fetches apiURL(pageAPIBase(document), …) only",
-  'src/phone/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
+  'src/app/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
   'src/app/device.ts': "This phone's rename: fetches apiURL(pageAPIBase(document), 'sessions') only",
   'src/phone/CardControls.tsx': "the dashboard card's Open in Glowstack: window.open of hrefFor(pathTo(…)), a path under the mount",
   'src/phone/Looks.tsx': "a look's cell in the grid list: href is pathTo(…), relative to the mount, which the router resolves (hrefFor)",
