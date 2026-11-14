@@ -301,6 +301,17 @@ function scrolls() {
 }
 
 /**
+ * fixedNowOf splits a listed route into the path to load and the fixed "now" its page is given (WP18b): a route may
+ * carry one (#now=, routes.ts), and the Schedule always has one (an hour after its noon unless the route names
+ * another), so what is drawn does not depend on when the sweep or the shots run. The page's test seam
+ * (window.__glowstackNow, schedule.ts's Pin) is set before it loads; the page never reads its address for it.
+ */
+export function fixedNowOf(listed) {
+  const [route, named] = listed.split('#now=');
+  return { route, now: named ?? (/\/workshop\/schedule(?:\?|$)/.test(route) ? 'from+60' : null) };
+}
+
+/**
  * measureLoad loads one route at one width and measures it in every
  * setting, each with its own focus walk, once it says it is at rest
  * (atRest). With boot, the page is
@@ -311,7 +322,8 @@ function scrolls() {
  * the counts expect's count asks for, as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null, hold = null }) {
+export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null, hold = null }) {
+  const { route, now: fixedNow } = fixedNowOf(listed);
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -324,6 +336,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
     }, boot.text);
   }
+  if (fixedNow) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixedNow);
   const page = await ctx.newPage();
   const errors = [];
   const fonts = [];
@@ -336,7 +349,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
   // and page): what a route fetches, for the caller's checks (sweep.test.mjs: no three.js on the show editor's page).
   const scripts = [];
   page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url().replace(base, '')); });
-  const entry = { route, width: w.width, screens: [], errors, restFonts: fonts, scripts, tabStops: 0, ...(boot ? { boot: true } : {}) };
+  const entry = { route: listed, width: w.width, screens: [], errors, restFonts: fonts, scripts, tabStops: 0, ...(boot ? { boot: true } : {}) };
   let walks = 0;
   const started = Date.now();
   // The focus walk, as measure.js does it, from the start of the page. Its

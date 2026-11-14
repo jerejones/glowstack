@@ -20,7 +20,7 @@
 // removing change the schedule only; what a run put on stays until the end
 // it started with. "Off" at a time is a look ending, never a power-off.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
@@ -41,7 +41,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Switch } from '../kit/Switch.tsx';
 import { useNow } from '../phone/Tonight.tsx';
 import {
-  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, listOrder, marksOf, nameSpot, nowFlagLeft, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type Zone,
+  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, layFlags, listOrder, marksOf, nameSpot, pinnedNow, pinOf, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type FlagOut, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
 import { failed } from './useMoveSender.ts';
@@ -147,6 +147,51 @@ function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; statu
   );
 }
 
+/** One flag of the day's line: where its line is (0 to 1), how far its start sits left of its line, and what it shows. */
+interface FlagItem {
+  key: string;
+  at: number;
+  lead: number;
+  fixed?: boolean;
+  className: string;
+  data: Record<string, string>;
+  children: ReactNode;
+}
+
+/**
+ * The day's line of flags (WP18b): each drawn, then measured, then laid out by layFlags so that none is drawn over
+ * another and none leaves the page, at every width and every time of day: to the right of its line, else to its
+ * left, else on a row of its own below. The line grows by a row for each row used.
+ */
+function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [lay, setLay] = useState<readonly FlagOut[]>([]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const widths = new Map([...el.querySelectorAll<HTMLElement>('[data-flag]')].map((f) => [f.dataset.flag ?? '', f.offsetWidth]));
+    const next = layFlags(items.map((f) => ({ key: f.key, x: f.at * page, width: widths.get(f.key) ?? 0, lead: f.lead, ...(f.fixed ? { fixed: true } : {}) })), page);
+    setLay((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+  });
+  const rows = Math.max(1, ...lay.map((l) => l.row + 1));
+  return (
+    <div ref={box} className={styles.flags} style={vars({ '--rows': rows })} data-flag-rows={rows}>
+      {items.map((f) => {
+        const l = lay.find((x) => x.key === f.key);
+        return (
+          <span key={f.key} className={cx(text.m, styles.flag, f.className, l?.side === 'left' && styles.flagLeft)}
+            style={vars({ '--at': f.at, '--lead': `${f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
+            {f.children}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The seam's fixed now (schedule.ts, Pin): set in the page by the end-to-end tests and the sweep before it loads. */
+const PIN = pinOf((globalThis as { __glowstackNow?: unknown }).__glowstackNow);
+
 /** A page's date as an address names it ("2026-11-10"), or null. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -155,7 +200,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks')?.looks ?? [];
-  const now = useNow();
+  const live = useNow();
   // The page shown: the day the address asks for (?date=), else the one that holds now.
   const [date, setDate] = useState<string | null>(asked && DATE.test(asked) ? asked : null);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -176,7 +221,10 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   if (!topic || !site) return <Shape kind="workshop" />;
   const today = topic.night.date;
   const page = date ?? today;
-  const isToday = page === today;
+  // Now: the server's clock, or the test seam's fixed moment on the night shown (WP18b).
+  const pinned = PIN && night ? pinnedNow(PIN, night) : null;
+  const now = pinned ?? live;
+  const isToday = !!night && now >= Date.parse(night.from) && now < Date.parse(night.to);
   const looks: readonly HouseLook[] = house?.looks ?? [];
   const from = night ? Date.parse(night.from) : 0;
   const to = night ? Date.parse(night.to) : 1;
@@ -241,27 +289,20 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
                   ))}
                 </div>
                 <span className={styles.corner} />
-                <div className={styles.flags}>
-                  {sunset !== null && night && (
-                    <span className={cx(text.m, styles.flag, styles.sunsetFlag)} style={vars({ '--at': placeOn(sunset, from, to) })} data-sunset>
-                      <Icon name="sun" size={18} />
-                      Sunset {timeOf(sunset, z)}
-                    </span>
-                  )}
-                  {!topic.location && (
-                    <span className={cx(text.m, styles.noLocation)} data-no-location>
-                      {SCHEDULE.noLocation}
-                      <Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>
-                        Set where the house is
-                      </Button>
-                    </span>
-                  )}
-                  {nowAt !== null && nowAt >= 0 && nowAt <= 1 && (
-                    <span className={cx(text.m, styles.flag, styles.nowFlag, nowFlagLeft(nowAt, sunset !== null ? placeOn(sunset, from, to) : null, width, 13 * CHAR, (14 + timeOf(sunset ?? 0, z).length) * CHAR) && styles.flagLeft)} style={vars({ '--at': nowAt })} data-now>
-                      Now {timeOf(now, z)}
-                    </span>
-                  )}
-                </div>
+                <Flags
+                  page={width}
+                  items={[
+                    ...(sunset !== null && night
+                      ? [{ key: 'sunset', at: placeOn(sunset, from, to), lead: 12, className: styles.sunsetFlag!, data: { 'data-sunset': '' }, children: <><Icon name="sun" size={18} />Sunset {timeOf(sunset, z)}</> }]
+                      : []),
+                    ...(!topic.location
+                      ? [{ key: 'offer', at: 0, lead: 0, fixed: true, className: styles.noLocation!, data: { 'data-no-location': '' }, children: <>{SCHEDULE.noLocation}<Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>Set where the house is</Button></> }]
+                      : []),
+                    ...(nowAt !== null && nowAt >= 0 && nowAt <= 1
+                      ? [{ key: 'now', at: nowAt, lead: 0, className: styles.nowFlag!, data: { 'data-now': '' }, children: <>Now {timeOf(now, z)}</> }]
+                      : []),
+                  ]}
+                />
                 {rows.map((r) => {
                   const inRow = bars.filter((b) => b.row === r.place);
                   return (

@@ -34,6 +34,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
@@ -59,6 +60,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
   async function open(opts, path, { clock = false, server = gs } = {}) {
     const ctx = await browser.newContext(opts);
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
+    // The Schedule's "now" is fixed, as the sweep fixes it (WP18b; sweep.mjs, fixedNowOf): what its page draws does
+    // not depend on when the test runs.
+    const fixed = fixedNowOf(`/v2/${path}`);
+    if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
