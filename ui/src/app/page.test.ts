@@ -47,6 +47,8 @@ test('not found says what is missing, by what the path named, and leads back for
 
 test('a desk job on the phone says so and leads back to Tonight', () => {
   assert.deepEqual(deskJob('Show editor'), { title: 'Show editor', line: 'This is done at a desk.', to: '', action: 'Back to Tonight' });
+  // A Workshop desk page leads back to the Workshop, which lists it (W6a, W7).
+  assert.deepEqual(deskJob('Schedule', 'workshop/schedule'), { title: 'Schedule', line: 'This is done at a desk.', to: 'workshop', action: 'Back to the Workshop' });
 });
 
 // Every path in plan 3.4's table with the name each shell gives it, written out (the deleted shells
