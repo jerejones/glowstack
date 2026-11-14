@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,10 +105,12 @@ type Manager struct {
 	// keeps its measurement but neither relights nor undoes the stop
 	// (revoked, with the session as the stop left it in afterStop).
 	litGen uint64
-	// pressed is when each screen (by its public name) last pressed in
-	// this session: who else is on it, for the desk's chip (WP17, N2).
-	// Not the session's state: no call is judged by it.
-	pressed map[string]time.Time
+	// pressed is when each screen last pressed in this session, by its
+	// public id (the part of By.Session before "@"), with its name then,
+	// for display only: who else is on it, for the desk's chip (WP17, N2;
+	// review 5, S2). Not the session's state: no call is judged by it.
+	// Keep lets go of those older than ten minutes and publishes it.
+	pressed map[string]pressedBy
 	// rev is the session's revision as the screens see it (State.Rev):
 	// raised by every call that changes what they show (but Keep going),
 	// by the light ending and by every Stop (lit or not), and by a reload. A press that changes a
@@ -728,9 +731,9 @@ type State struct {
 	// Rev is the session's revision (Expect.Rev): it changes with anything
 	// a screen shows but the time left.
 	Rev uint64 `json:"rev"`
-	// Screens are the screens (by their public name) whose press changed
-	// this session in the last ten minutes, oldest first: who else is on it.
-	Screens []string `json:"screens,omitempty"`
+	// Screens are the screens whose press changed this session in the last
+	// ten minutes, oldest first: who else is on it (review 5, S2).
+	Screens []ScreenOn `json:"screens,omitempty"`
 	// Writing is set while a call is saving to anchors.yaml: the session
 	// shown is as it was before that call, until the save is done.
 	Writing bool `json:"writing,omitempty"`
@@ -1022,28 +1025,73 @@ func (o Op) Stop() (State, error) {
 	return st, serr
 }
 
+// ScreenOn is a screen that pressed in the session: its public id (the
+// one a screen knows itself by, SessionReply.Screen), and its name when it
+// pressed, for display.
+type ScreenOn struct {
+	Screen string `json:"screen"`
+	Label  string `json:"label"`
+}
+
+// pressedBy is when a screen last pressed, and its name then.
+type pressedBy struct {
+	label string
+	at    time.Time
+}
+
+// screenID is a screen's public id: the part of its session's key before
+// "@" ("s2@<instance>"), or "" for a source that is not a screen.
+func screenID(by journal.By) string {
+	if by.Kind != journal.KindScreen {
+		return ""
+	}
+	id, _, _ := strings.Cut(by.Session, "@")
+	return id
+}
+
 // seen notes that a screen pressed now (mu held).
 func (m *Manager) seen(by journal.By) {
-	if by.Kind != journal.KindScreen || by.Label == "" {
+	id := screenID(by)
+	if id == "" {
 		return
 	}
 	if m.pressed == nil {
-		m.pressed = map[string]time.Time{}
+		m.pressed = map[string]pressedBy{}
 	}
-	m.pressed[by.Label] = m.now()
+	m.pressed[id] = pressedBy{label: by.Label, at: m.now()}
 }
 
 // screensNow lists the screens that pressed in the last ten minutes,
 // oldest first (mu held).
-func (m *Manager) screensNow(now time.Time) []string {
-	var out []string
-	for name, at := range m.pressed {
-		if now.Sub(at) <= Lease {
-			out = append(out, name)
+func (m *Manager) screensNow(now time.Time) []ScreenOn {
+	var ids []string
+	for id, p := range m.pressed {
+		if now.Sub(p.at) <= Lease {
+			ids = append(ids, id)
 		}
 	}
-	slices.SortFunc(out, func(a, b string) int { return m.pressed[a].Compare(m.pressed[b]) })
+	// Oldest first; screens that pressed at the same instant by id, so
+	// the order never depends on the map's (review 5, M1).
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(m.pressed[a].at.Compare(m.pressed[b].at), strings.Compare(a, b)) })
+	var out []ScreenOn
+	for _, id := range ids {
+		out = append(out, ScreenOn{Screen: id, Label: m.pressed[id].label})
+	}
 	return out
+}
+
+// pruneScreens lets go of the screens that pressed more than ten minutes
+// ago, and reports whether one went: the chip's change, published on the
+// server's clock (Keep; review 5, S2). mu held.
+func (m *Manager) pruneScreens(now time.Time) bool {
+	gone := false
+	for id, p := range m.pressed {
+		if now.Sub(p.at) > Lease {
+			delete(m.pressed, id)
+			gone = true
+		}
+	}
+	return gone
 }
 
 // Touch is "Keep going": it starts the lease again.
@@ -1544,6 +1592,9 @@ func (m *Manager) Keep() error {
 	}
 	if m.flash != nil && !m.now().Before(m.flash.until) {
 		m.flash = nil
+	}
+	if m.pruneScreens(m.now()) {
+		tell = true // the desk's chip loses a screen: published now, not at the next change
 	}
 	if !m.lighting && len(m.layers) == 0 {
 		m.mu.Unlock()

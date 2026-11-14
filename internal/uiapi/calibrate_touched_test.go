@@ -181,3 +181,49 @@ func TestCalibratesChangesAreListedWithTheirValue(t *testing.T) {
 	exposes("the reload", n, calibrate.ThingAnchors, func(s calibrate.State) bool { return s.Rev != rev },
 		func(w Touch) bool { return w.By.Kind == "system" && w.By.Screen == "" && w.Seq == 0 })
 }
+
+// The desk's chip as published (WP17 review 5, S2): a screen that pressed
+// is listed by its public id, the one its page knows itself by
+// (SessionReply.Screen), with its name only to show; and ten minutes after
+// its press the hub publishes the topic without it, on the server's clock
+// (Keep's tick), with no other change made.
+func TestTheChipsScreensArePublishedByIDAndExpire(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{quiet: true, clock: clk, live: true})
+	h := r.uiOf().hub
+	desk := r.screen("Desk")
+	var mu sync.Mutex
+	var last *calibrate.State
+	record := func(_ uint64, topics map[string]json.RawMessage) {
+		if raw, ok := topics[topicCalibration]; ok {
+			var c CalibrationTopic
+			if err := json.Unmarshal(raw, &c); err == nil {
+				mu.Lock()
+				last = &c.Session
+				mu.Unlock()
+			}
+		}
+	}
+	h.published.Store(&record)
+	t.Cleanup(func() { h.published.Store(nil) })
+	desk.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
+	h.update()
+	mu.Lock()
+	got := last
+	mu.Unlock()
+	if got == nil || len(got.Screens) != 1 || got.Screens[0].Screen != desk.session.Screen || got.Screens[0].Label != "Desk" {
+		t.Fatalf("the desk that pressed alone, as published: %+v, want its public id %q and its name", got, desk.session.Screen)
+	}
+	clk.Advance(calibrate.Lease + time.Second)
+	if err := r.cal().Keep(); err != nil {
+		t.Fatal(err)
+	}
+	h.update()
+	mu.Lock()
+	got = last
+	mu.Unlock()
+	if len(got.Screens) != 0 {
+		t.Fatalf("ten minutes after the press, the published chip still lists %+v", got.Screens)
+	}
+}

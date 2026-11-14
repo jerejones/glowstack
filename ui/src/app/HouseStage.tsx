@@ -35,7 +35,7 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
 import type { Ink } from '../house/frame.ts';
-import { poseFor, type Vec } from '../house/camera.ts';
+import { framePose, type SiteCamera, type Vec } from '../house/camera.ts';
 import type { Box, Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
@@ -58,6 +58,8 @@ interface Ready {
   prepared: Prepared;
   scene: SceneInput['kind'];
   geometry: Geometry;
+  /** The site's first camera, the one its front view starts from (frame, below). */
+  camera: SiteCamera | null;
 }
 
 const FPS = 20;
@@ -161,8 +163,11 @@ export interface StageAPI {
   position(pixel: number): Vec | null;
   /** How far points are from the camera, in meters (a view names a place on the house that sees it nearer, W5b). */
   distance(points: readonly Vec[]): number[];
-  /** Frames a box of the site (meters) from the site's usual direction, fitted to the canvas (Calibrate's locator, WP17). */
-  frame(box: Box): void;
+  /**
+   * Frames a box of the site (meters) along the site's camera's direction, fitted to the canvas (Calibrate's locator,
+   * WP17), and reports whether it could: not before a site is shown, nor on a canvas with no size.
+   */
+  frame(box: Box): boolean;
 }
 
 /** middlesOf is each strip's middle light with a known position, in the geometry's order. */
@@ -249,6 +254,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
   const middles = useRef<{ strip: number; at: [number, number, number] }[]>([]);
   const geometry = useRef<Geometry | null>(null);
+  const camera = useRef<SiteCamera | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
@@ -291,6 +297,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
         sceneKind.current = r.scene;
         middles.current = middlesOf(r.geometry);
         geometry.current = r.geometry;
+        camera.current = r.camera;
         for (const fn of [...moveFns.current]) fn();
       },
       release: (r) => houseRef.current?.release(r.prepared),
@@ -439,8 +446,9 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
         frame: (box) => {
           const w = canvas.clientWidth;
           const ht = canvas.clientHeight;
-          if (w === 0 || ht === 0) return;
-          h.setCamera(poseFor(null, box, w / ht));
+          if (w === 0 || ht === 0 || !geometry.current) return false;
+          h.setCamera(framePose(camera.current, box, w / ht));
+          return true;
         },
       });
       offs.push(() => readyRef.current?.(null));
@@ -544,7 +552,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
       const { parseGeometry } = await import('../house/geometry.ts');
       const geometry = parseGeometry(bytes);
       const prepared = await h.prepare(geometry, scene, siteInfo(site));
-      return { kind: 'prepared', site, gen: site.gen, prepared: { prepared, scene: scene.kind, geometry } };
+      return { kind: 'prepared', site, gen: site.gen, prepared: { prepared, scene: scene.kind, geometry, camera: site.cameras?.[0] ?? null } };
     } catch (err) {
       // A reload while loading (409): the load the reload started shows the site.
       if (err instanceof GenChanged) return { kind: 'stale' };
