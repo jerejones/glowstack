@@ -44,6 +44,9 @@ type undoStep struct {
 	items []undoItem
 	// kind is what the step changed, and so how it is undone.
 	kind stepKind
+	// did is what the step did, as its command said it, without who
+	// ("put Warm white on Porch"): what a redo of it says (decision 33).
+	did string
 }
 
 // stepKind is what a step changed: the house (looks and dimmers), the
@@ -341,7 +344,7 @@ func (i undoItem) restored(l stack.Layer) stack.Layer {
 // mark. An item a group's command joins gets a new mark, its old one's
 // state and footprint with the new command's added, so a command that
 // is not committed leaves the stored step's mark as it was.
-func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group string, items []undoItem) []*undoStep {
+func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group string, items []undoItem, did string) []*undoStep {
 	m := &u.marks
 	if len(items) == 0 {
 		return steps
@@ -349,6 +352,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 	if group != "" {
 		if i := slices.IndexFunc(steps, func(st *undoStep) bool { return st.group == group }); i >= 0 {
 			step := steps[i]
+			step.did = did // the group's newest command says what it did
 			steps = append(slices.Delete(steps, i, i+1), step)
 			for _, it := range items {
 				if j := slices.IndexFunc(step.items, func(x undoItem) bool { return x.key() == it.key() }); j >= 0 {
@@ -363,7 +367,7 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 			return steps
 		}
 	}
-	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, kind: kindOf(items[0])}
+	step := &undoStep{id: strconv.FormatUint(u.stepIDs.Add(1), 10), group: group, items: items, kind: kindOf(items[0]), did: did}
 	for n := range items {
 		m.mark(owner, s, &items[n])
 	}
@@ -374,13 +378,173 @@ func (u *ui) addStep(owner journal.By, s *session, steps []*undoStep, group stri
 	return steps
 }
 
+// Redo (decision 33). An undo applies a step's inverses; what they
+// replaced is kept as that screen's redo entry: a step like any other,
+// whose inverses put back what the undo took back, with the undone step's
+// footprint and a mark of its own, registered at the undo's commit. A redo
+// applies a redo entry's inverses by the same path an undo of its kind
+// takes (the house's transaction, or the data gate for a kept file), and
+// what they replaced goes back on the screen's undo list as the step it
+// was, which Undo takes back again. Applying any step's inverses, by
+// either, makes the step that takes them back: inverse. A screen's next
+// change of its own (any step it registers that is not an undo or a
+// redo) leaves it no redo. Nothing of it is on disk (decision 11).
+
+// target is the step this undo or redo applies: the newest of the
+// session's undo list, or of its redo list.
+func (x *run) target() *undoStep {
+	if x.redoing {
+		if n := len(x.s.redos); n > 0 {
+			return x.s.redos[n-1]
+		}
+		return nil
+	}
+	return x.s.lastStep()
+}
+
+// consume takes the step it applies off its list, at the commit (prepare).
+func (x *run) consume() {
+	pop := func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	if x.redoing {
+		x.redoAfter = pop
+		return
+	}
+	x.after = pop
+}
+
+// unconsume undoes consume, for a write that was refused.
+func (x *run) unconsume() { x.after, x.redoAfter = nil, nil }
+
+// inverse records the step that takes back what applying step did: items,
+// each built from what it replaced. It goes on the redo list for an undo,
+// back on the undo list for a redo (prepare), saying what step said.
+func (x *run) inverse(step *undoStep, items []undoItem) {
+	if len(items) == 0 {
+		return
+	}
+	inv := &undoStep{items: items, kind: step.kind, did: step.did}
+	if x.redoing {
+		x.pushUndo = inv
+		return
+	}
+	x.pushRedo = inv
+}
+
+// pushStep puts step, an inverse, on a list as a step of its own: a new
+// id, and a mark for each item, registered with the command's at its
+// commit. The oldest past maxSteps goes.
+func (u *ui) pushStep(owner journal.By, s *session, steps []*undoStep, step *undoStep) []*undoStep {
+	step.id = strconv.FormatUint(u.stepIDs.Add(1), 10)
+	for n := range step.items {
+		u.marks.mark(owner, s, &step.items[n])
+	}
+	steps = append(steps, step)
+	if len(steps) > maxSteps {
+		steps = steps[len(steps)-maxSteps:]
+	}
+	return steps
+}
+
+// undoWords are the words of an undo's or a redo's replies.
+type undoWords struct {
+	verb, button, nothing, nothingCode string
+	// done is what a part could not be ("taken back"); already says that
+	// everything was as applying it would leave it.
+	done, already string
+}
+
+// words are x's: an undo's, or a redo's.
+func (x *run) words() undoWords {
+	if x.redoing {
+		return undoWords{verb: "redid", button: "Redo", nothing: "There is nothing of this screen's to redo.", nothingCode: "nothing_to_redo",
+			done: "put back", already: "That was already as it was after the change, so there was nothing to put back"}
+	}
+	return undoWords{verb: "undid", button: "Undo", nothing: "There is nothing of this screen's to undo.", nothingCode: "nothing_to_undo",
+		done: "taken back", already: "That was already as it was before, so there was nothing to take back"}
+}
+
+// stepWanted is the step an undo or a redo names (decision 19).
+func stepWanted(a any) string {
+	switch c := a.(type) {
+	case *Undo:
+		return c.Step
+	case *Redo:
+		return c.Step
+	}
+	return ""
+}
+
+// judgeStep is the checks every undo and redo makes first: it names a
+// step, the step there is (decision 19), and nobody else has changed what
+// it covers since, unless confirmed (decision 18). text is what applying
+// it does; puts is what an undo of this kind says it does when it asks.
+func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
+	w := x.words()
+	want := stepWanted(a)
+	if want == "" {
+		if !x.redoing {
+			return nil, "", &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+		}
+		return nil, "", &ErrorDetail{Code: "bad_request", Text: "Redo must say which step it means (step: the redo_step this screen had)."}
+	}
+	step := x.target()
+	if step == nil {
+		return nil, "", &ErrorDetail{Code: w.nothingCode, Text: w.nothing}
+	}
+	if step.id != want {
+		if !x.redoing {
+			return nil, "", &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
+				Fix: "Check what Undo says now."}
+		}
+		return nil, "", &ErrorDetail{Code: "changed", Text: "What Redo would put back changed before your press arrived, so nothing was redone.",
+			Fix: "Check what Redo says now."}
+	}
+	text := x.u.stepText(step)
+	if x.redoing {
+		text = redoText(step)
+	}
+	if by := setBy(step); len(by) > 0 && !x.confirm {
+		var said []string
+		for _, t := range by {
+			said = append(said, x.u.sayTouch(t))
+		}
+		if x.redoing {
+			puts = "Redo puts back what you undid, over that."
+		}
+		return nil, "", &ErrorDetail{Code: "needs_confirm",
+			Text: "Since your change, " + joinAnd(uniq(said)) + ". " + puts,
+			Fix:  text + " anyway?"}
+	}
+	return step, text, nil
+}
+
+// redoText is what a redo entry puts back, as its button says it: what
+// the step its undo took back did ("Put Warm white on Porch").
+func redoText(step *undoStep) string {
+	if step.did == "" {
+		return "Put back what was undone"
+	}
+	return upperFirst(step.did)
+}
+
+// didText is what a command's reply says it did, without who: the words
+// its step keeps for a redo.
+func didText(by journal.By, text string) string {
+	if name := by.Name(); name != "" {
+		if rest, ok := strings.CutPrefix(text, name+" "); ok {
+			return rest
+		}
+	}
+	return lowerFirst(text)
+}
+
 // cloneSteps is a copy of an undo list that can be changed without
 // changing the original: each step, its items, their values and dimmers.
 // (The looks they point to are never changed; the marks are shared.)
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), kind: st.kind}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), kind: st.kind, did: st.did}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -410,6 +574,17 @@ func (u *ui) stepsText(steps []*undoStep) (text, id *string) {
 	}
 	step := steps[len(steps)-1]
 	t := u.stepText(step)
+	return &t, &step.id
+}
+
+// redoText is what Redo would put back with this redo list, and that
+// entry's id; nil when there is nothing.
+func (u *ui) redoText(redos []*undoStep) (text, id *string) {
+	if len(redos) == 0 {
+		return nil, nil
+	}
+	step := redos[len(redos)-1]
+	t := redoText(step)
 	return &t, &step.id
 }
 
@@ -481,33 +656,14 @@ func (u *ui) itemText(it undoItem) string {
 // something did.
 func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
-	want := a.(*Undo).Step
-	if want == "" {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
+	step, text, bad := x.judgeStep(a, "Undo puts back what you changed as it was before.")
+	if bad != nil {
+		return CommandReply{}, bad
 	}
-	step := x.s.lastStep()
-	if step == nil {
-		return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing of this screen's to undo."}
-	}
-	// The step the screen showed at the press, judged here, in the
-	// transaction: if it is no longer the newest, the server must not
-	// choose another for it (decision 19).
-	if step.id != want {
-		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
-			Fix: "Check what Undo says now."}
-	}
-	text := x.u.stepText(step)
-	if by := setBy(step); len(by) > 0 && !x.confirm {
-		var said []string
-		for _, t := range by {
-			said = append(said, x.u.sayTouch(t))
-		}
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
-			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts back what you changed as it was before.",
-			Fix:  text + " anyway?"}
-	}
+	w := x.words()
 	h := x.h
 	var ids, couldNot, left []string
+	var inv []undoItem // what it replaced, item by item: the step that takes it back
 	apply := func(id, failed string, do func() error) error {
 		if err := do(); err != nil {
 			if errors.Is(err, errTooLate) {
@@ -522,29 +678,36 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 	for _, it := range step.items {
 		var err error
 		if d := it.dimmer; d != nil {
-			if h.Level(d.zone) != d.before {
-				err = apply(d.zone, "", func() error { _, err := h.SetDimmer(x.by, d.zone, d.before); return err })
+			if was := h.Level(d.zone); was != d.before {
+				err = apply(d.zone, "", func() error {
+					if _, err := h.SetDimmer(x.by, d.zone, d.before); err != nil {
+						return err
+					}
+					inv = append(inv, undoItem{dimmer: &dimmerItem{zone: d.zone, before: was, after: d.before}})
+					return nil
+				})
 			}
 		} else {
-			err = x.undoLook(it, apply, &left)
+			err = x.undoLook(it, apply, &left, &inv)
 		}
 		if err != nil {
 			return CommandReply{}, &errLateAtChange
 		}
 	}
 	if len(ids) == 0 && len(couldNot) > 0 {
-		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "None of that could be taken back, so nothing changed: " + joinAnd(couldNot) + "."}
+		return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: "None of that could be " + w.done + ", so nothing changed: " + joinAnd(couldNot) + "."}
 	}
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
-	out := CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}
+	x.consume()
+	x.inverse(step, inv)
+	out := CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + lowerFirst(text)}
 	rest := append(couldNot, left...)
 	switch {
 	case len(ids) == 0 && len(rest) > 0:
 		out.Text = "Nothing was changed back: " + joinAnd(rest)
 	case len(ids) == 0:
-		out.Text = "That was already as it was before, so there was nothing to take back"
+		out.Text = w.already
 	case len(rest) > 0:
-		out.Text += ". Some of it could not be taken back: " + joinAnd(rest)
+		out.Text += ". Some of it could not be " + w.done + ": " + joinAnd(rest)
 	}
 	return out, nil
 }
@@ -617,7 +780,7 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 // takes it off; a take-off puts it back with the values as they were
 // before the step (or, when it is on again, sets those values); a change
 // sets the values back.
-func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() error) error, left *[]string) error {
+func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() error) error, left *[]string, inv *[]undoItem) error {
 	h := x.h
 	cur, live := h.Stack.Get(it.look)
 	switch {
@@ -627,7 +790,14 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 		if !live {
 			return nil // already off
 		}
-		return apply(it.look, "", func() error { _, err := h.Stack.Remove(x.by, it.look); return err })
+		return apply(it.look, "", func() error {
+			was, err := h.Stack.Remove(x.by, it.look)
+			if err == nil {
+				// Taking it back puts it back as it was, by its key.
+				*inv = append(*inv, undoItem{look: it.look, off: &was})
+			}
+			return err
+		})
 	case it.off != nil && !live:
 		back := it.restored(it.off.Layer) // with its key
 		place := it.off.Place
@@ -635,7 +805,13 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 			back.Key = stack.Key{}
 		}
 		return apply(it.look, fmt.Sprintf("%s could not be put back on %s", x.u.app.LookName(back), x.u.app.PlaceName(back)),
-			func() error { _, err := h.Stack.PutBack(x.by, back, place); return err })
+			func() error {
+				l, err := h.Stack.PutBack(x.by, back, place)
+				if err == nil {
+					*inv = append(*inv, putOn(l)) // taking it back takes it off
+				}
+				return err
+			})
 	case !live:
 		if it.after != nil {
 			*left = append(*left, x.u.app.LookName(*it.after)+" is no longer on, so it was left off")
@@ -652,12 +828,30 @@ func (x *run) undoLook(it undoItem, apply func(id, failed string, do func() erro
 		return nil // already as it was
 	}
 	return apply(it.look, fmt.Sprintf("%s could not be put back as it was", x.u.app.LookName(cur)),
-		func() error { return x.setValues(cur, revert) })
+		func() error {
+			now, err := x.setValuesNow(cur, revert)
+			if err == nil && now != nil {
+				// What it set, from what it replaced.
+				back := undoItem{look: it.look, after: now, fields: map[string]fieldChange{}}
+				for k, v := range revert {
+					back.fields[k] = fieldChange{before: value(cur, k), after: v}
+				}
+				*inv = append(*inv, back)
+			}
+			return err
+		})
 }
 
 // setValues sets some of a look's values in the transaction, its owner
 // with EditOwner.
 func (x *run) setValues(cur stack.Layer, vals map[string]any) error {
+	_, err := x.setValuesNow(cur, vals)
+	return err
+}
+
+// setValuesNow is setValues, and the look as it left it (nil when it was
+// taken off meanwhile).
+func (x *run) setValuesNow(cur stack.Layer, vals map[string]any) (*stack.Layer, error) {
 	fn := func(l *stack.Layer) {
 		for k, v := range vals {
 			if k != "owner" {
@@ -666,15 +860,19 @@ func (x *run) setValues(cur stack.Layer, vals map[string]any) error {
 		}
 	}
 	var err error
+	var now stack.Layer
 	if owner, ok := vals["owner"]; ok {
-		_, _, err = x.h.Stack.EditOwner(x.by, cur.ID, owner.(string), fn)
+		now, _, err = x.h.Stack.EditOwner(x.by, cur.ID, owner.(string), fn)
 	} else {
-		_, _, err = x.h.Stack.Edit(x.by, cur.ID, fn)
+		now, _, err = x.h.Stack.Edit(x.by, cur.ID, fn)
 	}
 	if errors.Is(err, stack.ErrTakenOff) {
-		return nil
+		return nil, nil
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return &now, nil
 }
 
 // whoName is a source as the start of a sentence; "Someone" when it is not

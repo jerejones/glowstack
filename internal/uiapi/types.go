@@ -39,6 +39,7 @@ var Wire = []any{
 	QuickLight{},
 	ConflictSettle{},
 	Undo{},
+	Redo{},
 	DimmerRaise{},
 	LooksDescribe{},
 	Why{},
@@ -1480,6 +1481,11 @@ type CommandReply struct {
 	// session. A step keeps its id while it lives (a drag's commands join
 	// it), and no id is used twice within one start of the server.
 	UndoStep *string `json:"undo_step"`
+	// Redo and RedoStep are what this screen's Redo would now put back,
+	// and its entry's id, for redo's step (decision 33); left out when
+	// there is nothing, and always without a session.
+	Redo     *string `json:"redo,omitempty"`
+	RedoStep *string `json:"redo_step,omitempty"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -1730,6 +1736,17 @@ type Undo struct {
 	Step string `json:"step"`
 }
 
+// Redo is redo (decision 33): put back what this screen's newest undo
+// took back, as a step of this screen's that Undo takes back again. Step
+// is the redo entry the screen showed (Mine.RedoStep), which must be the
+// newest; another is refused as "changed" (decision 19). It asks first
+// (needs_confirm, then confirm) when anyone else has changed what it
+// covers since the undo, as an undo does. This screen's next change of
+// its own (a step that is not an undo or a redo) leaves nothing to redo.
+type Redo struct {
+	Step string `json:"step"`
+}
+
 // DimmerRaise is dimmer.raise: one press that raises only the dimmers at
 // 0% that keep a look dark (Look, on the house) or this screen's try-on
 // (TryOn), each to its last level above zero, else 100%; the reply says
@@ -1885,6 +1902,14 @@ type Mine struct {
 	// names (step) so it takes back the step this screen showed (decision
 	// 19); null when there is nothing.
 	UndoStep *string `json:"undo_step"`
+	// Redo is what this screen's Redo would put back now (decision 33):
+	// what its newest undo took back, said as that step's command said it
+	// ("put Warm white on Porch"); RedoStep is its id, which redo names
+	// (step). Both null when there is nothing: no undo since this screen's
+	// last change. Several undos in a row give several redos, the newest
+	// first.
+	Redo     *string `json:"redo"`
+	RedoStep *string `json:"redo_step"`
 	// Conflict is a look this screen changed in its newest step that
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.
