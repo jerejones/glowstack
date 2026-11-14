@@ -132,6 +132,7 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
   // move or lift of that touch reaches nothing. The strip and the controls inside claim their own touches
   // first; the card claims what is left.
   const swipe = useSetting<boolean>(false, {
+    things: [], // a gesture's own: nothing is ever completed here
     release: true,
     send: (gone, phase) => {
       // The swipe's end is a completed press of Take off, as the menu's is: sent with no Lease (api/sender.ts), so the

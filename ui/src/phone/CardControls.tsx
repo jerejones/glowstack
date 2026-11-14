@@ -67,7 +67,7 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
   const power = useTopic('power');
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
-  const live = useLive(['look'], Math.round(look.brightness * 100), (v, group, id) => press('look.change', { look: id, settings: { brightness: v / 100 } }, { group }));
+  const live = useLive(['look'], Math.round(look.brightness * 100), (v, group, id) => press('look.change', { look: id, settings: { brightness: v / 100 } }, { group }), { things: [`look:${look.id}/settings/brightness`] });
   // Dimmers under 100% that cover it, said beside the look's own number and in its spoken name (FX1b, P35).
   const dimmers = useTopic('dimmers');
   const site = useSite();

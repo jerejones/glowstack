@@ -72,8 +72,10 @@ void main() {
   vec3 col;
   float a;
   if (vLit > 0.5) {
-    float core = 1.0 - smoothstep(0.26, 0.34, d);
-    float glow = exp(-d * d * 7.0) * 0.5 * uGlow * (1.0 - uGray);
+    // A lit light reads at a glance at the studio's zoom (FX2, S23): a fuller core and a stronger glow than before,
+    // never weaker than a try-on's preview of the same look, which draws the same way.
+    float core = 1.0 - smoothstep(0.28, 0.38, d);
+    float glow = exp(-d * d * 6.0) * 0.75 * uGlow * (1.0 - uGray);
     col = vColor;
     a = max(core, glow);
   } else {

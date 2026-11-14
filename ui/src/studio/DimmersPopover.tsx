@@ -25,6 +25,7 @@ import { createPortal } from 'react-dom';
 import { Dimmers } from '../app/Dimmers.tsx';
 import { GateRegion } from '../app/LightsGate.tsx';
 import { Button } from '../kit/Button.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
 import { vars } from '../styles/vars.ts';
 import { WORDS } from './words.ts';
 import styles from './DimmersPopover.module.css';
@@ -34,13 +35,21 @@ import { cx } from '../styles/cx.ts';
 export function DimmersPopover({ label, open, onOpen, onClose }: { label: string; open: boolean; onOpen: () => void; onClose: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  // Where it sits: above its button, its right edge on the button's, no taller than the room above it (it scrolls).
-  const [at, setAt] = useState<{ right: number; bottom: number; room: number } | null>(null);
+  // Where it sits: its right edge on the button's, above the button down from the house's key and count, or below it
+  // over the stack where there is more room (S24: it never covers the key or the count it changes); no taller than
+  // that room (it scrolls).
+  const [at, setAt] = useState<{ right: number; top: number | null; bottom: number | null; room: number } | null>(null);
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const r = button.current?.getBoundingClientRect();
-      if (r) setAt({ right: Math.max(16, innerWidth - r.right), bottom: Math.max(16, innerHeight - r.top + 8), room: Math.max(160, r.top - 24) });
+      if (!r) return;
+      const keys = document.querySelector('[data-house-keyline]')?.getBoundingClientRect();
+      const above = r.top - 8 - Math.max(16, keys ? keys.bottom + 8 : 16);
+      const below = innerHeight - 16 - (r.bottom + 8);
+      const right = Math.max(16, innerWidth - r.right);
+      if (above >= Math.min(440, below)) setAt({ right, top: null, bottom: Math.max(16, innerHeight - r.top + 8), room: Math.max(160, above) });
+      else setAt({ right, top: r.bottom + 8, bottom: null, room: Math.max(160, below) });
     };
     place();
     const ro = new ResizeObserver(place);
@@ -75,7 +84,7 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
         ref={dialog}
         className={cx(styles.popover)}
         aria-labelledby="dimmers-title"
-        style={vars({ '--right': `${at?.right ?? 16}px`, '--bottom': `${at?.bottom ?? 16}px`, '--room': `${at?.room ?? 480}px` })}
+        style={vars({ '--right': `${at?.right ?? 16}px`, '--bottom': at?.bottom != null ? `${at.bottom}px` : 'auto', '--top': at?.top != null ? `${at.top}px` : 'auto', '--room': `${at?.room ?? 480}px` })}
         onCancel={(e) => {
           e.preventDefault(); // the address closes it, so Back and Escape agree
           onClose();
@@ -88,10 +97,14 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
         {open && (
           <div className={styles.dialog}>
             <GateRegion>
-              <h2 id="dimmers-title" className={cx(text.h, styles.title)}>
-                {WORDS.dimmersTitle}
-              </h2>
-              <Dimmers />
+              <div className={styles.head}>
+                <h2 id="dimmers-title" className={cx(text.h, styles.title)}>
+                  {WORDS.dimmersTitle}
+                </h2>
+                {/* Its own close, as every other panel has (S24). */}
+                <IconButton icon="x" label={WORDS.close} onPress={onClose} />
+              </div>
+              <Dimmers dense />
             </GateRegion>
           </div>
         )}

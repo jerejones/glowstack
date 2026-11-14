@@ -16,3 +16,39 @@ export const TRAVELS: readonly { icon: TravelIcon; word: string }[] = [
   { icon: 'travel-route', word: 'Route' },
   { icon: 'travel-each', word: 'Each strip' },
 ];
+
+/** A travel's kind, as the site's list of travels gives it. */
+export type TravelKind = 'flow' | 'local' | 'index' | 'axis' | 'radial' | 'route' | 'plan' | 'angular';
+
+/**
+ * motionOf says in one line what a travel's motion is (S25: a list of saved travels names "Local", "Index", "Plan"
+ * and says nothing of how each moves). From its kind, and the point it starts from or spreads from when its
+ * definition names one, in a person's words; never the definition's own field names.
+ */
+export function motionOf(kind: string, def?: Readonly<Record<string, unknown>> | null, nameOf: (node: string) => string = (n) => n): string {
+  const node = (k: string) => (typeof def?.[k] === 'string' && def[k] !== '' ? nameOf(def[k] as string) : null);
+  switch (kind) {
+    case 'flow': {
+      const from = node('origin');
+      return from ? `Along the roofline, from ${from}` : 'Along the roofline, from its start';
+    }
+    case 'axis':
+      return 'Sweeps across the property in one direction';
+    case 'radial': {
+      const from = node('center');
+      return from ? `Spreads out in rings from ${from}` : 'Spreads out in rings from a point';
+    }
+    case 'angular':
+      return 'Turns around a center, like a clock hand';
+    case 'route':
+      return 'Along a drawn route, strip after strip';
+    case 'index':
+      return 'In the order the lights are wired';
+    case 'plan':
+      return 'Across the plan’s drawing, in its own order';
+    case 'local':
+      return 'Each strip by itself, from its own start';
+    default:
+      return 'Its own way of moving';
+  }
+}

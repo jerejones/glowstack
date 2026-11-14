@@ -205,3 +205,19 @@ test('an end let go of still goes after leaving; a step waiting does not', async
   await done(0, 11);
   assert.deepEqual(sent.map((s) => s.value), [20, 70]);
 });
+
+// FX2 review 3, R3-B1: another hand's write ends the released value at once (forget), as it ends a setting's completed
+// value: the control shows the server's, and the next key steps from it. What was sent still goes; its answer later
+// changes nothing shown.
+test("another hand's write drops the released value at once; the sending goes on", async () => {
+  const { live, g, done, setV } = rig();
+  g.move(95);
+  g.end(95);
+  assert.equal(live.value(), 95, 'released: shown until the house holds it');
+  live.forget();
+  assert.equal(live.value(), null, "another hand's write: the server's value is shown");
+  await done(0, 15);
+  setV(15);
+  live.check();
+  assert.equal(live.value(), null, 'the answer later shows nothing of the old value');
+});

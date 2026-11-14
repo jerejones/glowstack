@@ -23,6 +23,7 @@
 // on" (Frame.tsx's Gone), and the id in the address is checked against
 // the house the same way.
 
+import { useValueThings } from '../kit/members.ts';
 import { useEffect, useState } from 'react';
 import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
@@ -220,7 +221,8 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const now = Number(d.values.brightness ?? look.brightness);
   // Its setting (kit/useSetting.ts), fed by the press the strip claims (kit/press.ts), sends its steps and its end, and retires what
   // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
-  const h = useSetting(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
+  const brightnessThings = useValueThings('brightness');
+  const h = useSetting(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end), things: brightnessThings });
   const error = d.errors.brightness;
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>

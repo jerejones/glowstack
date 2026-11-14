@@ -9,7 +9,7 @@
 
 .popover {
   position: fixed;
-  inset: auto var(--right, 16px) var(--bottom, 16px) auto;
+  inset: var(--top, auto) var(--right, 16px) var(--bottom, 16px) auto;
   margin: 0;
   padding: 0;
   color: var(--t1);
@@ -26,11 +26,18 @@
 }
 
 .dialog {
-  padding-top: var(--space-16);
+  padding-top: var(--space-10);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 0 var(--space-12) var(--space-8) var(--space-20);
 }
 
 .title {
   margin: 0;
-  padding: 0 var(--space-20) var(--space-8);
   color: var(--t1);
 }

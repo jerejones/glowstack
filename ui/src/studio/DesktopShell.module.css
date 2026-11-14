@@ -154,6 +154,27 @@
   max-width: 100%;
 }
 
+/* Undo and Redo (decision 33), in one box of a fixed width, so neither moves another control as it comes and goes.
+   Each is one line, cut to its share of the box, and says its words whole on its tip (S11's rule); a label has no
+   fixed length (E-words). Undo, the one more often there, takes the larger share. */
+.steps {
+  width: clamp(228px, 24vw, 340px);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.step {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.step:first-child {
+  flex-grow: 2;
+  flex-shrink: 1;
+}
+
 .practice {
   flex: none;
   padding: 0 var(--space-16) var(--space-8);

@@ -7,7 +7,6 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useUndo } from '../api/client.ts';
-import { useMine } from '../api/mine.ts';
 
 /** rowWanted says whether the row has anything to say now: a step to undo, a restart that took them, or a redo offered. */
 export function rowWanted(undo: { text: string | null; restarted: boolean }, redo: string | null | undefined): boolean {
@@ -25,7 +24,7 @@ export function rowWanted(undo: { text: string | null; restarted: boolean }, red
  */
 export function useUndoRow(): boolean {
   const undo = useUndo();
-  const redo = useMine()?.redo_label;
+  const redo = undo.redo?.label;
   const seen = useRef(false);
   const wanted = seen.current || rowWanted(undo, redo);
   useLayoutEffect(() => {

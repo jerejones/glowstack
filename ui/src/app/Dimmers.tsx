@@ -33,7 +33,7 @@ const SAY = {
 
 function Row({ row }: { row: DimmerRow }) {
   const mark = useMark('dimmer', row.zone);
-  const live = useLive(['zone'], Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }));
+  const live = useLive(['zone'], Math.round(row.level * 100), (v, group, zone) => press('dimmer.set', { zone, level: v / 100 }, { group }), { things: [`dimmer:${row.zone}`] });
   return (
     <li className={cx(styles.row, mark.pulse && styles.pulse)} data-zone={row.zone} data-pulse={mark.pulse || undefined}>
       <div className={cx(styles.head)}>
@@ -66,7 +66,7 @@ function Row({ row }: { row: DimmerRow }) {
   );
 }
 
-export function Dimmers() {
+export function Dimmers({ dense = false }: { /** At a desk, in a popover: the panels' body size (S59). */ dense?: boolean } = {}) {
   const dimmers = useTopic('dimmers');
   const house = useTopic('house');
   const site = useSite();
@@ -74,7 +74,7 @@ export function Dimmers() {
   const rows = dimmerRows(dimmers, site, house?.looks, clock);
   return (
     <div className={cx(styles.sheet)}>
-      <p className={cx(text.b, styles.lead)}>{SAY.lead}</p>
+      <p className={cx(dense ? text.m : text.b, styles.lead)}>{SAY.lead}</p>
       <ul className={cx(styles.rows)}>
         {rows.map((r) => (
           <Subject key={r.zone} kind="zone" id={r.zone}>

@@ -2025,11 +2025,64 @@ describe('the controls kit', () => {
         await page.mouse.up();
         return { whileHeld, after };
       }, { live: true });
+      // The hold steps Red down from the server's width: this harness's sender presses no command, so no completed value
+      // is held for it (kit/setting.ts, S50, holds a value until its own command settles; FX2 review 1, M1).
       assert.ok(read.whileHeld.length >= 2 && read.whileHeld.slice(1).every((l) => l.startsWith('#ff0000:9') || l.startsWith('#ff0000:8')), `the hold stepped Red down: ${JSON.stringify(read.whileHeld)}`);
       assert.deepEqual(read.after, read.whileHeld, `the first's list from elsewhere ended the hold: nothing more sent (${JSON.stringify(read.after)})`);
       assert.equal(await held.evaluate((e) => e.isConnected), false, 'the editor is a new instance: the held stepper is gone');
     } finally {
       await page.evaluate(() => (window.__k2Quiet = false)).catch(() => {});
+      await ctx.close();
+    }
+  });
+
+  // FX2 review 3, R3-B2: a pointer down on a disabled kit Button never reaches React Aria's press (the guard records and
+  // refuses it), so the first fresh press once the button can act counts, once; a press held across the moment it can
+  // act counts nothing. The disabled click is made as a person makes it: the pointer's events reach a disabled button.
+  test('R3-B2: a press on a held button does nothing; once it can act its first fresh press counts once; a press held across that moment counts nothing', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const box = page.locator('[data-held-then-able]');
+      await box.scrollIntoViewIfNeeded();
+      const count = () => box.locator('[data-held-count]').getAttribute('data-held-count');
+      const held = box.getByRole('button', { name: 'Count it' });
+      const toggle = box.getByRole('button', { name: /^(Let it act|Hold it again)$/ });
+      assert.equal(await held.isDisabled(), true, 'held');
+      // A person's click on the held button, and the adapter's own fallback after it (React Aria's usePress clicks the
+      // target 80 ms after a pointer up it saw no click for), run out on the page's clock while the button is still held:
+      // that is the order in which a disabled press left the adapter marked pressed (R3-B2).
+      await paused(page, async () => {
+        await held.click({ force: true });
+        await page.clock.runFor(200);
+      }, { live: true });
+      assert.equal(await count(), '0', 'held: the press counts nothing');
+      // Let it act from the keyboard: a pointer pressed elsewhere would end the adapter's old press through its document
+      // listener, and hide the defect (the question's End is a key too).
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+      await held.click(); // one fresh press
+      await within(page, 'the first fresh press counted', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '1'));
+      await held.click();
+      await within(page, 'and the next', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '2'));
+      // Held again; a pointer goes down on it while held, it becomes able under the held pointer, and the pointer lifts.
+      await toggle.click();
+      await within(page, 'held again', page.waitForFunction(() => !!document.querySelector('[data-held-then-able] button[disabled]')));
+      const b = await held.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await within(page, 'able under the held pointer', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+      await paused(page, async () => {
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        await page.mouse.up();
+        await page.clock.runFor(200); // the adapter's fallback, run out
+      }, { live: true });
+      assert.equal(await count(), '2', 'a press held across the moment it can act counts nothing');
+      await held.click();
+      await within(page, 'a fresh press after it counts', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '3'));
+    } finally {
       await ctx.close();
     }
   });

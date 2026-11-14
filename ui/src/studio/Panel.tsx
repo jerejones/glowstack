@@ -20,9 +20,9 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
-import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
+import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useEdits } from '../app/edits.ts';
 import { useLights } from '../app/LightsGate.tsx';
@@ -43,7 +43,8 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { SettingsColumn, errorFor } from '../kit/SettingsColumn.tsx';
 import { Token } from '../kit/Settings.tsx';
-import { sections } from '../kit/settings.ts';
+import { read, sections } from '../kit/settings.ts';
+import { speedWords } from '../kit/units.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 import { clock, WORDS as ROOT } from '../words.ts';
 import { cardForm } from '../app/tonight.ts';
@@ -53,9 +54,15 @@ import { pathTo } from '../app/routes.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
+import { useValueThings } from '../kit/members.ts';
+import { useSubjectPath } from '../kit/subject.ts';
+import { sendsInView } from './sendsSeen.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
+import { Sends } from './Sends.tsx';
+import { typedTime } from './typedTime.ts';
+import { TextField } from '../kit/TextField.tsx';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -94,6 +101,82 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
+/**
+ * Where it goes (S31): every place, zones with their places under them, narrowed by typing (the phone's search:
+ * a name, an other name, a place inside it), in the panel's whole height.
+ */
+function PlaceChoice({ site, house, value, disabled, onChange }: { site: Site; house: Parameters<typeof placeRows>[1]; value: string; disabled: string | null; onChange: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const rows = placeRows(site, house, q).map((r) => ({
+    id: r.id,
+    name: r.name,
+    says: WORDS.lights(r.lights),
+    start: r.depth ? <span className={styles.indent} aria-hidden="true" /> : undefined,
+  }));
+  return (
+    <div className={styles.placeChoice} data-place-choice>
+      <TextField label={WORDS.findPlace} value={q} placeholder={WORDS.findPlace} icon="search" onChange={setQ} />
+      {rows.length === 0 ? (
+        <p className={cx(text.m, styles.line)}>{WORDS.noPlaceFits(q)}</p>
+      ) : (
+        <ChoiceList label={WORDS.chooseOn} rows={rows} value={value} changesLights disabled={disabled} onChange={onChange} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said
+ * once it is asked for. Enter and the button both go through the kit (FX2 review 1, M3): Enter is the field's own
+ * reported action, the button its press, and each gives one offer drawn in the same render, the lifetime parsed and
+ * the subject this instance has for its life (decision 31), so what is sent is what was shown, and a disabled or
+ * inert field or button sends nothing.
+ */
+function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lifetime: LifetimeSet) => void }) {
+  const [typed, setTyped] = useState('');
+  const [asked, setAsked] = useState(false);
+  const subject = useSubjectPath();
+  const got = typedTime(typed, new Date());
+  const error = asked && got && 'error' in got ? got.error : null;
+  const offer: TimeOffer = { lifetime: got && 'lifetime' in got ? got.lifetime : null, subject };
+  const use = (o: unknown) => {
+    const t = o as TimeOffer;
+    setAsked(true);
+    // The subject is the instance's for its life: an offer of another is never this one's to send.
+    if (t.lifetime && t.subject === subject) onPick(t.lifetime);
+  };
+  return (
+    <div className={styles.typedTime} data-typed-time>
+      <TextField
+        label={WORDS.typeATime}
+        showLabel
+        value={typed}
+        placeholder={WORDS.typeATimeHint}
+        error={error}
+        disabled={disabled}
+        onChange={(v) => {
+          setTyped(v);
+          setAsked(false);
+        }}
+        onEnter={use}
+        enterOffer={offer}
+      />
+      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (offer.lifetime ? null : WORDS.typeATimeFirst)} onPress={() => use(offer)}>
+        {got && 'words' in got ? WORDS.useTime(got.words) : WORDS.useTime(null)}
+      </Button>
+    </div>
+  );
+}
+
+/** What a typed time's Enter or button sends: the lifetime parsed (null: nothing to use) and the subject it is for. */
+interface TimeOffer {
+  lifetime: LifetimeSet | null;
+  subject: string;
+}
+
+/** The common settings' section, by its title (kit/settings.ts sections). */
+const EVERY_LOOK = 'Every look';
+
 export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
@@ -101,6 +184,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const lines = useLines();
   const edit = useTryEdit(lines.line);
   const set = useEditSender(lines.line);
+  // What the brightness is, as the server names its writes: another hand's ends a completed step's showing (S50).
+  const brightnessThings = useValueThings('brightness');
   const shown = shownOf(subject);
   const put = usePutting();
   const edits = useEdits();
@@ -121,6 +206,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
   const perMeter = look.pitch ? 1 / look.pitch : null;
   const isEdit = subject.kind === 'house' || Boolean(subject.item.edit);
+  // When it takes itself off: a try-on's own; an edit's once its time was changed, else the look's on the house.
+  const houseUntil = subject.kind === 'house' ? subject.look.until : (onHouse?.until ?? null);
+  const life: LifetimeSet | null = subject.kind === 'item' && subject.item.lifetime ? subject.item.lifetime : isEdit && houseUntil ? { until: houseUntil } : null;
   // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
   // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
   const waiting = changing(tryon?.looks).length > 0;
@@ -138,12 +226,39 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // Travels has its own group (PanelTravel, D6): its tiles, its handles on the house and Save this travel; the list of
   // saved travels still opens from it, by its row.
   const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness', 'mapping']));
+  const ownSecs = secs.filter((x) => x.title !== EVERY_LOOK);
+  const everySecs = secs.filter((x) => x.title === EVERY_LOOK);
   const rows = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness'])).flatMap((s) => s.rows);
+  // The speed on the travel's label on the house, read and said as its setting is (FX1's one function; S15).
+  const speedRow = rows.find((r) => r.kind === 'speed');
+  const speedRead = speedRow && perMeter !== null ? read(speedRow, shown.values, schema, perMeter) : null;
+  const speedSaid = speedRead?.kind === 'number' ? speedWords(speedRead.value) : null;
   const sub = st.sub;
   const close = () => studio.open(null);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
   // opened it, its row in the list or its part of the sentence, never to the page (review 1, S3).
   const panelRef = useRef<HTMLElement>(null);
+  // Whether the settings go on below what is in view (S20), measured from the scroll and kept as it changes size.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const measureMore = () => {
+    const el = scrollRef.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+  };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    measureMore();
+    const ro = new ResizeObserver(measureMore);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    const mo = new MutationObserver(measureMore);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
   const was = useRef(sub);
   useLayoutEffect(() => {
     const before = was.current;
@@ -164,10 +279,16 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   else main = { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
   // Put on's one rule (keys.ts, putOnReady), as its key and its cap read it: not ready and not busy, it is disabled and says why.
   const ready = putOnReady(context);
-  const wait = !main.busy && !ready ? (lock ?? (edits.pending ? WORDS.waitForChange : null)) : null;
+  // A change on its way (no lock) is a moment's wait: Put on turns busy (its ring, inert, no line), so the foot keeps its
+  // height and the settings above it do not move on a first change (S19; FX2 review 2: its reason line under Put on
+  // grew the foot by two lines for the answer's time). A lock is not a moment's: disabled, its reason said.
+  const changeOnItsWay = !main.busy && !ready && !lock && edits.pending;
+  const wait = !main.busy && !ready && !changeOnItsWay ? lock : null;
   const press = () => {
     if (!tryon) return;
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
+    // Everything waiting goes (decision 30): seen first, whole (M2). With no list wholly in view, Put on's question shows it.
+    else if (!sendsInView()) studio.setAskSends(true);
     else putOn(tryon, false);
   };
   // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
@@ -186,15 +307,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
   let body;
   if (sub?.kind === 'place') {
-    const choices = placeRows(site, house).map((r) => ({ id: r.id, name: r.depth ? `   ${r.name}` : r.name, says: WORDS.lights(r.lights) }));
     const now = look.place.targets?.length === 1 && !(look.place.except?.length) ? (look.place.targets[0]?.id ?? '') : '';
     body = (
       <Sub title={WORDS.chooseOn} onBack={close}>
-        <ChoiceList
-          label={WORDS.chooseOn}
-          rows={choices}
+        <PlaceChoice
+          site={site}
+          house={house}
           value={now}
-          changesLights
           disabled={controlsWait}
           onChange={(id) => {
             edit.change({ place: { targets: [id], except: [] } }, 'place');
@@ -204,20 +323,23 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       </Sub>
     );
   } else if (sub?.kind === 'time') {
+    // How long it stays: the three choices, and any length or end time typed in the bar's forms (S18, S30). For a look
+    // that is on it is an edit like any other, tried on first (its edit's lifetime, put on with it).
+    const pick = (lifetime: LifetimeSet | null) => {
+      edit.change({ lifetime: (lifetime ?? {}) as { for?: string; until?: string } }, 'time');
+      close();
+    };
     body = (
       <Sub title={WORDS.forHowLong} onBack={close}>
         <ChoiceList
           label={WORDS.forHowLong}
           rows={TIMES.map((t) => ({ id: t.key, name: t.label }))}
-          value={timeKey(subject.kind === 'item' ? subject.item.lifetime : null) ?? ''}
+          value={timeKey(life) ?? ''}
           changesLights
           disabled={controlsWait}
-          onChange={(k) => {
-            const t = TIMES.find((x) => x.key === k);
-            edit.change({ lifetime: (t?.lifetime ?? {}) as { for?: string; until?: string } }, 'time');
-            close();
-          }}
+          onChange={(k) => pick(TIMES.find((x) => x.key === k)?.lifetime ?? null)}
         />
+        <TypedTime disabled={controlsWait} onPick={pick} />
       </Sub>
     );
   } else if (sub?.kind === 'setting' && perMeter !== null) {
@@ -255,7 +377,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
-      <div className={styles.scroll}>
+      {/* Close, at the top right of the panel's head whatever the length of the sentence, and there whether or not an
+          edit waits (S19, S21): what waits stays waiting, and Discard is in the foot. */}
+      {isEdit && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+      <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
@@ -269,15 +394,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
             <span data-part="place">{where}</span>
           </Token>
-          {!isEdit && (
-            <>
-              <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
-              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
-                <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
-              </Token>
-            </>
-          )}
-          {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+          {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
+          <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
+          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+            <span data-part="time">{timeWords(life, clock)}</span>
+          </Token>
+
         </div>
           )}
         </Reasoned>
@@ -322,7 +444,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               </div>
             )}
             <div className={styles.group}>
-              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null}>
+              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
                 {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} setting={h} />}
               </SettingValue>
               {lines.errors.brightness && (
@@ -331,10 +453,35 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </p>
               )}
             </div>
+            {/* The look's own settings first, under the brightness, then its Travels, then what every look has (S20):
+                what makes this look this look is in the first view. */}
+            {perMeter === null ? (
+              <p className={cx(text.m, styles.line)}>{WORDS.noPitch}</p>
+            ) : (
+              <div className={styles.settings} data-own-settings>
+              <SettingsColumn
+                sections={ownSecs}
+                values={shown.values}
+                errors={lines.errors}
+                schema={schema}
+                perMeter={perMeter}
+                palettes={site.palettes ?? []}
+                travels={site.travels ?? []}
+                reading={reading}
+                underneath={underneath}
+                changesLights
+                disabled={controlsWait}
+                onSet={set}
+                onOpen={(row) => studio.open({ kind: 'setting', key: row.key, band: null })}
+              />
+              </div>
+            )}
             {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
             <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
               site={site}
+              lookName={look.name}
+              speed={speedSaid}
               values={shown.values}
               effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
               tried={subject.kind === 'item'}
@@ -347,12 +494,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
             </ShareReason>
-            {perMeter === null ? (
-              <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
-            ) : (
+            {perMeter === null ? null : (
               <div className={styles.settings}>
               <SettingsColumn
-                sections={secs}
+                sections={everySecs}
                 values={shown.values}
                 errors={lines.errors}
                 schema={schema}
@@ -372,9 +517,22 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
       </div>
 
-      <div className={styles.foot}>
+      {/* More below: the settings scroll, and the foot's edge says so (S20). */}
+      <div className={styles.foot} data-more={more || undefined}>
         {foot.triedFirst ? (
-          <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+          // A look that is on, nothing changed yet: the foot already holds the room its Put on will take (its list's
+          // head and one line, the buttons), so the first change moves nothing a person is holding (S19).
+          <div className={styles.footHold}>
+            <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+            {/* Not under a place, a time or a setting opened by itself: a choice there closes it (S31: the list has the room). */}
+            {isEdit && !sub && (
+              <div className={styles.footGhost} aria-hidden="true">
+                <span className={styles.ghostHead} />
+                <span className={cx(text.m, styles.ghostLine)}>&nbsp;</span>
+                <span className={styles.ghostButtons} />
+              </div>
+            )}
+          </div>
         ) : !foot.putOn ? (
           <div className={styles.buttons}>
             <span className={styles.discard}>
@@ -385,6 +543,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           </div>
         ) : (
           <>
+            {/* Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
+                to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above
+                both keep their room at every width and text size (S13). */}
+            <div className={styles.footMore} data-foot-more>
             {put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
@@ -442,12 +604,22 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </div>
             )}
-            {/* "Try another look with it": Looks opens beside the panel, and a look clicked there is added (Studio's onTry). */}
-            {!st.adding && (
-              <Button tone="quiet" size="sm" icon="plus" block onPress={() => studio.setAdding(true)}>
-                {WORDS.tryAnother}
-              </Button>
-            )}
+            {/* Everything Put on sends, by name and place, beside it (S5, S7): from the try-on shown, the version Put on
+                names. Where the panel is too short for all of it, Put on asks first with it whole (sendsSeen.ts, M2). */}
+            {/* "Try another look with it" on the list's own line (S20: the foot gives the settings their room): Looks opens
+                beside the panel, and a look clicked there is added (Studio's onTry). */}
+            <Sends
+              tryon={tryon}
+              site={site}
+              add={
+                st.adding ? null : (
+                  <Button tone="quiet" size="sm" icon="plus" label={WORDS.tryAnother} onPress={() => studio.setAdding(true)}>
+                    {WORDS.addALook}
+                  </Button>
+                )
+              }
+            />
+            </div>
             <div className={styles.buttons}>
               <span className={styles.discard}>
                 <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>
@@ -455,7 +627,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </span>
               <span className={styles.main} data-put-on>
-                <Button tone="primary" size="md" icon={main.busy ? undefined : 'arrowup'} busy={main.busy} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
+                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy || changeOnItsWay} label={changeOnItsWay ? `${main.words}: ${WORDS.waitForChange}` : undefined} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
                   <span className={styles.putWords}>
                     {main.words}
                     {cap && (
