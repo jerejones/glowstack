@@ -21,6 +21,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
+import { ROUTES } from '../src/app/routes.ts';
 
 /**
  * topics opens one socket to a server as a screen of its own and keeps the newest copy of every topic:
@@ -65,6 +66,12 @@ describe('the try-on', { concurrency: 16 }, () => {
   // WP4's case: the small site with its fakes, no proxy.
   const w4 = ownServers(() => startGlowstack(SMALL, { fakes: true }));
   const y2 = ownServers(() => startGlowstack());
+  // Decision 31's walk: the large site with its twelve standard looks on (looks with names of their own), no output.
+  const k2 = ownServers(async () => {
+    const g = await startGlowstack();
+    busy(g.url);
+    return g;
+  });
   // The studio's (WP8): the large site with its twelve standard looks on, no output (nothing here reaches the fakes; C1 holds that chain).
   const d1 = ownServers(async () => {
     const g = await startGlowstack();
@@ -1654,6 +1661,207 @@ describe('the try-on', { concurrency: 16 }, () => {
   // elsewhere shown, a refusal said at its control with the house's value (review 2, R1); Color's swatch on
   // its own screen; lights at the renderer's pitch (review 1, M6); See-through's row following a blend
   // changed elsewhere (review 1, M5); and the whole visit one step of the phone's Undo (review 1, M3).
+  // Decision 31: one subject per instance. The walk is generated from the route table: every phone route with an id
+  // (a param, or ?item=) is loaded on one id, a control under its screen taken, and the route changed to another id
+  // by history (pushState and popstate, the router's own path): the control is disconnected (another subject is
+  // another instance), the screen's heading is the one a fresh load of the other id shows, and a look's or a
+  // sentence's screen shows the other one's name. Then review 8's own schedule (M1, phone-route.json): a press held
+  // on Adjust of one look across the change to another, and a fresh press after: every command names the look its
+  // control named when pressed.
+  k2.test('decision 31: every phone route with an id is a new instance on another id; a press held across the change sends nothing to the other look', { skip }, async () => {
+    const url = k2.gs.url;
+    const { ctx, page } = await phone();
+    const seen = watch(page);
+    try {
+      const siteDoc = await (await fetch(url + '/api/ui/v1/site')).json();
+      const layersNow = (await (await fetch(url + '/api/v1/layers')).json()).layers;
+      const [la, lb] = layersNow.slice(0, 2).map((l) => l.id);
+      const strips = (siteDoc.strips ?? []).filter((x) => x.last >= x.first);
+      const places = [...new Set(strips.map((x) => x.place))].slice(0, 2);
+      // A try-on of two sentences, for the routes that name an item.
+      await goto(page, `${url}/v2/`);
+      await live(page);
+      const library = (await (await fetch(url + '/api/v1/presets')).json()).presets;
+      await page.evaluate(async ([a, b]) => {
+        await window.glowstack.send('tryon.start', { look: a });
+        await window.glowstack.send('tryon.add', { look: b });
+      }, [library[0].id, library[1].id]);
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
+      const [ia, ib] = await page.evaluate(() => window.glowstack.mine().tryon.looks.map((l) => l.item));
+      // Two lights on strips of two places, so the light's screen resolves two places.
+      const otherPlace = strips.find((x) => x.place !== strips[0].place);
+      const ids = { look: [la, lb], place: places, pixel: [String(strips[0].first), String(otherPlace.first)], strip: [strips[0].id, strips[1].id], item: [ia, ib] };
+      // The phone's routes with an id, but those it does not build (a placeholder, no control) and the desk's jobs. A
+      // place's and a light's screen keep their house picture across a change of place (P5): what is read there is
+      // the part that owns the actions, under the place's subject (decision 31's addendum, item 1).
+      // Health's detail (its row's Expected to be off) is walked in workshop.test.mjs, on a server with a controller
+      // stopped, where the switch is drawn; a view sends nothing (the house in a view, the wiring's lists).
+      const NOT_BUILT = new Set(['health', 'view']);
+      const walked = ROUTES.filter((r) => r.phone && r.phone !== 'deskJob' && !r.bare && !NOT_BUILT.has(r.name) && (Object.keys(r.params ?? {}).length > 0 || (r.query ?? []).includes('item')));
+      assert.ok(walked.length >= 14, `routes walked: ${walked.map((r) => r.name)}`);
+      const pathFor = (r, which) => {
+        let p = r.path;
+        for (const [name] of Object.entries(r.params ?? {})) p = p.replace(`:${name}`, ids[name === 'look' ? 'look' : name][which]);
+        const q = new URLSearchParams();
+        if ((r.query ?? []).includes('item')) q.set('item', ids.item[which]);
+        if ((r.query ?? []).includes('name')) q.set('name', 'see-through');
+        return `/v2/${p}${q.size ? `?${q}` : ''}`;
+      };
+      const settled = () => page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 15_000 }).catch(() => {});
+      // The screen: a sheet (a native dialog, open) over what it is opened on, or else the main screen.
+      const heading = () => page.evaluate(() => (document.querySelector('dialog[open] h2, dialog[open] h1, [role="dialog"] h2, main h1')?.textContent ?? '').trim());
+      // What it says, its labels included (Eyes up names its look in its controls' labels, not in text).
+      // A sheet with the screen under it: Stays on and For how long do not repeat the look's name; the screen they
+      // are opened over does.
+      const main = () => page.evaluate(() =>
+        [document.querySelector('dialog[open], [role="dialog"]'), document.querySelector('main')]
+          .filter(Boolean)
+          .flatMap((root) => [root.innerText, ...[...root.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))])
+          .join('\n'),
+      );
+      // A control of the screen: in a sheet, its first choice or button; on a screen, its first slider, choice or
+      // field, or else its last button (the shell's own Close is first).
+      const control = () => page.evaluateHandle(() => {
+        const root = document.querySelector('dialog[open], [role="dialog"]') ?? document.querySelector('main');
+        if (!root) return null;
+        const part = root.querySelector('[data-place-actions]') ?? root; // a place's: the part that owns its actions
+        return part.querySelector('[role="slider"], [role="radio"], input, [role="switch"]') ?? [...part.querySelectorAll('button, a[href]')].at(-1) ?? null;
+      });
+      const nameOf = {};
+      for (const which of [0, 1]) {
+        await goto(page, `${url}/v2/look/${ids.look[which]}`);
+        await settled();
+        nameOf[ids.look[which]] = await heading();
+      }
+      for (const which of [0, 1]) nameOf[ids.item[which]] = await page.evaluate((i) => window.glowstack.mine().tryon.looks.find((l) => l.item === i)?.name, ids.item[which]);
+      const problems = [];
+      for (const r of walked) {
+        const [a, b] = [pathFor(r, 0), pathFor(r, 1)];
+        await goto(page, url + b);
+        await settled();
+        const freshB = await heading();
+        await goto(page, url + a);
+        await settled();
+        const handle = await control();
+        if (!(await handle.evaluate((e) => !!e))) {
+          problems.push(`${r.name}: no control on ${a}`);
+          continue;
+        }
+        await page.evaluate((to) => {
+          history.pushState(null, '', to);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, b);
+        await settled();
+        if (await handle.evaluate((e) => e.isConnected)) problems.push(`${r.name}: the control on ${a} is still in the document on ${b}: the same instance`);
+        if ((await heading()) !== freshB) problems.push(`${r.name}: on ${b} by history the heading is ${JSON.stringify(await heading())}, a fresh load's ${JSON.stringify(freshB)}`);
+        const subjectName = r.params?.look ? nameOf[ids.look[1]] : (r.query ?? []).includes('item') ? nameOf[ids.item[1]] : null;
+        if (subjectName && !(await main()).includes(subjectName)) problems.push(`${r.name}: ${b} by history does not name ${subjectName}`);
+      }
+      assert.deepEqual(problems, [], `the walk over ${walked.map((r) => r.name).join(', ')}`);
+
+      // K2 review 1, M1, the reviewer's schedule: Space held on a place's White, the address changed to another place,
+      // Space let go: the button was the first place's, and nothing is sent to the second (nor to the first once its
+      // button is gone).
+      const sentTo = [];
+      const onSent = (r) => r.method() === 'POST' && /\/do\/(quick_light|tryon\.change)$/.test(r.url()) && sentTo.push({ url: r.url().split('/').pop(), body: JSON.parse(r.postData()) });
+      page.on('request', onSent);
+      const placeName = (id) => siteDoc.places?.find((p) => p.id === id)?.name ?? strips.find((x) => x.place === id)?.name ?? id;
+      await goto(page, `${url}/v2/place/${places[0]}`);
+      await live(page);
+      const white = page.getByRole('button', { name: `White on ${placeName(places[0])}` });
+      await white.focus();
+      const whiteEl = await white.elementHandle();
+      await page.keyboard.down('Space');
+      await page.evaluate((to) => {
+        history.pushState(null, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `/v2/place/${places[1]}`);
+      await page.getByRole('button', { name: `White on ${placeName(places[1])}` }).waitFor();
+      assert.equal(await whiteEl.evaluate((e) => e.isConnected), false, "the first place's White is gone once the second place is shown");
+      await page.keyboard.up('Space');
+      // K2 review 1, M2, the reviewer's schedule: For how long with no item named (the first sentence, resolved), a time
+      // typed for it, the first sentence dropped, then Until then: the sheet is the second sentence's now, a new one,
+      // and the time typed for the first is sent to nobody.
+      await goto(page, `${url}/v2/try/time`);
+      await live(page);
+      const field = page.getByLabel(/^Until/).first();
+      await field.waitFor();
+      await field.fill('23:47');
+      const fieldEl = await field.elementHandle();
+      await page.evaluate((i) => window.glowstack.send('tryon.drop', { item: i }), ia);
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
+      await page.waitForFunction((el) => !el.isConnected, fieldEl);
+      await page.getByRole('button', { name: 'Until then' }).click();
+      // The page's own request after what came before it: the end of a read of what the page sent.
+      const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2-sheets'));
+      await mark;
+      page.off('request', onSent);
+      assert.deepEqual(sentTo.filter((x) => x.url === 'quick_light'), [], `the held White sent nothing: ${JSON.stringify(sentTo)}`);
+      assert.deepEqual(sentTo.filter((x) => x.url === 'tryon.change' && x.body.lifetime?.at === '23:47'), [], `the time typed for the first sentence went nowhere: ${JSON.stringify(sentTo)}`);
+
+      // Review 8's schedule: a press held on Adjust of one look, the route changed to another by history, the press's
+      // move and lift, then a fresh press on the other look's control. Which side of the change a command is on is the
+      // page's to say, not this driver's (K2 review 1, M4): each look.change is recorded in the page as it is sent,
+      // with whether the old control was still in the document then. While it is, the screen still shows the first
+      // look and a step of the held press may rightly go to it (decision 31, item 5); once it is gone, nothing of that
+      // press may go anywhere, and only the fresh press sends, to the look now shown.
+      await ctx.addInitScript(() => {
+        const real = window.fetch;
+        window.__k2posts = [];
+        window.fetch = function (input, init) {
+          if (String(input).endsWith('/do/look.change')) {
+            let look = null;
+            try {
+              look = JSON.parse(String(init?.body ?? '{}')).look;
+            } catch {}
+            const old = window.__k2old;
+            window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+          }
+          return real.apply(this, arguments);
+        };
+      });
+      await goto(page, `${url}/v2/look/${la}`);
+      await live(page);
+      await page.locator('main input[type=range]').first().waitFor();
+      const strip = (type, at, id) => page.evaluate(([type, at, id]) => {
+        const input = document.querySelector('main input[type=range]');
+        const r = input.getBoundingClientRect();
+        input.parentElement.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'mouse', isPrimary: id === 7, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 }));
+      }, [type, at, id]);
+      const first = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      first.catch(() => {}); // awaited below; a failure before then is the one reported
+      await strip('pointerdown', 0.4, 7);
+      await strip('pointermove', 0.45, 7);
+      await (await first).finished();
+      // The old control, marked in the page, then the route changed: the page's own record says what was sent while
+      // it was shown, and what after it was gone.
+      await page.evaluate((to) => {
+        window.__k2old = document.querySelector('main input[type=range]');
+        history.pushState(null, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `/v2/look/${lb}`);
+      await page.locator('main h1', { hasText: nameOf[lb] }).waitFor();
+      assert.equal(await page.evaluate(() => window.__k2old.isConnected), false, 'the old control is gone once the other look is shown');
+      await strip('pointermove', 0.2, 7);
+      await strip('pointerup', 0.2, 7);
+      const fresh = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      fresh.catch(() => {});
+      await page.locator('main input[type=range]').first().waitFor();
+      await page.evaluate(() => (window.__k2fresh = true));
+      await strip('pointerdown', 0.8, 8);
+      await strip('pointerup', 0.8, 8);
+      await (await fresh).finished();
+      const posts = await page.evaluate(() => window.__k2posts);
+      const wrong = posts.filter((p) => (p.when === 'fresh' ? p.look !== lb : p.when === 'old gone' ? true : p.look !== la));
+      assert.deepEqual(wrong, [], `while the first look was shown its press named it; once its control was gone nothing of it was sent; the fresh press named the other: ${JSON.stringify(posts)}`);
+      assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
+      assert.deepEqual(seen.errors.filter((e) => !/status of 4\d\d|http 4\d\d/.test(e)), [], 'no error on the page');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   y2.test("a look's settings on a phone: from the house, to the house, and the visit one undo", { skip }, async () => {
     const api = async (method, path, body) => {
       const r = await fetch(gs.url + path, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });

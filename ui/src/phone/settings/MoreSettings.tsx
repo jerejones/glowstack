@@ -20,18 +20,20 @@ import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
 import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
-import { placesOf, SHOWN_IN_SENTENCE, targetOf, type Subject } from './subject.ts';
-import { SettingTarget } from '../../kit/useSetting.ts';
+import { placesOf, SHOWN_IN_SENTENCE, type Subject } from './subject.ts';
+import { useSubjectOf } from '../../kit/subject.ts';
 import { shownOnAdjust } from '../adjust.ts';
 
-export default function MoreSettings({ id }: { id: string }) {
-  const d = useLookScreen(id);
+/** MoreSettings is a look's More settings: the look open here (its subject, decision 31; PhoneShell opens it). */
+export default function MoreSettings() {
+  const { id } = useSubjectOf(['look'], 'MoreSettings');
+  const d = useLookScreen();
   return <MoreBody d={d} subject={{ kind: 'look', id }} hide={d.look ? shownOnAdjust(d.look.main, d.schema) : new Set()} />;
 }
 
 /** TryMoreSettings is More settings for a sentence of this screen's try-on: the cool context, nothing sent to the house. */
-export function TryMoreSettings({ item }: { item?: string | undefined }) {
-  const d = useTryScreen(item);
+export function TryMoreSettings() {
+  const d = useTryScreen();
   return <MoreBody d={d} subject={{ kind: 'try', item: d.item }} hide={new Set(SHOWN_IN_SENTENCE)} />;
 }
 
@@ -48,7 +50,6 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
   const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? [], hide);
   const strip = 'spans' in d.look ? <TryStrip spans={d.look.spans} /> : null;
   return (
-    <SettingTarget value={targetOf(subject)}>
     <Frame title="More settings" look={d.look.name} back={at.back} cool={cool} strip={strip}>
       <SettingsColumn
         sections={secs}
@@ -66,6 +67,5 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
         onOpen={(row) => navigate(at.setting(row.key))}
       />
     </Frame>
-    </SettingTarget>
   );
 }

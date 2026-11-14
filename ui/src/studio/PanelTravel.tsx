@@ -22,6 +22,7 @@ import { act } from '../api/client.ts';
 import type { Site } from '../api/types.gen.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { Button } from '../kit/Button.tsx';
+import { useSubjectOf } from '../kit/subject.ts';
 import { humanize } from '../kit/labels.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TravelTiles, Token } from '../kit/Settings.tsx';
@@ -44,8 +45,8 @@ export interface PanelTravelProps {
   values: Record<string, unknown>;
   /** The saved travel it moves along when it names none (its place's), as the server says. */
   effective: string;
-  /** The try-on item to save a travel from (the look, once this screen has it as a try-on); null for a look not yet changed. */
-  item: string | null;
+  /** The look is this screen's try-on (a new look, or a look on the house once its first change made the edit): only then is there a travel to save. */
+  tried: boolean;
   /** The look is a show: its cues travel their own ways, and it has no Travels. */
   show: boolean;
   /** The panel's one sender, and whether nothing of it waits. */
@@ -57,13 +58,15 @@ export interface PanelTravelProps {
   disabled: string | null;
   /** The house's overlay and what the picture can be asked (null until the picture is drawn). */
   house: { el: HTMLElement | null; stage: StageAPI | null };
-  /** The panel's subject's key: another look is another instance of the handles (decision 31). */
-  subject: string;
   /** Open the list of saved travels. */
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, values, effective, item, show, set, version, refused, disabled, house, subject, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
+  // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
+  // travel names that item, as the subject open here has it.
+  const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
+  const item = tried ? (open.kind === 'edit' ? `e${open.id}` : open.id) : null;
   const edits = useEdits();
   const lock = useLock();
   const [naming, setNaming] = useState<string | null>(null);
@@ -196,8 +199,9 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
         </div>
       )}
       {def && isPath(def) && house.el && house.stage && (
-        // One instance per look and kind of travel (decision 31): another look, or another kind, remounts it.
-        <Handles key={`${subject}|${kind}`} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} />
+        // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
+        // handle, remounted.
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} />
       )}
     </div>
   );

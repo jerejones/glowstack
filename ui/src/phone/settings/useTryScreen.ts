@@ -13,10 +13,11 @@
 // (edits.ts), so Put on waits while one is unanswered and names the
 // version that holds it (decision 19), and none is sent while Put on is.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import type { Outcome } from '../../api/commands.ts';
 import { pressAct } from '../../api/client.ts';
-import { createSender, type Sender, type Values } from '../../api/sender.ts';
+import { createSender, type Values } from '../../api/sender.ts';
+import { useSubjectOf } from '../../kit/subject.ts';
 import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
 import type { Phase } from '../../kit/setting.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
@@ -58,16 +59,17 @@ export interface TryScreen {
 /** settingsPart is the part of the try-on a sentence's settings are tracked as (edits.ts). */
 export const settingsPart = (item: string) => `settings:${item}`;
 
-/** useTryScreen reads the sentence named item, or with none named, the first. */
-export function useTryScreen(named: string | undefined): TryScreen {
+/**
+ * useTryScreen reads the sentence open here (decision 31: its subject, kind item, opened by TryItem below once
+ * "named or first" is resolved): it takes no item, so what the screen shows and what its changes name are one.
+ */
+export function useTryScreen(): TryScreen {
+  const { id: item } = useSubjectOf(['item'], 'useTryScreen');
   const shown = useShownTryOn();
   const all = shown?.looks ?? [];
-  const tried = shown === undefined ? undefined : ((named === undefined ? all[0] : all.find((l) => l.item === named)) ?? null);
-  const item = tried?.item ?? named ?? '';
+  const tried = shown === undefined ? undefined : (all.find((l) => l.item === item) ?? null);
   const { site, siteFailed, retry } = useSiteDoc();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const sender = useRef<Sender | null>(null);
-  useEffect(() => () => sender.current?.leave(), []);
 
   const done = (key: string, out: Outcome) =>
     setErrors((e) => {
@@ -78,7 +80,8 @@ export function useTryScreen(named: string | undefined): TryScreen {
       return rest;
     });
 
-  const make = () =>
+  // Made once: another item is another instance (kit/subject.ts).
+  const [sender] = useState(() =>
     createSender(
       (vals) => {
         // To this screen's try-on alone; its answer is tracked with the sentence's others, so Put on and Save wait.
@@ -86,12 +89,14 @@ export function useTryScreen(named: string | undefined): TryScreen {
         return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(settingsPart(item), s.outcome) }; } };
       },
       { outcome: (key, _vals, out) => done(key, out) },
-    );
+    ),
+  );
+  // Leaving (the screen, or its item): what is not sent is retired, its leases revoked; at commit (decision 29).
+  useLayoutEffect(() => () => sender.leave(), [sender]);
 
   const set = (values: Values, phase: Phase) => {
     if (phase === 'claim') {
-      sender.current ??= make();
-      sender.current.set(values, 'claim'); // the gesture's claim of the key: nothing is sent, and no lock asked
+      sender.set(values, 'claim'); // the gesture's claim of the key: nothing is sent, and no lock asked
       return;
     }
     if (!tried && phase !== 'cancel') return;
@@ -102,8 +107,7 @@ export function useTryScreen(named: string | undefined): TryScreen {
       refuse(settingsPart(item), WORDS.notChanged(why));
       setErrors((e) => ({ ...e, [Object.keys(values).sort().join('+')]: WORDS.notChanged(why) }));
     } else if (phase !== 'cancel') forget();
-    sender.current ??= make();
-    sender.current.set(values, why ? 'cancel' : phase);
+    sender.set(values, why ? 'cancel' : phase);
   };
 
   const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null, spans: tried.place.spans ?? [] } : null;

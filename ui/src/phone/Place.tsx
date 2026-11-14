@@ -29,7 +29,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
-import type { Light, Site, Why } from '../api/types.gen.ts';
+import type { Light, Site, Strip, Why } from '../api/types.gen.ts';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Link } from '../app/Link.tsx';
@@ -152,11 +153,6 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const library = useTopic('looks');
   const gen = useTopic('server')?.gen;
   const light = useLight(pixel, gen);
-  const [quickFor, setQuickFor] = useState<For>(lastFor);
-  const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
-  const [offs, setOffs] = useState<{ busy: string | null; errors: Record<string, string> }>({ busy: null, errors: {} });
-  const [typed, setTyped] = useState('');
-  const [typedError, setTypedError] = useState<string | null>(null);
   // One light's screen is named after its strip and number once known.
   const lightTitle = (() => {
     if (!site || typeof light !== 'object' || light === null || light.strip < 0) return null;
@@ -229,13 +225,44 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
     if (t) go(pathTo('place', { place: t.place }, { strip: t.strip }));
   };
 
-  const takeOffHere = (look: string) => {
-    setOffs((o) => ({ busy: look, errors: { ...o.errors, [look]: '' } }));
-    const sent = act('look.take_off', { look, place });
-    void sent.outcome.then((out) => {
-      setOffs((o) => ({ busy: null, errors: { ...o.errors, [look]: out.kind === 'done' ? '' : words(out) } }));
-    });
-  };
+  return (
+    <div className={cx(styles.screen)}>
+      <div className={cx(styles.top)}>
+        <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
+        <UndoButton />
+      </div>
+      <HouseStage shell="phone" chosen={spans.length > 0 ? spans : null} onPick={onPick} />
+      {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
+          them, with its own presses and lines, while the house's picture above stays (P5). */}
+      <Subject kind="place" id={place}>
+        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }} />
+      </Subject>
+    </div>
+  );
+}
+
+/** What a place's screen acts with, for the place open here: its quick lights, Take off here, its light field. */
+function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }: {
+  site: Site;
+  strip: Strip | null;
+  rung: number;
+  lightInfo: Light | null;
+  title: string;
+  about: string | null;
+  rows: ReturnType<typeof sample>;
+  lookClaim: (id: string) => { shows: string; text: string } | null;
+  why: { version?: string } | null;
+  line: ReturnType<typeof placeLine>;
+  isStrip: boolean;
+  name: string;
+  go: (to: string) => void;
+  library: ReturnType<typeof useTopic<'looks'>>;
+}) {
+  const { id: place } = useSubjectOf(['place'], 'PlaceActions');
+  const [quickFor, setQuickFor] = useState<For>(lastFor);
+  const [quick, setQuick] = useState<{ busy: 'white' | 'dark' | null; error: string | null }>({ busy: null, error: null });
+  const [typed, setTyped] = useState('');
+  const [typedError, setTypedError] = useState<string | null>(null);
 
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
@@ -260,12 +287,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   };
 
   return (
-    <div className={cx(styles.screen)}>
-      <div className={cx(styles.top)}>
-        <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
-        <UndoButton />
-      </div>
-      <HouseStage shell="phone" chosen={spans.length > 0 ? spans : null} onPick={onPick} />
+    <div className={cx(styles.actions)} data-place-actions>
       {strip && rung >= 0 && !lightInfo && (
         <div className={cx(styles.ladder)}>
           <Ladder
@@ -291,16 +313,12 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
                 <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
                   {i === 0 ? (lookClaim(r.id)?.text ?? CHECKING) : SAY.underneath(lookClaim(r.id)?.text ?? CHECKING)}
                 </span>
-                {offs.errors[r.id] && (
-                  <span className={cx(text.m, styles.error)} role="alert">
-                    {offs.errors[r.id]}
-                  </span>
-                )}
               </span>
               {r.here !== 'hidden' && !lightInfo && (
-                <Button tone="quiet" size="sm" changesLights busy={offs.busy === r.id} label={SAY.takeOffHereOf(r.name, name)} onPress={() => takeOffHere(r.id)}>
-                  {SAY.takeOffHere}
-                </Button>
+                // Each look's Take off here is that look's, in this place (both subjects open: the place, then the look).
+                <Subject kind="look" id={r.id}>
+                  <TakeOffHere lookName={r.name} placeName={name} />
+                </Subject>
               )}
             </li>
           ))}
@@ -381,6 +399,30 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
         )}
       </div>
     </div>
+  );
+}
+
+/** Take off here: the look open here, taken off the place open around it; its line under it. */
+function TakeOffHere({ lookName, placeName }: { lookName: string; placeName: string }) {
+  const { id: look } = useSubjectOf(['look'], 'TakeOffHere');
+  const { id: place } = useSubjectOf(['place'], 'TakeOffHere');
+  const [off, setOff] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
+  const takeOffHere = () => {
+    setOff({ busy: true, error: '' });
+    const sent = act('look.take_off', { look, place });
+    void sent.outcome.then((out) => setOff({ busy: false, error: out.kind === 'done' ? '' : words(out) }));
+  };
+  return (
+    <>
+      {off.error && (
+        <span className={cx(text.m, styles.error)} role="alert">
+          {off.error}
+        </span>
+      )}
+      <Button tone="quiet" size="sm" changesLights busy={off.busy} label={SAY.takeOffHereOf(lookName, placeName)} onPress={takeOffHere}>
+        {SAY.takeOffHere}
+      </Button>
+    </>
   );
 }
 

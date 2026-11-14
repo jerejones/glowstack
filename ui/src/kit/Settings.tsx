@@ -27,7 +27,8 @@
 //   WMark        the W: this color uses the white LED, which a screen can
 //                only approximate.
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useSubject } from './subject.ts';
 import type { Key } from 'react-aria-components';
 import { Button as AriaButton, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
@@ -174,6 +175,9 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
  * A key's press has no pointer and no timer: keys repeat by themselves.
  */
 function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
+  // Its subject (decision 31): one for the instance's whole life, so the latest step it calls always steps what
+  // the control names; another (a band removed, another look) is another instance, whose unmount ends the hold.
+  useSubject('usePressRepeat');
   const latest = useRef(step);
   latest.current = step;
   const machine = useRef<PressRepeat<Report> | null>(null);
@@ -182,7 +186,8 @@ function usePressRepeat(step: (report: Report) => void, disabled: boolean, take:
     clearTimeout: (t) => (t as (() => void) | null)?.(),
   });
   const m = machine.current;
-  useEffect(() => () => m.disabled(), [m]);
+  // Gone (its subject with it): no tick after, at commit (decision 29).
+  useLayoutEffect(() => () => m.disabled(), [m]);
   useEffect(() => {
     if (disabled) m.disabled();
   }, [disabled, m]);
