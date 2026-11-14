@@ -186,6 +186,19 @@ export interface Presses {
 type PtrEvent = Event & { pointerId?: number; pointerType?: string; button?: number; buttons?: number; clientX?: number; clientY?: number };
 const kindOf = (t: string | undefined): Kind => (t === 'mouse' ? 'mouse' : t === 'pen' ? 'pen' : 'touch');
 
+/** The page's owners (one, in the app; a test's each): what abandonEverywhere reaches. */
+const owners = new Set<Presses>();
+
+/**
+ * abandonEverywhere ends every press and every setting holding a value, abandoned, as the link's loss does: called
+ * at the source of a try-on's lock (app/lock.ts: an end of this screen's work, a Put on), so nothing of a gesture
+ * begun before it is sent after, a step waiting in a queue included.
+ */
+export function abandonEverywhere(): void {
+  for (const o of [...owners]) o.abandonAll();
+  lapseAll();
+}
+
 export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) } }: PressSources): Presses {
   const byId = new Map<number, Press>();
   const byToken = new Map<object, Press>();
@@ -317,7 +330,7 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
   doc.addEventListener('lostpointercapture', lost, capture);
   win.addEventListener('blur', blur);
 
-  return {
+  const self: Presses = {
     claim(pointerId, token, permitted, spec, dom) {
       const p = byId.get(pointerId);
       if (!p || p.over || p.claim || !permitted()) return false;
@@ -373,6 +386,7 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       return !!p && !p.over;
     },
     stop() {
+      owners.delete(self);
       doc.removeEventListener('pointerdown', down, capture);
       doc.removeEventListener('pointermove', move, capture);
       doc.removeEventListener('pointerup', up, capture);
@@ -381,4 +395,6 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       win.removeEventListener('blur', blur);
     },
   };
+  owners.add(self);
+  return self;
 }
