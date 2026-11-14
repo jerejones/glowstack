@@ -2396,6 +2396,43 @@ pointer and a keyboard.
   not have yet (one light, the list of places, This device, a try-on's
   More settings) says so at a desk, with the way back to the studio.
 
+### The show editor (the desk)
+
+A show is a look that changes over time, so the editor is the studio
+with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
+
+- **Nothing is sent by looking.** The editor shows the show as saved, or
+  as this screen has changed it; the first change makes this screen's own
+  copy, which nothing else sees until it is saved. "Throw away the
+  changes" drops one show's copy (Undo brings it back). New show, in the
+  studio's Looks, opens an empty show; a show's row there opens it.
+- **The house twice,** from the street and from the back, in the cool
+  frame: rehearsing is on this screen only. The transport sits on the
+  picture: play, pause, step by act, the moment and its act, loop, speed.
+- **The timeline:** acts along the top, the ruler and the playhead (drag
+  it, or press on the ruler, to scrub), then a row for Everything and one
+  for each zone. A cue sits in its place's row in its own light, with
+  sloped ends for its fades and its name on a plate inside it, cut with
+  "…" when the cue is short and shown whole on hover and focus. Drag a
+  cue to move it; choose it, and drag its ends and its slopes. Drag a
+  look from Looks onto a row to add a cue there; or choose a row in Looks
+  and press a look to add it at the playhead.
+- **The panel** shows the chosen cue (where, starts at, lasts, fades,
+  see-through in the list's words, its pattern's own settings, its layer;
+  a show inside the show has Open), the chosen act, or the show's own
+  settings and Save, which keeps every changed show inside the one you
+  opened ("Saves Harvest and Ember"). At its foot is the one warm button,
+  "Put the show on the house", which puts on the show you opened as
+  saved, and says which shows to save first.
+- **A show inside a show** opens by a double-click, Enter, or Open. The
+  row "The show around" above the ruler shows where it plays in the show
+  around; Back out or Escape goes back. Undo is one list inside and out.
+- **Keys:** Space plays and pauses; the arrows move what the keyboard is
+  on (Shift by ten seconds, Alt by a tenth); Delete takes out the cue the
+  keyboard is on; Ctrl Z is the editor's own undo, never the house's;
+  Escape lets go, then backs out of a show inside a show. No key puts the
+  show on the house.
+
 ### Adjust and Eyes up (the phone)
 
 - **Adjust** is a look's own screen, opened by the arrow on its card on

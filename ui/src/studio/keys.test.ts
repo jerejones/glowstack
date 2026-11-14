@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enterHint, holdHint, keyFor, KEYS, putOnReady, TABLE, WHERES, whereOf, type Action, type Context, type Key, type Where } from './keys.ts';
+import { enterHint, holdHint, keyFor, KEYS, putOnReady, SHOW_TABLE, SHOW_WHERES, showKeyFor, showWhereOf, TABLE, WHERES, whereOf, type Action, type Context, type Key, type ShowAction, type ShowContext, type ShowWhere, type Where } from './keys.ts';
 
 /** Every combination of what the screen holds. */
 function contexts(): Context[] {
@@ -248,6 +248,83 @@ test('where the keyboard is, from the focused element', () => {
   assert.equal(whereOf({ tag: 'div', role: 'slider' }), 'value');
   assert.equal(whereOf({ tag: 'button', inMenu: true }), 'menu');
   assert.equal(whereOf({ tag: 'input', type: 'text', inMenu: true }), 'menu');
+});
+
+// The show editor's column (T1, T2a, T2b).
+
+/** Every combination of what the editor holds. */
+function showContexts(): ShowContext[] {
+  const out: ShowContext[] = [];
+  for (let i = 0; i < 8; i++) out.push({ chosen: !!(i & 1), showCue: !!(i & 2), inner: !!(i & 4) });
+  return out;
+}
+const everyShow = (fn: (k: Key, w: ShowWhere, c: ShowContext, a: ShowAction) => void) => {
+  for (const k of KEYS) for (const w of SHOW_WHERES) for (const c of showContexts()) fn(k, w, c, showKeyFor(k, w, c));
+};
+
+test('the editor: no empty cell, and every result one of its actions', () => {
+  const wheres = Object.keys(SHOW_TABLE) as ShowWhere[];
+  assert.deepEqual([...wheres].sort(), [...SHOW_WHERES].sort(), 'SHOW_WHERES lists every row');
+  for (const w of wheres) {
+    for (const k of KEYS) assert.ok(SHOW_TABLE[w][k] !== undefined, `${k} on ${w} has no stated result`);
+    assert.deepEqual(Object.keys(SHOW_TABLE[w]).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
+  }
+  const ACTIONS: readonly ShowAction[] = ['native', 'quiet', 'play', 'undo', 'unchoose', 'backOut', 'remove', 'nudge', 'seek', 'open'];
+  everyShow((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
+});
+
+test('the editor, rule 3: nothing is waiting; Enter and Ctrl Enter never put the show on the house', () => {
+  // No action of the editor's table reaches the house (the type has none); Enter is the focused control's or opens a
+  // show inside the show, and Ctrl Enter does nothing, its browser meaning held back, outside a field and a menu.
+  everyShow((k, w, c, a) => {
+    if (k === 'Enter') assert.ok(a === 'native' || a === 'open', `Enter on ${w} gives ${a}`);
+    if (k === 'CtrlEnter') assert.equal(a, 'quiet', `Ctrl Enter on ${w}`);
+  });
+  assert.equal(showKeyFor('Enter', 'cue', { chosen: true, showCue: true, inner: false }), 'open');
+  assert.equal(showKeyFor('Enter', 'cue', { chosen: false, showCue: true, inner: false }), 'native', 'a show cue not chosen: Enter chooses it first');
+});
+
+test('the editor, rules 1 and 2: a field’s keys are its own; Space and Enter press a focused button or cue', () => {
+  for (const k of KEYS) if (k !== 'CtrlEnter') assert.equal(showKeyFor(k, 'text', { chosen: true, showCue: false, inner: true }), 'native', `${k} in a field`);
+  for (const w of ['button', 'cue', 'act', 'value'] as const) {
+    assert.equal(showKeyFor('Space', w, { chosen: false, showCue: false, inner: false }), 'native', `Space on ${w}`);
+    assert.equal(showKeyFor('Enter', w, { chosen: false, showCue: false, inner: false }), 'native', `Enter on ${w}`);
+  }
+});
+
+test('the editor: Space plays and pauses from the timeline, the playhead, a handle, the house or nothing', () => {
+  for (const w of ['timeline', 'playhead', 'handle', 'house', 'none'] as const) assert.equal(showKeyFor('Space', w, { chosen: false, showCue: false, inner: false }), 'play', w);
+  everyShow((k, w, _c, a) => {
+    if (a === 'play') assert.equal(k, 'Space', `${k} on ${w} plays`);
+  });
+});
+
+test('the editor, rule 5: Delete takes out a cue only from that cue; the arrows move only what the keyboard is on', () => {
+  everyShow((k, w, _c, a) => {
+    if (a === 'remove') assert.deepEqual([k, w], ['Delete', 'cue']);
+    if (a === 'nudge') assert.ok(k === 'Arrow' && (w === 'cue' || w === 'handle' || w === 'act'), `${k} on ${w} nudges`);
+    if (a === 'seek') assert.deepEqual([k, w], ['Arrow', 'playhead']);
+  });
+  assert.equal(showKeyFor('Delete', 'cue', { chosen: false, showCue: false, inner: false }), 'remove');
+});
+
+test('the editor, rule 6: Escape lets go of the chosen thing, then backs out; Undo is the editor’s, never the house’s', () => {
+  everyShow((k, w, c, a) => {
+    if (k === 'Escape' && w !== 'text' && w !== 'menu') assert.equal(a, c.chosen ? 'unchoose' : c.inner ? 'backOut' : 'native', `Escape on ${w}`);
+    if (k === 'CtrlZ') assert.ok(a === 'undo' || ((w === 'text' || w === 'menu') && a === 'native'), `Ctrl Z on ${w} gives ${a}`);
+  });
+});
+
+test('the editor: where the keyboard is, from the focused element', () => {
+  assert.equal(showWhereOf(null), 'none');
+  assert.equal(showWhereOf({ tag: 'button', part: 'cue' }), 'cue');
+  assert.equal(showWhereOf({ tag: 'div', part: 'handle', role: 'slider' }), 'handle');
+  assert.equal(showWhereOf({ tag: 'div', part: 'playhead', role: 'slider' }), 'playhead');
+  assert.equal(showWhereOf({ tag: 'div', part: 'timeline' }), 'timeline');
+  assert.equal(showWhereOf({ tag: 'button', part: 'cue', inMenu: true }), 'menu');
+  assert.equal(showWhereOf({ tag: 'input', type: 'text' }), 'text');
+  assert.equal(showWhereOf({ tag: 'canvas', house: true }), 'house');
+  assert.equal(showWhereOf({ tag: 'button' }), 'button');
 });
 
 test('W2b: the house in a view changes nothing; arrows walk, Enter keeps the strip and never widens, Escape lets go then ends the walk', () => {

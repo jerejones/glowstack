@@ -262,6 +262,13 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/phone/EyesUp.module.css .surface: none', // Eyes up: the whole window is the dimmer, a drag either way, never a scroll (WP6)
     'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
+    // the show editor's timeline (WP20): a cue, its handles, an act and the playhead are dragged either way at a desk;
+    // the timeline around them scrolls as the page does
+    'src/show/Timeline.module.css .actButton: none',
+    'src/show/Timeline.module.css .cueButton: none',
+    'src/show/Timeline.module.css .handle: none',
+    'src/show/Timeline.module.css .playhead: none',
+    'src/show/Timeline.module.css .ruler: none',
     'src/studio/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too
     'src/studio/Stack.module.css .handle: pan-y', // a bar's end in the stack (D3a): dragged sideways; up and down scroll the rows
   ]);
