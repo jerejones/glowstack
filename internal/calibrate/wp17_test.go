@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"slices"
 	"fmt"
 	"errors"
 	"os"
@@ -426,5 +427,27 @@ func TestALightRecordedOutIsListedAndTakenBackOutsideTheWalk(t *testing.T) {
 	}
 	if deadAt(f.app.Current().Layout, ctl, idx) {
 		t.Fatal("the light is still recorded as out")
+	}
+}
+
+// Who else is on the session (the desk's chip; N2): a screen whose press
+// changed it is listed for ten minutes; a refused press lists nobody.
+func TestTheScreensThatPressedAreListedForTenMinutes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	f.ok(f.m.As(screenA).Aim(eaveMid, AimOptions{}))
+	if _, err := f.m.As(Call{By: screenB.By, Expect: &Expect{Rev: 1}}).Start(&eaveMid); !isCode(err, "changed") {
+		t.Fatalf("a Start naming another revision: %v", err)
+	}
+	if got := f.m.State().Screens; !slices.Equal(got, []string{screenA.By.Label}) {
+		t.Fatalf("after one press and one refused: %v", got)
+	}
+	f.ok(f.m.As(screenB).Start(nil))
+	if got := f.m.State().Screens; !slices.Equal(got, []string{screenA.By.Label, screenB.By.Label}) {
+		t.Fatalf("after both pressed: %v", got)
+	}
+	f.clock.Advance(Lease + time.Second)
+	if got := f.m.State().Screens; len(got) != 0 {
+		t.Fatalf("ten minutes later: %v", got)
 	}
 }
