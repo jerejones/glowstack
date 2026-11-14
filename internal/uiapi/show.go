@@ -817,6 +817,13 @@ func showCueMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if c.Before == c.Cue {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
+	// The cues' order is one value of the show's, ordered by seq as its
+	// settings are: a move pressed before one already made, of any cue,
+	// is skipped (WP19b review 1, M8). Acts have no order of their own to
+	// move: they are kept in order of their start, which is a setting.
+	if !x.inOrder(d.obj + "cues/order") {
+		return CommandReply{IDs: []string{}, Skipped: true, Text: "That was pressed before another move of the cues, so it wasn't done"}, nil
+	}
 	spec := cloneShow(st.spec)
 	cue := spec.Cues[i]
 	cues := slices.Clone(st.cues)

@@ -791,3 +791,20 @@ func TestD32AnActSavedElsewhereMovesTheRehearsalsSteps(t *testing.T) {
 		t.Fatalf("a step after another screen saved an act: %v, want 30", pos.at)
 	}
 }
+
+// WP19b review 1, M8: two moves of different cues, crossed: the one
+// pressed first, arriving second, is skipped, so the order is the newer
+// move's.
+func TestD32CrossedMovesOfTwoCues(t *testing.T) {
+	t.Parallel()
+	r, _, sc := d32(t)
+	one, three := sc.cueOf("evening", 0), sc.cueOf("evening", 2)
+	older, newer := sc.req(""), sc.req("")
+	r.send("show.cue.move", newer, sc.of("evening", map[string]any{"cue": three, "before": one})).must(t)
+	if a := r.send("show.cue.move", older, sc.of("evening", map[string]any{"cue": one})).must(t); !a.Skipped {
+		t.Fatalf("the older move: %+v", a)
+	}
+	if keys := sc.draft("evening").cues; keys[0] != three || keys[1] != one {
+		t.Fatalf("the order: %v", keys)
+	}
+}

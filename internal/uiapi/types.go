@@ -2657,6 +2657,8 @@ type ShowCueChange struct {
 }
 
 // ShowCueMove is show.cue.move: the cue goes under Before (on top when "").
+// The cues' order is ordered by seq as one value: a move pressed before
+// another move of the same show's cues, arriving after it, is skipped.
 type ShowCueMove struct {
 	Show   string `json:"show"`
 	Base   string `json:"base,omitempty"`
