@@ -134,6 +134,7 @@ export interface CommandReply {
   why?: ErrorDetail;
   look?: string;
   kept?: LookRef[];
+  dropped?: boolean;
 }
 
 export interface DimmerSet {

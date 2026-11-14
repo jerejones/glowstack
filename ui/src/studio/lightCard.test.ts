@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Light } from '../api/types.gen.ts';
-import { cardOf } from './lightCard.ts';
+import { cardOf, lightFor } from './lightCard.ts';
 import type { Lookup } from './placeSet.ts';
 
 const site = {
@@ -39,4 +39,17 @@ test("cardOf: the light's facts, the looks on the house on it top first, apart f
   assert.deepEqual(card.dimmers, ['The house at 0%', 'Front at 50%'], 'its dimmers as they are: a look on it can be dark');
   assert.deepEqual(card.place, { id: 'fence', name: 'Fence' });
   assert.equal(card.strip, 's-fence');
+});
+
+// Review 2, S2 and S3: an absent light is told from one that could not be read; an answer is shown only for this
+// light on the site's generation the card draws with, never one site's numbers with another's facts.
+test('lightFor: this light, this generation, or still being read', () => {
+  const at = (gen: number) => ({ ...light, gen });
+  assert.equal(lightFor(null, 71, 1), null, 'nothing yet');
+  assert.equal(lightFor({ pixel: 71, gen: 1, read: 'absent' }, 71, 1), 'absent');
+  assert.equal(lightFor({ pixel: 71, gen: 1, read: 'failed' }, 71, 1), 'failed');
+  assert.deepEqual(lightFor({ pixel: 71, gen: 1, read: at(1) }, 71, 1), at(1));
+  assert.equal(lightFor({ pixel: 70, gen: 1, read: at(1) }, 71, 1), null, 'another light');
+  assert.equal(lightFor({ pixel: 71, gen: 1, read: at(1) }, 71, 2), null, 'read for the site before a reload');
+  assert.equal(lightFor({ pixel: 71, gen: 2, read: at(1) }, 71, 2), null, "the server's answer of another generation");
 });

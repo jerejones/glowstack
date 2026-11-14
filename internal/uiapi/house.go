@@ -178,7 +178,7 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 		litFirst(eng, l)
 	})
 	if bad == nil {
-		bad = x.trimEdit(cur.ID, c.Place)
+		reply.Dropped, bad = x.trimEdit(cur.ID, c.Place)
 	}
 	return reply, bad
 }
@@ -193,7 +193,7 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 // Another screen's try-on is never touched.
 //
 // An edit whose own place was all on the place taken off is left on
-// nothing. That edit alone is let go of, as tryon.drop lets it go, and the
+// nothing. That edit alone is let go of (and the reply says so, Dropped), as tryon.drop lets it go, and the
 // screen's other looks waiting are kept (WP9 review 1, M2): an edit on no
 // place shows nothing to try, and putting it on would take the look off
 // everywhere, which nobody chose. It never takes the house's place
@@ -203,13 +203,13 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 // The place algebra failing on the edit (a place the house cannot say) is
 // its own case: the take-off is refused and nothing changes, the house
 // included, rather than leave the edit where the look was just taken off.
-func (x *run) trimEdit(look, place string) *ErrorDetail {
+func (x *run) trimEdit(look, place string) (dropped bool, bad *ErrorDetail) {
 	if x.s == nil {
-		return nil
+		return false, nil
 	}
 	t := x.s.try.Load()
 	if !t.has() {
-		return nil
+		return false, nil
 	}
 	// The house's engine: take-off is a house command, in the house's transaction, and holds this session's lock, so
 	// no private command of the screen runs meanwhile; what is staged goes through putTry (E-private), checked on the
@@ -218,7 +218,7 @@ func (x *run) trimEdit(look, place string) *ErrorDetail {
 	st := x.u.synced(eng, t, t.load(), x.house())
 	i := slices.IndexFunc(st.items, func(it tryItem) bool { return it.edit == look && !it.gone })
 	if i < 0 || !st.items[i].set["place"] {
-		return nil
+		return false, nil
 	}
 	it := st.items[i]
 	var on []string
@@ -228,7 +228,7 @@ func (x *run) trimEdit(look, place string) *ErrorDetail {
 		}
 	}
 	if len(on) == 0 {
-		return nil
+		return false, nil
 	}
 	l, err := x.u.changed(eng, t, it.layer, func(l *stack.Layer) {
 		l.TakeOffArea(on...)
@@ -242,19 +242,19 @@ func (x *run) trimEdit(look, place string) *ErrorDetail {
 		n, _, err = eng.Showing(&l, x.u.gens.get(x.u.app).site.Everything)
 	}
 	if err != nil {
-		return &ErrorDetail{Code: "failed", Text: fmt.Sprintf("The change to %s waiting here couldn't be taken off %s, so nothing was taken off.", x.u.app.LookName(it.layer), x.u.app.PlaceWord(place))}
+		return false, &ErrorDetail{Code: "failed", Text: fmt.Sprintf("The change to %s waiting here couldn't be taken off %s, so nothing was taken off.", x.u.app.LookName(it.layer), x.u.app.PlaceWord(place))}
 	}
 	if n == 0 {
 		x.mark("tryon/" + it.key) // a change of it pressed before makes nothing (decision 28)
 		x.stage(t, st.with(slices.Delete(slices.Clone(st.items), i, i+1)))
 		x.then = func() { x.u.tries.assign() }
-		return nil
+		return true, nil
 	}
 	it.layer = l
 	items := slices.Clone(st.items)
 	items[i] = it
 	x.stage(t, st.with(items))
-	return nil
+	return false, nil
 }
 
 // quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on and what the command
