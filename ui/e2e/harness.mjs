@@ -1026,8 +1026,8 @@ export async function until(fn, what, ms = 15_000) {
  * The handler is given the route as usual. Resolves to { stop }: stop() closes the route (a request arriving now goes
  * straight on, never into the handler), waits for every handler call still running to end (bounded and named: a
  * handler waiting on something that never comes fails here, saying so), lets each request still held go on as if
- * unrouted (its kept fulfill, called later, then does nothing), removes the route, and throws the first error any
- * handler call threw, where the test awaits it. Nothing a handler does is left to reject unawaited.
+ * unrouted (its kept fulfill, called later, then does nothing), removes the route (these two even when the bound is
+ * reached, before its failure is thrown), and throws the first error any handler call threw, where the test awaits it. Nothing a handler does is left to reject unawaited.
  */
 export async function routed(page, pattern, handler, opts) {
   let closed = false;
@@ -1073,11 +1073,16 @@ export async function routed(page, pattern, handler, opts) {
   return {
     async stop() {
       closed = true;
-      await within(null, `the handler of ${pattern} done before it is removed`, (async () => {
-        while (running.size) await Promise.all([...running]);
-      })());
-      for (const route of [...taken]) await wraps.get(route)?.goneOn();
-      await page.unroute(pattern, onRoute);
+      try {
+        await within(null, `the handler of ${pattern} done before it is removed`, (async () => {
+          while (running.size) await Promise.all([...running]);
+        })());
+      } finally {
+        // Even when a handler call outlasts the bound: what it holds goes on and the route is removed, so nothing of
+        // it stays on the page; the bound's failure is then thrown.
+        for (const route of [...taken]) await wraps.get(route)?.goneOn();
+        await page.unroute(pattern, onRoute);
+      }
       if (errors.length) throw errors[0];
     },
   };
