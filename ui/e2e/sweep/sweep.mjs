@@ -317,20 +317,30 @@ export function fixedNowOf(listed) {
  * caller's wait), the route's own commands answered (T-seed: a link's try-on sends tryon.start as the screen opens,
  * and until it is answered the screen is in its lock's window, what waits for it drawn disabled; harness.mjs,
  * loadCommands), bounded and named, and at rest again. It returns { rested, commands }: whether the page came to
- * rest, and the commands the load sent (the routes that send one: /try?look=…&on=…, ?pattern=, ?edit=, ?add=,
+ * rest (and, when it did not, why: what the rest wait said), and the commands the load sent (the routes that send one: /try?look=…&on=…, ?pattern=, ?edit=, ?add=,
  * ?swap=; at a desk and on a phone). To read the lock's window on purpose (FX1b), a case holds the seed's answer
  * (commandAnswer, before loadRoute) and passes held: true: loadRoute then returns at rest without waiting for it.
  */
 export async function loadRoute(page, base, listed, { rest = (p) => p.waitForFunction(atRest, null, { timeout: T.readyCapMs }), held = false, timeout = 20_000 } = {}) {
   const { route, now } = fixedNowOf(listed);
   if (now) await page.context().addInitScript((n) => { window.__glowstackNow = n; }, now);
+  // What the rest wait said when it failed is kept (why), so a caller that cannot use an unready page (the shots)
+  // fails with it (K2d review 3, S2). The listener for the route's own commands is let go on every way out: held, a
+  // failed rest, a failed load (loadCommands' stop).
+  let why = null;
+  const atRestNow = () => Promise.resolve(rest(page)).then(() => true, (e) => ((why = String(e?.message ?? e).split('\n')[0]), false));
   const own = loadCommands(page);
-  await goto(page, base + route, { waitUntil: 'load', timeout });
-  const rested = await Promise.resolve(rest(page)).then(() => true, () => false);
-  if (!rested || held) return { rested, commands: own.names() };
-  const commands = await own.answered();
-  if (!commands.length) return { rested, commands };
-  return { rested: await Promise.resolve(rest(page)).then(() => true, () => false), commands };
+  try {
+    await goto(page, base + route, { waitUntil: 'load', timeout });
+    const rested = await atRestNow();
+    if (!rested || held) return { rested, commands: own.names(), ...(rested ? {} : { why }) };
+    const commands = await own.answered();
+    if (!commands.length) return { rested, commands };
+    const again = await atRestNow();
+    return { rested: again, commands, ...(again ? {} : { why }) };
+  } finally {
+    own.stop();
+  }
 }
 
 /**
@@ -345,6 +355,7 @@ export async function loadRoute(page, base, listed, { rest = (p) => p.waitForFun
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
+  const { route } = fixedNowOf(listed); // the path its expectations are kept under (K2d review 3, M4)
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),

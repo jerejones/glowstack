@@ -35,7 +35,7 @@ function fakePage(commands) {
       return null;
     },
   };
-  return { page, answer: (name) => answers.get(name)?.() };
+  return { page, listeners, answer: (name) => answers.get(name)?.() };
 }
 
 const watch = (p) => {
@@ -78,4 +78,29 @@ test('an answer that never comes fails, bounded, naming the command it waited fo
   t.mock.timers.tick(1000);
   await flush();
   assert.match(loaded.state, /^rejected: the route's own tryon\.start answered before it is read: not within 20 s/);
+});
+
+test("the route's own commands are let go of on every way out: answered, held, a failed rest, a failed load", async () => {
+  // K2d review 3, S2: repeated held loads need not keep their collectors.
+  const answered = fakePage(['tryon.start']);
+  const a = watch(loadRoute(answered.page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {} }));
+  await flush();
+  answered.answer('tryon.start');
+  await flush();
+  assert.equal(a.state, 'resolved');
+  assert.equal(answered.listeners.size, 0, 'answered');
+
+  const held = fakePage(['tryon.start']);
+  await loadRoute(held.page, 'http://x', '/v2/try?look=a&on=b', { rest: async () => {}, held: true });
+  assert.equal(held.listeners.size, 0, 'held');
+
+  const unready = fakePage([]);
+  const r = await loadRoute(unready.page, 'http://x', '/v2/looks', { rest: async () => { throw new Error('Timeout 6000ms exceeded.\n  more'); } });
+  assert.deepEqual(r, { rested: false, commands: [], why: 'Timeout 6000ms exceeded.' }, 'a failed rest says what the wait said');
+  assert.equal(unready.listeners.size, 0, 'a failed rest');
+
+  const broken = fakePage([]);
+  broken.page.goto = async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); };
+  await assert.rejects(loadRoute(broken.page, 'http://x', '/v2/looks', { rest: async () => {} }), /ERR_CONNECTION_REFUSED/);
+  assert.equal(broken.listeners.size, 0, 'a failed load');
 });

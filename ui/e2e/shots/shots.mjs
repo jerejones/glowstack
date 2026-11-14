@@ -90,7 +90,9 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
       // Playwright's own, as every other wait in these tests: it only stops a page that never gets there. The
       // sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is at
       // rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
-      await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
+      const loaded = await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
+      // A page that never came to rest is no shot of the screen: it fails with what the wait said (K2d review 3, S2).
+      if (!loaded.rested) throw new Error(loaded.why ?? 'not at rest');
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {

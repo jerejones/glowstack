@@ -848,10 +848,17 @@ export function loadCommands(page) {
   };
   page.on('request', listen);
   const names = () => sent.map((r) => r.url().slice(r.url().lastIndexOf('/do/') + 4));
+  let listening = true;
+  const stop = () => {
+    if (listening) page.off('request', listen);
+    listening = false;
+  };
   return {
     names,
+    /** stop lets go of the page's requests (answered does too); a second call does nothing. */
+    stop,
     async answered() {
-      page.off('request', listen);
+      stop();
       if (!sent.length) return [];
       const done = Promise.all(sent.map(async (r) => {
         const res = await r.response();
