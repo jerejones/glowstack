@@ -117,6 +117,12 @@ func (c *CalPhoto) expected() *calibrate.Expect   { return c.Expect }
 func (c *CalAt) expected() *calibrate.Expect      { return c.Expect }
 
 
+// ending marks a command as one that ends the light (command.ends).
+func ending(c command) command {
+	c.ends = true
+	return c
+}
+
 // calCommands are the cal.* commands, added to the table.
 func calCommands() map[string]command {
 	return map[string]command{
@@ -147,7 +153,7 @@ func calCommands() map[string]command {
 			}
 			return op.StartFrom(t, c.From)
 		}),
-		"cal.stop": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
+		"cal.stop": ending(calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() })),
 		"cal.keep": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),
 		"cal.nudge": calCommand(func() any { return &CalNudge{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			c := a.(*CalNudge)

@@ -1698,6 +1698,10 @@ func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.La
 // session's lock let go (tests: hold a save at the disk).
 var writeHook atomic.Pointer[func()]
 
+// HoldWrites sets (nil clears) the hook a save calls at the disk, with the
+// data gate held: for another package's tests to hold a save there.
+func HoldWrites(fn *func()) { writeHook.Store(fn) }
+
 // newDensity lists the density warnings in after that weren't in before.
 func newDensity(before, after *layout.Layout) []string {
 	var out []string

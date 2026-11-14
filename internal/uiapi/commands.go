@@ -66,6 +66,12 @@ type command struct {
 	// reading of the house taken at their start (run.house). Each is
 	// screen too.
 	private bool
+	// ends is set for cal.stop, the one command that ends Calibrate's
+	// light (WP17 review 2, M2): it takes neither the session's command
+	// lock nor the shared one, which a calibration save holds through its
+	// disk write, so the light ends at once whatever is being saved. It is
+	// admitted, remembered by id and answered as every command is (doEnd).
+	ends bool
 	// kept is set for commands that write a file the app keeps (the
 	// library, shows, places, descriptions): they run outside the house
 	// transaction, with the data gate held (app.LockData) from their first
@@ -370,6 +376,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 
 // do is the command transaction (decision F5a.11).
 func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
+	if cmd.ends {
+		return u.doEnd(cmd, req, args, digest, anon, arrived)
+	}
 	// Every command of a session takes that session's lock first
 	// (session.cmd); a private command takes it alone, every other then
 	// takes the command lock (E-private). So two commands of one session
@@ -791,6 +800,97 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			u.memory.replace(s, req.ID, final)
 		}
 		// 5. Answer.
+		return final.reply, nil
+	}
+	return nil, &errUnconfirmed
+}
+
+// doEnd is the transaction of a command that ends Calibrate's light
+// (cal.stop; WP17 review 2, M2). It is admitted as every command is (the
+// boot, the session, the id and its memory, the epoch and freshness, the
+// deadline) and answered as one (its record kept, its reply naming the
+// version that published it), but it takes no command lock: the session's
+// and the shared one are held by a calibration save through its disk write,
+// and ending the light never waits on a disk (decision 25; the session's
+// own Stop takes only its memory lock). What it changes is the calibration
+// session's alone: no undo step, no mark, nothing of the house's
+// transaction. Two of a session's ends may run at once; the session
+// orders them, and the second finds nothing to stop.
+func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
+	if req.Boot != "" && req.Boot != u.boot {
+		return nil, &errRestarted
+	}
+	x := &run{u: u, seq: req.Seq, confirm: req.Confirm}
+	s := u.sessions.anon
+	if req.Session != "" {
+		if s = u.sessions.get(req.Session); s == nil {
+			return nil, &errNoSession
+		}
+		if req.Boot == "" {
+			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command must say which start of Glowstack it was made for (boot)."}
+		}
+		if req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
+			return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
+		}
+		if req.Seq > 0 {
+			u.sessions.took(s, req.Seq)
+		}
+	}
+	if req.ID != "" {
+		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
+		case recalled:
+			if rec.digest != digest {
+				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
+					Fix: "Send it with a new id."}
+			}
+			if !rec.final {
+				final, ok := u.finalize(rec)
+				if !ok {
+					return nil, &errUnconfirmed
+				}
+				u.memory.replace(s, req.ID, final)
+				return final.reply, nil
+			}
+			return rec.reply, nil
+		case expired, full:
+			return nil, &ErrorDetail{Code: "expired", Text: "That command is too old to tell whether it was done, so it wasn't done again.",
+				Fix: "Check what the lights show now, and press again to do it."}
+		}
+	}
+	if req.Session != "" {
+		var f Freshness
+		if req.Fresh != nil {
+			f = *req.Fresh
+		}
+		_, deadline, refused := u.sessions.admit(s, req.Epoch, "", f, arrived)
+		if refused != nil {
+			return nil, refused
+		}
+		x.s, x.by, x.deadline = s, u.sessions.byOf(s), deadline
+	} else {
+		x.by, x.deadline = anon, arrived+commandMaxAge.Milliseconds()
+	}
+	if hold := u.hooks.admitted.Load(); hold != nil {
+		(*hold)("cal.stop")
+	}
+	v0 := u.hub.version()
+	out, said := cmd.direct(x, args)
+	if said != nil {
+		return nil, said
+	}
+	if out.IDs == nil {
+		out.IDs = []string{}
+	}
+	out.V = v0
+	kept, _ := json.Marshal(out)
+	rec := commandRecord{reply: kept, digest: digest, seq: req.Seq, out: out, before: v0, changed: x.calChanged}
+	if req.ID != "" {
+		u.memory.keep(s, req.ID, rec)
+	}
+	if final, ok := u.finalize(rec); ok {
+		if req.ID != "" {
+			u.memory.replace(s, req.ID, final)
+		}
 		return final.reply, nil
 	}
 	return nil, &errUnconfirmed
