@@ -600,7 +600,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, bad
 		}
 		x.change("tname/"+id, name, "")
-		if bad := x.tryOnTravel(c.Item, id, st); bad != nil {
+		if bad := x.tryOnTravel(c.Item, c.Expect, id, st); bad != nil {
 			return CommandReply{}, bad
 		}
 		x.travelsText = fmt.Sprintf("%s saved the travel %s", x.by.Name(), name)
@@ -621,7 +621,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	if config.TravelVersion(st.Fields) == t.Version {
-		if bad := x.tryOnTravel(c.Item, t.ID, st); bad != nil {
+		if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 			return CommandReply{}, bad
 		}
 		return CommandReply{IDs: []string{t.ID}, Text: t.Name + " is already that."}, nil
@@ -638,7 +638,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	} else if bad := x.stageTravel(t.ID, value, "Change "+t.Name+" back as it was", false); bad != nil {
 		return CommandReply{}, bad
 	}
-	if bad := x.tryOnTravel(c.Item, t.ID, st); bad != nil {
+	if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 		return CommandReply{}, bad
 	}
 	x.travelsText = fmt.Sprintf("%s saved %s", x.by.Name(), t.Name)
@@ -649,7 +649,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 // the travel st unsaved (an inline mapping of the same fields), travel
 // along the saved travel id instead, at the commit. Nothing to do for no
 // item.
-func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
+func (x *run) tryOnTravel(item, expect, id string, st config.SavedTravel) *ErrorDetail {
 	if item == "" {
 		return nil
 	}
@@ -661,6 +661,14 @@ func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
 		return &errNoTryOn
 	}
 	cur := x.u.synced(t, t.load(), x.house())
+	// The try-on the screen showed (decision 19): its own counter, which every change of it moves. A change of
+	// the travel that landed after the press (a drag's released value) refuses the save, which then keeps nothing.
+	if expect == "" {
+		return &ErrorDetail{Code: "bad_request", Text: "Saving a try-on's travel must say which version of the try-on the screen showed (expect)."}
+	}
+	if own, _, _ := strings.Cut(expect, "."); own != fmt.Sprintf("t%d", cur.version) {
+		return &ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so the travel wasn't saved.", Fix: "Look at it again, and save again if you still want it."}
+	}
 	i := cur.find(item)
 	if i < 0 {
 		return &errNoItem

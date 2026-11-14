@@ -103,7 +103,10 @@ export const subjectKey = (subject: Subject | null) => keyOf(targetOf(subject));
  * setting's change is tryon.change of the panel's item, through the one
  * sender, guarded (tryEdit.ts). A gesture reaches this and nothing else.
  */
-export function useEditSender(subject: Subject | null, line: Lines['line']): (values: Values, phase: Phase) => void {
+/** The panel's one path: a change, and whether nothing of it waits (paced, in flight or queued). */
+export type EditSet = ((values: Values, phase: Phase) => void) & { idle(): boolean };
+
+export function useEditSender(subject: Subject | null, line: Lines['line']): EditSet {
   const target = targetOf(subject);
   const key = keyOf(target);
   // One sender for the panel's subject, keyed by the look's id for a look that is on: the gesture that makes the
@@ -130,7 +133,7 @@ export function useEditSender(subject: Subject | null, line: Lines['line']): (va
   // The open panel's sender, for Discard (openPanel.ts); the panel goes, or its subject changes: what of a gesture
   // was not sent is retired, and an end let go of still goes.
   useEffect(() => openPanel.hold(sender), [sender]);
-  return sender.set;
+  return useMemo(() => Object.assign((values: Values, phase: Phase) => sender.set(values, phase), { idle: () => sender.idle() }), [sender]);
 }
 
 /** shownOf is what the panel shows of its subject: the server's values and brightness (the try-on item's, or the look's on the house). */

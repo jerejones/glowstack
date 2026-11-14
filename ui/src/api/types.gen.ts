@@ -230,6 +230,7 @@ export interface TravelSave {
   def: Record<string, unknown> | null;
   version?: string;
   item?: string;
+  expect?: string;
 }
 
 export interface TravelRename {

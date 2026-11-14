@@ -301,6 +301,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               item={subject.kind === 'item' ? subject.item.item : null}
               show={pattern?.show === true}
               set={set}
+              version={tryon?.version ?? ''}
               disabled={controlsWait}
               house={houseAt}
               subject={subjectKey(subject) ?? ''}

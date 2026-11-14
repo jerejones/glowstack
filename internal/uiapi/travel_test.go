@@ -301,7 +301,10 @@ func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
 	start := sc.do("tryon.start", "t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
 		"settings": map[string]any{"mapping": def}}).must(t)
 	house := r.a.Stack.Version()
-	rep := sc.do("travel.save", "s", map[string]any{"name": "Diagonal", "def": def, "item": start.Item}).must(t)
+	shown := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	// No version named: refused (a screen names the try-on it showed, decision 19).
+	sc.do("travel.save", "n", map[string]any{"name": "Diagonal", "def": def, "item": start.Item}).refused(t, "bad_request")
+	rep := sc.do("travel.save", "s", map[string]any{"name": "Diagonal", "def": def, "item": start.Item, "expect": shown}).must(t)
 	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
 	if got := st.items[0].layer.Params[render.ParamMapping]; got != rep.IDs[0] {
 		t.Errorf("the try-on's look travels %v, want the saved %s", got, rep.IDs[0])
@@ -318,7 +321,31 @@ func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
 	sc.do("tryon.change", "d", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": ""}}).must(t)
 	own := r.a.Current().Engine.Mapping(&stack.Layer{Target: "yard"})
 	sc.mineAt(0, "its place's", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == own })
-	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item}).refused(t, "bad_request")
+	now := sc.mineAt(0, "the try-on now", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item, "expect": now}).refused(t, "bad_request")
+}
+
+// Save this travel names the try-on it showed (review 3, M2): a change of the travel that lands after the press, a
+// drag's released value among them, refuses the save, and nothing is kept: no travel, and the look keeps carrying
+// the travel it was changed to, its own.
+func TestSavingATravelNamesTheTryOnShown(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	first := map[string]any{"kind": "radial", "center": "shed-se"}
+	start := sc.do("tryon.start", "t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
+		"settings": map[string]any{"mapping": first}}).must(t)
+	shown := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	released := map[string]any{"kind": "radial", "center": "gate-w"}
+	sc.do("tryon.change", "c", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": released}}).must(t)
+	sc.do("travel.save", "s", map[string]any{"name": "Drift", "def": first, "item": start.Item, "expect": shown}).refused(t, "changed")
+	if r.site().hasTravel("drift") {
+		t.Error("a save refused kept the travel")
+	}
+	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
+	if got, _ := st.items[0].layer.Params[render.ParamMapping].(map[string]any); got["center"] != "gate-w" {
+		t.Errorf("the look travels %v, want the released center", st.items[0].layer.Params[render.ParamMapping])
+	}
 }
 
 // What the handles need, by kind: the start of a path, an arrow's

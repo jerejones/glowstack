@@ -2575,6 +2575,7 @@ describe('the try-on', { concurrency: 16 }, () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const phoneCtx = await browser.newContext(VIEWPORTS[0]);
     try {
+      await ctx.clock.install(); // this desk's clock, so a held answer's reads can stop it (paused)
       const page = await ctx.newPage();
       const seen = watch(page);
       await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
@@ -2598,17 +2599,25 @@ describe('the try-on', { concurrency: 16 }, () => {
         });
       const before = await offBy();
       assert.ok(Math.abs(before.dx) < 1 && Math.abs(before.dy) < 1, `the pin is drawn where its point is: ${JSON.stringify(before)}`);
-      // The camera turned (Ctrl and an arrow, the picture's own): the pin is redrawn where its point now is.
+      // The camera turned (Ctrl and an arrow, the picture's own): the pin is redrawn where its point now is. Waited
+      // for as one reading of both, the drawn grip and its point's projection, which it returns (review 3, M1).
       await page.locator('canvas').focus();
       await page.keyboard.press('Control+ArrowRight');
-      await page.waitForFunction((b) => {
-        const g = document.querySelector('[data-handle="pin"]');
-        const at = g?.getAttribute('data-at')?.split(',').map(Number);
-        const w = at && window.glowstack.house().project([at])[0];
-        return w && Math.hypot(w.x - b.x, w.y - b.y) > 2;
-      }, before);
-      const turned = await offBy();
-      assert.ok(Math.abs(turned.dx) < 1 && Math.abs(turned.dy) < 1, `turned, the pin is still on its point: ${JSON.stringify(turned)}`);
+      const turned = await (
+        await page.waitForFunction((b) => {
+          const g = document.querySelector('[data-handle="pin"]');
+          const at = g?.getAttribute('data-at')?.split(',').map(Number);
+          if (!at) return null;
+          const w = window.glowstack.house().project([at])[0];
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const r = g.getBoundingClientRect();
+          const dx = r.left + r.width / 2 - o.left - w.x;
+          const dy = r.top + r.height / 2 - o.top - w.y;
+          // The camera has moved the point, and the grip is drawn where the point now projects.
+          return Math.hypot(w.x - b.x, w.y - b.y) > 2 && Math.abs(dx) < 1 && Math.abs(dy) < 1 ? { dx, dy, x: w.x, y: w.y } : null;
+        }, before)
+      ).jsonValue();
+      assert.ok(turned, 'turned, the pin is still on its point');
       // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
       const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
       await pin.focus();
@@ -2620,19 +2629,37 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
       await page.locator('[data-travel-moved]').waitFor();
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
-      // A drag moves it too, through its press (claimed at the grip's own pointer-down).
+      // A drag moves it too, through its press (claimed at the grip's own pointer-down). Its first change's answer is
+      // held (review 3, M2): with it unanswered and the released value waiting behind it, Save this travel is disabled,
+      // with its reason; answered, it is pressable once the released value is answered and shown.
+      const saveTravel = page.getByRole('button', { name: 'Save this travel' });
       const box = await pin.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x - 80, box.y + 50, { steps: 5 });
-      await page.mouse.up();
-      await page.waitForFunction((k) => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null) !== k, byKey);
-      // Let go near a node it snaps to it (handles.test.ts holds which); either way the pin says where it is.
-      const moved = JSON.parse(await center());
-      const words = Array.isArray(moved) ? `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m` : null;
-      const said = await pin.getAttribute('aria-valuetext');
-      if (words) assert.equal(said, words, 'the pin says where it is');
-      else assert.ok(said.startsWith('At ') && !/ m, /.test(said), `snapped to a node, the pin names it: ${said} (${JSON.stringify(moved)})`);
+      const held = await commandAnswer(page, 'tryon.change', { hold: true });
+      await paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x - 80, box.y + 50, { steps: 5 });
+        await page.mouse.up();
+        await held.arrived;
+        assert.equal(await saveTravel.isDisabled(), true, 'Save this travel waits while the drag\'s changes are unanswered');
+        await held.release();
+        // Settled: nothing of the drag unanswered or waiting (Save pressable again, the panel's own mark), and the
+        // grip shows the server's value.
+        await page.waitForFunction(() => {
+          const b = [...document.querySelectorAll('[data-travel-moved] button')].find((x) => x.textContent === 'Save this travel');
+          return b && !b.disabled;
+        });
+      }, { live: true });
+      // The point and the pin's words, read together: one settled value (review 3, M1). Let go near a node, the pin
+      // snaps to it (handles.test.ts holds which); either way it says where it is.
+      const settled = await page.evaluate(() => ({
+        center: window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null,
+        said: document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext'),
+      }));
+      const moved = settled.center;
+      assert.notEqual(JSON.stringify(moved), byKey, 'the drag moved it');
+      const humanize = (id) => { const t = id.replace(/[_-]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+      assert.equal(settled.said, Array.isArray(moved) ? `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m` : `At ${humanize(moved)}`, 'the pin says where it is');
       // Saved by name: the look travels along the saved travel, and the panel names it.
       await page.getByRole('button', { name: 'Save this travel' }).click();
       await page.getByLabel('Name for this travel').fill('Ripple from the yard');
@@ -2640,6 +2667,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => document.querySelector('[data-travel-name]')?.textContent === 'Ripple from the yard');
       const saved = await page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping);
       assert.equal(typeof saved, 'string', `the try-on travels along the saved travel: ${JSON.stringify(saved)}`);
+      // What was kept is the released value, the one the look carried (review 3, M2).
+      const kept = (await (await fetch(gs.url + '/api/ui/v1/site')).json()).travels.find((t) => t.id === saved);
+      assert.deepEqual(kept?.def?.center, moved, 'the saved travel holds the released point');
       // The path straight down (the site's "falling", the Sweep tile's first): upright beside the house, its switch Down.
       await page.getByRole('radio', { name: /Sweep/ }).click();
       await page.locator('[data-handle="flip"]').waitFor();

@@ -19,14 +19,15 @@
 
 import { useState } from 'react';
 import { act } from '../api/client.ts';
-import type { Values } from '../api/sender.ts';
 import type { Site } from '../api/types.gen.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TravelTiles, Token } from '../kit/Settings.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import type { Phase } from '../kit/useSetting.ts';
+import { saveTravelHeld, useEdits } from '../app/edits.ts';
+import { lockedFor, useLock } from '../app/lock.ts';
+import type { EditSet } from './useTryEdit.ts';
 import { TRAVEL_ICON, travelTiles } from '../phone/adjust.ts';
 import { Handles } from './Handles.tsx';
 import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf } from './handles.ts';
@@ -45,8 +46,10 @@ export interface PanelTravelProps {
   item: string | null;
   /** The look is a show: its cues travel their own ways, and it has no Travels. */
   show: boolean;
-  /** The panel's one sender. */
-  set: (values: Values, phase: Phase) => void;
+  /** The panel's one sender, and whether nothing of it waits. */
+  set: EditSet;
+  /** The try-on's version as shown, which Save names (decision 19). */
+  version: string;
   disabled: string | null;
   /** The house's overlay and what the picture can be asked (null until the picture is drawn). */
   house: { el: HTMLElement | null; stage: StageAPI | null };
@@ -56,7 +59,9 @@ export interface PanelTravelProps {
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, values, effective, item, show, set, disabled, house, subject, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, values, effective, item, show, set, version, disabled, house, subject, onChoose }: PanelTravelProps) {
+  const edits = useEdits();
+  const lock = useLock();
   const [naming, setNaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +77,10 @@ export function PanelTravel({ site, values, effective, item, show, set, disabled
   const geometry = house.stage?.geometry() ?? null;
   const lights = geometry ? { count: geometry.count, positions: geometry.positions, strip: geometry.strip } : null;
 
+  // Save commits the travel shown: it waits while a change is unanswered or a released value still waits in the
+  // sender (review 3, M2), as Put on does; it names the try-on's version shown, so a change landing between the press
+  // and the write refuses it (decision 19). Nothing is queued to save later.
+  const held = saveTravelHeld(edits, set.idle(), lock);
   const save = () => {
     const n = (naming ?? '').trim();
     if (!n) {
@@ -79,9 +88,14 @@ export function PanelTravel({ site, values, effective, item, show, set, disabled
       return;
     }
     if (!def || !item) return;
+    const now = saveTravelHeld(edits, set.idle(), lockedFor());
+    if (now) {
+      setError(now);
+      return;
+    }
     setBusy(true);
     setError(null);
-    void act('travel.save', { name: n, def: def as Record<string, unknown>, item }).outcome.then((out) => {
+    void act('travel.save', { name: n, def: def as Record<string, unknown>, item, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') setNaming(null);
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
@@ -110,7 +124,7 @@ export function PanelTravel({ site, values, effective, item, show, set, disabled
         <div className={styles.travelMoved} data-travel-moved>
           <p className={cx(text.m, styles.line)}>{WORDS.movedHere}</p>
           {naming === null ? (
-            <Button tone="quiet" size="sm" disabled={item ? disabled : WORDS.waitForChange} onPress={() => setNaming('')}>
+            <Button tone="quiet" size="sm" disabled={item ? (disabled ?? held) : WORDS.waitForChange} onPress={() => setNaming('')}>
               {WORDS.saveTravel}
             </Button>
           ) : (
@@ -120,7 +134,7 @@ export function PanelTravel({ site, values, effective, item, show, set, disabled
                 <Button tone="quiet" size="sm" onPress={() => setNaming(null)}>
                   {WORDS.cancel}
                 </Button>
-                <Button tone="primary" size="sm" busy={busy} disabled={busy ? null : disabled} onPress={save}>
+                <Button tone="primary" size="sm" busy={busy} disabled={busy ? null : (disabled ?? held)} onPress={save}>
                   {WORDS.save}
                 </Button>
               </span>

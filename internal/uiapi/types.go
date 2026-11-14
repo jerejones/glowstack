@@ -1596,6 +1596,10 @@ type TravelSave struct {
 	Def     map[string]any `json:"def"`
 	Version string         `json:"version,omitempty"`
 	Item    string         `json:"item,omitempty"`
+	// Expect is the try-on's version the screen showed, with Item
+	// (TryOn.Version, decision 19): a screen must name it, and Save is
+	// refused "changed" when a change of the try-on landed after it.
+	Expect string `json:"expect,omitempty"`
 }
 
 // TravelRename is travel.rename: the travel takes Name, 1 to 40
