@@ -115,6 +115,10 @@ func main() {
 	if s := names(*skip); len(s) > 0 {
 		log.Info("not started", "fakes", strings.Join(s, ","))
 	}
+	// The last line of the start: every fake above has been started (the
+	// end-to-end harness waits for it, then for each to take connections,
+	// before it starts Glowstack, so Glowstack's first check finds them).
+	log.Info("fakes started", "count", len(devs))
 	f.wg.Go(func() { onRequest(f, devs, names(*stoppable), sig) })
 	if *every > 0 {
 		f.wg.Go(func() { logStats(f.ctx, log, devs, *every) })

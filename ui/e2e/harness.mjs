@@ -136,15 +136,15 @@ async function freeBlock(n) {
 const release = (port, n) => unclaim((port - 20000) / n);
 
 /**
- * fakesUp resolves once every fake the site starts answers on its port:
- * the site's controllers (stand-ins have none), less those the flags
- * skip, each named in a "fake WLED" line and taking connections there. It
- * fails if fakewled exits first.
+ * fakesUp resolves once every fake fakewled starts answers on its port:
+ * each named in a "fake WLED" line before its "fakes started" line (the
+ * site's controllers, less those the flags skip), and taking connections
+ * there. It is awaited before Glowstack starts, so Glowstack's first check
+ * of its controllers finds every fake that is meant to answer listening
+ * (WP15 review 1, M3); a skipped one stays absent. It fails if fakewled
+ * exits first.
  */
-async function fakesUp(url, fake, flags, said) {
-  const skip = new Set(flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(',')));
-  const site = await (await fetch(url + '/api/ui/v1/site')).json();
-  const want = site.controllers.filter((c) => !c.unassigned && !skip.has(c.id)).map((c) => c.id);
+async function fakesUp(fake, said) {
   const exited = new Promise((_, fail) => fake.once('exit', (code) => fail(new Error(`fakewled exited ${code}:\n${said()}`))));
   exited.catch(() => {});
   const listens = async (port) => new Promise((ok) => {
@@ -152,8 +152,11 @@ async function fakesUp(url, fake, flags, said) {
   });
   const up = (async () => {
     for (;;) {
-      const at = new Map([...said().matchAll(/msg="fake WLED" name=(\S+) listen=127\.0\.0\.1:(\d+)/g)].map((m) => [m[1], Number(m[2])]));
-      if (want.every((id) => at.has(id)) && (await Promise.all(want.map((id) => listens(at.get(id))))).every(Boolean)) return;
+      const log = said();
+      if (log.includes('msg="fakes started"')) {
+        const ports = [...log.matchAll(/msg="fake WLED" name=\S+ listen=127\.0\.0\.1:(\d+)/g)].map((m) => Number(m[1]));
+        if ((await Promise.all(ports.map(listens))).every(Boolean)) return;
+      }
       await new Promise((ok) => setTimeout(ok, 20));
     }
   })();
@@ -189,7 +192,6 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let fake = null;
   let base = null;
   let fakeLog = '';
-  let fakeFlags = [];
   let onExit = null;
   if (fakes) {
     base = await freeBlock(64);
@@ -199,7 +201,6 @@ export async function startGlowstack(site = SITE, opts = {}) {
       const skip = flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(','));
       flags = [...flags.filter((f) => !f.startsWith('--skip=') && !f.startsWith('--stoppable=')), `--skip=${[...skip, ...stopped].join(',')}`];
     }
-    fakeFlags = flags;
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
     fake.stderr.on('data', (chunk) => (fakeLog += chunk));
     const b = base;
@@ -208,6 +209,9 @@ export async function startGlowstack(site = SITE, opts = {}) {
     process.once('exit', onExit);
     out = ['--loopback', String(base)];
   }
+  // The fakes listen before Glowstack starts: its first check of its controllers (then one a minute)
+  // finds each that is meant to answer, and a test reads them from its first frame (review 1, M3).
+  if (fake) await fakesUp(fake, () => fakeLog);
   const child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
     '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
@@ -225,8 +229,6 @@ export async function startGlowstack(site = SITE, opts = {}) {
     });
     child.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
   });
-  // The server sends to the fakes from its first frame, and a test reads them: neither before they listen.
-  if (fake) await fakesUp(url, fake, fakeFlags, () => fakeLog);
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((ok) => child.once('exit', ok));
