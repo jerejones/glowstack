@@ -108,7 +108,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
 export function AnchoredMenu({ label, title, actions, onAction, onClose, anchor, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; onClose: () => void; anchor: RefObject<Element | null> }) {
   const m = menuOf(actions);
   const { report, guard, inert } = useGated(gate);
-  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
   const close = report('close', onClose);
   const action = report('action', onAction);
   const list = useRef<HTMLDivElement>(null);

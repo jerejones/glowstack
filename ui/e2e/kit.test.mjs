@@ -1812,7 +1812,7 @@ describe('the controls kit', () => {
   // renders the controls again and then suspends in a later part, so React abandons that render and keeps the old one
   // shown. A fresh press on what is shown runs what is shown: the real NumberEditor's Apply (whose report was made at
   // its submit, before K2c) and a Button. A render's record is seen only from its commit (kit/shown.ts).
-  test('K2c, M1: a render React abandons leaves what is shown pressable: Apply and a button run what is shown', { skip }, async () => {
+  test('K2c, M1 and K2d: a render React abandons leaves what is shown pressable, permitted and stepping from what is shown', { skip }, async () => {
     const { ctx, page } = await open();
     try {
       const part = page.locator('[data-k2c-abandoned]');
@@ -1821,13 +1821,31 @@ describe('the controls kit', () => {
       await part.getByRole('button', { name: 'Apply', exact: true }).click();
       await part.getByRole('button', { name: 'Press once', exact: true }).click();
       assert.deepEqual(await ran(), ['apply 10 0', 'button 0'], 'before the transition');
-      await page.evaluate(() => window.__k2cSuspend());
-      await within(page, 'the transition rendered (and React set it aside)', page.waitForFunction(() => (window.__k2cRendered ?? []).includes(1)));
+      // K2c review 1, M1 (repeat.tsx): a hold on the stepper's One more (10 shown), the transition that would show 100
+      // rendered and set aside while it is held, then its repeats: each steps from the 10 committed, never 101.
+      const more = part.getByRole('group', { name: 'Amount held', exact: true }).getByRole('button', { name: /^One more/ });
+      await more.scrollIntoViewIfNeeded();
+      const box = await more.boundingBox();
+      const held = await paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.clock.runFor(450 + 10); // its step, and the hold begins
+        await page.evaluate(() => window.__k2cSuspend());
+        await within(page, 'the transition rendered (and React set it aside)', page.waitForFunction(() => (window.__k2cRendered ?? []).includes(1)));
+        await page.clock.runFor(3 * 80 + 10); // three repeats
+        await page.mouse.up();
+        return (await ran()).filter((x) => x.startsWith('step '));
+      }, { live: true });
+      assert.ok(held.length >= 2, `the hold stepped: ${JSON.stringify(held)}`);
+      assert.deepEqual([...new Set(held)], ['step 11'], `each repeat stepped from the 10 shown, never from the abandoned 100: ${JSON.stringify(held)}`);
       assert.ok(await part.getByRole('button', { name: 'Apply', exact: true }).isVisible(), 'the old render is still shown');
+      const before = (await ran()).length;
       await part.getByRole('button', { name: 'Apply', exact: true }).click();
       await part.getByRole('button', { name: 'Press once', exact: true }).click();
-      await within(page, 'both presses on what is shown recorded', page.waitForFunction(() => (window.__k2cRan ?? []).length >= 4));
-      assert.deepEqual(await ran(), ['apply 10 0', 'button 0', 'apply 10 0', 'button 0'], 'after the abandoned render: each press ran, with the render shown');
+      // K2c review 1, M1 (review.tsx): the transition would have disabled it; set aside, it is enabled as drawn.
+      await part.getByRole('button', { name: 'Offered action', exact: true }).click();
+      await within(page, 'the three presses on what is shown recorded', page.waitForFunction((n) => (window.__k2cRan ?? []).length >= n + 3, before));
+      assert.deepEqual((await ran()).slice(before), ['apply 10 0', 'button 0', 'offered 0'], 'after the abandoned render: each press ran, with the render shown, the enabled button too');
     } finally {
       await ctx.close();
     }
@@ -1965,26 +1983,37 @@ describe('the controls kit', () => {
       await edge.scrollIntoViewIfNeeded();
       const eb = await edge.boundingBox();
       const ey = eb.y + eb.height / 2;
-      await page.mouse.move(eb.x + eb.width / 2, ey);
-      await page.mouse.down();
-      await page.mouse.move(eb.x + eb.width / 2 + 30, ey, { steps: 4 });
-      const dragged = (await sent()).length;
-      await page.evaluate(() => window.__k2Other('drop-first'));
-      await bands.getByText('2 bands, left to right').waitFor();
-      await page.mouse.move(eb.x + eb.width / 2 + 60, ey, { steps: 4 });
-      await page.mouse.up();
-      const all = await sent();
+      // On the page's clock, stopped: a step the pacer holds stays held until the removal retires it, so what was sent
+      // before the removal is counted before it (K2d's landing run: counted with the clock running, the pacer's step
+      // fired after the count and before the removal, and read as after it).
+      const { dragged, all } = await paused(page, async () => {
+        await page.mouse.move(eb.x + eb.width / 2, ey);
+        await page.mouse.down();
+        await page.mouse.move(eb.x + eb.width / 2 + 30, ey, { steps: 4 });
+        const dragged = (await sent()).length;
+        await page.evaluate(() => window.__k2Other('drop-first'));
+        await within(page, 'the other hand\'s removal drawn', bands.getByText('2 bands, left to right').waitFor());
+        await page.mouse.move(eb.x + eb.width / 2 + 60, ey, { steps: 4 });
+        await page.mouse.up();
+        await page.clock.runFor(100); // the pacer's gap, and more: anything still held would go now
+        return { dragged, all: await sent() };
+      }, { live: true });
       assert.ok(dragged >= 1, `the drag wrote the list first: ${JSON.stringify(all)}`);
       assert.deepEqual(all.slice(dragged), [], `nothing after the other hand's removal: Red is not written back (${JSON.stringify(all)})`);
       await bands.getByText('2 bands, left to right').waitFor();
 
-      // K2b, item 1 (review 2, M1: list_completed_space, list_completed_pointer): Remove held under band 1 (Red), the list
-      // reversed from elsewhere while it is held, then let go: the band removed is the one pressed on (Red), whatever
-      // arrived at its position. Once by Space, once by the pointer.
+      // Decision 34 (it settles K2b's item 1 the other way): Remove held under band 1 (Red), the list reversed by
+      // another hand while it is held (its write listed as another hand's), then let go: the other hand's write ended
+      // the interaction and remounted the editor, so the release sends nothing; a fresh press removes the row shown.
+      // Once by Space, once by the pointer.
+      const open = () => page.evaluate(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent ?? '');
+      // What came before it has been handled: the harness's server is in the page, so two of the page's frames.
+      const mark = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       for (const how of ['Space', 'pointer']) {
         await again();
         const remove = bands.getByRole('button', { name: 'Remove', exact: true });
         await remove.scrollIntoViewIfNeeded();
+        const pressed = await remove.elementHandle();
         if (how === 'Space') {
           await remove.focus();
           await page.keyboard.down('Space');
@@ -1994,15 +2023,75 @@ describe('the controls kit', () => {
           await page.mouse.down();
         }
         await page.evaluate(() => window.__k2Other('reverse'));
-        await page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue'));
+        await within(page, 'the reversed list drawn', page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue')));
+        assert.equal(await pressed.evaluate((e) => e.isConnected), false, `${how}: the editor remounted: the Remove pressed is gone`);
         const before = (await sent()).length;
         if (how === 'Space') await page.keyboard.up('Space');
         else await page.mouse.up();
-        await bands.getByText('2 bands, left to right').waitFor();
-        const removed = (await sent()).slice(before);
-        assert.equal(removed.length, 1, `${how}: one list sent at the release: ${JSON.stringify(removed)}`);
-        assert.ok(!removed[0].includes('#ff0000') && removed[0].includes('#00ff00') && removed[0].includes('#0000ff'), `${how}: the band removed is Red, the one pressed on: ${JSON.stringify(removed)}`);
+        await mark();
+        assert.deepEqual((await sent()).slice(before), [], `${how}: the release sends nothing`);
+        const shown = await open();
+        await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+        await within(page, 'the fresh Remove sent', page.waitForFunction((n) => (window.__k2Bands ?? []).length > n, before));
+        const fresh = (await sent()).slice(before);
+        assert.equal(fresh.length, 1, `${how}: a fresh press sends one list: ${JSON.stringify(fresh)}`);
+        assert.ok(shown.startsWith('Blue') && !fresh[0].includes('#0000ff') && fresh[0].includes('#ff0000'), `${how}: the fresh Remove removes the row shown (${shown}): ${JSON.stringify(fresh)}`);
       }
+
+      // K2d review 1, M1 (reviewer-order.mjs): another hand's write that landed while the server built its message is
+      // listed early, ahead of its value, and again in the message that holds its value (internal/uiapi/hub.go,
+      // update). A press made between the two (Space down on Remove under Red) does not survive the value: the
+      // editor remounts on it, the keyup sends nothing, a fresh press removes the row shown.
+      await again();
+      const notified = await bands.locator('[data-whole-list]').elementHandle();
+      await page.evaluate(() => window.__k2Other('reverse', undefined, { only: 'notice' }));
+      await within(page, 'the early notice ends the editor', page.waitForFunction((e) => !e.isConnected, notified));
+      const between = bands.getByRole('button', { name: 'Remove', exact: true });
+      await between.scrollIntoViewIfNeeded();
+      const betweenHandle = await between.elementHandle();
+      await between.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate(() => window.__k2Other('reverse'));
+      await within(page, 'the press made between the two messages ends with the value', page.waitForFunction((e) => !e.isConnected, betweenHandle));
+      await page.keyboard.up('Space');
+      await mark();
+      assert.deepEqual(await sent(), [], 'the keyup of the press made between the two messages sends nothing');
+      await within(page, 'the value drawn', page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue')));
+      await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+      await within(page, 'the fresh Remove sent', page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const afterEarly = await sent();
+      assert.ok(!afterEarly[0].includes('#0000ff') && afterEarly[0].includes('#ff0000'), `the fresh Remove removes the row shown (Blue): ${JSON.stringify(afterEarly)}`);
+
+      // The schedule the council named to force first (decision 34): Space held on Remove under Red; this screen's own
+      // earlier list (Red moved right: Green, Red, Blue) sent and its answer held; another hand writes that same list,
+      // and it arrives in the same message as this screen's own echo. The editor has remounted, the keyup sends nothing,
+      // and a fresh press removes the row shown.
+      await again();
+      await page.evaluate(() => (window.__k2Quiet = true)); // this screen's answers held: nothing echoed
+      await bands.getByRole('button', { name: 'Move Red right', exact: true }).click();
+      await within(page, "this screen's Move right left", page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const earlier = await page.evaluate(() => window.__k2Bands[0]);
+      await page.evaluate(() => (window.__k2Quiet = false));
+      await page.getByRole('button', { name: 'Start the bands again' }).click(); // the editor shows Red, Green, Blue again
+      await bands.getByText('3 bands, left to right').waitFor();
+      await page.evaluate(() => (window.__k2Bands = []));
+      const remove = bands.getByRole('button', { name: 'Remove', exact: true });
+      await remove.scrollIntoViewIfNeeded();
+      const pressed = await remove.elementHandle();
+      await remove.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate((list) => window.__k2Other('set', list, { withOwn: true }), earlier);
+      // The editor remounts (its pressed Remove gone), though the message also held its own echo and the list equals one
+      // it sent; bounded, and named, so a remount that never comes fails here.
+      await within(page, 'the editor remounted on the other hand\'s list', page.waitForFunction((e) => !e.isConnected, pressed));
+      await within(page, "the other hand's list drawn", page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Green')));
+      await page.keyboard.up('Space');
+      await mark();
+      assert.deepEqual(await sent(), [], 'the keyup sends nothing');
+      await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+      await within(page, 'the fresh Remove sent', page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const forced = await sent();
+      assert.ok(!forced[0].includes('#00ff00') && forced[0].includes('#ff0000') && forced[0].includes('#0000ff'), `the fresh Remove removes the row shown (Green): ${JSON.stringify(forced)}`);
       assert.deepEqual(seen.errors, [], 'no error on the page');
     } finally {
       await ctx.close();

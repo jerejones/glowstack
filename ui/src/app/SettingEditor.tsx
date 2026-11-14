@@ -24,7 +24,7 @@ import { useState } from 'react';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { DARK } from '../kit/ledColor.ts';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
-import { memberKey, type WholeList as Whole } from '../kit/members.ts';
+import { memberKey } from '../kit/members.ts';
 import { WholeList } from '../kit/WholeList.tsx';
 import { Bands } from '../kit/Bands.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
@@ -64,12 +64,6 @@ export function isOwnTravel(v: unknown): boolean {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** sent records a whole list this editor is sending, so its echo is not another hand's; a claim or a cancel sends none. */
-function sent<L>(w: Whole, phase: Phase, list: L): L {
-  if (phase === true || phase === false) w.sent(list);
-  return list;
-}
-
 export function SettingEditor({ row, values, schema, perMeter, palettes, travels, reading, band, set: onSet, onRecolor, disabled = null }: SettingEditorProps) {
   const [favorites, setFavorites] = useState(loadFavorites);
   const bandAt = band;
@@ -97,31 +91,21 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
         body = (
           // A band is a position in a list written whole (decision 31, kit/members.ts): another length is another
           // editor, and another hand's list under a live drag ends it and remounts the editor (WholeList).
-          <WholeList list={raw}>
-            {(w, holding) => (
-              <SettingValue key={memberKey(0, bands.length, bandAt)} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(sent(w, phase, write(setColor(bands, bandAt, c))), phase)}>
-                {(h) => {
-                  holding.current = () => h.active;
-                  return <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />;
-                }}
-              </SettingValue>
-            )}
+          <WholeList setting={row.key}>
+            <SettingValue key={memberKey(0, bands.length, bandAt)} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+              {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
+            </SettingValue>
           </WholeList>
         );
         break;
       }
       body = (
-        // The membership boundary on the server's list, outside the held value (decision 31's addendum, item 3): another
-        // hand's list under a live drag or hold ends it and remounts the whole editor, strip and rows.
-        <WholeList list={raw}>
-          {(w, holding) => (
-            <SettingValue server={bands} send={(b: typeof bands, phase: Phase) => set(sent(w, phase, write(b)), phase)}>
-              {(h) => {
-                holding.current = () => h.active;
-                return <Bands bands={h.value} widths={widths} perMeter={perMeter} setting={h} onRecolor={onRecolor} {...common} />;
-              }}
-            </SettingValue>
-          )}
+        // The membership boundary, outside the held value (decision 31's addendum, item 3; decision 34): another hand's
+        // write of the list, as the server lists it, ends what is held and remounts the whole editor, strip and rows.
+        <WholeList setting={row.key}>
+          <SettingValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
+            {(h) => <Bands bands={h.value} widths={widths} perMeter={perMeter} setting={h} onRecolor={onRecolor} {...common} />}
+          </SettingValue>
         </WholeList>
       );
       break;

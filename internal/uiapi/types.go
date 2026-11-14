@@ -765,6 +765,16 @@ type StateMessage struct {
 	// message or an earlier one already hold their effect. The first
 	// message has none: there is no replay.
 	Changes []Change `json:"changes"`
+	// Touched are the writes made since the socket's last message, oldest
+	// first, each as decision 18's marking point saw it, with the lock
+	// held: who made it and the things it touched (decision 34). A write
+	// is listed no later than the message whose topics first hold it, and
+	// an equal value written is still listed. The first message has none.
+	Touched []Touch `json:"touched"`
+	// Gap is set when writes since the socket's last message were dropped
+	// from the hub's record (it keeps the last keepChanges): a screen
+	// takes every list it holds as changed by another hand.
+	Gap bool `json:"gap,omitempty"`
 }
 
 // Topics are the state's named parts. A message holds the ones watched
@@ -999,6 +1009,21 @@ type Change struct {
 	// white on Everything"), with places named as the site document names
 	// them (app.PlaceWord): never an id.
 	Text string `json:"text"`
+}
+
+// Touch is one write, as decision 18's marking point saw it (decision 34):
+// a screen tells its own from another hand's by By.Screen, never by
+// comparing values.
+type Touch struct {
+	// V is the state version it was listed at.
+	V  uint64 `json:"v"`
+	By Source `json:"by"`
+	// Things are what it touched, named as the marks name them
+	// ("look:<id>/<key>", "look:<id>/*", "dimmer:<zone>", a places name).
+	Things []string `json:"things"`
+	// Seq is the seq of the session's command that made it, when a
+	// session's command made it.
+	Seq uint64 `json:"seq,omitempty"`
 }
 
 // Source is who made a change.

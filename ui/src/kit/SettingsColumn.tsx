@@ -21,9 +21,9 @@
 // true once when it is let go (the screen decides how often to send, F6.5).
 // A row that opens a sheet calls onOpen with its row.
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
-import { useKeepFocus, useMembers, type WholeList as Whole } from './members.ts';
+import { useKeepFocus, useMembers } from './members.ts';
 import { WholeList } from './WholeList.tsx';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
@@ -226,8 +226,12 @@ type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, en
 function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
   const setting = useSetting(server, { send, release, inert });
   const held = useRef<Bounds | null>(null);
-  held.current = steady(held.current, fresh, setting.value, setting.active);
-  return { bounds: held.current, value: setting.value, setting };
+  // The bounds as drawn: this render's, kept from the last committed while a value is held (published at commit).
+  const bounds = steady(held.current, fresh, setting.value, setting.active);
+  useLayoutEffect(() => {
+    held.current = bounds;
+  });
+  return { bounds, value: setting.value, setting };
 }
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
@@ -277,7 +281,10 @@ function SpeedRow({ row, v, set, release, g }: RowProps) {
   const span = (held.current ?? { max: speedScale(mps).max }).max;
   const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled);
   const fresh = speedScale(mps).max;
-  held.current = steady(held.current, { min: -fresh, max: fresh }, mps, gesture.setting.active);
+  const bounds = steady(held.current, { min: -fresh, max: fresh }, mps, gesture.setting.active);
+  useLayoutEffect(() => {
+    held.current = bounds; // kept from its commit (decision 34)
+  });
   const shown = gesture.setting.active || gesture.value !== speedPos(mps, span) ? speedAt(gesture.value, span) : mps;
   const words = (x: number) => (x === 0 ? 'Stopped' : `${speedWords(x)} ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
   return (
@@ -345,20 +352,20 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
 
 /** A list of parts with their own settings (a firework's centers): each part's settings in turn, generated the same way. */
 export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...gate }: Gated & { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number }) {
-  // Written whole: another hand's list under a live interaction (a press inside, a field being typed in) ends it and
-  // remounts the parts on the server's list (WholeList; decision 31's addendum, item 3).
-  return <WholeList list={raw}>{(whole) => <ListParts {...{ row, raw, palettes, travels, onSet, perMeter, gate, whole }} />}</WholeList>;
+  // Written whole: another hand's write of the list, as the server lists it, ends what is under way and remounts the
+  // parts on the server's list (WholeList; decision 31's addendum, item 3; decision 34).
+  return (
+    <WholeList setting={row.key}>
+      <ListParts {...{ row, raw, palettes, travels, onSet, perMeter, gate }} />
+    </WholeList>
+  );
 }
 
 /** ListParts is ListEditor's parts, inside its membership boundary on the server's list (WholeList). */
-function ListParts({ row, raw, palettes, travels, onSet, perMeter, gate, whole }: { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number; gate: Gated; whole: Whole }) {
+function ListParts({ row, raw, palettes, travels, onSet, perMeter, gate }: { row: Row; raw: readonly unknown[]; palettes: readonly Palette[]; travels: readonly Travel[]; onSet: (v: Record<string, unknown>, end: Phase) => void; perMeter: number; gate: Gated }) {
   const fields = row.setting.fields ?? [];
   const items = raw.map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {}));
-  // What it writes is recorded, so its echo is not another hand's (decision 31's addendum, item 3).
-  const write = (next: Record<string, unknown>[], end: Phase = true) => {
-    if (end === true || end === false) whole.sent(next);
-    onSet({ [row.key]: next }, end);
-  };
+  const write = (next: Record<string, unknown>[], end: Phase = true) => onSet({ [row.key]: next }, end);
   // Its parts by the list's shape (decision 31, members.ts): Remove and Add end every press before they send, and
   // remount the parts; a part's own changes keep it.
   const members = useMembers(items.length);

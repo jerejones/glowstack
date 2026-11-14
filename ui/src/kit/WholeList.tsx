@@ -3,21 +3,24 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The membership boundary of a list that is written whole (decision 31's
-// addendum, item 3), outside the editor's held value, on the server's list:
-// its element is keyed by useWholeList's generation, so when another hand
-// changes the list under a live interaction the whole editor (the strip and
-// the rows, a band's color editor) remounts on the server's list, and what
-// it held lapses at that unmount. An editor tells it what it sends (sent),
-// so its own echo stays continuous, and what it holds (holding).
+// addendum, item 3; decision 34), outside the editor's held value: its
+// element is keyed by useWholeList's generation, so when the server lists
+// another hand's write of the list the whole editor (the strip and the
+// rows, a band's color editor) remounts on the server's list, and what it
+// held lapses at that unmount. It is told which setting it is (the key, of
+// the look its subject is: useListThings), never a value to compare: who
+// wrote the list is the server's to say.
 
 import { useRef, type ReactNode } from 'react';
-import { useKeepFocus, useWholeList, type WholeList as Whole } from './members.ts';
+import { useKeepFocus, useListThings, useWholeList, type Attribution } from './members.ts';
 import styles from './WholeList.module.css';
 
-export function WholeList({ list, children }: { list: unknown; children: (w: Whole, holding: { current: () => boolean }) => ReactNode }) {
+/** setting is the list's key; things, given only by a stand-in server (/kit's), names it instead; from says who wrote. */
+export function WholeList({ setting, top = false, things: named, from, children }: { setting: string; top?: boolean; things?: readonly string[]; from?: Attribution; children: ReactNode }) {
   const root = useRef<HTMLDivElement | null>(null);
-  const holding = useRef<() => boolean>(() => false);
-  const w = useWholeList(list, root, () => holding.current());
+  const subjects = useListThings(setting, top);
+  const things = named ?? subjects;
+  const w = useWholeList(things, root, undefined, from);
   // Focus after the remount (K2b, item 6): its memory is kept here, outside the keyed element, so when another hand's
   // list remounts the editor the keyboard lands on the editor's heading (or its first button), only if it was inside.
   const outer = useRef<HTMLDivElement | null>(null);
@@ -25,7 +28,7 @@ export function WholeList({ list, children }: { list: unknown; children: (w: Who
   return (
     <div ref={outer} className={styles.whole}>
       <div key={w.gen} ref={root} className={styles.whole} data-whole-list={w.gen}>
-        {children(w, holding)}
+        {children}
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,6 +71,13 @@ type hub struct {
 	v       uint64
 	topics  map[string]topicData
 	changes []Change // the last keepChanges, oldest first
+	// The writes the marking point listed (decision 34): those not yet
+	// published, and the last keepChanges published, oldest first; dropped
+	// is the V of the newest one dropped from them.
+	pending []Touch
+	carry   []Touch // listed during the last build: listed again with the next one (update)
+	touched []Touch
+	dropped uint64
 	ready   chan struct{}
 	// What the listeners marked since the last update.
 	dirty   map[string]bool
@@ -167,6 +175,38 @@ func (h *hub) record(e journal.Entry) {
 	}
 	h.mu.Unlock()
 	h.poke()
+}
+
+// touch lists a write as the marking point saw it (decision 34), for the
+// next update to publish; it wakes the hub, so a write that changed no
+// topic (an equal value written) is still published.
+func (h *hub) touch(t Touch) {
+	h.mu.Lock()
+	t.Things = slices.Clone(t.Things)
+	h.pending = append(h.pending, t)
+	h.mu.Unlock()
+	h.poke()
+}
+
+// touchTopics are the topics a write of these things is shown in: its
+// value is in them (update builds them when it lists the write).
+func touchTopics(things []string) []string {
+	var out []string
+	for _, t := range things {
+		switch {
+		case strings.HasPrefix(t, "look:"):
+			out = append(out, topicHouse)
+		case strings.HasPrefix(t, "dimmer:"):
+			out = append(out, topicDimmers)
+		case strings.HasPrefix(t, "library:"):
+			out = append(out, topicLooks)
+		case strings.HasPrefix(t, "show:"):
+			out = append(out, topicShows)
+		default: // the places overlay's and a reload's: the site, read again by its generation
+			out = append(out, topicServer, topicHouse)
+		}
+	}
+	return out
 }
 
 // entryTopic is the topic a change of this kind is in.
@@ -267,6 +307,17 @@ func (h *hub) update() uint64 {
 	h.mu.Lock()
 	dirty, entries := h.dirty, h.entries
 	h.dirty, h.entries = map[string]bool{}, nil
+	// The writes listed before this build begins (and those carried from the last): their values are committed (a
+	// write is listed at its marking point, inside its commit, before anyone can read it), so this build reads them.
+	// Their topics are built whatever else is marked, so the message that lists them holds their values (decision 34;
+	// K2d review 1, M1).
+	before := append(h.carry, h.pending...)
+	h.carry, h.pending = nil, nil
+	for _, t := range before {
+		for _, tp := range touchTopics(t.Things) {
+			dirty[tp] = true
+		}
+	}
 	// A screen's own topic reads the house, the dimmers and the library.
 	allMine := h.allMine || dirty[topicHouse] || dirty[topicDimmers] || dirty[topicLooks]
 	dirtyMine := h.dirtyMine
@@ -328,10 +379,30 @@ func (h *hub) update() uint64 {
 			}
 		}
 	}
-	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 {
+	// The writes listed while the topics were built: this build may or may not have read their values. Each is listed
+	// now (its value may be here) and carried to the next build, which reads it and lists it again: so a write is
+	// listed in the message that first holds its value, whichever side of this build it landed on, and a screen
+	// ends what began between the two messages (K2d review 1, M1). A write listed twice ends an interaction twice;
+	// it never lets one survive.
+	during := h.pending
+	h.pending = nil
+	h.carry = slices.Clone(during)
+	pending := append(before, during...)
+	if len(h.carry) > 0 {
+		defer h.poke() // the next build, for what was carried
+	}
+	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 && len(pending) == 0 {
 		return h.v
 	}
 	h.v++
+	for _, t := range pending {
+		t.V = h.v
+		h.touched = append(h.touched, t)
+	}
+	if n := len(h.touched); n > keepChanges {
+		h.dropped = h.touched[n-keepChanges-1].V
+		h.touched = slices.Clone(h.touched[n-keepChanges:])
+	}
 	for _, t := range changed {
 		h.topics[t] = topicData{v: h.v, gen: gen, raw: built[t]}
 	}
@@ -403,11 +474,16 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 		names = append(names, topicMine)
 	}
 	var changes []Change
+	var touched []Touch
+	gap := false
 	if first == nil {
 		i, _ := slices.BinarySearchFunc(h.changes, s.v+1, func(c Change, v uint64) int { return int(c.V) - int(v) })
 		changes = h.changes[i:]
+		j, _ := slices.BinarySearchFunc(h.touched, s.v+1, func(t Touch, v uint64) int { return int(t.V) - int(v) })
+		touched = h.touched[j:]
+		gap = h.dropped > s.v // a write since this socket's last message is no longer listed
 	}
-	if first == nil && len(names) == 0 && len(changes) == 0 {
+	if first == nil && len(names) == 0 && len(changes) == 0 && len(touched) == 0 && !gap {
 		s.v = h.v
 		return nil
 	}
@@ -452,6 +528,15 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 	}
 	raw, _ := json.Marshal(changes)
 	b.Write(raw)
+	b.WriteString(`,"touched":`)
+	if touched == nil {
+		touched = []Touch{}
+	}
+	raw, _ = json.Marshal(touched)
+	b.Write(raw)
+	if gap {
+		b.WriteString(`,"gap":true`)
+	}
 	b.WriteByte('}')
 	s.v = h.v
 	return b.Bytes()

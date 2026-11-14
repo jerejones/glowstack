@@ -7,6 +7,7 @@ package stack
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -78,14 +79,32 @@ func TestEveryChangeIsWatched(t *testing.T) {
 // Watch is called: in changed and in Tx.Commit. A new way to change the
 // stack that raises it anywhere else bypasses the watch.
 func TestTheVersionIsRaisedOnlyWhereChangesAreWatched(t *testing.T) {
-	bump := regexp.MustCompile(`s\.version\+\+`)
-	for file, want := range map[string]int{"stack.go": 1, "tx.go": 1} {
+	// Every production file of the package (K2d review 1, N2: a new file with its own write of the version would
+	// bypass the marking point unseen), and any write of it (++, +=, =), whatever the receiver is named: the version
+	// is raised only in changed (stack.go) and Commit (tx.go), where Watch is called.
+	bump := regexp.MustCompile(`\.version\s*(\+\+|\+=|-=|=[^=])`)
+	want := map[string]int{"stack.go": 1, "tx.go": 1}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := len(bump.FindAll(b, -1)); n != want {
-			t.Errorf("%s raises the version in %d places, want %d (changed or Commit, where Watch is called)", file, n, want)
+		seen[file] = true
+		if n := len(bump.FindAll(b, -1)); n != want[file] {
+			t.Errorf("%s writes the version in %d places, want %d (only changed, in stack.go, and Commit, in tx.go, where Watch is called)", file, n, want[file])
+		}
+	}
+	for file := range want {
+		if !seen[file] {
+			t.Errorf("%s is gone: where is the version raised now?", file)
 		}
 	}
 }
