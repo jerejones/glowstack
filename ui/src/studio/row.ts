@@ -27,7 +27,7 @@
 //     look stays and what shows there instead.
 
 import { placeLine } from '../app/placeLine.ts';
-import type { Site } from '../api/types.gen.ts';
+import type { HouseLook, Site, TryOnLook } from '../api/types.gen.ts';
 import type { Col, Row } from './stack.ts';
 import { lightsOf, meets, setOf, within, without, withPlace, whereOf, type Lookup, type PlaceSet, type Range } from './placeSet.ts';
 
@@ -155,24 +155,36 @@ export interface RowMenu {
   items: MenuItem[];
 }
 
-/** What the menu needs to know about the rows around it: which others are on a column, on the house or on this screen. */
+/**
+ * What the menu needs to know about what else is on a place, from the facts and never from the stack's drawing: the
+ * stack draws an edit waiting in its house row, so a row's cells mix the house with this screen's changes (WP9
+ * review 2, M1). house is the house's looks as the server has them, top first, each on its house place; waiting is
+ * this screen's private work, each on the place it would have: a new look, or a change to a look on the house.
+ */
 export interface Around {
-  /** The rows, top first, as the stack draws them: this screen's try-on first, then the house's. */
-  rows: readonly Pick<Row, 'name' | 'cells' | 'key' | 'section'>[];
+  house: readonly { id: string; name: string; spans: readonly Range[] }[];
+  waiting: readonly { name: string; edit: string | null; spans: readonly Range[] }[];
+}
+
+/** aroundOf reads Around from the house topic's looks (top first) and this screen's try-on looks (none gone). */
+export function aroundOf(house: readonly Pick<HouseLook, 'id' | 'name' | 'place'>[], mine: readonly Pick<TryOnLook, 'name' | 'edit' | 'place' | 'gone'>[]): Around {
+  return {
+    house: house.map((l) => ({ id: l.id, name: l.name, spans: l.place.spans ?? [] })),
+    waiting: mine.filter((l) => !l.gone).map((l) => ({ name: l.name, edit: l.edit ?? null, spans: l.place.spans ?? [] })),
+  };
 }
 
 /**
- * onHere is what else is on these columns, as the stack has it now (decision 20: what is so, never what a removal
- * will light): the first look under this row on the house (the house's rows below it), and the looks waiting on this
- * screen (the try-on's rows, not on the house). It says nothing of what shows: a dimmer at 0%, or a look above, can
- * leave a look on a place dark, and only the light path says what is lit (WP9 review 1, M3).
+ * onHere is what else is on a place's lights (decision 20: what is so, never what a removal will light): the first
+ * look under this one on the house, by the house's own places and order (a look this screen has moved away is still
+ * under it on the house until that change is put on), and the changes waiting on this screen that are on it there,
+ * a change to a look on the house included, never this row's own. It says nothing of what shows: a dimmer at 0%, or a
+ * look above, can leave a look on a place dark, and only the light path says what is lit.
  */
-export function onHere(around: Around, rowKey: string, cols: readonly number[]): { under: string | null; waiting: string[] } {
-  const on = (r: Around['rows'][number], marks: readonly string[]) => cols.some((c) => marks.includes(r.cells[c]?.mark ?? 'empty'));
-  const house = around.rows.filter((r) => r.section === 'house');
-  const at = house.findIndex((r) => r.key === rowKey);
-  const under = at < 0 ? null : (house.slice(at + 1).find((r) => on(r, ['lit', 'covered', 'hatched']))?.name ?? null);
-  const waiting = around.rows.filter((r) => r.section === 'try' && r.key !== rowKey && on(r, ['lit', 'covered', 'hatched', 'ghost'])).map((r) => r.name);
+export function onHere(around: Around, look: string, here: readonly Range[]): { under: string | null; waiting: { name: string; edit: boolean }[] } {
+  const at = around.house.findIndex((l) => l.id === look);
+  const under = at < 0 ? null : (around.house.slice(at + 1).find((l) => meets(l.spans, here))?.name ?? null);
+  const waiting = around.waiting.filter((w) => w.edit !== look && meets(w.spans, here)).map((w) => ({ name: w.name, edit: w.edit !== null }));
   return { under, waiting };
 }
 
@@ -184,7 +196,7 @@ const SAY = {
   stays: (where: string) => `It stays on ${where}.`,
   under: (name: string) => `Under it on the house here: ${name}.`,
   noneUnder: 'No other look on the house is under it here.',
-  waiting: (names: readonly string[]) => `Waiting on this screen here, not on the house: ${names.join(', ')}.`,
+  waiting: (items: readonly { name: string; edit: boolean }[]) => `Waiting on this screen here, not on the house: ${items.map((w) => (w.edit ? `a change to ${w.name}` : w.name)).join(', ')}.`,
   from: (where: string) => `From ${where}`,
   putBackSays: 'Tried on this screen first: Enter puts it on the house.',
   about: (look: string, place: string) => `${look} on ${place}`,
@@ -199,6 +211,8 @@ const SAY = {
 export function rowMenu(a: {
   name: string;
   rowKey: string;
+  /** The look on the house the row is (its id): what is under it is read from the house's order. */
+  id: string;
   /** The look's place on the house, which Take off and Take off here act on. */
   house: PlaceSet;
   /** The bar as drawn (an edit waiting draws the edit's), and its set. */
@@ -233,7 +247,7 @@ export function rowMenu(a: {
   if (!left) return { title, items: [takeOff] };
   const column = a.cols.some((c) => c.place === p);
   if (column) {
-    const here = onHere(a.around, a.rowKey, pcols);
+    const here = onHere(a.around, a.id, ps);
     const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : [])].join(' ');
     return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says, place: p }, takeOff] };
   }
