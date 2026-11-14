@@ -86,6 +86,14 @@ func TestRedoRestoresEveryKindOfStep(t *testing.T) {
 		}, houseFP},
 		{"a look taken off", func(r *rig, sc *screen) string { return r.push("porch", "#ff0000") },
 			func(r *rig, sc *screen, id string) { sc.do("look.take_off", "", map[string]any{"look": id}).must(r.t) }, houseFP},
+		// The middle of three: houseFP lists the looks in their order, so
+		// each step's look goes back between the same two (its order key).
+		{"a look's order", func(r *rig, sc *screen) string {
+			r.push("porch", "#ff0000")
+			id := r.push("porch", "#00ff00")
+			r.push("porch", "#0000ff")
+			return id
+		}, func(r *rig, sc *screen, id string) { sc.do("look.take_off", "", map[string]any{"look": id}).must(r.t) }, houseFP},
 		{"a dimmer", nil, func(r *rig, sc *screen, _ string) {
 			sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.3}).must(r.t)
 		}, houseFP},
@@ -100,7 +108,10 @@ func TestRedoRestoresEveryKindOfStep(t *testing.T) {
 		}, func(t *testing.T, r *rig) string { return r.site().travel(t, "front-sweep").Name }},
 		{"the schedule", nil, func(r *rig, sc *screen, _ string) {
 			sc.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}).must(r.t)
-		}, func(t *testing.T, r *rig) string { return fp(t, len(r.uiOf().published().doc.Entries)) }},
+		}, func(t *testing.T, r *rig) string { return fp(t, r.uiOf().published().doc.Entries) }},
+		{"the location", nil, func(r *rig, sc *screen, _ string) {
+			sc.do("schedule.locate", "", map[string]any{"location": map[string]any{"latitude": 50, "longitude": 4, "time_zone": "Europe/Amsterdam"}}).must(r.t)
+		}, func(t *testing.T, r *rig) string { return fp(t, r.uiOf().published().doc.Location) }},
 		{"a show's save", func(r *rig, sc *screen) string {
 			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(r.t)
 			return ""
@@ -110,7 +121,7 @@ func TestRedoRestoresEveryKindOfStep(t *testing.T) {
 				if !ok {
 					return "none"
 				}
-				return fp(t, s.Speed)
+				return fp(t, s) // the whole show, as kept
 			}},
 	}
 	for _, c := range cases {

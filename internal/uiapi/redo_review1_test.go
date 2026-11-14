@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // E-redo review 1. A redo says what it will apply, from the inverse it
@@ -267,5 +269,79 @@ func TestARefusedPlacesRedoSaysRedo(t *testing.T) {
 	rep.refused(t, "places_unreadable")
 	if !strings.Contains(rep.err.Text, "so nothing was put back") || strings.Contains(rep.err.Text, "taken back") {
 		t.Fatalf("refused as %q", rep.err.Text)
+	}
+}
+
+// N1 (the reviewer's probe, kept). A redo's marks are registered before
+// the house's locks are let go: an API change made the moment they are
+// (App.OnHeld, after the stack's commit unlocks), before the undo has
+// returned, marks the redo entry, so the redo asks. (Plant: the house's
+// marks registered after App.Change returns; the redo applies over it.)
+func TestARedoEntryIsMarkedFromTheUndosCommit(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	id := r.push("porch", "#ff0000")
+	a.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	var tell func()
+	r.a.OnHeld(func(time.Duration) {
+		r.a.OnHeld(nil)
+		tx := r.a.Stack.Begin()
+		if _, _, err := tx.Edit(journal.API, id, func(l *stack.Layer) { l.Params["color"] = "#0000ff" }); err != nil {
+			t.Error(err)
+		}
+		var err error
+		if tell, err = tx.Commit(nil); err != nil {
+			t.Error(err)
+		}
+	})
+	a.do("undo", "", nil).must(t)
+	tell()
+	a.redo(nil).refused(t, "needs_confirm")
+}
+
+// N1. A session evicted while its redo is on its way: the house's redo is
+// refused no_session and changes nothing; a kept file's, already written,
+// is done, and the session that comes back has neither list. Neither
+// leaves a mark registered.
+func TestAnEvictionDuringARedo(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		do   func(a *screen)
+		read func(r *rig) string
+		want func(t *testing.T, got answer)
+		then string
+	}{
+		{"the house", func(a *screen) {
+			a.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.3}).must(a.r.t)
+		}, func(r *rig) string { return levelWords(r.level("porch")) },
+			func(t *testing.T, got answer) { got.refused(t, "no_session") }, "100%"},
+		{"a kept file", func(a *screen) {
+			a.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(a.r.t)
+		}, func(r *rig) string { return r.a.PlaceWord("yard") },
+			func(t *testing.T, got answer) { got.must(t) }, "Garden"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, _, a := d32(t)
+			u := r.uiOf()
+			c.do(a)
+			a.do("undo", "", nil).must(t)
+			reached, release := holdAt(t, &u.hooks.committing)
+			done := make(chan answer)
+			req := a.req("")
+			step := a.redoTop()
+			go func() { done <- r.send("redo", req, map[string]any{"step": step}) }()
+			<-reached
+			evict(t, r, a)
+			release()
+			c.want(t, <-done)
+			if got := c.read(r); got != c.then {
+				t.Errorf("after the redo: %s, want %s", got, c.then)
+			}
+			if got := u.registered(); got != 0 {
+				t.Errorf("%d marks registered, want 0", got)
+			}
+		})
 	}
 }
