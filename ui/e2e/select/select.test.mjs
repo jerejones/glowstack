@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1091,7 +1091,7 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
   }
 });
 
-test('the lanes count completed operations, not output: silent work that completes is left alone, a stuck file that talks is ended, and every process of a file is gone before the lane goes on (review 2, M3 and M4)', { timeout: 90_000 }, async () => {
+test('the watchdog is a ceiling: a file it ends is stalled, naming what was in flight, what was active and what last finished; advancement is what counts, not output or a repetition (review 2, M3 and M4; review 3, M2)', { timeout: 90_000 }, async () => {
   // WP20: a browser case awaited a loop that never ended and held the machine's one end-to-end slot for 19 minutes.
   const repo = join(import.meta.dirname, '../../..');
   const dir = mkdtempSync(join(tmpdir(), 'select-stall-'));
@@ -1099,15 +1099,20 @@ test('the lanes count completed operations, not output: silent work that complet
   let resistant = null;
   try {
     const write = (name, body) => {
-      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { checkpoint } from ${progress};\n` + body);
+      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { begin, checkpoint } from ${progress};\n` + body);
       return relative(repo, join(dir, name));
     };
-    // The reviewer's probe's silent finite work, 2.5 s in all against a 1.2 s bound, reported as the operations it is
-    // made of (each a quarter second): no byte of output.
-    const silent = write('silent.test.mjs', "test('finite correct silent work', async () => {\n  for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 250)); checkpoint(`step ${i}`); }\n});");
+    // Review 2's original case, unchanged: one correct operation of 2.2 s with no checkpoint inside it, against a
+    // 1.2 s ceiling. It cannot be told from a hang before the ceiling, so it is ended, and the result says stalled,
+    // not failed: the ruling (an operation with no checkpoint inside it relies on the ceiling).
+    const single = write('single.test.mjs', "test('finite correct silent work', async () => { await new Promise((ok) => setTimeout(ok, 2200)); });");
+    // The same silent work, divided into the operations it is made of (each a quarter second): left alone.
+    const divided = write('divided.test.mjs', "test('finite correct silent work, in steps', async () => {\n  for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 250)); checkpoint(`step ${i}`); }\n});");
     // Stuck, and talking all the while: output is not progress.
     const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 100);\n  await new Promise(() => {});\n});");
-    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
+    // Stuck in a loop that waits on what is already true: the same name from the same place is not advancement.
+    const loop = write('loop.test.mjs', "test('waits on the same true thing again and again', async () => {\n  for (;;) { await new Promise((ok) => setTimeout(ok, 100)); checkpoint('the same true prerequisite'); }\n});");
+    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { begin('the answer to a held change'); setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
     // Stuck, with a descendant that ignores SIGTERM, detached into its own process group, its output ignored: it
     // outlives its parent, and the lane is not done until it is gone.
     const pidFile = join(dir, 'resistant.pid');
@@ -1116,26 +1121,28 @@ test('the lanes count completed operations, not output: silent work that complet
     const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
     const printed = [];
     const t0 = Date.now();
-    const files = [silent, noisy, stuck, leak];
-    const { worst, launched } = await lanes(files, 2, envOf, results, (b) => printed.push(String(b)), { stall: 1200, grace: 800 });
-    assert.ok(Date.now() - t0 < 30_000, 'the stuck files were ended, not waited out');
-    assert.equal(worst, 1, 'a stalled file is a failure, not an interruption');
-    assert.deepEqual(launched.get(silent), { code: 0, signal: null, gap: launched.get(silent).gap }, 'silent work that completes operations is left alone');
-    assert.ok(launched.get(silent).gap <= 1, 'its longest gap is an operation\'s');
+    const files = [single, divided, noisy, loop, stuck, leak];
+    const { worst, launched } = await lanes(files, 3, envOf, results, (b) => printed.push(String(b)), { stall: 1200, grace: 800 });
+    assert.ok(Date.now() - t0 < 40_000, 'the stalled files were ended, not waited out');
+    assert.equal(worst, 1, 'a stall is not an interruption');
+    assert.deepEqual(launched.get(single).stalled?.inFlight, ['finite correct silent work'], 'one operation with no checkpoint inside it: stalled at the ceiling, as the ruling says');
+    assert.equal(launched.get(single).stalled.active, null, 'no operation of the harness was active');
+    assert.deepEqual(launched.get(divided), { code: 0, signal: null, gap: launched.get(divided).gap }, 'divided into operations: left alone');
     assert.deepEqual(launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
+    assert.deepEqual(launched.get(loop).stalled?.inFlight, ['waits on the same true thing again and again'], 'a repetition is not advancement');
     assert.deepEqual(launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
-    assert.equal(launched.get(stuck).stalled.last, 'the page loaded', 'and what it last finished');
-    assert.ok(launched.get(leak).stalled, `the leaking file stalled: ${JSON.stringify(launched.get(leak))} ${printed.join('').slice(-600)}`);
+    assert.match(launched.get(stuck).stalled.active, /^the answer to a held change \(.*stuck\.test\.mjs:5\)$/, 'what was active, and where');
+    assert.match(launched.get(stuck).stalled.last, /^the page loaded \(.*stuck\.test\.mjs:4\)$/, 'and what last finished');
+    assert.ok(launched.get(leak).stalled, `the leaking file stalled: ${JSON.stringify(launched.get(leak))}`);
     resistant = Number(readFileSync(pidFile, 'utf8'));
     let alive = true;
     try { process.kill(resistant, 0); } catch { alive = false; }
     assert.equal(alive, false, 'the child that ignored SIGTERM is gone when the lane returns');
-    assert.equal(launched.get(leak).alive, undefined, 'none left alive after SIGKILL');
-    assert.match(printed.join(''), /stuck\.test\.mjs made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/);
-    const { passed: ok, problems } = account(readFileSync(results, 'utf8'), files, { launched });
-    assert.deepEqual(ok, [silent]);
-    assert.ok(problems.some((p) => /noisy: made no progress for \d+ s with "logs while it waits on nothing" in flight; ended it/.test(p)), problems.join('\n'));
-    assert.ok(problems.some((p) => /stuck: made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/.test(p)), problems.join('\n'));
+    assert.match(printed.join(''), /stuck\.test\.mjs stalled: no advancement for \d+ s \(the watchdog's ceiling\) with "the editor" › "waits for an end" in flight; active: "the answer to a held change \(.*\)"; last finished: "the page loaded \(.*\)". Ended; diagnose it as a failure, never run it again blind/);
+    const { passed: ok, problems, stalled } = account(readFileSync(results, 'utf8'), files, { launched });
+    assert.deepEqual(ok, [divided]);
+    assert.deepEqual(problems, [], 'a stall is not a failure');
+    assert.deepEqual(stalled.map((x) => x.split(':')[0]).sort(), [single, noisy, loop, stuck, leak].map((f) => f.replace(/^ui\/e2e\//, '').replace(/\.test\.mjs$/, '')).sort(), 'stalled, each on its own');
   } finally {
     if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {}
     rmSync(dir, { recursive: true, force: true });
@@ -1150,6 +1157,10 @@ test('operations counts the reporter\'s tests taken up and finished and the chec
     writeFileSync(out, ['{"type":"test:dequeue","name":"a"}', '{"type":"test:pass","name":"a"}', '{"type":"test:complete","name":"a"}', '{"type":"test:diagnostic","message":"x"}', ''].join('\n'));
     writeFileSync(prog, '{"what":"one"}\n{"what":"two"}\n');
     assert.equal(operations(out, prog), 4);
+    // Advancement: each name from each place once; a begin is not a finish.
+    writeFileSync(prog, ['{"kind":"done","what":"x","where":"a:1"}', '{"kind":"done","what":"x","where":"a:1"}', '{"kind":"done","what":"x","where":"a:2"}', '{"kind":"begin","what":"y","where":"a:3"}', ''].join('\n'));
+    assert.equal(operations(out, prog), 2 + 2);
+    assert.deepEqual(progressOf(readFileSync(prog, 'utf8')), { active: 'y (a:3)', last: 'x (a:2)' });
     assert.equal(operations(join(dir, 'none'), join(dir, 'none2')), 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });

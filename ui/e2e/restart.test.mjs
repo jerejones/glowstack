@@ -97,8 +97,9 @@ async function wayBack(page, path, heading, line, way, home) {
 
 /** colored counts the pixels of the house's picture that are not gray: lit light, as a person sees it. */
 async function colored(page) {
-  const png = (await page.locator('canvas[role="img"]').screenshot()).toString('base64');
-  return page.evaluate(async (src) => {
+  const png = (await within(page, 'the house picture\'s screenshot', page.locator('canvas[role="img"]').screenshot({ timeout: 0 }))).toString('base64');
+  // Bounded at the caller (WP20 review 3, S1): a decode that neither loads nor errs fails, named.
+  return within(page, 'the house picture\'s screenshot decoded and counted in the page', page.evaluate(async (src) => {
     const img = new Image();
     await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('the picture\'s screenshot did not decode')); img.src = 'data:image/png;base64,' + src; });
     const c = new OffscreenCanvas(img.width, img.height);
@@ -108,7 +109,7 @@ async function colored(page) {
     let n = 0;
     for (let k = 0; k < d.length; k += 4) if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 40) n++;
     return n;
-  }, png);
+  }, png));
 }
 
 test('a try-on kept across screens; the server stopped and started again', { skip }, async () => {
@@ -156,7 +157,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // least 16 px below the last card (read below, on a screen too short for the favorites to be
     // pushed down: one card here leaves room). Read once the layout holds still for two frames in a row.
     const column = () => page.locator('[data-column]').evaluate((c) => { const r = c.getBoundingClientRect(); return { width: Math.round(r.width), left: Math.round(r.left) }; });
-    const gap = () => page.evaluate(async () => {
+    const gap = () => within(page, 'the gap above Favorites settling (a frame drawn, at most 600)', page.evaluate(async () => {
       const read = () => {
         const looks = [...document.querySelectorAll('main [data-look]')];
         const favs = document.querySelector('main section[aria-label="Favorites"] [role="group"], main section[aria-label="Looks"] [role="group"]');
@@ -170,7 +171,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
         if (now === was) return now;
         was = now;
       }
-    });
+    }));
     assert.deepEqual(await column(), { width: 390, left: 0 }, '390 px: the column is the window');
     // and at the deleted case's widths: 320, 768 and 899 px.
     for (const width of [320, 768, 899]) {

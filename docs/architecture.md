@@ -5879,21 +5879,26 @@ map and `/api/v1/` unchanged.
   cannot see, and what backs it. **A full run
   (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
   the selection delays a failure until then; it does not let one through.
-  **A file that stops working is ended** (`lanes`' watchdog; WP20 review 2,
-  M3 and M4): progress is a completed operation, never output (a test
-  taken up or finished, through the reporter; a checkpoint a test wrote,
-  `ui/e2e/progress.mjs`: each bounded wait met, through the harness's
-  `within`, each page loaded, through `goto`, each screen the sweep
-  measured). A file with none for `STALL_MS` (five minutes) is ended and
-  fails, naming the tests in flight and the last checkpoint; each run
-  prints each file's longest gap between operations against it. Every
-  process of a file carries its lane's token in its environment, so one
-  detached or reparented is still found (`/proc` on Linux): ending a file
-  is SIGTERM, then SIGKILL after `GRACE_MS`, awaited, and the lane takes
-  its next file only once none is alive. A browser case's every wait is
-  bounded and names what it waited for (`within`; a process's exit,
-  `ended`; `paused`'s retries, `PAUSE_TRIES`): the watchdog is the last
-  line, not the cure.
+  **The watchdog is a ceiling on a wedged run, not a judge of
+  correctness** (`lanes`; WP20 review 2, M3 and M4; review 3, M2). It
+  counts advancement, never output: a test taken up or finished, through
+  the reporter, and an operation finished (`ui/e2e/progress.mjs`: each
+  bounded wait met, through the harness's `within`; each page loaded,
+  through `goto`; each screen the sweep measured), each name from each
+  place once, so a loop waiting on what is already true renews nothing. A
+  file with no advancement for `STALL_MS` (five minutes) is ended, and its
+  result is **stalled**, a word of its own beside passed and failed (the
+  runner's line and `check.sh`'s say STALLED), naming the tests in
+  flight, the operation then active and the last one finished; a stall is
+  diagnosed like a failure and never run again blind. An operation with no
+  checkpoint inside it (one `page.evaluate`, a screenshot's capture or
+  comparison, a synchronous subprocess) cannot be told from a hang before
+  the ceiling: divisible work reports its pieces, and every wait a case
+  makes has its own bound that names it (`within`), so the ceiling is
+  rarely what fires. Each run prints each file's longest gap between
+  advancements. Every process of a file carries its lane's token in its
+  environment (`/proc` on Linux), so one detached or reparented is still
+  found.
   Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or

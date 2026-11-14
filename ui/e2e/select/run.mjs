@@ -597,15 +597,19 @@ export function account(lines, files, { launched = null, full = false, chosen = 
   }
   const passed = [];
   const problems = [];
+  const stalled = [];
   for (const [f, r] of per) {
     const mine = [];
     const run = launched?.get(f);
     if (launched && !run) mine.push('was never started');
     else if (!r.events) mine.push('reported nothing');
     else if (!r.ran && !r.allowed && !r.failed) mine.push(`no test of it ran${r.skips.length ? ` (skipped: ${r.skips.map(said).join('; ')})` : ''}`);
-    if (run?.stalled) mine.push(`made no progress for ${run.stalled.seconds} s with ${run.stalled.inFlight.length ? run.stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight${run.stalled.last ? `, after "${run.stalled.last}"` : ''}; ended it`);
-    if (run?.alive) mine.push(`left ${run.alive.length} process(es) alive after SIGKILL: ${run.alive.join(', ')}`);
-    else if (run && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
+    if (run?.alive) problems.push(`${short(f)}: left ${run.alive.length} process(es) alive after SIGKILL: ${run.alive.join(', ')}`);
+    if (run?.stalled) {
+      stalled.push(`${short(f)}: ${stallWords(run.stalled)}`); // stalled: neither passed nor failed, said on its own
+      continue;
+    }
+    if (run && !run.alive && (run.signal || run.code !== 0) && !r.failed) mine.push(`exited ${run.signal ?? run.code} with no failure reported`);
     if (full) {
       for (const s of r.skips) {
         if (s.kind === 'suite') mine.push(`skipped ${said(s)}: a full run refuses a skipped suite, whatever its reason`);
@@ -617,7 +621,18 @@ export function account(lines, files, { launched = null, full = false, chosen = 
     for (const m of mine) problems.push(`${short(f)}: ${m}`);
     if (!mine.length && (r.ran || r.allowed) && !r.failed) passed.push(f);
   }
-  return { passed, problems };
+  return { passed, problems, stalled };
+}
+
+/**
+ * stallWords says a stall (WP20 review 3, M2: the ruling). The watchdog is a last-resort ceiling on a wedged run,
+ * not a judge of correctness: a file it ends is stalled, a result of its own beside passed and failed, diagnosed as
+ * a failure is and never run again blind. An operation with no checkpoint inside it cannot be told from a hang
+ * before the ceiling, so the words name what was active as well as what last finished.
+ */
+export function stallWords(st) {
+  const tests = st.inFlight?.length ? st.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test';
+  return `no advancement for ${st.seconds} s (the watchdog's ceiling) with ${tests} in flight; active: ${st.active ? `"${st.active}"` : 'no operation of the harness'}; last finished: ${st.last ? `"${st.last}"` : 'none'}. Ended; diagnose it as a failure, never run it again blind`;
 }
 
 /** said formats a skip ({ kind, name, why }) for printing only; account decides on its fields. */
@@ -709,7 +724,7 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
         moved = Date.now();
       }
       if (stalled || Date.now() - moved < stall) return;
-      stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(readOr(out)), last: lastCheckpoint(readOr(progress)) };
+      stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(readOr(out)), ...progressOf(readOr(progress)) };
       void end(token, child.pid, grace);
     }, Math.max(10, Math.min(5000, stall / 4)));
     child.on('close', async (c, sig) => {
@@ -718,7 +733,7 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
       // Every process of this file is gone before the lane takes its next: those a stall ended, and any it left
       // behind (by its token, wherever they were reparented), ended now.
       const left = await end(token, null, grace);
-      if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} made no progress for ${stalled.seconds} s with ${stalled.inFlight.length ? stalled.inFlight.map((n) => `"${n}"`).join(' › ') : 'no test'} in flight${stalled.last ? `, after "${stalled.last}"` : ''}; ended it\n`));
+      if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} stalled: ${stallWords(stalled)}\n`));
       if (left.ended) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
       if (left.alive.length) chunks.push(Buffer.from(`lanes: ${f}: ${left.alive.length} process(es) still alive after SIGKILL: ${left.alive.join(', ')}\n`));
       print(Buffer.concat(chunks));
@@ -760,22 +775,46 @@ const readOr = (path) => {
   }
 };
 
-/** operations counts a file's completed operations: its reporter's tests taken up and finished, and its checkpoints. */
+/**
+ * operations counts a file's advancement (WP20 review 3, M2): its reporter's tests taken up and finished, and its
+ * finished operations (progress.mjs), each name from each place once: the same name again from the same place is
+ * not advancement, so a loop that waits on what is already true renews nothing.
+ */
 export function operations(out, progress) {
   let n = 0;
   for (const l of readOr(out).split('\n')) if (l.includes('"type":"test:dequeue"') || l.includes('"type":"test:complete"')) n++;
-  return n + readOr(progress).split('\n').filter(Boolean).length;
+  const seen = new Set();
+  for (const r of records(readOr(progress))) if (r.kind !== 'begin') seen.add(`${r.what}\0${r.where}`);
+  return n + seen.size;
 }
 
-/** lastCheckpoint is the newest checkpoint's name, or null. */
-function lastCheckpoint(text) {
-  const l = text.split('\n').filter(Boolean).at(-1);
-  if (!l) return null;
-  try {
-    return String(JSON.parse(l).what);
-  } catch {
-    return null;
+/** records reads a progress file's lines (progress.mjs); a line with no kind is a finished operation. */
+function records(text) {
+  const out = [];
+  for (const l of text.split('\n')) {
+    if (!l) continue;
+    try {
+      const r = JSON.parse(l);
+      out.push({ kind: r.kind ?? 'done', what: String(r.what), where: r.where ?? '' });
+    } catch {}
   }
+  return out;
+}
+
+/** progressOf is what a stalled file was doing: its active operation (begun, not finished) and the last it finished. */
+export function progressOf(text) {
+  const open = [];
+  let last = null;
+  for (const r of records(text)) {
+    if (r.kind === 'begin') open.push(r);
+    else {
+      last = r;
+      const i = open.findLastIndex((o) => o.what === r.what);
+      if (i >= 0) open.splice(i, 1);
+    }
+  }
+  const at = (r) => (r ? (r.where ? `${r.what} (${r.where})` : r.what) : null);
+  return { active: at(open.at(-1) ?? null), last: at(last) };
 }
 
 /**
@@ -1042,7 +1081,7 @@ async function main() {
     // A file passed only if its tests ran (account); the sweep, only if it measured the routes it had to.
     const traced = (byFile.get(SWEEP)?.pages ?? []).map(firstUrl).filter((r) => r !== null);
     const chosen = p.routes && p.run.includes(SWEEP) && !a.all ? p.routes.run : null;
-    const { passed: ok, problems } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
+    const { passed: ok, problems, stalled } = account(existsSync(results) ? readFileSync(results, 'utf8') : '', p.run, { launched, full: a.all, chosen, traced });
     if (process.env.GLOWSTACK_E2E_KEEP_RESULTS) writeFileSync(process.env.GLOWSTACK_E2E_KEEP_RESULTS, readFileSync(results));
     if (process.env.GLOWSTACK_E2E_KEEP_TRACE) execFileSync('cp', ['-r', trace, process.env.GLOWSTACK_E2E_KEEP_TRACE]);
     if (fingerprint() !== before) {
@@ -1105,9 +1144,18 @@ async function main() {
     }
     clock('recording');
     console.log(`end-to-end: took ${clock.all()}`);
-    const failed = p.run.filter((f) => !ok.includes(f));
+    const stalledFiles = p.run.filter((f) => launched.get(f)?.stalled);
+    const failed = p.run.filter((f) => !ok.includes(f) && !stalledFiles.includes(f));
     if (failed.length) console.log(`end-to-end: failed: ${failed.map(short).join(', ')}`);
+    if (stalledFiles.length) console.log(`end-to-end: stalled: ${stalledFiles.map(short).join(', ')}`);
     console.log(`end-to-end: recorded ${recorded} passes in ${root}`);
+    if (stalled.length) {
+      // A stall is its own result (stallWords): neither passed nor failed, and said first.
+      const also = problems.length || failed.length ? `; and FAILED: ${failed.length} of ${p.run.length} files did not pass${problems.length ? `:\n  ${problems.join('\n  ')}` : ''}` : '';
+      done(`end-to-end: STALLED: ${stalled.length} of ${p.run.length} files:\n  ${stalled.join('\n  ')}${also}`);
+      process.exitCode = 3;
+      return;
+    }
     if (problems.length || failed.length) {
       // Whatever the exit codes: a run that cannot show its tests ran has not passed.
       done(`end-to-end: FAILED: ${failed.length} of ${p.run.length} files did not pass${problems.length ? `; the run cannot show that every test ran:\n  ${problems.join('\n  ')}` : ''}`);

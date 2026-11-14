@@ -24,8 +24,8 @@ import { join, resolve } from 'node:path';
 import { launch, webkit } from './launch.mjs';
 import { leases } from './leases.mjs';
 import { follow } from './navigate.mjs';
-import { checkpoint } from './progress.mjs';
-export { checkpoint } from './progress.mjs';
+import { begin, checkpoint } from './progress.mjs';
+export { begin, checkpoint } from './progress.mjs';
 
 export { webkit };
 
@@ -788,6 +788,7 @@ export const ARRIVAL_MS = 20_000;
  * page (a process's exit, a probe's socket: WP20 review 2, M3).
  */
 export async function within(page, what, promise, ms = ARRIVAL_MS) {
+  begin(what); // the operation in flight, should the watchdog's ceiling come first (progress.mjs)
   let timer;
   const late = new Promise((_, no) => {
     timer = setTimeout(async () => {

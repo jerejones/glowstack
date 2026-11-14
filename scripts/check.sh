@@ -66,7 +66,10 @@ missing=()
 notes=()
 e2e=''
 step=''
-trap 'echo "check.sh: FAILED at: $step" >&2' ERR
+# A stall (the end-to-end runner's watchdog ended a file at its ceiling: ui/e2e/select/run.mjs, stallWords) is a
+# result of its own, said as such; any other failure is FAILED.
+said_e2e() { [ -n "${summary:-}" ] && [ -s "$summary" ] && grep -q '^end-to-end: STALLED' "$summary"; }
+trap 'if said_e2e; then echo "check.sh: STALLED at: $step. $(tr "\n" " " <"$summary" | sed "s/  */ /g")" >&2; else echo "check.sh: FAILED at: $step" >&2; fi' ERR
 run() {
   step=$1
   shift
