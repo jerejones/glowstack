@@ -1297,6 +1297,25 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Control+z');
       await dimUndone;
 
+      // Review 1, M4: with the keyboard on the bar panel's own button, Ctrl K goes back to the field and Escape closes the
+      // bar and gives the keyboard back to where it was before Ctrl K (the house's picture here), sending nothing.
+      const opener = page.locator('[data-house] canvas');
+      await opener.focus();
+      const sentAtPanel = sent.length;
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+      await page.keyboard.type('dim house to 30%');
+      const panelButton = page.locator('[data-command-panel] [data-bar-button] button');
+      await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 30%').waitFor();
+      await panelButton.focus();
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+      await panelButton.focus();
+      await page.keyboard.press('Escape');
+      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+      assert.equal(await opener.evaluate((e) => e === document.activeElement), true, 'the keyboard is back on the picture');
+      assert.deepEqual(sent.slice(sentAtPanel), [], 'nothing was sent');
+
       // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
       // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung
       // of the strip's ladder at a time, then lets go of it, then stops the walk.

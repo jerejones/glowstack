@@ -36,7 +36,7 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'walk', 'choose', 'widen', 'endWalk'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'choose', 'widen', 'endWalk'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -125,6 +125,18 @@ test('rule 5: no cell of this table takes a look off; Delete is the focused cont
     assert.ok(!['takeOff', 'delete'].includes(a));
     if (k === 'Delete') assert.equal(a, 'native', `Delete on ${w}`);
   });
+});
+
+test('review 1, M4: on a button in the bar\'s panel, Escape closes the bar, Ctrl K goes to its field, Enter and Space press the button', () => {
+  for (const c of contexts()) {
+    assert.equal(keyFor('Escape', 'barPanel', c), 'closeBar');
+    assert.equal(keyFor('CtrlK', 'barPanel', c), 'openBar');
+    assert.equal(keyFor('Enter', 'barPanel', c), 'native');
+    assert.equal(keyFor('Space', 'barPanel', c), 'native');
+    for (const k of ['CtrlEnter', 'CtrlZ', 'Delete', 'Arrow'] as const) assert.equal(keyFor(k, 'barPanel', c), 'native', `${k}: nothing reaches the house from inside the open bar`);
+  }
+  assert.equal(whereOf({ tag: 'button', barPanel: true }), 'barPanel');
+  assert.equal(whereOf({ tag: 'button', barPanel: true, inMenu: true }), 'menu', 'a dialog opened over it is its own');
 });
 
 test('D4: Ctrl K goes to the bar from anywhere but an open menu or dialog', () => {

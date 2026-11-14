@@ -30,10 +30,11 @@ export function factsOf(el: Element | null): FocusFacts | null {
     role: el.getAttribute('role'),
     contentEditable: h.isContentEditable,
     house: el.tagName === 'CANVAS' && el.closest('[data-house]') !== null,
-    // An open menu, popover or dialog: the innermost thing, which has its own keys. The command bar's panel is
-    // one too: its list and its button keep their keys, and Escape there closes the bar (D4).
-    inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover], [data-command-panel]') !== null,
+    // An open menu, popover or dialog: the innermost thing, which has its own keys.
+    inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
     bar: el.closest('[data-command-bar]') !== null,
+    // The command bar's panel has its own row (review 1, M4): Escape there closes the bar, Ctrl K goes to its field.
+    barPanel: el.closest('[data-command-panel]') !== null,
   };
 }
 

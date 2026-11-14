@@ -274,6 +274,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
 
   useKeys(context, {
     openBar: () => focusBar(),
+    closeBar: () => closeBar(true),
     walk: (e) => {
       const dir = directionOf(e.key);
       const at = stage.current?.stripPoints();

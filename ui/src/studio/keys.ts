@@ -43,6 +43,7 @@
 export type Where =
   | 'text' //   a text or number field: its keys are its own
   | 'bar' //    the command bar (D4): a text field whose Enter, Ctrl Enter, arrows and Escape are the bar's own
+  | 'barPanel' // a button in the command bar's panel (its button, the raise): the bar is still open around it
   | 'button' // a button, link, switch, chip, tile, swatch, a look in Looks (Space and Enter press it)
   | 'value' //  a slider, a brightness strip, a dial: Left and Right are its own
   | 'house' //  the picture of the house
@@ -64,6 +65,7 @@ export type Action =
   | 'holdStart' // show what is on now, while held
   | 'holdEnd' // back to the try-on
   | 'openBar' //  the caret to the command bar, its words chosen (D4)
+  | 'closeBar' // the command bar closes, the keyboard back where it was (D4); nothing else is dropped
   | 'walk' //     on the house, the keyboard moves to the next strip that way (D5)
   | 'choose' //   on the house, the strip the keyboard is on: its place is chosen (D5)
   | 'widen' //    the chosen place one rung wider; past Everything, none (D5)
@@ -124,6 +126,10 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
   // The command bar is a field (rule 1). Enter and Ctrl Enter do what its button says, Escape closes it,
   // Up and Down move its list's highlight: all its own. Ctrl K chooses its words.
   bar: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native' },
+  // A button in the bar's panel (review 1, M4): Enter and Space press it (rule 2); Escape closes the bar around it, the
+  // innermost thing, and gives the keyboard back to where it was; Ctrl K goes back to the field. Ctrl Z and Ctrl Enter
+  // do nothing while the bar is open around it: the house is the bar's to change, through its button.
+  barPanel: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'closeBar', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native' },
   // Rule 2: a button's Enter and Space press it, a look in Looks included (Space tries it on, as Enter does).
   // Delete takes nothing off here (rule 5: only from a look's own row).
   button: { Enter: 'native', CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native' },
@@ -156,7 +162,7 @@ export function enterHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'bar', 'button', 'value', 'house', 'menu', 'none'];
+export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'menu', 'none'];
 export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
@@ -173,6 +179,8 @@ export interface FocusFacts {
   inMenu?: boolean;
   /** It is the command bar's field. */
   bar?: boolean;
+  /** It is inside the command bar's panel. */
+  barPanel?: boolean;
 }
 
 const TEXT_TYPES = new Set(['text', 'search', 'number', 'email', 'url', 'tel', 'password', 'time', '']);
@@ -183,6 +191,7 @@ export function whereOf(f: FocusFacts | null): Where {
   if (!f) return 'none';
   if (f.inMenu) return 'menu';
   if (f.bar) return 'bar';
+  if (f.barPanel) return 'barPanel';
   if (f.contentEditable || f.tag === 'textarea' || f.tag === 'select') return 'text';
   if (f.tag === 'input') {
     const t = (f.type ?? '').toLowerCase();
