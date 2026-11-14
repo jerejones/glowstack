@@ -7,18 +7,25 @@
 // opens the five strips of the phone's sheet (app/Dimmers.tsx): the whole
 // house, then each zone. Its address is /dimmers, as on the phone.
 //
+// It is a native modal <dialog>, placed by its button, as the phone's
+// sheet is a native dialog (phone/Sheet.tsx): the page under it is inert
+// while it is open, Escape closes it natively, and a press on its backdrop
+// closes it; nothing else does (a popover that closed itself on a focus
+// change would leave its address open with nothing shown).
+//
 // A dimmer is a house command, not a try-on: a strip acts on the house at
 // once (dimmer.set, through the one sender, app/useLive.ts) and leaves
-// what this screen tries on, and its lock, alone. The popover is an open
-// menu for the keys (keys.ts's 'menu' row, data-popover): every key is its
-// own; Enter and Escape close it, and neither Enter nor Space there puts on
+// what this screen tries on, and its lock, alone. It is an open menu for
+// the keys (keys.ts's 'menu' row: dialog[open]): every key is its own;
+// Enter and Escape close it, and neither Enter nor Space there puts on
 // what is waiting.
 
-import { useRef, type KeyboardEvent } from 'react';
-import { Dialog, Popover } from 'react-aria-components';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Dimmers } from '../app/Dimmers.tsx';
 import { GateRegion } from '../app/LightsGate.tsx';
 import { Button } from '../kit/Button.tsx';
+import { vars } from '../styles/vars.ts';
 import { WORDS } from './words.ts';
 import styles from './DimmersPopover.module.css';
 import text from '../styles/type.module.css';
@@ -26,6 +33,27 @@ import { cx } from '../styles/cx.ts';
 
 export function DimmersPopover({ label, open, onOpen, onClose }: { label: string; open: boolean; onOpen: () => void; onClose: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  // Where it sits: above its button, its right edge on the button's, no taller than the room above it (it scrolls).
+  const [at, setAt] = useState<{ right: number; bottom: number; room: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = button.current?.getBoundingClientRect();
+      if (r) setAt({ right: Math.max(16, innerWidth - r.right), bottom: Math.max(16, innerHeight - r.top + 8), room: Math.max(160, r.top - 24) });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(document.documentElement);
+    if (button.current) ro.observe(button.current); // the text's size moves it
+    return () => ro.disconnect();
+  }, [open]);
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
   // Enter closes it, as Escape does: a strip has no Enter of its own, and nothing here puts on what is waiting.
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -33,25 +61,42 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
       onClose();
     }
   };
+  // A press on the backdrop (the dialog element itself, outside its content) closes it.
+  const backdrop = (e: MouseEvent) => {
+    if (e.target === dialog.current) onClose();
+  };
   return (
     <>
       <Button tone="quiet" size="sm" icon="sun" trail="right" buttonRef={button} className={styles.button} opens="dialog" onPress={onOpen}>
         {label}
       </Button>
-      {open && (
-        <Popover triggerRef={button} isOpen onOpenChange={(o) => !o && onClose()} placement="top end" offset={8} className={cx(styles.popover)} data-popover data-dimmers-popover>
-          <Dialog aria-labelledby="dimmers-title" className={cx(styles.dialog)}>
-            {/* Its keys: Enter closes it (the dialog's own Escape does too). */}
-            <div onKeyDown={key}>
+      {createPortal(
+      <dialog
+        ref={dialog}
+        className={cx(styles.popover)}
+        aria-labelledby="dimmers-title"
+        style={vars({ '--right': `${at?.right ?? 16}px`, '--bottom': `${at?.bottom ?? 16}px`, '--room': `${at?.room ?? 480}px` })}
+        onCancel={(e) => {
+          e.preventDefault(); // the address closes it, so Back and Escape agree
+          onClose();
+        }}
+        onClick={backdrop}
+        onKeyDown={key}
+        data-popover
+        data-dimmers-popover={open || undefined}
+      >
+        {open && (
+          <div className={styles.dialog}>
             <GateRegion>
               <h2 id="dimmers-title" className={cx(text.h, styles.title)}>
                 {WORDS.dimmersTitle}
               </h2>
               <Dimmers />
             </GateRegion>
-            </div>
-          </Dialog>
-        </Popover>
+          </div>
+        )}
+      </dialog>,
+      document.body, // a layer of its own, beside the app, not inside the stack it opens from
       )}
     </>
   );

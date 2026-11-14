@@ -1834,6 +1834,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       };
       const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-row') ?? document.activeElement?.getAttribute('data-handle') ?? document.activeElement?.tagName);
       const editShown = (id) => page.waitForFunction((r) => document.querySelector(`[data-stack] [data-row="${r}"]`)?.textContent?.includes('This screen only'), id);
+      // Nothing of this screen's is waiting or unanswered: the panel offers no Discard (tryEdit.ts footOf).
+      const settledPanel = () => page.waitForFunction(() => ![...document.querySelectorAll('[data-panel="settings"] button')].some((b) => b.textContent === 'Discard'));
       const putOnByEnter = async () => {
         await page.waitForSelector('[data-put-on] [data-cap="enter"]');
         await page.keyboard.press('Enter');
@@ -1915,6 +1917,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => Math.abs(((await layer('busy-02')).params?.brightness ?? 1) - 0.99) < 0.001, 'busy-02 at 99%');
 
       // E4 and D3b: with a try-on waiting, a dimmer in the popover acts on the house at once; Enter closes it and the try-on still waits.
+      await settledPanel();
       await page.keyboard.press('Escape'); // the row let go
       await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
       await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length > 0);
@@ -1966,8 +1969,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
 
-      // Looks managed from the Looks panel: Rename from a look's menu.
-      await page.keyboard.press('Escape'); // the row let go: Looks comes back
+      // Looks managed from the Looks panel: Rename from a look's menu. The Discard answered first (the panel offers no
+      // Discard), so this Escape lets the row go rather than discard again; Looks comes back.
+      await settledPanel();
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-panel="looks"] [data-look]');
       const item = page.locator('[data-panel="looks"] [data-look]').first();
       const id = await item.getAttribute('data-look');
       await item.locator('[data-manage-menu] button').click();

@@ -394,28 +394,38 @@
   min-width: 0;
 }
 
-/* A handle at an end of the chosen bar: in its column's place, at its outer edge, above the cells. */
+/* A handle at an end of the chosen bar: in its column's place, at its outer edge, above the cells. Its target is
+ * 24 px wide (a desk's), the bar drawn in it 12 px. */
 .handle {
   grid-row: 1;
   z-index: 1;
   align-self: center;
-  width: 12px;
+  display: flex;
+  justify-content: center;
+  width: 24px;
   height: 34px;
   border-radius: 6px;
-  background: var(--t1);
-  box-shadow: 0 0 0 2px var(--bg); /* not text: the handle's edge against the cells */
   cursor: ew-resize;
   touch-action: pan-y;
 }
 
+.handle::before {
+  content: '';
+  width: 12px;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--t1);
+  box-shadow: 0 0 0 2px var(--bg); /* not text: the handle's edge against the cells */
+}
+
 .handleLeft {
   justify-self: start;
-  margin-left: -6px;
+  margin-left: -12px;
 }
 
 .handleRight {
   justify-self: end;
-  margin-right: -6px;
+  margin-right: -12px;
 }
 
 .handle:focus-visible,
@@ -425,8 +435,11 @@
 }
 
 .handle[aria-disabled] {
-  background: var(--dis-text);
   cursor: default;
+}
+
+.handle[aria-disabled]::before {
+  background: var(--dis-text);
 }
 
 /* A cell a handle's drag takes away: an empty cool outline. */

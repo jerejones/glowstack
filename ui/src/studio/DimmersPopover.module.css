@@ -8,12 +8,21 @@
 }
 
 .popover {
+  position: fixed;
+  inset: auto var(--right, 16px) var(--bottom, 16px) auto;
+  margin: 0;
+  padding: 0;
+  color: var(--t1);
   width: min(420px, calc(100vw - 32px));
-  max-height: min(640px, calc(100vh - 96px));
+  max-height: min(640px, var(--room));
   overflow-y: auto;
   border-radius: var(--radius-14);
   background: var(--s1);
   border: 1px solid var(--line2); /* not text: the popover's edge */
+}
+
+.popover::backdrop {
+  background: transparent;
 }
 
 .dialog {
