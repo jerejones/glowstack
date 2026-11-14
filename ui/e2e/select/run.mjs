@@ -693,12 +693,14 @@ export function fingerprint() {
  * working is never ended: only one whose test in flight waits, silent,
  * on something that never comes.
  */
-export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS } = {}) {
+export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS, io = PROCESS_IO, closeMs = CLOSE_MS } = {}) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
   const queue = [...files];
   const launched = new Map();
   let worst = 0;
-  const one = (f, i) => new Promise((ok) => {
+  // Set once a file's cleanup ended with something of it still alive: no lane takes another file (review 3, M3).
+  let unclean = null;
+  const one = async (f, i) => {
     const out = join(results + `.${i}`);
     const progress = out + '.progress';
     const token = `${process.pid}.${i}.${randomUUID()}`;
@@ -709,13 +711,15 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
     const chunks = [];
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => chunks.push(c));
-    // Progress is completed operations, and nothing else: a test taken up or finished (the reporter's lines), and a
-    // checkpoint a test wrote (harness.mjs's checkpoint: a bounded wait met, a page loaded, a route of the sweep
-    // measured). Output is not progress: a stuck file that keeps logging is stuck.
+    const closed = new Promise((ok) => child.on('close', (code, signal) => ok({ code, signal })));
+    // Advancement is what counts, and nothing else (operations): a test taken up or finished, an operation finished
+    // (progress.mjs), each name from each place once. Output is not progress: a stuck file that keeps logging is stuck.
     let done = -1;
     let moved = Date.now();
     let longest = 0;
     let stalled = null;
+    let onStall;
+    const stalls = new Promise((ok) => (onStall = ok));
     const watch = setInterval(() => {
       const now = operations(out, progress);
       if (now !== done) {
@@ -725,37 +729,45 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
       }
       if (stalled || Date.now() - moved < stall) return;
       stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(readOr(out)), ...progressOf(readOr(progress)) };
-      void end(token, child.pid, grace);
+      onStall();
     }, Math.max(10, Math.min(5000, stall / 4)));
-    child.on('close', async (c, sig) => {
-      clearInterval(watch);
-      longest = Math.max(longest, Date.now() - moved);
-      // Every process of this file is gone before the lane takes its next: those a stall ended, and any it left
-      // behind (by its token, wherever they were reparented), ended now.
-      const left = await end(token, null, grace);
-      if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} stalled: ${stallWords(stalled)}\n`));
-      if (left.ended) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
-      if (left.alive.length) chunks.push(Buffer.from(`lanes: ${f}: ${left.alive.length} process(es) still alive after SIGKILL: ${left.alive.join(', ')}\n`));
-      print(Buffer.concat(chunks));
-      // Each line is the file's whose lane it is: node names a test's file by where test() was called,
-      // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
-      const mine = readOr(out).split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
-      try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
-      const gap = Math.round(longest / 1000);
-      if (stalled || left.alive.length) {
-        launched.set(f, { code: 1, signal: null, gap, ...(stalled ? { stalled } : {}), ...(left.alive.length ? { alive: left.alive } : {}) });
-        worst = Math.max(worst, 1);
-      } else {
-        launched.set(f, { code: c, signal: sig, gap });
-        worst = Math.max(worst, sig ? 128 : c ?? 128);
-      }
-      ok();
-    });
-  });
+    // The file's one cleanup (review 3, M3), awaited here whichever comes first, never left to a timer or to the
+    // test runner's close: on a stall, its processes are ended and then its runner's close is waited for, bounded;
+    // either way, then, every process carrying its token is ended, and what is still alive is named.
+    let ran = await Promise.race([closed, stalls.then(() => null)]);
+    clearInterval(watch);
+    longest = Math.max(longest, Date.now() - moved);
+    let unclosed = false;
+    if (ran === null) {
+      await end(token, child.pid, grace, io);
+      ran = await Promise.race([closed, sleep(closeMs).then(() => null)]);
+      unclosed = ran === null;
+    }
+    const left = await end(token, unclosed ? child.pid : null, grace, io);
+    if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} stalled: ${stallWords(stalled)}\n`));
+    if (unclosed) chunks.push(Buffer.from(`lanes: ${f}: its test runner (pid ${child.pid}) did not close within ${closeMs / 1000} s of its processes being ended\n`));
+    if (left.ended && !left.alive.length) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
+    if (left.alive.length) chunks.push(Buffer.from(`lanes: ${f}: ${left.alive.length} process(es) of it still alive after SIGKILL: ${left.alive.join(', ')}; the machine's end-to-end slot is not clean, and no further file is started\n`));
+    print(Buffer.concat(chunks));
+    // Each line is the file's whose lane it is: node names a test's file by where test() was called,
+    // which is a helper's file for a test a helper defines (tryon's, in harness.mjs).
+    const mine = readOr(out).split('\n').filter(Boolean).map((l) => { try { return JSON.stringify({ ...JSON.parse(l), queued: f }); } catch { return l; } });
+    try { writeFileSync(results, mine.map((l) => l + '\n').join(''), { flag: 'a' }); } catch {}
+    const gap = Math.round(longest / 1000);
+    if (left.alive.length) unclean ??= { file: f, alive: left.alive };
+    if (stalled || left.alive.length || unclosed) {
+      launched.set(f, { code: 1, signal: null, gap, ...(stalled ? { stalled } : {}), ...(left.alive.length ? { alive: left.alive } : {}), ...(unclosed ? { unclosed: true } : {}) });
+      worst = Math.max(worst, 1);
+    } else {
+      launched.set(f, { code: ran.code, signal: ran.signal, gap });
+      worst = Math.max(worst, ran.signal ? 128 : ran.code ?? 128);
+    }
+  };
   let n = 0;
   await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, async () => {
-    while (queue.length) await one(queue.shift(), n++);
+    while (queue.length && !unclean) await one(queue.shift(), n++);
   }));
+  if (unclean) return { worst: Math.max(worst, 1), launched, unclean, unstarted: [...queue] };
   if (queue.length || launched.size !== new Set(files).size) throw new Error(`lanes: ${queue.length} files left in the queue, ${launched.size} of ${files.length} started`);
   return { worst, launched };
 }
@@ -848,24 +860,41 @@ const isAlive = (pid) => {
 };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+/** KILL_MS is how long a file's processes have after SIGKILL before they are named as survivors. */
+export const KILL_MS = 2000;
+/** CLOSE_MS is how long a stalled file's test runner has to close once its processes were ended. */
+export const CLOSE_MS = 5000;
+
+/** PROCESS_IO is how the lanes find, read and signal a file's processes; a test hands in its own (one that survives). */
+export const PROCESS_IO = {
+  owned: (token, pid) => owned(token, pid),
+  alive: (pid) => isAlive(pid),
+  kill: (pid, sig) => {
+    try {
+      process.kill(pid, sig);
+    } catch {}
+  },
+};
+
 /**
  * end ends every process of a file (owned): SIGTERM, then SIGKILL after grace to any left, and waits until none is
  * alive (bounded: grace, then two seconds more after SIGKILL). The escalation is awaited, never left to a timer the
  * runner might exit before. Resolves to { ended: how many it found, alive: those still alive at the end }.
  */
-export async function end(token, pid, grace) {
-  const found = owned(token, pid).filter(isAlive);
+export async function end(token, pid, grace, io = PROCESS_IO) {
+  const alive = () => io.owned(token, pid).filter((p) => io.alive(p));
+  const found = alive();
   if (!found.length) return { ended: 0, alive: [] };
-  for (const p of found) { try { process.kill(p, 'SIGTERM'); } catch {} }
-  const until = (ms) => async () => {
-    for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) if (!owned(token, pid).some(isAlive)) return true;
+  for (const p of found) io.kill(p, 'SIGTERM');
+  const until = async (ms) => {
+    for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) if (!alive().length) return true;
     return false;
   };
-  if (!(await until(grace)())) {
-    for (const p of owned(token, pid).filter(isAlive)) { try { process.kill(p, 'SIGKILL'); } catch {} }
-    await until(2000)();
+  if (!(await until(grace))) {
+    for (const p of alive()) io.kill(p, 'SIGKILL');
+    await until(KILL_MS);
   }
-  return { ended: found.length, alive: owned(token, pid).filter(isAlive) };
+  return { ended: found.length, alive: alive() };
 }
 
 /**
@@ -1067,8 +1096,15 @@ async function main() {
     // What runs gives up its passes of this state first: only its own new pass stands for it again.
     await revokeAttempt(root, p, digests);
     const results = join(work, 'results.jsonl');
-    const { worst: code, launched } = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
+    const { worst: code, launched, unclean, unstarted } = await lanes(p.run, a.jobs, (f) => ({ ...env, ...(f === SWEEP ? {} : { SWEEP_ROUTES: undefined }) }), results);
     clock('tests');
+    if (unclean) {
+      // A file's processes outlived its cleanup (review 3, M3): nothing more ran, nothing is recorded, and the slot
+      // is said not to be clean. A bound may end the waiting; it cannot certify that a process died.
+      done(`end-to-end: NOT CLEAN: ${short(unclean.file)} left ${unclean.alive.length} process(es) alive after SIGKILL (pids ${unclean.alive.join(', ')}); the machine's end-to-end slot is not clean; ${unstarted.length} file(s) not started (${unstarted.map(short).join(', ') || 'none'}); nothing recorded`);
+      process.exitCode = 4;
+      return;
+    }
     // The watchdog's margin, measured: each file's longest gap between two completed operations, against STALL_MS.
     const gaps = [...launched].filter(([, r]) => typeof r.gap === 'number').sort((x, y) => y[1].gap - x[1].gap);
     if (gaps.length) console.log(`end-to-end: longest gap between completed operations (the watchdog ends a file at ${STALL_MS / 1000} s): ${gaps.map(([f, r]) => `${short(f)} ${r.gap} s`).join(', ')}`);

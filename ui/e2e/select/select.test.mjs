@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1148,6 +1148,55 @@ test('the watchdog is a ceiling: a file it ends is stalled, naming what was in f
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(STALL_MS, 300_000);
+});
+
+test('a lane whose file left anything alive takes no further file, and says the slot is not clean; a runner that never closes is waited for to a bound (review 3, M3)', { timeout: 90_000 }, async () => {
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-unclean-'));
+  const real = [];
+  try {
+    const write = (name, body) => {
+      writeFileSync(join(dir, name), "import { test } from 'node:test';\n" + body);
+      return relative(repo, join(dir, name));
+    };
+    const first = write('first.test.mjs', "test('runs', () => {});");
+    const second = write('second.test.mjs', "test('runs', () => {});");
+    const results = join(dir, 'results.jsonl');
+    const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+    // A survivor after close: the first file's token owns, besides its real processes, one modeled process that no
+    // signal ends (as one in uninterruptible sleep). Nothing of the OS is touched for it.
+    const GHOST = 987654321;
+    let firstToken = null;
+    const io = {
+      owned: (token, pid) => {
+        firstToken ??= token;
+        return [...PROCESS_IO.owned(token, pid), ...(token === firstToken ? [GHOST] : [])];
+      },
+      alive: (pid) => pid === GHOST || PROCESS_IO.alive(pid),
+      kill: (pid, sig) => pid !== GHOST && PROCESS_IO.kill(pid, sig),
+    };
+    const a = await lanes([first, second], 1, envOf, results, () => {}, { io, grace: 200 });
+    assert.deepEqual(a.unclean, { file: first, alive: [GHOST] }, 'the survivor named, with its file');
+    assert.deepEqual(a.unstarted, [second], 'the second file never started');
+    assert.equal(a.launched.has(second), false);
+    assert.deepEqual(a.launched.get(first).alive, [GHOST]);
+
+    // A test runner that never closes: a stuck file, and nothing it owns answers a signal (the lanes' signals go
+    // nowhere), so its runner stays alive. The lane ends anyway, at its bounds, naming what is alive.
+    const stuck = write('stuck.test.mjs', "test('waits', async () => { setInterval(() => {}, 1000); await new Promise(() => {}); });");
+    const deaf = { ...PROCESS_IO, kill: () => {} };
+    const t0 = Date.now();
+    const b = await lanes([stuck, second], 1, envOf, join(dir, 'r2.jsonl'), () => {}, { io: deaf, stall: 800, grace: 200, closeMs: 300 });
+    real.push(...(b.unclean?.alive ?? []));
+    assert.ok(Date.now() - t0 < 20_000, 'bounded');
+    assert.equal(b.launched.get(stuck).unclosed, true, 'its runner did not close');
+    assert.ok(b.launched.get(stuck).stalled, 'it stalled first');
+    assert.ok(b.unclean && b.unclean.file === stuck && b.unclean.alive.length >= 1, `what is alive, named: ${JSON.stringify(b.unclean)}`);
+    assert.deepEqual(b.unstarted, [second]);
+  } finally {
+    for (const pid of real) try { process.kill(pid, 'SIGKILL'); } catch {} // the processes this test kept alive, by the pids it recorded
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('operations counts the reporter\'s tests taken up and finished and the checkpoints, and no other line', () => {
