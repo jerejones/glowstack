@@ -473,6 +473,12 @@ func (x *run) applyOffer(root, step string, list editList) (CommandReply, *Error
 	// is, and otherwise refuses, recording nothing and keeping the entry
 	// (WP E-show review 1, M1).
 	x.libRead = cfg
+	if list == redoList && o.op.kind == wDiscard {
+		// A discard done again is an end, as the discard was: a change of
+		// the show pressed before it and arriving after it is skipped
+		// (decision 32, item 3; WP E-show review 1, M2).
+		x.mark(showMark(o.show))
+	}
 	x.stageEditing(o.apply(ed))
 	done := "Undone"
 	if list == redoList {
