@@ -133,6 +133,14 @@ export interface UndoState {
   step: string | null;
   /** Glowstack restarted since this screen's last change: its steps are gone. */
   restarted: boolean;
+  /**
+   * The newest step said as what was done (E-words): the button's label ("Warm white put on"), and the full form,
+   * with where, for the line once it is undone ("Warm white put on Porch"). Null with nothing to undo.
+   */
+  label: string | null;
+  full: string | null;
+  /** What this screen's Redo would put back (decision 33): its words, as what it will apply, and its entry's id. Null for nothing. */
+  redo: { label: string; full: string; step: string } | null;
 }
 
 /** useUndo is what this screen's Undo says now. */
@@ -146,5 +154,10 @@ export function useUndo(): UndoState {
     () => restarted,
   );
   const text = mine?.undo ?? null;
-  return { text, step: mine?.undo_step ?? null, restarted: r && text === null };
+  // A label is the server's (labels.go); a screen never makes one of its own from the old sentence. Where an older
+  // server sends none, the old sentence stands in.
+  const label = text === null ? null : (mine?.undo_label ?? text);
+  const redoLabel = mine?.redo_label ?? mine?.redo ?? null;
+  const redo = mine?.redo_step && redoLabel ? { label: redoLabel, full: mine.redo_full ?? redoLabel, step: mine.redo_step } : null;
+  return { text, step: mine?.undo_step ?? null, restarted: r && text === null, label, full: label === null ? null : (mine?.undo_full ?? label), redo };
 }

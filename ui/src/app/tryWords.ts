@@ -112,5 +112,10 @@ export const WORDS = {
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */
   undoUnconfirmed: "We couldn't confirm the undo. Check what is on before you undo again.",
+  /** Redo (decision 33; the desk's, beside Undo): what it will apply, then "Redone: {what it did}". */
+  redoWhat: (what: string) => `Redo: ${what}`,
+  redone: (what: string) => `Redone: ${what}`,
+  redoAnyway: 'Redo anyway',
+  redoUnconfirmed: "We couldn't confirm the redo. Check what is on before you redo again.",
   /** The picture of the house (app/HouseStage.tsx). */
 } as const;

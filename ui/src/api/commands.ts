@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, PlaceAlso, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, PlaceAlso, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Redo, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -57,6 +57,8 @@ export interface CommandArgs {
   'dimmer.raise': DimmerRaise;
   /** step: the reply's undo_step the screen showed at the press (decision 19). */
   undo: Undo;
+  /** step: the reply's redo_step the screen showed at the press (decision 33). */
+  redo: Redo;
   'conflict.settle': ConflictSettle;
   'tryon.start': TryOnLookSet;
   'tryon.add': TryOnLookSet;

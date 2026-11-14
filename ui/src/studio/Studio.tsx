@@ -38,7 +38,7 @@ import { changing } from './tryEdit.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { pressUndo } from '../app/UndoButton.tsx';
+import { pressRedo, pressUndo } from '../app/UndoButton.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -308,7 +308,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const cmd = useMemo(() => (names ? barModel(bar, names) : null), [bar, names]);
   const reading = cmd && 'reading' in cmd.result ? cmd.result.reading : null;
   const barAct = reading?.act ?? actOf(bar.text);
-  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
+  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.label) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
   // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
   // while it is open and the link is live (so a link come back sends the reading again, as a new press).
   const barTry = useMemo(() => createBarTry(), []);
@@ -657,6 +657,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
     undo: () => void pressUndo(),
+    redo: () => void pressRedo(),
     discard: discardTryOn,
     closeSub: () => (studio.get().adding ? studio.setAdding(false) : studio.open(null)),
     unchoose: () => navigate(home(forPlace)),

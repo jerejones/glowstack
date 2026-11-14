@@ -3,30 +3,42 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Undo, on Tonight and in the studio's top bar: the kit's quiet button,
-// "Undo: {what}", taking back this screen's newest change; it asks first
-// when someone else changed it since, and is busy until its answer is
+// "Undo: {what was done}", taking back this screen's newest change; it asks
+// first when someone else changed it since, and is busy until its answer is
 // settled. Loaded only when there is something to undo on the phone
 // (phone/Tonight.tsx); the studio's Ctrl Z presses it (pressUndo).
+//
+// Redo, beside it at the desk (decision 33): the same button for this
+// screen's newest redo entry, "Redo: {what it will apply}", then "Redone:
+// {what it did}"; Ctrl Shift Z and Ctrl Y press it (pressRedo). Both say
+// a step in the label's form (E-words): the label on the button, the full
+// form, with where, on its tip and to assistive technology.
 
-import { Suspense, useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
 import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
-import { answered, IDLE, undoCommand, undoLine, undoneText, type Undoing } from './undoing.ts';
+import { answered, doneWords, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneText, type StepWords, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
 import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
 
-/** The Undo on screen, pressed as its button would be: the studio's Ctrl Z (studio/useKeys.ts). */
-let pressOnScreen: (() => boolean) | null = null;
+/** The Undo and the Redo on screen, pressed as their buttons would be: the studio's Ctrl Z, Ctrl Shift Z and Ctrl Y (studio/useKeys.ts). */
+let undoOnScreen: (() => boolean) | null = null;
+let redoOnScreen: (() => boolean) | null = null;
 
 /** pressUndo presses the Undo on screen, as a press of its button; false when there is none, or it cannot be pressed now. */
 export function pressUndo(): boolean {
-  return pressOnScreen?.() ?? false;
+  return undoOnScreen?.() ?? false;
+}
+
+/** pressRedo presses the Redo on screen, as a press of its button; false when there is none, or it cannot be pressed now. */
+export function pressRedo(): boolean {
+  return redoOnScreen?.() ?? false;
 }
 
 /**
@@ -57,8 +69,27 @@ export interface UndoButtonProps {
   armAfter?: number;
 }
 
-export function UndoButton({ short = false, className, size = 'sm', onAsking, armAfter = 0 }: UndoButtonProps = {}) {
+export function UndoButton(props: UndoButtonProps = {}) {
   const undo = useUndo();
+  return <StepButton {...props} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />;
+}
+
+/** RedoButton is the desk's Redo (decision 33): this screen's newest redo entry, said as what it will apply; nothing when there is none. */
+export function RedoButton({ className }: { className?: string | undefined }) {
+  const { redo } = useUndo();
+  return <StepButton className={className} w={REDO_WORDS} label={redo?.label ?? null} full={redo?.full ?? null} step={redo?.step ?? null} restarted={false} />;
+}
+
+interface StepProps extends UndoButtonProps {
+  w: StepWords;
+  /** The step's label (the button's words), its full form (the tip's, and the line once done), and its id. */
+  label: string | null;
+  full: string | null;
+  step: string | null;
+  restarted: boolean;
+}
+
+function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted }: StepProps) {
   const [busy, setBusy] = useState(false);
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
   const [u, setU] = useState<Undoing>(IDLE);
@@ -66,70 +97,78 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
   const press = useRef<() => boolean>(() => false);
   useEffect(() => {
     const mine = () => press.current();
-    pressOnScreen = mine;
+    if (w.command === 'redo') redoOnScreen = mine;
+    else undoOnScreen = mine;
     return () => {
-      if (pressOnScreen === mine) pressOnScreen = null;
+      if (redoOnScreen === mine) redoOnScreen = null;
+      if (undoOnScreen === mine) undoOnScreen = null;
     };
-  }, []);
+  }, [w.command]);
   const asking = u.ask !== null;
   useEffect(() => {
     onAsking?.(asking);
   }, [asking, onAsking]);
   useEffect(() => () => onAsking?.(false), [onAsking]);
-  const go = (step: string | null, confirm: boolean) => {
-    const sent = undoCommand(step, confirm);
+  const go = (at: string | null, confirm: boolean) => {
+    const sent = undoCommand(at, confirm);
     if (!sent) return;
     setBusy(true);
     setU(IDLE);
-    // Settled: the button is busy until the state shows what the undo did.
-    const said = undo.text ?? '';
-    void act('undo', sent.args, sent.opts).outcome.then((out) => {
+    // Settled: the button is busy until the state shows what the press did.
+    const pressed = full ?? label ?? '';
+    // Each by its own name: an undo names this screen's newest step, a redo its newest redo entry (decision 19, 33).
+    const outcome = w.command === 'redo' ? act('redo', sent.args, sent.opts).outcome : act('undo', sent.args, sent.opts).outcome;
+    void outcome.then((out) => {
       setBusy(false);
-      setU(answered(sent.args.step, out, said, Date.now()));
+      setU(answered(sent.args.step, out, doneWords(w, out, pressed), Date.now(), w));
     });
   };
   const ask = u.ask;
-  // A done undo is said, "Undone: …", long enough to read, before the next older step is offered; a press
+  // A done press is said, "Undone: …", long enough to read, before the next older step is offered; a press
   // meanwhile does nothing (FX1, D14). The timer only ends the saying: what it says is undoneText's.
-  const said = undoneText(u, Date.now());
+  const said = undoneText(u, Date.now(), w);
   useEffect(() => {
     if (!u.done) return;
     const t = setTimeout(() => setU((x) => (x.done === u.done ? IDLE : x)), Math.max(0, u.done.until - Date.now()));
     return () => clearTimeout(t);
   }, [u.done]);
-  // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name.
+  // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name. It is
+  // published at the commit, never written in a render (decision 34): a key reads what the screen shows.
   useLayoutEffect(() => {
     press.current = () => {
       // A key is a deliberate press (the desk's Ctrl Z, again and again): the reading time holds only a tap.
-      if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
-      go(undo.step, false);
+      if (!lights.live || busy || ask || !label || !step) return false;
+      go(step, false);
       return true;
     };
   });
-  if (!undo.text && !undo.restarted && !said) return null;
+  if (!label && !restarted && !said) return null;
+  // The button says the label; its tip and its name say the full form, which begins with the label's words.
+  const words = said ?? (label ? w.what(label) : null);
+  const whole = said ?? (full ? w.what(full) : words);
   return (
-    <div className={cx(styles.wrap, !short && className)}>
+    <div className={cx(styles.wrap, !short && className)} data-step-button={w.command}>
       <Button
         tone="quiet"
         size={short ? 'lg' : size}
         className={cx(styles.line, short && className)}
-        label={said ?? (undo.text ? WORDS.undoWhat(undo.text) : undefined)}
-        icon={said ? 'check' : 'undo'}
+        label={whole ?? undefined}
+        icon={said ? 'check' : w.command}
         busy={busy}
-        error={undoLine(u, undo.step)}
+        error={undoLine(u, step)}
         changesLights
-        disabled={said || (undo.text && undo.step) ? null : WORDS.restartedUndo}
+        disabled={said || (label && step) ? null : WORDS.restartedUndo}
         onPress={() => {
-          if (!said) go(undo.step, false);
+          if (!said) go(step, false);
         }}
       >
-        {said ?? (undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo)}
+        {words ?? WORDS.nothingToUndo}
       </Button>
       {/* Its words in full, under it, while the pointer is over it or the keyboard is on it (FX2, S11): the button is
           one line, cut, and says them whole only to assistive technology. */}
-      {!short && (said || undo.text) && (
+      {!short && whole && (
         <span className={styles.full} aria-hidden="true" data-undo-full>
-          {said ?? WORDS.undoWhat(undo.text ?? '')}
+          {whole}
         </span>
       )}
       {ask && (
@@ -137,7 +176,7 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
           <ConfirmDialog
         open={ask !== null}
         title={WORDS.undoAskTitle}
-        confirm={ask?.fix ?? WORDS.undoAnyway}
+        confirm={ask?.fix ?? w.anyway}
         onConfirm={() => go(ask?.step ?? null, true)}
         onCancel={() => setU({ ...u, ask: null })}
         changesLights

@@ -26,6 +26,8 @@ const SHAPES = {
     </>
   ),
   undo: <path d="M8.5 14L4 9.5 8.5 5 M4 9.5h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  /** Redo (decision 33): Undo's arrow, mirrored. */
+  redo: <path d="M15.5 14L20 9.5 15.5 5 M20 9.5H9.5a5.5 5.5 0 0 0 0 11H13" />,
   x: <path d="M18 6L6 18M6 6l12 12" />,
   /** Rename (FX2, S58): a pencil, never the sliders that mean settings. */
   pencil: <path d="M4 20h4L19 9l-4-4L4 16z M14 6l4 4" />,

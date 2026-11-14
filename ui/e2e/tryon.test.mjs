@@ -415,7 +415,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
       await page.getByRole('button', { name: 'Close' }).click();
       await page.waitForURL(base);
-      const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Shed eave/ });
+      const undo = page.getByRole('button', { name: /^Undo: Warm white taken off/ });
       await undo.waitFor();
       // Undo's answers, drawn in its line (UndoButton's error; the words are undoing.ts's; review 9, finding 10):
       // a "changed" refusal says "That changed."; an undo whose request never arrives says it could not be
@@ -1064,6 +1064,109 @@ describe('the try-on', { concurrency: 16 }, () => {
       }
       await page.keyboard.press('Control+z');
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
+
+      // E-words and decision 33 at the desk: Undo and Redo in the top bar, each saying a step as what was done (the
+      // server's labels), with names at their limits (a look of 60 characters, a place of 40) at 1024 px and 130% text.
+      // A label has no fixed length: the top bar copes by S11's rule (each one line, cut, its words whole on its tip and
+      // in its name), after a change, after a confirmed undo that is not exact (another hand changed the look since),
+      // after its Redo by Ctrl Shift Z, and after Ctrl Z and Ctrl Y. Done lines ("Undone: …", "Redone: …") are read with
+      // the page's clock stopped, so their reading time cannot end under the read.
+      {
+        const L60 = 'Quiet blue, slow and long, over every gate and the low walls';
+        const P40 = 'Porch rail, steps and the long side path';
+        assert.deepEqual([L60.length, P40.length], [60, 40]);
+        const place40 = P40;
+        const send = (name, args) => page.evaluate(([n, a]) => window.glowstack.send(n, a), [name, args]);
+        const names = { look: (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets.find((x) => x.id === 'quiet-blue').name };
+        const plainBar = await page.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().height));
+        assert.equal((await send('looks.rename', { look: 'quiet-blue', name: L60 })).kind, 'done', 'the look named at its limit');
+        const porchName = 'Porch'; // the fictional site's
+        assert.equal((await send('place.rename', { place: 'porch', name: place40 })).kind, 'done', 'the place named at its limit');
+        // The top bar at its worst: one line each, every control on the screen, its height kept, each step's whole
+        // words in its name and on its tip.
+        const header = () => page.evaluate(() => {
+          const h = document.querySelector('header');
+          const steps = [...h.querySelectorAll('[data-step-button]')].map((w) => {
+            const b = w.querySelector('button');
+            const words = b.querySelector('span:last-child');
+            return { kind: w.getAttribute('data-step-button'), name: b.getAttribute('aria-label') ?? '', shown: b.textContent.trim(), tip: w.querySelector('[data-undo-full]')?.textContent ?? '', h: Math.round(b.getBoundingClientRect().height), cut: words ? words.scrollWidth > words.clientWidth : false };
+          });
+          return { h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length, steps };
+        });
+        const worst = (said, what) => {
+          assert.equal(said.out, 0, `${what}: every control of the top bar on the screen: ${JSON.stringify(said)}`);
+          for (const st of said.steps) {
+            assert.ok(st.h <= 48, `${what}: ${st.kind} is one line: ${JSON.stringify(st)}`);
+            assert.equal(st.tip, st.name, `${what}: ${st.kind}'s tip says its whole name`);
+            assert.ok(st.name.startsWith(st.shown.replace(/…$/, '')) || st.cut, `${what}: what shows is the start of its words: ${JSON.stringify(st)}`);
+          }
+        };
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        try {
+          // After a change: the look put on, its label at its limit.
+          const tried = await send('tryon.start', { look: 'quiet-blue', place: { targets: ['porch'], except: [] } });
+          assert.equal(tried.kind, 'done', JSON.stringify(tried));
+          const version = await page.evaluate(() => window.glowstack.mine()?.tryon?.version);
+          assert.equal((await send('tryon.put_on', { expect: version })).kind, 'done', 'put on');
+          await within(page, 'Undo says the look put on', page.locator('header [data-step-button="undo"] button', { hasText: /^Undo: / }).waitFor());
+          const afterChange = await header();
+          worst(afterChange, 'after a change');
+          const undoName = afterChange.steps.find((x) => x.kind === 'undo')?.name;
+          assert.equal(undoName, `Undo: ${L60} put on ${place40}`, 'the full form, with where, names at their limits');
+          await page.locator('header [data-step-button="undo"] button').hover();
+          await within(page, "Undo's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-button="undo"] [data-undo-full]')).visibility === 'visible'));
+          const tipBox = await page.locator('header [data-step-button="undo"] [data-undo-full]').evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+          assert.ok(tipBox.left >= 0 && tipBox.right <= 1024, `the tip on the screen: ${JSON.stringify(tipBox)}`);
+          await page.mouse.move(600, 400);
+          // Another hand changes the look: the undo is not exact, and asks first.
+          const on = (await layers()).find((l) => l.preset === 'quiet-blue' && !before.includes(l.id));
+          const other = await fetch(`${gs.url}/api/ui/v1/do/look.change`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ look: on.id, settings: { brightness: 0.35 } }) });
+          assert.equal(other.status, 200, `another hand's change: ${await other.text()}`);
+          await page.locator('header [data-step-button="undo"] button').click();
+          const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: /anyway/ });
+          await within(page, 'the undo asks first', confirm.waitFor());
+          const undone = await paused(page, async () => {
+            await confirm.click();
+            await within(page, 'Undone, said', page.locator('header [data-step-button="undo"] button', { hasText: /^Undone: / }).waitFor());
+            await within(page, 'Redo offered', page.locator('header [data-step-button="redo"] button', { hasText: /^Redo: / }).waitFor());
+            return header();
+          }, { live: true });
+          worst(undone, 'after a confirmed undo');
+          const undoneName = undone.steps.find((x) => x.kind === 'undo')?.name;
+          assert.equal(undoneName, `Undone: ${L60} put on ${place40}`, 'Undone says the step it took back, whole');
+          const redoName = undone.steps.find((x) => x.kind === 'redo')?.name ?? '';
+          assert.ok(redoName.startsWith('Redo: ') && redoName.includes(L60), `Redo says what it will apply, the name whole: ${redoName}`);
+          assert.ok(!(await layers()).some((l) => l.id === on.id), 'taken off');
+          // Its Redo by Ctrl Shift Z: the look back, with the other hand's brightness (what the undo replaced).
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          const redone = await paused(page, async () => {
+            await page.keyboard.press('Control+Shift+z');
+            await within(page, 'Redone, said from the reply', page.locator('header [data-step-button="redo"] button', { hasText: /^Redone: / }).waitFor());
+            return header();
+          }, { live: true });
+          worst(redone, 'after its redo');
+          const redoneName = redone.steps.find((x) => x.kind === 'redo')?.name ?? '';
+          assert.ok(redoneName.startsWith('Redone: ') && redoneName.includes(L60), `Redone says what the redo did: ${redoneName}`);
+          await within(page, 'the look back on the house, as the undo found it', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && l.params?.brightness === 0.35), 'put back'));
+          // Ctrl Z takes the redo back; Ctrl Y puts it back again.
+          await page.keyboard.press('Control+z');
+          await within(page, 'Ctrl Z took the redo back', until(async () => !(await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'off again'));
+          await within(page, 'Redo offered again', page.locator('header [data-step-button="redo"] button', { hasText: /^Redo: / }).waitFor());
+          await page.keyboard.press('Control+y');
+          await within(page, 'Ctrl Y put it back', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'on again'));
+          worst(await header(), 'after Ctrl Z and Ctrl Y');
+          assert.equal(Math.round(await page.evaluate(() => document.querySelector('header').getBoundingClientRect().height)) > 0, true);
+          await page.keyboard.press('Control+z');
+          await within(page, 'the house as before', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'as before'));
+        } finally {
+          await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await send('looks.rename', { look: 'quiet-blue', name: names.look });
+          await send('place.rename', { place: 'porch', name: porchName });
+        }
+        assert.equal(await page.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().height)), plainBar, 'the top bar keeps its height');
+      }
 
       // Space held on the house shows what is on now; release, or focus moving, ends it (keys.ts, rule 4).
       await page.locator('[data-look="quiet-blue"] [data-try] button').click();
@@ -2983,7 +3086,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await asks('Ctrl Enter', () => page.keyboard.press('Control+Enter'));
           assert.equal(putOns(), before, 'nothing sent by any of them');
           // Only the question's own Put on sends: everything it listed, once.
-          await page.locator('[data-sends-ask]').getByRole('button', { name: 'Put on the house' }).click();
+          await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
           await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
           assert.equal(putOns(), before + 1, 'one Put on, from the question');
           await page.keyboard.press('Control+z');
