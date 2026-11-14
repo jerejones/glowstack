@@ -367,3 +367,16 @@
 .ghostButtons {
   height: 44px;
 }
+
+/* Where it goes (S31): the filter, then the list; a place under its zone is set in. */
+.placeChoice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-12);
+}
+
+.indent {
+  flex: none;
+  width: var(--space-16);
+}

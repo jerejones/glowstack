@@ -97,6 +97,30 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
+/**
+ * Where it goes (S31): every place, zones with their places under them, narrowed by typing (the phone's search:
+ * a name, an other name, a place inside it), in the panel's whole height.
+ */
+function PlaceChoice({ site, looks, value, disabled, onChange }: { site: Site; looks: readonly HouseLook[]; value: string; disabled: string | null; onChange: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const rows = placeRows(site, looks, q).map((r) => ({
+    id: r.id,
+    name: r.name,
+    says: WORDS.lights(r.lights),
+    start: r.depth ? <span className={styles.indent} aria-hidden="true" /> : undefined,
+  }));
+  return (
+    <div className={styles.placeChoice} data-place-choice>
+      <TextField label={WORDS.findPlace} value={q} placeholder={WORDS.findPlace} icon="search" onChange={setQ} />
+      {rows.length === 0 ? (
+        <p className={cx(text.m, styles.line)}>{WORDS.noPlaceFits(q)}</p>
+      ) : (
+        <ChoiceList label={WORDS.chooseOn} rows={rows} value={value} changesLights disabled={disabled} onChange={onChange} />
+      )}
+    </div>
+  );
+}
+
 /** A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said once it is asked for. */
 function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lifetime: LifetimeSet) => void }) {
   const [typed, setTyped] = useState('');
@@ -256,15 +280,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
   let body;
   if (sub?.kind === 'place') {
-    const choices = placeRows(site, house?.looks ?? []).map((r) => ({ id: r.id, name: r.depth ? `   ${r.name}` : r.name, says: WORDS.lights(r.lights) }));
     const now = look.place.targets?.length === 1 && !(look.place.except?.length) ? (look.place.targets[0]?.id ?? '') : '';
     body = (
       <Sub title={WORDS.chooseOn} onBack={close}>
-        <ChoiceList
-          label={WORDS.chooseOn}
-          rows={choices}
+        <PlaceChoice
+          site={site}
+          looks={house?.looks ?? []}
           value={now}
-          changesLights
           disabled={controlsWait}
           onChange={(id) => {
             edit.change({ place: { targets: [id], except: [] } }, 'place');
@@ -474,7 +496,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           // head and one line, the buttons), so the first change moves nothing a person is holding (S19).
           <div className={styles.footHold}>
             <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
-            {isEdit && (
+            {/* Not under a place, a time or a setting opened by itself: a choice there closes it (S31: the list has the room). */}
+            {isEdit && !sub && (
               <div className={styles.footGhost} aria-hidden="true">
                 <span className={styles.ghostHead} />
                 <span className={cx(text.m, styles.ghostLine)}>&nbsp;</span>

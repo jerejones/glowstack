@@ -2380,6 +2380,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/setting?name=palette');
       await within(page, 'the palette list in the panel', page.locator('[data-panel="settings"]').getByText('Its first color', { exact: true }).waitFor());
       assert.equal(await page.locator('[data-panel="settings"]').getByText(/^\* /).count(), 0, 'no palette named with "* "');
+      // S31 (FX2): choosing where: zones with their places under them, narrowed by typing.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/place');
+      const findPlace = page.locator('[data-place-choice]').getByLabel('Find a place');
+      await within(page, 'the place list with its filter', findPlace.waitFor());
+      const allPlaces = await page.locator('[data-place-choice] [role="radio"], [data-place-choice] button').count();
+      await findPlace.fill('gate');
+      await within(page, 'the list narrowed', page.waitForFunction((n) => { const r = document.querySelectorAll('[data-place-choice] [role="radio"], [data-place-choice] button'); return r.length > 0 && r.length < n; }, allPlaces));
+      assert.ok((await page.locator('[data-place-choice]').innerText()).toLowerCase().includes('gate'), 'what is left fits the word');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
       await page.waitForSelector('[data-panel="looks"]');
 
