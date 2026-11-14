@@ -32,7 +32,8 @@ import { Switch } from '../kit/Switch.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { useSetting } from '../kit/useSetting.ts';
 import {
-  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, saveOf, SCHEDULE, skipWords, statusOf,
+  WAITING,
+  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, runWords, saveOf, SCHEDULE, statusOf, wall,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
 import { failed } from './useMoveSender.ts';
@@ -171,13 +172,17 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
     });
   };
   const run = t ? night?.runs?.find((r) => r.timed === t.id) : undefined;
-  const status = t && night ? statusOf(t, run, house, night, now, z) : null;
+  const located = !!topic.location;
+  const status = t && night ? statusOf(t, run, house, night, now, z, located) : null;
   const onNow = run?.status === 'on' && run.start && run.end;
   const sameMinute = run?.start && night ? marksOf(night.automation ?? [], z).find((m) => Math.abs(m.at - Date.parse(run.start!)) < 60_000) : undefined;
   const sunset = form.startKind === 'sunset';
-  const noLocation = sunset && !topic.location;
+  // Every sentence about when it runs, from one function (WS42): waiting with no location, else the check's.
+  const today = wall(now, z);
+  const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`, days: 365 }, now, z);
+  const noLocation = words.waiting;
   return (
-    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id}>
+    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'}>
       <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
       {gone && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
@@ -227,7 +232,12 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
           </ButtonRow>
         </div>
       )}
-      {noLocation && <p className={cx(text.m, styles.warnLine)}>Waiting: no location. {SCHEDULE.noLocation}.</p>}
+      {noLocation && (
+        <div className={cx(text.m, styles.warnLine)} data-waiting>
+          <p>{WAITING}. {SCHEDULE.noLocation}.</p>
+          <Button tone="quiet" size="sm" opens="editor" onPress={() => setPanel({ kind: 'locate' })}>Set where the house is</Button>
+        </div>
+      )}
       <div className={styles.daysField}>
         <div className={styles.daysHead}>
           <span className={cx(text.m, styles.fieldName)}>Days</span>
@@ -297,8 +307,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
                 </Button>
               )}
             </ButtonRow>
-            {!problem && check?.first?.start && <p className={cx(text.m, styles.note)} data-first-runs>First runs {whenOf(Date.parse(check.first.start), now, z)}</p>}
-            {!problem && skipWords(check?.skips ?? []) && <p className={cx(text.m, styles.note)}>{skipWords(check?.skips ?? [])}</p>}
+            {!problem && words.waiting && <p className={cx(text.m, styles.note)} data-run-words="waiting">{WAITING}: it starts once the house’s location is set, as sunset is worked out from it.</p>}
+            {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs>{words.first}</p>}
+            {!problem && check && words.skips && <p className={cx(text.m, styles.note)} data-run-words="skips">{words.skips}</p>}
             {t && onNow && <p className={cx(text.m, styles.note)}>{SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}</p>}
           </>
         )}

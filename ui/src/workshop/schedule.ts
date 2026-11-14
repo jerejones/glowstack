@@ -327,14 +327,15 @@ export interface Status {
  * run; Switched off; Missed; Waiting: no location. From its run on the page (the record for what ran) and the
  * house topic's look for one that is on.
  */
-export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Status {
-  const s = statusWords(t, run, house, night, now, zone);
+export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located = true): Status {
+  const s = statusWords(t, run, house, night, now, zone, located);
   return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s };
 }
 
-function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Omit<Status, 'heading'> {
+function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone, located: boolean): Omit<Status, 'heading'> {
   if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
-  if (run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: 'Waiting: no location', warn: true, detail: t.problem ?? null };
+  // Tied to sunset with no location (WS42, runWords's rule): it waits, and nothing is said of when it runs.
+  if (waitsForLocation(t.start, located) || run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: WAITING, warn: true, detail: t.problem ?? null };
   if (run) {
     switch (run.status) {
       case 'on': {
@@ -517,14 +518,74 @@ export function formProblem(f: Form): string | null {
   return null;
 }
 
-/** skipWords is Save's line for the stretches a timed look does not run: "From Apr 27 to Aug 24 …, so it does not run then." */
-export function skipWords(skips: readonly { from: string; to: string; why: string }[]): string | null {
-  if (skips.length === 0) return null;
-  const d = (s: string) => {
-    const w = dateWords(s);
-    return `${w.month} ${w.day}`;
-  };
-  return skips.map((k) => (k.from === k.to ? `On ${d(k.from)}` : `From ${d(k.from)} to ${d(k.to)}`) + ` ${k.why}`).join('. ') + ', so it does not run then.';
+/**
+ * waitsForLocation says whether a timed look's start is tied to sunset at a house whose location is not set (FX3c,
+ * WS42): it waits, and nothing is said about when it runs, on any day.
+ */
+export function waitsForLocation(start: { sunset?: number | null | undefined }, located: boolean): boolean {
+  return start.sunset !== undefined && start.sunset !== null && !located;
+}
+
+/** WAITING is what a timed look tied to sunset says while the house's location is not set (the design's words). */
+export const WAITING = 'Waiting: no location';
+
+/** A stretch of days a timed look does not run, as the server's check gives it: its first and last date, and why. */
+export interface Skip {
+  from: string;
+  to: string;
+  /** The reason alone ("sunset is not before 8:00 pm"), no dates. */
+  why: string;
+}
+
+/** What is known of when a timed look runs: its start, whether the house's location is set, and the server's check. */
+export interface RunFacts {
+  start: { sunset?: number | null | undefined; at?: string | null | undefined };
+  located: boolean;
+  /** Its first run's start, or none. */
+  first: string | null | undefined;
+  skips: readonly Skip[];
+  /** The house's date the check looked ahead from, and how many days it looked (a year). */
+  from: string;
+  days: number;
+}
+
+/** What the page says of when a timed look runs: waiting, its first run, and the dates it does not run. */
+export interface RunWords {
+  /** Tied to sunset with no location: the only thing said (WAITING). */
+  waiting: boolean;
+  first: string | null;
+  skips: string | null;
+}
+
+/** A date as the page writes it ("Apr 27"), with its year where a sentence's dates are in two years. */
+const dayWords = (date: string, year: boolean) => {
+  const w = dateWords(date);
+  return year ? `${w.month} ${w.day}, ${date.slice(0, 4)}` : `${w.month} ${w.day}`;
+};
+
+/**
+ * runWords is every sentence about when a timed look runs (FX3c, WS42), so the panel, the list and Save cannot
+ * disagree: with a start tied to sunset and no location, it waits and nothing else is said (no date, no time). A
+ * stretch it does not run is written only when it is one: its first date not after its last, within the days the
+ * check looked at; a stretch across a new year gives both years. One that runs on every day it is set for, and one
+ * that never runs in the year ahead, each have a sentence of their own.
+ */
+export function runWords(f: RunFacts, now: number, zone: Zone): RunWords {
+  if (waitsForLocation(f.start, f.located)) return { waiting: true, first: null, skips: null };
+  const first = f.first ? `First runs ${whenOf(Date.parse(f.first), now, zone)}` : null;
+  const last = addDays(f.from, f.days - 1);
+  const real = f.skips.filter((k) => k.from <= k.to && k.from >= f.from && k.to <= last);
+  if (!f.first) {
+    const why = real[0]?.why ?? f.skips[0]?.why;
+    return { waiting: false, first: null, skips: why ? `It does not run on any of its days in the year ahead: ${why}.` : 'It does not run on any of its days in the year ahead.' };
+  }
+  if (real.length === 0) return { waiting: false, first, skips: 'It runs on every day it is set for.' };
+  const said = real.map((k) => {
+    const years = k.from.slice(0, 4) !== k.to.slice(0, 4);
+    const span = k.from === k.to ? `On ${dayWords(k.from, false)}` : `From ${dayWords(k.from, years)} to ${dayWords(k.to, years)}`;
+    return `${span} ${k.why}, so it does not run then.`;
+  });
+  return { waiting: false, first, skips: said.join(' ') };
 }
 
 export const SCHEDULE = {

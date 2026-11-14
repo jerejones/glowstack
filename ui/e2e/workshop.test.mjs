@@ -1169,7 +1169,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'when it first runs, in the server’s clock', ed.locator('[data-first-runs]').filter({ hasText: /^First runs (\w{3}(, \w{3} \d+)? at )?6:00 pm$/ }).waitFor());
       await ed.getByRole('button', { name: 'Save' }).click();
       const sunset = await add('aurora-drift', 'yard', async (e) => e.getByLabel('Starts').selectOption('sunset:0'));
+      // FX3c, WS42: with no location, nothing on the page states or implies a time of sunset. The panel's foot, once
+      // the server's check has answered: "Waiting: no location", no first run, no dates; and the way to set it.
+      await within(page, 'the check answered', page.locator('[data-timed-editor=":new"][data-checked="yes"]').waitFor());
+      assert.match(await sunset.locator('[data-run-words="waiting"]').innerText(), /^Waiting: no location/);
+      assert.equal(await sunset.locator('[data-first-runs], [data-run-words="skips"]').count(), 0, 'no first run and no dates');
+      assert.doesNotMatch(await sunset.innerText(), /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d+\b/, 'no date anywhere in the panel');
+      assert.equal(await sunset.locator('[data-waiting]').getByRole('button', { name: 'Set where the house is' }).count(), 1);
       await sunset.getByRole('button', { name: 'Save' }).click();
+      const waits = page.locator('[data-timed]').filter({ has: page.locator('[data-status]', { hasText: 'Waiting: no location' }) });
+      await within(page, 'the list says it waits', waits.first().waitFor());
+      const waiting = await waits.first().getAttribute('data-timed');
+      assert.equal(await page.locator(`[data-bar="${waiting}"]`).count(), 0, 'no bar at a guessed time');
       const facts = page.locator('[data-panel-status]');
       await within(page, 'the waiting timed look’s panel', facts.filter({ hasText: 'Waiting: no location' }).waitFor());
       assert.match(await facts.innerText(), /^What it is doing\nWaiting: no location/);
@@ -1185,6 +1196,20 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await form.getByRole('button', { name: 'Save' }).click();
       await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
       assert.equal(await offer.count(), 0, 'the offer is gone');
+      // WS42, located: a start at sunset ending at 8:00 pm writes its first run and the summer it misses, the range
+      // in the clock's words, its first date not after its last.
+      const summer = await add('aurora-drift', 'porch', async (e) => {
+        await e.getByLabel('Starts').selectOption('sunset:0');
+        await e.getByLabel('Ends').selectOption('at');
+        await e.getByRole('textbox', { name: 'Until' }).fill('20:00');
+      });
+      await within(page, 'its first run', summer.locator('[data-first-runs]').waitFor());
+      const range = await summer.locator('[data-run-words="skips"]').innerText();
+      const m = /^From (\w{3}) (\d+)(?:, (\d{4}))? to (\w{3}) (\d+)(?:, (\d{4}))? sunset is not before 8:00 pm, so it does not run then\.$/.exec(range);
+      assert.ok(m, `the range in the clock's words: ${range}`);
+      const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const day = (mo, d, y) => (Number(y ?? 0) * 12 + MONTH.indexOf(mo)) * 32 + Number(d);
+      assert.ok(day(m[1], m[2], m[3]) <= day(m[4], m[5], m[6]), `its first date is not after its last: ${range}`);
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();

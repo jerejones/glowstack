@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
 import {
   addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
-  rowFor, saveOf, skipWords, statusOf, timesOf, wall, whenOf,
+  rowFor, runWords, saveOf, statusOf, timesOf, wall, whenOf,
 } from './schedule.ts';
 
 // A made-up site's clock: the large fictional site's zone (52° N, 5° E).
@@ -192,8 +192,6 @@ test('Save is disabled with the reason until the timed look can be saved', () =>
   assert.equal(formProblem({ ...f, look: 'x', endKind: 'for', length: 24 * 60 }), 'A length is under 24 hours');
   assert.equal(formProblem({ ...f, look: 'x', startKind: 'at', startAt: '22:00', endAt: '22:00' }), 'It needs to end at a different time');
   assert.equal(formProblem({ ...f, look: 'x' }), null);
-  assert.equal(skipWords([{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }]), 'From Apr 27 to Aug 24 sunset is not before 8:00 pm, so it does not run then.');
-  assert.equal(skipWords([]), null);
 });
 
 test('review 1, M6: the panel’s heading is “On now” only for a run that is on', () => {
@@ -294,4 +292,40 @@ test('WP18b: the test seam’s fixed now, read from its words', async () => {
   assert.equal(pinnedNow({ from: 'from', minutes: 60 }, night), Date.parse('2026-11-10T13:00:00+01:00'));
   assert.equal(pinnedNow({ from: 'sunset', minutes: -20 }, night), Date.parse('2026-11-10T16:30:00+01:00'));
   assert.equal(pinnedNow({ from: 'sunset', minutes: 0 }, { from: night.from, sunset: null }), null);
+});
+
+// FX3c, WS42: every sentence about when a timed look runs, from one function of its start, the location (or none),
+// the server's check and the house's clock, read on the test's clock (a made-up afternoon at the fictional site).
+test('WS42: when a timed look runs, said one way, never a backward range, nothing about sunset with no location', () => {
+  const now = at('2026-11-14T15:00:00+01:00');
+  const from = '2026-11-14';
+  const sunset = { sunset: 0 };
+  const clock = { at: '18:00' };
+  const first = '2026-11-14T16:41:00+01:00';
+  const later = (o: Partial<Parameters<typeof runWords>[0]>) => runWords({ start: sunset, located: true, first, skips: [], from, days: 365, ...o }, now, Z);
+  const table: [string, ReturnType<typeof runWords>, ReturnType<typeof runWords>][] = [
+    // No location: a start at sunset waits, and nothing else is said, whatever the check would say.
+    ['no location, sunset', later({ located: false, first: null, skips: [{ from, to: '2027-11-13', why: 'Glowstack doesn’t know where the house is' }] }), { waiting: true, first: null, skips: null }],
+    ['no location, a time of day', later({ start: clock, located: false, first: '2026-11-14T18:00:00+01:00' }), { waiting: false, first: 'First runs 6:00 pm', skips: 'It runs on every day it is set for.' }],
+    // A location, and it runs on every day it is set for.
+    ['every day', later({}), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
+    // It misses a stretch of the year: its dates, first before last.
+    ['a summer missed', later({ skips: [{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'From Apr 27 to Aug 24 sunset is not before 8:00 pm, so it does not run then.' }],
+    // Across a new year: both years.
+    ['across a new year', later({ skips: [{ from: '2026-12-20', to: '2027-01-04', why: 'sunset is not before 4:30 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'From Dec 20, 2026 to Jan 4, 2027 sunset is not before 4:30 pm, so it does not run then.' }],
+    // The two nights the clocks change.
+    ['the clock changes', later({ start: { at: '02:30' }, first: '2026-11-15T02:30:00+01:00', skips: [{ from: '2027-03-28', to: '2027-03-28', why: 'a clock change makes its start and end the same moment' }, { from: '2027-10-31', to: '2027-10-31', why: 'a clock change makes its start and end the same moment' }] }), { waiting: false, first: 'First runs Sun at 2:30 am', skips: 'On Mar 28 a clock change makes its start and end the same moment, so it does not run then. On Oct 31 a clock change makes its start and end the same moment, so it does not run then.' }],
+    // Never in the year ahead: its own sentence, no range.
+    ['never', later({ first: null, skips: [{ from, to: '2027-11-13', why: 'sunset is not before 3:00 pm' }] }), { waiting: false, first: null, skips: 'It does not run on any of its days in the year ahead: sunset is not before 3:00 pm.' }],
+    // A range that ends before it begins, or lies outside the year looked at, is never written.
+    ['backward', later({ skips: [{ from, to: '2026-11-13', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
+    ['outside the year', later({ skips: [{ from: '2027-12-01', to: '2027-12-03', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
+  ];
+  for (const [name, got, want] of table) assert.deepEqual(got, want, name);
+});
+
+test('WS42: the list says a timed look tied to sunset waits while no location is set, whatever its run says', () => {
+  const t = { id: 't1', on: true, start: { sunset: 0 }, end: { at: '22:00' }, problem: null, next: { start: '2026-11-14T16:41:00+01:00' }, armed: '2026-11-01T12:00:00+01:00' } as unknown as TimedLook;
+  assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z, false).words, 'Waiting: no location');
+  assert.notEqual(statusOf(t, undefined, [], NIGHT, NOW, Z, true).words, 'Waiting: no location');
 });

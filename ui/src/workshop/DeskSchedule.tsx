@@ -241,7 +241,7 @@ export default function DeskSchedule({ title, date: asked = null }: { title: str
   const choose = (id: string) => setPanel(chosenId === id ? null : { kind: 'timed', id });
   const lanes = (row: string) => Math.max(1, ...bars.filter((b) => b.row === row).map((b) => b.lane + 1));
   const ordered = night ? listOrder(timed, night, z) : timed;
-  const statusFor = (t: TimedLook) => statusOf(t, night?.runs?.find((r) => r.timed === t.id), looks, night ?? topic.night, now, z);
+  const statusFor = (t: TimedLook) => statusOf(t, night?.runs?.find((r) => r.timed === t.id), looks, night ?? topic.night, now, z, !!topic.location);
   const missedOnPage = bars.some((b) => b.kind === 'missed');
   const offOnPage = bars.some((b) => b.kind === 'off');
 
