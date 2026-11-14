@@ -374,6 +374,9 @@ func (u *ui) rehearsalTopic(s *session) *RehearsalState {
 	}
 	out.Show = r.show
 	_, _, _, problem := u.built(s, r)
+	r.mu.Lock()
+	out.Version = r.version
+	r.mu.Unlock()
 	out.Problem = problem
 	pos := u.rehearsalAt(s, r)
 	if !math.IsInf(pos.length, 1) {
@@ -442,7 +445,7 @@ func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key s
 	if cp, bad := u.asHad(v, ed, key); bad != nil {
 		out.Draws = &ShowDraftProblem{Text: bad.Text}
 	} else {
-		out.Length = u.showLength(cp, spec)
+		out.Length, out.Drawn = u.showLength(cp, spec), cp.Version
 	}
 	id := effectID(key)
 	for _, inner := range effects.ShowClosure(all, id) {

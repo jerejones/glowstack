@@ -455,6 +455,12 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &ErrorDetail{Code: "unsaved", Text: joinAnd(changed) + " " + map[bool]string{true: "has", false: "have"}[len(changed) == 1] +
 				" changes not kept on this screen, so nothing was put on.", Fix: "Save the changes first, or throw them away."}
 		}
+		// And what this screen draws for it is the version named: never a
+		// version it doesn't rehearse (ShowView.Drawn).
+		if effects.ShowVersion(overlay(cfg, ed), c.Show) != c.Expect {
+			return CommandReply{}, &ErrorDetail{Code: "unsaved", Text: "This screen draws " + showName(s) + " differently from the version named, so nothing was put on.",
+				Fix: "Look at it again, and press again if you still want it."}
+		}
 	}
 	if def, ok := u.app.Effects.Get(c.Show); !ok || def.Version != cp.Version {
 		return CommandReply{}, &ErrorDetail{Code: "unplayable", Text: showName(s) + " can't be played as it is.", Fix: "Open it and look at what it says."}

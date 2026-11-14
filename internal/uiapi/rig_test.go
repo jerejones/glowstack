@@ -328,10 +328,12 @@ type client struct {
 	frames []received[[]byte]
 	closed error
 	pongs  []PongMessage
-	// pongFrames is, for each pong, how many frames had arrived before it.
-	pongFrames []int
-	ack        bool // acknowledge each frame
-	wake       chan struct{}
+	// pongFrames is, for each pong, how many frames had arrived before it;
+	// watchFrames, for each watching message, likewise.
+	pongFrames  []int
+	watchFrames []int
+	ack         bool // acknowledge each frame
+	wake        chan struct{}
 }
 
 type received[T any] struct {
@@ -407,6 +409,7 @@ func dialClientWith(t *testing.T, url string, opts *websocket.DialOptions) (*cli
 				var m WatchingMessage
 				_ = json.Unmarshal(b, &m)
 				c.watch = append(c.watch, m)
+				c.watchFrames = append(c.watchFrames, len(c.frames))
 			default:
 				t.Errorf("unknown message %s", b)
 			}

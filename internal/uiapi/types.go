@@ -2471,6 +2471,16 @@ type ShowView struct {
 	Acts  []ShowViewAct  `json:"acts"`
 	Cues  []ShowViewCue  `json:"cues"`
 	Saved *ShowSavedInfo `json:"saved"`
+	// Drawn names what this screen draws for the show (its rehearsal
+	// feed): the show with every show inside it, as this screen has them
+	// (its drafts in place of the library's); "" when it can't be drawn.
+	// It equals Saved.Version exactly when what this screen draws is what
+	// show.put_on of that version would put on: a screen names in
+	// show.put_on only a Saved.Version equal to Drawn, and the server
+	// refuses one this screen doesn't draw ("unsaved"). Moved says the
+	// library moved under a draft; Drawn follows the library at once
+	// where this screen has no draft.
+	Drawn string `json:"drawn"`
 	// Draws is why it can't be drawn as it is; null when it can.
 	Draws *ShowDraftProblem `json:"problem"`
 	// Contains are the shows it plays as cues, at any depth, and In the
@@ -2555,6 +2565,9 @@ type RehearsalState struct {
 	Clock   RehearsalClock `json:"clock"`
 	// Length is the show's length as it plays (0 for one that never ends).
 	Length float64 `json:"length"`
+	// Version names what the rehearsal draws (ShowView.Drawn of its show,
+	// as it was when the rehearsal was last drawn); "" when it can't be.
+	Version string `json:"version"`
 	// Problem is why the show can't be drawn as this screen has it, "" when
 	// it can.
 	Problem string `json:"problem,omitempty"`

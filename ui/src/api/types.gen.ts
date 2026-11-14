@@ -1069,6 +1069,7 @@ export interface ShowView {
   acts: ShowViewAct[] | null;
   cues: ShowViewCue[] | null;
   saved: ShowSavedInfo | null;
+  drawn: string;
   problem: ShowDraftProblem | null;
   contains: string[] | null;
   in: string[] | null;
@@ -1363,6 +1364,7 @@ export interface RehearsalState {
   too_many?: string;
   clock: RehearsalClock;
   length: number;
+  version: string;
   problem?: string;
 }
 
