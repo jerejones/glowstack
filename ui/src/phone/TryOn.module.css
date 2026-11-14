@@ -7,7 +7,6 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding-bottom: var(--space-16);
 }
 
 /* The X at the left, "Not on the house yet" centered in cool capitals. */
@@ -152,12 +151,20 @@
 }
 
 /* The lines and buttons at the end, in thumb reach. */
+/* The foot: Put on the house, its menu and what is said of them stay in view wherever the page is scrolled
+   (FX1, D7), held to the bottom of the screen above the safe area. Sticky, not fixed: at the end of the page it
+   sits in its own place below the sentences, so it never covers the last of what is being changed. */
 .end {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
   margin-top: auto;
-  padding: var(--space-20) var(--space-16) 0;
+  padding: var(--space-12) var(--space-16) max(var(--space-12), env(safe-area-inset-bottom));
+  background: var(--bg);
+  box-shadow: 0 -1px 0 var(--line);
 }
 
 /* The amber line (kit's warn notice colors): its words, the raise on its own row, then what it sets. */

@@ -253,20 +253,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('canvas').waitFor({ state: 'attached' });
       assert.deepEqual(await touchActions(page), ['<button> "Hold to see what\'s on now": none', "a range's grip: pan-y", "the house's canvas: none"], 'touch-action on the try-on, as computed');
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+      // Put on the house and its menu stay in view wherever the page is scrolled (FX1, D7), as laid out at 390 by 844.
+      const inView = () => page.evaluate(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Put on the house');
+        const m = document.querySelector('[aria-label="More ways to put it on"]');
+        return [b, m].map((e) => { const r = e?.getBoundingClientRect(); return r ? r.top >= 0 && r.bottom <= innerHeight : false; });
+      });
+      for (const to of [0, 1e6]) {
+        await page.evaluate((y) => scrollTo(0, y), to);
+        assert.deepEqual(await inView(), [true, true], `Put on and its menu in view, scrolled to ${to ? 'the end' : 'the top'} (${JSON.stringify(page.viewportSize())})`);
+      }
+      await page.evaluate(() => scrollTo(0, 0));
       // the place, from the list of places: a strip first, then the list reopened on it opens the place
       // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's eave
       await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       await live(page);
       await page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
+      // Choosing completes the choice (FX1, D8): the list closes itself, back at the try-on.
       await sends(page, () => page.getByRole('button', { name: /^Tower/ }).click({ timeout: 2_000 }), 'a strip was sent');
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await page.waitForURL(/\/try$/);
       await reach(page, () => page.getByRole('button', { name: /^Tower/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Tower' });
       await chosenStrip.waitFor();
       assert.notEqual(await page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
       assert.ok(await chosenStrip.isVisible(), 'the chosen strip is on screen');
       await sends(page, () => page.getByRole('button', { name: /^Shed eave/ }).click({ timeout: 2_000 }), 'the place was sent');
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await page.waitForURL(/\/try$/);
       // the time, refused once: the refusal is shown and the sentence is the server's; then taken
       const refuse = { refuse: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } };
       await commandAnswer(page, 'tryon.change', refuse);
@@ -2063,8 +2075,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: /Change where it is/ }).click();
       assert.equal(await page.getByText('Trying on · this screen only').count(), 0, 'the list that moves real light has no cool line');
       await page.getByRole('textbox', { name: /Search places/ }).fill('Porch');
+      // Choosing a place completes the choice (FX1, D8): back at Adjust, with no Close to find.
       await answered(() => page.getByRole('button', { name: /^Porch\b/ }).first().click());
-      await page.getByRole('button', { name: 'Close' }).first().click();
       await onAdjust(id);
       await page.getByRole('button', { name: /^Stays on/ }).click();
       await answered(() => page.getByRole('radio', { name: 'For 1 hour from now' }).click());
