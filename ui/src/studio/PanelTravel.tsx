@@ -50,6 +50,8 @@ export interface PanelTravelProps {
   set: EditSet;
   /** The try-on's version as shown, which Save names (decision 19). */
   version: string;
+  /** Why the travel's last change was not done (the panel's sender's line for `mapping`), or none. */
+  refused?: string | undefined;
   disabled: string | null;
   /** The house's overlay and what the picture can be asked (null until the picture is drawn). */
   house: { el: HTMLElement | null; stage: StageAPI | null };
@@ -59,7 +61,7 @@ export interface PanelTravelProps {
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, values, effective, item, show, set, version, disabled, house, subject, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, values, effective, item, show, set, version, refused, disabled, house, subject, onChoose }: PanelTravelProps) {
   const edits = useEdits();
   const lock = useLock();
   const [naming, setNaming] = useState<string | null>(null);
@@ -120,6 +122,13 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
           if (pick && pick.id !== t.saved?.id) set({ mapping: pick.id }, true);
         }}
       />
+      {/* A handle's change, or a tile's, refused: said here, with its fix, as the panel's other refusals are (review 3,
+          M3); the handle shows the server's travel again, and a later change that is done clears this. */}
+      {refused && (
+        <p className={cx(text.m, styles.error, styles.travelError)} role="alert" data-travel-refused>
+          {refused}
+        </p>
+      )}
       {t.moved && (
         <div className={styles.travelMoved} data-travel-moved>
           <p className={cx(text.m, styles.line)}>{WORDS.movedHere}</p>

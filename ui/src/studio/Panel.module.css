@@ -268,3 +268,8 @@
   gap: var(--space-8);
   align-self: stretch;
 }
+
+/* A travel's refusal, under its tiles, inside the group's own margin. */
+.travelError {
+  margin: var(--space-8) 0 0;
+}

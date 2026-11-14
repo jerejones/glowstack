@@ -2618,6 +2618,16 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, before)
       ).jsonValue();
       assert.ok(turned, 'turned, the pin is still on its point');
+      // A handle's change refused (review 3, M3): said under Travels, with its fix; the pin stays at the server's travel;
+      // the next change that is done clears it.
+      const startWords = await pin.getAttribute('aria-valuetext');
+      await commandAnswer(page, 'tryon.change', { refuse: { code: 'busy', text: 'This travel can\'t be changed now.', fix: 'Choose another point.' } });
+      await pin.focus();
+      await page.keyboard.press('ArrowRight');
+      const refusal = page.locator('[data-setting="mapping"] [data-travel-refused][role="alert"]');
+      await refusal.waitFor();
+      assert.equal(await refusal.innerText(), 'This travel can\'t be changed now. Choose another point.');
+      await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, startWords);
       // A key moves the pin, and the try-on follows: its travel is its own now, not saved, and the panel says so.
       const center = () => page.evaluate(() => JSON.stringify(window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.center ?? null));
       await pin.focus();
@@ -2629,6 +2639,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
       await page.locator('[data-travel-moved]').waitFor();
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved on this screen only');
+      assert.equal(await refusal.count(), 0, 'a change that was done cleared the refusal');
       // A drag moves it too, through its press (claimed at the grip's own pointer-down). Its first change's answer is
       // held (review 3, M2): with it unanswered and the released value waiting behind it, Save this travel is disabled,
       // with its reason; answered, it is pressable once the released value is answered and shown.
@@ -2699,7 +2710,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const phonePage = await phoneCtx.newPage();
       await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
       await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
-      assert.deepEqual(seen.errors, [], 'no error on the desk');
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the desk but the planted refusal');
     } finally {
       await ctx.close();
       await phoneCtx.close();

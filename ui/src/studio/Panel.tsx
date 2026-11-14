@@ -302,6 +302,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               show={pattern?.show === true}
               set={set}
               version={tryon?.version ?? ''}
+              refused={lines.errors.mapping}
               disabled={controlsWait}
               house={houseAt}
               subject={subjectKey(subject) ?? ''}
