@@ -754,6 +754,9 @@ export async function holdAnswer(page, pattern, { times = 1 } = {}) {
  *                                   or (hold) on release()
  *   { lost: true }                  the server does it; the page's request fails: an answer that never arrives
  *   { unsent: true }                the request fails before the server sees it
+ *   { unsent: true, hold: true }    the request waits, unsent, and fails on release(): the server never sees it, so
+ *                                   it is never late there (the window before a command reaches its server: K2b
+ *                                   review 1, S2)
  * Resolves to { arrived, release, stop }, as holdAnswer's.
  */
 export async function commandAnswer(page, name, form, { times = 1 } = {}) {
@@ -803,6 +806,13 @@ async function intercept(page, pattern, form, times) {
   const held = [];
   let releasing = null;
   const handler = async (route) => {
+    if (form.unsent && form.hold) {
+      first();
+      const fail = () => route.abort('failed');
+      if (releasing) await fail();
+      else held.push(fail);
+      return;
+    }
     if (form.unsent) {
       first();
       await route.abort('failed');

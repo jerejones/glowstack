@@ -52,6 +52,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, guard } = useGated(gate);
+  const action = report('action', onAction);
   return (
     <Guarded guard={guard}>
     <MenuTrigger>
@@ -59,7 +60,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
-          <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => report(onAction)(String(k))}>
+          <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => action(String(k))}>
             {m.items.map(({ action: a, line }) => (
               <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label}>
                 {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
@@ -93,6 +94,9 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
 export function AnchoredMenu({ label, title, actions, onAction, onClose, anchor, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; onClose: () => void; anchor: RefObject<Element | null> }) {
   const m = menuOf(actions);
   const { report, guard, inert } = useGated(gate);
+  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  const close = report('close', onClose);
+  const action = report('action', onAction);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -109,13 +113,13 @@ export function AnchoredMenu({ label, title, actions, onAction, onClose, anchor,
   };
   return (
     <Guarded guard={guard}>
-      <Popover triggerRef={anchor} isOpen onOpenChange={(open) => !open && report(onClose)()} className={cx(styles.popover, styles.wide)} placement="bottom start" offset={6} shouldFlip data-row-menu-open>
+      <Popover triggerRef={anchor} isOpen onOpenChange={(open) => !open && close()} className={cx(styles.popover, styles.wide)} placement="bottom start" offset={6} shouldFlip data-row-menu-open>
         <Dialog aria-label={label} className={cx(styles.anchored)}>
           <GateRegion>
             {title && <p className={cx(styles.menuTitle)}>{title}</p>}
             <div ref={list} role="group" aria-label={label} className={cx(styles.menu)} onKeyDown={arrows}>
               {m.items.map(({ action: a, line }) => (
-                <button key={a.id} type="button" className={cx(styles.item)} disabled={inert || !!a.disabled} data-action={a.id} onClick={report(() => onAction(a.id))}>
+                <button key={a.id} type="button" className={cx(styles.item)} disabled={inert || !!a.disabled} data-action={a.id} onClick={() => action(a.id)}>
                   {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
                   <span className={cx(styles.itemWords)}>
                     <span className={cx(styles.itemName)}>{a.label}</span>

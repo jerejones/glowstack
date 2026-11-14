@@ -1324,6 +1324,40 @@ export function guardProblems(file: string, source: string, gated?: ReadonlySet<
         const take = unwrap(list(call, 'arguments')[2]);
         return !!(take && (gateProp(take, 'take') || (take.kind === K.Identifier && takes.has(t.decl(take)!))));
       };
+      // Each report made in the control's render, under a name used once (shown.ts: what a render reports is its own
+      // record, shown from its commit and kept at a press's down; a report made inside a function would be made at
+      // an event, in no render, so no press could have gone down on it). The name is a string written there.
+      const named = new Map<Node, Set<string>>();
+      for (const n of within(t, fn)) {
+        if (n.kind !== K.CallExpression) continue;
+        const callee = unwrap(field(n, 'expression'));
+        const viaObj = gateProp(callee, 'report');
+        const dd = callee?.kind === K.Identifier ? t.decl(callee) : null;
+        const owner = viaObj ?? (dd && reports.has(dd) ? dd : null);
+        if (!owner) continue;
+        const nameArg = unwrap(list(n, 'arguments')[0]);
+        const label = nameArg && (nameArg.kind === K.StringLiteral || nameArg.kind === K.NoSubstitutionTemplateLiteral) ? str(nameArg) : null;
+        if (label === null) at(n, `${name}: a report names its handler with a string written there (report('press', onPress)), so a press can be matched to what it went down on`);
+        // Inside a function, unless that function is a Reasoned's children (it draws the control, called in the
+        // render). A row's function in a .map is not one: its rows would each write the one name over the others.
+        const drawsInRender = (a: Node) => {
+          const x = a.parent?.kind === K.ParenthesizedExpression ? a.parent : a;
+          const jx = x.parent;
+          const el = jx?.kind === K.JsxExpression ? jx.parent : undefined;
+          return el?.kind === K.JsxElement && tagOf(field(el, 'openingElement')!) === 'Reasoned';
+        };
+        let inFn = false;
+        for (let a = n.parent; a && a !== fn; a = a.parent) {
+          if ((a.kind === K.ArrowFunction || a.kind === K.FunctionExpression || a.kind === K.FunctionDeclaration || a.kind === K.MethodDeclaration) && !drawsInRender(a)) inFn = true;
+        }
+        if (inFn) at(n, `${name}: report(${label ? `'${label}'` : '…'}) is made inside a function, at an event, in no render: make it in the render (const ${label ?? 'it'} = report(…)) and call that`);
+        if (label !== null) {
+          const seenNames = named.get(owner) ?? new Set<string>();
+          if (seenNames.has(label)) at(n, `${name}: report('${label}') is made twice: each handler a control reports has a name of its own`);
+          seenNames.add(label);
+          named.set(owner, seenNames);
+        }
+      }
       for (const cbEl of callbacks) {
         const cb = idText(field(cbEl, 'name')) ?? '';
         if (STAYS_LIVE[`${name}.${cb}`]) continue;

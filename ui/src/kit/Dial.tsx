@@ -83,12 +83,13 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
     },
   });
 
+  const complete = report('complete', (v: number) => setting?.complete(v));
   const key = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 15, PageDown: -15 }[e.key];
     const next = e.key === 'Home' ? 0 : step !== undefined ? wrap(deg + step) : null;
     if (next === null) return;
     e.preventDefault();
-    report(() => setting?.complete(next))();
+    complete(next);
   };
 
   if (typing)
@@ -104,7 +105,7 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
           if (n < 0 || n > 359) return { error: 'From 0 to 359' };
           return { value: n };
         }}
-        onApply={report((n: number) => {
+        onApply={report('typed', (n: number) => {
           setting?.complete(n);
           setTyping(false);
         })}
