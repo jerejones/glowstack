@@ -74,6 +74,7 @@ import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
 import { afterTakeOff } from './tookOff.ts';
+import { LightCard } from './LightCard.tsx';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -581,10 +582,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const show = waiting && !holding ? 'mine' : 'house';
   const cap = holdHint(st.where, { ...context, holding: st.holding });
   const panelOpen = subject !== null && site !== null;
+  // One light's card (D3a), at /light/{pixel}: in the right-hand panel, over the settings (kept, hidden), as the light path is.
+  const lightPixel = match.route.name === 'light' && /^\d+$/.test(match.params.pixel ?? '') ? Number(match.params.pixel) : null;
+  const over = whyQuery !== null || lightPixel !== null;
   // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
-  const sideOpen = panelOpen || whyQuery !== null;
+  const sideOpen = panelOpen || over;
   // Looks beside the panel while "Try another look with it" is open; it closes once nothing waits.
-  const adding = st.adding && waiting && whyQuery === null;
+  const adding = st.adding && waiting && !over;
   useEffect(() => {
     if (st.adding && !waiting) studio.setAdding(false);
   }, [st.adding, waiting]);
@@ -659,8 +663,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
             highlight={walkStrip?.place ?? highlight}
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
-            // A click on a strip chooses its place, as a click on the place's name over its column does (D3a).
+            // A click on a strip chooses its place, as a click on the place's name over its column does; pressed and held,
+            // that light's card (D3a, "pointing at a light for its card"), as the phone's press and hold opens its screen.
             onPick={(e) => {
+              if (e.hold) return navigate(pathTo('light', { pixel: String(e.pixel) }));
               const p = site && e.strip !== null ? placeFor(site, e.strip) : null;
               if (p) choosePlace(p);
             }}
@@ -681,18 +687,36 @@ export default function Studio({ match, title }: { match: Match; title: string }
         </div>
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
-          <div className={styles.right} hidden={bar.open || whyQuery !== null}>
+          <div className={styles.right} hidden={bar.open || over}>
             {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
             {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
                 look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
             <Subject {...panelSubject(subject)}>
-              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || whyQuery !== null ? null : overlay, stage: stageApi }} />
+              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} house={{ el: bar.open || over ? null : overlay, stage: stageApi }} />
             </Subject>
           </div>
         )}
         {whyQuery !== null && (
           <div className={styles.right} hidden={bar.open}>
             <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
+          </div>
+        )}
+        {lightPixel !== null && lookup && (
+          <div className={styles.right} hidden={bar.open}>
+            <LightCard
+              pixel={lightPixel}
+              site={site}
+              look={lookup}
+              house={house.looks ?? []}
+              mine={changing(mine?.tryon?.looks)}
+              dimmers={dimmers}
+              onChoose={(p) => {
+                studio.setPlace(p);
+                navigate(home(p));
+              }}
+              onWhy={(strip) => navigate(pathTo('why-strip', { strip }))}
+              onClose={() => closeTo(home(forPlace))}
+            />
           </div>
         )}
       </div>

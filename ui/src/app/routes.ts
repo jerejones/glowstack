@@ -87,7 +87,7 @@ export function tileOf(id: string): Tile | null {
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
   { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'later', phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for', 'add', 'swap'], optional: ['add', 'swap'], phoneShape: 'looks', deskShape: 'studio' },
   { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },

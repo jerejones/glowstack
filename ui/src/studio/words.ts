@@ -53,6 +53,7 @@ export const WORDS = {
   dimmersTitle: 'Dimmers',
   /** The light path at a desk (D3b). */
   whyTitle: 'Why is it dark?',
+  lightTitle: 'A light',
   whyGone: 'It ended or was taken off, so there is nothing to explain. The stack shows what is on now.',
   whyFailed: "The light path couldn't be read. It will be read again when the house changes.",
   why: 'Why?',

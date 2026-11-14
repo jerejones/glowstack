@@ -3172,6 +3172,19 @@ Numbered by slice, so slices built side by side never collide.
   the last ten minutes from the presence topic. A chosen row's panel shows
   the conflict notice (`app/Conflict.tsx`). Each look in Looks has a menu
   with the phone's actions (`studio/manageMenu.ts`, `app/LookDialogs.tsx`).
+- **WP9.9. One light's card at a desk** (`studio/LightCard.tsx`,
+  `studio/lightCard.ts`): `/light/{pixel}` is the studio's, in its
+  right-hand panel over the settings, as the light path is; a press and
+  hold on a light of the house opens it (a click still chooses the strip's
+  place). It says what is known of the light (`GET /lights/{pixel}`) and
+  what is on it by membership: the looks on the house whose place holds
+  it, top first, apart from the looks waiting on this screen, and its
+  dimmers' levels; never what it shows (decision 20). Why is it dark?
+  opens the light path for its strip; Choose chooses its place. Its words
+  are the desk's own (review 1, S1). The row's brightness strip steps a
+  tenth with Shift and an arrow (`kit/range.ts`'s `shiftStep`, a completed
+  step like the input's own; the key table's `ShiftArrow` column is the
+  control's everywhere; review 1, S2).
 
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,

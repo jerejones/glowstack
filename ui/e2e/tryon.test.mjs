@@ -2449,6 +2449,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
       await page.waitForFunction((l) => document.querySelector(`[data-panel="looks"] [data-look="${l}"]`)?.textContent?.includes('Renamed at the desk'), id);
 
+      // One light's card at a desk (review 1, S1): /light/{pixel} in the right-hand panel, what is known of the light
+      // and what is on it, by membership; Choose chooses its place.
+      const strip = site.strips.find((x) => x.last >= x.first && x.place);
+      const px = strip.reversed ? strip.last : strip.first; // its light 1
+      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-panel="light"] [data-light-on="house"]');
+      assert.equal(await page.locator('#light-title').textContent(), `${strip.name} · light 1`);
+      assert.match(await page.locator('[data-panel="light"] dl').textContent(), new RegExp(`${strip.name}, light 1 of`));
+      assert.equal(await page.locator('[data-light-dimmers]').textContent().then((t) => t.startsWith('The house at 100%')), true, 'its dimmers as they are');
+      assert.ok(!/shows/.test(await page.locator('[data-panel="light"]').textContent()), 'nothing of what will show');
+      await page.locator('[data-panel="light"]').getByRole('button', { name: /^Choose / }).click();
+      await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
+      const known = await (await fetch(`${gs.url}/api/ui/v1/lights/${px}`)).json();
+      assert.equal(new URL(page.url()).searchParams.get('for'), known.place, "the light's place chosen: Looks for it");
+
       assert.deepEqual(seen.errors, []);
     } finally {
       await ctx.close();
