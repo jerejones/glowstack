@@ -2830,8 +2830,17 @@ Numbered by slice, so slices built side by side never collide.
   a setting's queue never starts it. Until a change is made the edit sets
   nothing on its look (the server's `TryOnLook.sets`; the rest of it
   follows the house), so it is untouched: nothing waits to be put on,
-  the row is drawn as it was, and letting the row go drops it
-  (`dropEdit`). Every setting's change is `tryon.change` of the item
+  and the row is drawn as it was. That edit has one owner from the row's
+  opening to its end (`studio/rowEdits.ts`; its table is
+  `studio/rowEdit.ts`, unit-tested as a table): its start (answered or
+  not; a start whose answer was lost is never resent: the state, once
+  current, says), this screen's changes to it (noted as they are sent,
+  `studio/rowWork.ts`), and its drop. However the row ends (its close,
+  Escape, another row, the studio left), the owner drops the edit only
+  once it is in fact untouched, after everything this screen did to it
+  is answered: a change that went, or may have, keeps it (review 3, M2
+  and S1). A refused start is said once at the panel with Try again
+  (S2). Every setting's change is `tryon.change` of the item
   through the one sender (`api/sender.ts`): one queue per setting, paced
   while dragged, its end sent once, an abandoned gesture's unsent steps
   retired, the panel's leaving retiring what was not sent while an end
@@ -2885,7 +2894,7 @@ Numbered by slice, so slices built side by side never collide.
 - **WP8.8. The first load.** The studio's code is lazy from the desktop
   shell down, and three.js and the show editor stay out of the phone's
   first load. The first load is watched, not a limit (decision 23):
-  253.2 kB at WP8's tip. The phone's try-on bar is in it (a static
+  257.5 kB at WP8's tip (WP6's additions in it). The phone's try-on bar is in it (a static
   import in `phone/PhoneShell.tsx`). The phone's sheet frame
   (`kit/Sheet.tsx`) is not: it is `later()`'s, fetched when a sheet is
   first shown or when the page is idle, as `main` had it; while it is on

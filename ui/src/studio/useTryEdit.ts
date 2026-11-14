@@ -6,14 +6,14 @@
 // design's "A drag is an edit, and at a desk an edit is tried on first"):
 //
 //   - The panel's look is either a look being tried on (a try-on item) or
-//     a look that is on (a chosen row). Opening the panel on a look that is
-//     on starts its edit in this screen's try-on (startEdit: tryon.start,
-//     or tryon.add when something is already being tried on), a completed
-//     action, before any change (decision 27; WP6's note for v2-wp8: a
-//     setting's queue never starts it). Until a change is made the edit is
-//     untouched (tryEdit.ts) and the studio shows the row as it was; let
-//     go, the row's untouched edit is dropped (dropEdit). Nothing reaches
-//     the house until Put on.
+//     a look that is on (a chosen row). The edit a row opens, from its
+//     start to its end, is rowEdits.ts's (one owner; rowEdit.ts has the
+//     table): its start as the panel opens (a completed action, before any
+//     change: decision 27, WP6's note for v2-wp8), this screen's changes to
+//     it counted until answered, and its drop only once it is in fact
+//     untouched. Until a change is made the edit is untouched (tryEdit.ts)
+//     and the studio shows the row as it was. Nothing reaches the house
+//     until Put on.
 //   - Every setting's change is tryon.change of that item, through the one
 //     sender (api/sender.ts; tryEdit.ts guards it): a drag paced, its end
 //     sent once, an abandoned gesture's unsent steps retired, the panel's
@@ -35,11 +35,11 @@ import { createSender, type Values } from '../api/sender.ts';
 import { store } from '../api/store.ts';
 import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
 import { says, track } from '../app/edits.ts';
-import { useLights } from '../app/LightsGate.tsx';
-import { lockedFor, useLock } from '../app/lock.ts';
+import { lockedFor } from '../app/lock.ts';
 import { forget } from '../app/putting.ts';
 import { WORDS } from '../app/tryWords.ts';
 import type { Phase } from '../kit/gesture.ts';
+import { noteSent } from './rowWork.ts';
 import { guarded, STARTING } from './tryEdit.ts';
 
 /** The look the panel shows: being tried on, or on the house (its edit not started yet). */
@@ -59,21 +59,12 @@ function itemFor(lookID: string | null, item: string | null): string | null {
   return null;
 }
 
-/** startEdit starts the edit of a look that is on, in this screen's try-on: a completed action as the panel opens on its row, never a control's change. */
-export function startEdit(lookID: string): Promise<Outcome> {
-  const open = (store.getSnapshot().topics.mine?.tryon?.looks?.length ?? 0) > 0;
-  if (open) return track('settings', act('tryon.add', { edit: lookID }).outcome);
-  return track('settings', act('tryon.start', { edit: lookID }).outcome);
-}
-
-/** dropEdit drops the untouched edit of a row let go (tryEdit.ts, untouched): a completed action, the row's own, never a control's. */
-export function dropEdit(item: string): void {
-  void act('tryon.drop', { item }).outcome;
-}
-
 /** changeEdit sets the try-on item's place or time: one press, a choice in the panel's list. */
-function changeEdit(item: string, c: Change): Promise<Outcome> {
-  return track('settings', act('tryon.change', { item, ...c }).outcome);
+function changeEdit(look: string | null, item: string, c: Change): Promise<Outcome> {
+  const out = track('settings', act('tryon.change', { item, ...c }).outcome);
+  // A change of a row's edit: noted until answered, so its owner keeps the edit (rowWork.ts).
+  if (look) noteSent(look, out);
+  return out;
 }
 
 /** Lines: the line under a control whose change was not done, by what it was for ("blend+opacity", "brightness", "place", "time"). */
@@ -117,7 +108,16 @@ export function useEditSender(subject: Subject | null, line: Lines['line']): (va
           (values: Values) => {
             const p = pressAct('tryon.change', { item: itemFor(lookID, item) ?? '', settings: values });
             // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
-            return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
+            // A change of a row's edit is noted until answered, so its owner never drops it under it (rowWork.ts, rowEdits.ts).
+            return {
+              id: p.id,
+              fire: () => {
+                const s = p.fire();
+                const outcome = track('settings', s.outcome);
+                if (lookID) noteSent(lookID, outcome);
+                return { id: s.id, outcome };
+              },
+            };
           },
           { outcome: (key, _values, out) => line(key, says(out)) },
         ),
@@ -143,28 +143,11 @@ export function shownOf(subject: Subject): { values: Record<string, unknown>; br
 export interface TryEdit {
   /** The place or the time: one change, at once. */
   change(c: Change, key: 'place' | 'time'): void;
-  /** The edit of the look that is on is on its way: its controls wait (their reason). */
-  starting: string | null;
 }
 
 /** useTryEdit is the panel's subject's presses: its edit's start as the panel opens on a look that is on, and its place and time. */
 export function useTryEdit(subject: Subject | null, line: Lines['line']): TryEdit {
   const { lookID, item } = subjectIDs(subject);
-  const lights = useLights();
-  const lock = useLock();
-
-  // The edit's start: as the panel opens on a look that is on, once for it, when a change could be sent.
-  const started = useRef<string | null>(null);
-  const needsStart = subject?.kind === 'house' ? subject.look.id : null;
-  useEffect(() => {
-    if (needsStart === null) {
-      started.current = null;
-      return;
-    }
-    if (started.current === needsStart || !lights.live || lock !== null) return;
-    started.current = needsStart;
-    void startEdit(needsStart).then((out) => line('settings', says(out)));
-  }, [needsStart, lights.live, lock, line]);
 
   const change = (c: Change, key: 'place' | 'time') => {
     const why = lockedFor();
@@ -172,8 +155,8 @@ export function useTryEdit(subject: Subject | null, line: Lines['line']): TryEdi
     const it = itemFor(lookID, item);
     if (!it) return line(key, STARTING);
     forget();
-    void changeEdit(it, c).then((out) => line(key, says(out)));
+    void changeEdit(lookID, it, c).then((out) => line(key, says(out)));
   };
 
-  return { change, starting: subject?.kind === 'house' ? STARTING : null };
+  return { change };
 }
