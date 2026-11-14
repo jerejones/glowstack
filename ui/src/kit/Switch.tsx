@@ -46,7 +46,8 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, ...ga
             aria-labelledby={id}
             {...defined({ 'aria-describedby': describedBy })}
             {...demoAttrs(demo)}
-            onPress={() => report(onChange)(!on)}
+            // Reported in the render, so a press runs what it went down on (atDown.ts): the switch as it was then.
+            onPress={report(() => onChange?.(!on))}
             render={(props) => <button {...props} role="switch" aria-checked={on} />}
           />
         </div>

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { endAdapter, type EndCtx } from './barEnd.ts';
-import { handOf } from '../kit/members.ts';
+import { createHands } from '../kit/members.ts';
 import { abandonWithin, createPresses, pressesWithin } from '../kit/press.ts';
 import { handsOf, type PlaceSet } from './placeSet.ts';
 
@@ -67,24 +67,27 @@ test("another screen's place mid-drag ends the drag and gives nothing; the handl
   const handle = { id: 'handle' };
   const handles = { contains: (n: unknown) => n === handle };
   const fire = (type: string, x: number) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 0 }));
-  const drive = (place: PlaceSet, sent: ReadonlySet<string>, next: PlaceSet) => {
+  const drive = (place: PlaceSet, mine: PlaceSet | null, next: PlaceSet) => {
+    const hands = createHands(handsOf(place));
     const views: unknown[] = [];
     const ends: string[] = [];
     fire('pointerdown', 150);
     assert.ok(presses.claim(1, {}, () => true, { adapter: endAdapter, ctx, el: handle as unknown as Element, view: (v) => views.push(v), ended: (how) => ends.push(how) }));
     fire('pointermove', 200); // out onto column 3
-    // The row's place from the server: another hand's ends every interaction on the handles (useWholeList's rule).
-    if (handOf(JSON.stringify(handsOf(place)), JSON.stringify(handsOf(next)), sent) === 'other' && pressesWithin(handles)) abandonWithin(handles);
+    if (mine) hands.sent(handsOf(mine)); // what this interaction sent (a key's step on the same handles)
+    // The row's place from the server: another hand's, while the drag is live, ends every interaction on the handles
+    // (useWholeList's rule).
+    const live = pressesWithin(handles);
+    if (hands.arrive(handsOf(next), live) === 'other' && live) abandonWithin(handles);
     fire('pointerup', 200);
     return { views, ends };
   };
   const was: PlaceSet = { targets: ['a'], except: [] };
-  const other = drive(was, new Set(), { targets: ['a', 'c'], except: [] });
+  const other = drive(was, null, { targets: ['a', 'c'], except: [] });
   assert.deepEqual(other.ends, ['abandon'], 'ended at its source: never released, so its end is never given');
   assert.deepEqual(other.views, [{ at: 2, dragging: true }, { at: 3, dragging: true }], 'drawn to where it went, and no further');
   // The handles' own place, echoed in the server's order: theirs, and the drag goes on to its release.
-  const mine = new Set([JSON.stringify(handsOf({ targets: ['b', 'a'], except: [] }))]);
-  const own = drive(was, mine, { targets: ['b', 'a'], except: [] });
+  const own = drive(was, { targets: ['a', 'b'], except: [] }, { targets: ['b', 'a'], except: [] });
   assert.deepEqual(own.ends, ['release']);
   assert.deepEqual(own.views.at(-1), { at: 3, dragging: false });
   presses.stop();

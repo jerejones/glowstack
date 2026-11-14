@@ -5,9 +5,11 @@
 package uiapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -600,7 +602,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, bad
 		}
 		x.change("tname/"+id, name, "")
-		if bad := x.tryOnTravel(c.Item, id, st); bad != nil {
+		if bad := x.tryOnTravel(c.Item, c.Expect, id, st); bad != nil {
 			return CommandReply{}, bad
 		}
 		x.travelsText = fmt.Sprintf("%s saved the travel %s", x.by.Name(), name)
@@ -621,7 +623,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	if config.TravelVersion(st.Fields) == t.Version {
-		if bad := x.tryOnTravel(c.Item, t.ID, st); bad != nil {
+		if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 			return CommandReply{}, bad
 		}
 		return CommandReply{IDs: []string{t.ID}, Text: t.Name + " is already that."}, nil
@@ -638,7 +640,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	} else if bad := x.stageTravel(t.ID, value, "Change "+t.Name+" back as it was", false); bad != nil {
 		return CommandReply{}, bad
 	}
-	if bad := x.tryOnTravel(c.Item, t.ID, st); bad != nil {
+	if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 		return CommandReply{}, bad
 	}
 	x.travelsText = fmt.Sprintf("%s saved %s", x.by.Name(), t.Name)
@@ -649,7 +651,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 // the travel st unsaved (an inline mapping of the same fields), travel
 // along the saved travel id instead, at the commit. Nothing to do for no
 // item.
-func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
+func (x *run) tryOnTravel(item, expect, id string, st config.SavedTravel) *ErrorDetail {
 	if item == "" {
 		return nil
 	}
@@ -661,6 +663,14 @@ func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
 		return &errNoTryOn
 	}
 	cur := x.u.synced(t, t.load(), x.house())
+	// The try-on the screen showed (decision 19): its own counter, which every change of it moves. A change of
+	// the travel that landed after the press (a drag's released value) refuses the save, which then keeps nothing.
+	if expect == "" {
+		return &ErrorDetail{Code: "bad_request", Text: "Saving a try-on's travel must say which version of the try-on the screen showed (expect)."}
+	}
+	if own, _, _ := strings.Cut(expect, "."); own != fmt.Sprintf("t%d", cur.version) {
+		return &ErrorDetail{Code: "changed", Text: "The try-on changed since this screen showed it, so the travel wasn't saved.", Fix: "Look at it again, and save again if you still want it."}
+	}
 	i := cur.find(item)
 	if i < 0 {
 		return &errNoItem
@@ -967,4 +977,86 @@ func (x *run) travelSaid(kind, id string, before, after any) string {
 		return "renamed the travel " + name
 	}
 	return "changed the order of the travels"
+}
+
+// travelPath is GET /travels/path?def=<a definition, JSON>: what the studio
+// draws along a path that travels along the roofline (a flow, D6; review 3,
+// S1), for a definition saved or not: each strip the path reaches, from its
+// end the pattern reaches first to its other, and each gap the pattern
+// crosses in step, from its nearer end. It is solved on the layout in use,
+// as the try-on's engine solves the same definition, and changes nothing.
+func (u *ui) travelPath(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("def")
+	// A definition is a few fields: one far longer is refused before it is parsed (review 4, N1).
+	if len(raw) > maxPathDef {
+		writeError(w, http.StatusRequestEntityTooLarge, ErrorDetail{Code: "too_large", Text: "A travel's definition is at most " + strconv.Itoa(maxPathDef) + " bytes."})
+		return
+	}
+	var def map[string]any
+	if err := json.Unmarshal([]byte(raw), &def); err != nil || len(def) == 0 {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Give the travel's definition as def, a JSON object."})
+		return
+	}
+	st, err := config.ParseTravel("path", def)
+	if err != nil || st.Flow == nil {
+		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "not_a_flow", Text: "Only a path along the roofline has a path to draw."})
+		return
+	}
+	// One layout, read once, is solved on and drawn from, and its generation said (review 4, S2): a reload between
+	// the two changes neither.
+	v := u.app.Current()
+	m, err := app.SolveTravelOn(v.Layout, st)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, ErrorDetail{Code: "doesnt_fit", Text: "That travel doesn't fit the house: " + strings.TrimPrefix(err.Error(), app.ErrTravelFit.Error()+": ") + "."})
+		return
+	}
+	if f := u.hooks.pathSolved.Load(); f != nil {
+		(*f)()
+	}
+	p := flowPath(v.Layout, m)
+	p.Gen = v.Gen
+	writeJSON(w, http.StatusOK, p)
+}
+
+// maxPathDef is the longest definition GET /travels/path reads, in bytes.
+const maxPathDef = 4 << 10
+
+// flowPath is a solved flow's pieces and gaps, oriented the way the pattern
+// moves (toward the larger distance). An edge with an end the path does not
+// reach, or an end with no position, is left out.
+func flowPath(l *layout.Layout, m *layout.Mapping) TravelPath {
+	out := TravelPath{Pieces: []TravelPiece{}, Gaps: []TravelGap{}}
+	if m.Flow == nil {
+		return out
+	}
+	at := func(n int) *Point {
+		nd := l.Nodes[n]
+		if nd.Plan < 0 || math.IsNaN(nd.X) || math.IsNaN(nd.Y) {
+			return nil
+		}
+		return &Point{X: nd.X, Y: nd.Y, Z: nd.Z}
+	}
+	for _, e := range l.Edges {
+		if e.Kind == layout.Link {
+			continue
+		}
+		ua, ub := m.Flow.NodeU[e.From], m.Flow.NodeU[e.To]
+		if math.IsNaN(ua) || math.IsNaN(ub) {
+			continue
+		}
+		from, to := e.From, e.To
+		if ub < ua {
+			from, to, ua, ub = to, from, ub, ua
+		}
+		a, b := at(from), at(to)
+		if a == nil || b == nil {
+			continue
+		}
+		if e.Kind == layout.Gap {
+			out.Gaps = append(out.Gaps, TravelGap{From: *a, To: *b, Length: e.Length})
+			continue
+		}
+		out.Pieces = append(out.Pieces, TravelPiece{Strip: e.Run, From: *a, To: *b, Rises: ub-ua > 1e-6})
+	}
+	return out
 }

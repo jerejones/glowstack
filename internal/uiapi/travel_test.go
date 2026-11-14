@@ -6,8 +6,12 @@ package uiapi
 
 import (
 	"bytes"
+	"encoding/json"
+	"math"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +23,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -300,7 +305,10 @@ func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
 	start := sc.do("tryon.start", "t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
 		"settings": map[string]any{"mapping": def}}).must(t)
 	house := r.a.Stack.Version()
-	rep := sc.do("travel.save", "s", map[string]any{"name": "Diagonal", "def": def, "item": start.Item}).must(t)
+	shown := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	// No version named: refused (a screen names the try-on it showed, decision 19).
+	sc.do("travel.save", "n", map[string]any{"name": "Diagonal", "def": def, "item": start.Item}).refused(t, "bad_request")
+	rep := sc.do("travel.save", "s", map[string]any{"name": "Diagonal", "def": def, "item": start.Item, "expect": shown}).must(t)
 	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
 	if got := st.items[0].layer.Params[render.ParamMapping]; got != rep.IDs[0] {
 		t.Errorf("the try-on's look travels %v, want the saved %s", got, rep.IDs[0])
@@ -308,7 +316,40 @@ func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
 	if r.a.Stack.Version() != house {
 		t.Error("saving a try-on's travel changed the house")
 	}
-	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item}).refused(t, "bad_request")
+	// The try-on says which saved travel it moves along (D6's handles read it): the saved one now, and none while it
+	// carried its own.
+	m := sc.mineAt(0, "the saved travel", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == rep.IDs[0] })
+	sc.do("tryon.change", "c", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": def}}).must(t)
+	_ = m
+	sc.mineAt(0, "its own again", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == "" })
+	sc.do("tryon.change", "d", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": ""}}).must(t)
+	own := r.a.Current().Engine.Mapping(&stack.Layer{Target: "yard"})
+	sc.mineAt(0, "its place's", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == own })
+	now := sc.mineAt(0, "the try-on now", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item, "expect": now}).refused(t, "bad_request")
+}
+
+// Save this travel names the try-on it showed (review 3, M2): a change of the travel that lands after the press, a
+// drag's released value among them, refuses the save, and nothing is kept: no travel, and the look keeps carrying
+// the travel it was changed to, its own.
+func TestSavingATravelNamesTheTryOnShown(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	sc := r.screen("Hall phone")
+	first := map[string]any{"kind": "radial", "center": "shed-se"}
+	start := sc.do("tryon.start", "t", map[string]any{"pattern": "gradient", "place": map[string]any{"targets": []string{"yard"}, "except": []string{}},
+		"settings": map[string]any{"mapping": first}}).must(t)
+	shown := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil }).TryOn.Version
+	released := map[string]any{"kind": "radial", "center": "gate-w"}
+	sc.do("tryon.change", "c", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": released}}).must(t)
+	sc.do("travel.save", "s", map[string]any{"name": "Drift", "def": first, "item": start.Item, "expect": shown}).refused(t, "changed")
+	if r.site().hasTravel("drift") {
+		t.Error("a save refused kept the travel")
+	}
+	st := r.uiOf().sessions.get(sc.session.Session).try.Load().load()
+	if got, _ := st.items[0].layer.Params[render.ParamMapping].(map[string]any); got["center"] != "gate-w" {
+		t.Errorf("the look travels %v, want the released center", st.items[0].layer.Params[render.ParamMapping])
+	}
 }
 
 // What the handles need, by kind: the start of a path, an arrow's
@@ -731,5 +772,122 @@ func TestALookPutOnDuringATravelsWriteFollowsIt(t *testing.T) {
 				t.Errorf("%s: the case can't tell: the travel draws the same before and after", c.name)
 			}
 		})
+	}
+}
+
+// A path along the roofline, as the studio draws it (review 3, S1): each
+// piece of strip it reaches from the end the pattern reaches first, as the
+// solve has it, and the gate it crosses in step from the side it comes
+// from; any other kind has no such path.
+func TestARooflinesPathRunsTheWayThePatternMoves(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	def := map[string]any{"origin": "gate-w", "unreached": "dark"}
+	raw, _ := json.Marshal(def)
+	var p TravelPath
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(raw)), nil, &p); code != 200 {
+		t.Fatalf("GET travels/path: %d", code)
+	}
+	st, err := config.ParseTravel("path", def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.a.SolveTravel(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := r.a.Current().Layout
+	nearest := func(at Point, strip int) float32 {
+		best, u := math.Inf(1), float32(math.NaN())
+		for _, e := range l.Edges {
+			if e.Run != strip {
+				continue
+			}
+			for _, px := range e.Pixels {
+				q := l.Pixels[px]
+				if d := math.Hypot(float64(q.X)-at.X, float64(q.Y)-at.Y); d < best {
+					best, u = d, m.U[px]
+				}
+			}
+		}
+		return u
+	}
+	rising := 0
+	for _, pc := range p.Pieces {
+		if !pc.Rises {
+			continue
+		}
+		rising++
+		if a, b := nearest(pc.From, pc.Strip), nearest(pc.To, pc.Strip); !(a < b) {
+			t.Errorf("strip %d runs from %+v (u %v) to %+v (u %v): not the way the pattern moves", pc.Strip, pc.From, a, pc.To, b)
+		}
+	}
+	if rising == 0 {
+		t.Error("no piece of the path rises")
+	}
+	if len(p.Gaps) != 1 || p.Gaps[0].Length != 1.2 {
+		t.Errorf("the gate: %+v", p.Gaps)
+	}
+	radial, _ := json.Marshal(map[string]any{"kind": "radial", "center": "gate-w"})
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(radial)), nil, nil); code != 400 {
+		t.Errorf("a radial travel's path: %d, want 400", code)
+	}
+}
+
+// Review 4, S2 and N1. GET /travels/path solves its travel and draws the
+// path from one layout, read once, and names that layout's generation: a
+// reload landing between the solve and the drawing (the plan's scale
+// changed, so every position moves) changes neither. A definition far
+// longer than any travel's is refused before it is parsed.
+func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	r := newRig(t, rigOptions{config: cfg})
+	def := map[string]any{"origin": "gate-w", "unreached": "dark"}
+	raw, _ := json.Marshal(def)
+	st, err := config.ParseTravel("path", def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := r.a.Current()
+	m, err := app.SolveTravelOn(before.Layout, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := flowPath(before.Layout, m)
+	want.Gen = before.Gen
+
+	file := filepath.Join(cfg, "layout.yaml")
+	b, _ := os.ReadFile(file)
+	moved := strings.Replace(string(b), "scale: 0.05 m", "scale: 0.06 m", 1)
+	if moved == string(b) {
+		t.Fatal("the layout has no plan scale to change")
+	}
+	reload := func() {
+		if err := os.WriteFile(file, []byte(moved), 0o644); err != nil {
+			t.Error(err)
+		}
+		if _, err := r.a.Reload(); err != nil {
+			t.Error(err)
+		}
+	}
+	r.uiOf().hooks.pathSolved.Store(&reload)
+	var got TravelPath
+	code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(raw)), nil, &got)
+	r.uiOf().hooks.pathSolved.Store(nil)
+	if code != 200 {
+		t.Fatalf("GET travels/path: %d", code)
+	}
+	if after := r.a.Current(); after.Gen == before.Gen || reflect.DeepEqual(flowPath(after.Layout, m).Pieces, want.Pieces) {
+		t.Fatal("the reload did not move the path: the test reads nothing")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the path answered across a reload:\n got %+v\nwant %+v (generation %d, solved and drawn on it)", got, want, before.Gen)
+	}
+
+	long, _ := json.Marshal(map[string]any{"origin": "gate-w", "unreached": strings.Repeat("x", maxPathDef)})
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(long)), nil, nil); code != 413 {
+		t.Errorf("a definition of %d bytes: %d, want 413", len(long), code)
 	}
 }

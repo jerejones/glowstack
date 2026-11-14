@@ -31,10 +31,10 @@
 //     Tonight is entered once the store holds the state the reply names,
 //     and a raise or a change is shown done only then.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
-import { Reasoned } from '../kit/control.tsx';
+import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { useLink } from '../api/connection.ts';
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { restColors } from '../api/thumbs.ts';
@@ -338,7 +338,12 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
         </span>
         <PartLine error={said.error(settingsPart(item))} />
       </div>
-      {saving && <SaveTryOnDialog look={look} version={version} held={saveHeld} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
+      {/* The library look it replaces is a subject inside the sentence's (K2b, M3): another is another dialog, its draft ended. */}
+      {saving && (
+        <Subject kind="replace" id={saving === 'replace' ? (saved?.id ?? '') : ''}>
+          <SaveTryOnDialog look={look} version={version} held={saveHeld} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />
+        </Subject>
+      )}
     </section>
   );
 }
@@ -351,6 +356,8 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
  */
 function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOnLook; version: string; held: string | null; replace: { id: string; name: string } | null; onDone: () => void }) {
   const { id: item } = useSubjectOf(['item'], 'SaveTryOnDialog');
+  // The library look it replaces, from its own boundary ('' for a new look).
+  const { id: replacing } = useSubjectOf(['replace'], 'SaveTryOnDialog');
   const [name, setName] = useState(replace ? replace.name : look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -364,7 +371,7 @@ function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOn
     setError(null);
     if (held) return; // what it would save is still changing (the button says so)
     // It names the try-on as shown (decision 19): one changed since is refused, and nothing is saved.
-    void act('looks.save', replace ? { item, replace: replace.id, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
+    void act('looks.save', replacing ? { item, replace: replacing, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
@@ -391,6 +398,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const tryon = useShownTryOn() ?? null;
   const looks = tryon?.looks ?? [];
   const lock = useLock();
+  // The lock's one line (drawn under the sentences): the top bar's Leave, the raise and Put on are described by it too,
+  // while it holds (K2b, item 8: they sit outside the sentences' block).
+  const lockLine = useId();
 
   const leave = () => {
     // The X drops the try-on: it is a task left, not a sheet closed. It leaves once the server has dropped it.
@@ -400,7 +410,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
 
   const top = (
     <div className={styles.top}>
-      <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
+      <ShareReason id={lock ? lockLine : undefined}>
+        <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
+      </ShareReason>
       <Heading className={cx(text.cap, styles.heading)}>{WORDS.notOnYet}</Heading>
       <span className={styles.topEnd} />
     </div>
@@ -462,7 +474,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
       </div>
 
       {/* One line says why the sentences cannot be changed now, for every part of them (each part is described by it). */}
-      <Reasoned reason={lock} block className={cx(styles.lockWrap)}>
+      <Reasoned reason={lock} block className={cx(styles.lockWrap)} lineId={lockLine}>
         {() => (
           <div className={styles.blocks} data-blocks>
             {looks.map((l, i) => (
@@ -479,6 +491,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         )}
       </Reasoned>
 
+      <ShareReason id={lock ? lockLine : undefined}>
       <div className={styles.end}>
         {put.kind === 'checking' && (
           <Notice tone="bad" live>
@@ -559,6 +572,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
           />
         </div>
       </div>
+      </ShareReason>
     </div>
   );
 }

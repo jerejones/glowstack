@@ -1859,6 +1859,7 @@ describe('the controls kit', () => {
       const more1 = bands.getByRole('group', { name: 'Width of band 1', exact: true }).getByRole('button', { name: /^One more/ });
       await more1.scrollIntoViewIfNeeded();
       const held1 = await more1.elementHandle();
+      await more1.focus(); // the keyboard on the stepper held (K2b, item 6's read below)
       const box1 = await more1.boundingBox();
       const reorder = await paused(page, async () => {
         await page.mouse.move(box1.x + box1.width / 2, box1.y + box1.height / 2);
@@ -1874,6 +1875,8 @@ describe('the controls kit', () => {
       assert.ok(reorder.before >= 2, `the hold stepped band 1 first: ${JSON.stringify(reorder.after)}`);
       assert.equal(reorder.after.length, reorder.before, `nothing after the other hand's reorder: ${JSON.stringify(reorder.after)}`);
       assert.equal(await held1.evaluate((e) => e.isConnected), false, "the held stepper is gone: the editor remounted on the other hand's list");
+      // K2b, item 6: the keyboard was on the held stepper the remount took: it lands on the list's heading.
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-list-heading') ?? false), true, "focus lands on the remounted list's heading");
       assert.match(await bands.getByRole('button', { expanded: true }).first().innerText().catch(() => ''), /Blue|^$/, "the other hand's list is shown");
 
       // K2 review 1, M3 (band-drag-removal.json): band 1's right edge held and dragged, the first band removed from
@@ -1895,6 +1898,32 @@ describe('the controls kit', () => {
       assert.ok(dragged >= 1, `the drag wrote the list first: ${JSON.stringify(all)}`);
       assert.deepEqual(all.slice(dragged), [], `nothing after the other hand's removal: Red is not written back (${JSON.stringify(all)})`);
       await bands.getByText('2 bands, left to right').waitFor();
+
+      // K2b, item 1 (review 2, M1: list_completed_space, list_completed_pointer): Remove held under band 1 (Red), the list
+      // reversed from elsewhere while it is held, then let go: the band removed is the one pressed on (Red), whatever
+      // arrived at its position. Once by Space, once by the pointer.
+      for (const how of ['Space', 'pointer']) {
+        await again();
+        const remove = bands.getByRole('button', { name: 'Remove', exact: true });
+        await remove.scrollIntoViewIfNeeded();
+        if (how === 'Space') {
+          await remove.focus();
+          await page.keyboard.down('Space');
+        } else {
+          const rb = await remove.boundingBox();
+          await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+          await page.mouse.down();
+        }
+        await page.evaluate(() => window.__k2Other('reverse'));
+        await page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue'));
+        const before = (await sent()).length;
+        if (how === 'Space') await page.keyboard.up('Space');
+        else await page.mouse.up();
+        await bands.getByText('2 bands, left to right').waitFor();
+        const removed = (await sent()).slice(before);
+        assert.equal(removed.length, 1, `${how}: one list sent at the release: ${JSON.stringify(removed)}`);
+        assert.ok(!removed[0].includes('#ff0000') && removed[0].includes('#00ff00') && removed[0].includes('#0000ff'), `${how}: the band removed is Red, the one pressed on: ${JSON.stringify(removed)}`);
+      }
       assert.deepEqual(seen.errors, [], 'no error on the page');
     } finally {
       await ctx.close();

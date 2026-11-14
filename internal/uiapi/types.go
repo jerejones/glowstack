@@ -52,6 +52,7 @@ var Wire = []any{
 	TravelID{},
 	TravelDuplicate{},
 	TravelMove{},
+	TravelPath{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -456,6 +457,35 @@ type TravelHandle struct {
 	// when it reaches no light.
 	Near *TravelLight `json:"near,omitempty"`
 	Far  *TravelLight `json:"far,omitempty"`
+}
+
+// TravelPath is GET /travels/path's answer: what the studio draws along a
+// path that travels along the roofline (a flow): its strips' pieces, each
+// from the end the pattern reaches first, and the gaps it crosses in step.
+type TravelPath struct {
+	Pieces []TravelPiece `json:"pieces"`
+	Gaps   []TravelGap   `json:"gaps"`
+	// Gen is the site generation the path was solved and drawn in (Site.Gen).
+	Gen uint64 `json:"gen"`
+}
+
+// TravelPiece is a part of a strip between two nodes the path reaches,
+// from the end the pattern reaches first (From) to the other (To). Rises
+// is false where both ends are reached at the same moment (lit together:
+// no arrow).
+type TravelPiece struct {
+	Strip int   `json:"strip"`
+	From  Point `json:"from"`
+	To    Point `json:"to"`
+	Rises bool  `json:"rises"`
+}
+
+// TravelGap is a gap between strips the pattern crosses in step, from its
+// end reached first, and its length in meters.
+type TravelGap struct {
+	From   Point   `json:"from"`
+	To     Point   `json:"to"`
+	Length float64 `json:"length"`
 }
 
 // TravelPoint is a point a handle draws: a node of the layout, or a
@@ -1629,6 +1659,10 @@ type TravelSave struct {
 	Def     map[string]any `json:"def"`
 	Version string         `json:"version,omitempty"`
 	Item    string         `json:"item,omitempty"`
+	// Expect is the try-on's version the screen showed, with Item
+	// (TryOn.Version, decision 19): a screen must name it, and Save is
+	// refused "changed" when a change of the try-on landed after it.
+	Expect string `json:"expect,omitempty"`
 }
 
 // TravelRename is travel.rename: the travel takes Name, 1 to 40
@@ -1899,6 +1933,10 @@ type TryOnLook struct {
 	// Values are the settings it plays with: its look's, with its own
 	// over them (as HouseLook.Values), for a settings panel to show.
 	Values map[string]any `json:"values"`
+	// Travel is the saved travel it moves along: the one it names, else its
+	// place's default; absent while its settings carry a travel not saved
+	// (an inline mapping, the studio's handles moved: D6).
+	Travel string `json:"travel,omitempty"`
 	// Pitch is the meters a light of it takes, as HouseLook.Pitch; 0 when
 	// it cannot be inspected.
 	Pitch float64 `json:"pitch"`

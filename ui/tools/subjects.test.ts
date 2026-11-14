@@ -77,3 +77,16 @@ test("decision 31's addendum, item 1: a command a component sends names its dest
   // A drag's own act (a context's method), not the transport: not read.
   assert.equal(check({ 'src/kit/drag.ts': 'export function d(ctx: { act(a: string): void }) { ctx.act(\'move\'); }' }, {}, {}), '');
 });
+
+test("K2b, item 5 (review 2, S1, plants.ts): each destination a command writes is the subject's, and a reassigned name is no subject's", () => {
+  const ACT = "import { act } from '../api/client.ts';\nimport { useSubjectOf } from '../kit/subject.ts';\n";
+  // mixed: the look from its subject, the place from the route.
+  assert.match(check({ 'src/phone/C.tsx': `${ACT}export function C({ m }: { m: { params: { place: string } } }) { const { id } = useSubjectOf(['look'], 'C'); const go = () => act('look.take_off', { look: id, place: m.params.place }); return null; }` }, {}, {}), /look.take_off in C/);
+  // rebound: a name from the subject, then reassigned from a prop.
+  assert.match(check({ 'src/phone/C.tsx': `${ACT}export function C({ look }: { look: string }) { const { id } = useSubjectOf(['look'], 'C'); let destination = id; destination = look; const go = () => act('look.take_off', { look: destination }); return null; }` }, {}, {}), /look.take_off in C/);
+  // Both destinations from their subjects: passes; a value (a look's new place) is not a destination.
+  assert.equal(check({ 'src/phone/C.tsx': `${ACT}export function C() { const { id: look } = useSubjectOf(['look'], 'C'); const { id: place } = useSubjectOf(['place'], 'C'); const go = () => act('look.take_off', { look, place }); return null; }` }, {}, {}), '');
+  assert.equal(check({ 'src/phone/C.tsx': `${ACT}export function C({ to }: { to: string }) { const { id } = useSubjectOf(['look'], 'C'); const go = () => act('look.change', { look: id, place: { targets: [to], except: [] } }); return null; }` }, {}, {}), '');
+  // A choice between two objects: each branch's destinations.
+  assert.match(check({ 'src/phone/C.tsx': `${ACT}export function C({ other }: { other: string }) { const { id: item } = useSubjectOf(['item'], 'C'); const go = (r: boolean) => act('looks.save', r ? { item, replace: other } : { item }); return null; }` }, {}, {}), /looks.save in C/);
+});

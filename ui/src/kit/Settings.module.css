@@ -13,9 +13,12 @@
 .tile {
   position: relative;
   display: flex;
+  /* Where a tile is too narrow for its pictogram and its word on one line (the studio's panel at 130% text), the
+     word goes under the pictogram, whole, never out of the tile's fill. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: var(--space-6);
+  gap: 0 var(--space-6);
   min-height: var(--hit-phone);
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-12);

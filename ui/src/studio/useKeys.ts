@@ -122,7 +122,9 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       run(keyFor('SpaceUp', whereNow(), now()), e);
     };
     const focus = () => {
-      // Focus moved: a held Space ends (rule 4), and the hints follow the keyboard.
+      // Focus moved: a held Space ends (rule 4), every held key's sequence is over (kit/heldKey.ts, moved: also when the
+      // keyboard comes back), and the hints follow the keyboard.
+      held.moved();
       if (studio.get().holding) studio.setHolding(false);
       studio.setWhere(whereNow());
     };

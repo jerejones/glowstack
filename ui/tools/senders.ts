@@ -50,6 +50,7 @@ import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, t
  */
 export const COMPLETED_ACTIONS: Record<string, string> = {
   'main.tsx * send': "the test hook: the end-to-end harness's own window.glowstack.send; no control sends through it",
+  'studio/PanelTravel.tsx travel.save save': "a press: Save this travel names the look's travel moved on this screen and keeps it with the house's travels (a file the app keeps, E4); the look then travels along it, in the same change",
   'phone/Adjust.tsx tryon.start AdjustMenu': "a press: the menu's Try it on this screen first starts a try-on",
   'app/Conflict.tsx conflict.settle settle': 'a press: Keep theirs or Put mine back settles the conflict shown (decision 19)',
   'phone/Adjust.tsx look.take_off takeOff': 'a press: Take off',
