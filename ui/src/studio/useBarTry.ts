@@ -73,7 +73,6 @@ export interface BarTryOptions {
  * has an end and a later set both on their way, and an end pressed before a set never empties it.
  */
 export function createBarTry(o: BarTryOptions = {}): BarTry {
-  const press = o.press ?? ((v: TryOnBar) => pressAct('tryon.bar', v));
   const locked = o.locked ?? (() => lockedFor());
   const watchLock = o.watchLock ?? subscribeLock;
   let state: BarTryState = { newest: 0, failed: null, idle: true };
@@ -89,7 +88,8 @@ export function createBarTry(o: BarTryOptions = {}): BarTry {
   };
   const sender = createSender(
     (values: Values) => {
-      const p = press(values[BAR_KEY] as TryOnBar);
+      const value = values[BAR_KEY] as TryOnBar;
+      const p = o.press ? o.press(value) : pressAct('tryon.bar', value);
       set({ newest: seqOf(p.id), failed: null });
       return p;
     },
