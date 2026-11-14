@@ -21,8 +21,8 @@ export interface Undoing {
   changed: string | null;
   /** The server asks first: its words, its button's, and the step it is about. */
   ask: { text: string; fix: string; step: string } | null;
-  /** An undo just done: what it took back, said until `until` (the screen's clock, ms) before the next is offered (FX1, D14). */
-  done?: { text: string; until: number } | null;
+  /** An undo just done: what it took back, said until `until` (the screen's clock, ms) before the next is offered (FX1, D14); `short` is the same without where, for a row too narrow for `text`. */
+  done?: { text: string; short?: string; until: number } | null;
 }
 
 /** IDLE is a button with nothing to say: before a press, and the moment one goes. */
@@ -32,13 +32,18 @@ export const IDLE: Undoing = { error: null, changed: null, ask: null };
 export const UNDONE_MS = 4000;
 
 /** undone is what a done undo leaves: its words, until UNDONE_MS from now. */
-export function undone(text: string, now: number): Undoing {
-  return { ...IDLE, done: { text, until: now + UNDONE_MS } };
+export function undone(text: string, now: number, short?: string): Undoing {
+  return { ...IDLE, done: { text, ...(short && short !== text ? { short } : {}), until: now + UNDONE_MS } };
 }
 
 /** undoneText is "Undone: {what}" while a done undo is still being said at now, else null; a press then does nothing. */
 export function undoneText(u: Undoing, now: number): string | null {
   return u.done && now < u.done.until ? WORDS.undone(u.done.text) : null;
+}
+
+/** undoneShort is undoneText's shorter form (the label without where), or null when there is none. */
+export function undoneShort(u: Undoing, now: number): string | null {
+  return u.done?.short && now < u.done.until ? WORDS.undone(u.done.short) : null;
 }
 
 /** undoCommand is what a press sends: the step shown at the press, confirmed or not; nothing when there is no step to name. */
@@ -48,12 +53,12 @@ export function undoCommand(step: string | null, confirm: boolean): { args: { st
 }
 
 /** answered is what an answer to the undo of step leaves on the button; `text` is what the button said it would undo, and now the screen's clock. */
-export function answered(step: string, out: Outcome, text = '', now = 0): Undoing {
+export function answered(step: string, out: Outcome, text = '', now = 0, short?: string): Undoing {
   if (out.kind === 'refused' && out.code === 'needs_confirm') return { ...IDLE, ask: { text: out.text, fix: out.fix ?? WORDS.undoAnyway, step } };
   if (out.kind === 'refused' && out.code === 'changed') return { ...IDLE, changed: step };
   if (out.kind === 'refused' && out.code !== 'nothing_to_undo' && out.code !== 'nothing_to_redo') return { ...IDLE, error: out.fix ? `${out.text} ${out.fix}` : out.text };
   if (out.kind === 'unconfirmed') return { ...IDLE, error: WORDS.undoUnconfirmed };
-  return out.kind === 'done' && text ? undone(text, now) : IDLE;
+  return out.kind === 'done' && text ? undone(text, now, short) : IDLE;
 }
 
 /** undoLine is the line under the button, given the step the screen shows now. */
@@ -63,20 +68,41 @@ export function undoLine(u: Undoing, shown: string | null): string | null {
 }
 
 /**
- * fitLabel shortens an Undo or Redo label to `budget` characters, if it is
- * longer, by cutting the middle of the longest look name it holds (one of
- * `names`), never the place or the action: "Undo: Put Slow amber…the rain
- * on Far west fence back as it was" (FX1b, P4). A label with no known name,
- * or whose name cannot shrink enough (it keeps at least 8 characters), is
- * shortened only as far as it can and wraps to its row's two lines.
+ * fitLabel shortens an Undo, Undone or Redo label to `budget` characters,
+ * if it is longer, by cutting the middle of the names it holds (the
+ * looks' and places' it is given in `names`), never the words between
+ * them: "Undone: Slow amber…the rain on Lantern walk…cedar hedges changed:
+ * Brightness 70%" (FX1b, P4; E-words: a label has no fixed bound). The
+ * longest name shown is cut first, a character at a time, so a look's
+ * name shortens to a place's length before the place is cut at all. Each
+ * keeps at least 8 characters; a label whose names cannot shrink enough
+ * is shortened as far as they go, and wraps.
  */
 export function fitLabel(text: string, names: readonly string[], budget: number): string {
   if (text.length <= budget) return text;
-  const name = [...names].filter((n) => n.length > 8 && text.includes(n)).sort((a, b) => b.length - a.length)[0];
-  if (!name) return text;
-  const keep = Math.max(8, name.length - (text.length - budget) - 1);
-  if (keep >= name.length) return text;
-  const head = Math.ceil(keep / 2);
-  const short = `${name.slice(0, head).trimEnd()}…${name.slice(name.length - (keep - head)).trimStart()}`;
-  return text.replace(name, short);
+  // Each name's first place in the text, longest names first, none overlapping one already taken.
+  const found: { at: number; name: string; keep: number }[] = [];
+  for (const name of [...new Set(names)].filter((n) => n.length > 8).sort((a, b) => b.length - a.length)) {
+    const at = text.indexOf(name);
+    if (at < 0 || found.some((f) => at < f.at + f.name.length && f.at < at + name.length)) continue;
+    found.push({ at, name, keep: name.length });
+  }
+  // A cut name is shown as its kept characters and one "…".
+  const shown = (f: { name: string; keep: number }) => (f.keep < f.name.length ? f.keep + 1 : f.keep);
+  let over = text.length - budget;
+  while (over > 0) {
+    const longest = found.filter((f) => f.keep > 8).sort((a, b) => shown(b) - shown(a))[0];
+    if (!longest) break;
+    const before = shown(longest);
+    longest.keep -= longest.keep === longest.name.length ? 2 : 1;
+    over -= before - shown(longest);
+  }
+  let out = text;
+  for (const f of [...found].sort((a, b) => b.at - a.at)) {
+    if (f.keep >= f.name.length) continue;
+    const head = Math.ceil(f.keep / 2);
+    const short = `${f.name.slice(0, head).trimEnd()}…${f.name.slice(f.name.length - (f.keep - head)).trimStart()}`;
+    out = out.slice(0, f.at) + short + out.slice(f.at + f.name.length);
+  }
+  return out;
 }

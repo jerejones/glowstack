@@ -13,10 +13,11 @@ import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
+import { useSite } from './useSite.ts';
 import { Button } from '../kit/Button.tsx';
 import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
-import { answered, fitLabel, IDLE, undoCommand, undoLine, undoneText, type Undoing } from './undoing.ts';
+import { answered, fitLabel, IDLE, undoCommand, undoLine, undoneShort, undoneText, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
 import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
@@ -93,9 +94,10 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
     // Settled: the button is busy until the state shows what the undo did.
     // "Undone: …" says the full form, with where (E-words): what the step did, said after it is taken back.
     const said = undo.full ?? undo.text ?? '';
+    const short = undo.text ?? undefined;
     void act('undo', sent.args, sent.opts).outcome.then((out) => {
       setBusy(false);
-      setU(answered(sent.args.step, out, said, Date.now()));
+      setU(answered(sent.args.step, out, said, Date.now(), short));
     });
   };
   const ask = u.ask;
@@ -155,31 +157,40 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
   );
 }
 
-/** The look names a label can hold, from what this screen knows: the house's, the library's and its own try-on's. */
+/** The names a label can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and the places'. */
 function useNames(): string[] {
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useMine();
-  return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name)];
+  const site = useSite();
+  return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(site?.places ?? []).map((p) => p.name)];
 }
 
 /**
  * Fitted is one button's words in the row: the whole label while it fits
- * two lines, else the label with its look name shortened in the middle
- * (fitLabel) until it does; the full words stay the button's spoken name.
+ * two lines, else the label with its names (a look's, a place's)
+ * shortened in their middles (fitLabel) until it does. When even its
+ * names at their shortest leave more than two lines, the shorter form
+ * `or` is fitted the same way ("Undone" without where, E-words' label in
+ * place of its full form); past that, the words wrap, whole. The full
+ * words stay the button's spoken name.
  */
-function Fitted({ text }: { text: string }) {
+function Fitted({ text, or }: { text: string; or?: string | null | undefined }) {
   const names = useNames();
   const ref = useRef<HTMLSpanElement>(null);
-  const [budget, setBudget] = useState<number>(Infinity);
+  const [fit, setFit] = useState<{ alt: boolean; budget: number }>({ alt: false, budget: Infinity });
+  const words = fit.alt && or ? or : text;
   // Measured, as the cascade lays it out: a new label starts whole; while its words take more than two lines, the
-  // budget falls by a tenth (the name shortening in its middle, never under 8 characters). A new width or text size (a ResizeObserver) starts again.
-  useLayoutEffect(() => setBudget(Infinity), [text]);
+  // budget falls by a tenth (its names shortening in their middles, never under 8 characters), then the shorter
+  // form is tried. A new width or text size (a ResizeObserver) starts again.
+  useLayoutEffect(() => setFit({ alt: false, budget: Infinity }), [text, or]);
   useLayoutEffect(() => {
     const e = ref.current;
     if (!e) return;
     const line = parseFloat(getComputedStyle(e).lineHeight) || 20;
-    if (e.getBoundingClientRect().height > line * 2 + 1 && budget > 20) setBudget((b) => Math.floor(Math.min(b, text.length) * 0.9));
+    if (e.getBoundingClientRect().height <= line * 2 + 1) return;
+    if (fitLabel(words, names, fit.budget) !== fitLabel(words, names, 0)) setFit((f) => ({ ...f, budget: Math.floor(Math.min(f.budget, words.length) * 0.9) }));
+    else if (or && !fit.alt) setFit({ alt: true, budget: Infinity });
   });
   useEffect(() => {
     const e = ref.current;
@@ -188,7 +199,7 @@ function Fitted({ text }: { text: string }) {
     const o = new ResizeObserver(() => {
       if (e.clientWidth !== w) {
         w = e.clientWidth;
-        setBudget(Infinity);
+        setFit({ alt: false, budget: Infinity });
       }
     });
     o.observe(e);
@@ -196,7 +207,7 @@ function Fitted({ text }: { text: string }) {
   }, []);
   return (
     <span ref={ref} className={styles.fit}>
-      {fitLabel(text, names, budget)}
+      {fitLabel(words, names, fit.budget)}
     </span>
   );
 }
@@ -258,7 +269,7 @@ function UndoRow({ undo, busy, said, u, go, cancelAsk, armAfter, className }: Ro
             if (!said) go(undo.step, false);
           }}
         >
-          <Fitted text={undoWords} />
+          <Fitted text={undoWords} or={said ? undoneShort(u, Date.now()) : null} />
         </Button>
       )}
       {showRedo && redo && (
