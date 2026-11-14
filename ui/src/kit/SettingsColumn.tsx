@@ -21,7 +21,7 @@
 // true once when it is let go (the screen decides how often to send, F6.5).
 // A row that opens a sheet calls onOpen with its row.
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
 import { useKeepFocus, useMembers, type WholeList as Whole } from './members.ts';
 import { WholeList } from './WholeList.tsx';
@@ -210,8 +210,12 @@ type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, en
 function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
   const setting = useSetting(server, { send, release, inert });
   const held = useRef<Bounds | null>(null);
-  held.current = steady(held.current, fresh, setting.value, setting.active);
-  return { bounds: held.current, value: setting.value, setting };
+  // The bounds as drawn: this render's, kept from the last committed while a value is held (published at commit).
+  const bounds = steady(held.current, fresh, setting.value, setting.active);
+  useLayoutEffect(() => {
+    held.current = bounds;
+  });
+  return { bounds, value: setting.value, setting };
 }
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {

@@ -21,7 +21,7 @@
 // (Brighter, Dimmer, Slower, Faster), and the arrow keys do the same
 // anywhere on the screen.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, useLayoutEffect } from 'react';
 import { useSetting } from '../kit/useSetting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
@@ -128,7 +128,9 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
 
   const live = !gate.inert;
   const latest = useRef({ bright, rate: rateNow, meta: rate });
-  latest.current = { bright, rate: rateNow, meta: rate };
+  useLayoutEffect(() => {
+    latest.current = { bright, rate: rateNow, meta: rate };
+  });
 
   // The surface's press (press.ts, decision 29): claimed as it goes down, in the capture phase (an arrow
   // button, React Aria's, stops its pointerdown from bubbling), anywhere on it, the arrows included: nothing

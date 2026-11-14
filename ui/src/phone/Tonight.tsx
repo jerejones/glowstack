@@ -19,7 +19,7 @@
 // not come, the screen is its own shape in gray.
 
 import type { UndoButtonProps } from '../app/UndoButton.tsx';
-import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct, useUndo } from '../api/client.ts';
@@ -420,7 +420,9 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const looksRef = useRef(looks);
-  looksRef.current = looks;
+  useLayoutEffect(() => {
+    looksRef.current = looks;
+  });
   const drop = (id: string) =>
     setLeaving((m) => {
       const n = new Map(m);

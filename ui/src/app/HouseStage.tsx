@@ -24,7 +24,7 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, useLayoutEffect } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
 import { feed } from '../api/feed.ts';
@@ -295,19 +295,31 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   const loadFor = loadKey(gen, boot);
   const linkState: LinkState = link.kind === 'open' ? 'live' : link.kind === 'lost' ? 'lost' : 'frozen';
   const linkRef = useRef(linkState);
-  linkRef.current = linkState;
+  useLayoutEffect(() => {
+    linkRef.current = linkState;
+  });
   const pickRef = useRef(onPick);
   // How many take the picture's taps now (onTap): while any does, a tap goes to them and not to onPick.
   const taking = useRef(0);
-  pickRef.current = onPick;
+  useLayoutEffect(() => {
+    pickRef.current = onPick;
+  });
   const hoverRef = useRef(onHoverStrip);
-  hoverRef.current = onHoverStrip;
+  useLayoutEffect(() => {
+    hoverRef.current = onHoverStrip;
+  });
   const readyRef = useRef(onReady);
-  readyRef.current = onReady;
+  useLayoutEffect(() => {
+    readyRef.current = onReady;
+  });
   const frameRef = useRef(onFrame);
-  frameRef.current = onFrame;
+  useLayoutEffect(() => {
+    frameRef.current = onFrame;
+  });
   const showRef = useRef(show);
-  showRef.current = show;
+  useLayoutEffect(() => {
+    showRef.current = show;
+  });
   const feedOff = useRef<(() => void) | null>(null);
 
   // Make the renderer once the page has drawn, and give it frames.

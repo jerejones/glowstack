@@ -22,7 +22,7 @@
 //   - The panel's look: the chosen row's (/look/{id}), its edit if one is
 //     waiting; otherwise the newest look being tried on.
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, type Item } from './bar.ts';
@@ -484,7 +484,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
     studio.setMenu({ at: 'cell', row: r.id });
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
-  acts.current = { choosePlace, onBarMenu, tookOff, closeMenu };
+  useLayoutEffect(() => {
+    acts.current = { choosePlace, onBarMenu, tookOff, closeMenu };
+  });
   const stable = useMemo(
     () => ({
       onPlace: (p: string) => acts.current.choosePlace(p),

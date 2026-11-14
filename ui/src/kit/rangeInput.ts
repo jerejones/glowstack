@@ -53,7 +53,7 @@
 // The rule is rangeGesture.ts's, with no DOM; this file hands the press
 // the rule, the slider's geometry and its setting.
 
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, useLayoutEffect } from 'react';
 import type { Claim, Report } from './control.tsx';
 import { valueAt } from './range.ts';
 import { rangeAdapter, type RangeView } from './rangeGesture.ts';
@@ -79,7 +79,9 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
   const inputRef = useRef<HTMLInputElement>(null);
   const gripRef = useRef<HTMLSpanElement>(null);
   const geometry = useRef({ min, max, step });
-  geometry.current = { min, max, step };
+  useLayoutEffect(() => {
+    geometry.current = { min, max, step };
+  });
   const [dragging, setDragging] = useState(false);
 
   // The value under a point, read when the press asks.
@@ -94,7 +96,9 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
 
   // The first touchmove is the moment the browser decides whether a touch is its scroll.
   const latest = useRef(touched);
-  latest.current = touched;
+  useLayoutEffect(() => {
+    latest.current = touched;
+  });
   useEffect(() => {
     const grip = gripRef.current;
     if (!grip) return;

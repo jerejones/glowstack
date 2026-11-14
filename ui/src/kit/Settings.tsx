@@ -179,7 +179,9 @@ function usePressRepeat(step: (report: Taken) => void, disabled: boolean, take: 
   // the control names; another (a band removed, another look) is another instance, whose unmount ends the hold.
   useSubject('usePressRepeat');
   const latest = useRef(step);
-  latest.current = step;
+  useLayoutEffect(() => {
+    latest.current = step;
+  });
   const machine = useRef<PressRepeat<Taken> | null>(null);
   machine.current ??= createPressRepeat<Taken>((r) => latest.current(r), take, {
     setTimeout: (fn, ms) => gate.timer(fn, ms),

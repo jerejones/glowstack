@@ -279,7 +279,9 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
   useEffect(() => draw(shownAt === null ? null : { end, at: shownAt }, ref.current), [shownAt]);
   // A handle drawn again (another hand's place) or gone mid-drag leaves no drawing of its drag.
   const drawn = useRef(draw);
-  drawn.current = draw;
+  useLayoutEffect(() => {
+    drawn.current = draw;
+  });
   useEffect(() => () => drawn.current(null, null), []);
   if (start === null) return null;
   const at = view?.at ?? start;
@@ -352,7 +354,9 @@ function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: rea
   // What its sender carries is a place set as the server shows it (handsOf), to know its own when it leaves.
   const whole = useWholeList(handsOf(work.set), root, held, undefined, (v) => handsOf(v as PlaceSet));
   const sent = useRef(whole.sent);
-  sent.current = whole.sent;
+  useLayoutEffect(() => {
+    sent.current = whole.sent;
+  });
   const sends = useCallback(
     (values: Values, phase: Phase) => {
       if (values.place) sent.current(handsOf(values.place as PlaceSet));

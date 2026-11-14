@@ -13,7 +13,7 @@
 // and ends a held Space when it is let go, when focus moves, or when the
 // window loses focus (rule 4).
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useLayoutEffect } from 'react';
 import { keyFor, whereOf, type Action, type Context, type FocusFacts, type Key, type Where } from './keys.ts';
 import { studio } from './state.ts';
 import { escapePress } from '../kit/press.ts';
@@ -75,9 +75,13 @@ export function keyOf(e: KeyboardEvent): Key | null {
  */
 export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
   const ctx = useRef(context);
-  ctx.current = context;
+  useLayoutEffect(() => {
+    ctx.current = context;
+  });
   const act = useRef(doers);
-  act.current = doers;
+  useLayoutEffect(() => {
+    act.current = doers;
+  });
 
   useEffect(() => {
     const now = (): Context => ({ ...ctx.current, holding: studio.get().holding });

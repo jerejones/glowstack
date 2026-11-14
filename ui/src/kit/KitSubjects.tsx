@@ -17,7 +17,7 @@ import { Bands } from './Bands.tsx';
 import type { Band } from './bands.ts';
 import { Waiting } from '../app/Shape.tsx';
 import { Button } from './Button.tsx';
-import { NumberEditor } from './Settings.tsx';
+import { NumberEditor, Stepper } from './Settings.tsx';
 import { Section } from './KitParts.tsx';
 import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
@@ -142,6 +142,12 @@ function AbandonedRender() {
             Press once
           </Button>
           <NumberEditor label="Amount" initial="10" decimal={false} autoFocus={false} read={(t) => ({ value: Number(t) })} onApply={(n) => ran(`apply ${n} ${asked}`)} onCancel={() => ran('cancel')} />
+          {/* K2c review 1, M1 (review.tsx, repeat.tsx): the transition would disable this button, and would show 100
+              in this stepper; abandoned, neither is seen (decision 34). */}
+          <Button size="md" tone="gray" disabled={asked ? 'No longer available' : null} onPress={() => ran(`offered ${asked}`)}>
+            Offered action
+          </Button>
+          <Stepper label="Amount held" value={asked ? 100 : 10} words={(n) => String(n)} onChange={(n) => ran(`step ${n}`)} />
           <WaitsForever asked={asked} />
         </Suspense>
       </div>

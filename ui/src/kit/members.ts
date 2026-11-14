@@ -205,7 +205,9 @@ export function useWholeList(list: unknown, root: RefObject<HTMLElement | null>,
   hands.current ??= createHands(list);
   const now = JSON.stringify(list);
   const shape = useRef(of);
-  shape.current = of;
+  useLayoutEffect(() => {
+    shape.current = of;
+  });
   // Its interactions' beginnings, as they happen (createHands): a press claimed inside it, focus coming in, a fresh
   // key down in it. And what its sender's commands carried as they left.
   useEffect(() => {

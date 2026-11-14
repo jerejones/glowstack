@@ -1809,7 +1809,7 @@ describe('the controls kit', () => {
   // renders the controls again and then suspends in a later part, so React abandons that render and keeps the old one
   // shown. A fresh press on what is shown runs what is shown: the real NumberEditor's Apply (whose report was made at
   // its submit, before K2c) and a Button. A render's record is seen only from its commit (kit/shown.ts).
-  test('K2c, M1: a render React abandons leaves what is shown pressable: Apply and a button run what is shown', { skip }, async () => {
+  test('K2c, M1 and K2d: a render React abandons leaves what is shown pressable, permitted and stepping from what is shown', { skip }, async () => {
     const { ctx, page } = await open();
     try {
       const part = page.locator('[data-k2c-abandoned]');
@@ -1818,13 +1818,31 @@ describe('the controls kit', () => {
       await part.getByRole('button', { name: 'Apply', exact: true }).click();
       await part.getByRole('button', { name: 'Press once', exact: true }).click();
       assert.deepEqual(await ran(), ['apply 10 0', 'button 0'], 'before the transition');
-      await page.evaluate(() => window.__k2cSuspend());
-      await within(page, 'the transition rendered (and React set it aside)', page.waitForFunction(() => (window.__k2cRendered ?? []).includes(1)));
+      // K2c review 1, M1 (repeat.tsx): a hold on the stepper's One more (10 shown), the transition that would show 100
+      // rendered and set aside while it is held, then its repeats: each steps from the 10 committed, never 101.
+      const more = part.getByRole('group', { name: 'Amount held', exact: true }).getByRole('button', { name: /^One more/ });
+      await more.scrollIntoViewIfNeeded();
+      const box = await more.boundingBox();
+      const held = await paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.clock.runFor(450 + 10); // its step, and the hold begins
+        await page.evaluate(() => window.__k2cSuspend());
+        await within(page, 'the transition rendered (and React set it aside)', page.waitForFunction(() => (window.__k2cRendered ?? []).includes(1)));
+        await page.clock.runFor(3 * 80 + 10); // three repeats
+        await page.mouse.up();
+        return (await ran()).filter((x) => x.startsWith('step '));
+      }, { live: true });
+      assert.ok(held.length >= 2, `the hold stepped: ${JSON.stringify(held)}`);
+      assert.deepEqual([...new Set(held)], ['step 11'], `each repeat stepped from the 10 shown, never from the abandoned 100: ${JSON.stringify(held)}`);
       assert.ok(await part.getByRole('button', { name: 'Apply', exact: true }).isVisible(), 'the old render is still shown');
+      const before = (await ran()).length;
       await part.getByRole('button', { name: 'Apply', exact: true }).click();
       await part.getByRole('button', { name: 'Press once', exact: true }).click();
-      await within(page, 'both presses on what is shown recorded', page.waitForFunction(() => (window.__k2cRan ?? []).length >= 4));
-      assert.deepEqual(await ran(), ['apply 10 0', 'button 0', 'apply 10 0', 'button 0'], 'after the abandoned render: each press ran, with the render shown');
+      // K2c review 1, M1 (review.tsx): the transition would have disabled it; set aside, it is enabled as drawn.
+      await part.getByRole('button', { name: 'Offered action', exact: true }).click();
+      await within(page, 'the three presses on what is shown recorded', page.waitForFunction((n) => (window.__k2cRan ?? []).length >= n + 3, before));
+      assert.deepEqual((await ran()).slice(before), ['apply 10 0', 'button 0', 'offered 0'], 'after the abandoned render: each press ran, with the render shown, the enabled button too');
     } finally {
       await ctx.close();
     }

@@ -73,6 +73,11 @@ export function useSubjectIn(kinds: readonly string[]): Frame | null {
   return (frames ? [...frames].reverse().find((x) => kinds.includes(x.kind)) : undefined) ?? null;
 }
 
+/** useSubjectPath is the key of every subject open here (keyOf), or '' with none: an instance's, for its life. */
+export function useSubjectPath(): string {
+  return keyOf(useContext(Open) ?? []);
+}
+
 /** useSubjectOf is the nearest open subject of one of these kinds; it throws when there is none. */
 export function useSubjectOf(kinds: readonly string[], who: string): Frame {
   const frames = useContext(Open);

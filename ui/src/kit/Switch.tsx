@@ -50,8 +50,9 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, busy 
             aria-labelledby={id}
             {...defined({ 'aria-describedby': describedBy })}
             {...demoAttrs(demo)}
-            // Reported in the render, so a press runs what it went down on (shown.ts): the switch as it was then.
-            onPress={report('change', () => onChange?.(!on))}
+            // Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that, even if
+            // another hand turned it while the press was down.
+            onPress={report('change', (next: boolean) => onChange?.(next), !on)}
             render={(props) => <button {...props} role="switch" aria-checked={on} />}
           />
         </div>
