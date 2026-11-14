@@ -1454,7 +1454,6 @@ export const PLAIN_PRESSES: Record<string, string> = {
   'phone/Place.tsx look.take_off': "a place's Take off: one press",
   'phone/Place.tsx quick_light': "a place's quick light: one press of a choice",
   'phone/PlacePicker.tsx look.change': 'a place chosen in the list: one press moves the look (E6)',
-  'phone/Tonight.tsx look.take_off': "a card's Take off (its menu or its swipe let go): one completed command",
   'phone/TryOn.tsx tryon.start': 'the try-on starting from a look or a link: one command when the screen opens',
   'phone/UndoButton.tsx undo': 'Undo: one press undoes the step it names (decision 19)',
   'phone/Why.tsx dimmer.set': "Why is it dark's raise: one press sets each dimmer it names, one undo step",

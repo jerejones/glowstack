@@ -1213,6 +1213,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       await cdp.detach();
       await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
 
+      // Tonight's swipe abandoned (review 4, R4-M1; the review's own probe): a real touch on a card's title
+      // goes left past the take-off threshold and stays down; the window blurs; the finger lifts. The swipe
+      // was void at the blur: nothing is sent, and the look stays on.
+      const { id: swiped } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+      await goto(page, `${gs.url}/v2/`);
+      const swipeCard = page.locator(`li[data-look="${swiped}"]`);
+      await swipeCard.waitFor();
+      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const title = await swipeCard.getByText('Solid', { exact: true }).first().boundingBox();
+      const sb = await swipeCard.boundingBox();
+      const sy = title.y + title.height / 2;
+      const firstOwn = await swipeCard.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left)), sy);
+      const sx = Math.min(sb.x + sb.width - 90, firstOwn - 16);
+      const swipeCdp = await ctx.newCDPSession(page);
+      const swipeTouch = (type, x) => swipeCdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: sy, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      const takeOffs = () => page.evaluate(() => window.__sent.posts.filter((b) => b.startsWith('look.take_off ')).length);
+      await swipeTouch('touchStart', sx);
+      for (let i = 1; i <= 8; i++) await swipeTouch('touchMove', sx + (sb.x + 30 - sx) * (i / 8));
+      assert.equal(await swipeCard.locator('[data-swiping]').count(), 1, 'the card is drawn aside: the swipe is under way');
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await swipeTouch('touchEnd');
+      await swipeCdp.detach();
+      assert.equal(await takeOffs(), 0, 'a swipe abandoned by the blur takes nothing off at its lift');
+      assert.ok((await layers()).some((l) => l.id === swiped), 'the look stays on');
+
       // A stepper held through a window blur (R3-M3), on the paused clock: the first step taken and answered,
       // the window blurs, the hold's time passes: no further step.
       const { id: striped } = await api('POST', '/api/v1/layers', { effect: 'bands', target: 'porch', params: { bands: [{ color: '#ff0000', width: '20 px' }, { color: '#00ff00', width: '20 px' }] } });
