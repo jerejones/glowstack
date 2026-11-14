@@ -185,6 +185,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
   }, [st.sub]);
 
+  // S10: the phone's addresses that have no screen of their own at a desk open the studio where their work is done:
+  // a try-on's More settings scrolls the panel to the look's settings; Places puts the keyboard on the stack's place
+  // names (the stack's one stop); Manage looks titles Looks for managing (LooksPanel).
+  const routeName = match.route.name;
+  useEffect(() => {
+    if (routeName === 'try-more') document.querySelector<HTMLElement>('[data-panel="settings"] [data-own-settings]')?.scrollIntoView({ block: 'start' });
+    if (routeName === 'house-places') document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus();
+  }, [routeName, model !== null, subject !== null]);
   // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one). A look
   // that is on is the same subject before and after its first change makes its edit (decision 28): keyed by its id, so
   // an open setting stays open through that change.
@@ -531,7 +539,6 @@ export default function Studio({ match, title }: { match: Match; title: string }
     [],
   );
   const doneAdding = useCallback(() => studio.setAdding(false), []);
-  const routeName = match.route.name;
   const dimmersButton = useCallback(
     (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().place))} />,
     [routeName],
@@ -675,7 +682,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ) : (
           (!sideOpen || adding) && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} />
+              <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} />
             </div>
           )
         )}

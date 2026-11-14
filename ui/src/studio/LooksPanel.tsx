@@ -113,7 +113,7 @@ function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: Library
 /** A look's row is drawn again only when what it shows changes. */
 const Item = memo(ItemRow);
 
-export const LooksPanel = memo(function LooksPanel({ forName, placeWhy = null, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; placeWhy?: { words: string; to: string | null } | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
+export const LooksPanel = memo(function LooksPanel({ forName, manage = false, placeWhy = null, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; /** Opened as Manage looks (S10): titled so, and says where managing is done. */ manage?: boolean; placeWhy?: { words: string; to: string | null } | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
@@ -133,10 +133,15 @@ export const LooksPanel = memo(function LooksPanel({ forName, placeWhy = null, o
     <section className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
       <div className={styles.head}>
         <h2 id="looks-title" className={cx(text.d2, styles.title)}>
-          {adding ? WORDS.tryAnother : forName ? WORDS.looksFor(forName) : WORDS.looks}
+          {adding ? WORDS.tryAnother : manage ? WORDS.manageLooks : forName ? WORDS.looksFor(forName) : WORDS.looks}
         </h2>
         {adding && onDoneAdding && <IconButton icon="x" label={WORDS.close} onPress={onDoneAdding} />}
       </div>
+      {manage && !adding && (
+        <p className={cx(text.m, styles.placeWhy)} data-manage-line>
+          {WORDS.manageLine}
+        </p>
+      )}
       {/* The chosen place's lights not all showing: said here, where the choice is, with its light path (S1). */}
       {!adding && placeWhy && (
         <p className={cx(text.m, styles.placeWhy)} data-place-why>

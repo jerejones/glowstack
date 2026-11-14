@@ -29,6 +29,8 @@ export function baseOf(m: Match | null): SubBase | null {
     case 'try':
     case 'try-place':
     case 'try-time':
+    case 'try-more':
+    case 'try-setting':
       return { kind: 'try' };
   }
   return null;
@@ -54,6 +56,9 @@ export function subOf(m: Match | null): Sub | null {
       return { kind: 'time' };
     case 'try':
       return m.query.setting ? { kind: 'setting', key: m.query.setting, band: bandOf(m.query.band) } : null;
+    // The phone's addresses for a try-on's settings, at a desk (S10): the panel's own (try?setting=…, or its top).
+    case 'try-setting':
+      return m.query.name ? { kind: 'setting', key: m.query.name, band: bandOf(m.query.band) } : null;
   }
   return null;
 }

@@ -136,6 +136,8 @@ export const WORDS = {
   typeATimeFirst: 'Type a length, like 45 min, or an end time, like until 10pm.',
   useTime: (words: string | null) => (words ? `Stay on ${words}` : 'Use this time'),
   addALook: 'Add a look',
+  manageLooks: 'Manage looks',
+  manageLine: 'Each look’s menu (•••) renames it, duplicates it, makes it a favorite or deletes it.',
   movedByHand: 'Moved by hand',
   /** Waits that are not this screen's change (S4: every wait says for what, and none is left that cannot end). */
   waitForPicture: 'Wait for the house to be drawn.',

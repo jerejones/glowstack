@@ -1098,6 +1098,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await strip.isDisabled(), false, 'its controls are ready');
       await strip.scrollIntoViewIfNeeded();
       const sb = await strip.boundingBox();
+      // S19, S21 (FX2): what a first change must not move: the house's size, the panel's Close, the strip under the pointer.
+      const holding = () => page.evaluate(() => {
+        const r = (e) => (e ? [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)] : null);
+        return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(document.querySelector('[data-panel="settings"] input[type=range]')) };
+      });
+      const unmoved = await holding();
       await page.mouse.move(sb.x + sb.width * 0.8, sb.y + sb.height / 2);
       await page.mouse.down();
       await strip.evaluate((el) => { el.__beforeEdit = true; });
@@ -1113,6 +1119,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.up();
       await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && l.brightness < 0.5; }, second.id);
       await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
+      assert.deepEqual(await holding(), unmoved, 'the house, Close and the strip are where they were once the edit is waiting');
       assert.ok(sent.slice(opened).every((c) => c === 'tryon.change'), `the drag sent changes only, no start: ${sent.slice(opened)}`);
       assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
       // Enter once every change is answered: Put on shows its cap only then (a press before does nothing, M1).

@@ -409,7 +409,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             {perMeter === null ? (
               <p className={cx(text.m, styles.line)}>{WORDS.noPitch}</p>
             ) : (
-              <div className={styles.settings}>
+              <div className={styles.settings} data-own-settings>
               <SettingsColumn
                 sections={ownSecs}
                 values={shown.values}

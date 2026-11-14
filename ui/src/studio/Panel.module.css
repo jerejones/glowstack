@@ -134,7 +134,7 @@
 .subHead {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-14); /* the back button's ring, 3 px out, clear of the title by 8 (S69) */
   padding: var(--space-8) var(--space-12);
   border-bottom: 1px solid var(--line); /* not text: the hairline under the setting's name */
 }
