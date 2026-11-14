@@ -590,3 +590,11 @@ export function calibrateIt(p: Pick<StripProgress, 'run' | 'group' | 'total'> | 
   if (p.total === 0) return { to: null, reason: 'It is straight: there is no corner to measure.' };
   return { to: pathFor({ strip: p.run, from: 'progress' }), reason: null };
 }
+
+/**
+ * returnsToList is whether the phone goes back to progress by strip after a press on a point is done: the session, as
+ * the press left it, counts its point (or the point it just left) as opened from progress, and no pass is open.
+ */
+export function returnsToList(s: Session | undefined): boolean {
+  return !!s && s.origin === 'progress' && !s.pass;
+}

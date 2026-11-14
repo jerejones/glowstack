@@ -10,9 +10,38 @@
 .screen {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
-  padding: var(--space-12) var(--space-16) var(--space-24);
+  height: 100dvh;
+  padding: var(--space-12) var(--space-16) var(--space-16);
   gap: var(--space-10);
+}
+
+/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px), then this scrolls
+   inside itself; nothing else in it shrinks. */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.scroll > :not(.locator) {
+  flex-shrink: 0;
+}
+
+/* What is pressed, at the foot: never scrolled with the rest and never covered (review 2, S1). */
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  max-height: 72dvh;
+  overflow-y: auto;
+}
+
+.foot:empty {
+  display: none;
 }
 
 .listScreen {
@@ -401,16 +430,6 @@
 
 .main {
   margin-top: var(--space-4);
-}
-
-/* On the phone the main button stays in view: when the screen is taller than the window (large text), it holds to the
-   window's foot over what scrolls under it, so the next step is always in view. */
-.sticky {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  padding: var(--space-8) 0;
-  background: var(--bg);
 }
 
 /* Every button on Calibrate's phone screens is 56 px or more. */

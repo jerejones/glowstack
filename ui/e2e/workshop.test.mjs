@@ -499,6 +499,19 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
         await within(phone.page, 'back on progress by strip', phone.page.locator('[data-calibrate="strips"]').waitFor());
 
+        // Measure all again on that strip: its corners in turn, and when the last is confirmed the pass is saved and the
+        // phone is back on progress by strip (review 2, S2: the return the finished pass hands back).
+        await phone.page.locator(`[data-strip="${measured.run}"]`).click();
+        await phone.page.getByRole('button', { name: /^Measure all \d+ again/ }).click();
+        await within(phone.page, 'the pass\'s first corner', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        for (let i = 0; i < measured.total; i++) {
+          const before = (await cal()).rev;
+          await phone.page.getByRole('button', { name: /^It’s on the corner/ }).click();
+          await until(phone.page, `the pass's corner ${i + 1} confirmed`, async () => (await cal()).rev !== before);
+        }
+        await within(phone.page, 'back on progress by strip after the pass', phone.page.locator('[data-calibrate="strips"]').waitFor());
+        assert.match((await cal()).done.text, /measured again/);
+
         // Leaving ends nothing (review 1's ruling): the phone goes to another page, sending nothing, and the session
         // still lights; the desk's Stop calibrating ends it at once.
         const sends = phone.sent.length;

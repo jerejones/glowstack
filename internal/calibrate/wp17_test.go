@@ -306,13 +306,28 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 		rev := f.m.State().Rev
 		return Call{By: screenA.By, Expect: &Expect{Rev: rev}}, Call{By: screenB.By, Expect: &Expect{Rev: rev}}
 	}
-	refused := func(what string, err error, file string, steps uint64) {
+	// stale runs a press made on an old view: refused "changed", with the file, the Undo step and the flash (where
+	// and until when it was set) exactly as they were frozen before it (review 2, N3).
+	stale := func(what string, press func() error) {
 		t.Helper()
-		if !isCode(err, "changed") {
+		f.m.mu.Lock()
+		flash := flashText(f.m.flash)
+		f.m.mu.Unlock()
+		file, steps := f.file(), f.m.State().UndoStep
+		if err := press(); !isCode(err, "changed") {
 			t.Fatalf("%s: %v, want changed", what, err)
 		}
-		if f.file() != file || f.m.State().UndoStep != steps {
-			t.Fatalf("%s wrote or stepped", what)
+		f.m.mu.Lock()
+		after := flashText(f.m.flash)
+		f.m.mu.Unlock()
+		if f.file() != file || f.m.State().UndoStep != steps || after != flash {
+			t.Fatalf("%s wrote, stepped or flashed", what)
+		}
+	}
+	call := func(c Call, fn func(Op) (State, error)) func() error {
+		return func() error {
+			_, err := fn(f.m.As(c))
+			return err
 		}
 	}
 
@@ -324,25 +339,21 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 	if st := f.m.State(); st.Target == nil || !sameTarget(*st.Target, eaveMid) {
 		t.Fatalf("a corner from progress moved on to %v", st.Target)
 	}
-	_, err := f.m.As(b).Confirm(ConfirmOptions{})
-	refused("the desk's confirm of the same progress corner", err, f.file(), f.m.State().UndoStep)
+	stale("the desk's confirm of the same progress corner", call(b, func(o Op) (State, error) { return o.Confirm(ConfirmOptions{}) }))
 
 	// A gap: the phone saves 1.5 m; the desk's old view of it then confirms 1.3 m.
 	f.ok(phone.Aim(gate, AimOptions{From: "progress"}))
 	a, b = both()
 	f.ok(f.m.As(a).Confirm(ConfirmOptions{Length: "1.5 m"}))
-	file := f.file()
-	_, err = f.m.As(b).Confirm(ConfirmOptions{Length: "1.3 m"})
-	refused("an old view's length for a gap just measured", err, file, f.m.State().UndoStep)
-	if !strings.Contains(file, "1.5") {
-		t.Fatalf("the phone's 1.5 m is not saved:\n%s", file)
+	stale("an old view's length for a gap just measured", call(b, func(o Op) (State, error) { return o.Confirm(ConfirmOptions{Length: "1.3 m"}) }))
+	if !strings.Contains(f.file(), "1.5") {
+		t.Fatalf("the phone's 1.5 m is not saved:\n%s", f.file())
 	}
 
 	// Measure all again, pressed on two screens at once: the second is refused.
 	a, b = both()
 	f.ok(f.m.As(a).Pass("shed-eave"))
-	_, err = f.m.As(b).Pass("shed-eave")
-	refused("a second Measure all again", err, f.file(), f.m.State().UndoStep)
+	stale("a second Measure all again", call(b, func(o Op) (State, error) { return o.Pass("shed-eave") }))
 	f.ok(phone.Stop())
 
 	// Revisited: the desk shows the corner; the phone saves it again; the desk's press on its old view is refused.
@@ -351,11 +362,8 @@ func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
 	a, b = both()
 	f.ok(f.m.As(a).Nudge(-1, 1))
 	f.ok(phone.Confirm(ConfirmOptions{}))
-	_, err = f.m.As(b).Out(false)
-	refused("the desk's light out on its old view of a corner saved since", err, f.file(), f.m.State().UndoStep)
-	if _, err := f.m.As(b).Skip(); !isCode(err, "changed") {
-		t.Fatalf("the desk's skip on its old view: %v, want changed", err)
-	}
+	stale("the desk's light out on its old view of a corner saved since", call(b, func(o Op) (State, error) { return o.Out(false) }))
+	stale("the desk's skip on its old view", call(b, func(o Op) (State, error) { return o.Skip() }))
 }
 
 // A Start names the idle view it was pressed on (WP17 review 2, M1): after

@@ -9,7 +9,8 @@
 // what each press sends is acts.ts's. Sizes come from the shell: every
 // button is 56 px or more on the phone, the desktop's sizes at a desk.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { HouseStage } from '../../app/HouseStage.tsx';
 import { failure, useLive } from '../../app/useLive.ts';
@@ -25,10 +26,11 @@ import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
 import { count } from '../../words.ts';
 import { navigate } from '../../app/router.ts';
+import { store } from '../../api/store.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import {
-  answers, cornerTile, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
+  answers, cornerTile, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
   progressRows, readLength, ruler, SAY, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
@@ -38,15 +40,27 @@ import { vars } from '../../styles/vars.ts';
 
 export type Shell = 'phone' | 'desktop';
 
+/** The phone frame's foot (Calibrate.tsx's Frame), where what is pressed goes; null at a desk, and before it mounts. */
+export const FootSlot = createContext<HTMLElement | null>(null);
+
+/** Foot puts what is pressed at the phone frame's foot, never scrolled and never covered; at a desk, in place. */
+export function Foot({ shell, children }: { shell: Shell; children: ReactNode }) {
+  const el = useContext(FootSlot);
+  if (shell === 'desktop') return <>{children}</>;
+  return el ? createPortal(children, el) : null;
+}
+
 /**
- * backFrom is what the phone does once a press on a point is done (review 1, S2): a point opened from progress by
- * strip (a corner measured again, a strip's end, a gap) returns to the list, where the line says what was saved; the
- * walk's own points stay on the walk (the server moves it on). At a desk the list is beside the panel: nothing to do.
+ * backFrom is what the phone does once a press on a point is done (review 1, S2; review 2, S2): when the session, as
+ * the finished press left it, counts its point as opened from progress by strip (a corner measured again, a strip's
+ * end, a gap, a skip of one of them, and a finished "Measure all again", whose last corner hands the session back to
+ * progress), the phone returns to the list, where the line says what was saved; the walk's own points stay on the
+ * walk (the server moves it on). It reads the session after the press (act settles it into the store), never the
+ * origin from before it. At a desk the list is beside the panel: nothing to do.
  */
-function backFrom(s: Session, shell: Shell): (out: Outcome) => void {
-  const from = s.origin;
+function backFrom(shell: Shell): (out: Outcome) => void {
   return (out) => {
-    if (out.kind === 'done' && shell === 'phone' && from === 'progress') navigate('workshop/calibrate/strips');
+    if (out.kind === 'done' && shell === 'phone' && returnsToList(store.getSnapshot().topics.calibration?.session)) navigate('workshop/calibrate/strips');
   };
 }
 
@@ -276,6 +290,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         {instruction(s)}
       </h2>
       <Ruler s={s} end={end} />
+      <Foot shell={shell}>
       <Pad value={shown} lim={lim} s={s} onStep={(v) => live.setting.complete(v)} shell={shell} />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
@@ -283,7 +298,6 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         </p>
       )}
       {node}
-<div className={cx(shell === 'phone' && styles.sticky)}>
       <Button
         tone="primary"
         size="lg"
@@ -295,19 +309,18 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         error={error}
         onPress={() => {
           tick();
-          run(acts.confirm(shown, s.rev), backFrom(s, shell));
+          run(acts.confirm(shown, s.rev), backFrom(shell));
         }}
       >
         {end ? SAY.confirmEnd : practice ? SAY.confirmPractice : SAY.confirm}
       </Button>
-      </div>
       {ends ? (
         <>
           <p className={cx(text.b, styles.says)} data-end-says>
             {ends.line}
           </p>
           <div className={cx(styles.others)}>
-            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(s, shell))}>
+            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
               {ends.noChange}
             </Button>
             {ends.config && (
@@ -320,6 +333,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
       ) : (
         problems
       )}
+      </Foot>
     </>
   );
 }
@@ -339,7 +353,7 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
       <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={ends.busy} error={ends.error} disabled={inPass ? 'Finish or stop measuring all again first.' : null} onPress={() => ends.run(acts.endsEarly(end))}>
         {SAY.endsEarly}
       </Button>
-      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev), backFrom(s, shell))}>
+      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev), backFrom(shell))}>
         {SAY.skip}
       </Button>
     </div>
@@ -347,7 +361,8 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
 }
 
 /** The answers to "Can't see it": tapping one does it. */
-export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone: () => void }) {
+/** onDone is told, once an answer is done, whether the session as it left it returns to progress by strip. */
+export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone: (toList: boolean) => void }) {
   const acts = useCalActs();
   const m = mark(s);
   const { busy, error, run } = useOutcome();
@@ -366,7 +381,7 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
               busy={busy}
               onPress={() =>
                 run(a.id === 'way' ? acts.skip(s.rev) : a.id === 'dark' ? acts.dark(s.rev) : acts.out(a.id === 'works', m?.light ?? 0, s.rev), (out) => {
-                  if (out.kind === 'done') onDone();
+                  if (out.kind === 'done') onDone(returnsToList(store.getSnapshot().topics.calibration?.session));
                 })
               }
             >
@@ -493,6 +508,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           {says.other} · {says.config}
         </AriaButton>
       </div>
+      <Foot shell={shell}>
       <div className={cx(styles.padGroup)} role="group" aria-label="Change the length">
         <div className={cx(styles.padRow)}>
           <LengthButton words={unit === 'ft' ? 'one inch shorter' : 'one centimeter shorter'} n="1" dir={-1} onStep={() => steps(-1, false)} shell={shell} big />
@@ -503,14 +519,12 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
         </div>
       </div>
-<div className={cx(shell === 'phone' && styles.sticky)}>
-      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(s, shell))}>
+      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell))}>
         {SAY.confirmGap}
       </Button>
-      </div>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
       <div className={cx(styles.others)}>
-        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(s, shell))}>
+        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(shell))}>
           {says.skip}
         </Button>
         {says.restore && (
@@ -520,6 +534,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         )}
       </div>
       {problems}
+      </Foot>
     </>
   );
 }

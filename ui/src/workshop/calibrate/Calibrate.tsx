@@ -18,7 +18,7 @@
 // the server's clock; and a server restart. A closed tab or a lost link
 // ends nothing: the next screen to arrive finds it lighting and says so.
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { useDevice } from '../../app/device.ts';
@@ -32,7 +32,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
 import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { Answers, DoneLine, Foot, FootSlot, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -108,10 +108,23 @@ function useWakeLock(on: boolean) {
 }
 
 /** The screen's frame: a column the height of the window, the locator giving way first. */
-function Frame({ children, kind }: { children: ReactNode; kind: string }) {
+/**
+ * The phone's frame (review 2, S1): a column the height of the window. The header at its top; at its foot, never
+ * scrolled and never covered, what is pressed (the pad, the reason under it, the confirmation and its alternatives:
+ * Foot puts them there); between them the rest, whose locator gives way first, down to 104 px, and which scrolls
+ * inside itself when there is still not room.
+ */
+function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode; kind: string }) {
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
   return (
     <div className={styles.screen} data-calibrate={kind}>
-      {children}
+      {head}
+      <FootSlot.Provider value={foot}>
+        <div className={cx(styles.scroll)} data-calibrate-scroll>
+          {children}
+        </div>
+      </FootSlot.Provider>
+      <div ref={setFoot} className={cx(styles.foot)} data-calibrate-foot />
     </div>
   );
 }
@@ -124,14 +137,14 @@ function Frame({ children, kind }: { children: ReactNode; kind: string }) {
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
   return (
-    <Frame kind="idle">
-      <Head s={s} site={site} title={SAY.title} sub="" />
+    <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
       <DoneLine s={s} now={now} shell="phone" />
       <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <p className={cx(text.b, styles.stand)} data-idle-line>
           <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span className={styles.standRest}>{leftLine(s)}.</span>
         </p>
+        <Foot shell="phone">
         {aim.target ? (
           <>
             <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${aim.what}.` : ''}</p>
@@ -147,6 +160,7 @@ function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site
         <Button tone="quiet" size="lg" block className={cx(styles.big)} onPress={() => navigate('workshop/calibrate/strips')}>
           {SAY.progress}
         </Button>
+        </Foot>
       </div>
     </Frame>
   );
@@ -173,8 +187,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
   const screen = screenOf(s);
   const back = (s.origin ?? 'walk') as From;
   return (
-    <Frame kind={screen}>
-      <Head s={s} site={site} />
+    <Frame kind={screen} head={<Head s={s} site={site} />}>
       <Subject kind="cal" id={pointKey(s.target, back)}>
         <DoneLine s={s} now={now} shell="phone" />
         <Locator s={s} practice={practice} site={site} shell="phone" light={mark(s)?.light ?? null} />
@@ -196,16 +209,20 @@ function PhotoScreen({ s, site, practice, now }: { s: Session; site: Site | null
   const acts = useSessionActs();
   const off = useOutcome();
   return (
-    <Frame kind="photo">
-      <header className={styles.head}>
-        <AriaButton className={cx(styles.x)} aria-label="Turn the blocks off" isPending={off.busy} onPress={() => off.run(acts.photoOff())}>
-          <Icon name="down" />
-        </AriaButton>
-        <div className={styles.headWords}>
-          <Heading className={cx(text.h, styles.title)}>Wall photo</Heading>
-          <p className={cx(text.b, styles.sub)}>Blocks of 100 lights</p>
-        </div>
-      </header>
+    <Frame
+      kind="photo"
+      head={
+        <header className={styles.head}>
+          <AriaButton className={cx(styles.x)} aria-label="Turn the blocks off" isPending={off.busy} onPress={() => off.run(acts.photoOff())}>
+            <Icon name="down" />
+          </AriaButton>
+          <div className={styles.headWords}>
+            <Heading className={cx(text.h, styles.title)}>Wall photo</Heading>
+            <p className={cx(text.b, styles.sub)}>Blocks of 100 lights</p>
+          </div>
+        </header>
+      }
+    >
       {/* The last minute's line and Keep going, as on every Calibrate screen (review 1, S6): the time is the server's. */}
       <DoneLine s={s} now={now} shell="phone" noBack />
       <Locator s={s} practice={practice} site={site} shell="phone" light={null} />
@@ -280,7 +297,7 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
         <p className={cx(text.b, styles.sheetSub)}>
           {h.title} · {h.sub.toLowerCase()}
         </p>
-        <Answers s={s} shell="phone" onDone={close} />
+        <Answers s={s} shell="phone" onDone={(toList) => (toList ? navigate('workshop/calibrate/strips', { replace: true }) : close())} />
       </div>
     </Subject>
   );

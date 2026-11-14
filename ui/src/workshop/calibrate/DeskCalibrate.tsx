@@ -81,7 +81,7 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
               {leftLine(s)}
             </p>
           )}
-          <p className={cx(text.m, styles.says)}>Opening this page lights nothing, and neither does a click in the list. Start lights the real house; it stops by itself 10 minutes after the last touch, and when no screen shows Calibrate.</p>
+          <p className={cx(text.m, styles.says)}>Opening this page lights nothing, and neither does a click in the list. Start lights the real house; the light goes off with Stop calibrating, or by itself 10 minutes after the last touch on any screen. Closing this page leaves it as it is.</p>
         </div>
       </aside>
     );

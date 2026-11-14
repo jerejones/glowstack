@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, calibrateIt, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, calibrateIt, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 
@@ -159,4 +159,14 @@ test('where to stand says how far the next point is: the leg from the point show
   });
   assert.equal(standLine(s, site)?.rest, 'It was measured at light 120. The next point is 36 ft 4 in away.');
   assert.equal(standLine({ ...s, walk: [s.walk![0]!] }, site)?.rest, 'It was measured at light 120.', 'the last point: no next');
+});
+
+test('after a press, the phone goes back to the list when the session, as the press left it, came from progress (review 2, S2)', () => {
+  const pass = { run: 'shed-eave', name: 'Shed eave', corners: [], at: 0, unresolved: [] };
+  assert.equal(returnsToList(session({ origin: 'progress' })), true, 'a corner from progress, saved; or skipped (no target)');
+  assert.equal(returnsToList(session({ origin: 'progress', pass })), false, 'inside a pass: on to its next corner');
+  assert.equal(returnsToList(session({ origin: 'pass', pass })), false, 'a pass corner held');
+  assert.equal(returnsToList(session({ origin: 'walk' })), false, 'the walk goes on');
+  assert.equal(returnsToList(session({ origin: 'corner' })), false, 'an end returns to its corner');
+  assert.equal(returnsToList(undefined), false);
 });
