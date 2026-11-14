@@ -235,3 +235,11 @@ test('Looks says a look covered everywhere is on and hidden (S38)', async () => 
   assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }], w), 'On, hidden under Ember');
   assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }, { showing: 'all', hidden_by: null }], w), 'On the house now', 'one of it shows');
 });
+
+// S46: a quick light is drawn in its own color, never its pattern's default picture; a saved look has none.
+test('a look with no saved picture is drawn in its own color (S46)', async () => {
+  const { ownColor } = await import('./stack.ts');
+  assert.equal(ownColor({ look: '', values: { color: '#ffffff' } }), '#ffffff');
+  assert.equal(ownColor({ look: 'harvest', values: { color: '#ffffff' } }), null);
+  assert.equal(ownColor({ look: '', values: { colors: ['#ff0000'] } }), null);
+});

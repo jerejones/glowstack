@@ -84,6 +84,8 @@ export interface Row {
   id: string | null;
   name: string;
   picture: Picture;
+  /** The one color it is drawn in, when it has no saved picture (a quick light: ownColor), else null. */
+  color: string | null;
   percent: number;
   /** Where it is, the stack's way (commas). */
   place: string;
@@ -227,6 +229,7 @@ interface Built {
   id: string | null;
   name: string;
   picture: Picture;
+  color: string | null;
   percent: number;
   where: Where;
   until: string | null;
@@ -238,6 +241,15 @@ interface Built {
 }
 
 const pictureOf = (look: string, pattern: string): Picture => (look ? { look } : { pattern });
+
+/**
+ * ownColor is the one color a look with no saved picture is drawn in (S46): a quick light ("White") carries its color
+ * in its values, and its pattern's picture is of the pattern's default (amber), not of the look. Null for the rest.
+ */
+export function ownColor(l: Pick<TryOnLook, 'look' | 'values'>): string | null {
+  const c = l.look ? null : l.values?.color;
+  return typeof c === 'string' && c !== '' ? c : null;
+}
 
 /** model builds the stack: columns, rows (the try-on's, then the house's), the result row and the key. */
 export function model(i: Inputs): Model {
@@ -257,6 +269,7 @@ export function model(i: Inputs): Model {
       id: null,
       name: l.name,
       picture: pictureOf(l.look, l.pattern),
+      color: ownColor(l),
       percent: percentOf(l.brightness),
       where: l.place,
       until: null,
@@ -274,6 +287,7 @@ export function model(i: Inputs): Model {
       id: h.id,
       name: h.name,
       picture: pictureOf(h.look, h.pattern),
+      color: ownColor(h),
       percent: percentOf(e ? e.brightness : h.brightness),
       where: e ? e.place : h.place,
       until: minutesLeft(h.until, i.now),
@@ -310,6 +324,7 @@ export function model(i: Inputs): Model {
       id: b.id,
       name: b.name,
       picture: b.picture,
+      color: b.color,
       percent: b.percent,
       place: placeLine(b.where, { places: i.site.places, joiner: 'commas' }),
       where: b.where,

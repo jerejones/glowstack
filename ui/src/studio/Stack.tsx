@@ -69,6 +69,7 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
+import { onScreen, parseLed, usesWhite } from '../kit/ledColor.ts';
 import { cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
@@ -151,12 +152,13 @@ const KEY_WORDS: Record<KeyMark, string> = {
 /** dimRGB draws colors at a share of their strength (swatchLevel: never under its floor). */
 const dimRGB = (cs: readonly RGB[], k: number): RGB[] => (k >= 1 ? [...cs] : cs.map(([r, g, b]) => [Math.round(r * k), Math.round(g * k), Math.round(b * k)] as const));
 
-function CellPic({ cell, colors, tried, sheer }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean }) {
+function CellPic({ cell, colors, tried, sheer, white = false }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean }) {
   if (cell.mark === 'empty') return <span className={styles.empty} />;
   if (cell.mark === 'gap') return <span className={styles.bridge} />;
   return (
     <span className={cx(styles.cell, styles[cell.mark], sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={sheer ? 12 : 24} />}
+      {white && cell.mark !== 'hatched' && !sheer && <span className={styles.w} data-w>W</span>}
     </span>
   );
 }
@@ -539,7 +541,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   }, [key.join(',')]);
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
-  const fullOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
+  const ownOf = (r: Row): RGB[] | null => {
+    const c = r.color ? parseLed(r.color) : null;
+    return c ? [onScreen(c)] : null;
+  };
+  const fullOfRow = new Map(rows.map((r) => [r.key, ownOf(r) ?? colorsOf(colors, r.picture)]));
+  // A look whose own color uses the white LED says so on its cells, by the W (S46).
+  const whiteOf = new Set(rows.filter((r) => { const c = r.color ? parseLed(r.color) : null; return c !== null && usesWhite(c); }).map((r) => r.key));
   const colorOfRow = new Map(rows.map((r) => [r.key, dimRGB(fullOfRow.get(r.key) ?? [WARM], swatchLevel(r.percent / 100))]));
   const percentOf = new Map(rows.map((r) => [r.key, r.percent / 100]));
   const outOf = (ci: number, row: string | null) => (row === null ? 1 : (percentOf.get(row) ?? 1) * (cols[ci] ? outputOf(cols[ci] as Col, dimmers) : 1));
@@ -722,8 +730,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     seenWaiting.current = waitingKeys;
     if (newest !== null) setLastNew((was) => ({ key: newest, n: (was?.n ?? 0) + 1 }));
   });
-  // The row last brought in, kept at the top while the rows change size under it (a row's why arrives with the house),
-  // until the person scrolls the rows themselves.
+  // The row last brought in, kept at the top while the rows change size under it (a row's why arrives with the house,
+  // the studio settles); let go with its choice.
   const brought = useRef<{ key: string; at: number } | null>(null);
   const [tail, setTail] = useState(0);
   const tailRef = useRef(0);
@@ -871,7 +879,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             )}
           </div>
         </div>
-        <div ref={body} className={styles.body} onScroll={measure} onWheel={() => (brought.current = null)} data-stack-rows>
+        <div ref={body} className={styles.body} onScroll={measure} data-stack-rows>
           <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
@@ -966,7 +974,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 ) : removed ? (
                                   <span className={styles.takes} data-mark="takes" />
                                 ) : (
-                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} />
                                 )}
                               </div>
                             );

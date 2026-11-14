@@ -1486,6 +1486,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
         await ready();
         assert.equal((await barLook())?.name, 'White', 'tried on');
+        // S46 (FX2): the quick White is drawn in its own color in the stack, not its pattern's default amber.
+        const whiteDrawn = await page.evaluate(() => {
+          const item = window.glowstack.mine()?.tryon?.looks?.find((l) => l.bar)?.item;
+          return document.querySelector(`[data-cell^="${item}:"] [data-mark] [style*="--look"]`)?.getAttribute('style') ?? '';
+        });
+        assert.match(whiteDrawn, /rgb\(255 255 255\)/, `White is drawn white: ${whiteDrawn}`);
         const enterAt = sent.length;
         await page.keyboard.press('Enter');
         // If the bar stays open, say what it showed, what Enter sent and where the keyboard was (WP9 met this once, not

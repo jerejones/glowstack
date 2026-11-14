@@ -724,3 +724,19 @@
 .explainKeys {
   color: var(--t1);
 }
+
+/* The white LED makes it (S46): its W on the cell, over a dark pill so it reads on any color. */
+.w {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 3px;
+  border-radius: var(--radius-4);
+  background: var(--on-picture);
+  color: var(--t1);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-cap-size);
+  line-height: var(--type-cap-line);
+}
