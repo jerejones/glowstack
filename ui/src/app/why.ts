@@ -62,6 +62,11 @@ export function whyHeading(name: string, w: Pick<Why, 'shows' | 'lit' | 'first' 
   // measured (FX1b, P3; decision 20). "Not known" heads the screen only with nothing confirmed stopping them.
   const confirmed = typeof w !== 'string' && w.first >= 0 && ['look', 'dimmers', 'power'].includes(w.steps?.[w.first]?.step ?? '') && w.steps?.[w.first]?.status === 'blocking';
   if (confirmed && typeof w !== 'string' && w.lit === 0) return `Why is ${name} dark?`;
+  // Nothing lit, and the first step that stops it is strips recorded as not working (not wired yet, needing repair, to
+  // be replaced): its cause is known, and lights on strips that cannot light stay dark, as the server says (claim.go
+  // Checking; FX2b, SB18: a look or a place none of whose strips is wired was headed "not known").
+  const unwired = typeof w !== 'string' && w.first >= 0 && w.steps?.[w.first]?.step === 'strips' && ['not_wired', 'repair', 'replace'].includes(w.steps?.[w.first]?.cause ?? '') && w.steps?.[w.first]?.status === 'blocking';
+  if (unwired && typeof w !== 'string' && w.lit === 0) return `Why is ${name} dark?`;
   switch (shows) {
     case 'all':
       return `${name} is lit`;
