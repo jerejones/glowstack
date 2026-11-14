@@ -66,6 +66,8 @@ import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { LookRow } from './LookRow.tsx';
+import { rowWords } from './rowWords.ts';
+import { Twin } from './Twin.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
@@ -412,7 +414,7 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
       <Reasoned reason={work.disabled} block lineId={lockLine}>
         {() => (
       <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} things={brightnessThings}>
-        {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
+        {(h) => <Twin setting={h}>{(v) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={v} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}</Twin>}
       </SettingValue>
         )}
       </Reasoned>
@@ -793,18 +795,21 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
-    // Brought in whole, so no row is left cut under the place names (S33).
-    const top = row.offsetTop - b.offsetTop;
+    // Brought in whole, so no row is left cut under the place names (S33); with the heading drawn just above it, the
+    // heading too (SB31: a row being tried on has "Trying on · this screen only" in view above it).
+    const head = row.previousElementSibling?.hasAttribute('data-section') ? (row.previousElementSibling as HTMLElement) : null;
+    const top = (head ?? row).offsetTop - b.offsetTop;
+    const tall = row.offsetTop - b.offsetTop + row.offsetHeight - top;
     // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
     // staging an edit scrolled the other looks out of sight). Brought in, it comes only as far as it must.
-    const seen = top >= b.scrollTop - 1 && top + row.offsetHeight <= b.scrollTop + b.clientHeight + 1;
+    const seen = top >= b.scrollTop - 1 && top + tall <= b.scrollTop + b.clientHeight + 1;
     if (!seen) {
       // Only as far as needed (FX2 review 1, S-F3): above the view, its top to the top; below it, its bottom to the
       // bottom, then on to the next row's top, so no row is left cut under the names (S33) and the rows that were in
       // view stay as many as can.
       let to = top;
       if (top > b.scrollTop) {
-        to = top + row.offsetHeight - b.clientHeight;
+        to = top + tall - b.clientHeight;
         const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
         to = Math.min(top, lines.find((t) => t >= to - 1) ?? top);
       }
@@ -866,7 +871,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return n - 1;
   };
   const tops = rows.filter((r) => r.section === 'try');
-  const title = trying ? WORDS.theStack : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
+  const title = trying ? WORDS.theStack(rows.filter((r) => r.section === 'try' || r.edit !== null).length) : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
   const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
@@ -877,6 +882,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const one = on?.cells.filter((c) => c.mark !== 'empty' && c.mark !== 'gap').length === 1 ? cols[on.cells.findIndex((c) => c.mark !== 'empty' && c.mark !== 'gap')] : null;
     onHot(null, one?.place ?? null);
   };
+  // The rows' headings while trying on (SB4, SB31): a row with an edit waiting is under the try-on's heading, drawn just
+  // above it, so "On the house now" never heads a row with a value not sent, and the heading comes with the row.
   let section: Row['section'] | null = null;
 
   return (
@@ -973,13 +980,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
+              const sec: Row['section'] = r.section === 'try' || r.edit !== null ? 'try' : 'house';
               const head =
-                trying && r.section !== section ? (
-                  <div key={`sec-${r.section}`} className={cx(text.cap, styles.section, r.section === 'try' && styles.cool)}>
-                    {r.section === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
+                trying && sec !== section ? (
+                  <div key={`sec-${sec}-${r.key}`} className={cx(text.cap, styles.section, sec === 'try' && styles.cool)} data-section={sec}>
+                    {sec === 'try' ? WORDS.tryingOnHere : WORDS.onTheHouseNowCap}
                   </div>
                 ) : null;
-              section = r.section;
+              section = sec;
               const tried = r.section === 'try' || r.edit !== null;
               const isChosen = chosen !== null && chosen === r.id;
               const w = isChosen && work && work.rowKey === r.key ? work : null;
@@ -998,12 +1006,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                         <div className={styles.rowWords}>
                           <LookRow
                             name={r.name}
-                            percent={r.percent}
-                            place={r.until ? `${r.place} · ${r.until}` : r.place}
+                            words={rowWords(r.name, { percent: r.house?.percent ?? r.percent, place: r.house?.place ?? r.place, waiting: r.edit !== null ? { percent: r.percent, place: r.place } : null, sheer: r.sheer })}
+                            until={r.until}
                             sheer={r.sheer}
-                            editing={r.edit !== null}
                             chosen={isChosen}
-                            label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
                             rowKey={r.key}
                             tag={m.tag ? tagText({ label: m.tag }) : null}
                             arrowStop
@@ -1024,9 +1030,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           ) : (
                             isChosen && (
                               // The cool line's room, measured and never seen (SB2: the stack takes it before an edit waits).
-                              <p className={cx(text.m, styles.editNote, styles.noteProbe)} aria-hidden="true" data-note-probe>
-                                {WORDS.editWaiting}
-                              </p>
+                              // Its words drawn by the stylesheet from an attribute, so no reader or search of the page finds them.
+                              <p className={cx(text.m, styles.editNote, styles.noteProbe)} aria-hidden="true" data-note-probe={WORDS.editWaiting} />
                             )
                           )}
                           {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}

@@ -20,6 +20,8 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
+import { Twin } from './Twin.tsx';
+import { ROW_WORDS } from './rowWords.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
@@ -445,7 +447,21 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             )}
             <div className={styles.group}>
               <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null} things={brightnessThings}>
-                {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} setting={h} />}
+                {(h) => (
+                  <Twin setting={h}>
+                    {(v) => {
+                      // A value waiting is marked here as in its row (FX2b, SB24; rowWords.ts): the house's, then the one waiting.
+                      const was = subject.kind === 'item' && subject.item.edit && onHouse ? Math.round(onHouse.brightness * 100) : null;
+                      const aside =
+                        was !== null && was !== Math.round(v) ? (
+                          <span className={cx(text.m, styles.waitWords)} data-brightness-waiting>
+                            {ROW_WORDS.onHouse(`${was}%`)} · <span className={cx(styles.waitCool)}>{ROW_WORDS.waiting(`${Math.round(v)}%`)}</span>
+                          </span>
+                        ) : undefined;
+                      return <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />;
+                    }}
+                  </Twin>
+                )}
               </SettingValue>
               {lines.errors.brightness && (
                 <p className={cx(text.m, styles.error)} role="alert">

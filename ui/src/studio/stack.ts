@@ -97,6 +97,8 @@ export interface Row {
   section: 'try' | 'house';
   /** An edit waiting, from the try-on: this row's look will change. */
   edit: TryOnLook | null;
+  /** While an edit waits: the look's brightness and place as the house has them (percent and place above are the edit's); else null (FX2b, SB4). */
+  house: { percent: number; place: string } | null;
   cells: Cell[];
 }
 
@@ -236,6 +238,8 @@ interface Built {
   sheer: boolean;
   section: 'try' | 'house';
   edit: TryOnLook | null;
+  /** The house's own, while an edit waits. */
+  house: { percent: number; where: Where } | null;
   cells: readonly ('on' | 'part' | 'off')[];
   covered: readonly ('none' | 'part' | 'all' | 'unknown')[] | null;
 }
@@ -276,6 +280,7 @@ export function model(i: Inputs): Model {
       sheer: seenThrough(l),
       section: 'try',
       edit: null,
+      house: null,
       cells: cellsOf(l.place.spans, ranges),
       covered: null,
     });
@@ -294,6 +299,7 @@ export function model(i: Inputs): Model {
       sheer: e ? seenThrough(e) : h.see_through.mode !== 'off',
       section: 'house',
       edit: e,
+      house: e ? { percent: percentOf(h.brightness), where: h.place } : null,
       cells: e ? cellsOf(e.place.spans, ranges) : (h.cells ?? cellsOf(h.place.spans, ranges)),
       covered: e ? null : h.covered,
     });
@@ -332,6 +338,7 @@ export function model(i: Inputs): Model {
       sheer: b.sheer,
       section: b.section,
       edit: b.edit,
+      house: b.house ? { percent: b.house.percent, place: placeLine(b.house.where, { places: i.site.places, joiner: 'commas' }) } : null,
       cells,
     };
   });

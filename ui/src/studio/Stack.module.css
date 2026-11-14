@@ -397,6 +397,7 @@
   display: flex;
   align-items: center;
   height: 24px;
+  scroll-snap-align: start; /* a scroll may rest at a heading, so the heading comes with its row (FX2b, SB31) */
   padding-left: var(--space-20);
   color: var(--t2);
 }
@@ -698,6 +699,10 @@
   top: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+.noteProbe::before {
+  content: attr(data-note-probe);
 }
 
 /* The cool line of a row with an edit waiting: under the row's third line, before its why (FX2b, SB2). */

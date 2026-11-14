@@ -37,6 +37,15 @@
   box-shadow: inset 0 0 0 1px var(--line2);
 }
 
+/* A row with an edit waiting carries the try-on's cool mark itself (SB4): a bar of the cool color at its start. */
+.row.trying {
+  box-shadow: inset 3px 0 0 var(--screen);
+}
+
+.row.chosen.trying {
+  box-shadow: inset 3px 0 0 var(--screen), inset 0 0 0 1px var(--line2);
+}
+
 .line1 {
   display: flex;
   align-items: flex-start;
@@ -62,9 +71,10 @@
   overflow-wrap: anywhere;
 }
 
-.cool,
-.place.cool {
+/* Only the value that will change (SB4). */
+.cool {
   color: var(--screen);
+  font-weight: var(--weight-semibold);
 }
 
 .tagLine {

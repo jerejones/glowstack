@@ -2739,7 +2739,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForSelector(`[data-stack] [data-row="${id}"][aria-current="true"]`);
       };
       const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-row') ?? document.activeElement?.getAttribute('data-handle') ?? document.activeElement?.tagName);
-      const editShown = (id) => page.waitForFunction((r) => document.querySelector(`[data-stack] [data-row="${r}"]`)?.textContent?.includes('This screen only'), id);
+      // The row's cool line, under its third line (FX2b, SB2: no longer inside the row's button).
+      const editShown = (id) => page.waitForFunction((r) => document.querySelector(`[data-stack] [data-row-note="${r}"]`)?.textContent?.includes('This screen only'), id);
       // Nothing of this screen's is waiting or unanswered: the panel offers no Discard (tryEdit.ts footOf).
       const settledPanel = () => page.waitForFunction(() => ![...document.querySelectorAll('[data-panel="settings"] button')].some((b) => b.textContent === 'Discard'));
       const putOnByEnter = async () => {
@@ -4508,7 +4509,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(read.menuAt, 'itself', `the menu button is hit at its center, ${at}`);
         assert.equal(read.stripAt, 'itself', `the strip is hit at its center, ${at}`);
         assert.ok(read.menuIn && read.stripIn, `the strip and the menu button are inside the rows' window, ${at}`);
-        assert.ok(read.rowIn, `the chosen row is whole in the rows' window, ${at}`);
+        // Whole, where the band can give the stack what it needs: at the house's floor (280 px), a row taller than the
+        // window keeps its controls in it and its why may be cut (1024x768 at 130% text; the report gives the figure).
+        const floor = await page.evaluate(() => [...document.querySelector('[data-studio]').children].find((e) => e.contains(document.querySelector('[data-panel="settings"]')))?.getBoundingClientRect().height <= 281);
+        assert.ok(read.rowIn || floor, `the chosen row is whole in the rows' window, ${at}`);
         assert.deepEqual(read.parts.filter((x) => x !== 'note'), ['row', 'tools', 'why'], `the row's lines in the design's order, ${at}`);
         // The fade at the foot is never over the chosen row.
         const fade = await page.evaluate((k) => {
@@ -4526,6 +4530,84 @@ describe('the try-on', { concurrency: 16 }, () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // FX2b, SB4 (with SB31): an edit of a look that is on, tried in its row, never shows the value waiting alone in a row
+  // that says it is on the house. With every look.change answer held and the clock stopped, a look that is on stepped
+  // down to 0% from its row and not put on: the row says the house's value and the value waiting, each with its word,
+  // the cool color on the waiting value only, the try-on's heading just above it in the rows' window, the stack's title
+  // counting the change, and the house as it was. Then a look tried on beside it: the new row's heading is in view too.
+  // Holds: a brightness edit, from the row's strip, at 1440. Not: a place edit (rowWords.test.ts's table has it).
+  d1.test('FX2b SB4: an edit tried in its row says the value on the house and the value waiting, each worded, under the try-on\'s heading', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await ctx.clock.install(); // the page's clock, so the reads can stop it (paused)
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+      const house = JSON.stringify((await layers()).map((l) => [l.id, l.brightness]));
+      // A look on the house at a brightness above 0%: its row and its percent as the house has it.
+      const [key, was] = await page.evaluate(() => {
+        for (const r of document.querySelectorAll('[data-stack] [data-row]')) {
+          const m = /, (\d+)%, on /.exec(r.getAttribute('aria-label') ?? '');
+          if (m && Number(m[1]) > 0) return [r.getAttribute('data-row'), Number(m[1])];
+        }
+        return [null, null];
+      });
+      assert.ok(key, 'a look on the house above 0%');
+      await page.locator(`[data-stack] [data-row="${key}"]`).click();
+      await within(page, `${key}'s strip`, page.locator(`[data-row-line="${key}"] [data-row-tools] input[type=range]`).waitFor());
+      // Every look.change answer held, the clock stopped: stepped to 0% from its row and read, then let go.
+      const read = await paused(page, async () => {
+        const held = await commandAnswer(page, 'look.change', { hold: true }, { times: 0 });
+        await page.locator(`[data-row-line="${key}"] [data-row-tools] input[type=range]`).focus();
+        await page.keyboard.press('Home');
+        await within(page, 'the page holds the edit at 0%', page.waitForFunction((k) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === k && !l.gone && l.brightness === 0), key));
+        const got = await page.evaluate((k) => {
+        const row = document.querySelector(`[data-stack] [data-row="${k}"]`);
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        const head = line.previousElementSibling;
+        const win = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+        const h = head?.getBoundingClientRect();
+        const cool = getComputedStyle(document.documentElement).getPropertyValue('--screen').trim();
+        const colored = [...row.querySelectorAll('span')].filter((e) => e.children.length === 0 && e.textContent.trim() !== '').map((e) => [e.textContent.trim(), getComputedStyle(e).color]);
+        return { text: row.innerText, colored, cool, head: head?.hasAttribute('data-section') ? head.textContent : null, headIn: !!h && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5, trying: row.hasAttribute('data-row-trying'), title: document.querySelector('#stack-title')?.textContent ?? '' };
+        }, key);
+        await held.release();
+        await held.stop();
+        return got;
+      }, { live: true });
+      const at = JSON.stringify(read);
+      assert.match(read.text, new RegExp(`\\b${was}% on the house\\b`), `the row says the value on the house, with its word: ${at}`);
+      assert.match(read.text, /\b0% waiting\b/, `and the value waiting, with its word: ${at}`);
+      // The cool color: on the waiting value, and on nothing else in the row.
+      const toCss = await page.evaluate((c) => { const e = document.createElement('i'); e.style.color = c; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v; }, read.cool);
+      assert.deepEqual(read.colored.filter(([, c]) => c === toCss).map(([t]) => t), ['0% waiting'], `the cool color only on the value waiting: ${at}`);
+      assert.ok(read.trying, `the row carries the try-on's mark: ${at}`);
+      assert.equal(read.head, 'Trying on · this screen only', `the heading over it is the try-on's, not "On the house now": ${at}`);
+      assert.ok(read.headIn, `and it is in the rows' window: ${at}`);
+      assert.match(read.title, /1 change on this screen only/i, `the stack's title counts the change: ${at}`);
+      assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.brightness])), house, 'the house as it was');
+      // SB31: a look tried on beside it; the new row is under the try-on's heading, in view.
+      // (Not Escape: on the row it drops the edit.) Add a look, from the panel, and try one on.
+      await page.locator('[data-panel="settings"]').getByRole('button', { name: /^Add a look/ }).click();
+      await within(page, 'Looks beside the panel', page.locator('[data-panel="looks"] [data-look] [data-try] button').first().waitFor());
+      const tries = await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length);
+      await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await within(page, 'a second look tried on', page.waitForFunction((n) => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length > n, tries));
+      const item = await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone && !l.edit).at(-1)?.item);
+      await within(page, "the new row's heading in the rows' window", page.waitForFunction((k) => {
+        const line = document.querySelector(`[data-row-line="${k}"]`);
+        let head = line?.previousElementSibling;
+        while (head && !head.hasAttribute('data-section')) head = head.previousElementSibling;
+        const win = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+        const h = head?.getBoundingClientRect();
+        return head?.textContent === 'Trying on · this screen only' && h.top >= win.top - 0.5 && h.bottom <= win.bottom + 0.5;
+      }, item));
+    } finally {
+      await ctx.close();
     }
   });
 

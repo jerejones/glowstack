@@ -88,6 +88,16 @@
   scrollbar-width: thin;
 }
 
+/* A brightness waiting, beside the word (FX2b, SB24): the house's in the quiet color, the one waiting in the cool. */
+.waitWords {
+  color: var(--t2);
+}
+
+.waitCool {
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
 .group {
   padding: var(--space-12) 18px;
   border-bottom: 1px solid var(--line); /* not text: a hairline between groups */
