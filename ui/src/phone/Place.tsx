@@ -281,11 +281,28 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   // The quick lights' own buttons: a touch press does not focus a button, so the one pressed is known by its ref.
   const whiteButton = useRef<HTMLButtonElement>(null);
   const darkButton = useRef<HTMLButtonElement>(null);
+  // The new row lays itself out a moment after it arrives (its picture), so the control is kept in view while the
+  // screen's content settles: for a second, or until the person touches or types, whichever comes first.
   useEffect(() => {
     const e = pressedOn.current;
     if (!e) return;
     pressedOn.current = null;
-    e.scrollIntoView({ block: 'nearest' });
+    const keep = () => e.scrollIntoView({ block: 'nearest' });
+    keep();
+    const o = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keep);
+    o?.observe(document.body);
+    const stop = () => {
+      o?.disconnect();
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('keydown', stop);
+    };
+    window.addEventListener('touchstart', stop, { passive: true });
+    window.addEventListener('keydown', stop);
+    const t = setTimeout(stop, 1000);
+    return () => {
+      clearTimeout(t);
+      stop();
+    };
   }, [rows.length]);
 
   const quickLight = (color: 'white' | 'dark') => {

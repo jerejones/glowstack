@@ -89,5 +89,5 @@ test('"on top of" joins a card to the one above only where their places meet (FX
 test('the picture on Tonight gives up height so the newest card is whole above the tab bar, down to a floor (FX1b, P8)', () => {
   assert.equal(fitStage({ stageTop: 100, below: 200, barTop: 760 }), 260, 'room enough: its full height');
   assert.equal(fitStage({ stageTop: 100, below: 450, barTop: 760 }), 202, 'less room: the newest card ends 8 px above the bar');
-  assert.equal(fitStage({ stageTop: 100, below: 700, barTop: 760 }), 140, 'never under its floor');
+  assert.equal(fitStage({ stageTop: 100, below: 700, barTop: 760 }), 120, 'never under its floor');
 });

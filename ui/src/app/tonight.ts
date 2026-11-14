@@ -121,10 +121,10 @@ export function spansMeet(a: readonly (readonly [number, number])[] | null | und
 /**
  * fitStage is the height Tonight gives the picture (FX1b, P8, P38): as tall
  * as `most`, but short enough that the newest card ends `gap` above the tab
- * bar on the first screen, never under `least`. All in px, in the page's
+ * bar on the first screen, never under `least` (120 px: FX1b review 1, S1, the busy house at 100% text). All in px, in the page's
  * own coordinates: where the picture starts, how much stands between its
  * bottom and the newest card's, and where the tab bar starts.
  */
-export function fitStage(m: { stageTop: number; below: number; barTop: number }, least = 140, most = 260, gap = 8): number {
+export function fitStage(m: { stageTop: number; below: number; barTop: number }, least = 120, most = 260, gap = 8): number {
   return Math.round(Math.max(least, Math.min(most, m.barTop - gap - m.stageTop - m.below)));
 }
