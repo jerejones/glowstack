@@ -42,13 +42,14 @@ import { Icon, type IconName } from './Icon.tsx';
 import { Guarded, useGated, type Gated } from './control.tsx';
 import styles from './Overlays.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 import { menuOf, type MenuAction as MenuWords } from './menu.ts';
 
 export interface MenuAction extends MenuWords {
   icon?: IconName | undefined;
 }
 
-export function Menu({ label, title, actions, onAction, trigger = 'more', words, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined }) {
+export function Menu({ label, title, actions, onAction, trigger = 'more', words, within, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined; /** The panel it opens in, and its width: it stays inside it, as narrow as it (FX2, S66). */ within?: { el: Element; width: number } | null | undefined }) {
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, guard } = useGated(gate);
@@ -63,7 +64,14 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
       ) : (
         <IconButton icon={trigger} label={label} filled />
       )}
-      <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
+      <Popover
+        className={cx(styles.popover, within && styles.within)}
+        placement="bottom end"
+        offset={6}
+        // No wider than the panel it opens in, its right end on the trigger's: so inside the panel across, and inside the
+        // window (its boundary) every way.
+        {...(within ? { style: vars({ '--within': `${Math.round(within.width) - 16}px` }) } : {})}
+      >
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
           <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => action(String(k))}>

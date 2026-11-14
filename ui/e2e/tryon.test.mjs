@@ -2444,6 +2444,18 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-panel="looks"] [role="group"] button[aria-pressed="true"]').focus();
       await page.keyboard.press('ArrowRight');
       assert.notEqual(await page.evaluate(() => document.activeElement?.textContent), chipStops[0], 'Right moves to the next chip');
+      // S66 (FX2): a look's menu in Looks opens inside the panel across, and inside the window.
+      await page.locator('[data-panel="looks"] [data-manage-menu] button').first().click();
+      const inside = await within(page, "a look's menu open", page.waitForFunction(() => {
+        const m = [...document.querySelectorAll('[role="menu"]')].map((e) => e.closest('[data-rac], [class*="_popover_"]') ?? e).find((e) => e.getBoundingClientRect().width > 0);
+        if (!m) return null;
+        const r = m.getBoundingClientRect();
+        const p = document.querySelector('[data-panel="looks"]').getBoundingClientRect();
+        return { menu: [r.left, r.right, r.bottom], panel: [p.left, p.right], ok: r.left >= p.left && r.right <= p.right && r.bottom <= innerHeight };
+      }).then((h) => h.jsonValue()));
+      assert.ok(inside.ok, `the menu inside the panel and the window: ${JSON.stringify(inside)}`);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
       // S42 (FX2): the palette list names WLED's palettes of the look's colors in words, never with "* ".
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/setting?name=palette');
       await within(page, 'the palette list in the panel', page.locator('[data-panel="settings"]').getByText('Its first color', { exact: true }).waitFor());

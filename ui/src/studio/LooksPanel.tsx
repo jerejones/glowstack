@@ -69,7 +69,7 @@ function Seen({ url }: { url: string }) {
 }
 
 
-function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { look: LibraryLook; on: string | null; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
+function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit, within }: { within: { el: Element; width: number } | null; look: LibraryLook; on: string | null; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
   const [error, setError] = useState<string | null>(null);
   // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the look of
   // the row's subject (kind library, decision 31).
@@ -96,6 +96,7 @@ function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { 
         )}
         <span className={styles.itemMenu} data-manage-menu>
           <Menu
+            within={within}
             label={manageLabel(look.name)}
             title={look.name}
             actions={manageActions(look, where)}
@@ -160,6 +161,16 @@ export const LooksPanel = memo(function LooksPanel({
   const looks = useMemo(() => library?.looks ?? [], [library]);
   const [chosen, setChosen] = useState<Filter | null>(null);
   const filter = chosen ?? defaultFilter(looks);
+  // The panel's element: a look's menu opens inside it (S66).
+  const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
+  const [panelW, setPanelW] = useState(0);
+  useEffect(() => {
+    if (!panelEl) return;
+    const ro = new ResizeObserver(([e]) => setPanelW(e?.contentRect.width ?? 0));
+    ro.observe(panelEl);
+    return () => ro.disconnect();
+  }, [panelEl]);
+  const within = useMemo(() => (panelEl && panelW > 0 ? { el: panelEl, width: panelW } : null), [panelEl, panelW]);
   // What each library look is on the house (S38): shown, or on and hidden everywhere under a newer look.
   const on = new Map<string, string>();
   for (const id of new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean))) {
@@ -176,7 +187,7 @@ export const LooksPanel = memo(function LooksPanel({
   const row = chips(looks, 0).map((c) => (c.key === 'all' ? { ...c, label: WORDS.allN(looks.length) } : c));
 
   return (
-    <section className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
+    <section ref={setPanelEl} className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
       <div className={styles.head}>
         <h2 id="looks-title" className={cx(text.d2, styles.title)}>
           {adding ? WORDS.tryAnother : manage ? WORDS.manageLooks : forName ? WORDS.looksFor(forName) : WORDS.looks}
@@ -218,7 +229,7 @@ export const LooksPanel = memo(function LooksPanel({
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
                 <Subject key={l.id} kind="library" id={l.id}>
-                  <Item look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
+                  <Item within={within} look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
                 </Subject>
               ))}
             </ul>

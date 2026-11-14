@@ -14,6 +14,11 @@
   color: var(--t1);
 }
 
+.within {
+  min-width: 0;
+  max-width: min(var(--within), 360px, calc(100vw - 32px));
+}
+
 .wide {
   max-width: min(420px, calc(100vw - 32px));
   display: flex;
