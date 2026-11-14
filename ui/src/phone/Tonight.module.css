@@ -649,12 +649,3 @@
   overflow-wrap: anywhere;
 }
 
-/* Undo's own row under the title, right-aligned, of fixed height: the same place and shape as on a place's
-   screen and Manage looks (FX1, D9). */
-.undoRow {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  min-height: var(--h-btn);
-  padding: 0 var(--space-16);
-}

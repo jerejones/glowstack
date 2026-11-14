@@ -224,6 +224,7 @@ const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropT
 export const COMMANDS: Record<string, string> = {
   'src/show/send.ts show.undo undoShow': "the show editor's Undo names no show: the session's one list of steps across every show, by the version of the list shown (decision 32); the server undoes exactly that step or refuses",
   'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
+  'src/app/UndoButton.tsx redo UndoRow': 'Redo names the step the server offers this screen (decision 33): one per screen; the server redoes exactly it or nothing',
   'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",
   'src/app/useSeed.ts tryon.start useSeed': 'a start from the route: the look, pattern or edit the link names, once, as the screen opens; no control is pressed',
   'src/app/useSeed.ts addTryOn useSeed': "a link's 'try another look with it': what the link names, once; no control",

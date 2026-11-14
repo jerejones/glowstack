@@ -124,11 +124,6 @@ export function DashCard() {
             <Heading className={cx(text.h, styles.name)}>{WORDS.product}</Heading>
           </span>
           <span className={styles.headEnd}>
-            {(undo.text || undo.restarted) && (
-              <Suspense fallback={<Waiting />}>
-                <UndoButton short />
-              </Suspense>
-            )}
             {/* Open stays live while reconnecting: it changes no lights. */}
             <Link to="" className={cx(text.b, styles.pill)} aria-label={SAY.openWhole} {...outward}>
               {SAY.open}
@@ -136,6 +131,12 @@ export function DashCard() {
             </Link>
           </span>
         </header>
+        {/* The first row is the name and Open, always; Undo is the row under it (FX1b, P1). */}
+        {(undo.text || undo.restarted) && (
+          <Suspense fallback={<Waiting />}>
+            <UndoButton layout="row" className={styles.undo} />
+          </Suspense>
+        )}
         <PracticeBar />
         {house && looks && looks.length > 0 && (
           <div className={styles.between}>

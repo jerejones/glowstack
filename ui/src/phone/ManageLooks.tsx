@@ -157,14 +157,12 @@ export function ManageLooks() {
   return (
     <div className={styles.screen}>
       {top}
-      {/* Undo in its one place, under the top bar at the right, in a row that keeps its height (FX1, D9): every change here is one step. */}
-      <div className={styles.undoRow} data-undo-row>
-        {(undo.text || undo.restarted || seenUndo) && (
-          <Suspense fallback={<Waiting />}>
-            <UndoButton />
-          </Suspense>
-        )}
-      </div>
+      {/* Undo in its one place, its own row under the top bar, there only while it has something to say (FX1b, P23). */}
+      {(undo.text || undo.restarted || seenUndo) && (
+        <Suspense fallback={<Waiting />}>
+          <UndoButton layout="row" />
+        </Suspense>
+      )}
       <div className={styles.search}>
         <TextField label={SAY.search} placeholder={SAY.search} icon="search" value={query} onChange={setQuery} />
         {query && <IconButton icon="x" label={SAY.clear} className={cx(styles.clear)} onPress={() => setQuery('')} />}

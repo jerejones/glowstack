@@ -108,6 +108,9 @@ export const WORDS = {
 
   undoWhat: (what: string) => `Undo: ${what}`,
   undone: (what: string) => `Undone: ${what}`,
+  redoWhat: (what: string) => `Redo: ${what}`,
+  redoAskTitle: 'Someone else changed it since your undo',
+  redoAnyway: 'Redo anyway',
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */

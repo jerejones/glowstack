@@ -174,8 +174,8 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       <div className={cx(styles.screen)}>
         <div className={cx(styles.top)}>
           <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
-          <UndoButton />
         </div>
+        <UndoButton layout="row" />
         <HouseStage shell="phone" chosen={[[pixel, pixel]]} />
         <div aria-busy="true">
           <Shape kind="list" />
@@ -237,8 +237,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
     <div className={cx(styles.screen)}>
       <div className={cx(styles.top)}>
         <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
-        <UndoButton />
       </div>
+      {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
+      <UndoButton layout="row" />
       <HouseStage shell="phone" chosen={spans.length > 0 ? spans : null} onPick={onPick} />
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}

@@ -130,11 +130,15 @@ test('every screen that shows Undo, after a change with the longest label, at 39
     if (route.endsWith('/eyes-up')) {
       await page.locator('[data-eyes-surface]').focus();
       await page.keyboard.press('ArrowDown');
+      // The state is after a change, not the surface held by the keyboard: its focus ring is not part of it.
+      await page.evaluate(() => document.activeElement?.blur());
     } else {
       const out = await page.evaluate(([id, b]) => window.glowstack.send('look.change', { look: id, settings: { brightness: b } }), [look, level]);
       assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
     }
     await page.locator('[data-undo] button').waitFor({ timeout: 20_000 });
+    // What the change set moving (a screen's own response to it) has finished before anything is measured.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 20_000 });
   };
   try {
     const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare });

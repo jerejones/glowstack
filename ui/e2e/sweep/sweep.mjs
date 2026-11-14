@@ -789,7 +789,12 @@ export function reach() {
     if (cy > 0 && cy < H && cx > 0 && cx < W) {
       const hit = document.elementFromPoint(cx, cy);
       const label = e.id ? document.querySelector(`label[for="${CSS.escape(e.id)}"]`) : null;
-      if (hit && !(e === hit || e.contains(hit) || hit.contains(e) || (label && (label === hit || label.contains(hit))))) out.push({ el: el(e), text: name(e), why: `is under ${el(hit)} at its center` });
+      // A bar fixed or sticky over the page (the tab bar) covers what scrolls under it: that is the page's scroll, not a control
+      // drawn over another; Tonight's own read of what the tab bar may cover is P8's.
+      let over = hit;
+      while (over && !/fixed|sticky/.test(getComputedStyle(over).position)) over = over.parentElement;
+      const fixedOver = over && !over.contains(e);
+      if (hit && !fixedOver && !(e === hit || e.contains(hit) || hit.contains(e) || (label && (label === hit || label.contains(hit))))) out.push({ el: el(e), text: name(e), why: `is under ${el(hit)} at its center` });
     }
   }
   for (const u of document.querySelectorAll('[data-undo] button span')) {

@@ -48,6 +48,7 @@ import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
@@ -186,6 +187,8 @@ export function middlesOf(g: Geometry): { strip: number; at: [number, number, nu
  */
 export interface HouseStageProps {
   shell: Shell;
+  /** The picture's height on the phone, in px, where the screen fits it to what is under it (Tonight: FX1b, P8, P38); 260 when not given. */
+  stageHeight?: number | undefined;
   /**
    * view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. rehearsal: the
    * rehearsal of the show `of` (the show editor, decision 32), drawn as tried on; a picture of one show's rehearsal
@@ -235,7 +238,7 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named, of, onOverlay }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -598,7 +601,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
-    <div className={styles.stage} hidden={view.kind === 'fallback'}>
+    <div className={styles.stage} hidden={view.kind === 'fallback'} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
       {/* The canvas in a box of its own, so what a screen draws over the picture (onOverlay) sits beside a box with no
           words and no control: words and grips on a picture are the design, not two siblings colliding. */}
       <div className={styles.picture}>

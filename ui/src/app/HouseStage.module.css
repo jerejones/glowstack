@@ -14,7 +14,7 @@
 
 .stage {
   position: relative;
-  height: 260px;
+  height: var(--stage-h, 260px);
   min-width: 0;
 }
 

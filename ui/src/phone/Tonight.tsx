@@ -49,7 +49,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -485,6 +485,41 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   return { leaving, errors, takeOff };
 }
 
+/**
+ * useFitStage measures Tonight as the cascade lays it out (a ResizeObserver
+ * on the screen: its content, the text size, the window) and gives the
+ * picture fitStage's height, so the newest card is whole above the tab bar
+ * on the first screen (FX1b, P8, P38). With no card, the picture's own.
+ */
+function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const stage = el.querySelector('section[data-house]');
+      const card = el.querySelector('ol li[data-look]');
+      const bar = document.querySelector('nav[data-tabs]');
+      if (!stage || !card) {
+        setHeight(undefined);
+        return;
+      }
+      const y = window.scrollY;
+      const s = stage.getBoundingClientRect();
+      const inner = stage.firstElementChild?.getBoundingClientRect();
+      const now = inner?.height ?? s.height;
+      const c = card.getBoundingClientRect();
+      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
+      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
+    };
+    const o = new ResizeObserver(measure);
+    o.observe(el);
+    measure();
+    return () => o.disconnect();
+  }, [el]);
+  return { ref: setEl, height };
+}
+
 export function Tonight() {
   const undo = useUndo();
   const seen = useRef(false);
@@ -501,6 +536,7 @@ export function Tonight() {
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
   const dark = partDark(looks);
+  const { ref: screenRef, height: stageHeight } = useFitStage();
 
   let body;
   if (!house) {
@@ -543,7 +579,7 @@ export function Tonight() {
   }
 
   return (
-    <div className={cx(styles.screen)}>
+    <div className={cx(styles.screen)} ref={screenRef}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
@@ -555,17 +591,16 @@ export function Tonight() {
           </Link>
         </span>
       </header>
-      {/* Undo's own row, its height kept whether or not there is anything to undo (FX1, D9): nothing moves when
-          it comes or goes. Loaded once there is something to undo, then kept, to say "Undone: …" (D14). */}
-      <div className={cx(styles.undoRow)} data-undo-row>
-        {undoSeen ? (
-          <Suspense fallback={<Waiting />}>
-            <UndoButton />
-          </Suspense>
-        ) : null}
-      </div>
+      {/* Undo's own row, under the title, there only while it has something to say (FX1b, P23): loaded once there is
+          something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
+      {undoSeen ? (
+        <Suspense fallback={<Waiting />}>
+          <UndoButton layout="row" />
+        </Suspense>
+      ) : null}
       <HouseStage
         shell="phone"
+        stageHeight={stageHeight}
         onPick={(e) => {
           if (e.hold) {
             navigate(pathTo('light', { pixel: String(e.pixel) }));

@@ -305,3 +305,14 @@
 .off .column {
   filter: grayscale(1); /* not text: the picture goes gray while nothing can be changed */
 }
+
+/* Undo's own row above Done, in the night tones of this screen (FX1b, P2). */
+.undo {
+  padding: 0 0 var(--space-8);
+}
+
+.undo button {
+  border-radius: 26px;
+  background: var(--night-s);
+  color: var(--night-t1);
+}
