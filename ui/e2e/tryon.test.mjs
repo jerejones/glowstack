@@ -992,12 +992,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       for (const answer of ['done', 'refused']) {
         // Done: the server has the change as pressed, its answer held (harness.mjs, commandAnswer). Refused: a
         // refusal the server never saw, released at the same moment.
-        const held = await commandAnswer(page, 'tryon.change', answer === 'done' ? { hold: true } : { hold: true, refuse: { code: 'busy', text: 'Another change to this look is still being made.' } });
         await range.focus();
         await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
         // With the page's clock stopped (paused, on a live page): the change is unanswered for as long as the read
         // takes, never given up by its 5 s confirm timer (review 2, R2). The answer is staged and served, and the
-        // screen has taken it (Put on's cap back), before the clock runs again.
+        // screen has taken it (Put on's cap back), before the clock runs again. The hold is made just before it
+        // (ui/tools/holds.test.ts): nothing is pressed between.
+        const held = await commandAnswer(page, 'tryon.change', answer === 'done' ? { hold: true } : { hold: true, refuse: { code: 'busy', text: 'Another change to this look is still being made.' } });
         const from = await paused(page, async () => {
           await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
           await held.arrived;
@@ -1109,6 +1110,67 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !/\/look\//.test(location.pathname));
       await marked('left');
       assert.deepEqual(sent.slice(leaving), [], 'letting the row go sends nothing');
+
+      // Review 7, M1, the reviewer's two schedules: a brightness drag begun on one row, and another row chosen while
+      // its pointer is still down (by a click, and by Enter on the focused row). The drag's pointer is one of its own
+      // (id 7, dispatched as a mouse's), so the real mouse and the keyboard are free to choose the row. The panel's
+      // settings know their subject (SettingTarget): the drag ends at the change, so what is sent names only the
+      // first look, the second look's strip shows its own value, and nothing makes an edit of it.
+      const changes = [];
+      const onChange = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && changes.push(JSON.parse(r.postData()));
+      page.on('request', onChange);
+      const drag = (type, at) => page.evaluate(([type, at]) => {
+        const input = document.querySelector('[data-panel="settings"] input[type=range]');
+        const r = input.getBoundingClientRect();
+        input.parentElement.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', isPrimary: false, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 }));
+      }, [type, at]);
+      const stripValue = () => page.evaluate(() => Number(document.querySelector('[data-panel="settings"] input[type=range]').value));
+      // The second look's own value, its row opened with nothing dragged (opening sends nothing), then let go.
+      await rowOf(stack[2].id).click();
+      await page.waitForSelector(`[data-panel="settings"][data-subject="${stack[2].id}"]`);
+      const ownTo = await stripValue();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      for (const how of ['click', 'Enter']) {
+        const [from, to] = [stack[1], stack[2]];
+        await rowOf(from.id).click();
+        await page.waitForSelector(`[data-panel="settings"][data-subject="${from.id}"]`);
+        const first = changes.length;
+        // Far from the second look's own value, so what it shows tells the two apart.
+        const at = ownTo > 50 ? 0.15 : 0.85;
+        await drag('pointerdown', at - 0.05);
+        await drag('pointermove', at); // the first change: it makes the edit of the first look
+        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), from.id);
+        const held = await stripValue();
+        assert.ok(Math.abs(held - ownTo) > 20, `the drag holds ${held}, far from the second look's ${ownTo}`);
+        // Another row, the drag's pointer still down.
+        if (how === 'click') await rowOf(to.id).click();
+        else {
+          await rowOf(to.id).focus();
+          await page.keyboard.press('Enter');
+        }
+        await page.waitForSelector(`[data-panel="settings"][data-subject="${to.id}"]`);
+        const toOwn = await stripValue();
+        await drag('pointermove', 1 - at);
+        await drag('pointerup', 1 - at);
+        await marked(`r7-${how}`);
+        assert.ok(changes.slice(first).length > 0 && changes.slice(first).every((c) => c.edit === from.id), `${how}: what was sent names only the first look: ${JSON.stringify(changes.slice(first))}`);
+        assert.equal(await page.evaluate(editOf, to.id), null, `${how}: nothing made an edit of the second look`);
+        assert.equal(toOwn, ownTo, `${how}: the second look shows its own value (${ownTo}), not the drag's held ${held}`);
+        assert.equal(await stripValue(), ownTo, `${how}: and keeps it after the first pointer's move and lift`);
+        // The first look's edit, made by the first change, is dropped: Escape with something waiting discards it.
+        await blur();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+        // Then the row is let go (Escape with nothing waiting), the keyboard off any field, until the address says so.
+        await until(async () => {
+          if (!(await page.evaluate(() => /\/look\//.test(location.pathname)))) return true;
+          await blur();
+          await page.keyboard.press('Escape');
+          return !(await page.evaluate(() => /\/look\//.test(location.pathname)));
+        }, 'the row let go');
+      }
+      page.off('request', onChange);
 
       // Decision 28 (review 4, M1): row A changed, then row B changed: both edits are there, each with its value; the
       // second row's first change replaces nothing. Escape, something waiting, discards them both.
@@ -1663,10 +1725,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);
       page.on('request', post);
       // A refusal the server never saw, given on release (harness.mjs, commandAnswer).
-      const held = await commandAnswer(page, 'look.change', { hold: true, refuse: { code: 'busy', text: 'Held, then refused.' } }, { times: 0 });
       await bright.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const b = await bright.boundingBox();
       const y = b.y + b.height / 2;
+      const held = await commandAnswer(page, 'look.change', { hold: true, refuse: { code: 'busy', text: 'Held, then refused.' } }, { times: 0 });
       await paused(page, async () => {
         await page.mouse.move(b.x + b.width * 0.25, y);
         await page.mouse.down();
@@ -2225,18 +2287,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       }));
       page.off('request', onWheel);
       assert.equal(wheelSent.length, 1, `only the new press's tap was sent: ${JSON.stringify(wheelSent)}`);
-      // The color's answer held (the harness's: the server does it at once; the page hears on release).
-      const held = await commandAnswer(page, 'tryon.change', { hold: true });
+      // The color's answer held (the harness's: the server does it at once; the page hears on release), and the
+      // whole read from the press to the release with the page's clock stopped (review 7, M3): the change stays
+      // unanswered for as long as the read takes, never settled unconfirmed by its 5 s confirm timer.
       const color = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
       color.catch(() => {}); // awaited below; a failure before then is the one reported
-      await page.getByRole('radio', { name: 'Green' }).click();
-      await page.keyboard.press('Escape');
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
-      await page.getByRole('button', { name: 'More for Signal amber' }).click();
-      const save = page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ });
-      assert.equal(await save.getAttribute('aria-disabled'), 'true', 'Save waits while a change to the try-on is unanswered');
-      await page.keyboard.press('Escape');
-      await held.release();
+      const held = await commandAnswer(page, 'tryon.change', { hold: true });
+      const saveWaits = await paused(page, async () => {
+        await page.getByRole('radio', { name: 'Green' }).click();
+        await held.arrived;
+        await page.keyboard.press('Escape');
+        await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+        await page.getByRole('button', { name: 'More for Signal amber' }).click();
+        const waits = await page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ }).getAttribute('aria-disabled');
+        await page.keyboard.press('Escape');
+        await held.release();
+        return waits;
+      }, { live: true });
+      assert.equal(saveWaits, 'true', 'Save waits while a change to the try-on is unanswered');
       const sent = await color;
       await sent.finished();
       assert.match(sent.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
@@ -2350,23 +2418,28 @@ describe('the try-on', { concurrency: 16 }, () => {
       const looked = [];
       const onLook = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.change') && looked.push(JSON.parse(r.postData()).settings?.brightness);
       page.on('request', onLook);
-      // The first command's answer held (the harness's): the step behind it waits in the page's queue.
-      const answer = await commandAnswer(page, 'look.change', { hold: true });
       const firstAnswer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
       const press = (type, at) => page.evaluate(([type, at]) => {
         const input = document.querySelector('li[data-look] input[type=range]');
         const r = input.getBoundingClientRect();
         input.parentElement.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 }));
       }, [type, at]);
-      await page.evaluate(() => {
-        const input = document.querySelector('li[data-look] input[type=range]');
-        const r = input.getBoundingClientRect();
-        const ev = (type, at) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 });
-        input.parentElement.dispatchEvent(ev('pointerdown', 0.3));
-        input.parentElement.dispatchEvent(ev('pointermove', 0.7));
-        window.dispatchEvent(new Event('blur'));
-      });
-      await answer.release();
+      // The first command's answer held (the harness's): the step behind it waits in the page's queue; from the
+      // press to the release with the page's clock stopped (review 7, M3), so the first command stays unanswered
+      // however long the read takes, never settled unconfirmed by its confirm timer.
+      const answer = await commandAnswer(page, 'look.change', { hold: true });
+      await paused(page, async () => {
+        await page.evaluate(() => {
+          const input = document.querySelector('li[data-look] input[type=range]');
+          const r = input.getBoundingClientRect();
+          const ev = (type, at) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 });
+          input.parentElement.dispatchEvent(ev('pointerdown', 0.3));
+          input.parentElement.dispatchEvent(ev('pointermove', 0.7));
+          window.dispatchEvent(new Event('blur'));
+        });
+        await answer.arrived;
+        await answer.release();
+      }, { live: true });
       await (await firstAnswer).finished();
       const control = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change') && Math.abs(JSON.parse(r.request().postData()).settings?.brightness - 0.5) < 0.05);
       await press('pointerdown', 0.52);
