@@ -50,7 +50,10 @@ import { WORDS } from '../app/tryWords.ts';
 import { aboutPlace, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from './claim.ts';
 import { placeLine } from './why.ts';
-import { thumbFor } from './Tonight.tsx';
+import { thumbFor, useNow } from './Tonight.tsx';
+import { timeLeft } from '../app/tonight.ts';
+import { clock } from '../words.ts';
+import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { useSite } from '../app/useSite.ts';
 import { lightTitle as lightName } from '../app/page.ts';
@@ -151,6 +154,7 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks');
+  const now = useNow();
   const gen = useTopic('server')?.gen;
   const light = useLight(pixel, gen);
   // One light's screen is named after its strip and number once known.
@@ -208,6 +212,10 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
   const stripNames = placeDoc ? (placeDoc.strips ?? []).map((i) => site.strips?.[i]?.name ?? '').filter(Boolean) : [];
   const about = lightInfo ? null : aboutPlace({ lights: placeDoc?.lights ?? strip?.lights ?? 0, strips: isStrip ? [] : stripNames, zone: !isZone && zoneOfPlace ? zoneName(zoneOfPlace) : null });
   const rows = sample(spans, house?.looks);
+  const left = (id: string) => {
+    const l = house?.looks?.find((x) => x.id === id);
+    return l ? timeLeft(l.until, now, (ms) => (l.ends ? endWords(l.ends, phoneZone(), now) : clock(ms))) : null;
+  };
   const rung = strip ? rungIndex(strip, place) : -1;
   // Each look's line is its own claim over exactly these lights; the place's line is the claim over all of
   // them, with the first step that stops its light and a dark strip whose light path explains it.
@@ -235,14 +243,14 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
       <Subject kind="place" id={place}>
-        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }} />
+        <PlaceActions {...{ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }} />
       </Subject>
     </div>
   );
 }
 
 /** What a place's screen acts with, for the place open here: its quick lights, Take off here, its light field. */
-function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library }: {
+function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookClaim, why, line, isStrip, name, go, library, left }: {
   site: Site;
   strip: Strip | null;
   rung: number;
@@ -257,6 +265,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   name: string;
   go: (to: string) => void;
   library: ReturnType<typeof useTopic<'looks'>>;
+  /** When a look on the house ends, in Tonight's words, or null (FX1, D12). */
+  left: (id: string) => string | null;
 }) {
   const { id: place } = useSubjectOf(['place'], 'PlaceActions');
   const [quickFor, setQuickFor] = useState<For>(lastFor);
@@ -309,7 +319,11 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
             <li key={r.id} className={cx(styles.sampleRow, i > 0 && styles.under)} data-look={r.id}>
               <LookRibbon of={thumbFor({ look: r.look }, library?.looks)} width={i === 0 ? 44 : 36} height={i === 0 ? 30 : 24} />
               <span className={cx(styles.sampleWords)}>
-                <span className={cx(text.b, styles.sampleName)}>{r.name}</span>
+                <span className={cx(text.b, styles.sampleName)}>
+                  {r.name}
+                  {/* When it ends, as Tonight's card says it (FX1, D12): a quick light for ten minutes says so where it was pressed. */}
+                  {left(r.id) && <span className={cx(text.m, styles.sampleLeft)} data-left>{` · ${left(r.id)}`}</span>}
+                </span>
                 <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
                   {i === 0 ? (lookClaim(r.id)?.text ?? CHECKING) : SAY.underneath(lookClaim(r.id)?.text ?? CHECKING)}
                 </span>

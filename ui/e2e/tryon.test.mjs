@@ -2675,6 +2675,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/place/porch-rail`);
       await live(page);
       await answered(() => page.getByRole('button', { name: 'White on Porch rail' }).click(), 'quick_light');
+      // Its ten minutes are said where it was pressed, as Tonight says them (FX1, D12).
+      await page.locator('[data-look] [data-left]').filter({ hasText: /^ · (9|10) min left$/ }).waitFor();
       // Left by its own Close (in the app, so nothing of the place's is cut off).
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/v2\/$/);
       const card = page.locator('li[data-look]').first();
