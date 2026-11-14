@@ -46,6 +46,7 @@ import { addTryOn, leave, lockedFor, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
+import { Link } from '../app/Link.tsx';
 import { serverNow } from '../api/serverClock.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -736,6 +737,18 @@ export default function Studio({ match, title }: { match: Match; title: string }
             <p className={cx(text.m, holding ? styles.nowLabel : styles.coolLabel)} data-house-label>
               <Icon name={holding ? 'home' : 'eye'} size={18} />
               {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
+            </p>
+          )}
+          {/* A chosen place whose lights are not all showing, where the choice is shown when Looks is not (S1, by the
+              picture: a row's panel or the bar is open): its line and Why?, over the picture's corner. */}
+          {placeWhy && forName && (sideOpen || bar.open) && !waiting && (
+            <p className={cx(text.m, styles.placeWhyOver)} data-place-why-over>
+              <span>{WORDS.placeSays(forName, placeWhy.words)}</span>{' '}
+              {placeWhy.to && (
+                <Link to={placeWhy.to} className={cx(styles.whyLink)} aria-label={WORDS.whyOf(forName)}>
+                  {WORDS.why}
+                </Link>
+              )}
             </p>
           )}
           <HouseStage

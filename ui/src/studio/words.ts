@@ -70,6 +70,7 @@ export const WORDS = {
   why: 'Why?',
   whyDark: 'Why is it dark?',
   whyOf: (name: string) => `Why is ${name} dark?`,
+  placeSays: (place: string, words: string) => `${place}: ${words.charAt(0).toLowerCase()}${words.slice(1)}`,
   rowNotWired: 'Its places are not wired yet, so it stays dark.',
   tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */

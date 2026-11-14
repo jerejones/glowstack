@@ -738,7 +738,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!b || !row) return;
     // Brought in whole at the top of the rows, so no row above it is left cut under the place names (S33).
     const top = row.offsetTop - b.offsetTop;
-    if (top !== b.scrollTop) {
+    // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
+    // staging an edit scrolled the other looks out of sight). Brought in, it comes to the top of the rows.
+    const seen = top >= b.scrollTop - 1 && top + row.offsetHeight <= b.scrollTop + b.clientHeight + 1;
+    if (!seen) {
       // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
       // place's band goes on through it), so no row above is left cut under the names.
       const max = b.scrollHeight - tailRef.current - b.clientHeight;

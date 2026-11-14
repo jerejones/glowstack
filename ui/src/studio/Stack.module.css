@@ -206,8 +206,9 @@
   grid-template-rows: auto auto;
 }
 
-/* A place's name only partly in the window: hidden, never shown cut beside the pill (S12); its column's pill counts it. */
-.colName[data-part] .nameButton {
+/* A place's name only partly in the window: its words hidden, never shown cut beside the pill (S12); its column's pill
+   counts it. The button stays, so it can still be pressed or take the stack's stop (and then scrolls into view). */
+.colName[data-part] .nameButton > * {
   visibility: hidden;
 }
 

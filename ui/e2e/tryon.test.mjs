@@ -2495,6 +2495,10 @@ describe('the try-on', { concurrency: 16 }, () => {
         return { over: icon && word ? icon.getBoundingClientRect().bottom <= word.top + 1 : false, inside: c ? c.top >= r.top && c.right <= r.right : true };
       }));
       assert.ok(tiles.length >= 6 && tiles.every((t) => t.over && t.inside), `every tile one way, its check inside: ${JSON.stringify(tiles)}`);
+      // S1 (FX2), by the picture with a row chosen (Looks not shown): a place chosen whose lights are not all showing
+      // says so over the picture, with Why?.
+      await page.locator('[data-stack-names] button[data-place]', { hasText: /^Shed$/ }).first().click();
+      await within(page, "the shed's line over the picture", page.locator('[data-place-why-over]', { hasText: /^Shed: .+ Why\?$/ }).waitFor());
       // S50 (FX2): ten quick arrow presses on a look's brightness, while the screen turns to trying it on, are ten steps.
       const bright8 = page.locator('[data-panel="settings"] input[type=range]').first();
       const from8 = Number(await bright8.inputValue());
