@@ -15,39 +15,44 @@ import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/types.ge
 import { Shape } from '../app/Shape.tsx';
 import { Button } from '../kit/Button.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
-import { CARD, cardOf } from './lightCard.ts';
+import { CARD, cardOf, lightFor, type LightRead } from './lightCard.ts';
 import type { Lookup } from './placeSet.ts';
 import { WORDS } from './words.ts';
 import styles from './LightCard.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/** useLight reads one light from the server: null while it loads, false when it can't be read. */
-function useLight(pixel: number, gen: number): Light | false | null {
-  const [got, setGot] = useState<{ pixel: number; light: Light | false } | null>(null);
+/** useLight reads one light from the server, again when the site's generation changes or when asked (again). */
+function useLight(pixel: number, gen: number): { light: LightRead; again: () => void } {
+  const [got, setGot] = useState<{ pixel: number; gen: number; read: Exclude<LightRead, null> } | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let alive = true;
+    setGot(null);
     fetch(apiURL(pageAPIBase(document), `lights/${pixel}`))
       .then(async (r) => {
-        if (!r.ok) throw new Error(await r.text()); // read, or the request stays open
+        if (r.status === 404) {
+          await r.text(); // read, or the request stays open
+          return 'absent' as const;
+        }
+        if (!r.ok) throw new Error(await r.text());
         return (await r.json()) as Light;
       })
       .then(
-        (l) => alive && setGot({ pixel, light: l }),
-        () => alive && setGot({ pixel, light: false }),
+        (read) => alive && setGot({ pixel, gen, read }),
+        () => alive && setGot({ pixel, gen, read: 'failed' }),
       );
     return () => {
       alive = false;
     };
-  }, [pixel, gen]);
-  // Another light's answer is never shown for this one.
-  return got && got.pixel === pixel ? got.light : null;
+  }, [pixel, gen, tries]);
+  return { light: lightFor(got, pixel, gen), again: () => setTries((n) => n + 1) };
 }
 
 export function LightCard(props: { pixel: number; site: Site; look: Lookup; house: readonly HouseLook[]; mine: readonly TryOnLook[]; dimmers: Dimmers | null | undefined; onChoose: (place: string) => void; onWhy: (strip: string) => void; onClose: () => void }) {
   const { pixel, site, onClose } = props;
-  const light = useLight(pixel, site.gen);
-  const card = light ? cardOf(light, props) : null;
+  const { light, again } = useLight(pixel, site.gen);
+  const card = light && typeof light === 'object' ? cardOf(light, props) : null;
   // The keyboard goes to the card's title as it opens, as the light path's does.
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => head.current?.focus({ preventScroll: true }), [pixel]);
@@ -55,13 +60,20 @@ export function LightCard(props: { pixel: number; site: Site; look: Lookup; hous
     <section className={styles.panel} aria-labelledby="light-title" data-panel="light" data-light={pixel}>
       <div className={styles.top}>
         <h2 id="light-title" ref={head} tabIndex={-1} className={cx(text.h, styles.title)}>
-          {light === false ? CARD.noLight : (card?.title ?? WORDS.lightTitle)}
+          {light === 'absent' ? CARD.noLight : light === 'failed' ? CARD.unread : (card?.title ?? WORDS.lightTitle)}
         </h2>
         <IconButton icon="x" label={WORDS.close} onPress={onClose} />
       </div>
       <div className={styles.scroll}>
-        {light === false ? (
+        {light === 'absent' ? (
           <p className={cx(text.b, styles.sub)}>{CARD.noLightSays}</p>
+        ) : light === 'failed' ? (
+          <div data-light-failed>
+            <p className={cx(text.b, styles.sub)}>{CARD.unreadSays}</p>
+            <Button tone="quiet" size="sm" onPress={again}>
+              {CARD.again}
+            </Button>
+          </div>
         ) : !card ? (
           <div aria-busy="true">
             <Shape kind="list" />

@@ -466,6 +466,7 @@ export const MOTION_FILE = 'src/styles/motion.ts';
  */
 export const LAYOUT_READS: Record<string, string> = {
   'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
+  'src/app/HouseCanvas.tsx': 'it reads the canvas at the pointerdown it handles, to put a tap or a hold in the canvas\'s own pixels',
   'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
   'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
