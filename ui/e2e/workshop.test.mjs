@@ -750,6 +750,39 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS56 and WS34: the panel's Duplicate opens the new copy; Rename is a form, Escape cancels it and Enter
+  // saves it. On the copy, so no other case's path changes.
+  test('FX3a, WS56 and WS34: Duplicate chooses the copy; Rename cancels on Escape and saves on Enter', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = desk;
+      const panel = page.locator('section[aria-label="The path"]');
+      await within(page, "Yard sweep's panel", panel.getByRole('button', { name: 'Duplicate', exact: true }).waitFor());
+      await panel.getByRole('button', { name: 'Duplicate', exact: true }).click();
+      await within(page, 'the copy chosen', page.waitForURL((u) => !!u.searchParams.get('path') && u.searchParams.get('path') !== 'yard-sweep'));
+      const copy = new URL(page.url()).searchParams.get('path');
+      const name = panel.locator('h2').first();
+      await within(page, "the copy's panel", page.locator(`[data-path="${copy}"][data-chosen]`).waitFor());
+      const was = await name.innerText();
+      const form = page.locator(`[data-rename-path="${copy}"]`);
+      await panel.getByRole('button', { name: 'Rename', exact: true }).click();
+      await within(page, 'the rename form', form.waitFor());
+      await form.locator('input').fill('Spare sweep');
+      await form.locator('input').press('Escape');
+      await within(page, 'Escape: the form gone', form.waitFor({ state: 'detached' }));
+      assert.equal(await name.innerText(), was, 'Escape keeps the name');
+      await panel.getByRole('button', { name: 'Rename', exact: true }).click();
+      await within(page, 'the rename form again', form.waitFor());
+      await form.locator('input').fill('Spare sweep');
+      await form.locator('input').press('Enter');
+      await within(page, 'Enter: the name saved', panel.locator('h2', { hasText: 'Spare sweep' }).waitFor());
+      assert.equal(await form.count(), 0, 'the form closes on its save');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

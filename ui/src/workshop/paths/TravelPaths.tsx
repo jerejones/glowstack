@@ -31,7 +31,7 @@
 // original, travel.restore {ends}. Only Save, Delete and Restore of a path
 // a look that is on the house uses change light, and they ask first.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
 import { act } from '../../api/client.ts';
@@ -67,6 +67,12 @@ import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 import { count } from '../../words.ts';
+
+/** chooseCopy opens the new copy a Duplicate made, as the page's chosen path (FX3a, WS56). */
+function chooseCopy(out: Outcome) {
+  const id = out.kind === 'done' ? out.reply.ids?.[0] : undefined;
+  if (id) navigate(`workshop/travel?path=${encodeURIComponent(id)}`);
+}
 
 /** said is an outcome in words for the line under what was pressed, or null when it was done. */
 function said(out: Outcome): string | null {
@@ -266,7 +272,11 @@ function PathRow({ travel: t, chosen, moved, uses, order, site }: { travel: Trav
             if (a === 'up' && m.up !== null) run(act('travel.move', { travel: open.id, before: m.up }));
             if (a === 'down' && m.down !== null) run(act('travel.move', { travel: open.id, before: m.down }));
             if (a === 'rename') setRenaming(true);
-            if (a === 'duplicate') run(act('travel.duplicate', { travel: open.id }));
+            if (a === 'duplicate') {
+              const sent = act('travel.duplicate', { travel: open.id });
+              run(sent);
+              void sent.outcome.then(chooseCopy);
+            }
           }}
         />
       </div>
@@ -292,16 +302,27 @@ function Rename({ travel: t, site, onDone }: { travel: Travel; site: Site; onDon
       else onDone();
     });
   };
+  const unchanged = name.trim() === t.name ? 'It already has that name.' : bad;
+  // A form: Enter in the field saves, Escape cancels, as the Places page's rename (FX3a, WS34).
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!unchanged && !busy) save();
+  };
+  const escape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    onDone();
+  };
   return (
-    <div className={styles.rename}>
+    <form className={styles.rename} onSubmit={submit} onKeyDown={escape} data-rename-path={t.id}>
       <TextField label={`${t.name}: its new name`} value={name} onChange={setName} error={name === t.name ? null : bad} />
       <ButtonRow>
-        <Button tone="gray" size="sm" disabled={name.trim() === t.name ? 'It already has that name.' : bad} busy={busy} onPress={save}>Save</Button>
+        <Button tone="gray" size="sm" submit disabled={unchanged} busy={busy}>Save</Button>
         <Button tone="quiet" size="sm" onPress={onDone}>Cancel</Button>
       </ButtonRow>
       <p className={cx(text.m, styles.note)}>No look changes. Undo puts the old name back.</p>
       {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
-    </div>
+    </form>
   );
 }
 
@@ -561,7 +582,7 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site:
       {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
       <div className={styles.panelFoot}>
         <ButtonRow>
-          <Button tone="gray" onPress={() => void act('travel.duplicate', { travel: open.id }).outcome.then((out) => setLine(said(out)))}>Duplicate</Button>
+          <Button tone="gray" onPress={() => void act('travel.duplicate', { travel: open.id }).outcome.then((out) => { setLine(said(out)); chooseCopy(out); })}>Duplicate</Button>
           {t.source === 'saved' && <Button tone="gray" busy={busy === 'delete'} onPress={() => ask('delete')}>Delete</Button>}
           {t.changed_here && <Button tone="gray" busy={busy === 'restore'} onPress={() => ask('restore')}>Restore original</Button>}
         </ButtonRow>
