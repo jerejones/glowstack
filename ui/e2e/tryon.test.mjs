@@ -859,6 +859,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const back = page.getByRole('link', { name: 'Back to Tonight' });
       await back.waitFor();
       assert.ok((await back.boundingBox()).height >= 44, 'the way back is 44 px tall');
+      // And the tabs, the way on every screen has (FX1 review 1, S2).
+      await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
     } finally {
       probe.close();
       await ctx.close();

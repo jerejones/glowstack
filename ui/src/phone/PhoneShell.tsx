@@ -89,6 +89,7 @@ function NotLoaded() {
 
 export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
+  const house = useTopic('house');
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   // A visit to a look's settings ends when the screen leaves them (one undo step each).
@@ -240,7 +241,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
         break;
       }
       case 'task':
-        tabs = false;
+        // A task about a look that is no longer on is the "no longer on" screen, which has the way on every screen
+        // has: the tabs, under Tonight (FX1 review 1, S2; D23). Only once the house is known: never while loading.
+        tabs = m.params.look !== undefined && house !== undefined && !(house.looks ?? []).some((l) => l.id === m.params.look);
+        if (tabs) tab = 'tonight';
         if (m.route.name === 'look' || m.route.name === 'eyes-up') {
           const id = m.params.look ?? '';
           screen = (
