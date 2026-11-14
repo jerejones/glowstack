@@ -876,6 +876,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
           putOnWords={WORDS.putOnHouse}
           onPutOn={() => {
             studio.setAskSends(false);
+            // Opened by the bar's Enter, the bar's look is in the list: it goes on with the rest, and the bar finishes
+            // as after its own Enter (B3). Cancel sends nothing: the bar and its look stay as they were.
+            if (studio.get().bar.open) barPut.current = bar.opening;
             putOn(shown, false);
           }}
           onCancel={() => studio.setAskSends(false)}

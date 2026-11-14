@@ -1296,6 +1296,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       const timeChanges = () => sent.filter((c) => c === 'tryon.change').length;
       const timeField = page.getByLabel('Or type a length or an end time');
       const lifetimeOf = (id) => page.evaluate((x) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === x)?.lifetime?.for ?? null, id);
+      // A time used closes the time list: open it again.
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `look/${encodeURIComponent(timed)}/time`);
+      await within(page, "the look's time again", page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-typed-time]`).waitFor());
       await timeField.fill('30 min');
       let atTyped = timeChanges();
       await page.keyboard.down('Enter');
@@ -1303,6 +1306,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.up('Enter');
       await within(page, 'the held Enter used the 30 minutes', page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && l.lifetime?.for === '30 min'), timed));
       assert.equal(timeChanges() - atTyped, 1, 'a held Enter sends once');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `look/${encodeURIComponent(timed)}/time`);
+      await within(page, "the look's time, once more", page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-typed-time]`).waitFor());
       await timeField.fill('20 min');
       atTyped = timeChanges();
       const otherTimed = stack[0].id;
@@ -3126,14 +3131,67 @@ describe('the try-on', { concurrency: 16 }, () => {
           await asks('Ctrl Enter', () => page.keyboard.press('Control+Enter'));
           assert.equal(putOns(), before, 'nothing sent by any of them');
           // Only the question's own Put on sends: everything it listed, once.
+          const undoWasFive = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
           await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
           await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
           assert.equal(putOns(), before + 1, 'one Put on, from the question');
           // Undo offers the Put on (the screen has the step) before Ctrl Z takes it back.
-          await within(page, 'Undo offers the five put on', page.locator('header [data-step-button="undo"] button[aria-label^="Undo: "][aria-label*="put on"]:not([data-pending])').waitFor());
+          await within(page, 'Undo offers the five put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasFive));
           await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.keyboard.press('Control+z');
           await within(page, 'one Undo takes back the five', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the five'));
+          // FX2 review 2, B3: the bar's own look goes into the question with the rest. Five waiting, the bar's typed look a
+          // sixth, the bar settled (its button pressable); Enter opens the question with all six; Cancel sends nothing
+          // and leaves the bar and its look; Enter again and the question's Put on puts the six on, and the bar finishes.
+          const bodies = [];
+          const onDo = (r) => { const m = /\/do\/([^?]+)$/.exec(r.url()); if (m && r.method() === 'POST') bodies.push({ name: m[1], body: JSON.parse(r.postData() ?? '{}') }); };
+          page.on('request', onDo);
+          try {
+            await page.evaluate(async (ids) => {
+              await window.glowstack.send('tryon.start', { look: ids[0] });
+              for (const id of ids.slice(1)) await window.glowstack.send('tryon.add', { look: id });
+            }, five);
+            await within(page, 'five waiting again', page.locator('[data-panel="settings"] [data-sends="5"]').waitFor());
+            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+            await page.keyboard.press('Control+k');
+            await page.keyboard.type('white porch rail for 10 min');
+            await within(page, "the bar's look the sixth, listed in its panel", page.locator('[data-command-panel] [data-sends="6"]').waitFor());
+            await within(page, 'the bar settled: its button pressable', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
+            const atBar = putOns();
+            const nones = () => bodies.filter((x) => x.name === 'tryon.bar' && x.body.none === true).length;
+            const nonesBefore = nones();
+            await page.keyboard.press('Enter');
+            await within(page, "the question, with the bar's look", page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
+            assert.ok((await page.locator('[data-sends-ask]').innerText()).includes('White on Porch rail'), "the bar's look in the question");
+            const six = await inView('[data-sends-ask] [data-sends-item], [data-sends-ask] [data-sends-head]');
+            assert.ok(six.n === 7 && six.cut.length === 0, `all six whole in the question: ${JSON.stringify(six)}`);
+            await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Cancel' }).click();
+            await within(page, 'the question closed by Cancel', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+            assert.equal(await page.locator('[data-command-panel]').count(), 1, 'Cancel: the bar still open');
+            assert.equal(nones(), nonesBefore, 'Cancel: no "none" sent, the bar keeps its look');
+            assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && !l.gone), "the bar's look still waiting");
+            assert.equal(putOns(), atBar, 'Cancel: nothing put on');
+            await page.locator('[data-command-bar] input').focus();
+            await within(page, 'the bar settled again', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
+            await page.keyboard.press('Enter');
+            await within(page, 'the question again, six', page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
+            const atSix = JSON.stringify((await layers()).map((l) => l.id));
+            const undoWasSix = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+            await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
+            await within(page, 'put on from the question, the bar finished', page.locator('[data-command-panel]').waitFor({ state: 'detached' }));
+            await within(page, 'nothing waits', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
+            assert.equal(putOns(), atBar + 1, 'one Put on, from the question');
+            assert.equal(nones(), nonesBefore, 'no "none" sent: the bar\'s look went on with the rest');
+            const added = (await layers()).filter((l) => !JSON.parse(atSix).includes(l.id));
+            assert.equal(added.length, 6, `six put on: ${JSON.stringify(added.map((l) => l.name))}`);
+            assert.ok(added.some((l) => l.name === 'White'), "the bar's White among them");
+            await within(page, 'Undo offers the six put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasSix));
+            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+            await page.keyboard.press('Control+z');
+            await within(page, 'one Undo takes back the six', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the six'));
+          } finally {
+            page.off('request', onDo);
+          }
         } else {
           await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
         }

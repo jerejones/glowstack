@@ -103,9 +103,12 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
   });
 
   // A click or the keyboard leaving the bar and its panel closes it (D4: "a click outside the bar and its panel").
+  // Put on's question, opened by the bar's Enter, is the bar's own (FX2 review 2, B3): the look the bar reads is in
+  // its list, so moving into it closes nothing and sends no "none"; its Put on and Cancel say what becomes of it.
   useEffect(() => {
     if (!bar.open) return;
-    const inside = (t: EventTarget | null) => t instanceof Element && t.closest('[data-command-bar], [data-command-panel]') !== null;
+    const inside = (t: EventTarget | null) =>
+      t instanceof Element && (t.closest('[data-command-bar], [data-command-panel]') !== null || t.closest('[role="dialog"], [role="alertdialog"]')?.querySelector('[data-sends-ask]') != null);
     const away = (e: Event) => {
       if (!inside(e.target)) closeBar(false);
     };
