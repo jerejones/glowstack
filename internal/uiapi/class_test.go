@@ -212,7 +212,7 @@ func (w *world) snapshot() string {
 	}
 	w.u.commands.Lock()
 	for _, st := range s.steps {
-		enc("step", []any{st.group, st.library, w.u.stepText(st)})
+		enc("step", []any{st.group, st.kind, w.u.stepText(st)})
 	}
 	enc("applied", s.applied)
 	for _, st := range s.steps {
@@ -254,6 +254,12 @@ type newCommand struct {
 	name    string
 	fields  map[string]any
 	library bool // writes the library: blocks on its lock and its file
+	// first is set when library.json is written before the saved file (a
+	// hash kept for a config look first changed here): late there, the
+	// command is refused. A command whose hash is unchanged writes no
+	// library.json, and one that forgets a hash writes it after the saved
+	// file, once the change is made (app.Companion).
+	first bool
 }
 
 var newCommands = []newCommand{
@@ -265,7 +271,7 @@ var newCommands = []newCommand{
 	{name: "tryon.put_on"},
 	{name: "dimmer.raise", fields: map[string]any{"tryon": true}},
 	{name: "looks.save", fields: map[string]any{"item": "t1", "name": "Kept look"}, library: true},
-	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true},
+	{name: "looks.rename", fields: map[string]any{"look": "glitter", "name": "Sparkles"}, library: true, first: true},
 	{name: "looks.duplicate", fields: map[string]any{"look": "glitter"}, library: true},
 	{name: "looks.delete", fields: map[string]any{"look": "glitter-copy"}, library: true},
 	{name: "looks.favorite", fields: map[string]any{"look": "glitter", "favorite": true}, library: true},
@@ -273,49 +279,30 @@ var newCommands = []newCommand{
 	{name: "undo", library: true}, // the world's newest step is a duplicate
 }
 
-// lastReadBeforeWrite is which read of the saved-looks file the command
-// makes last before its write, found by running it in a world of its own.
-func lastReadBeforeWrite(t *testing.T, c newCommand) int {
-	w := newWorld(t)
-	w.store.mu.Lock()
-	start := len(w.store.ops)
-	w.store.mu.Unlock()
-	w.sc.do(c.name, "", c.fields).must(t)
-	w.store.mu.Lock()
-	defer w.store.mu.Unlock()
-	n := 0
-	for _, op := range w.store.ops[start:] {
-		switch op {
-		case "r:" + config.SavedPresetsFileName:
-			n++
-		case "s:" + config.SavedPresetsFileName, "w:" + config.SavedPresetsFileName:
-			return n
-		}
-	}
-	t.Fatalf("%s never wrote %s", c.name, config.SavedPresetsFileName)
-	return 0
-}
-
 func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 	t.Parallel()
 	for _, c := range newCommands {
 		points := []string{"admitted", "the house's locks", "committing"}
 		if c.library {
-			points = []string{"admitted", "the library's lock", "the write's read", "staging the saved file",
-				"staging " + libraryFile, "putting the saved file in place"}
+			points = []string{"admitted", "the library's lock", "staging the saved file", "putting the saved file in place"}
+			if c.first {
+				points = append(points, "staging "+libraryFile)
+			}
 		}
 		for _, point := range points {
 			t.Run(c.name+" at "+point, func(t *testing.T) {
-				var readN int
-				if point == "the write's read" {
-					readN = lastReadBeforeWrite(t, c)
-				}
 				w := newWorld(t)
 				late := func() { w.u.clock.skew.Add(commandMaxAge.Milliseconds() + 100) }
 				before := w.snapshot()
 				// The request is stamped before the hold, as a press is.
 				w.sc.seq++
 				req := w.sc.req("")
+				if c.name == "undo" && point == "the library's lock" {
+					// What holds the gate reloads, and a reload marks every
+					// item on a look (the build's decision 18): confirmed,
+					// the undo goes on to its deadline.
+					req.Confirm = true
+				}
 				var a answer
 				fields := w.sc.withTryFor(c.name, c.fields)
 				send := func() { a = w.r.send(c.name, req, fields) }
@@ -357,11 +344,6 @@ func TestEveryNewCommandIsRefusedWhenLate(t *testing.T) {
 					close(freed)
 					<-done
 					<-wrote
-				case "the write's read":
-					w.store.mu.Lock()
-					w.store.file, w.store.n, w.store.onRead = config.SavedPresetsFileName, readN, late
-					w.store.mu.Unlock()
-					send()
 				case "staging the saved file":
 					w.store.stageHook(config.SavedPresetsFileName, late)
 					send()

@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atRest } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
+import { goto } from '../navigate.mjs';
 
 /**
  * The page's clock in every shot: Date and its kin always say this time,
@@ -83,7 +84,7 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
     const file = join(String(w.width), slug(route, mount) + '.png');
     const shot = { route, width: w.width, file };
     try {
-      await page.goto(base + route, { waitUntil: 'load', timeout: 20_000 });
+      await goto(page, base + route, { waitUntil: 'load', timeout: 20_000 });
       // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames.
       // The wait is Playwright's own, as every other wait in these tests: it only stops a page that never gets there.
       // The sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is

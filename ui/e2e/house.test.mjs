@@ -27,7 +27,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack } from './harness.mjs';
+import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack, goto } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
 // Its tests share the browser and two servers (one lit, one quiet). Only
@@ -74,7 +74,7 @@ describe('the house', { concurrency: 1 }, () => {
     // Every script file the page fetched, by name (a chunk is its name, a dash and a hash).
     const scripts = [];
     page.on('request', (r) => { if (r.url().endsWith('.js')) scripts.push(r.url().split('/').pop()); });
-    await page.goto(`${server.url}/v2/${path}`);
+    await goto(page, `${server.url}/v2/${path}`);
     await page.waitForFunction(() => {
       const d = window.glowstack.house();
       return d && d.state !== 'loading';
@@ -194,7 +194,7 @@ describe('the house', { concurrency: 1 }, () => {
     });
     const page = await ctx.newPage();
     try {
-      await page.goto(`${quiet.url}/v2/`);
+      await goto(page, `${quiet.url}/v2/`);
       await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 30_000 });
       const fallback = page.locator('[data-house-fallback]');
       assert.equal(await fallback.isVisible(), true, 'the fallback is shown');
@@ -590,7 +590,7 @@ describe('the house', { concurrency: 1 }, () => {
     try {
       let failed = 0;
       await page.route(/\/api\/ui\/v1\/geometry/, (route) => { failed++; return route.fulfill({ status: 503, body: 'down for the test' }); });
-      await page.goto(`${gs.url}/v2/`);
+      await goto(page, `${gs.url}/v2/`);
       await page.waitForFunction(() => window.glowstack.house()?.state === 'fallback', null, { timeout: 30_000 });
       assert.ok(failed >= 1);
       assert.equal(await page.locator('[data-house-fallback]').isVisible(), true);

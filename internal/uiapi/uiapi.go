@@ -127,10 +127,20 @@ func Mount(opts Options) httpserver.Mount {
 		u.health = newHealthModel(a)
 		a.WatchPlaces(u.watchPlaces)
 		a.WatchShows(u.watchShows)
-		// Before the hub, which builds the library and schedule topics at
-		// once.
-		u.loadLibrary()
-		u.loadSchedule(false)
+		a.WatchLibrary(u.watchLibrary)
+		// The UI's own kept files, read under the data gate, as every read
+		// of one is (the build's decision 25); before the hub, which builds
+		// the library and schedule topics at once. A reload reads the
+		// descriptions and the schedule again (startSchedule).
+		func() {
+			h, unlock := a.LockData()
+			defer unlock()
+			u.lib.load(h)
+			u.described.load(h)
+			u.loadSchedule(h, false)
+		}()
+		a.OnReloadHeld(u.described.load)
+		a.OnReloadHeld(u.lib.load)
 		u.hub = newHub(u.buildTopic, func() uint64 { return a.Current().Gen }, u.sessions.source)
 		u.hub.timers = u.timers
 		u.hub.reread = u.power.request
@@ -205,7 +215,7 @@ type ui struct {
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
 	// lib is what the app keeps about its library (library.go).
-	lib     *library
+	lib     library
 	marks   marks         // the undo steps' marks (marks.go)
 	stepIDs atomic.Uint64 // the last undo step id given (decision 19)
 	// described are the looks' descriptions saved here (looks.describe).

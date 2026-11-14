@@ -18,19 +18,21 @@ import (
 // with preset saves and other reloads, so no reload can publish a
 // provisional file. The hand-edited config folder is never changed.
 func (a *App) WriteDataConfig(name string, data []byte) (*ReloadResult, error) {
-	a.lockPresets()
-	defer a.presetMu.Unlock()
-	old, err := a.Store.Read(name)
+	h, unlock := a.LockData()
+	defer unlock()
+	old, err := h.Read(name)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	return a.writeConfig(journal.Reload, name, data, old)
+	return h.writeConfig(journal.Reload, name, data, old)
 }
 
-// writeConfig runs with presetMu held. by is who the reload's changes to
-// the stack (looks dropped or kept) are recorded as. An empty schema document restores
-// the absence of measurements/presets when no previous file existed.
-func (a *App) writeConfig(by journal.By, name string, data, old []byte, preserve ...string) (*ReloadResult, error) {
+// writeConfig writes a data folder file and reloads, with the data gate
+// held. by is who the reload's changes to the stack (looks dropped or
+// kept) are recorded as. An empty schema document restores the absence of
+// measurements/presets when no previous file existed.
+func (h Held) writeConfig(by journal.By, name string, data, old []byte, preserve ...string) (*ReloadResult, error) {
+	a := h.a
 	if err := a.Store.Write(name, data); err != nil {
 		// A write that failed but is in place is reloaded, so nothing
 		// later finds it unannounced (storage.Landed).
@@ -39,7 +41,7 @@ func (a *App) writeConfig(by journal.By, name string, data, old []byte, preserve
 		}
 		a.Log.Warn("wrote "+name+", but the write reported an error", "err", err)
 	}
-	res, err := a.reloadPreserving(by, preserve)
+	res, err := h.reload(by, preserve)
 	if err == nil {
 		return res, nil
 	}

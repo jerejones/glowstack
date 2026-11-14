@@ -35,7 +35,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
-import { chrome, playwright, ROOT } from './harness.mjs';
+import { chrome, playwright, ROOT, goto } from './harness.mjs';
 import { CLEAN, EVERYWHERE, PLANTS, STYLE, plantExpect } from './sweep/plants.mjs';
 import { CHECKS, SETTINGS, WIDTHS, findings, label, sweep } from './sweep/sweep.mjs';
 
@@ -184,7 +184,7 @@ if (BOARD.length) {
       const ctx = await browser.newContext({ viewport: { width: w.width, height: TALL } });
       try {
         const p = await ctx.newPage();
-        await p.goto(base + '/board', { waitUntil: 'load' });
+        await goto(p, base + '/board', { waitUntil: 'load' });
         const h = await p.evaluate(() => document.scrollingElement.scrollHeight);
         assert.ok(h <= TALL, `${w.width} px: the board is ${h} px tall, more than its window's ${TALL}`);
       } finally {
@@ -226,7 +226,7 @@ for (const [i, names] of MATRIX_BOARDS.entries()) {
     const ctx = await browser.newContext({ viewport: { width: 320, height: 568 } });
     try {
       const p = await ctx.newPage();
-      await p.goto(base + '/mboard' + i, { waitUntil: 'load' });
+      await goto(p, base + '/mboard' + i, { waitUntil: 'load' });
       await p.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
       const h = await p.evaluate(() => document.scrollingElement.scrollHeight);
       assert.ok(h <= 568, `the board is ${h} px tall at 320 px and 130%, more than the smallest window's 568: a box below it would be measured off the window`);

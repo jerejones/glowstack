@@ -2528,20 +2528,19 @@ Numbered by slice, so slices built side by side never collide.
   (from a try-on's look or a look on the house; a new look named, or one
   replaced), `rename`, `duplicate`, `delete`, `favorite` and `restore`
   each set one look's entry in the data folder's `presets.saved.yaml`
-  (its saved version and its pin) through `app.SetSavedLook`, one write
-  and reload, recorded in the history. So each one's inverse is that
-  entry as it was, which undo puts back, asking first (`needs_confirm`)
-  when someone else changed the look since. They write a file and
-  reload, so they run outside `App.Change`, in the same command
-  transaction (`ui.do`, its lock, admission and record), and they change
-  the library and nothing else (F5c.3). `app.SetSavedLook`: first
-  everything slow, with no lock on the house (the saved file read and
-  the new version checked under the library's lock, the new library made
-  with `config.WithSaved`, both files, `presets.saved.yaml` and
-  `library.json`, staged beside the old ones, written and synced by
-  `storage.Stage`; a store that can't stage is refused); then the
-  deadline, checked by the staged commit just before its rename; the
-  rename, the moment the change is made; and the new library put in use
+  (its saved version and its pin) through `app.Held.SetSavedLook`, one
+  write, recorded in the history. So each one's inverse is that entry as
+  the write replaced it, which undo puts back, asking first
+  (`needs_confirm`) when its item is marked (K1.4). They write a file, so
+  they run outside `App.Change`, with the data gate held (K1.1), in the
+  same command transaction (`ui.do`, its lock, admission and record), and
+  they change the library and nothing else (F5c.3). `SetSavedLook`:
+  first everything that can fail, with no lock on the house (the library
+  as last published decoded, the new version checked, the new library
+  made with `config.WithSaved`, `library.json` staged beside the old one);
+  then one `Keep` of `presets.saved.yaml` (K1.2: the deadline, the
+  comparison with the bytes last read, the rename, the moment the change
+  is made); and the new library put in use
   in memory (`App.Config`), which every interface reads: the engine takes
   a look nobody owns yet from it (`Engine.Catalog`), and `/api/v1` gives
   a layer its base from it when it gives it a look, so a look saved here
@@ -2559,10 +2558,11 @@ Numbered by slice, so slices built side by side never collide.
   holds each of the 14 new commands, in one world and with one successful
   set of fields, past its deadline at each point it can block: after
   admission, waiting for the house's locks or the library's (reached by
-  a pause, not observed at the lock), just before the house commit, at
-  the saved file's last read, inside the staging of each file, and at
-  the commit of the saved file just before its rename: 63 cases, each
-  refused and leaving the world as it was.
+  a pause, not observed at the lock), just before the house commit,
+  inside the staging of each file, and at the commit of the saved file
+  just before its rename, each refused and leaving the world as it was.
+  (The point "at the saved file's last read" went with K1: a library
+  command reads no file before its write.)
   `TestEveryRefusalChangesNothing` and `TestARefusalLeavesNothingBehind`
   run 57 refusals; the second runs each in one world and not in its twin
   and then both through another screen's library change, a reconnect of
@@ -4231,19 +4231,18 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   place is comes from the records (a group is one in the overlay's
   groups), never from the `group:` prefix.
 - **E7.2. One file, one replace, at the commit, or nothing** (and
-  decision 16 in the records). A place command (and undo, and
-  `controller.mark_off`) holds off reloads and every other data-folder
-  write for its whole transaction (`App.LockData`, taken in a reload's
-  lock order). It stages the overlay it leaves (`House.SetPlaces`);
-  `App.Change` writes it as the commit's last step, after the house's own
-  guard, in one `storage.Replacer.Replace`. Everything that can fail comes
+  decision 16 in the records). A place command (and its undo, and
+  `controller.mark_off`) runs outside the house transaction with the data
+  gate held for its whole transaction (K1.1). It stages the overlay it
+  leaves, and `app.Held.SetPlaces` writes it in one `Keep` (K1.2), never
+  under the house's locks. Everything that can fail comes
   first: the new file written and synced, the file it replaces written as
   the previous generation, the folder opened, the command's deadline; then
   the final comparison of the file on disk with the bytes Glowstack read,
   and at once the rename, with nothing between them that can block. The
   rename is the commit. A hand edit that is on disk at the final
   comparison is never overwritten: the command is refused
-  (`places_changed`), lights included, and the file left alone. An edit
+  (`places_changed`), and the file left alone. An edit
   that lands in the instant between the comparison and the rename can be
   lost, so edit the file with Glowstack stopped, or expect a refusal on
   its next write; each successful write keeps the file it replaced as
@@ -4335,7 +4334,7 @@ it (`internal/uiapi/place_commands.go`; the document's side is
     already as it was, the orders last. Nothing judges by value or
     revision. It names its step (`undo {step}`). While `places.yaml`
     doesn't load, an undo with a places value in its step is refused
-    whole.
+    whole. A step of places values holds nothing else (K1.5).
   - **The model test** (`TestUndoOfPlacesAgreesWithTheModel`) runs three
     sets: groups made, deleted, moved and reordered by hand; names of a
     place and of a group; the zones' and a zone's places' orders. Every
@@ -4377,9 +4376,28 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   and `travel.save` repairs it under its own id, which clears it
   (`TestATravelThatFellBackIsRepairedUnderItsID`).
 - **E4.2. A look that is on follows its saved path** (M4's finding). A
-  travel command stages the file it leaves (`House.SetTravels`), written
-  at the commit as `places.yaml` is (E7.2, decision 16 in the records:
-  one replace, the final comparison, a `.prev`). Before the replace, the
+  travel command stages the file it leaves, and `app.Held.SetTravels`
+  writes it as `places.yaml` is (E7.2, K1.2, decision 16 in the records:
+  one replace, the final comparison, a `.prev`), under the data gate and
+  never in a house transaction; the new set is published with one
+  pointer swap, holding the stack's lock for it only, so a frame resolves
+  every layer with one set. A try-on's look that a `travel.save` makes
+  name the new travel is put in place at the write's commit, after the
+  travels are in use. A look put on along a travel while that travel is being saved,
+  deleted or restored follows the result, unasked (the build's decision
+  26). Since K1 the question ("these looks that are on will change") is
+  asked from the house as the command finds it, then the file is written,
+  then the new travels are published, so another hand can put a look on
+  that travel between the question and the publication. The house then
+  ends exactly as if the save had finished just before that look was put
+  on, an order the app has always allowed: a look put on after a travel
+  is saved uses the saved travel, and the saver is never asked about
+  looks that were not on. For a delete the look draws each strip by
+  itself either way. Nothing is lost and nothing lights at a wrong time;
+  the question still names every look that was on when it was asked. No
+  refusal or compensating write is built for it.
+  `TestALookPutOnDuringATravelsWriteFollowsIt` holds it for save, delete
+  and restore. Before the replace, the
   travels whose definition the new file changes are solved
   (`solveChanged`); after it, `layout.Mappings.Replace` gives a set with
   those in place and every other mapping the same `*Mapping`, and
@@ -4584,6 +4602,107 @@ layer owns.
   at a moment where its cues overlap: 12.07 ms/op, 80 allocs/op (median
   of 5, `go test -bench RehearsalFrame -count 5 ./internal/uiapi`), beside
   the house's own frame at 10.48 ms/op on the same run.
+
+### Files the app keeps (slice K1)
+
+The build's decision 25 (a council's answer, 2026-11-13). Before K1 a
+places write and `looks.describe` wrote and synced their files inside
+`App.Change`, with the dimmers' and the stack's locks held, which the
+frame loop takes first: a slow disk stopped the lights' frames.
+
+- **K1.1. One data gate.** `App.LockData` (`presetMu` and `reloadMu`)
+  returns a `Held`, proof the gate is held; every function that reads or
+  writes a file the app keeps takes one (`presets.saved.yaml`,
+  `places.yaml`, `mappings.saved.yaml`, `shows.saved.yaml`, the UI's
+  `descriptions.json`, `library.json` and `schedule.json`). Every writer and every reload
+  holds it from its first read to its last mark. The lock order is: the
+  UI's command lock, the gate, the dimmers', the stack's, the publication
+  locks (`a.mu`), the marks'. The frame loop, anything on a recording
+  goroutine, and anyone holding a house lock never take the gate. A house
+  transaction does no file work: `House` has no file machinery, and under
+  the house's or a publication lock there is no file work, no log call
+  and no notification. A UI command that writes a kept file (`kept` in
+  the command table) takes the gate in `ui.do` before it runs, decides
+  from what was last published, writes, publishes and registers its undo
+  item, then lets the gate go before the history and the screens are
+  told. A reload is the same without the decision and the undo item, so
+  it comes wholly before or wholly after a write and its marks.
+- **K1.2. `Held.Keep`, the shared piece.** `Keep(name, read, data, last,
+  publish, commit)`: `storage.Replacer.Replace` (staged and synced, then
+  `last`, the command's deadline, then decision 16's comparison with
+  `read`, then the rename); then `publish` (the new value in memory, a
+  pointer swap) and `commit` (other screens' items marked, this command's
+  undo item registered), both with the gate still held. Places
+  (`SetPlaces`), travels (`SetTravels`), the library (`SetSavedLook`),
+  shows (`SetSavedShow`), descriptions and the schedule (`schedChange`)
+  go through it.
+- **K1.3. Descriptions** are read at the start and at every reload with
+  the gate held (`App.OnReloadHeld`), published behind an atomic pointer,
+  and written by `looks.describe` through `Keep`, compared with the bytes
+  last read.
+- **K1.4. The library by the protocol.** A library command decides from
+  the library as last published (`Config.SavedPresetsRead`), never from a
+  fresh read; its write compares with those bytes, so a hand edit not yet
+  reloaded is refused (`library_changed`), not taken in or overwritten.
+  The entry the write replaced is handed back by the write
+  (`LibraryChange.Commit`) and is the undo item's inverse. Undo asks by
+  sticky mark (`library:<id>`, marked at `App.WatchLibrary`), never by
+  value: by another screen's write or undo, by `/api/v1`'s, `glowctl`'s
+  and the WLED devices' preset writes (which still read the disk, take a
+  hand edit in and reload, as they always did, now compared with what
+  they read up to the rename), and by every reload, whatever it changed.
+- **K1.5. A step holds one kind.** House changes, library or show
+  changes, places or travel values, and timed looks are undone by
+  different paths,
+  and only the house's runs in a house transaction. A command whose
+  `group` would put a places or travel value in a step of house changes,
+  or the reverse, is refused (`bad_request`, saying so); no screen sends
+  such a group. So no undo writes a file with the house's locks held.
+- **K1.6. A look put on during a travel's write.** A look put on
+  along a travel while that travel is being saved, deleted or
+  restored follows the result, unasked (the build's decision 26).
+  Since K1 the question ("these looks that are on will change") is
+  asked from the house as the command finds it, then the file is written,
+  then the new travels are published, so another hand can put a look on
+  that travel between the question and the publication. The house then
+  ends exactly as if the save had finished just before that look was put
+  on, an order the app has always allowed: a look put on after a travel
+  is saved uses the saved travel, and the saver is never asked about
+  looks that were not on. For a delete the look draws each strip by
+  itself either way. Nothing is lost and nothing lights at a wrong time;
+  the question still names every look that was on when it was asked. No
+  refusal or compensating write is built for it.
+  `TestALookPutOnDuringATravelsWriteFollowsIt` holds it for save, delete
+  and restore.
+- **K1.7. The log never waits.** `cmd/glowstack` logs through
+  `internal/asynclog`: a bounded queue (4,096 lines) and one writer
+  goroutine in front of the text handler on stderr. An ordinary line never
+  makes its caller wait for stderr or its lock; one that doesn't fit is
+  dropped and counted, and the count is logged once the writer writes
+  again. A line's values are rendered on the caller, so it says what was
+  true when it was logged. The line that explains a failed run
+  (`Handler.Last`, and a panic recovered at `main`'s boundary) is kept
+  aside, never dropped, and written last. Shutdown waits at most
+  `ShutdownBound` (2 s) for stderr, then tries the last line straight to
+  stderr for at most `DirectBound` (250 ms), and the program exits. A
+  killed process loses what is still queued. So a log line on the frame
+  loop (an output `Rebuild`) or under a lock can't stop a frame, whoever
+  writes one. Tests that read the log keep their own handlers.
+- **Tests.** `TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock`
+  (`internal/uiapi/kept_test.go`; the schedule's instrument from E8.9,
+  generalized to every kept file): on a quiet rig (no frame loop, no
+  service, no worker, so a held lock can only be the writer's), at every
+  real `Store` read, write, stage and replace of a kept file, after
+  staging and after the rename inside `Replace`, and at the config
+  loader's read, it finds none of the dimmers', the stack's, the
+  previews', `a.mu` or the schedule's publication lock held and both of
+  the gate's mutexes held, for each caller path: each kind of command's
+  write and its undo's, the old API's library write, a data config
+  write, a reload, and a places write (which reads no other kept file).
+  `TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame` (in `internal/uiapi`) holds
+  each writer just after its rename (a reload at its read) and draws a
+  frame, records in the history and changes the house through
+  `App.Change`; each returns.
 
 ## Live map
 
@@ -4893,9 +5012,9 @@ first. With neither, a sunset start waits and says why.
   writes `schedule.json` holds the data gate (`App.LockData`): the
   schedule's commands, their undo included (the command path takes it for
   the whole of the command and lets it go before anyone is told), and
-  every reload (`loadSchedule`'s callers hold it at a reload). The one
-  read without it is the mount's, before anything is served and before
-  any of the schedule's goroutines start. The schedule's own
+  every reload and the mount (`loadSchedule` takes an `app.Held`; at a
+  reload through `App.OnReloadHeld`), written through the shared
+  `Held.Keep` (K1.2). The schedule's own
   mutex is a publication lock: it guards the published document, the
   bytes it was read from, its error, the site worked out with it (the
   location and zone, published with the document), a generation, and

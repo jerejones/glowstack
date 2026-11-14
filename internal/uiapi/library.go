@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -37,79 +37,142 @@ import (
 // changes the lights: a look on the house that shows a look saved over,
 // deleted or restored keeps showing it as it was (app.FreezePreset).
 //
-// These commands write a file and reload the config, so they run outside
-// the house transaction (a reload takes the stack's lock); the command
-// lock still holds them in line with every other command.
+// These commands write files the app keeps, so they run outside the house
+// transaction, with the data gate held from their first read to their
+// last mark (the build's decision 25): what a command reads of the
+// library is what was last published, and nothing else can change it
+// before its write. Each item's footprint is "library:<id>", marked at
+// the write's one marking point (app.WatchLibrary) by every write of
+// presets.saved.yaml (another screen's, its undo, /api/v1's, glowctl's,
+// the WLED devices') and by every reload: undo asks if its item is
+// marked, and compares nothing (the build's decision 18).
 
 // libraryFile is the data folder's file of what the app keeps about its
 // library beyond presets.saved.yaml, which the old program reads and
 // whose schema stays as it is.
 const libraryFile = "library.json"
 
-// library is libraryFile: for each config look changed here, the hash of
-// its original as it was when first changed.
+// library is libraryFile as published: for each config look changed
+// here, the hash of its original as it was when first changed. It is a
+// kept file like any other (the build's decision 25): read at the start
+// and at each reload under the data gate, published whole (never changed
+// in place), and written with the library's change, compared with the
+// bytes last read (app.Companion).
 type library struct {
-	mu        sync.Mutex
+	cur atomic.Pointer[libraryDoc]
+}
+
+// libraryDoc is libraryFile as read or written: the hashes, the bytes they
+// were read from (nil: there is no file), and why it does not load, or
+// why Glowstack no longer knows what it holds (nil when it does). A file
+// that does not load says nothing of the originals, is kept as it is, and
+// is not written over until it is fixed and the config reloaded.
+type libraryDoc struct {
+	originals map[string]string
+	read      []byte
+	err       error
+}
+
+// libraryFileDoc is libraryFile's content.
+type libraryFileDoc struct {
 	Schema    int               `json:"schema"`
 	Originals map[string]string `json:"originals"`
 }
 
-// loadLibrary reads libraryFile; a missing or unreadable one is empty (it
-// says only whether an original changed).
-func (u *ui) loadLibrary() {
-	u.lib = &library{Schema: 1, Originals: map[string]string{}}
-	b, err := u.app.Store.Read(libraryFile)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			u.log.Warn("reading "+libraryFile, "err", err)
+// decodeLibrary reads libraryFile's content.
+func decodeLibrary(b []byte) (map[string]string, error) {
+	var f libraryFileDoc
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	if f.Schema != 1 {
+		return nil, fmt.Errorf("schema %d, want 1", f.Schema)
+	}
+	if f.Originals == nil {
+		f.Originals = map[string]string{}
+	}
+	return f.Originals, nil
+}
+
+// encodeLibrary is libraryFile's content for originals.
+func encodeLibrary(originals map[string]string) []byte {
+	b, _ := json.MarshalIndent(libraryFileDoc{Schema: 1, Originals: originals}, "", "  ")
+	return append(b, '\n')
+}
+
+// load reads libraryFile with the data gate held and publishes it: a
+// missing one is empty; one that can't be read or does not load is
+// published with its error.
+func (l *library) load(h app.Held) {
+	doc := &libraryDoc{originals: map[string]string{}}
+	b, err := h.Read(libraryFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		doc.read, doc.err = []byte{}, err
+	default:
+		doc.read = b
+		if o, err := decodeLibrary(b); err != nil {
+			doc.err = err
+		} else {
+			doc.originals = o
 		}
-		return
 	}
-	if err := json.Unmarshal(b, u.lib); err != nil {
-		u.log.Warn(libraryFile+" doesn't read; what it said about changed originals is forgotten", "err", err)
+	l.cur.Store(doc)
+}
+
+// now is the published document.
+func (l *library) now() *libraryDoc {
+	if d := l.cur.Load(); d != nil {
+		return d
 	}
-	if u.lib.Originals == nil {
-		u.lib.Originals = map[string]string{}
-	}
+	return &libraryDoc{originals: map[string]string{}}
 }
 
 // original is the hash kept for id ("" for none).
-func (l *library) original(id string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.Originals[id]
+func (l *library) original(id string) string { return l.now().originals[id] }
+
+// published is app.Companion.Published for a write made from was: what
+// the file holds now, or that it is no longer known, with the hashes as
+// they were before the write.
+func (l *library) published(was *libraryDoc, data []byte, err error) {
+	if err != nil {
+		l.cur.Store(&libraryDoc{originals: was.originals, read: was.read, err: err})
+		return
+	}
+	o, derr := decodeLibrary(data)
+	if derr != nil {
+		o = map[string]string{}
+	}
+	l.cur.Store(&libraryDoc{originals: o, read: data, err: derr})
 }
 
-// withOriginal is libraryFile's content with id's hash set (forgotten,
-// with ""), to be written with the change it goes with.
-func (u *ui) withOriginal(id, hash string) []byte {
-	l := u.lib
-	l.mu.Lock()
-	next := maps.Clone(l.Originals)
-	l.mu.Unlock()
+// companion is libraryFile's write that goes with id's entry becoming
+// hash ("" forgets it): nil when it would change nothing, a refusal when
+// the file does not load.
+func (l *library) companion(id, hash string) (*app.Companion, *ErrorDetail) {
+	cur := l.now()
+	if cur.originals[id] == hash {
+		return nil, nil
+	}
+	if cur.err != nil {
+		return nil, &ErrorDetail{Code: "library_unreadable", Text: "That couldn't be saved (" + libraryFile + ": " + cur.err.Error() + "), so nothing changed.",
+			Fix: "Fix " + libraryFile + " in the data folder if it needs it, then reload the config."}
+	}
+	next := maps.Clone(cur.originals)
 	if hash == "" {
 		delete(next, id)
 	} else {
 		next[id] = hash
 	}
-	b, _ := json.MarshalIndent(struct {
-		Schema    int               `json:"schema"`
-		Originals map[string]string `json:"originals"`
-	}{1, next}, "", "  ")
-	return append(b, '\n')
-}
-
-// setOriginal keeps (or with "", forgets) id's hash, once the change it
-// goes with is made (its file is written with it).
-func (u *ui) setOriginal(id, hash string) {
-	l := u.lib
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if hash == "" {
-		delete(l.Originals, id)
-	} else {
-		l.Originals[id] = hash
+	back := cur.read
+	if back == nil {
+		back = encodeLibrary(cur.originals)
 	}
+	// A hash kept goes in before the saved file changes, so it is there
+	// whenever the saved entry is; one forgotten goes only after.
+	return &app.Companion{Name: libraryFile, Read: cur.read, Data: encodeLibrary(next), Back: back, Before: hash != "",
+		Published: func(data []byte, err error) { l.published(cur, data, err) }}, nil
 }
 
 // presetHash names a look's definition: its name, pattern and settings.
@@ -140,13 +203,6 @@ type libState struct {
 	orig   string
 }
 
-func (s libState) same(o libState) bool {
-	if (s.saved == nil) != (o.saved == nil) || s.pinned != o.pinned {
-		return false
-	}
-	return s.saved == nil || presetHash(*s.saved) == presetHash(*o.saved)
-}
-
 // libItem is a library change a step made: the look's entry before and
 // after.
 type libItem struct {
@@ -154,7 +210,8 @@ type libItem struct {
 	before, after libState
 }
 
-// libNow is the look id's entry now.
+// libNow is the look id's entry as last published: read with the data
+// gate held, it is what a write would replace.
 func (u *ui) libNow(id string) (libState, error) {
 	s, err := u.app.SavedLookOf(id)
 	if err != nil {
@@ -168,40 +225,59 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 	Fix: "Start it with --data."}
 
 // libSet makes the look's entry s, at the deadline or not at all, and
-// records its inverse. The looks on the house are left as they are: each
-// owns the look it was given (decision 17).
-func (x *run) libSet(id string, before, s libState, what journal.What, text string) *ErrorDetail {
-	if err := x.u.libChange(x, id, s, what, text); err != nil {
+// records its inverse: the entry the write replaced, as the write hands it
+// back, with the gate held (before, read by the command under the same
+// gate, only words what the command says). The looks on the house are
+// left as they are: each owns the look it was given (decision 17).
+func (x *run) libSet(id string, _, s libState, what journal.What, text string) *ErrorDetail {
+	n := len(x.undo)
+	commit := func(was libState) {
+		x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: was, after: s}})
+		x.register()
+	}
+	if err := x.u.libChange(x, id, s, what, text, commit); err != nil {
+		x.undo = x.undo[:n]
+		var bad refusedAt
+		if errors.As(err, &bad) {
+			return bad.detail
+		}
 		if errors.Is(err, errTooLate) {
 			return &errLateAtChange
 		}
 		if errors.Is(err, app.ErrNoDataDir) {
 			return &errNoData
 		}
+		if errors.Is(err, app.ErrLibraryChanged) {
+			return &ErrorDetail{Code: "library_changed", Text: "That couldn't be saved (" + strings.TrimPrefix(err.Error(), app.ErrLibraryChanged.Error()+": ") + "), so nothing changed.",
+				Fix: "Reload the config to read " + config.SavedPresetsFileName + " again, then try again."}
+		}
 		return &ErrorDetail{Code: "bad_request", Text: "That look can't be kept: " + err.Error() + "."}
 	}
-	x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: before, after: s}})
 	return nil
 }
 
 // libChange makes the look id's entry s, with libraryFile written with
-// it, at the command's deadline or not at all (app.SetSavedLook). What
-// it tells the listeners is left to the command (x.told), which runs it
-// once the command is recorded as done.
-func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string) error {
-	// A hash kept goes in before the saved file changes, so it is there
-	// whenever the saved entry is; one forgotten goes only after.
-	meta := map[string][]byte{libraryFile: u.withOriginal(id, s.orig)}
-	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard}
-	if s.orig != "" {
-		change.Before = meta
-	} else {
-		change.After = meta
+// it, at the command's deadline or not at all (app.SetSavedLook), under
+// the data gate the command holds. commit is given the entry the write
+// replaced, read under the gate, once the change is published, and
+// registers the command's undo items there. What it tells the listeners
+// is left to the command (x.told), which runs it once the command is
+// recorded as done.
+func (u *ui) libChange(x *run, id string, s libState, what journal.What, text string, commit func(was libState)) error {
+	comp, bad := u.lib.companion(id, s.orig)
+	if bad != nil {
+		return refusedAt{bad}
 	}
-	told, err := u.app.SetSavedLook(x.by, change)
+	// The original's hash as it was before this change, read under the gate.
+	orig := u.lib.original(id)
+	change := app.LibraryChange{ID: id, Look: app.SavedLook{Preset: s.saved, Pinned: s.pinned}, What: what, Text: text, Guard: x.guard,
+		Companion: comp,
+		Commit: func(was, _ app.SavedLook) {
+			commit(libState{saved: was.Preset, pinned: was.Pinned, orig: orig})
+		}}
+	told, note, err := x.held.SetSavedLook(x.by, change)
 	if err == nil {
-		u.setOriginal(id, s.orig)
-		x.told = told
+		x.told, x.savedNote = told, note
 	}
 	return err
 }
@@ -492,10 +568,11 @@ func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	return CommandReply{IDs: []string{c.Look}, Look: c.Look, Kept: kept, Text: text + keptText(kept)}, nil
 }
 
-// libraryUndo takes back a step of library changes: each look's entry put
-// back as it was, newest first. When someone else changed one since, it
-// asks first (needs_confirm), as undo does on the house. Looks on the
-// house keep showing what they show.
+// libraryUndo takes back a step of library changes: the look's entry put
+// back as it was, under the data gate the command holds. When anyone else
+// has changed it since (its item is marked), it asks first
+// (needs_confirm), as undo does on the house, and compares nothing. Looks
+// on the house keep showing what they show.
 func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	step := x.s.lastStep()
@@ -512,33 +589,48 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	if step.items[0].show != nil {
 		return showUndoStep(x, step, text)
 	}
-	var conflicts []string
-	for _, it := range step.items {
-		now, err := x.u.libNow(it.lib.id)
-		if err != nil {
-			return CommandReply{}, &errNoData
+	// Its marks, judged here, under the gate every change of the library
+	// is made and marked under: none can come between this and the write.
+	if by := setBy(step); len(by) > 0 && !x.confirm {
+		var said []string
+		for _, t := range by {
+			said = append(said, x.u.sayTouch(t))
 		}
-		if !now.same(it.lib.after) && !now.same(it.lib.before) {
-			conflicts = append(conflicts, libName(it.lib)+" was changed since")
-		}
-	}
-	if len(conflicts) > 0 && !x.confirm {
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm", Text: joinAnd(uniq(conflicts)) + ". Undo puts it back as it was before your change.",
-			Fix: text + " anyway?"}
+		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
+			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
+			Fix:  text + " anyway?"}
 	}
 	// A library step is one command's one entry (libSet), so undoing it is
-	// one change, made whole or not at all.
+	// one change, made whole or not at all; it makes no new item, and its
+	// step is consumed (x.after), registered at the write.
 	it := step.items[0].lib
-	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0]))); err != nil {
+	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0])), func(libState) { x.register() }); err != nil {
+		x.after = nil
 		if errors.Is(err, errTooLate) {
 			return CommandReply{}, &errLateAtChange
 		}
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
 	}
 	ids := []string{it.id}
-	// The newest step is the one undone.
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
 	return CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}, nil
+}
+
+// watchLibrary is app.App.WatchLibrary: every change of presets.saved.yaml
+// marks the items on those looks; a reload marks every item on a look,
+// whatever it changed, compared with nothing (as for places and shows).
+func (u *ui) watchLibrary(c app.SavedLooksChange) {
+	if c.Reload {
+		u.marks.reloadedThings(touch{by: c.By, what: "reloaded"}, "library:")
+		return
+	}
+	things := make([]string, 0, len(c.IDs))
+	var words []string
+	for _, id := range c.IDs {
+		things = append(things, "library:"+id)
+		words = append(words, u.app.LookName(stack.Layer{Preset: id}))
+	}
+	u.marks.touched(touch{by: c.By, what: "library", words: joinAnd(words)}, things)
 }
 
 // libName is the look a library change is about, by name.

@@ -6,10 +6,13 @@ package uiapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
@@ -17,7 +20,6 @@ import (
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
-	"github.com/jerejones/glowstack/internal/storage"
 )
 
 // Looks describe themselves (slice E2; decisions E2.1 to E2.4 in
@@ -42,45 +44,79 @@ type descriptionsDoc struct {
 	Looks  map[string]config.Describe `json:"looks"`
 }
 
-// descriptions are the looks' descriptions saved here, by look id, read
-// once and kept; only looks.describe changes the file.
+// descriptions are the looks' descriptions saved here, by look id, as
+// descriptionsFile was last read (at the start and at each reload, under
+// the data gate) or written (looks.describe, under the same gate). Readers
+// load the published document and never wait (the build's decision 25).
 type descriptions struct {
-	mu     sync.Mutex
-	loaded bool
-	looks  map[string]config.Describe
+	cur atomic.Pointer[describedDoc]
+}
+
+// describedDoc is descriptionsFile as published: the descriptions, the
+// bytes they were read from (nil: there was no file), which a write
+// compares with the file on disk (decision 16), and why it does not load
+// (nil when it does): a file that can't be read, isn't JSON or has another
+// schema describes nothing, is kept as it is and is never written over
+// until it is fixed and the config reloaded.
+type describedDoc struct {
+	looks map[string]config.Describe
+	read  []byte
+	err   error
 }
 
 // all returns the saved descriptions (not to be changed).
-func (d *descriptions) all(store storage.Store) map[string]config.Describe {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.loaded {
-		d.loaded = true
-		d.looks = map[string]config.Describe{}
-		// A file that is missing or does not read describes nothing: the
-		// looks are described as if it were absent until it is fixed, or a
-		// describe replaces it.
-		if b, err := store.Read(descriptionsFile); err == nil {
-			var doc descriptionsDoc
-			if json.Unmarshal(b, &doc) == nil && doc.Looks != nil {
-				d.looks = doc.Looks
-			}
-		}
+func (d *descriptions) all() map[string]config.Describe {
+	if doc := d.cur.Load(); doc != nil {
+		return doc.looks
 	}
-	return d.looks
+	return nil
 }
 
-// set saves id's description (nil removes it) and returns the one it had.
-func (d *descriptions) set(store storage.Store, id string, to *config.Describe) (was *config.Describe, err error) {
-	cur := d.all(store)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	next := make(map[string]config.Describe, len(cur)+1)
-	for k, v := range cur {
-		next[k] = v
+// load reads descriptionsFile, with the data gate held, and publishes it.
+// A missing file is an empty one. A file that can't be read, isn't JSON
+// or has another schema describes nothing and is published with its error:
+// no describe writes over it until it is fixed and the config reloaded.
+func (d *descriptions) load(h app.Held) {
+	doc := &describedDoc{looks: map[string]config.Describe{}}
+	b, err := h.Read(descriptionsFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		doc.read, doc.err = []byte{}, err
+	default:
+		doc.read = b
+		var f descriptionsDoc
+		switch err := json.Unmarshal(b, &f); {
+		case err != nil:
+			doc.err = err
+		case f.Schema != descriptionsSchema:
+			doc.err = fmt.Errorf("schema %d, want %d", f.Schema, descriptionsSchema)
+		case f.Looks != nil:
+			doc.looks = f.Looks
+		}
 	}
-	if old, ok := cur[id]; ok {
-		was = &old
+	if doc.err != nil {
+		doc.looks = map[string]config.Describe{}
+	}
+	d.cur.Store(doc)
+}
+
+// errDescriptionsUnreadable is a describe refused because the file does
+// not load.
+var errDescriptionsUnreadable = errors.New(descriptionsFile + " doesn't load")
+
+// set saves id's description (nil removes it), with the data gate held, at
+// the deadline (last) or not at all, and publishes it. A file that does
+// not load, or changed on disk since it was read, is not written over.
+// after is what could not be done once it was replaced.
+func (d *descriptions) set(h app.Held, id string, to *config.Describe, last func() error) (after, err error) {
+	cur := d.cur.Load()
+	if cur.err != nil {
+		return nil, fmt.Errorf("%w (%v), so it wasn't written over", errDescriptionsUnreadable, cur.err)
+	}
+	next := maps.Clone(cur.looks)
+	if next == nil {
+		next = map[string]config.Describe{}
 	}
 	if to == nil {
 		delete(next, id)
@@ -91,11 +127,10 @@ func (d *descriptions) set(store storage.Store, id string, to *config.Describe) 
 	if err != nil {
 		return nil, err
 	}
-	if err := store.Write(descriptionsFile, append(b, '\n')); err != nil {
-		return nil, err
-	}
-	d.looks = next
-	return was, nil
+	data := append(b, '\n')
+	return h.Keep(descriptionsFile, cur.read, data, last, func() {
+		d.cur.Store(&describedDoc{looks: next, read: data})
+	}, nil)
 }
 
 // about describes one look. l is the look as the engine resolves it (its
@@ -218,15 +253,26 @@ func lookDescribe(x *run, a any) (CommandReply, *ErrorDetail) {
 			}
 		}
 	}
-	// Saved when the house transaction commits (run.write), so a command
-	// refused late saves nothing.
-	x.write = func() (func(), error) {
-		was, err := x.u.described.set(x.u.app.Store, c.Look, to)
-		if err != nil {
-			return nil, err
-		}
-		x.u.hub.mark(topicLooks, topicHouse)
-		return func() { _, _ = x.u.described.set(x.u.app.Store, c.Look, was) }, nil
+	// Saved under the data gate the command holds, at its deadline or not
+	// at all; no house lock is taken (the build's decision 25).
+	// The screens are told when the command is published (finalize marks
+	// every topic), after the gate is let go: nothing is told inside it.
+	after, err := x.u.described.set(x.held, c.Look, to, x.guard)
+	switch {
+	case errors.Is(err, errTooLate):
+		return CommandReply{}, &errLateAtChange
+	case errors.Is(err, errDescriptionsUnreadable):
+		return CommandReply{}, &ErrorDetail{Code: "descriptions_unreadable", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed.",
+			Fix: "Fix " + descriptionsFile + " in the data folder, then reload the config."}
+	case errors.Is(err, app.ErrKeptChanged):
+		return CommandReply{}, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + descriptionsFile + " changed on disk since Glowstack read it), so nothing changed.",
+			Fix: "Reload the config to read it again, then try again."}
+	case err != nil:
+		return CommandReply{}, &ErrorDetail{Code: "not_saved", Text: "That couldn't be saved (" + err.Error() + "), so nothing changed."}
+	}
+	if after != nil {
+		x.savedNote = strings.ReplaceAll(after.Error(), "\n", "; ")
+		x.u.log.Warn(descriptionsFile+" was replaced, but not all of it was kept safe", "problem", after)
 	}
 	text := x.by.Name() + " described " + name
 	if to == nil {

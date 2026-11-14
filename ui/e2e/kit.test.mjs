@@ -26,7 +26,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch } from './harness.mjs';
+import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch, goto } from './harness.mjs';
 import { THRESHOLDS, focusState } from './sweep/inspect.mjs';
 import { moreOf } from '../src/kit/chipRow.ts';
 import { sections } from '../src/kit/settings.ts';
@@ -76,7 +76,7 @@ describe('the controls kit', () => {
     });
     const page = await ctx.newPage();
     const seen = watch(page);
-    await page.goto(gs.url + '/v2/kit', { waitUntil: 'load' });
+    await goto(page, gs.url + '/v2/kit', { waitUntil: 'load' });
     await page.locator('main h1').waitFor();
     await page.getByText('Loaded fonts, all from this server: Inter').waitFor();
     await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true');

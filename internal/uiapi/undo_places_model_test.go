@@ -307,7 +307,7 @@ type pWorld struct {
 }
 
 func newPWorld(t *testing.T, s pSite) *pWorld {
-	o := rigOptions{site: s.site}
+	o := rigOptions{manual: true, site: s.site}
 	if s.areas != "" {
 		o.config = t.TempDir()
 		copyTree(t, filepath.Join("../../examples", s.site, "config"), o.config)
@@ -480,16 +480,13 @@ func (w *pWorld) run(seq []pop, grouped bool) (string, []string) {
 	}
 	r.shownMu.Unlock()
 	// The base overlay, written as a command writes it.
-	unlock := r.a.LockData()
-	notify, err := r.a.Change(nil, func(h *app.House) error {
-		h.SetPlaces(w.base(), nil, journal.API, "reset", nil, nil, "")
-		return nil
-	})
+	h, unlock := r.a.LockData()
+	_, told, err := h.SetPlaces(app.PlacesWrite{Places: w.base(), By: journal.API, Text: "reset"})
 	unlock()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	notify()
+	told()
 	start := w.read()
 	var made, cfg []string
 	for _, g := range start["order:group"].([]string) {

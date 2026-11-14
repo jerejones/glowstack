@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/schedule"
@@ -81,12 +82,10 @@ const schedWake = 30 * time.Second
 //     a schedule command, undo included, from reading the published
 //     document, through its file work and its publication, to the
 //     registration of its undo item's mark, and lets it go before anyone
-//     is told), and every reload (loadSchedule's callers at a reload hold
-//     it). So a reload comes wholly before or wholly after a write and its
-//     mark, and under the gate what is published is what the file holds.
-//     The one read made without it is the mount's, before anything is
-//     served and before any goroutine of the schedule is started: nothing
-//     else can read or write the schedule then.
+//     is told), and every reload and the mount (loadSchedule takes the
+//     gate's proof, app.Held). So a reload comes wholly before or wholly
+//     after a write and its mark, and under the gate what is published is
+//     what the file holds.
 //   - mu is the publication lock. It guards the published document, the
 //     bytes it was read from, its error, the site worked out with it (the
 //     location and zone, published with the document so the two are never
@@ -102,6 +101,9 @@ const schedWake = 30 * time.Second
 //     refused at its commit if it moved.
 type schedState struct {
 	mu sync.Mutex
+	// contended, when set (tests), is told each time a caller finds mu
+	// held and waits for it (lock).
+	contended atomic.Pointer[func()]
 	// doc is schedule.json as published; read its bytes (nil: no file),
 	// for the replace's comparison; err why it does not load.
 	doc  schedule.Doc
@@ -147,7 +149,7 @@ type schedView struct {
 // published is the schedule as published now: memory only.
 func (u *ui) published() schedView {
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	defer st.mu.Unlock()
 	return schedView{doc: st.doc.Clone(), read: st.read, err: st.err, site: st.site, from: st.siteFrom, gen: st.gen.Load()}
 }
@@ -166,27 +168,35 @@ type runNote struct {
 	said  string
 }
 
+// lock takes mu, telling contended first when it must wait.
+func (st *schedState) lock() {
+	if st.mu.TryLock() {
+		return
+	}
+	if f := st.contended.Load(); f != nil {
+		(*f)()
+	}
+	st.mu.Lock()
+}
+
 // runKey names one run of a timed look.
 func runKey(id string, start time.Time) string { return id + "@" + start.UTC().Format(time.RFC3339) }
 
-// loadSchedule reads schedule.json at the mount and at each reload. At a
-// reload its caller holds the data gate: a reload holds it, and a write of
-// the places overlay, whose reload listeners run after the house's locks
-// are let go, holds it through them. The mount's read is made without it,
-// before anything is served and before any of the schedule's goroutines
-// start, so nothing can read or write the schedule beside it. A missing file is an
+// loadSchedule reads schedule.json at the mount and at each reload
+// (App.OnReloadHeld), with the data gate held (h), as every read of a kept
+// file is (the build's decision 25). A missing file is an
 // empty schedule; one that does not load is kept as its error, runs
 // nothing, and is never written over. The file is read without mu; what
 // was read is then published under it, with its site. A reload that
 // changed a timed look, or where the house is or its zone (the file's or
 // the config's), marks every screen's undo items on it (decision 18) and
 // moves the generation, in the same hold of mu as the publication.
-func (u *ui) loadSchedule(reload bool) {
+func (u *ui) loadSchedule(h app.Held, reload bool) {
 	if hook := u.hooks.schedReading.Load(); hook != nil {
 		(*hook)()
 	}
 	doc, read := schedule.Doc{Schema: schedule.SchemaVersion, Entries: []schedule.Entry{}}, []byte(nil)
-	data, err := u.app.Store.Read(schedule.File)
+	data, err := h.Read(schedule.File)
 	switch {
 	case storage.IsNotExist(err):
 		err = nil
@@ -203,7 +213,7 @@ func (u *ui) loadSchedule(reload bool) {
 	}
 	site, from := u.siteOf(doc)
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	defer st.mu.Unlock()
 	was, wasErr, wasKey := st.doc, st.err, st.siteKey
 	st.publish(doc, read, err, site, from)
@@ -266,16 +276,15 @@ func (u *ui) startSchedule() {
 			st.timedLooks[l.ID] = true
 		}
 	}
-	// Called with the data gate held (every reload holds it).
-	u.app.OnReload(func() {
-		u.loadSchedule(true)
-		u.hub.mark(topicSchedule)
-	})
+	// At every reload, with the data gate held (App.OnReloadHeld); the
+	// screens are told once the reload is done.
+	u.app.OnReloadHeld(func(h app.Held) { u.loadSchedule(h, true) })
+	u.app.OnReload(func() { u.hub.mark(topicSchedule) })
 	// Any change to a look a run put on changes that run's status. This
 	// runs on the recording goroutine (the frame loop's, for an expiry): it
 	// waits on mu, memory only.
 	u.app.Journal.OnRecord(func(e journal.Entry) {
-		st.mu.Lock()
+		st.lock()
 		hit := false
 		for _, id := range e.IDs {
 			hit = hit || st.timedLooks[id]
@@ -362,7 +371,7 @@ func (u *ui) schedTick(now time.Time) {
 	st := &u.sched
 	st.tick.Lock()
 	defer st.tick.Unlock()
-	st.mu.Lock()
+	st.lock()
 	since := st.since
 	if now.After(st.since) {
 		st.since = now
@@ -423,7 +432,7 @@ func (u *ui) schedTick(now time.Time) {
 		}
 	}
 	if len(gone) > 0 {
-		st.mu.Lock()
+		st.lock()
 		for _, id := range gone {
 			delete(st.timedLooks, id)
 		}
@@ -503,7 +512,7 @@ func (u *ui) fire(d dueRun) {
 	// loop's history listener takes this lock).
 	missed := false
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	switch {
 	case refused == nil:
 		st.fired[key] = runNote{d.run.Start, id}
@@ -699,11 +708,12 @@ const errNotValid = "not_valid"
 // what the file holds and nobody else can publish until the gate goes.
 // In order: what it replaces is read from the published schedule; the
 // whole document it would leave is read as the loader reads it, and one
-// Glowstack can't load is refused; the file is replaced (the deadline,
-// then decision 16's comparison, then the rename) with no lock but the
-// gate held; then, under mu, memory only, the new schedule is published
-// and the items of other screens it overlaps are marked. The command's own
-// undo item is registered by do, still under the gate.
+// Glowstack can't load is refused; then one Keep (app.Held.Keep, the
+// shared piece every kept file is written through): the file replaced
+// (the deadline, then decision 16's comparison, then the rename) with no
+// lock but the gate held; then, under mu, memory only, the new schedule
+// published and the items of other screens it overlaps marked; then the
+// command's own undo item registered, still under the gate.
 func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids []string) *ErrorDetail {
 	u := x.u
 	st := &u.sched
@@ -714,8 +724,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if v.err != nil {
 		return scheduleUnreadable(v.err)
 	}
-	r, ok := u.app.Store.(storage.Replacer)
-	if !ok {
+	if _, ok := u.app.Store.(storage.Replacer); !ok {
 		return &ErrorDetail{Code: "no_data", Text: "Glowstack was started without a data folder, so a schedule can't be kept.", Fix: "Start it with --data."}
 	}
 	// The keys and ids of the timed looks it replaces stay given, so one
@@ -728,7 +737,27 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if _, err := schedule.Decode(data); err != nil {
 		return &ErrorDetail{Code: errNotValid, Text: "That would leave a schedule Glowstack can't load (" + strings.TrimPrefix(err.Error(), schedule.File+": ") + "), so nothing changed."}
 	}
-	after, err := r.Replace(schedule.File, data, v.read, v.read != nil, x.guard)
+	site, from := u.siteOf(next)
+	var things []string
+	n := len(x.undo)
+	for _, it := range items {
+		things = append(things, it.things()...)
+		x.undo = append(x.undo, undoItem{timed: &it})
+	}
+	// Published under mu, memory only, with the other screens' items it
+	// overlaps marked in the same hold; then this command's own item is
+	// registered (x.register), with the gate still held (Keep).
+	publish := func() {
+		st.lock()
+		st.publish(next, data, nil, site, from)
+		st.gen.Add(1)
+		u.marks.touched(touch{by: x.by, what: "schedule", words: lowerFirst(text)}, things)
+		st.mu.Unlock()
+	}
+	after, err := x.held.Keep(schedule.File, v.read, data, x.guard, publish, x.register)
+	if err != nil {
+		x.undo = x.undo[:n]
+	}
 	switch {
 	case errors.Is(err, errTooLate):
 		return &errLateAtChange
@@ -742,17 +771,6 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	if after != nil {
 		u.log.Warn(schedule.File+" was replaced, but not all of it was kept safe", "problem", after)
 	}
-	site, from := u.siteOf(next)
-	var things []string
-	for _, it := range items {
-		things = append(things, it.things()...)
-		x.undo = append(x.undo, undoItem{timed: &it})
-	}
-	st.mu.Lock()
-	st.publish(next, data, nil, site, from)
-	st.gen.Add(1)
-	u.marks.touched(touch{by: x.by, what: "schedule", words: lowerFirst(text)}, things)
-	st.mu.Unlock()
 	by := x.by
 	x.told = func() {
 		u.app.Journal.Record(journal.Entry{By: by, What: journal.Timed, IDs: ids, Text: by.Name() + " " + lowerFirst(text)})
@@ -1173,7 +1191,7 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 		}
 	}
 	st := &u.sched
-	st.mu.Lock()
+	st.lock()
 	missed := make(map[string]string, len(st.missed))
 	for k, v := range st.missed {
 		missed[k] = v.said

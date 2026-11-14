@@ -186,8 +186,8 @@ func (s *schedRig) handEdit(d *schedule.Doc) {
 func (s *schedRig) publish() {
 	done := make(chan struct{})
 	go func() {
-		unlock := s.a.LockData()
-		s.u.loadSchedule(true)
+		h, unlock := s.a.LockData()
+		s.u.loadSchedule(h, true)
 		unlock()
 		close(done)
 	}()
@@ -885,9 +885,9 @@ func TestALateRunIsMissed(t *testing.T) {
 	}
 }
 
-// schedule.json is written at one point, schedChange, where every other
-// screen's undo items it overlaps are marked (decision 18): no other code
-// in the package replaces or writes it.
+// schedule.json is written at one point, schedChange's Keep, where every
+// other screen's undo items it overlaps are marked (decision 18): no other
+// code in the package replaces or writes it.
 func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
 	n := 0
@@ -900,9 +900,9 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(string(b), "\n") {
-			if strings.Contains(line, "schedule.File") && (strings.Contains(line, "Replace(") || strings.Contains(line, "Write(")) {
+			if strings.Contains(line, "schedule.File") && (strings.Contains(line, "Replace(") || strings.Contains(line, "Write(") || strings.Contains(line, "Keep(")) {
 				n++
-				if f != "schedule.go" || !strings.Contains(line, "r.Replace(schedule.File, data, v.read") {
+				if f != "schedule.go" || !strings.Contains(line, "x.held.Keep(schedule.File, v.read, data") {
 					t.Errorf("%s writes the schedule: %s", f, strings.TrimSpace(line))
 				}
 			}
@@ -914,10 +914,11 @@ func TestTheScheduleIsWrittenAtOnePoint(t *testing.T) {
 }
 
 // A reload cannot fall between a schedule command's write and the
-// registration of its undo item's mark: one that tries then waits for
-// the mark, and then marks it, so Undo of a newly added timed look asks
-// instead of deleting what the reload read (review 2, M1). (Plant: the
-// data gate let go before the mark is registered.)
+// registration of its undo item's mark: one that tries then (just after
+// the rename, before Keep publishes and registers) waits for the mark,
+// and then marks it, so Undo of a newly added timed look asks instead of
+// deleting what the reload read (review 2, M1). (Plant: the data gate let
+// go before the mark is registered.)
 func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
 	s := newSchedRig(t, now, docOf(&fictionalSite), rigOptions{})
@@ -938,9 +939,16 @@ func TestAReloadCannotFallBetweenAWriteAndItsMark(t *testing.T) {
 		waited.Store(true)
 		go func() { _, err := s.a.Reload(); reloaded <- err }()
 	}
-	s.u.hooks.schedWritten.Store(&land)
+	path := s.dataFile(schedule.File)
+	renamed := func(p string) error {
+		if p == path {
+			land()
+		}
+		return nil
+	}
+	storage.Renamed.Store(&renamed)
 	a.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}).must(t)
-	s.u.hooks.schedWritten.Store(nil)
+	storage.Renamed.Store(nil)
 	if err := <-reloaded; err != nil {
 		t.Fatal(err)
 	}
@@ -1080,114 +1088,8 @@ func (s *schedRig) onScheduleFile(fn func(step string)) {
 	})
 }
 
-// watchedStore is the data folder's store with each read and replace of
-// schedule.json told to see, on the goroutine that makes it, before it is
-// made: the real file boundary, whoever calls it.
-type watchedStore struct {
-	storage.Store
-	see func(op string)
-}
-
-func (w *watchedStore) Read(name string) ([]byte, error) {
-	if name == schedule.File {
-		w.see("read")
-	}
-	return w.Store.Read(name)
-}
-
-func (w *watchedStore) Replace(name string, data, want []byte, present bool, last func() error) (error, error) {
-	if name == schedule.File {
-		w.see("replace")
-	}
-	return w.Store.(storage.Replacer).Replace(name, data, want, present, last)
-}
-
-func (w *watchedStore) Stage(name string, data []byte) (storage.Staged, error) {
-	return w.Store.(storage.Stager).Stage(name, data)
-}
-
-// No read or replace of schedule.json is made while the dimmers', the
-// stack's, the app's config or the schedule's publication lock is held,
-// and each is made with the data gate held, both its mutexes (decision
-// 25). One case for each caller that reaches the file by its own code: a
-// command's write, undo's write, a reload, and the reload a places write
-// makes. The mount's read, before anything is served and while nothing
-// else runs, is the one made without the gate, and is not watched here.
-//
-// The rig is quiet: no frame loop, no runner, no hub loop and no service
-// run, and nothing here changes the house, so the app's savers have
-// nothing to write. A lock held at the file is then the writer's own: the
-// test's screen's socket takes none of these. The store is watched at its
-// real read and replace, and the replace's staging and rename too.
-// (Plants: the publication lock taken around the real read; the stack's
-// lock taken around the replace.)
-func TestTheScheduleFileIsNeverTouchedUnderAHouseOrPublicationLock(t *testing.T) {
-	now := time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t))
-	// The rig, once made (the mount's read, before anything is served, is
-	// not watched), and what was seen, on the goroutines that serve the
-	// commands.
-	var rig atomic.Pointer[schedRig]
-	var mu sync.Mutex
-	var seen []string
-	see := func(op string) {
-		s := rig.Load()
-		if s == nil {
-			return
-		}
-		mu.Lock()
-		seen = append(seen, op)
-		mu.Unlock()
-		switch {
-		case s.a.HouseHeld():
-			t.Errorf("%s: a house lock is held", op)
-		case s.a.ConfigHeld():
-			t.Errorf("%s: the app's config lock is held", op)
-		case !s.a.DataHeld():
-			t.Errorf("%s: the data gate is not held", op)
-		}
-		if !s.u.sched.mu.TryLock() {
-			t.Errorf("%s: the schedule's publication lock is held", op)
-		} else {
-			s.u.sched.mu.Unlock()
-		}
-	}
-	store := func(st storage.Store) storage.Store { return &watchedStore{Store: st, see: see} }
-	s := newSchedRig(t, now, docOf(&fictionalSite, timed("t1", "aurora-drift", "porch", "18:00", "1 h")), rigOptions{quiet: true, store: store})
-	s.onScheduleFile(see)
-	a := s.screen("Phone")
-	rig.Store(s)
-	took := func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		out := seen
-		seen = nil
-		return out
-	}
-	for _, c := range []struct {
-		name string
-		do   func()
-		want []string
-	}{
-		{"a command's write", func() {
-			s.send("schedule.switch", CommandRequest{}, map[string]any{"timed": "t1", "on": false}).must(t)
-		}, []string{"replace", "staged", "renamed"}},
-		{"undo's write", func() {
-			a.do("schedule.switch", "", map[string]any{"timed": "t1", "on": true, "expect": s.timedLook("t1").Rev}).must(t)
-			took()
-			a.do("undo", "", nil).must(t)
-		}, []string{"replace", "staged", "renamed"}},
-		{"a reload", func() { s.reload() }, []string{"read"}},
-		{"the reload a places write makes", func() {
-			s.send("place.rename", CommandRequest{}, map[string]any{"place": "yard", "name": "Back garden"}).must(t)
-		}, []string{"read"}},
-	} {
-		took()
-		c.do()
-		if got := took(); !slices.Equal(got, c.want) {
-			t.Errorf("%s: the file was %v, want %v", c.name, got, c.want)
-		}
-	}
-}
+// The schedule's file boundary is held, with every other kept file's, by
+// TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock (kept_test.go).
 
 // A save held at its rename does not hold the frame loop: an expiry frame
 // drawn then, whose history listener reads the schedule, returns (review
