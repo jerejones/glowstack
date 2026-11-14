@@ -860,8 +860,8 @@ func TestD32AShowCalledNewIsASavedShow(t *testing.T) {
 	}
 }
 
-// WP19b review 1, S3, in K1's shape: a show change's commit, which holds
-// a house command, never waits on the slot: a drawer is held in the
+// WP19b review 1, S3, in K1's shape: a show change's commit never waits on
+// the slot: a drawer is held in the
 // middle of building the rehearsal's layer; a change of the show commits
 // all the same, and the house's frame is drawn after. (A show command is
 // private now, E-private; TestAPrivateCommandHoldsNothingOfTheHouse holds
