@@ -2439,7 +2439,14 @@ Numbered by slice, so slices built side by side never collide.
   with the seq it was made with, and the server, keeping the highest seq
   it has forgotten, refuses it once forgotten; the same id with another
   seq is refused. The client keeps its seq with the session, across
-  reloads. A command with no session has no seq: every id it forgets is
+  reloads. A tab copied earlier can resume the session with a lower
+  counter, so the server keeps the highest seq each session's commands
+  have brought this boot (`session.taken`, raised before anything can
+  refuse the command) and gives it on the socket's first message
+  (`StateMessage.seq`, read under the same lock as the epoch's rise);
+  the client raises its counter to it (`Commands.floor`, only up) before
+  that message makes the screen live, so no press stamps below a mark or
+  the low water it did not make (review 5, M2). A command with no session has no seq: every id it forgets is
   kept, as expired, for the rest of the boot, and once 65,536 are kept a
   new id is refused rather than one forgotten ever being run (fail
   closed). `glowctl do` fetches the boot once per run (or takes `--boot`):

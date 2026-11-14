@@ -156,9 +156,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     studio.open(urlSub);
   }, [subjectKey]);
 
-  // The keyboard goes to Put on once the try-on a pointer started is in the panel.
+  // The keyboard goes to Put on once the try-on a pointer started is in the panel, and its start answered (until then
+  // Put on is held with every change, app/lock.ts, and a disabled button takes no focus).
   useEffect(() => {
-    if (wantPutOn.current && waiting && putOnRef.current) {
+    if (wantPutOn.current && waiting && lock === null && putOnRef.current) {
       wantPutOn.current = false;
       putOnRef.current.focus();
     }

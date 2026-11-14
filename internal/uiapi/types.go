@@ -628,7 +628,12 @@ type StateMessage struct {
 	First   bool   `json:"first,omitempty"`
 	Session string `json:"session,omitempty"`
 	Screen  string `json:"screen,omitempty"`
-	Topics  Topics `json:"topics"`
+	// Seq is set only on the first message: the highest seq this
+	// session's commands have brought this boot. The client raises its
+	// counter above it before it enables a command, so a screen resuming
+	// the session with a lower counter never stamps below it.
+	Seq    uint64 `json:"seq,omitempty"`
+	Topics Topics `json:"topics"`
 	// Changes are the changes listed since the socket's last message,
 	// oldest first, each with the V it was listed at; the topics in this
 	// message or an earlier one already hold their effect. The first

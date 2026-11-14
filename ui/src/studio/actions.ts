@@ -11,14 +11,18 @@ import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { pressUndo } from '../app/UndoButton.tsx';
 import type { Send } from './bar.ts';
-import { leave } from '../app/lock.ts';
+import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
 import { studio } from './state.ts';
 
 /** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
 export function startTryOn(look: string, place: string | null): Promise<Outcome> {
-  return act('tryon.start', { look, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome;
+  // While an end is unanswered (a Discard, another start, a Put on) a start waits too: the older end arriving after
+  // it would empty it (app/lock.ts). A replacing start ends the try-on's work: changes wait for its answer.
+  const why = lockedFor();
+  if (why) return Promise.resolve({ kind: 'refused', code: 'locked', text: why });
+  return ending(act('tryon.start', { look, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome);
 }
 
 /**

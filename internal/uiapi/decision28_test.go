@@ -276,3 +276,134 @@ func TestD28ThePhonesFormsAreUnchanged(t *testing.T) {
 		t.Error("the house changed before Put on")
 	}
 }
+
+// Review 5 of WP8, M1: the other crossing, forced. An end pressed, then a change pressed, the change delivered first:
+// the server orders by arrival here, so the end, arriving after, wins (clear empties the try-on; drop takes the edit
+// out; a replacing start replaces it), and an older Put on is refused changed (decision 19). One screen never
+// produces this: while an end of its own is unanswered its changes are held (ui/src/app/lock.ts, ending; its table
+// is lock.test.ts), so for that pair press order is arrival order. These say what the server does if it is forced.
+func TestD28AnEndPressedBeforeAChangeArrivingAfterIt(t *testing.T) {
+	t.Parallel()
+	t.Run("a clear", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		clear, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.clear", clear, nil).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("the clear, arriving after, did not win: %v", got)
+		}
+	})
+	t.Run("a drop", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		drop, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.drop", drop, map[string]any{"item": "e" + a}).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("the drop, arriving after, did not win: %v", got)
+		}
+	})
+	t.Run("a replacing start", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		start, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.start", start, map[string]any{"look": "warm-white"}).must(t)
+		if got := tried(sc, u); len(got) != 1 || got["e"+a] != "" {
+			t.Fatalf("the start, arriving after, did not replace: %v", got)
+		}
+	})
+	t.Run("a Put on", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.watchMine("mine")
+		made := sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		m := sc.mineAt(made.V, "the edit", func(m *Mine) bool { return m.TryOn != nil })
+		put, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.put_on", put, map[string]any{"expect": m.TryOn.Version}).refused(t, "changed")
+		if got := tried(sc, u); got["e"+a] != "#00ffff settings/color" {
+			t.Fatalf("the change was lost: %v", got)
+		}
+	})
+}
+
+// Review 5, M2: a screen resuming its session with a lower seq counter (a
+// tab copied before the session's last commands). The reviewer's schedule:
+// a Discard at seq 41, the socket closed, the session resumed on a new
+// epoch by the copy, whose counter is at 3. Without the floor its first
+// change would be below the Discard's mark and make nothing; with it (the
+// first message's seq, which the client raises its counter to) the change
+// is above 41 and is done. The id and age guarantees hold across it.
+func TestD28AResumedSessionStampsAboveItsFloor(t *testing.T) {
+	t.Parallel()
+	r, u, sc, a, _ := d28(t)
+	if f := sc.c.first().Seq; f != 0 {
+		t.Fatalf("a new session's floor: %d", f)
+	}
+	sc.seq = 40
+	clear := sc.req("clear")
+	if clear.Seq != 41 {
+		t.Fatalf("seq %d", clear.Seq)
+	}
+	r.send("tryon.clear", clear, map[string]any{}).must(t)
+	// A seq brought is taken even when the command is refused (here, by
+	// its stamp's age): the floor is every seq this session has brought.
+	refused := sc.req("")
+	refused.Seq = 39 // and only rises
+	refused.Fresh = &Freshness{N: refused.Fresh.N, At: refused.Fresh.At, Ago: 60_000}
+	if a := r.send("tryon.clear", refused, map[string]any{}); a.status == 200 {
+		t.Fatalf("a stamp a minute old was taken: %+v", a.reply)
+	}
+
+	s := u.sessions.get(sc.session.Session)
+	sc.c.cancel()
+	sc.c.ws.CloseNow()
+	sc.c.until(5*time.Second, "the old socket gone", func() bool { return u.sessions.current(s) == nil })
+	sc.c = r.dial(sc.session.Session)
+	first := sc.c.first()
+	if first.Session != sc.session.Session || first.Epoch != clear.Epoch+1 {
+		t.Fatalf("resumed: session %q epoch %d (was %d)", first.Session, first.Epoch, clear.Epoch)
+	}
+	if first.Seq != 41 {
+		t.Fatalf("the floor on the first message: %d, want 41", first.Seq)
+	}
+	sc.epoch = first.Epoch
+
+	// The copy's counter, at 3, unraised: its change is below the mark.
+	sc.seq = 3
+	if got := sc.do("tryon.change", "low", colored(a, "#0000ff")).must(t); !got.Skipped {
+		t.Fatalf("a change below the mark was made: %+v", got)
+	}
+	if got := tried(sc, u); len(got) != 0 {
+		t.Fatalf("the try-on after a change below the mark: %v", got)
+	}
+
+	// The client raises its counter to the floor before any command
+	// (Commands.floor): its press is above 41, and is done.
+	sc.seq = max(3, first.Seq)
+	got := sc.do("tryon.change", "raised", colored(a, "#0000ff")).must(t)
+	if got.Skipped || got.Item != "e"+a {
+		t.Fatalf("the change above the floor: %+v", got)
+	}
+	if want := map[string]string{"e" + a: "#0000ff settings/color"}; !maps.Equal(tried(sc, u), want) {
+		t.Fatalf("the try-on: %v", tried(sc, u))
+	}
+
+	// The guarantees stand: the Discard's id sent again gives its first
+	// answer and does nothing more; the old press under the old epoch is
+	// refused stale.
+	if again := r.send("tryon.clear", sc.again(clear), map[string]any{}).must(t); again.Skipped {
+		t.Fatalf("the Discard sent again: %+v", again)
+	}
+	if want := map[string]string{"e" + a: "#0000ff settings/color"}; !maps.Equal(tried(sc, u), want) {
+		t.Fatalf("the Discard sent again did it again: %v", tried(sc, u))
+	}
+	old := sc.req("old")
+	old.Epoch = clear.Epoch
+	r.send("tryon.clear", old, map[string]any{}).refused(t, "stale")
+}

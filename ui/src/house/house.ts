@@ -120,6 +120,11 @@ export interface HouseStats {
   /** Frames given, drawn, identical to the last, ignored (frozen or for another layout), held back (reduced motion). */
   framesIn: number;
   framesApplied: number;
+  /**
+   * framesApplied as the last render found it: the latest frame applied is drawn when the two are equal,
+   * whether that render came before anyone asked or not (a static house is not drawn again).
+   */
+  framesDrawn: number;
   framesSame: number;
   framesIgnored: number;
   framesHeld: number;
@@ -293,7 +298,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let dashCont = new Uint8Array(0);
   // The dashes are measured on the screen, so they are measured again when the view moves.
   let dashStale = true;
-  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
+  const stats = { restores: 0, renders: 0, drawCalls: 0, drawCallsTotal: 0, framesIn: 0, framesApplied: 0, framesDrawn: 0, framesSame: 0, framesIgnored: 0, framesHeld: 0, pointsUploaded: 0, bytesUploaded: 0 };
   const listeners: { [K in keyof Events]: Set<(e: Events[K]) => void> } = { pick: new Set(), hover: new Set(), camera: new Set(), key: new Set() };
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
     for (const fn of listeners[k]) fn(e);
@@ -451,6 +456,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     for (const t of [ticks, ticksBehind]) (t.material as ShaderMaterial).uniforms.uSize!.value = 16 * pr;
     renderer.render(scene, camera);
     stats.renders++;
+    stats.framesDrawn = stats.framesApplied;
     stats.drawCalls = renderer.info.render.calls;
     stats.drawCallsTotal += stats.drawCalls;
   }

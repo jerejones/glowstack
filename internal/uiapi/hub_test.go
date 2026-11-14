@@ -31,7 +31,7 @@ func TestChangeIsPublishedWithItsEffect(t *testing.T) {
 		{journal.Calibrate, topicCalibration}, {journal.Timed, topicSchedule}, {journal.SaveShow, topicLooks}, {journal.DeleteShow, topicLooks},
 	} {
 		st := sent{topics: map[string]uint64{}}
-		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1"})
+		h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
 		content[c.topic] += "+" // the change is made
 		h.record(journal.Entry{Seq: 1, What: c.what, By: journal.API, Text: string(c.what)})
 		h.update() // before the topic's own listener has marked it

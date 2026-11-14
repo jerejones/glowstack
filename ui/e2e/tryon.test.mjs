@@ -18,7 +18,7 @@ import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
+import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 
 /**
@@ -116,43 +116,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
 
-  /** livePage: the gate open and a stamp a command could carry, as the page's clock stands. */
-  const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack?.stamp?.() !== null;
-
-  /**
-   * paused runs fn with the page's clock stopped (Playwright's, installed on C1's phone before it loads, running
-   * as real time does otherwise), then lets it run again (in finally): no timer of the page fires inside fn,
-   * however long this process is held up. pauseAt needs a time ahead of the page's: it stops the clock, moves
-   * every timer already overdue to that time and services each once (it does not replay missed intervals),
-   * then pauses there, so the page's time first moves on by up to 1 s; a time that has gone past meanwhile is
-   * refused with the clock already stopped, and read again. With live, fn starts only on a page that can act:
-   * this phone's socket runs through the prefix proxy in this process, so while the process is held up and the
-   * clock runs, no pong arrives (after 3000 ms without evidence the gate shuts, after 1500 ms of Checking the
-   * link is Lost); a page not able to act is let run until it is, then stopped again. A staged answer inside fn
-   * (a refusal, an abort, a held reply) therefore comes before the command's 5 s confirm timer, which does not
-   * run (review 10, finding 2).
-   */
-  async function paused(page, fn, { live = false } = {}) {
-    for (;;) {
-      for (;;) {
-        const now = await page.evaluate(() => Date.now());
-        try {
-          await page.clock.pauseAt(now + 1000);
-          break;
-        } catch (err) {
-          if (!/to the past/.test(String(err))) throw err;
-        }
-      }
-      if (!live || (await page.evaluate(livePage))) break;
-      await page.clock.resume();
-      await page.waitForFunction(livePage);
-    }
-    try {
-      return await fn();
-    } finally {
-      await page.clock.resume();
-    }
-  }
+  // paused and livePage: harness.mjs (the one place a test stops a page's clock).
   /** notices is what the screen's own notices say (role alert, outside the sentence's parts). */
   const notices = (page) => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].filter((e) => !e.closest('[data-sentence]')).map((e) => e.textContent.trim()).join(' | '));
 
@@ -398,7 +362,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         return read;
       }, { live: true });
       assert.deepEqual(frozen, [['look', true], ['place', true], ['time', true], ['bright', true]], 'every part is off from the press of Put on until its answer');
-      // The real Put on.
+      // The real Put on: pressed after the release's fresh pong (waited for as paused returned, harness.mjs; review
+      // 5, M3), so its stamp is from after the hold.
       await page.getByRole('button', { name: /^(Put on the house|Try again)$/ }).first().click();
       await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
@@ -1052,11 +1017,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(await waiting(), true, `${answer}: still trying on`);
       }
       assert.deepEqual((await layers()).map((l) => l.id), before, 'the house never changed');
-      // On from a page that can act now: its newest evidence of the link (the ping its next command counts from) came
-      // before the paused clock ran again, so a command would read as pressed while the link was failing (stale,
-      // rightly) after a long pause; a ping counted since, and it can.
-      const counted = await page.evaluate(() => window.glowstack.stamp()?.n ?? -1);
-      await page.waitForFunction((n) => (window.glowstack.stamp()?.n ?? -1) > n, counted);
+      // On from a page that can act now: each release's barrier (a pong to a ping sent once the clock ran again,
+      // harness.mjs) was waited for as paused returned.
 
       // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
       // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
@@ -1157,6 +1119,30 @@ describe('the try-on', { concurrency: 16 }, () => {
       const both = await page.evaluate(([a, b]) => [a, b].map((x) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === x && !l.gone)?.brightness), [rowA.id, rowB.id]);
       assert.deepEqual(both.map((b) => Math.round(b * 100)), [wasA > 10 ? wasA - 1 : wasA + 1, wasB > 10 ? wasB - 1 : wasB + 1], 'both edits, each with its own value');
       await page.locator('[data-put-on] [data-cap="enter"]').waitFor(); // every change answered
+      // Review 5, M1: while Discard (tryon.clear) is unanswered this screen's changes are held (app/lock.ts, ending): the
+      // panel's range is disabled with its words; answered, it is enabled, and a change makes a fresh edit. Discard's
+      // answer is held (harness.mjs: the server has it as pressed).
+      const discarding = await commandAnswer(page, 'tryon.clear', { hold: true });
+      const whileHeld = await paused(page, async () => {
+        await blur();
+        await page.keyboard.press('Escape');
+        await discarding.arrived;
+        await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === true);
+        const read = await page.evaluate(() => {
+          const r = document.querySelector('[data-panel="settings"] input[type=range]');
+          return (r.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+        });
+        await discarding.release();
+        return read;
+      }, { live: true });
+      assert.match(whileHeld, /Wait until what you discarded or replaced is gone\./, 'the range says why it waits');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      const freshRange = page.locator('[data-panel="settings"] input[type=range]').first();
+      await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === false);
+      await freshRange.focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), rowB.id);
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
       await blur();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
@@ -1180,10 +1166,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, { live: true });
       const kept = await page.evaluate(editOf, rowA.id);
       assert.equal(Math.round(kept.brightness * 100), was3 > 10 ? was3 - 1 : was3 + 1, 'the edit and its value survive leaving the row');
-      // On from a page that can act now: a ping counted since the clock ran again (after a long pause a command
-      // would read as pressed while the link was failing).
-      const counted2 = await page.evaluate(() => window.glowstack.stamp()?.n ?? -1);
-      await page.waitForFunction((n) => (window.glowstack.stamp()?.n ?? -1) > n, counted2);
+      // On from a page that can act now: the release's fresh pong, waited for as paused returned (harness.mjs).
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
 

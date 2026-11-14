@@ -50,6 +50,7 @@ const sent: { name: string; args: unknown; opts: unknown; answer: (o: Outcome) =
 let n = 0;
 let ago: number | null = null; // the stamp's age; null: no stamp (the gate shut)
 const cmds: Commands = {
+  floor() {},
   send(name, args, opts) {
     let answer!: (o: Outcome) => void;
     const outcome = new Promise<Outcome>((ok) => (answer = ok));
