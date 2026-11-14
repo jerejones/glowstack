@@ -112,7 +112,7 @@ test('the time sheet: its sentence and the chosen row, or the try-on lost, or no
   assert.deepEqual(timeSheet([a, b, c], 'b', null), { kind: 'look', look: b, chosen: '10m' });
   assert.deepEqual(timeSheet([a, b, c], undefined, null), { kind: 'look', look: a, chosen: 'off' });
   assert.deepEqual(timeSheet([a, b, c], 'c', null), { kind: 'look', look: c, chosen: 'at' });
-  assert.deepEqual(timeSheet([a], 'gone', null), { kind: 'look', look: a, chosen: 'off' }, 'an item no longer there: the first');
+  assert.deepEqual(timeSheet([a], 'gone', null), { kind: 'gone' }, 'an item no longer there is gone, never another (decision 31, addendum item 2)');
   assert.deepEqual(timeSheet([], undefined, 'Signal amber'), { kind: 'lost', name: 'Signal amber' });
   assert.deepEqual(timeSheet(null, 'a', null), { kind: 'none' });
 });

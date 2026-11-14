@@ -223,3 +223,8 @@
   color: var(--warn);
   overflow-wrap: anywhere;
 }
+
+/* The part of a place's screen that owns its actions (decision 31's addendum): its own subject, no box of its own. */
+.actions {
+  display: contents;
+}

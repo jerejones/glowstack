@@ -19,6 +19,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, glowctlBin, goto, playwright, startGlowstack } from './harness.mjs';
+import { ROUTES } from '../src/app/routes.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -81,6 +82,52 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.locator('[data-row="awning"] [role="switch"][aria-checked="true"]').waitFor();
       await page.locator('[data-row="awning"] [role="switch"]').click();
       await page.locator('[data-row="awning"]', { hasText: 'Not answering for' }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Decision 31's addendum, item 1: the Workshop's routes with an id, where they own an action, walked as tryon.test.mjs
+  // walks the phone's (generated from the route table): Health's detail with a row open owns Expected to be off,
+  // under a subject for the row's controller (MarkSwitch). On awning's row (stopped, so its switch is there), a
+  // handle on the switch; the row changed to another controller by history: the switch is gone and the heading is
+  // the one a fresh load shows. Then Space held on the switch across the change, and let go: nothing is sent. The
+  // views (the house in a view, the wiring's lists) send nothing, and are not walked.
+  test('decision 31: a Workshop route with an id owns its action per controller; a press held across a change of row sends nothing', { skip }, async () => {
+    const { page, ctx, errors } = await open(PHONE, 'workshop/health/controllers');
+    try {
+      const walked = ROUTES.filter((r) => r.path.startsWith('workshop/') && Object.keys(r.params ?? {}).length > 0 && (r.query ?? []).includes('row'));
+      assert.deepEqual(walked.map((r) => r.name), ['health'], 'the Workshop routes whose row owns an action');
+      await page.locator('[data-row]').nth(1).waitFor();
+      const other = await page.locator('[data-row]').nth(1).getAttribute('data-row');
+      assert.notEqual(other, 'awning');
+      const to = (row) => `/v2/workshop/health/controllers?row=${row}`;
+      const sent = [];
+      page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/do/controller.mark_off') && sent.push(JSON.parse(r.postData())));
+      const heading = () => page.evaluate(() => (document.querySelector('main h1')?.textContent ?? '').trim());
+      await goto(page, `${gs.url}${to(other)}`);
+      await page.locator(`[data-row="${other}"][data-open]`).waitFor();
+      const fresh = await heading();
+      await goto(page, `${gs.url}${to('awning')}`);
+      const sw = page.locator('[data-row="awning"] [role="switch"]');
+      await sw.waitFor();
+      const handle = await sw.elementHandle();
+      await sw.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate((u) => {
+        history.pushState(null, '', u);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, to(other));
+      await page.locator(`[data-row="${other}"][data-open]`).waitFor();
+      assert.equal(await handle.evaluate((e) => e.isConnected), false, "awning's switch is gone once the other row is open");
+      assert.equal(await heading(), fresh, 'the heading is the one a fresh load of the other row shows');
+      await page.keyboard.up('Space');
+      // The page's own request after what came before it: the end of a read of what the page sent.
+      const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-health'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2-health'));
+      await mark;
+      assert.deepEqual(sent, [], `the Space held across the change sent nothing: ${JSON.stringify(sent)}`);
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();

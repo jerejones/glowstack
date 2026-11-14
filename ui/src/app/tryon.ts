@@ -53,7 +53,7 @@ export function atOf(hhmm: string): string | null {
 }
 
 /** What the time sheet shows: the sentence it sets, or why there is none (the try-on lost, or nothing tried on). */
-export type TimeSheet<L> = { kind: 'look'; look: L; chosen: string } | { kind: 'lost'; name: string } | { kind: 'none' };
+export type TimeSheet<L> = { kind: 'look'; look: L; chosen: string } | { kind: 'gone' } | { kind: 'lost'; name: string } | { kind: 'none' };
 
 /**
  * timeSheet is the time sheet's state, from the sentences shown, the item
@@ -64,8 +64,11 @@ export type TimeSheet<L> = { kind: 'look'; look: L; chosen: string } | { kind: '
  */
 export function timeSheet<L extends { item: string; lifetime: LifetimeSet | null }>(looks: readonly L[] | null | undefined, item: string | undefined, lost: string | null): TimeSheet<L> {
   const all = looks ?? [];
-  const look = all.find((l) => l.item === item) ?? all[0];
+  // A sentence named (the sheet's subject, resolved above it: decision 31's addendum, item 2) and gone is gone, never
+  // another sentence; none named, the first.
+  const look = item ? all.find((l) => l.item === item) : all[0];
   if (look) return { kind: 'look', look, chosen: timeKey(look.lifetime) ?? (look.lifetime?.until ? UNTIL_KEY : '') };
+  if (item && all.length > 0) return { kind: 'gone' };
   return lost ? { kind: 'lost', name: lost } : { kind: 'none' };
 }
 
