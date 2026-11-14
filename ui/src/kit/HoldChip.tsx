@@ -30,7 +30,7 @@ export function HoldChip({ cap = false, onHold, demo, ...gate }: Gated & { cap?:
           isDisabled={isDisabled}
           data-hold
           {...(describedBy ? { 'aria-describedby': describedBy } : {})}
-          {...(onHold ? { onPressStart: report(() => onHold(true)), onPressEnd: report(() => onHold(false)) } : {})}
+          {...(onHold ? { onPressStart: report('holdStart', () => onHold(true)), onPressEnd: report('holdEnd', () => onHold(false)) } : {})}
           {...demoAttrs(demo)}
         >
           {cap ? (

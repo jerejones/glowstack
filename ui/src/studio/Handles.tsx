@@ -414,6 +414,7 @@ interface GripProps {
 /** A grip: dragged by a pointer (claimed at its own pointer-down), stepped by its keys. */
 function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: GripProps) {
   const { isDisabled, claim, touched, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
+  const complete = report('complete', (d: Def) => h.complete(d));
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLElement | null>(null);
   // A pointer's point, in the overlay's (the canvas's) own pixels.
@@ -462,7 +463,7 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
               const next = keys(e);
               if (!next) return;
               e.preventDefault();
-              report(() => h.complete(next))();
+              complete(next);
             }
       }
     />
@@ -486,7 +487,7 @@ function Flip({ h, place, down, disabled, flip }: { h: HeldSetting<Def>; place: 
       style={vars({ '--x': `${place.x.toFixed(1)}px`, '--y': `${place.y.toFixed(1)}px` })}
       data-handle="flip"
       data-at={place.at.map((v) => v.toFixed(3)).join(',')}
-      onClick={report(() => h.complete(flip()))}
+      onClick={report('flip', () => h.complete(flip()))}
     >
       {down ? WORDS.down : WORDS.up}
     </button>

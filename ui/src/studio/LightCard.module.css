@@ -1,0 +1,89 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* One light's card in the studio's right-hand panel (D3a): its title and close, then what is known and what is on it. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--line); /* not text: the panel's edge */
+  border-radius: var(--radius-20);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-12) var(--space-8) var(--space-20);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-top: var(--space-8);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+/* The title takes the keyboard as the card opens, so it is read first; it is not a control. */
+.title:focus {
+  outline: none;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--space-20) var(--space-20);
+}
+
+.sub {
+  margin: 0 0 var(--space-16);
+  color: var(--t2);
+}
+
+.dl {
+  margin: 0 0 var(--space-16);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line); /* not text: a row's rule */
+}
+
+.dt {
+  color: var(--t2);
+}
+
+.dd {
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.cap {
+  margin: var(--space-8) 0;
+  color: var(--t2);
+}
+
+.list {
+  margin: 0 0 var(--space-16);
+  padding-left: var(--space-20);
+  color: var(--t1);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

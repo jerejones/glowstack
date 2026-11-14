@@ -58,7 +58,7 @@ const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotL
 const Workshop = later(() => import('../workshop/Workshop.tsx').then((m) => m.Workshop), NotLoaded);
 const HealthDetail = later(() => import('../workshop/HealthDetail.tsx').then((m) => m.HealthDetail), NotLoaded);
 const PhoneViews = later(() => import('../workshop/views/PhoneViews.tsx').then((m) => m.PhoneViews), NotLoaded);
-const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+const Dimmers = later(() => import('../app/Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
 // A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
 const StaysOnRows = later(() => import('./Adjust.tsx').then((m) => m.StaysOnRows), NotLoaded);

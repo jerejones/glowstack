@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filled, fraction, snap, valueAt } from './range.ts';
+import { filled, fraction, shiftStep, snap, valueAt } from './range.ts';
 
 test('fraction places a value along the track, clamped', () => {
   assert.equal(fraction(50, 0, 100), 0.5);
@@ -37,4 +37,16 @@ test('valueAt reads the value under a point, the thumb\'s run from end to end', 
   assert.equal(valueAt(10, box, 0, 100, 1), 0, 'clamped before the start');
   assert.equal(valueAt(900, box, -2, 2, 0.1), 2, 'clamped after the end');
   assert.equal(valueAt(172, box, -2, 2, 0.1), -1);
+});
+
+test('shiftStep: Shift and an arrow is a tenth of the range, clamped; anything else is not (review 1, S2)', () => {
+  const k = (key: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => ({ key, shiftKey: true, ctrlKey: false, altKey: false, metaKey: false, ...mods });
+  assert.equal(shiftStep(k('ArrowLeft'), 55, 0, 100), 45);
+  assert.equal(shiftStep(k('ArrowDown'), 55, 0, 100), 45);
+  assert.equal(shiftStep(k('ArrowRight'), 55, 0, 100), 65);
+  assert.equal(shiftStep(k('ArrowUp'), 95, 0, 100), 100, 'clamped');
+  assert.equal(shiftStep(k('ArrowLeft'), 4, 0, 100), 0, 'clamped');
+  assert.equal(shiftStep(k('ArrowLeft', { shiftKey: false }), 55, 0, 100), null, 'a plain arrow is the input\'s own step');
+  assert.equal(shiftStep(k('ArrowLeft', { ctrlKey: true }), 55, 0, 100), null);
+  assert.equal(shiftStep(k('Home'), 55, 0, 100), null);
 });

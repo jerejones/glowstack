@@ -48,8 +48,8 @@ export function Choice<K extends string>({ label, options, value, onChange, demo
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          // Reported in the render: a choice runs the handler shown when it went down (atDown.ts).
-          onSelectionChange={report((keys: Set<Key>) => {
+          // Reported in the render: a choice runs the handler shown when it went down (shown.ts).
+          onSelectionChange={report('change', (keys: Set<Key>) => {
             const [k] = keys;
             if (k !== undefined) onChange?.(String(k) as K);
           })}

@@ -90,3 +90,26 @@ test("K2b, item 5 (review 2, S1, plants.ts): each destination a command writes i
   // A choice between two objects: each branch's destinations.
   assert.match(check({ 'src/phone/C.tsx': `${ACT}export function C({ other }: { other: string }) { const { id: item } = useSubjectOf(['item'], 'C'); const go = (r: boolean) => act('looks.save', r ? { item, replace: other } : { item }); return null; }` }, {}, {}), /looks.save in C/);
 });
+
+// K2c, after K2b review 1, S1 (reviewer-plants.ts): what the rule cannot prove, it refuses.
+test('K2c, S1: an id through a helper, a spread that may overwrite a destination, and a name made from a reassigned one are refused', () => {
+  const ACT = "import { act } from '../api/client.ts';\nimport { useSubjectOf } from '../kit/subject.ts';\n";
+  const control = (body: string) => ({ 'src/phone/Test.tsx': `${ACT}export function Control({ prop }: { prop: string }) { const { id } = useSubjectOf(['look'], 'Control'); ${body}; return null; }` });
+  const refused = /look.take_off in Control/;
+  // The reviewer's three, accepted by K2b's rule: each refused now.
+  assert.match(check(control('const through = (x: string) => prop; const destination = through(id); const go = () => act("look.take_off", { look: destination })'), {}, {}), refused, 'helper');
+  assert.match(check(control('const extra = { look: prop }; const go = () => act("look.take_off", { look: id, ...extra })'), {}, {}), refused, 'spread after the destination');
+  assert.match(check(control('let x = id; x = prop; const y = x; const go = () => act("look.take_off", { look: y })'), {}, {}), refused, 'a name made from a reassigned one');
+  // And the reviewer's first two, still refused.
+  assert.match(check(control('const go = () => act("look.take_off", { look: id, place: prop })'), {}, {}), refused, 'mixed');
+  assert.match(check(control('let destination = id; destination = prop; const go = () => act("look.take_off", { look: destination })'), {}, {}), refused, 'rebound');
+  // A spread that cannot overwrite (before the destination), and a name made from the subject without a call, pass.
+  assert.equal(check(control('const extra = { note: prop }; const go = () => act("look.take_off", { ...extra, look: id })'), {}, {}), '', 'a spread before the destination');
+  assert.equal(check(control('const destination = id; const go = () => act("look.take_off", { look: destination })'), {}, {}), '', 'a name made from the subject');
+  // A destination only from a spread, or an argument not written as an object, cannot be read: refused.
+  assert.match(check(control('const go = (more: object) => act("look.take_off", { ...more })'), {}, {}), refused, 'the destination only in a spread it cannot read');
+  assert.match(check(control('const go = (more: object) => act("look.take_off", { look: id, ...more })'), {}, {}), refused, 'a spread it cannot read, after the destination');
+  assert.equal(check(control('const extra = { look: id }; const go = () => act("look.take_off", { ...extra })'), {}, {}), '', "a const's object is read: its destination is the subject's");
+  assert.equal(check(control('const go = (c: boolean) => act("look.take_off", { look: id, ...(c ? { for: 1 } : {}) })'), {}, {}), '', 'a choice of objects written there is read: no destination in it');
+  assert.match(check(control('const args = { look: id }; const go = () => act("look.take_off", args)'), {}, {}), refused, 'an argument not written as an object');
+});

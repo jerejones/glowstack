@@ -1,0 +1,127 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The light path's six steps (p-why; slices P8 and D3b): the look, the
+// dimmers, power, controllers, strips, the house. Light is drawn flowing
+// down it as a warm line, once, to the first step that blocks it; that
+// step is amber and carries the one button that fixes it, with a line
+// saying what else that button affects. Steps below the break are still
+// checked, and each says so. The phone's screen (phone/Why.tsx) and the
+// studio's panel (studio/WhyPanel.tsx) draw the same path from the same
+// answer (claim.ts).
+//
+// The button sets the dimmers it shows (dimmer.set) or the step explains
+// what a person has to do; it is never a power command. A dimmer is a
+// house command, not a try-on: it leaves what this screen tries on alone.
+
+import { useState } from 'react';
+import { press } from '../api/client.ts';
+import { randomID } from '../api/commands.ts';
+import { settled } from '../api/settle.ts';
+import { store } from '../api/store.ts';
+import type { Why, WhyStep } from '../api/types.gen.ts';
+import { Button } from '../kit/Button.tsx';
+import { Icon, type IconName } from '../kit/Icon.tsx';
+import { flowTo } from './why.ts';
+import styles from './WhyPath.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+const ICONS: Record<WhyStep['step'], IconName> = {
+  look: 'looks',
+  dimmers: 'sun',
+  power: 'bolt',
+  controllers: 'chip',
+  strips: 'strip',
+  house: 'moon',
+};
+
+const SAY = {
+  fine: 'Fine',
+  notApplicable: "Doesn't apply",
+  unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
+  steps: 'The light path, from the look to the house',
+};
+
+function Step({ step, at, first }: { step: WhyStep; at: number; first: number }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The last step says what came of the others; only a step the light stops at is amber.
+  const blocking = step.status === 'blocking' && step.step !== 'house';
+  // The warm line flows down to the first break; below it, the path is dashed.
+  const lit = first < 0 || at < first;
+  const fix = blocking ? step.fix : null;
+  // The press sends exactly the raises shown, as dimmer.set, one undo step:
+  // each command carries its whole meaning (the zone and the level shown),
+  // so nothing that changes after the press can change what it does
+  // (decision 19, item 4).
+  const raise = () => {
+    const raises = fix?.raises ?? [];
+    if (raises.length === 0 || busy) return;
+    setBusy(true);
+    setError(null);
+    const group = randomID();
+    const presses = raises.map((r) => press('dimmer.set', { zone: r.zone, level: r.to }, { group }));
+    const outs = presses.map((p) => settled(store, p.fire()).outcome);
+    void Promise.all(outs).then((all) => {
+      setBusy(false);
+      const bad = all.find((out) => out.kind !== 'done');
+      if (bad?.kind === 'refused') setError(bad.fix ? `${bad.text} ${bad.fix}` : bad.text);
+      else if (bad) setError(SAY.unconfirmed);
+    });
+  };
+  return (
+    <li className={cx(styles.step, blocking && styles.blocking, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status}>
+      <span className={cx(styles.node)} aria-hidden="true">
+        <Icon name={ICONS[step.step]} size={22} />
+      </span>
+      <div className={cx(styles.words)}>
+        <div className={cx(styles.head)}>
+          <h2 className={cx(text.h, styles.stepTitle)}>{step.title}</h2>
+          {step.status === 'fine' && (
+            <span className={cx(text.m, styles.fine)}>
+              <Icon name="check" size={18} />
+              {SAY.fine}
+            </span>
+          )}
+          {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
+        </div>
+        {step.text && <p className={cx(text.b, styles.text)}>{step.text}</p>}
+        {fix &&
+          ((fix.raises ?? []).length > 0 ? (
+            <div className={cx(styles.fix)}>
+              <Button tone="warn" size="md" icon="sun" changesLights busy={busy} error={error} onPress={raise}>
+                {fix.text}
+              </Button>
+              {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}
+            </div>
+          ) : (
+            <p className={cx(text.b, styles.text)}>{fix.text}</p>
+          ))}
+      </div>
+    </li>
+  );
+}
+
+/** WhyPath is the six steps of one answer, the warm line flowing to its break (why.ts's flowTo). */
+export function WhyPath({ why }: { why: Why }) {
+  const steps = why.steps ?? [];
+  // The light flows down the path only on a measured answer.
+  const flow = flowTo(why, steps.length);
+  return (
+    <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={why.first} data-shows={why.shows}>
+      {steps.map((s, i) => (
+        <Step key={s.step} step={s} at={i} first={flow} />
+      ))}
+    </ol>
+  );
+}
+
+/** outlineOf is what the house outlines for an answer: its dark strips, as ranges of lights. */
+export function outlineOf(why: Why | null, strips: readonly { id: string; first: number; last: number }[] | null | undefined): [number, number][] {
+  return (why?.dark_strips ?? []).flatMap((id) => {
+    const s = strips?.find((x) => x.id === id);
+    return s ? [[s.first, s.last] as [number, number]] : [];
+  });
+}

@@ -34,7 +34,7 @@ export function Ladder({ label, rungs, value, onChange, showChosen = false, demo
   return (
     <ChipRow label={label} reason={reason}>
       <Guarded guard={guard}>
-      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report(onChange), demo })} />
+      <Rungs label={label} rungs={rungs} value={value} isDisabled={isDisabled} showChosen={showChosen} {...defined({ onChange: onChange && report('change', onChange), demo })} />
       </Guarded>
     </ChipRow>
   );

@@ -111,7 +111,9 @@ export function useEditSender(line: Lines['line']): EditSet {
     return guarded(
         createSender(
           (values: Values) => {
-            const p = pressAct('tryon.change', { ...target, settings: values });
+            // A bar's end dragged in the stack (D3a) changes the place, on the same queue: tried on first, as a setting is.
+            const { place, ...settings } = values as Values & { place?: { targets: string[]; except: string[] } };
+            const p = pressAct('tryon.change', { ...target, ...(place ? { place } : { settings }) });
             // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
             return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
           },
@@ -154,8 +156,9 @@ export function useTryEdit(line: Lines['line']): TryEdit {
     if (why) return line(key, WORDS.notChanged(why));
     forget();
     // The place or the time: one press, a choice in the panel's list, tracked with the try-on's other changes.
+    // The destination last, so nothing of the change can stand in for it (tools/subjects.ts reads it so: K2c, S1).
     const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
-    void track('settings', act('tryon.change', { ...target, ...c }).outcome).then((out) => line(key, says(out)));
+    void track('settings', act('tryon.change', { ...c, ...target }).outcome).then((out) => line(key, says(out)));
   };
   return { change };
 }

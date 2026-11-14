@@ -29,8 +29,20 @@ export interface Bar {
 
 export const CLOSED: Bar = { open: false, text: '', pins: [], caret: 0, pick: null, opening: 0 };
 
+/** The chosen row's menu (D3a): open, anchored at a cell right-clicked, at the row's menu button, or at the row (the menu key). */
+export type RowMenuOpen = { at: 'cell' | 'button' | 'row'; row: string } | null;
+
 export interface StudioState {
   where: Where;
+  /**
+   * The chosen place (D3a): a column's place, a zone's or a group's, or null. Its own state, so a row and a place
+   * can be chosen together (WP10's report: they shared /looks?for=). /looks?for= chooses it, and with no row chosen
+   * the address follows it; a row's address does not carry it.
+   */
+  place: string | null;
+  menu: RowMenuOpen;
+  /** "Try another look with it": Looks is beside the panel, and a look clicked there is added to what waits. */
+  adding: boolean;
   holding: boolean;
   sub: Sub | null;
   bar: Bar;
@@ -38,12 +50,12 @@ export interface StudioState {
   walk: number | null;
 }
 
-let state: StudioState = { where: 'none', holding: false, sub: null, bar: CLOSED, walk: null };
+let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk) return;
+  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk) return;
   state = merged;
   for (const fn of listeners) fn();
 }
@@ -56,6 +68,9 @@ export const studio = {
   setBar: (bar: Partial<Bar>) => set({ bar: { ...state.bar, ...bar, opening: bar.open && !state.bar.open ? state.bar.opening + 1 : state.bar.opening } }),
   closeBar: () => set({ bar: { ...CLOSED, opening: state.bar.opening } }),
   setWalk: (walk: number | null) => set({ walk }),
+  setPlace: (place: string | null) => set({ place }),
+  setMenu: (menu: RowMenuOpen) => set({ menu }),
+  setAdding: (adding: boolean) => set({ adding }),
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);

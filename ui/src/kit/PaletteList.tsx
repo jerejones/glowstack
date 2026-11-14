@@ -83,8 +83,8 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             disallowEmptySelection
             selectedKeys={chosen ? [chosen] : []}
             isDisabled={isDisabled}
-            // Reported in the render: a choice runs the handler shown when it went down (atDown.ts).
-            onSelectionChange={report((keys: Set<Key>) => {
+            // Reported in the render: a choice runs the handler shown when it went down (shown.ts).
+            onSelectionChange={report('change', (keys: Set<Key>) => {
               const [k] = keys;
               if (k !== undefined && k !== OWN) onChange?.(String(k));
             })}
