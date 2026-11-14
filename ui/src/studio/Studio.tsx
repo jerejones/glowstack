@@ -26,6 +26,7 @@ import { NEW_SHOW, showPath } from '../show/route.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
+import { lookRef } from '../app/lookRef.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, whyOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
@@ -266,7 +267,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         studio.setAdding(false);
         forget();
         wantPutOn.current = pointer;
-        if (!addTryOn({ look: look.id, ...(place ? { place: { targets: [place], except: [] } } : {}) })) {
+        if (!addTryOn({ ...lookRef(look), ...(place ? { place: { targets: [place], except: [] } } : {}) })) {
           wantPutOn.current = false;
           setStartError(lockedFor());
         }
@@ -275,7 +276,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       forget();
       clearEdits();
       wantPutOn.current = pointer;
-      void startTryOn(look.id, place).then((out) => {
+      // A show that is only a show is tried by its pattern (FX4, T19: one saved in this session has no look of its own).
+      void startTryOn(lookRef(look), place).then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
         else if (out.kind !== 'done') setStartError(WORDS.tryOnNotStarted);
         if (out.kind === 'done' && (match.route.name !== 'try' || match.query.setting)) navigate(pathTo('try'));

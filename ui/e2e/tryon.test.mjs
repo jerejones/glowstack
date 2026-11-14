@@ -5107,6 +5107,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/shows/new`);
       await opensNew('opened by its address');
       await goto(page, `${gs.url}/v2/`);
+      // FX4, T19: its row in the studio's Looks tries it on like any look. A show saved in this session has no look of
+      // its own, so the row names it by its pattern (app/lookRef.ts); named by a look id it was refused ("There is no
+      // look new.").
+      {
+        const row = page.locator('[data-panel=looks] [data-look="new"]');
+        for (let k = 0; k < 60 && !(await row.count()); k++) await page.locator('[data-panel=looks] [data-look]').last().scrollIntoViewIfNeeded();
+        from = sent.length;
+        await row.locator('button, [role=button]').first().click();
+        await within(page, 'New tried on from its row', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.pattern === 'new'), null, { timeout: 0 }));
+        assert.deepEqual([names(from), sent.at(-1).body.pattern, sent.at(-1).body.look], [['tryon.start'], 'new', undefined], 'one tryon.start, by its pattern');
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await within(page, 'the try-on discarded', page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length === 0, null, { timeout: 0 }));
+        await goto(page, `${gs.url}/v2/`);
+      }
       await page.getByRole('button', { name: 'Open New in the show editor' }).click();
       await page.waitForURL(/\/shows\/new$/);
       await opensNew('opened from Looks');

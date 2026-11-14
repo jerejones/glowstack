@@ -43,6 +43,7 @@ import { fixedKey } from '../app/keyRows.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
+import { lookRef } from '../app/lookRef.ts';
 import type { Outcome } from '../api/commands.ts';
 import { pressesWithin } from '../kit/press.ts';
 import { lockedFor, useLock } from '../app/lock.ts';
@@ -484,7 +485,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // drop, decision 29's addendum): a new cue at that moment on that row's place.
   const add = (look: LibraryLook, at: number, r: RowDef | undefined, dropped = false) => {
     if (contains(look)) return;
-    const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
+    const what = lookRef(look);
     const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
     // A show placed in a show plays all of itself at first (FX4, T17), when it has a length of its own.
     const args = { ...what, name, at: Math.round(at * 10) / 10, for: firstLength(look.show ? showLength(look.pattern) : null, NEW_CUE), place: r?.place ?? '' };
