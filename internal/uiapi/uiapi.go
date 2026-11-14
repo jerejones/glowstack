@@ -214,6 +214,8 @@ type ui struct {
 	others   others // who else changed something lately (presence)
 	// tries draws the try-ons that are watched (tryfeed.go).
 	tries *tryFeeds
+	// priv is the private builders' engine (E-private).
+	priv privEngines
 	// lib is what the app keeps about its library (library.go).
 	lib     library
 	marks   marks         // the undo steps' marks (marks.go)

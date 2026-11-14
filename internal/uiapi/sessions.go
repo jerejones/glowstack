@@ -54,6 +54,12 @@ type session struct {
 	// bind is held while a socket claims the session, so two newcomers
 	// with the same id take turns.
 	bind sync.Mutex
+	// cmd is held by every command of this session from its admission to
+	// its answer (E-private): a private command takes it alone, every other
+	// after the command lock. It guards what the command lock guarded for
+	// this session: its records, its applied seqs, its steps, its try-on,
+	// its editing and its rehearsal.
+	cmd sync.Mutex
 
 	// The commands' records (memory.go): what each id answered, the ids
 	// oldest first, and the seq below which an id no longer recorded is

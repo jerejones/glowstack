@@ -216,7 +216,7 @@ func (u *ui) asHad(v app.View, ed *editing, key string) (*stack.ShowCopy, *Error
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be drawn: " + strings.TrimPrefix(errs[0].Error(), ":") + "."}
 	}
 	l := showLayer(cp, u.gens.get(u.app).site.Everything)
-	if err := v.Engine.Check(&l); err != nil {
+	if err := u.privEngine().Check(&l); err != nil {
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be drawn: " + err.Error() + "."}
 	}
 	return cp, nil
@@ -344,7 +344,7 @@ func (x *run) stageEditing(ed *editing) {
 	s := x.s
 	r, next := x.u.slotFor(s, ed, x.renamed)
 	u := x.u
-	x.h.Also(func() {
+	x.also(func() {
 		s.edit.Store(ed)
 		// Its edit is the newest there is; its config, unless the config
 		// was published again since it was built (a reload, a save), when
@@ -531,7 +531,7 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		// A rehearsal of the show takes its new setting; rehearse can say
 		// otherwise again.
 		on, s, key := *c.Loop, x.s, st.key
-		x.h.Also(func() {
+		x.also(func() {
 			if r := s.rehearsal.Load(); r != nil && r.show == key {
 				r.loop.Store(on)
 			}

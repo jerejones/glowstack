@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/render"
@@ -373,4 +374,53 @@ func tryActive(u *ui, s *session, t *tryOn, now time.Time, dst []stack.Active) (
 		dst = append(dst, stack.Active{Layer: l, Fade: 1})
 	}
 	return dst, true
+}
+
+// privEngines is the engine every private builder uses (E-private): a
+// private command's checks and anchors, a try-on's or a rehearsal's
+// layers made for its topic or its frames. It is the house's engine made
+// again on the same config, layout, mappings and palettes, with caches of
+// its own (shows built from copies, inline mappings, places that are
+// sets), so a private build never holds a lock of the house's engine,
+// which the frame loop and every house command use. It is made again when
+// the house's engine or config is replaced. Its cost is one more set of
+// those caches.
+type privEngines struct {
+	mu   sync.Mutex // held only to read or replace the pointers below
+	base *engine.Engine
+	cfg  *config.Config
+	eng  *engine.Engine
+}
+
+// privEngine is the private builders' engine for the house as it is now.
+func (u *ui) privEngine() *engine.Engine {
+	v := u.app.Current()
+	p := &u.priv
+	p.mu.Lock()
+	if p.eng != nil && p.base == v.Engine && p.cfg == v.Config {
+		e := p.eng
+		p.mu.Unlock()
+		return e
+	}
+	p.mu.Unlock()
+	// Made outside the lock: two builders may each make one, and the last
+	// is kept; both are right.
+	e := engine.New(v.Config, v.Layout, v.Mappings, u.app.Effects, v.Palettes)
+	e.OnError = func(id string, err error) { u.log.Debug("a private look can't be drawn", "look", id, "err", err) }
+	p.mu.Lock()
+	p.base, p.cfg, p.eng = v.Engine, v.Config, e
+	p.mu.Unlock()
+	return e
+}
+
+// eng is the engine a command builds with: the house's inside the house
+// transaction (a put on, a raise), else the private builders' (E-private).
+func (x *run) eng() *engine.Engine {
+	if x.h != nil {
+		return x.u.app.Current().Engine
+	}
+	if hook := x.u.hooks.privateBuilding.Load(); hook != nil {
+		(*hook)()
+	}
+	return x.u.privEngine()
 }

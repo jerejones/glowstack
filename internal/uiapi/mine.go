@@ -112,7 +112,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		if tl.Values == nil {
 			tl.Values = tl.Settings
 		}
-		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
+		if L, err := u.privEngine().Inspect(&l); err == nil && L != nil {
 			tl.Pitch = L.Pitch
 			st := lookdesc.ReadSeeThrough(L.Def, L.Params, L.Common)
 			tl.SeeThrough = &SeeThrough{Mode: st.Mode, Amount: st.Amount, Gaps: st.Gaps}
@@ -135,7 +135,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		out.Looks = append(out.Looks, tl)
 	}
-	lights, edits, _, ok := u.tryOnLights(st)
+	lights, edits, _, ok := u.tryOnLights(u.privEngine(), st)
 	if ok {
 		r := u.raiseFor(liveView{u.app}, lights, edits...)
 		for _, ch := range r.changes {
@@ -160,7 +160,7 @@ func (u *ui) over(v app.View, house []stack.Layer, lights []int32, edits []strin
 		if slices.Contains(edits, l.ID) {
 			continue
 		}
-		pix, err := v.Engine.Pixels(&l)
+		pix, err := u.privEngine().Pixels(&l)
 		if err != nil {
 			continue
 		}

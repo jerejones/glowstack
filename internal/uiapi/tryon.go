@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
@@ -126,7 +127,7 @@ func (st *tryState) with(items []tryItem) *tryState {
 
 // layerFor gets a look ready to be tried: its own params, places and a
 // new revision, checked by the engine. Its lifetime is the item's.
-func (u *ui) layerFor(t *tryOn, l stack.Layer) (stack.Layer, error) {
+func (u *ui) layerFor(eng *engine.Engine, t *tryOn, l stack.Layer) (stack.Layer, error) {
 	l.Params = maps.Clone(l.Params)
 	if l.Params == nil {
 		l.Params = map[string]any{}
@@ -148,7 +149,7 @@ func (u *ui) layerFor(t *tryOn, l stack.Layer) (stack.Layer, error) {
 			return l, err
 		}
 	}
-	if err := u.app.Current().Engine.Check(&l); err != nil {
+	if err := eng.Check(&l); err != nil {
 		return l, err
 	}
 	return l, nil
@@ -156,7 +157,7 @@ func (u *ui) layerFor(t *tryOn, l stack.Layer) (stack.Layer, error) {
 
 // changed is l changed by fn, as a try-on's look: checked, and with its
 // patterns kept where they are at the try-on's clock.
-func (u *ui) changed(t *tryOn, was stack.Layer, fn func(*stack.Layer)) (stack.Layer, error) {
+func (u *ui) changed(eng *engine.Engine, t *tryOn, was stack.Layer, fn func(*stack.Layer)) (stack.Layer, error) {
 	l := was
 	l.Params = maps.Clone(l.Params)
 	if l.Params == nil {
@@ -164,12 +165,12 @@ func (u *ui) changed(t *tryOn, was stack.Layer, fn func(*stack.Layer)) (stack.La
 	}
 	l.Targets, l.Except = slices.Clone(l.Targets), slices.Clone(l.Except)
 	fn(&l)
-	l, err := u.layerFor(t, l)
+	l, err := u.layerFor(eng, t, l)
 	if err != nil {
 		return l, err
 	}
 	l.Phase = was.Phase
-	u.app.Current().Engine.Reanchor(was, &l, t.clock.Now())
+	eng.Reanchor(was, &l, t.clock.Now())
 	return l, nil
 }
 
@@ -177,7 +178,7 @@ func (u *ui) changed(t *tryOn, was stack.Layer, fn func(*stack.Layer)) (stack.La
 // first): each change to a look on the house takes what the house now
 // has of the values the try-on doesn't set, and one whose look left the
 // house is gone. It returns st itself when nothing changed.
-func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
+func (u *ui) synced(eng *engine.Engine, t *tryOn, st *tryState, house []stack.Layer) *tryState {
 	var items []tryItem
 	gone := false
 	for i, it := range st.items {
@@ -192,7 +193,7 @@ func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
 			gone = true
 		case j >= 0 && house[j].Revision != it.base:
 			on := house[j]
-			l, err := u.changed(t, it.layer, func(l *stack.Layer) {
+			l, err := u.changed(eng, t, it.layer, func(l *stack.Layer) {
 				for _, k := range fieldKeys(*l, on) {
 					if !it.set[k] && k != "owner" && k != "lifetime" {
 						setValue(l, k, value(on, k))
@@ -227,7 +228,7 @@ func (u *ui) synced(t *tryOn, st *tryState, house []stack.Layer) *tryState {
 // try-on meanwhile; a command always brings its own up to date.
 func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 	st := t.load()
-	next := u.synced(t, st, house)
+	next := u.synced(u.privEngine(), t, st, house)
 	if next != st {
 		t.state.CompareAndSwap(st, next)
 	}
@@ -239,20 +240,55 @@ func (u *ui) view(t *tryOn, house []stack.Layer) *tryState {
 // it, its write's (run.kept).
 func (x *run) stage(t *tryOn, next *tryState) {
 	next.version = t.versions.Add(1)
-	if x.h == nil {
+	if !x.priv && x.h == nil {
 		x.kept = append(x.kept, func() { t.state.Store(next) })
 		return
 	}
-	x.h.Also(func() { t.state.Store(next) })
+	x.also(func() { t.state.Store(next) })
+}
+
+// also stages fn, a change beyond the house, to be made at the command's
+// commit or not at all: the house transaction's (House.Also), or a
+// private command's own (E-private).
+func (x *run) also(fn func()) {
+	if x.priv {
+		x.alsos = append(x.alsos, fn)
+		return
+	}
+	x.h.Also(fn)
 }
 
 // house is the looks on the house as the command finds them: in its
-// house transaction, or, for a command outside it, as they are now.
+// house transaction; for a private command, the one reading of the house
+// it runs on, taken at its start (E-private); for another command outside
+// it, as they are now.
 func (x *run) house() []stack.Layer {
-	if x.h == nil {
+	switch {
+	case x.priv:
+		if x.snap == nil {
+			x.snap = x.u.app.Stack.List()
+			if x.snap == nil {
+				x.snap = []stack.Layer{}
+			}
+		}
+		return x.snap
+	case x.h == nil:
 		return x.u.app.Stack.List()
 	}
-	return x.h.Stack.List()
+	return x.house()
+}
+
+// houseLook is look id on the house as the command finds it (house).
+func (x *run) houseLook(id string) (stack.Layer, bool) {
+	if x.h != nil {
+		return x.houseLook(id)
+	}
+	for _, l := range x.house() {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return stack.Layer{}, false
 }
 
 // errTryOnChanged refuses a command that named a version of the try-on
@@ -319,11 +355,11 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Try on one thing: a saved look, a pattern, or a look on the house to change."}
 	}
 	t := u.tryOnOf(x.s)
-	st := u.synced(t, t.load(), x.h.Stack.List())
+	st := u.synced(x.eng(), t, t.load(), x.house())
 	var l stack.Layer
 	it := tryItem{set: map[string]bool{}}
 	if c.Edit != "" {
-		cur, ok := x.h.Stack.Get(c.Edit)
+		cur, ok := x.houseLook(c.Edit)
 		if !ok {
 			return CommandReply{}, &errGone
 		}
@@ -342,7 +378,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		return CommandReply{}, bad
 	}
 	if c.Edit != "" {
-		litFirst(u.app.Current().Engine, &l)
+		litFirst(x.eng(), &l)
 	}
 	items := slices.Clone(st.items)
 	next := st.next
@@ -358,7 +394,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		it.key = "t" + strconv.Itoa(next)
 	}
 	l.ID = it.key
-	l, err := u.layerFor(t, l)
+	l, err := u.layerFor(x.eng(), t, l)
 	if err != nil {
 		return CommandReply{}, x.refused(err)
 	}
@@ -442,7 +478,7 @@ func (x *run) checkTryPlace(cur stack.Layer, set *PlaceSet, adds []string) *Erro
 			next.AddArea(id)
 		}
 	}
-	return x.u.checkPlace(x.u.app.Current().Engine, cur, next, set, adds)
+	return x.u.checkPlace(x.eng(), cur, next, set, adds)
 }
 
 // errNoTryOn refuses a command about a try-on the screen doesn't have.
@@ -469,7 +505,7 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	} else if t = x.s.try.Load(); !t.has() {
 		return CommandReply{}, &errNoTryOn
 	}
-	st := u.synced(t, t.load(), x.h.Stack.List())
+	st := u.synced(x.eng(), t, t.load(), x.house())
 	if c.Edit != "" {
 		c.Item = "e" + c.Edit
 	}
@@ -479,7 +515,7 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		// the look there is now was made after, so this change is neither made nor applied (decision 28; the item
 		// form, the phone's, reads no mark).
 		name := c.Edit
-		if on, ok := x.h.Stack.Get(c.Edit); ok {
+		if on, ok := x.houseLook(c.Edit); ok {
 			name = u.app.LookName(on)
 		}
 		return CommandReply{Skipped: true, IDs: []string{c.Item}, Item: c.Item,
@@ -489,7 +525,7 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	if i < 0 && c.Edit != "" {
 		// Decision 28: this session's edit of the look, made by this change, appended, replacing nothing; staged with
 		// the change as one state. Every refusal below stages nothing and records no ordering state.
-		on, ok := x.h.Stack.Get(c.Edit)
+		on, ok := x.houseLook(c.Edit)
 		if !ok {
 			return CommandReply{}, &errGone
 		}
@@ -503,9 +539,9 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		it := editItem(on)
 		l := on
-		litFirst(u.app.Current().Engine, &l)
+		litFirst(x.eng(), &l)
 		l.ID = it.key
-		l, err := u.layerFor(t, l)
+		l, err := u.layerFor(x.eng(), t, l)
 		if err != nil {
 			return CommandReply{}, x.refused(err)
 		}
@@ -567,8 +603,8 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		c.Lifetime = &lt // kept as the moment the server chose
 	}
-	eng := u.app.Current().Engine
-	l, err := u.changed(t, cur, func(l *stack.Layer) {
+	eng := x.eng()
+	l, err := u.changed(eng, t, cur, func(l *stack.Layer) {
 		if swap {
 			l.Preset, l.Effect, l.Params, l.Name = c.Look, c.Pattern, map[string]any{}, ""
 		}
@@ -674,7 +710,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	// The version the screen showed first: a try-on cleared since is
 	// changed, not one it never had.
-	st := u.synced(t, t.load(), x.h.Stack.List())
+	st := u.synced(x.eng(), t, t.load(), x.h.Stack.List())
 	if bad := x.expected(st, c.Expect); bad != nil {
 		return CommandReply{}, bad
 	}
@@ -778,8 +814,7 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // tryOnLights is the lights of the try-on st, the looks on the house it
 // changes, and its name ("Aurora", "Aurora and 1 more"); false when it has
 // no look to draw.
-func (u *ui) tryOnLights(st *tryState) (lights []int32, edits []string, name string, ok bool) {
-	eng := u.app.Current().Engine
+func (u *ui) tryOnLights(eng *engine.Engine, st *tryState) (lights []int32, edits []string, name string, ok bool) {
 	seen := map[int32]bool{}
 	var first *stack.Layer
 	n := 0

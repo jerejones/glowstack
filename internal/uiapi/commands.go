@@ -19,11 +19,13 @@ import (
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/stack"
 )
 
 // The commands: POST /api/ui/v1/do/{command} (plan 3.2, "Commands"). A
 // command is one transaction (decision F5a.11 in docs/architecture.md):
-// ui.do holds the command lock from the first step to the last.
+// ui.do holds its session's lock, and for every command but a private one
+// the command lock too, from the first step to the last (E-private).
 //
 //  1. Admit. A command from another start of the server is refused
 //     (restarted) before anything else, so an id that ran before a restart
@@ -56,6 +58,13 @@ type command struct {
 	// screen is set for commands that need a session: undo, and the ones
 	// about this screen's own try-on.
 	screen bool
+	// private is set for the commands that change only this session's own
+	// state (its try-on, its show drafts, its rehearsal), never the house
+	// (package E-private): they run outside the house transaction and
+	// outside the command lock, under their session's own lock, on one
+	// reading of the house taken at their start (run.house). Each is
+	// screen too.
+	private bool
 	// kept is set for commands that write a file the app keeps (the
 	// library, shows, places, descriptions): they run outside the house
 	// transaction, with the data gate held (app.LockData) from their first
@@ -91,13 +100,13 @@ func init() {
 		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe, kept: true},
-		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true},
-		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true},
-		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true},
-		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true},
-		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true},
+		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true, private: true},
+		"tryon.add":           {args: func() any { return &TryOnLookSet{} }, run: tryOnAdd, screen: true, private: true},
+		"tryon.change":        {args: func() any { return &TryOnChange{} }, run: tryOnChange, screen: true, private: true},
+		"tryon.drop":          {args: func() any { return &TryOnItem{} }, run: tryOnDrop, screen: true, private: true},
+		"tryon.clear":         {args: func() any { return &struct{}{} }, run: tryOnClear, screen: true, private: true},
 		"tryon.put_on":        {args: func() any { return &TryOnPutOn{} }, run: tryOnPutOn, screen: true},
-		"tryon.bar":           {args: func() any { return &TryOnBar{} }, run: tryOnBar, screen: true},
+		"tryon.bar":           {args: func() any { return &TryOnBar{} }, run: tryOnBar, screen: true, private: true},
 		"looks.save":          {args: func() any { return &LooksSave{} }, run: looksSave, kept: true},
 		"looks.rename":        {args: func() any { return &LooksRename{} }, run: looksRename, kept: true},
 		"looks.duplicate":     {args: func() any { return &LooksDuplicate{} }, run: looksDuplicate, kept: true},
@@ -115,21 +124,21 @@ func init() {
 		"travel.restore":      {args: func() any { return &TravelID{} }, run: travelRestore, kept: true, places: true},
 		"travel.duplicate":    {args: func() any { return &TravelDuplicate{} }, run: travelDuplicate, kept: true, places: true},
 		"travel.move":         {args: func() any { return &TravelMove{} }, run: travelMove, kept: true, places: true},
-		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
-		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
-		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
-		"show.cue.move":       {args: func() any { return &ShowCueMove{} }, run: showCueMove, screen: true},
-		"show.cue.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
-		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true},
-		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
-		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
-		"show.undo":           {args: func() any { return &ShowUndo{} }, run: showUndo, screen: true},
-		"show.discard":        {args: func() any { return &ShowDiscard{} }, run: showDiscard, screen: true},
+		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true, private: true},
+		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true, private: true},
+		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true, private: true},
+		"show.cue.move":       {args: func() any { return &ShowCueMove{} }, run: showCueMove, screen: true, private: true},
+		"show.cue.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true, private: true},
+		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true, private: true},
+		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true, private: true},
+		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true, private: true},
+		"show.undo":           {args: func() any { return &ShowUndo{} }, run: showUndo, screen: true, private: true},
+		"show.discard":        {args: func() any { return &ShowDiscard{} }, run: showDiscard, screen: true, private: true},
 		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, kept: true},
 		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, kept: true},
 		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, kept: true},
 		"show.put_on":         {args: func() any { return &ShowPutOn{} }, run: showPutOn},
-		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true},
+		"rehearse":            {args: func() any { return &Rehearse{} }, run: rehearse, screen: true, private: true},
 	}
 	for name, cmd := range calCommands() {
 		commandTable[name] = cmd
@@ -207,6 +216,11 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// priv is set for a private command (E-private): x.h is nil, what it
+	// stages is in alsos, and snap is the reading of the house it runs on.
+	priv  bool
+	alsos []func()
+	snap  []stack.Layer
 	// renamed is a cue a show command renames (its show, old and new
 	// names), for the anchors of the session's rehearsal (show.go).
 	renamed *[3]string
@@ -340,14 +354,31 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 
 // do is the command transaction (decision F5a.11).
 func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
-	u.lockCommands()
-	defer u.commands.Unlock()
+	// Every command of a session takes that session's lock first
+	// (session.cmd); a private command takes it alone, every other then
+	// takes the command lock (E-private). So two commands of one session
+	// never run at once; a private command never waits on another
+	// session's commands or makes them wait; and a command waiting for its
+	// session's private command holds nothing anyone else needs.
+	priv := cmd.private && req.Session != ""
+	if req.Session != "" {
+		if s := u.sessions.get(req.Session); s != nil {
+			u.lockSession(s)
+			defer s.cmd.Unlock()
+		} else if priv {
+			return nil, &errNoSession
+		}
+	}
+	if !priv {
+		u.lockCommands()
+		defer u.commands.Unlock()
+	}
 
 	// 1. Admit: the boot first, then the id, then the gate.
 	if req.Boot != "" && req.Boot != u.boot {
 		return nil, &errRestarted
 	}
-	x := &run{u: u, seq: req.Seq, confirm: req.Confirm}
+	x := &run{u: u, seq: req.Seq, confirm: req.Confirm, priv: priv}
 	now := arrived
 	s := u.sessions.anon
 	if req.Session != "" {
@@ -573,6 +604,41 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				notify = x.told
 			}
 		}
+	} else if priv {
+		// A private command (E-private): no house transaction and no house
+		// lock. It runs on one reading of the house (run.house), stages
+		// its changes (run.also), and is committed here: the deadline and
+		// the session's life checked, then what it staged put in place,
+		// all under its session's lock. Nothing it computes holds anything
+		// the frame loop or another session's command needs.
+		x.house()
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					u.log.Error("a command failed before its change was made; nothing changed", "command", name, "panic", p)
+					err = errFailed
+				}
+			}()
+			out, said = run(x, args)
+			if said != nil {
+				return
+			}
+			if hold := u.hooks.committing.Load(); hold != nil {
+				(*hold)(name)
+			}
+			prepare()
+			if len(x.alsos) > 0 {
+				if err = x.guard(); err != nil {
+					return
+				}
+			}
+			if err = u.marks.commit(x.s, life, marksOff, marksOn); err != nil {
+				return
+			}
+			for _, fn := range x.alsos {
+				fn()
+			}
+		}()
 	} else {
 		committed := false
 		guard := func() error {
@@ -770,6 +836,18 @@ func (u *ui) lockCommands() {
 	u.commands.Lock()
 }
 
+// lockSession takes session s's command lock (session.cmd), telling
+// hooks.commandsContended first when it must wait, as lockCommands does.
+func (u *ui) lockSession(s *session) {
+	if s.cmd.TryLock() {
+		return
+	}
+	if f := u.hooks.commandsContended.Load(); f != nil {
+		(*f)()
+	}
+	s.cmd.Lock()
+}
+
 // hooks are a ui's test hooks: set only by tests, each on its own ui, so
 // tests that set them can run side by side. admitted, committing and
 // failAfterCommit run inside a command and may hold it there, as a slow
@@ -795,7 +873,7 @@ type hooks struct {
 	// session is let go of it.
 	detached atomic.Pointer[func(session string)]
 	// commandsContended is told each time a command finds the command
-	// lock held and waits for it.
+	// lock, or its session's (session.cmd), held and waits for it.
 	commandsContended atomic.Pointer[func()]
 	// afterShowWrite and beforeShowUndoWrite are called the moment after
 	// a show command's write returns, and the moment before an undo of a
@@ -821,6 +899,9 @@ type hooks struct {
 	// of the slot's state and its reading of what it builds from (WP19b
 	// review 2, M2).
 	reviewSnapshot atomic.Pointer[func()]
+	// privateBuilding is told when a private command takes the engine it
+	// builds with (run.eng): a test holds its build there (E-private).
+	privateBuilding atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]

@@ -39,8 +39,8 @@ func d32(t *testing.T) (*rig, *clock.Manual, *screen) {
 // recorded reports whether the session holds an ordering record for
 // anything of show key (a value's seq or the show's mark).
 func recorded(sc *screen, key string) bool {
-	sc.r.uiOf().lockCommands()
-	defer sc.r.uiOf().commands.Unlock()
+	sc.sess().cmd.Lock() // what the session's commands hold (E-private)
+	defer sc.sess().cmd.Unlock()
 	for o := range sc.sess().applied {
 		if o == showMark(key) || strings.HasPrefix(o, "show/"+key+"/") {
 			return true
@@ -51,8 +51,8 @@ func recorded(sc *screen, key string) bool {
 
 // markOf is the seq of show key's mark in the session, 0 for none.
 func markOf(sc *screen, key string) uint64 {
-	sc.r.uiOf().lockCommands()
-	defer sc.r.uiOf().commands.Unlock()
+	sc.sess().cmd.Lock() // what the session's commands hold (E-private)
+	defer sc.sess().cmd.Unlock()
 	return sc.sess().applied[showMark(key)]
 }
 

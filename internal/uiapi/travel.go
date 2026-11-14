@@ -660,7 +660,7 @@ func (x *run) tryOnTravel(item, id string, st config.SavedTravel) *ErrorDetail {
 	if !t.has() {
 		return &errNoTryOn
 	}
-	cur := x.u.synced(t, t.load(), x.house())
+	cur := x.u.synced(x.eng(), t, t.load(), x.house())
 	i := cur.find(item)
 	if i < 0 {
 		return &errNoItem
