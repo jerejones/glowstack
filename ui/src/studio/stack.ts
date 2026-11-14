@@ -36,6 +36,8 @@
 
 import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
+import { timeLeft } from '../app/tonight.ts';
+import { clock } from '../words.ts';
 import { rowOf } from '../kit/seeThrough.ts';
 import { changing } from './tryEdit.ts';
 
@@ -200,13 +202,14 @@ export function sheerOf(values: Readonly<Record<string, unknown>> | null | undef
   return rowOf(blend, opacity, { leavesGaps: gaps }) !== 'off';
 }
 
-/** minutesLeft is "9 min left" for a look that takes itself off, from now. */
+/**
+ * minutesLeft is "9 min left" for a look that takes itself off, from now: the phone's one function (tonight.ts
+ * timeLeft), so a ten-minute look never starts at "11 min left" (S14: the stack rounded up, on a clock up to half a
+ * minute old). now is the server's time (serverClock.ts), at most ten seconds old (Studio.tsx).
+ */
 export function minutesLeft(until: string | null, now: number): string | null {
-  if (!until) return null;
-  const ms = Date.parse(until) - now;
-  if (!(ms > 0)) return null;
-  const min = Math.ceil(ms / 60000);
-  return min >= 120 ? `${Math.round(min / 60)} h left` : `${min} min left`;
+  if (!until || !(Date.parse(until) - now > 0)) return null;
+  return timeLeft(until, now, (ms) => clock(ms));
 }
 
 export interface Inputs {

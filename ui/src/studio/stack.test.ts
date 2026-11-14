@@ -128,6 +128,10 @@ test('minutes left, the strip’s column, and the pills', () => {
   assert.equal(minutesLeft(null, 0), null);
   assert.equal(minutesLeft(new Date(9 * 60000 - 1).toISOString(), 0), '9 min left');
   assert.equal(minutesLeft(new Date(-1).toISOString(), 0), null);
+  // S14: ten minutes asked, read ten seconds late on a clock that is itself a little behind the server's: never 11.
+  assert.equal(minutesLeft(new Date(600_000).toISOString(), -10_000), '10 min left');
+  assert.equal(minutesLeft(new Date(600_000).toISOString(), 0), '10 min left');
+  assert.equal(minutesLeft(new Date(3_600_000).toISOString(), -10_000), '1 h left');
   const { cols } = columnsOf(site);
   assert.equal(columnOfStrip(cols, 3), 4);
   assert.equal(columnOfStrip(cols, 9), -1);

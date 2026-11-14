@@ -46,6 +46,7 @@ import { addTryOn, leave, lockedFor, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
+import { serverNow } from '../api/serverClock.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
@@ -105,7 +106,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  // The server's time, for what is left of a look's time (S14): ten seconds old at most, so it never says more than asked.
+  const [now, setNow] = useState(() => serverNow());
   const dimmers = useTopic('dimmers');
   const undo = useUndo();
   const slot = useContext(BarSlot);
@@ -126,7 +128,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, [lights.live]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => setNow(serverNow()), 10_000);
     return () => clearInterval(t);
   }, []);
 
