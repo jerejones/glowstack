@@ -35,6 +35,7 @@ import { navigate } from '../../app/router.ts';
 import { store } from '../../api/store.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
+import { setUnit, useUnit } from './unit.ts';
 import {
   answers, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
   progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
@@ -560,7 +561,7 @@ export function AnswerButton({ a, shell, busy = false, error, onPress, demo, dis
 /** noBack: the line is drawn outside a point's subject (wall photo mode), so a pass's Back is not offered there. */
 export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: number; shell: Shell; noBack?: boolean }) {
   const acts = useSessionActs();
-  const [unit] = useState<LengthUnit>(() => storedUnit()); // a gap's length in this device's unit (WS37)
+  const unit = useUnit(); // a gap's length in this device's unit, followed (WS37; FX3b review 1, S2)
   const d = doneLine(s, unit);
   const undo = useOutcome();
   const keep = useOutcome();
@@ -644,18 +645,14 @@ export function Stand({ s, site }: { s: Session; site: Site | null }) {
 export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; problems?: ReactNode }) {
   const acts = useCalActs();
   const g = s.gap!;
-  const [unit, setUnit] = useState<LengthUnit>(() => storedUnit());
+  const unit = useUnit();
   const [len, setLen] = useState(g.length);
   const [typing, setTyping] = useState(false);
   const says = gapSays(s, unit, len);
   const main = useOutcome();
   const back = useOutcome();
   const other = useOutcome();
-  const swap = () => {
-    const u: LengthUnit = unit === 'ft' ? 'm' : 'ft';
-    setUnit(u);
-    storeUnit(u);
-  };
+  const swap = () => setUnit(unit === 'ft' ? 'm' : 'ft');
   const lim: PadLimits = { lo: 0.01, hi: 100, loReason: null, hiReason: null };
   const steps = (dir: 1 | -1, big: boolean) => setLen((x) => Math.min(lim.hi, Math.max(lim.lo, gapStep(x, unit, dir, big))));
   return (
@@ -746,34 +743,6 @@ function LengthButton({ words, name, n, dir, onStep, shell, big }: { words: stri
       </span>
     </Guarded>
   );
-}
-
-const UNIT_KEY = 'glowstack.calibrate.unit';
-
-/** The unit a gap is shown in first: what this device chose last, else feet and inches where the region uses them. */
-function storedUnit(): LengthUnit {
-  try {
-    const v = localStorage.getItem(UNIT_KEY);
-    if (v === 'ft' || v === 'm') return v;
-  } catch {
-    // no storage: the region decides
-  }
-  const region = (() => {
-    try {
-      return new Intl.Locale(navigator.language).maximize().region;
-    } catch {
-      return undefined;
-    }
-  })();
-  return region === 'US' || region === 'LR' || region === 'MM' || region === undefined ? 'ft' : 'm';
-}
-
-function storeUnit(u: LengthUnit): void {
-  try {
-    localStorage.setItem(UNIT_KEY, u);
-  } catch {
-    // the choice holds for this visit
-  }
 }
 
 /** Wall photo mode's controls: the scope, the brightness, the strips lit, and "Turn the blocks off". */

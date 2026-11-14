@@ -1106,6 +1106,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.ok(Math.abs(sentMeters - readLength(typed, 'ft').value) < 0.0005, `Try again sends the length typed: ${retries[0].length} for ${typed}`);
         await within(phone.page, 'the line that says the gap was saved, with its Undo', phone.page.locator('[data-done]', { hasText: 'saved as' }).waitFor());
         await within(phone.page, 'its Undo', phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).waitFor());
+        const savedLine = await phone.page.locator('[data-done]').first().innerText();
+        assert.match(savedLine, /saved as \d+\.\d\d m\b/, `the saved line in the unit chosen: ${savedLine}`);
+        assert.doesNotMatch(savedLine, / ft\b| in\b/, 'not in the unit before');
+        const undoName = await phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
+        assert.match(undoName ?? '', /saved as \d+\.\d\d m\b/, `Undo's words in the unit chosen: ${undoName}`);
         if (await phone.page.locator('[data-calibrate="strips"]').count()) {
           await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
         }
