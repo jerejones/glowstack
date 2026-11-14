@@ -5952,7 +5952,12 @@ map and `/api/v1/` unchanged.
   rarely what fires. Each run prints each file's longest gap between
   advancements. Every process of a file carries its lane's token in its
   environment (`/proc` on Linux), so one detached or reparented is still
-  found.
+  found, and a signal goes only to a process that carries it when it is
+  sent (a pid reused since is left alone; the gap between that read and
+  the `kill()` itself remains). Each file has one cleanup, awaited by its
+  lane whether or not its test runner closes: if anything of it is still
+  alive after SIGKILL, no further file starts, nothing is recorded, and
+  the run says the slot is **NOT CLEAN**, naming the survivors.
   Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or
