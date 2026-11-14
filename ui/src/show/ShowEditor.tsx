@@ -62,7 +62,7 @@ import { LooksPanel } from '../studio/LooksPanel.tsx';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
-import { actAt, showTime } from './playhead.ts';
+import { actAt, msToEnd, showTime } from './playhead.ts';
 import { baseOf, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
@@ -454,7 +454,19 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       heldAt.current = showTime(d.clock, d.length, d.loop, now());
     }
   }, [linkLive, now]);
-  const playing = clock.playing;
+  // At the end of a show that does not loop the clock still runs, held there: the transport offers Play, which starts
+  // the show again (FX4, T56). Told when the line reaches the end, from the server's clock as last said.
+  const [ended, setEnded] = useState(false);
+  const endLength = mineSlot?.length ?? draft.length;
+  useEffect(() => {
+    const ms = msToEnd(clock, endLength, draft.loop, now());
+    setEnded(ms === 0);
+    if (!ms) return;
+    const t = setTimeout(() => setEnded(true), ms);
+    return () => clearTimeout(t);
+  }, [clock, endLength, draft.loop, now]);
+  const playing = clock.playing && !ended;
+  const playOrPause = () => presses.transport(ended ? { at: 0, play: true } : { play: !playing });
 
   // A show's own length, as this screen draws it (its changes here, else the library's).
   const showLength = useCallback((sid: string): number | null => viewOf(sid)?.length ?? library?.shows?.find((s) => s.id === sid)?.length ?? null, [viewOf, library]);
@@ -557,7 +569,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0, typing: !!document.activeElement?.closest('[data-typing]') }),
     {
       play: () => {
-        if (reason === null && !draft.problem) void presses.transport({ play: !playing });
+        if (reason === null && !draft.problem) void playOrPause();
       },
       undo: () => {
         // Ctrl Z: the step offered for the show the editor was opened for, as this render has it (decision 35).
@@ -621,7 +633,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <div className={styles.below}>
           <div className={styles.transport} data-transport>
             <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: -1 })} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ play: !playing })} />
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void playOrPause()} />
             <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: 1 })} />
             <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
             {/* The transport's one reason, when it cannot move (no cues yet, the link lost): said once, not under each control. */}

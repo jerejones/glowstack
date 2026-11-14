@@ -4508,6 +4508,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Control+Enter');
       assert.deepEqual(names(from), ['rehearse', 'rehearse']);
       assert.equal((await view('almanac')).draft, false, 'rehearsing makes no copy');
+      // FX4, T56: at the end of a show that holds, the transport offers Play, which starts the show again. Sought to its
+      // very end and played there, it is at its end at once (nothing waits on the clock).
+      {
+        const len = (await view('almanac')).length;
+        await page.locator('[data-playhead]').focus();
+        // Each step from where the last one landed: a press reads the moment the page has, so it waits for the answer.
+        for (let i = 0; i <= Math.ceil(len / 10); i++) {
+          const was = (await rehearsal()).clock.at;
+          if (was >= len - 1e-6) break;
+          await page.keyboard.press('Shift+ArrowRight');
+          await within(page, `a step on from ${was}`, page.waitForFunction((w) => window.glowstack.mine()?.rehearsal?.clock.at !== w, was, { timeout: 0 }));
+        }
+        assert.ok((await rehearsal()).clock.at >= len - 1e-6, 'sought to the end');
+        await page.keyboard.press('Space');
+        await within(page, 'playing, held at its end', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === true, null, { timeout: 0 }));
+        const playBtn = page.locator('[data-transport]').getByRole('button', { name: 'Play', exact: true });
+        await within(page, 'the button says Play at the end', playBtn.waitFor({ timeout: 0 }));
+        from = sent.length;
+        await playBtn.click();
+        await within(page, 'started again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.at < 1, null, { timeout: 0 }));
+        assert.deepEqual([names(from), sent.at(-1).body.at, sent.at(-1).body.play], [['rehearse'], 0, true], 'Play at the end starts the show again');
+        await page.keyboard.press('Space');
+        await within(page, 'paused again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false, null, { timeout: 0 }));
+        // What the playhead's steps brought into view, put back for the reads below.
+        await page.evaluate(() => { for (const el of document.querySelectorAll('[data-timeline], [data-timeline] *')) if (el.scrollLeft || el.scrollTop) { el.scrollLeft = 0; el.scrollTop = 0; } });
+      }
 
       // A drag as the first change: one command, naming the show and the base shown, and it makes the draft.
       from = sent.length;
