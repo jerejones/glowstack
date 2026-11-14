@@ -5339,6 +5339,18 @@ pages draw them.
   sender counts a frame still being sent when the next was ready as late
   for that controller (`Stats.Late`); the health topic carries both, and
   late frames this hour by controller.
+- **W5b.3. A controller's last figures are kept at every round of checks**
+  (T-power). The health topic's last figures for a controller that stops
+  answering (Power's "then") are those of its last check that answered,
+  kept by the once-a-second sample and at the end of every round of
+  checks (`output.RoundWatcher`), before that round's asks are answered;
+  a controller found down by the check after one that answered, with no
+  sample between, still has them. Only a newer answered check replaces what is
+  kept, and every reading is taken under the model's lock. A watcher
+  registered during a round is told at that round's end, and one
+  registered between rounds is told at once of the last finished round
+  while no round's checks run, so the UI's registration, which starts
+  beside the monitor, misses no answered round (T-power review 1).
 - **W6b.1. A moved path is this screen's draft on the server.**
   `travel.draft {travel, def}` (private, through the page's one sender,
   `paths/usePathSender.ts`, under the path's subject) sets it whole; the
@@ -5497,10 +5509,42 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   subject); Move up and Move down are its completed changes. The lists are
   inside `WholeList`: another hand's reorder while a drag or a field is
   live ends it and draws the list from the server, sending nothing.
-- **WP18.2a. Until K2d, no reorder is offered** (review 1, M4; decision 34):
-  `places.ts`'s `REORDER` is off, so neither the grips nor Move up / Move
-  down are drawn. Decision 34 replaces `WholeList`'s contract with the
-  server's word of who changed a list; the move's code waits for it.
+- **WP18.2a. The reorder is offered again since K2d, behind the site
+  document's fence** (WP18c; review 1, M4; decision 34). Off from review 1
+  until K2d gave `WholeList` the server's word of who changed a list; now
+  `REORDER` is on. The tree is drawn from the site document, fetched after
+  the server's notice, so for a moment after another hand's write of an
+  order shown here the tree still shows the old one. `DeskPlaces` notes
+  such a notice (`foreign` over `treeThings`) with the generation shown;
+  while the server is past it and no newer document is drawn
+  (`fencedWhile`), the grips are off and Move up / Move down are disabled
+  with the reason (`FENCED`). In the render that draws the newer document
+  the fence lifts and every list remounts (`RowList` keyed by the
+  epoch), so nothing pressed on the old tree lives on and the landing
+  line goes with it. Drafts (a rename, other names) and the rename's
+  keyboard are the page's, so they outlive it. The server's `expect`
+  still refuses a move that names a stale order.
+  - The groups' list watches each group's existence and every property
+    of it (`group:<id>` and `group:<id>/*`): a change of a group's places
+    is listed as `group:<id>/places` and a rename as `group:<id>/name`,
+    neither as the bare existence (WP18c review 1, M2).
+    `internal/uiapi/wp18c_test.go` keeps what the real group commands
+    list in `ui/src/workshop/testdata/group-touches.json`, which
+    `places.test.ts` reads.
+  - The fence holds while the server is past the document shown,
+    whichever document is drawn meanwhile, so an older request's answer
+    lifts nothing. Places reads the document with `useSiteLoad`, which
+    says a failed request and offers Read them again, a new request
+    replacing the one that failed or never answered (review 1, M3).
+  - The epoch keys the rows inside `WholeList`, not `WholeList`, so its
+    focus memory lives on, and the tree keeps its own (`useTreeFocus`):
+    a control removed by a remount gets the keyboard back on the same
+    control of the same row or group editor, caret included; focus
+    outside the tree is never taken (review 1, M4).
+  - Move up and Move down from the keys go by the kit's own path for a
+    `Menu`'s line (K2f: the line acts on its key's own down, bound to the
+    line and the action the key went down on); WP18c's change to the
+    guard was withdrawn for it (review 1, M1).
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen

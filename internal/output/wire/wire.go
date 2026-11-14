@@ -167,6 +167,10 @@ func (o *Outputs) Run(ctx context.Context) error { return o.monitor.Run(ctx) }
 // the network.
 func (o *Outputs) CheckNow() <-chan struct{} { return o.monitor.CheckNow() }
 
+// OnRound implements output.RoundWatcher: fn is told after every round of
+// the controllers' health checks (health.Monitor.OnRound).
+func (o *Outputs) OnRound(fn func()) { o.monitor.OnRound(fn) }
+
 // Controller is one controller's health and traffic, as the control API
 // reports it.
 type Controller = output.ControllerHealth

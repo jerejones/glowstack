@@ -34,6 +34,12 @@ type ControllerHealth struct {
 	ErrorAt       time.Time `json:"last_send_error_at,omitzero"`
 }
 
+// RoundWatcher is implemented by a sink whose controller health comes in
+// rounds of checks: fn is told after each round, its results in Health.
+type RoundWatcher interface {
+	OnRound(fn func())
+}
+
 // HealthReporter is implemented by a sink or stage with controller health.
 // Reports may contain only monitored controllers; the API fills in the rest.
 type HealthReporter interface {
