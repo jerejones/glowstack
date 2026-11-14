@@ -8,15 +8,15 @@
 // directions: what must count as a change, and what may not. Runs without
 // a browser, from scripts/check.sh.
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, carries, inFlight, IO, keep, lanes, LANE_ENV, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1091,56 +1091,273 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
   }
 });
 
-test('the lanes count completed operations, not output: silent work that completes is left alone, a stuck file that talks is ended, and every process of a file is gone before the lane goes on (review 2, M3 and M4)', { timeout: 90_000 }, async () => {
-  // WP20: a browser case awaited a loop that never ended and held the machine's one end-to-end slot for 19 minutes.
+// A clock the test moves (review 4, M1): the watchdog polls and reads the time only when the test ticks it, so
+// progress and expiry come in the order the test chooses, whatever the machine's scheduling.
+function testClock() {
+  let t = 0;
+  const polls = new Set();
+  return {
+    now: () => t,
+    every: (fn) => {
+      polls.add(fn);
+      return { stop: () => polls.delete(fn) };
+    },
+    tick(ms) {
+      t += ms;
+      for (const fn of [...polls]) fn();
+    },
+    get watching() {
+      return polls.size;
+    },
+  };
+}
+// until polls a condition of files a fixture writes (its readiness, its checkpoints): no timing is asserted; the
+// test's own timeout is the only bound.
+const until = async (ok) => {
+  while (!ok()) await new Promise((r) => setTimeout(r, 20));
+};
+const lines = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
+
+test('the watchdog is a ceiling: a file it ends is stalled, naming what was in flight, what was active and what last finished; advancement is what counts, not output or a repetition (review 2, M3 and M4; review 3, M2; review 4, M1)', { timeout: 120_000 }, async () => {
   const repo = join(import.meta.dirname, '../../..');
   const dir = mkdtempSync(join(tmpdir(), 'select-stall-'));
-  const progress = JSON.stringify(join(import.meta.dirname, '../progress.mjs'));
+  const progressMjs = JSON.stringify(join(import.meta.dirname, '../progress.mjs'));
+  const STALL = 1000;
   let resistant = null;
   try {
+    // A fixture: ready(name) writes its readiness file; go(name) waits for the test's.
     const write = (name, body) => {
-      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { checkpoint } from ${progress};\n` + body);
+      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { begin, checkpoint } from ${progressMjs};\nimport { existsSync, writeFileSync } from 'node:fs';\nconst ready = (n) => writeFileSync(${JSON.stringify(dir)} + '/' + n, '');\nconst go = async (n) => { while (!existsSync(${JSON.stringify(dir)} + '/' + n)) await new Promise((r) => setTimeout(r, 10)); };\n` + body);
       return relative(repo, join(dir, name));
     };
-    // The reviewer's probe's silent finite work, 2.5 s in all against a 1.2 s bound, reported as the operations it is
-    // made of (each a quarter second): no byte of output.
-    const silent = write('silent.test.mjs', "test('finite correct silent work', async () => {\n  for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 250)); checkpoint(`step ${i}`); }\n});");
-    // Stuck, and talking all the while: output is not progress.
-    const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 100);\n  await new Promise(() => {});\n});");
-    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
-    // Stuck, with a descendant that ignores SIGTERM, detached into its own process group, its output ignored: it
-    // outlives its parent, and the lane is not done until it is gone.
-    const pidFile = join(dir, 'resistant.pid');
-    const leak = write('leak.test.mjs', `import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\ntest('silent with a child that ignores TERM', async () => {\n  const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });\n  p.unref();\n  writeFileSync(${JSON.stringify(pidFile)}, String(p.pid));\n  setInterval(() => {}, 1000);\n  await new Promise(() => {});\n});`);
-    const results = join(dir, 'results.jsonl');
     const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
-    const printed = [];
-    const t0 = Date.now();
-    const files = [silent, noisy, stuck, leak];
-    const { worst, launched } = await lanes(files, 2, envOf, results, (b) => printed.push(String(b)), { stall: 1200, grace: 800 });
-    assert.ok(Date.now() - t0 < 30_000, 'the stuck files were ended, not waited out');
-    assert.equal(worst, 1, 'a stalled file is a failure, not an interruption');
-    assert.deepEqual(launched.get(silent), { code: 0, signal: null, gap: launched.get(silent).gap }, 'silent work that completes operations is left alone');
-    assert.ok(launched.get(silent).gap <= 1, 'its longest gap is an operation\'s');
-    assert.deepEqual(launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
-    assert.deepEqual(launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
-    assert.equal(launched.get(stuck).stalled.last, 'the page loaded', 'and what it last finished');
-    assert.ok(launched.get(leak).stalled, `the leaking file stalled: ${JSON.stringify(launched.get(leak))} ${printed.join('').slice(-600)}`);
+    // One file, its own lanes and its own clock; drive(clock, progress) moves the clock as the scenario needs.
+    const run = async (name, f, drive) => {
+      const clock = testClock();
+      const results = join(dir, `${name}.jsonl`);
+      const printed = [];
+      const ran = lanes([f], 1, envOf, results, (b) => printed.push(String(b)), { stall: STALL, grace: 500, clock });
+      await until(() => clock.watching > 0);
+      await drive(clock, results + '.0.progress');
+      const out = await ran;
+      return { ...out, printed: printed.join(''), results };
+    };
+    const at = (name) => existsSync(join(dir, name));
+    // Expiry, in a known order: the test named is taken up on the reporter's record (its own advancement), the clock
+    // registers that, and only then passes the ceiling with nothing more done.
+    const expire = async (clock, progress, test) => {
+      const out = progress.replace(/\.progress$/, '');
+      await until(() => lines(out).some((l) => l.includes('"type":"test:dequeue"') && l.includes(JSON.stringify(test))));
+      clock.tick(1);
+      clock.tick(STALL + 1);
+    };
+
+    // Review 2's original case: one correct operation with no checkpoint inside it. In flight (it said it is ready),
+    // the clock passes the ceiling: stalled, as the ruling says, since it cannot be told from a hang before then.
+    const single = write('single.test.mjs', "test('finite correct silent work', async () => { ready('single.ready'); await go('single.go'); });");
+    const a = await run('single', single, async (clock, progress) => {
+      await until(() => at('single.ready'));
+      await expire(clock, progress, 'finite correct silent work');
+    });
+    assert.deepEqual(a.launched.get(single).stalled?.inFlight, ['finite correct silent work'], 'one operation with no checkpoint inside it: stalled at the ceiling');
+    assert.equal(a.launched.get(single).stalled.active, null, 'no operation of the harness was active');
+
+    // The same work, divided: each step's finish is on record before the clock moves on, by less than the ceiling.
+    const divided = write('divided.test.mjs', "test('finite correct silent work, in steps', async () => {\n  for (let i = 0; i < 5; i++) { await go(`step${i}.go`); checkpoint(`step ${i}`); }\n});");
+    const b = await run('divided', divided, async (clock, progress) => {
+      for (let i = 0; i < 5; i++) {
+        writeFileSync(join(dir, `step${i}.go`), '');
+        await until(() => lines(progress).length > i);
+        clock.tick(STALL * 0.9);
+      }
+    });
+    assert.deepEqual(b.launched.get(divided), { code: 0, signal: null, gap: b.launched.get(divided).gap }, 'divided into operations, each within the ceiling: left alone');
+
+    // Stuck and talking: output is not progress.
+    const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 20);\n  ready('noisy.ready');\n  await new Promise(() => {});\n});");
+    const c = await run('noisy', noisy, async (clock, progress) => {
+      await until(() => at('noisy.ready'));
+      await expire(clock, progress, 'logs while it waits on nothing');
+    });
+    assert.deepEqual(c.launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
+
+    // A loop on what is already true: its first finish counts, its repetitions do not.
+    const loop = write('loop.test.mjs', "test('waits on the same true thing again and again', async () => {\n  while (!existsSync(" + JSON.stringify(join(dir, 'loop.go')) + ")) { await new Promise((r) => setTimeout(r, 10)); checkpoint('the same true prerequisite'); }\n});");
+    const d = await run('loop', loop, async (clock, progress) => {
+      const out = progress.replace(/\.progress$/, '');
+      await until(() => lines(progress).length >= 1 && lines(out).some((l) => l.includes('"type":"test:dequeue"') && l.includes('waits on the same true thing')));
+      clock.tick(1); // its first finish, and its test taken up: advancement
+      const seen = lines(progress).length;
+      await until(() => lines(progress).length >= seen + 3); // it goes on repeating it, between two polls
+      clock.tick(STALL + 1);
+      writeFileSync(join(dir, 'loop.go'), ''); // and may now end: by then a repetition must not have renewed it
+    });
+    assert.deepEqual(d.launched.get(loop).stalled?.inFlight, ['waits on the same true thing again and again'], 'a repetition is not advancement');
+
+    // A stuck suite: its active operation and its last finished one, each with its line.
+    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { begin('the answer to a held change'); setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
+    const e = await run('stuck', stuck, async (clock, progress) => {
+      await until(() => lines(progress).some((l) => l.includes('"begin"')));
+      await expire(clock, progress, 'waits for an end');
+    });
+    assert.deepEqual(e.launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
+    assert.match(e.launched.get(stuck).stalled.active, /^the answer to a held change \(.*stuck\.test\.mjs:8\)$/, 'what was active, and where');
+    assert.match(e.launched.get(stuck).stalled.last, /^the page loaded \(.*stuck\.test\.mjs:7\)$/, 'and what last finished');
+    assert.match(e.printed, /stuck\.test\.mjs stalled: no advancement for \d+ s \(the watchdog's ceiling\) with "the editor" › "waits for an end" in flight; active: "the answer to a held change \(.*\)"; last finished: "the page loaded \(.*\)". Ended; diagnose it as a failure, never run it again blind/);
+    const acc = account(readFileSync(e.results, 'utf8'), [stuck], { launched: e.launched });
+    assert.deepEqual([acc.passed, acc.problems, acc.stalled.length], [[], [], 1], 'a stall is neither a pass nor a failure');
+
+    // The one real-process cleanup: a descendant that ignores SIGTERM, detached into its own group, its output
+    // ignored. Its readiness is its pid on file; its exit is checked once the lane has returned.
+    const pidFile = join(dir, 'resistant.pid');
+    const leak = write('leak.test.mjs', `import { spawn } from 'node:child_process';\ntest('silent with a child that ignores TERM', async () => {\n  const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });\n  p.unref();\n  writeFileSync(${JSON.stringify(pidFile)}, String(p.pid));\n  setInterval(() => {}, 1000);\n  await new Promise(() => {});\n});`);
+    const g = await run('leak', leak, async (clock, progress) => {
+      await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '');
+      await expire(clock, progress, 'silent with a child that ignores TERM');
+    });
     resistant = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(g.launched.get(leak).stalled, 'the leaking file stalled');
     let alive = true;
     try { process.kill(resistant, 0); } catch { alive = false; }
     assert.equal(alive, false, 'the child that ignored SIGTERM is gone when the lane returns');
-    assert.equal(launched.get(leak).alive, undefined, 'none left alive after SIGKILL');
-    assert.match(printed.join(''), /stuck\.test\.mjs made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/);
-    const { passed: ok, problems } = account(readFileSync(results, 'utf8'), files, { launched });
-    assert.deepEqual(ok, [silent]);
-    assert.ok(problems.some((p) => /noisy: made no progress for \d+ s with "logs while it waits on nothing" in flight; ended it/.test(p)), problems.join('\n'));
-    assert.ok(problems.some((p) => /stuck: made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/.test(p)), problems.join('\n'));
   } finally {
-    if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {}
+    if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {} // the one this test's fixture started, by its recorded pid
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(STALL_MS, 300_000);
+});
+
+test('a lane whose file left anything alive takes no further file, and says the slot is not clean; a runner that never closes is waited for to a bound (review 3, M3)', { timeout: 90_000 }, async () => {
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-unclean-'));
+  const real = [];
+  try {
+    const write = (name, body) => {
+      writeFileSync(join(dir, name), "import { test } from 'node:test';\n" + body);
+      return relative(repo, join(dir, name));
+    };
+    const first = write('first.test.mjs', "test('runs', () => {});");
+    const second = write('second.test.mjs', "test('runs', () => {});");
+    const results = join(dir, 'results.jsonl');
+    const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
+    // A survivor after close: the first file's token owns, besides its real processes, one modeled process that no
+    // signal ends (as one in uninterruptible sleep). Nothing of the OS is touched for it.
+    const GHOST = 987654321;
+    let firstToken = null;
+    const io = {
+      owned: (token, pid) => {
+        firstToken ??= token;
+        return [...PROCESS_IO.owned(token, pid), ...(token === firstToken ? [GHOST] : [])];
+      },
+      alive: (pid) => pid === GHOST || PROCESS_IO.alive(pid),
+      kill: (pid, sig) => pid !== GHOST && PROCESS_IO.kill(pid, sig),
+    };
+    const a = await lanes([first, second], 1, envOf, results, () => {}, { io, grace: 200 });
+    assert.deepEqual(a.unclean, { file: first, alive: [GHOST] }, 'the survivor named, with its file');
+    assert.deepEqual(a.unstarted, [second], 'the second file never started');
+    assert.equal(a.launched.has(second), false);
+    assert.deepEqual(a.launched.get(first).alive, [GHOST]);
+
+    // A test runner that never closes: a stuck file, and nothing it owns answers a signal (the lanes' signals go
+    // nowhere), so its runner stays alive. The lane ends anyway, at its bounds, naming what is alive.
+    const stuck = write('stuck.test.mjs', "test('waits', async () => { setInterval(() => {}, 1000); await new Promise(() => {}); });");
+    const deaf = { ...PROCESS_IO, kill: () => {} };
+    const b = await lanes([stuck, second], 1, envOf, join(dir, 'r2.jsonl'), () => {}, { io: deaf, stall: 800, grace: 200, closeMs: 300 });
+    real.push(...(b.unclean?.alive ?? []));
+    assert.equal(b.launched.get(stuck).unclosed, true, 'its runner did not close');
+    assert.ok(b.launched.get(stuck).stalled, 'it stalled first');
+    assert.ok(b.unclean && b.unclean.file === stuck && b.unclean.alive.length >= 1, `what is alive, named: ${JSON.stringify(b.unclean)}`);
+    assert.deepEqual(b.unstarted, [second]);
+  } finally {
+    for (const pid of real) try { process.kill(pid, 'SIGKILL'); } catch {} // the processes this test kept alive, by the pids it recorded
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('on NOT CLEAN the runner process itself reports and exits, with its survivors still alive (review 4, M2)', { timeout: 60_000 }, async (t) => {
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-outer-'));
+  let survivors = [];
+  try {
+    const stuck = relative(repo, join(dir, 'stuck.test.mjs'));
+    writeFileSync(join(dir, 'stuck.test.mjs'), "import { test } from 'node:test';\ntest('waits', async () => { setInterval(() => {}, 1000); await new Promise(() => {}); });");
+    // The outer process: a lane whose file's processes answer no signal (a runner that never closes), reported as
+    // main reports it, with its exit code set and nothing more to do: it must end by itself.
+    writeFileSync(join(dir, 'driver.mjs'), `import { lanes, PROCESS_IO, uncleanWords } from ${JSON.stringify(join(import.meta.dirname, 'run.mjs'))};
+const deaf = { ...PROCESS_IO, kill: () => {} };
+const r = await lanes([${JSON.stringify(stuck)}], 1, () => ({ PATH: process.env.PATH, HOME: process.env.HOME }), ${JSON.stringify(join(dir, 'r.jsonl'))}, () => {}, { io: deaf, stall: 500, grace: 100, closeMs: 200 });
+if (r.unclean) {
+  console.log(uncleanWords(r.unclean, r.unstarted));
+  process.exitCode = 4;
+}
+`);
+    const outer = spawn(process.execPath, [join(dir, 'driver.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let said = '';
+    outer.stdout.on('data', (c) => (said += c));
+    outer.stderr.on('data', (c) => (said += c));
+    const named = () => /NOT CLEAN: .* \(pids ([\d, ]+)\)/.exec(said)?.[1].split(', ').map(Number) ?? [];
+    // Should it never exit (the failure this test is for), the test's own timeout ends it, and what it named, by pid.
+    t.signal.addEventListener('abort', () => {
+      for (const pid of [outer.pid, ...named()]) try { process.kill(pid, 'SIGKILL'); } catch {}
+    });
+    const code = await new Promise((ok) => outer.on('exit', ok));
+    survivors = named();
+    assert.equal(code, 4, `the runner exited 4 by itself: ${said}`);
+    assert.ok(survivors.length >= 1, `its survivors named: ${said}`);
+    let alive = 0;
+    for (const pid of survivors) try { process.kill(pid, 0); alive++; } catch {}
+    assert.equal(alive, survivors.length, 'and they were alive when it exited: nothing implied they died');
+  } finally {
+    for (const pid of survivors) try { process.kill(pid, 'SIGKILL'); } catch {} // the survivors, by the pids the run named, only after it exited
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a signal goes only to a process that carries the file\'s token when it is sent (review 3, S2)', { timeout: 30_000 }, async () => {
+  const sleeper = (env) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
+  const token = `test.${process.pid}.${Date.now()}`;
+  const mine = sleeper({ [LANE_ENV]: token });
+  const other = sleeper({}); // stands for a pid reused by another check's process
+  const pids = [mine.pid, other.pid];
+  try {
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(carries(token, mine.pid), true);
+    assert.equal(carries(token, other.pid), false, 'another process does not carry it');
+    assert.equal(carries('another token', mine.pid), false);
+    const gone = (p) => new Promise((ok) => p.once('exit', () => ok(true)));
+    PROCESS_IO.kill(other.pid, 'SIGTERM', token);
+    assert.equal(await Promise.race([gone(other), new Promise((ok) => setTimeout(() => ok(false), 500))]), false, 'left alone');
+    PROCESS_IO.kill(mine.pid, 'SIGTERM', token);
+    assert.equal(await Promise.race([gone(mine), new Promise((ok) => setTimeout(() => ok(false), 5000))]), true, 'its own process, ended');
+  } finally {
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {} // the two this test started, by the pids it recorded
+  }
+});
+
+test('a finished page load is not left active, nor a failed one: an operation is closed by its own identity (review 4, S1)', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'select-goto-'));
+  try {
+    const prog = join(dir, 'p');
+    // The real goto, in a process with a progress file, on a page whose load succeeds and one whose load fails.
+    writeFileSync(join(dir, 'drive.mjs'), `import { goto } from ${JSON.stringify(join(import.meta.dirname, '../navigate.mjs'))};
+import { begin, checkpoint } from ${JSON.stringify(join(import.meta.dirname, '../progress.mjs'))};
+await goto({ goto: async () => 'ok' }, 'http://192.0.2.1/v2/');
+await goto({ goto: async () => { throw new Error('no'); } }, 'http://192.0.2.1/v2/gone').catch(() => {});
+const a = begin('the same name'); const b = begin('the same name'); checkpoint('the same name', a);
+`);
+    const r = spawnSync(process.execPath, [join(dir, 'drive.mjs')], { env: { PATH: process.env.PATH, GLOWSTACK_E2E_PROGRESS: prog }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const recs = readFileSync(prog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(recs.map((x) => x.kind), ['begin', 'done', 'begin', 'fail', 'begin', 'begin', 'done']);
+    assert.equal(recs[0].id, recs[1].id, 'the load and its finish share one identity, whatever their words');
+    const loads = progressOf(readFileSync(prog, 'utf8').split('\n').filter(Boolean).slice(0, 4).join('\n'));
+    assert.equal(loads.active, null, 'neither page load is left active, the failed one included');
+    assert.match(loads.last, /^loaded http:\/\/192\.0\.2\.1\/v2\/ /, 'the last finished is the load that finished');
+    // Of the two begun under one name, the one finished is closed and the other is still active.
+    assert.match(progressOf(readFileSync(prog, 'utf8')).active, /^the same name /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('operations counts the reporter\'s tests taken up and finished and the checkpoints, and no other line', () => {
@@ -1150,6 +1367,10 @@ test('operations counts the reporter\'s tests taken up and finished and the chec
     writeFileSync(out, ['{"type":"test:dequeue","name":"a"}', '{"type":"test:pass","name":"a"}', '{"type":"test:complete","name":"a"}', '{"type":"test:diagnostic","message":"x"}', ''].join('\n'));
     writeFileSync(prog, '{"what":"one"}\n{"what":"two"}\n');
     assert.equal(operations(out, prog), 4);
+    // Advancement: each name from each place once; a begin is not a finish.
+    writeFileSync(prog, ['{"kind":"done","what":"x","where":"a:1"}', '{"kind":"done","what":"x","where":"a:1"}', '{"kind":"done","what":"x","where":"a:2"}', '{"kind":"begin","what":"y","where":"a:3"}', ''].join('\n'));
+    assert.equal(operations(out, prog), 2 + 2);
+    assert.deepEqual(progressOf(readFileSync(prog, 'utf8')), { active: 'y (a:3)', last: 'x (a:2)' });
     assert.equal(operations(join(dir, 'none'), join(dir, 'none2')), 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1178,6 +1399,11 @@ test('the sweep passes only if it measured every route it had to, and a full run
   assert.match(ok(lines(null), {}).problems.join(), /reported its routes 0 times/);
   assert.match(ok(lines({ ...all, measured: ['/v2/'] }), {}).problems.join(), /measured no screen of \/v2\/kit, \/v2\/looks/);
   assert.match(ok(lines(all), { traced: ['/v2/', '/v2/kit'] }).problems.join(), /no traced page was on \/v2\/looks/);
+  // A route with a fragment (the Schedule's fixed now, #now=; WP18b) is traced as the page it loads.
+  const fixed = ['/v2/', '/v2/workshop/schedule', '/v2/workshop/schedule#now=sunset'];
+  const pinned = { listed: fixed, routes: fixed, measured: fixed };
+  assert.deepEqual(ok(lines(pinned), { full: true, traced: ['/v2/', '/v2/workshop/schedule'] }).problems, []);
+  assert.match(ok(lines(pinned), { traced: ['/v2/'] }).problems.join(), /no traced page was on \/v2\/workshop\/schedule, \/v2\/workshop\/schedule#now=sunset/);
   const one = { listed, routes: ['/v2/kit'], measured: ['/v2/kit'] };
   assert.deepEqual(ok(lines(one), { chosen: ['/v2/kit'] }).problems, [], 'a plan that chose one route');
   assert.match(ok(lines(one), { full: true }).problems.join(), /a full run swept 1 of the 3 routes listed/);

@@ -79,3 +79,20 @@ func clearPos(s *Show) {
 		s.Cues[i].Pos = Pos{}
 	}
 }
+
+// A show cue's brightness (WP20b): written and read back, absent as full (nil), and kept to 0–1.
+func TestShowCueBrightnessField(t *testing.T) {
+	f, err := DecodeShowsFile([]byte("schema: 1\nshows:\n  - id: a\n    cues:\n      - {effect: solid, brightness: 0.25}\n      - {effect: solid}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cues := f.Shows[0].Cues
+	if cues[0].Brightness == nil || *cues[0].Brightness != 0.25 || cues[1].Brightness != nil {
+		t.Fatalf("read: %v, %v; want 0.25 and none (full)", cues[0].Brightness, cues[1].Brightness)
+	}
+	for _, bad := range []string{"1.5", "-0.1"} {
+		if _, err := DecodeShowsFile([]byte("schema: 1\nshows:\n  - id: a\n    cues: [{effect: solid, brightness: " + bad + "}]\n")); err == nil || !strings.Contains(err.Error(), "brightness") {
+			t.Errorf("brightness %s: err %v, want refused", bad, err)
+		}
+	}
+}
