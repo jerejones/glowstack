@@ -476,13 +476,21 @@ func TestD32TheCap(t *testing.T) {
 	if sc.sess().editingOf() != was || recorded(sc, "evening") {
 		t.Fatal("a refused change past the cap staged or recorded something")
 	}
-	// A draft it has still changes; one thrown away makes room.
+	// A draft it has still changes. Saving it makes no room (a save is a
+	// checkpoint); throwing away its clean copy does, and loses nothing of
+	// the library (WP19b review 2, N3).
 	var some string
 	for k := range was.drafts {
 		some = k
 	}
 	sc.do("show.set", "", sc.of(some, map[string]any{"speed": 3.0})).must(t)
+	sc.do("show.save", "", sc.saving(some, "")).must(t)
+	sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).refused(t, "too_many")
+	kept := showsByID(sc.r.a.Current().Config.ShowsInEffect())[some]
 	sc.do("show.discard", "", map[string]any{"show": some, "expect": sc.shownOf(some)}).must(t)
+	if now := showsByID(sc.r.a.Current().Config.ShowsInEffect())[some]; showHash(now) != showHash(kept) || sc.draft(some) != nil {
+		t.Fatal("throwing away a clean copy changed the library or left the copy")
+	}
 	sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t)
 }
 

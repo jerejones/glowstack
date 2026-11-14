@@ -299,8 +299,8 @@ func (x *run) draftFor(key, base string) (*drafting, *CommandReply, *ErrorDetail
 		}
 	}
 	if len(ed.drafts) >= maxDrafts {
-		return nil, nil, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("This screen already has changes not kept to %d shows, the most it holds, so that wasn't done.", maxDrafts),
-			Fix: "Save or throw away the changes to one of them."}
+		return nil, nil, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("This screen already holds its own copies of %d shows, the most it holds, so that wasn't done.", maxDrafts),
+			Fix: "Throw away this screen's copy of one of them: a show saved since loses nothing (saving keeps its copy, with its undo)."}
 	}
 	if key != newShow {
 		d.st = fromLibrary(cfg, all, key)
