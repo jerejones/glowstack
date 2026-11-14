@@ -7,7 +7,7 @@
 // visit's keys and taps into one undo step (the server joins by group only).
 //
 //   - Who makes one: only the kit's stepped-value code (useAdjustment, in a
-//     slider's, a strip's and a dial's keys, a stepper's plus and minus,
+//     slider's and a strip's keys, a dial's keys (arrows, Page, Home), a stepper's plus and minus,
 //     tapped or held, and a stepper's typed value), on the control instance.
 //     A source rule holds it (tools/style.ts, adjustmentProblems).
 //   - It begins at the control's first stepped value, and is sent with that
@@ -16,7 +16,9 @@
 //     on a plus are one step, and so are a hold, a release and another hold.
 //   - What ends it (it is forgotten): the instance unmounting (its panel or
 //     sheet closing); focus leaving the control's root; a pointer going down
-//     outside the root; a drag beginning on it (a drag keeps its own group);
+//     outside the root; a drag or a tap the press accepts as changing it
+//     (press.ts, gives: never a touch the browser takes for its scroll; a
+//     drag keeps its own group);
 //     a key on it that is not one of its step keys; any other command this
 //     screen sends that does not carry it (another control, an undo, a redo:
 //     noteCommand); a state message saying another source changed what the
@@ -51,7 +53,7 @@ export interface Adjustment {
   onOpen(fn: (open: boolean) => void): () => void;
 }
 
-/** The step keys of a slider, a strip or a dial: the arrows, Page Up and Down, Home and End. */
+/** The step keys of a slider and a strip: the arrows, Page Up and Down, Home and End (a dial gives no End; one ends nothing). */
 export function isStepKey(e: { key: string }): boolean {
   return /^(Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/.test(e.key);
 }

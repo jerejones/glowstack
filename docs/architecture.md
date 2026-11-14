@@ -3501,20 +3501,27 @@ Numbered by slice, so slices built side by side never collide.
   newest waiting (plan 3.2, "Order"), each pressed at its own moment, an
   end let go of always sent, and the gesture's endings delivered by its
   press (P6.3) to its setting. One drag is one undo group. A visit's keys
-  are one too (decision 36, K2e): a stepped control (a slider's, a strip's
-  or a dial's arrows, Page, Home and End; a stepper's minus and plus,
-  tapped or held, and its typed number) makes an adjustment identity at
+  are one too (decision 36, K2e): a stepped control (a slider's and a
+  strip's arrows, Page, Home and End; a dial's arrows, Page and Home, its
+  keys; a stepper's minus and plus, tapped or held, and its typed number)
+  makes an adjustment identity at
   its first stepped value, on the control instance (`kit/adjustment.ts`,
   bound by `kit/useAdjustment.ts`), and sends it as the command's group
   with every later one; the server joins by group only. It ends on the
   instance unmounting, focus leaving its root, a pointer down outside it,
-  a drag beginning on it, a key on it that is not a step key, any other
+  a drag or a tap the press accepts as changing it (never a touch the
+  browser takes for its scroll), a key on it that is not a step key, any other
   command the screen presses that does not carry it (`noteCommand`, at
   `api/commands.ts`'s press), another hand's write of what it shows, the
   page hidden, the window losing focus and the link lost; nothing is sent
   when it begins or ends. A value keeps the group it entered the queue
   with (`api/live.ts`). Only the kit's stepped-value code makes one
-  (`tools/style.ts`, ADJUSTERS). A refusal or no answer drops the local value once nothing is left
+  (`tools/style.ts`, ADJUSTERS: the three capabilities imported only
+  where they belong, and only called there). What that rule does not
+  hold: that a consumer sends the identity it is given as the command's
+  group (`live.ts` does; the phone's visit group deliberately does not).
+  A dial's typed number, and a length's, are completed changes of their
+  own, not stepped values. A refusal or no answer drops the local value once nothing is left
   to send, and says why under the control. A drag cut short (the link
   lost, a system cancel, the window blurred, the card gone) ends at once:
   nothing more of it is sent, a step waiting behind one in flight is
