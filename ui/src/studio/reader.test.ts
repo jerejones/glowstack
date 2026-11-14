@@ -295,3 +295,22 @@ test('fit: each typed word starts a different word of the name, in any order', (
   assert.deepEqual(fit(['am', 'am'], ['amber', 'tide']), { fits: false, full: false }, 'two words cannot start one');
   assert.deepEqual(fit(['2'], ['gate', '2']), { fits: true, full: false });
 });
+
+test('review 1, M2: a fixed name whose id is gone is a red line, never dropped, never found again by its name', () => {
+  const without = (kind: 'looks' | 'places' | 'on', id: string): Names => ({ ...NAMES, [kind]: (NAMES[kind] as unknown as { id: string }[]).filter((x) => x.id !== id) });
+  const pin = (start: number, end: number, kind: Pin['kind'], id: string): Pin => ({ start, end, kind, id });
+  // A place a reload took away: not Everything.
+  assert.equal(say(read('hearth on Shed', without('places', 'shed'), [pin(10, 14, 'place', 'shed')])), 'red: There is no place Shed now. Type the place again.');
+  // A group.
+  assert.equal(say(read('hearth on Shed gables', without('places', 'shed-gables'), [pin(10, 21, 'place', 'shed-gables')])), 'red: There is no place Shed gables now. Type the place again.');
+  // A look.
+  assert.equal(say(read('Hearth glow on shed', without('looks', 'hearth-glow'), [pin(0, 11, 'look', 'hearth-glow')])), 'red: There is no look Hearth glow now. Type the look again.');
+  // A look taken off the house since it was fixed.
+  assert.equal(say(read('take off Hearth glow', without('on', 'busy-03'), [pin(9, 20, 'on', 'busy-03')])), 'red: Hearth glow is not on the house now. Type the look again.');
+  // Another id with the same name is not it.
+  const moved: Names = { ...NAMES, places: NAMES.places.map((p) => (p.id === 'shed' ? { ...p, id: 'shed-2' } : p)) };
+  assert.equal(say(read('hearth on Shed', moved, [pin(10, 14, 'place', 'shed')])), 'red: There is no place Shed now. Type the place again.');
+  // Renamed, the same id: it is still that place, under its new name.
+  const renamed: Names = { ...NAMES, places: NAMES.places.map((p) => (p.id === 'shed' ? { ...p, name: 'Big shed' } : p)) };
+  assert.equal(say(read('hearth on Shed', renamed, [pin(10, 14, 'place', 'shed')])), 'put Hearth glow on Big shed');
+});

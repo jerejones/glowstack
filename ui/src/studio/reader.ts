@@ -283,6 +283,13 @@ interface Fault {
 
 const quote = (w: string) => `“${w}”`;
 
+/** gonePin is the red line for a name fixed in the bar that no longer names anything this act reads. */
+function gonePin(p: Pin, written: string, act: Act): string {
+  if (p.kind === 'on' || (act === 'takeOff' && p.kind === 'look')) return `${written} is not on the house now. Type the look again.`;
+  if (p.kind === 'place') return act === 'dim' ? `${written} is not a zone now. Type the house or a zone.` : `There is no place ${written} now. Type the place again.`;
+  return `There is no look ${written} now. Type the look again.`;
+}
+
 /** read reads what was typed (decisions.md, section 4). */
 export function read(text: string, names: Names, pins: readonly Pin[] = []): Result {
   const toks = words(text, pins);
@@ -411,7 +418,14 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
   const lookWord = act === 'takeOff' ? 'look on the house' : 'look';
   for (const r of runs) {
     for (const t of r.toks) {
-      if (t.kind === 'pin') continue;
+      if (t.kind === 'pin') {
+        // A name fixed by Tab is read by its id and nothing else (review 1, M2): when that id is gone (a reload
+        // took the place or the look away, the look came off the house) or is not a kind this act reads, it is a
+        // fault named as it was written, never dropped and never found again by its name.
+        const p = t.pin as Pin;
+        if (!all.some((e) => e.kind === p.kind && e.id === p.id && allowed.ok(e))) fault(t, gonePin(p, text.slice(p.start, p.end), act));
+        continue;
+      }
       const any = (pred: (e: Entry) => boolean) => all.some((e) => pred(e) && !e.whole && e.words.some((w) => w.startsWith(t.w))) || all.some((e) => pred(e) && e.whole && e.words[0] === t.w);
       const place = any((e) => e.kind === 'place');
       const look = may.look ? any((e) => e.kind === may.look) : false;
