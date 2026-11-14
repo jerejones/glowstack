@@ -1391,7 +1391,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.mouse.up();
       await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && l.brightness < 0.5; }, second.id);
       await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
-      assert.deepEqual(await holding(), unmoved, 'the house, Close and the strip are where they were once the edit is waiting');
+      const held19 = await holding();
+      if (JSON.stringify(held19) !== JSON.stringify(unmoved)) {
+        const foot = await page.locator('[data-panel="settings"] [data-foot-more]').innerText().catch(() => '(none)');
+        assert.deepEqual(held19, unmoved, `the house, Close and the strip are where they were once the edit is waiting (the foot says: ${JSON.stringify(foot)})`);
+      }
       assert.ok(sent.slice(opened).every((c) => c === 'tryon.change'), `the drag sent changes only, no start: ${sent.slice(opened)}`);
       assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
       // Enter once every change is answered: Put on shows its cap only then (a press before does nothing, M1).
@@ -1978,9 +1982,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(pressedLate.kind, 'done', `a press 4.1 s into a live hold is admitted: ${JSON.stringify(pressedLate)}`);
       }
 
-      // The one refusal planted for M1, and the bar's none planted unsent for review 2's S1, as the browser logs them,
-      // and nothing else.
-      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
+      // The one refusal planted for M1, and the bar's none planted unsent for review 2's S1, as the browser logs them;
+      // FX2's own: the undo that asks first (needs_confirm, E-words read), the held Redo refused as no longer the newest
+      // (B4), the held Put on refused (M3); and nothing else.
+      assert.equal(seen.errors.filter((e) => /^http 409: .*\/do\/(undo|redo|tryon\.put_on)$/.test(e)).length, 3, `FX2's three planted refusals: ${JSON.stringify(seen.errors)}`);
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/(tryon\.(change|start|add|put_on)|undo|redo)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {
       await ctx.close();
     }
@@ -3214,9 +3220,10 @@ describe('the try-on', { concurrency: 16 }, () => {
               assert.equal(askButtons.cut.length, 0, `its buttons in view: ${JSON.stringify(askButtons)}`);
               const confirmTen = ask.getByRole('button', { name: 'Put on the house' });
               assert.equal(await confirmTen.isDisabled(), true, 'held until the list is read to its end');
-              await confirmTen.click({ force: true });
-              if (await confirmTen.evaluate((b) => (b.focus(), document.activeElement === b))) await page.keyboard.press('Enter');
-              assert.equal(putOns(), atTen, 'the held Put on, clicked or by Enter, sends nothing');
+              // Held is disabled: neither a click nor Enter can reach it (a disabled button takes no focus and no click).
+              assert.equal(await confirmTen.evaluate((b) => b.disabled && (b.focus(), document.activeElement !== b)), true, 'held: disabled, and takes no focus');
+              await page.keyboard.press('Enter');
+              assert.equal(putOns(), atTen, 'Enter in the question while Put on is held sends nothing');
               assert.equal(await page.locator('[data-sends-ask]').count(), 1, 'the question still open');
               // Read to its end from the keyboard: the list is a stop of its own.
               await page.locator('[data-sends-ask]').focus();
@@ -3225,7 +3232,10 @@ describe('the try-on', { concurrency: 16 }, () => {
               await within(page, 'Put on pressable', page.waitForFunction(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent === 'Put on the house'); return !!b && !b.disabled; }));
               const undoWasTen = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
               await confirmTen.click();
-              await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
+              await within(page, 'nothing waits after the ten', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits')).catch(async (e) => {
+                const at = await page.evaluate(() => ({ ask: document.querySelector('[role="dialog"]')?.innerText.slice(-200) ?? null, seen: !!document.querySelector('[data-sends-ask][data-seen]'), foot: document.querySelector('[data-panel="settings"] [data-foot-more]')?.innerText.slice(0, 300) ?? null, waiting: (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length }));
+                throw new Error(`${e.message}; sent: ${JSON.stringify(sent.slice(-6))}; page: ${JSON.stringify(at)}`);
+              });
               assert.equal(putOns(), atTen + 1, 'one Put on, of what it listed');
               assert.equal((await layers()).filter((l) => !JSON.parse(tenBefore).includes(l.id)).length, 10, 'the ten on');
               await within(page, 'Undo offers the ten', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasTen));
