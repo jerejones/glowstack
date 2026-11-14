@@ -141,3 +141,15 @@
   margin: 0 0 var(--space-8);
   color: var(--t2);
 }
+
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12) 18px 0;
+}
+
+.cueSettings {
+  padding: var(--space-8) 18px 0;
+  border-bottom: 1px solid var(--line); /* not text: under the pattern's settings */
+}

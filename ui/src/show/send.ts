@@ -225,6 +225,11 @@ export function cueSender(ref: ShowRef, cue: string): Sender {
   );
 }
 
+/** cueSettingsSender sends a cue's pattern settings from its panel's controls: each gesture's end, one show.cue.change. */
+export function cueSettingsSender(ref: ShowRef, cue: string): Sender {
+  return guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, settings: v }), { outcome: heardOf }));
+}
+
 /** actSender sends an act's times as a drag's end. */
 export function actSender(ref: ShowRef, actKey: string): Sender {
   return guard(createSender((v: Values): Pressed => pressAct('show.act.change', { ...named(ref), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf }));

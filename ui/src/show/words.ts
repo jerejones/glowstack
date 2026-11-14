@@ -109,5 +109,11 @@ export const SHOW_WORDS = {
   containsThis: 'It contains this show',
   addHere: (row: string) => `Adds at the playhead on ${row}`,
   rowFor: 'Add to',
+  layers: 'Its layer',
+  layerUp: 'Up a layer',
+  layerDown: 'Down a layer',
+  onTop: 'It is on top',
+  atBottom: 'It is at the bottom',
+  backToSettings: 'Back to its settings',
   notConfirmed: "We couldn't confirm it went on. Checking…",
 } as const;

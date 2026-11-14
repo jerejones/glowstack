@@ -13,15 +13,21 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { LibraryShow, ShowDraft, ShowDraftAct, ShowDraftCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { choose, ROWS, rowOf, type Row } from '../kit/seeThrough.ts';
+import { choose, ROWS, type Reading, type Row } from '../kit/seeThrough.ts';
+import { SettingsColumn } from '../kit/SettingsColumn.tsx';
+import { sections } from '../kit/settings.ts';
+import type { Phase } from '../kit/useSetting.ts';
+import type { Sender } from '../api/sender.ts';
+import { SettingEditor } from '../app/SettingEditor.tsx';
+import { cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { changeAct, changeCue, putShowOn, refOf, removeAct, removeCue, saveShow, setShow } from './send.ts';
+import { changeAct, changeCue, cueSettingsSender, moveCue, putShowOn, refOf, removeAct, removeCue, saveShow, setShow } from './send.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
@@ -69,6 +75,57 @@ function placeOptions(site: Site): { id: string; name: string }[] {
   return out;
 }
 
+/** perMeterOf is the lights per meter of a cue's place: its strips' lights over their length, the whole house for none. */
+function perMeterOf(site: Site, place: string): number {
+  const strips = site.strips ?? [];
+  const ids = place === '' ? null : (site.places?.find((p) => p.id === place)?.strips ?? site.zones?.find((z) => z.place === place)?.strips ?? null);
+  const of = ids ? ids.map((i) => strips[i]).filter((x): x is NonNullable<typeof x> => !!x) : strips;
+  const meters = of.reduce((n, x) => n + x.length, 0);
+  const lights = of.reduce((n, x) => n + x.lights, 0);
+  return meters > 0 && lights > 0 ? lights / meters : 30;
+}
+
+/**
+ * CueSettings: the cue's pattern's own settings, the same settings column as any look's (kit/SettingsColumn,
+ * generated from the pattern's schema), each sent as show.cue.change of this cue's settings through its own sender,
+ * the end of a gesture only (one change is one step of the draft's undo). Keyed by its cue with the panel
+ * (decision 31). A setting that opens its own editor (a palette, a color) opens it here, in the panel.
+ */
+function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowDraft; cue: ShowDraftCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
+  const sender = useRef<Sender | null>(null);
+  sender.current ??= cueSettingsSender(refOf(draft), cue.key);
+  const s = sender.current;
+  useLayoutEffect(() => () => s.leave(), [s]);
+  const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
+  const secs = sections(cue.name, pattern.settings ?? [], [], new Set(['brightness']));
+  const rows = secs.flatMap((x) => x.rows);
+  const schema = pattern.settings ?? [];
+  const perMeter = perMeterOf(site, cue.place);
+  const values = cue.settings ?? {};
+  // A step is drawn by the control and not sent; the end is one change; an abandonment retires what waits.
+  const set = (v: Record<string, unknown>, phase: Phase) => {
+    if (phase === false) return;
+    s.set(v, phase);
+  };
+  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? cueGaps(pattern, values) : null, replaceBelowFull: 'over' });
+  const row = open ? rows.find((r) => r.key === open.key) : undefined;
+  if (row && open) {
+    return (
+      <div className={styles.block}>
+        <Button tone="quiet" size="sm" icon="left" onPress={() => (open.band !== null ? setOpen({ ...open, band: null }) : setOpen(null))}>
+          {W.backToSettings}
+        </Button>
+        <SettingEditor row={row} values={values} schema={schema} perMeter={perMeter} palettes={site.palettes ?? []} travels={site.travels ?? []} reading={reading} band={open.band} set={set} disabled={reason} onRecolor={(i) => setOpen({ key: row.key, band: i })} />
+      </div>
+    );
+  }
+  return (
+    <div className={styles.cueSettings} data-cue-settings>
+      <SettingsColumn sections={secs} values={values} schema={schema} perMeter={perMeter} palettes={site.palettes ?? []} travels={site.travels ?? []} reading={reading} disabled={reason} onSet={set} onOpen={(r) => setOpen({ key: r.key, band: null })} />
+    </div>
+  );
+}
+
 export interface CuePanelProps {
   draft: ShowDraft;
   cue: ShowDraftCue;
@@ -84,8 +141,17 @@ export interface CuePanelProps {
 export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
-  const change = (c: Parameters<typeof changeCue>[2]) => void changeCue(refOf(draft), cue.key, c);
-  const row = rowOf(cue.blend || 'over', cue.opacity || 1, { leavesGaps: null });
+  const ref = refOf(draft);
+  const change = (c: Parameters<typeof changeCue>[2]) => void changeCue(ref, cue.key, c);
+  // The pattern the cue plays (a show inside the show has no settings of its own here: it is opened instead).
+  const pattern = cue.is_show ? undefined : site.patterns?.find((p) => p.id === cue.pattern);
+  // See-through's reading: the list's rule with the pattern's own gaps and the cue's strength, zero included (review 1, S3).
+  const row = cueSeeThrough(cue, pattern);
+  const order = (draft.cues ?? []).map((c) => c.key);
+  const at = order.indexOf(cue.key);
+  // A layer up (nearer the top: under the cue two above, or on top) or down (under the cue below it).
+  const upBefore = at + 1 >= order.length ? null : (order[at + 2] ?? '');
+  const downBefore = at <= 0 ? null : (order[at - 1] as string);
   return (
     <>
       <div className={styles.head}>
@@ -125,7 +191,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
             disabled={reason !== null}
             data-see-through
             onChange={(e) => {
-              const w = choose(row, cue.opacity || 1, e.currentTarget.value as Row);
+              const w = choose(row, cue.opacity ?? 1, e.currentTarget.value as Row);
               change({ blend: w.blend, opacity: w.opacity });
             }}
           >
@@ -136,6 +202,15 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
             ))}
           </select>
         </Line>
+        {pattern && <CueSettings draft={draft} cue={cue} site={site} pattern={pattern} reason={reason} />}
+        <div className={styles.layers} role="group" aria-label={W.layers}>
+          <Button tone="gray" size="sm" icon="up" disabled={reason ?? (upBefore === null ? W.onTop : null)} reasonElsewhere onPress={() => upBefore !== null && void moveCue(ref, cue.key, upBefore)}>
+            {W.layerUp}
+          </Button>
+          <Button tone="gray" size="sm" icon="down" disabled={reason ?? (downBefore === null ? W.atBottom : null)} reasonElsewhere onPress={() => downBefore !== null && void moveCue(ref, cue.key, downBefore)}>
+            {W.layerDown}
+          </Button>
+        </div>
         <div className={styles.actions}>
           {cue.is_show && (
             <Button tone="gray" size="md" icon="right" onPress={() => onOpen(cue)}>
