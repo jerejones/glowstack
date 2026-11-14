@@ -1871,7 +1871,11 @@ describe('the controls kit', () => {
         await page.mouse.up();
         return { whileHeld, after };
       }, { live: true });
-      assert.ok(read.whileHeld.length >= 2 && read.whileHeld.slice(1).every((l) => l.startsWith('#ff0000:9') || l.startsWith('#ff0000:8')), `the hold stepped Red down: ${JSON.stringify(read.whileHeld)}`);
+      // The hold steps Red down from the width shown, the tap's own, still unanswered (FX2, S50: a completed step is
+      // shown until the server's value moves, so the next step goes on from it).
+      const firstRed = Number(read.whileHeld[0]?.split(' ')[0]?.split(':')[1]);
+      const reds = read.whileHeld.slice(1).map((l) => Number(l.split(' ')[0]?.split(':')[1]));
+      assert.ok(read.whileHeld.length >= 2 && reds.every((w, i) => w === firstRed - 1 - i), `the hold stepped Red down from the width shown: ${JSON.stringify(read.whileHeld)}`);
       assert.deepEqual(read.after, read.whileHeld, `the first's list from elsewhere ended the hold: nothing more sent (${JSON.stringify(read.after)})`);
       assert.equal(await held.evaluate((e) => e.isConnected), false, 'the editor is a new instance: the held stepper is gone');
     } finally {
