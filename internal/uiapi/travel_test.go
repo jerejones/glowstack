@@ -19,6 +19,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/storage"
 )
 
@@ -308,6 +309,15 @@ func TestATryOnCarriesAnUnsavedTravel(t *testing.T) {
 	if r.a.Stack.Version() != house {
 		t.Error("saving a try-on's travel changed the house")
 	}
+	// The try-on says which saved travel it moves along (D6's handles read it): the saved one now, and none while it
+	// carried its own.
+	m := sc.mineAt(0, "the saved travel", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == rep.IDs[0] })
+	sc.do("tryon.change", "c", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": def}}).must(t)
+	_ = m
+	sc.mineAt(0, "its own again", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == "" })
+	sc.do("tryon.change", "d", map[string]any{"item": start.Item, "settings": map[string]any{"mapping": ""}}).must(t)
+	own := r.a.Current().Engine.Mapping(&stack.Layer{Target: "yard"})
+	sc.mineAt(0, "its place's", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Looks[0].Travel == own })
 	sc.do("travel.save", "x", map[string]any{"name": "Other", "def": map[string]any{"kind": "axis", "angle": "10 deg"}, "item": start.Item}).refused(t, "bad_request")
 }
 
