@@ -2506,6 +2506,15 @@ one control, used wherever that kind appears.
   changes a value. A press that began while a control was disabled does
   nothing, even if the connection comes back before the finger lifts:
   press again.
+  A press does what the control showed when it went down: a Remove held
+  while the list moves under it removes the band it was pressed on, and a
+  screen drawn again in the meantime (or a redraw the app set aside)
+  changes nothing about it. A key held on one control does nothing once
+  the keyboard moves to another, or away and back: let it go and press
+  again; a key held in a text field repeats as it always does. A control
+  waiting for what it asked (a switch whose note is not yet kept) says it
+  is waiting, to the eye and to a screen reader, and a press on it does
+  nothing until the answer comes.
 - **Words that are not controls:** tags ("Changed here", "On the house",
   "Trying on", "Needs you"); the line at the top of a screen that says
   where its changes go (warm: "Changes show on the house as you make

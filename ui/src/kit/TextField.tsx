@@ -41,6 +41,7 @@ export interface TextFieldProps extends Gated {
 
 export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, type = 'text', demo, ...gate }: TextFieldProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
+  const change = report('change', onChange);
   const id = useId();
   const shared = useSharedReason();
   return (
@@ -60,7 +61,7 @@ export function TextField({ label, showLabel = false, value, onChange, placehold
               type={type}
               value={value}
               disabled={isDisabled}
-              onChange={(e) => report(onChange)(e.currentTarget.value)}
+              onChange={(e) => change(e.currentTarget.value)}
               aria-invalid={error || invalid ? true : undefined}
               {...(showLabel ? {} : { 'aria-label': label })}
               {...(decimal ? { inputMode: 'decimal' as const } : numeric ? { inputMode: 'numeric' as const } : {})}

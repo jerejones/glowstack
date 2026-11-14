@@ -28,7 +28,7 @@ export function AddRow({ children, onPress, demo, ...gate }: Gated & { children:
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
-        <AriaButton className={cx(styles.add)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.add)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
           <Icon name="plus" />
           <span>{children}</span>
         </AriaButton>
@@ -63,7 +63,7 @@ export function Tile({ name, value, of, error, stale, onPress, demo, ...gate }: 
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error}>
       {(describedBy) => (
-        <AriaButton className={cx(styles.tile, error && styles.tileBad)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.tile, error && styles.tileBad)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
           <span className={cx(styles.tileName)}>{name}</span>
           <span className={cx(styles.tileValue)}>
             <span className={cx(styles.tileNum)}>{value ?? '?'}</span>

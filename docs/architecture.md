@@ -3583,14 +3583,30 @@ Numbered by slice, so slices built side by side never collide.
   it** (item 3, `WholeList`): its boundary sits outside the held value, on
   the server's list, and another hand's value under a live interaction (a
   press inside it, a value held, focus in a field) ends the presses inside
-  it and remounts the whole editor, strip and rows; its own echo is
-  continuous, and a value equal to one it sent is taken as its own. The
+  it and remounts the whole editor, strip and rows. **Its own is what its
+  interaction sent and what left** (K2c): an interaction begins on an
+  event, never on a render or an arrival (a press claimed inside the editor,
+  the press owner's `onPressClaimed`; focus coming in; a fresh key down in
+  it), and its beginning forgets every list of an earlier one whose
+  command was answered; a list the editor gives its sender is only
+  proposed until a command carrying it leaves (the sender's `onFired`,
+  never a step the pacer dropped or a cancel retired). Its own echo is
+  continuous across a release (the last list may leave after the press
+  ends, behind the command in flight, which is why the end itself forgets
+  nothing), and a list equal to one still in flight is taken as its own:
+  that is what the server will show. The
   source rule (`tools/subjects.ts`) holds who makes a sender; that a
   sender's press and every command a component sends (`act`, `press`,
   `pressAct`, `changeTryOn`, `dropTryOn`, `addTryOn`) name the value
   `useSubjectOf` returned, or are listed with why; that no sender hook
   takes an id under any name it can read; that no kit list's row is keyed
-  by its index alone; and lists every boundary with what its id is:
+  by its index alone; and lists every boundary with what its id is. It
+  refuses what it cannot prove (K2c): a name made through a call (a helper
+  may return anything) or from a name ever reassigned is not a subject's;
+  a command's values are an object written there, a spread in it is read
+  when it carries objects written there or a const's, and one it cannot
+  read may not come after a destination nor be where the only destination
+  would come from:
 
   | Boundary | Kind and id |
   |---|---|
@@ -3638,6 +3654,43 @@ Numbered by slice, so slices built side by side never collide.
   not throw: the source rule's reading of commands and the walk are what
   hold those), and a route's later states (a sentence dropped, a list
   changed elsewhere, a dialog opened), which no first render shows.
+- **P6.5. A completed press runs what it went down on; a held key belongs
+  to what it went down on** (decision 31's addendum, item 1; K2c). Both
+  are the kit's, for every shell.
+  - **What a press runs** (`kit/shown.ts`, the whole rule in a page). A
+    control reports each handler in its render under a name written there
+    (`report('press', onPress)`, `useGated`); they go into that render's
+    own record, which is the one shown from that render's commit (its
+    layout effect), so a render React abandons, suspends or throws away is
+    never seen by an event. A press's down (the guard's pointerdown
+    capture, a key's first keydown) keeps the record shown then for its
+    gesture, and its completion runs the kept handler of that name, never
+    a later render's; with no down seen (assistive technology), the one
+    shown now. Nothing is compared and nothing is refused: a name the
+    kept record lacks was offered by no render shown at the down, so the
+    press runs nothing, which is what it went down on. A kept handler
+    still reads what it reads through a ref or a store when it runs (a
+    version it names is the one it read; decision 19's refusals protect
+    what changed since), and what the control computes from the event (a
+    row's index). A control gone inert or away between down and release
+    runs nothing (the guard's permit and the unmount stand before this).
+    `tools/style.ts` holds every control to it: a report is made in the
+    render (a `Reasoned`'s children draw in it; a `.map`'s row function
+    does not), under a string name written there, once per gate.
+  - **A held key** (`kit/heldKey.ts`, `listenHeld`, started with the
+    guard). The document's keydowns, keyups and focus changes, in the
+    capture phase, before any control or the browser's own action (a
+    native range's step), feed one record whose subject is the focused
+    element: a repeat on another subject, or after the keyboard moved
+    (also when it came back), is stopped there, its default prevented and
+    its propagation ended. A fresh press always acts, and a field's held
+    key repeats where it went down. The desk dispatchers keep their own
+    record, since they listen on the window before the document and must
+    not act on such a repeat themselves.
+  - **A control waiting for what it asked** (`busy`) is inert, and says so
+    as the kit's Button does: React Aria's pending state (`aria-disabled`,
+    `data-pending`, its announcement to a focused control) and the pending
+    look; the sweep reads it as busy, not as disabled for no reason.
 - **P6.3. One press per pointer owns the candidate, the value and the
   queue's ending** (decision 29; WP7 reviews 3 to 5, WP8 review 3). The
   owner is `kit/press.ts`, outside React, installed with the guard before
