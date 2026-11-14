@@ -37,6 +37,7 @@ import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
+import { Notice } from '../kit/Notes.tsx';
 import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
@@ -47,6 +48,7 @@ import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
+import { forgetHidden, undoHideTools, useJustHid } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
@@ -547,6 +549,14 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
 export function Tonight() {
   // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
   const undoSeen = useUndoRow();
+  // Owner tools hidden from the Workshop a moment ago: said for this visit to Tonight (app/device.ts).
+  const justHid = useJustHid();
+  useEffect(() => () => forgetHidden(), []);
+  const undoHide = (
+    <Button tone="quiet" size="sm" icon="undo" onPress={undoHideTools}>
+      {WORDS.undo}
+    </Button>
+  );
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -605,7 +615,8 @@ export function Tonight() {
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
-          {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). */}
+          {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). Here, at the top
+              of Tonight: WORDS.thisPhoneWhere says so wherever a sentence names its place (FX1b, WS47). */}
           <Link to={pathTo('device')} className={cx(text.b, styles.device)}>
             <Icon name="screens" size={22} />
             {/* Its name in words, as every header control has (FX1, D35). */}
@@ -613,6 +624,15 @@ export function Tonight() {
           </Link>
         </span>
       </header>
+      {justHid && (
+        // Owner tools just hidden here (FX1b, WS48): what happened, where to bring them back, and an Undo.
+        <div className={cx(styles.toolsHidden)}>
+          <Notice tone="cool" icon="eye" live>
+            {WORDS.toolsHidden(WORDS.thisPhoneWhere)}
+          </Notice>
+          {undoHide}
+        </div>
+      )}
       {/* Undo's own row, under the title, there only while it has something to say (FX1b, P23): loaded once there is
           something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
       {undoSeen ? (

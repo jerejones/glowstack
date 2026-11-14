@@ -454,3 +454,43 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
     }
   }
 });
+
+// FX1b, WS47, WS48 and WS22 (the council's Workshop review): the row that hides owner tools says where This phone
+// is, truly (at the top of Tonight, where its header draws it); one tap lands on Tonight, which says what happened and
+// where to bring them back, with an Undo that does; and at a desk /device says the setting is a phone's.
+test("hiding owner tools says where This phone is, says it on Tonight with an Undo; at a desk /device says it is a phone's", { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/workshop?tools=on', { waitUntil: 'load' });
+    const row = page.getByRole('button', { name: /^Hide owner tools on this phone/ });
+    await within(page, 'the Workshop on the phone, its row', row.waitFor({ timeout: 0 }));
+    assert.match(await row.innerText(), /This phone, at the top of Tonight, brings the Workshop back/, 'the row says where This phone is');
+    await row.click();
+    const notice = page.getByText(/^Owner tools are hidden on this phone\. This phone, at the top of Tonight, brings them back\.$/);
+    await within(page, 'Tonight, saying what happened', notice.waitFor({ timeout: 0 }));
+    assert.equal(await page.getByRole('link', { name: 'Workshop' }).count(), 0, 'the Workshop tab hidden');
+    // This phone is where the sentences say: in Tonight's header, above the picture of the house.
+    const where = await page.evaluate(() => {
+      const link = [...document.querySelectorAll('header a')].find((a) => a.textContent.trim() === 'This phone');
+      const house = document.querySelector('section[data-house]');
+      return link && house ? { link: Math.round(link.getBoundingClientRect().bottom), house: Math.round(house.getBoundingClientRect().top) } : null;
+    });
+    assert.ok(where && where.link <= where.house, `This phone at the top of Tonight: ${JSON.stringify(where)}`);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await within(page, 'the Workshop tab back', page.getByRole('link', { name: 'Workshop' }).waitFor({ timeout: 0 }));
+    assert.equal(await notice.count(), 0, 'the notice gone once undone');
+  } finally {
+    await ctx.close();
+  }
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await desk.newPage();
+    await goto(page, gs.url + '/v2/device', { waitUntil: 'load' });
+    const says = page.getByText(/^Owner tools are a setting of a phone/);
+    await within(page, '/device at a desk says the setting is a phone\'s', says.waitFor({ timeout: 0 }));
+    assert.equal(await page.getByText(/not built at the desk yet/).count(), 0, 'no promise of a desk setting');
+  } finally {
+    await desk.close();
+  }
+});

@@ -40,6 +40,10 @@ export const WORDS = {
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
   undo: 'Undo',
   thisPhone: 'This phone',
+  /** Where This phone is: Tonight's header, at its top (phone/Tonight.tsx). Every sentence that says where it is reads this (FX1b, WS47). */
+  thisPhoneWhere: 'at the top of Tonight',
+  /** Said on Tonight once owner tools are hidden here (FX1b, WS48), with Undo. */
+  toolsHidden: (where: string) => `Owner tools are hidden on this phone. This phone, ${where}, brings them back.`,
   tryFirstLook: (look: string) => `Try changes to ${look} on this screen first`,
   brightnessOf: (name: string) => `Brightness of ${name}`,
   adjust: (look: string) => `Adjust ${look}`,
@@ -54,6 +58,8 @@ export const WORDS = {
   deskJob: 'This is done at a desk.',
   notAtDesk: 'This view is not built at the desk yet.',
   notAtDeskOnPhone: 'This view is not built at the desk yet. A phone has it now.',
+  /** /device at a desk (FX1b, WS22): the setting is a phone's; a desk always has the Workshop. */
+  deviceAtDesk: 'Owner tools are a setting of a phone: there, This phone hides or shows the Workshop for that phone only. At a desk the Workshop is always here.',
   backToStudio: 'Back to the studio',
   backToTonight: 'Back to Tonight',
   backToWorkshop: 'Back to the Workshop',
