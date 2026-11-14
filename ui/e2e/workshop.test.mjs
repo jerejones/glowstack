@@ -766,38 +766,74 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
   // WP18c, this screen's own echo keeps the interaction: a drag is live (its landing line drawn) when this screen's
   // own write of the same list comes back (sent from this page, as a second hand on the same screen would); the drag
-  // stays, its release is sent. Then Escape during a drag ends it: the landing line goes, nothing is sent.
+  // stays, its release is sent. All of it inside a live pause (review 1, M5): the link's evidence stays fresh however
+  // slow this machine is between steps, so what is measured is the echo's attribution, not the freshness clock (its
+  // own read follows). Then Escape during a drag ends it: the landing line goes, nothing is sent.
   test('WP18c: this screen’s own echo keeps a drag; Escape ends one, its line cleared, nothing sent', { skip }, async () => {
     const { page, ctx, errors } = await open(DESK, 'workshop/places');
     try {
       const list = 'zone:shed/columns';
       await within(page, 'the Shed’s columns', page.locator(`[data-move-row="${list}"]`).nth(3).waitFor());
       const before = await shownOrder(page, list);
-      await dragOnto(page, before[2], `[data-move-row="${list}"][data-place="${before[0]}"]`, { release: false });
-      await within(page, 'the landing line', page.locator('[class*="landBefore"]').waitFor());
-      // This screen's own write of the list: the last two swapped.
-      const [x, y] = before.slice(-2);
-      const own = await page.evaluate(([place, b]) => window.glowstack.send('place.move', { place, before: b }), [y, x]);
-      assert.equal(own.kind, 'done', JSON.stringify(own));
-      const swapped = [...before.slice(0, -2), y, x];
-      await within(page, 'the own write drawn', page.waitForFunction(([l, w]) => JSON.stringify([...document.querySelectorAll(`[data-move-row="${l}"]`)].map((e) => e.dataset.place)) === w, [list, JSON.stringify(swapped)]));
-      assert.equal(await page.locator('[class*="landBefore"]').count(), 1, 'the drag is still live after its own echo');
       const sent = [];
       page.on('request', (r) => r.url().includes('/do/place.move') && sent.push(JSON.parse(r.postData())));
-      await page.mouse.up();
-      await within(page, 'the drag’s move drawn', page.waitForFunction(([l, w]) => [...document.querySelectorAll(`[data-move-row="${l}"]`)][0]?.dataset.place === w, [list, before[2]]));
-      assert.equal(sent.length, 1, 'the release sent its move');
+      await paused(page, async () => {
+        await dragOnto(page, before[2], `[data-move-row="${list}"][data-place="${before[0]}"]`, { release: false });
+        await within(page, 'the landing line', page.locator('[class*="landBefore"]').waitFor());
+        // This screen's own write of the list: the last two swapped.
+        const [x, y] = before.slice(-2);
+        const own = await sendFrom(page, 'this screen’s own move answered', 'place.move', { place: y, before: x });
+        assert.equal(own.kind, 'done', JSON.stringify(own));
+        await orderIs(page, 'the own write drawn', list, [...before.slice(0, -2), y, x]);
+        assert.equal(await page.locator('[class*="landBefore"]').count(), 1, 'the drag is still live after its own echo');
+        const was = sent.length;
+        await page.mouse.up();
+        await within(page, 'the drag’s move drawn', page.waitForFunction(([l, w]) => [...document.querySelectorAll(`[data-move-row="${l}"]`)][0]?.dataset.place === w, [list, before[2]]));
+        assert.equal(sent.length, was + 1, 'the release sent its move');
+      }, { live: true });
       // Escape during a drag: the line goes, nothing is sent.
       const now = await shownOrder(page, list);
-      await dragOnto(page, now[3], `[data-move-row="${list}"][data-place="${now[1]}"]`, { release: false });
-      await within(page, 'a second landing line', page.locator('[class*="landBefore"]').waitFor());
-      await page.keyboard.press('Escape');
-      await within(page, 'the line cleared by Escape', page.locator('[class*="landBefore"], [class*="landAfter"]').first().waitFor({ state: 'detached' }));
-      await page.mouse.up();
-      assert.equal(sent.length, 1, 'nothing sent by the ended drag');
+      const was = sent.length;
+      await paused(page, async () => {
+        await dragOnto(page, now[3], `[data-move-row="${list}"][data-place="${now[1]}"]`, { release: false });
+        await within(page, 'a second landing line', page.locator('[class*="landBefore"]').waitFor());
+        await page.keyboard.press('Escape');
+        await within(page, 'the line cleared by Escape', page.locator(LANDING).first().waitFor({ state: 'detached' }));
+        await page.mouse.up();
+      }, { live: true });
+      assert.equal(sent.length, was, 'nothing sent by the ended drag');
       // Put back.
-      for (const id of before.slice().reverse()) await page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
-      for (const id of before) await page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
+      for (const id of before) await sendFrom(page, `${id} put back last`, 'place.move', { place: id, before: '' });
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WP18c review 1, M5's other half: the link's freshness ends a drag. A drag is held in a live pause, the link's
+  // evidence dated at the stopped clock, and is still live there; then the page's time jumps 5 s (fastForward: the
+  // page's own pings, its timers, do not run in it, so no pong is taken), longer than the link's evidence holds (3 s):
+  // the link is no longer known live, the drag ends, its line goes, and its release sends nothing.
+  test('WP18c: a drag held while the link goes quiet ends, its line cleared, and its release sends nothing', { skip }, async () => {
+    const { page, ctx, errors } = await open(DESK, 'workshop/places');
+    try {
+      const list = 'zone:shed/columns';
+      await within(page, 'the Shed’s columns', page.locator(`[data-move-row="${list}"]`).nth(3).waitFor());
+      const before = await shownOrder(page, list);
+      const sent = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && sent.push(r.postData()));
+      await paused(page, async () => {
+        await dragOnto(page, before[2], `[data-move-row="${list}"][data-place="${before[0]}"]`, { release: false });
+        await within(page, 'the landing line', page.locator('[class*="landBefore"]').waitFor());
+        await page.clock.runFor(500);
+        assert.equal(await page.locator('[class*="landBefore"]').count(), 1, 'the drag live while the link’s evidence is fresh');
+        await page.clock.fastForward(5000);
+        await within(page, 'the line cleared as the link goes quiet', page.locator(LANDING).first().waitFor({ state: 'detached' }));
+        await page.mouse.up();
+      }, { live: true });
+      await within(page, 'the page live again', page.waitForFunction(() => !document.querySelector('[data-grip][class*="gripOff"]')));
+      assert.deepEqual(sent, [], 'nothing sent by the ended drag');
+      assert.deepEqual(await shownOrder(page, list), before, 'the order as it was');
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -1051,7 +1087,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await page.getByRole('menuitem', { name: 'Rename' }).click();
       await page.locator('[data-rename="loft-eave"] input').fill('Typed while it waits');
       const held = await holdAnswer(page, /\/api\/ui\/v1\/site\?gen=/);
-      const moved = await other.page.evaluate(([place, b]) => window.glowstack.send('place.move', { place, before: b }), [before[1], before[0]]);
+      const moved = await sendFrom(other.page, 'the zone moved on the other screen', 'place.move', { place: before[1], before: before[0] });
       assert.equal(moved.kind, 'done', JSON.stringify(moved));
       await held.arrived;
       // The notice has come and the document is held: the order shown is the old one, and a reorder waits.
@@ -1082,7 +1118,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(sent.length, 1);
       assert.deepEqual(JSON.parse(sent[0]).expect, now, 'the move names the order now shown');
       // Put back.
-      for (const id of before) await other.page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
+      for (const id of before) await sendFrom(other.page, `${id} put back last`, 'place.move', { place: id, before: '' });
       await page.locator('[data-rename="loft-eave"]').getByRole('button', { name: 'Cancel' }).click();
       assert.deepEqual(places.errors, []);
     } finally {
