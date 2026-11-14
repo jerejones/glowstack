@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
 import {
   addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
-  nowFlagLeft, rowFor, saveOf, skipWords, statusOf, timesOf, wall, whenOf,
+  rowFor, saveOf, skipWords, statusOf, timesOf, wall, whenOf,
 } from './schedule.ts';
 
 // A made-up site's clock: the large fictional site's zone (52° N, 5° E).
@@ -100,14 +100,6 @@ test('a bar’s name: inside when it fits, after it when that is free, else on p
   assert.deepEqual(nameSpot(a, [a, short, next], 100, page, 300), { spot: 'inside', full: false });
   assert.deepEqual(nameSpot(short, [a, short, next], 80, page), { spot: 'none', full: false }); // 24 px, then 6 px to the next
   assert.deepEqual(nameSpot(short, [a, short], 80, page), { spot: 'after', full: true });
-});
-
-test('the Now flag goes left of its line where it would touch Sunset’s, or run off the page', () => {
-  assert.equal(nowFlagLeft(0.2, 0.5, 1000, 110, 140), false);
-  assert.equal(nowFlagLeft(0.45, 0.5, 1000, 110, 140), true);
-  assert.equal(nowFlagLeft(0.55, 0.5, 1000, 110, 140), true);
-  assert.equal(nowFlagLeft(0.7, 0.5, 1000, 110, 140), false);
-  assert.equal(nowFlagLeft(0.95, null, 1000, 110, 140), true);
 });
 
 const timedLook = (more: Partial<TimedLook> = {}): TimedLook =>
@@ -247,4 +239,59 @@ test('review 1, M5: the page reads every time in the zone the server names, and 
   // An event the server put at 6:00 pm in its zone reads 6:00 pm, whatever this process's own zone.
   assert.equal(timeOf(Date.parse('2026-11-10T18:00:00-06:00'), zoneOf('America/Chicago')), '6:00 pm');
   assert.equal(whenOf(Date.parse('2026-03-08T18:00:00-05:00'), Date.parse('2026-03-08T12:00:00-05:00'), 'America/Chicago'), '6:00 pm'); // the spring-forward day
+});
+
+test('WP18b: the day’s flags never overlap and never leave the page, for any two times, at any width', async () => {
+  const { layFlags, FLAG_GAP } = await import('./schedule.ts');
+  const sun = (x: number) => ({ key: 'sunset', x, width: 140, lead: 12 });
+  const now = (x: number) => ({ key: 'now', x, width: 110, lead: 0 });
+  const spans = (f: { x: number; width: number; lead: number }, o: { side: string; row: number }) =>
+    ({ row: o.row, from: o.side === 'right' ? f.x - f.lead : f.x - f.width, to: o.side === 'right' ? f.x - f.lead + f.width : f.x });
+  for (const page of [260, 700, 1600]) {
+    const xs = [0, 12, 60, page / 2 - 30, page / 2, page / 2 + 1, page / 2 + 30, page - 120, page - 12, page];
+    for (const a of xs) {
+      for (const b of xs) {
+        const flags = [sun(a), now(b)];
+        const out = layFlags(flags, page);
+        const [s, n] = flags.map((f, i) => spans(f, out[i]!));
+        const label = `page ${page}, sunset at ${a}, now at ${b}: ${JSON.stringify(out)}`;
+        assert.ok(s!.row !== n!.row || s!.to + FLAG_GAP <= n!.from || n!.to + FLAG_GAP <= s!.from, `overlap: ${label}`);
+        if (page >= 260) for (const sp of [s!, n!]) if (sp.row === 0) assert.ok(sp.from >= 0 && sp.to <= page, `off the page: ${label}`);
+      }
+    }
+  }
+  // The design's rule first: apart, each to the right of its line on one row; touching, Now to the left of its line.
+  assert.deepEqual(layFlags([sun(100), now(500)], 1600), [{ key: 'sunset', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 0 }]);
+  // Now 20 px right of the sun: neither side of its line is free on the first row (the sun's flag spans 488 to 628),
+  // so it takes the second, to the right of its line.
+  assert.deepEqual(layFlags([sun(500), now(520)], 1600), [{ key: 'sunset', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 1 }]);
+  // Now 200 px left of the sun, with room: each to the right of its own line, one row.
+  assert.deepEqual(layFlags([sun(500), now(300)], 1600), [{ key: 'sunset', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 0 }]);
+  // Now 120 px left: its flag would reach the sun's line; laid out first (its line is first), it keeps the first
+  // row, and the sun's goes to its left there if it can, else the second row.
+  assert.deepEqual(layFlags([sun(500), now(380)], 1600), [{ key: 'sunset', side: 'right', row: 1 }, { key: 'now', side: 'right', row: 0 }]);
+  // Near the day's end Now's flag would leave the page on the right: it goes to the left of its line, on the first row.
+  assert.deepEqual(layFlags([sun(100), now(1550)], 1600), [{ key: 'sunset', side: 'right', row: 0 }, { key: 'now', side: 'left', row: 0 }]);
+  // Equal times: one row each.
+  const same = layFlags([sun(500), now(500)], 1600);
+  assert.notEqual(same[0]!.row, same[1]!.row);
+  // At the day's end, a flag goes to the left of its line.
+  assert.equal(layFlags([now(1600)], 1600)[0]!.side, 'left');
+  // The offer to set the location stays at the line's start; Now moves off it.
+  const offer = layFlags([{ key: 'offer', x: 0, width: 420, lead: 0, fixed: true }, now(200)], 1600);
+  assert.deepEqual(offer[0], { key: 'offer', side: 'right', row: 0 });
+  assert.notEqual(offer[1]!.row, 0);
+});
+
+test('WP18b: the test seam’s fixed now, read from its words', async () => {
+  const { pinOf, pinnedNow } = await import('./schedule.ts');
+  assert.deepEqual(pinOf('from+60'), { from: 'from', minutes: 60 });
+  assert.deepEqual(pinOf('sunset-20'), { from: 'sunset', minutes: -20 });
+  assert.deepEqual(pinOf('sunset'), { from: 'sunset', minutes: 0 });
+  assert.equal(pinOf('noon'), null);
+  assert.equal(pinOf(undefined), null);
+  const night = { from: '2026-11-10T12:00:00+01:00', sunset: '2026-11-10T16:50:00+01:00' };
+  assert.equal(pinnedNow({ from: 'from', minutes: 60 }, night), Date.parse('2026-11-10T13:00:00+01:00'));
+  assert.equal(pinnedNow({ from: 'sunset', minutes: -20 }, night), Date.parse('2026-11-10T16:30:00+01:00'));
+  assert.equal(pinnedNow({ from: 'sunset', minutes: 0 }, { from: night.from, sunset: null }), null);
 });
