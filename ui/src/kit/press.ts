@@ -28,8 +28,8 @@
 // holds is refused. A binding that has ended is inert: an old press can
 // neither give nor retire anything of a newer one's, on the same setting or
 // the same key. The claim holds the guard's PERMIT itself (a function, not
-// a boolean taken once): a render that makes the claimant inert voids it
-// there.
+// a boolean taken once): the commit that draws the claimant inert voids it
+// (decision 34).
 //
 // DELIVERY: the owner's listeners look the press up and call its adapter,
 // a pure reducer from (state, event) to (state, effects), whose state lives
@@ -149,7 +149,7 @@ interface Press {
   last: Point;
   over: boolean;
   claim: Claim | null;
-  /** The guard's permit for this press on its claimant, asked whenever the press acts (a render that makes the claimant inert voids it). */
+  /** The guard's permit for this press on its claimant, asked whenever the press acts (the commit that draws the claimant inert voids it). */
   permitted: () => boolean;
   timers: Set<unknown>;
   /** The element the owner captured the pointer on, once it has (its loss, while the press lives, abandons it). */

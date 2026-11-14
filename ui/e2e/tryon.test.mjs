@@ -2441,6 +2441,43 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
         await settledPanel();
 
+        // K2c review 1, M3 and WP9's N1 (the reviewer's two-handle schedule; decision 34): busy-06's left end dragged out
+        // by one and let go, its tryon.change held unsent (it never reaches the server); a second drag held; B then puts
+        // busy-06 on exactly the place the first drag proposed. The server lists B's write as B's: the handles are
+        // drawn again (the held one gone), and nothing more is sent.
+        await choose('busy-06');
+        await drawnOn('busy-06', [mid]);
+        const proposed = [];
+        const heardChange = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && proposed.push(JSON.parse(r.postData()));
+        page.on('request', heardChange);
+        const firstHeld = await commandAnswer(page, 'tryon.change', { unsent: true, hold: true });
+        const twoHandles = await paused(page, async () => {
+          const l1 = await page.locator('[data-handle="left"]').boundingBox();
+          await page.mouse.move(l1.x + l1.width / 2, l1.y + l1.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(l1.x - 64, l1.y + l1.height / 2, { steps: 3 });
+          await page.mouse.up();
+          await firstHeld.arrived;
+          const first = proposed.at(-1)?.place?.targets ?? null;
+          const second = page.locator('[data-handle="left"]');
+          const held2 = await second.elementHandle();
+          const l2 = await second.boundingBox();
+          await page.mouse.move(l2.x + l2.width / 2, l2.y + l2.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(l2.x - 128, l2.y + l2.height / 2, { steps: 4 });
+          const before = sent.length;
+          await fromB('busy-06', first);
+          await within(page, "the handles drawn again on B's place (the held one gone)", page.waitForFunction((e) => !e.isConnected, held2));
+          await page.mouse.up();
+          await firstHeld.release();
+          return { first, sentAfter: sent.slice(before) };
+        }, { live: true });
+        page.off('request', heardChange);
+        assert.ok(Array.isArray(twoHandles.first) && twoHandles.first.length > 0, `the first drag proposed a place: ${JSON.stringify(twoHandles.first)}`);
+        assert.deepEqual(twoHandles.sentAfter.filter((x) => x === 'tryon.change'), [], `nothing of the held drag was sent after B's write: ${twoHandles.sentAfter}`);
+        assert.equal(await row('busy-06').getAttribute('aria-current'), 'true', 'the row is still chosen');
+        await settledPanel(); // nothing waits: the first drag's change never reached the server, the second sent nothing
+
         // An arrow held on busy-11's right end, at the house's last column (nothing to step to); B puts busy-11 on the
         // middle column; the held arrow's repeats are over (kit/heldKey.ts), and a fresh press steps from B's place.
         await fromB('busy-11', ['everything']);
@@ -2659,7 +2696,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForSelector('[data-panel="light"]');
       assert.deepEqual((await picksNow()).slice(before), [true], 'one hold; its release told nothing more');
 
-      assert.deepEqual(seen.errors, []);
+      // The one request this case fails on purpose (the two-handle schedule's first drag, held unsent and let fail so
+      // the server never sees it) is no error of the page's; every other is.
+      const failedOnPurpose = (e) => /\/do\/tryon\.change net::ERR_FAILED$/.test(e) || e === 'console: Failed to load resource: net::ERR_FAILED';
+      const onPurpose = seen.errors.filter(failedOnPurpose);
+      assert.ok(onPurpose.length <= 2, `only the one request failed on purpose: ${JSON.stringify(onPurpose)}`);
+      assert.deepEqual(seen.errors.filter((e) => !failedOnPurpose(e)), []);
     } finally {
       await ctx.close();
     }
@@ -2771,6 +2813,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       await answered(() => page.keyboard.press('ArrowUp'));
       await api('PATCH', `/api/v1/layers/${eyes}`, { params: { brightness: 0.3 } });
       await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'the other change shows');
+      // Decision 34 (K2c review 1, M2): a held ArrowUp's repeats each step from what is committed. The first step
+      // answered and its echo shown, then a repeat with the key still down: the two send different values (35 %, then
+      // 40 %), never the first again.
+      const stepped = [];
+      const heard = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && stepped.push(JSON.parse(r.postData()).settings?.brightness);
+      page.on('request', heard);
+      await surface.focus();
+      await answered(() => page.keyboard.down('ArrowUp'));
+      await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('35'), "the first step's echo shown");
+      await answered(() => page.keyboard.down('ArrowUp')); // a repeat: the key is still down
+      await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('40'), "the repeat's echo shown");
+      await page.keyboard.up('ArrowUp');
+      page.off('request', heard);
+      assert.deepEqual(stepped.map((b) => Math.round(b * 100)), [35, 40], `two repeats with a committed echo between them send two values: ${JSON.stringify(stepped)}`);
+      await api('PATCH', `/api/v1/layers/${eyes}`, { params: { brightness: 0.3 } });
+      await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'back to 30 from elsewhere');
       const posts = [];
       const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(r.postData());
       page.on('request', post);
