@@ -120,6 +120,26 @@ describe('the house', { concurrency: 1 }, () => {
       await page.waitForFunction((n) => window.glowstack.house().stats().renders > n, before.renders, { timeout: 5000 });
       await reset.click();
       await reset.waitFor({ state: 'detached' });
+      // Review 1, S2: at a desk Ctrl and an arrow turn and tilt the picture (the plain arrows walk the strips). Turning
+      // changes the direction a line of the house is drawn in; moving would only shift it. Read from the renderer's
+      // own projection of two lines through the house: across the ground (turn), and up (tilt).
+      const lines = () => page.evaluate(() => {
+        const [o, x, z] = window.glowstack.house().project([[0, 0, 0], [20, 0, 0], [0, 0, 50]]);
+        return { across: Math.atan2(x.y - o.y, x.x - o.x), up: Math.hypot(z.x - o.x, z.y - o.y) };
+      });
+      const flat = await lines();
+      let n = (await stats(page)).renders;
+      await page.keyboard.press('Control+ArrowRight');
+      await page.waitForFunction((k) => window.glowstack.house().stats().renders > k, n, { timeout: 5000 });
+      const turned = await lines();
+      assert.ok(Math.abs(turned.across - flat.across) > (2 * Math.PI) / 180, `Ctrl and Right turned the picture: ${flat.across} to ${turned.across}`);
+      n = (await stats(page)).renders;
+      await page.keyboard.press('Control+ArrowUp');
+      await page.waitForFunction((k) => window.glowstack.house().stats().renders > k, n, { timeout: 5000 });
+      const tilted = await lines();
+      assert.ok(Math.abs(tilted.up - turned.up) > 3, `Ctrl and Up tilted it: the upright line ${turned.up} px, now ${tilted.up} px`);
+      await reset.click();
+      await reset.waitFor({ state: 'detached' });
       await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });
       // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
       assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);

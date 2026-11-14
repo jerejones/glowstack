@@ -58,7 +58,7 @@ import { Stack } from './Stack.tsx';
 import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
-import { useKeys } from './useKeys.ts';
+import { passOn, useKeys } from './useKeys.ts';
 import type { Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Studio.module.css';
@@ -287,6 +287,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
     },
     widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
     endWalk: () => studio.setWalk(null),
+    // Ctrl and an arrow turn or tilt the picture: the picture's own plain arrow, handed on to it (review 1, S2).
+    turn: (e) => {
+      const canvas = document.activeElement;
+      if (!(canvas instanceof HTMLCanvasElement)) return;
+      const own = new KeyboardEvent('keydown', { key: e.key, code: e.code, bubbles: true, cancelable: true });
+      passOn.add(own);
+      canvas.dispatchEvent(own);
+    },
     putOn: () => {
       if (shown) putOn(shown, false);
     },

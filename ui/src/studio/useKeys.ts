@@ -20,6 +20,9 @@ import { studio } from './state.ts';
 /** What the screen does for each action the table can name; 'native' and the hold are the dispatcher's own. */
 export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, (e: KeyboardEvent) => void>;
 
+/** Key events the studio hands on to a control as its own (the house's turn, 'turn'): the dispatcher lets them through. */
+export const passOn = new WeakSet<Event>();
+
 /** factsOf reads what the dispatcher needs to know about the focused element. */
 export function factsOf(el: Element | null): FocusFacts | null {
   if (!el || el === document.body || el === document.documentElement) return null;
@@ -54,6 +57,7 @@ function keyOf(e: KeyboardEvent): Key | null {
   if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';
   if (e.key === 'Delete' && !ctrl && !e.altKey && !e.shiftKey) return 'Delete';
   if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && !e.shiftKey) return 'Arrow';
+  if (e.key.startsWith('Arrow') && ctrl && !e.altKey && !e.shiftKey) return 'CtrlArrow';
   return null;
 }
 
@@ -78,7 +82,7 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       else act.current[a](e);
     };
     const down = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
+      if (e.isComposing || e.defaultPrevented || passOn.has(e)) return;
       const key = keyOf(e);
       if (!key) return;
       const where = whereNow();

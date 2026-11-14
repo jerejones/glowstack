@@ -80,5 +80,5 @@ export const WORDS = {
   /** Walking the strips on the house (D5). */
   walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
-  houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Shift and an arrow move the picture, plus and minus zoom, 0 puts it back.',
+  houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',
 } as const;
