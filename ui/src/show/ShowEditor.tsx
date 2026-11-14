@@ -34,6 +34,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useMine } from '../api/mine.ts';
+import { useLink } from '../api/connection.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import type { LibraryLook, LibraryShow, ShowDraft, ShowDraftAct, ShowDraftCue } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -296,10 +297,23 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
   // The playhead's moment now, from the rehearsal clock as the server last said it.
   const clockRef = useRef(draft);
   clockRef.current = draft;
+  // While the link is not live the pictures are frozen at their last frame, so the playhead holds where it was when
+  // the link went, and carries on from the server's clock when it is back (review 1, S6).
+  const link = useLink();
+  const live = link.kind === 'open';
+  const heldAt = useRef<number | null>(null);
   const timeNow = useCallback(() => {
+    if (heldAt.current !== null) return heldAt.current;
     const d = clockRef.current;
     return showTime(d.clock, d.length, d.loop, now());
   }, [now]);
+  useLayoutEffect(() => {
+    if (live) heldAt.current = null;
+    else if (heldAt.current === null) {
+      const d = clockRef.current;
+      heldAt.current = showTime(d.clock, d.length, d.loop, now());
+    }
+  }, [live, now]);
   const playing = draft.clock.playing;
 
   const libLook = (lookId: string): LibraryLook | null => library?.looks?.find((l) => l.id === lookId) ?? null;
@@ -492,6 +506,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
         {site && (
           <Timeline
             draft={draft}
+
             site={site}
             rows={rows}
             zoom={zoom}
