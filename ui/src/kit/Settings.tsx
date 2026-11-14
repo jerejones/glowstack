@@ -38,7 +38,7 @@ import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { useSetting } from './useSetting.ts';
 import type { Setting } from './setting.ts';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Taken } from './control.tsx';
 import { line, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_LABEL, UNIT_WORD, UNITS_SHOWN, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -74,7 +74,7 @@ export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Ga
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          onSelectionChange={single(report(onChange as (id: string) => void))}
+          onSelectionChange={single(report('change', onChange as (id: string) => void))}
           {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
         >
           {TRAVELS.map((t) => {
@@ -135,7 +135,7 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
             selectionMode="single"
             selectedKeys={value === null ? [] : [value]}
             isDisabled={isDisabled}
-            onSelectionChange={single(report(onChange))}
+            onSelectionChange={single(report('change', onChange))}
             {...defined({ 'aria-describedby': describedBy })}
           >
             {swatches.map((sw) => (
@@ -157,7 +157,7 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          {onMore && <AriaButton className={cx(styles.swatch, styles.more)} aria-label="Any color: the wheel" isDisabled={isDisabled} onPress={report(onMore)} {...defined({ 'aria-describedby': describedBy })} />}
+          {onMore && <AriaButton className={cx(styles.swatch, styles.more)} aria-label="Any color: the wheel" isDisabled={isDisabled} onPress={report('more', onMore)} {...defined({ 'aria-describedby': describedBy })} />}
         </div>
       )}
     </Reasoned>
@@ -174,14 +174,14 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
  * cancelled it, the link lost, the button inert or gone) stops the hold.
  * A key's press has no pointer and no timer: keys repeat by themselves.
  */
-function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
+function usePressRepeat(step: (report: Taken) => void, disabled: boolean, take: () => Taken, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
   // Its subject (decision 31): one for the instance's whole life, so the latest step it calls always steps what
   // the control names; another (a band removed, another look) is another instance, whose unmount ends the hold.
   useSubject('usePressRepeat');
   const latest = useRef(step);
   latest.current = step;
-  const machine = useRef<PressRepeat<Report> | null>(null);
-  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, {
+  const machine = useRef<PressRepeat<Taken> | null>(null);
+  machine.current ??= createPressRepeat<Taken>((r) => latest.current(r), take, {
     setTimeout: (fn, ms) => gate.timer(fn, ms),
     clearTimeout: (t) => (t as (() => void) | null)?.(),
   });
@@ -262,6 +262,7 @@ export function NumberEditor({ label, initial, decimal, read, onApply, onCancel,
   }, [autoFocus]);
   const got = read(typed);
   const error = 'error' in got ? got.error : null;
+  const apply = report('apply', onApply);
   // The editor's own guard judges its form's submit; Apply's clicks are judged by Apply's guard.
   const { onClickCapture: _clicks, ...submitGuard } = guard;
   // One line says what is wrong with the number, or why it cannot be applied now; it describes the field and Apply.
@@ -272,7 +273,7 @@ export function NumberEditor({ label, initial, decimal, read, onApply, onCancel,
           className={cx(styles.typing)}
           onSubmit={(e) => {
             e.preventDefault();
-            if ('value' in got) report(onApply)(got.value);
+            if ('value' in got) apply(got.value);
           }}
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
@@ -333,7 +334,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
         decimal={false}
         disabled={why}
         read={(t) => readWhole(t, min, max)}
-        onApply={report((n: number) => {
+        onApply={report('typed', (n: number) => {
           onChange?.(n);
           setTyping(false);
         })}
@@ -381,6 +382,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
  */
 export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: number; onChange?: (seed: number, end?: boolean) => void; onCancel?: (seed: number) => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
+  const change = report('change', onChange);
   const valid = (t: string) => seedOf(t) !== null;
   const held = useSetting<string>(String(value), {
     inert: isDisabled,
@@ -390,7 +392,7 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
       if (phase === 'cancel') onCancel?.(seedOf(t) ?? value);
       else {
         const v = seedOf(t);
-        if (v !== null) report(onChange)(v, phase);
+        if (v !== null) change(v, phase);
       }
     },
   });
@@ -402,7 +404,7 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
       {() => (
         <div className={cx(styles.seed)} onBlur={() => held.active && held.typed(valid(held.value) ? true : 'cancel')}>
           <TextField label="Seed" showLabel numeric value={typed} error={error} disabled={reason} reasonElsewhere onChange={(t) => held.type(t)} />
-          <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536), true)}>
+          <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => change(Math.floor(Math.random() * 65536), true)}>
             Shuffle
           </Button>
         </div>
@@ -433,14 +435,14 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
               disabled={why}
               lineElsewhere
               read={(t) => readLength(t, unit, perMeter, min, max)}
-              onApply={report((m: number) => {
+              onApply={report('typed', (m: number) => {
                 setting?.complete(m);
                 setTyping(false);
               })}
               onCancel={() => setTyping(false)}
             />
           ) : (
-            <Choice label={`${label}, typed in`} equal options={UNITS_SHOWN.map((u) => ({ id: u, label: UNIT_LABEL[u] }))} value={unit} onChange={report(onUnit)} {...shared} />
+            <Choice label={`${label}, typed in`} equal options={UNITS_SHOWN.map((u) => ({ id: u, label: UNIT_LABEL[u] }))} value={unit} onChange={report('unit', onUnit)} {...shared} />
           )}
           {!typing && (
             <Button tone="quiet" size="sm" buttonRef={trigger} opens="editor" onPress={() => setTyping(true)} {...shared}>
@@ -458,7 +460,7 @@ export function Token({ children, picture, onPress, demo, ...gate }: Gated & { c
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard}>
       {(describedBy) => (
-        <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...demoAttrs(demo)}>
+        <AriaButton className={cx(styles.token)} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...demoAttrs(demo)}>
           {picture}
           <span className={cx(styles.tokenWords)}>{children}</span>
           <Icon name="down" size={18} className={cx(styles.tokenArrow)} />

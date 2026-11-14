@@ -38,3 +38,44 @@ test('a held key belongs to the subject it went down on', () => {
   assert.ok(h.down(' ', false, B));
   assert.ok(h.down('ArrowRight', true, A));
 });
+
+// K2c, after K2b review 1, M2: the rule on every shell, at the document (listenHeld): a repeat that may not act is
+// stopped before anything after it (a control, the browser's default) sees it; a fresh press, and a held key where it
+// went down, go on.
+test('listenHeld: on another control, after A to B to A, a repeat is stopped before the control; fresh presses and a field go on', async () => {
+  const { listenHeld } = await import('./heldKey.ts');
+  const doc = new EventTarget();
+  let focused: unknown = 'A';
+  const stop = listenHeld(doc, () => focused);
+  const reached: string[] = [];
+  doc.addEventListener('keydown', (e) => reached.push(`${(e as Event & { key: string }).key}${(e as Event & { repeat: boolean }).repeat ? ' repeat' : ''} on ${String(focused)}`), { capture: true });
+  const key = (type: string, k: string, repeat = false, extra: object = {}) => {
+    const e = Object.assign(new Event(type, { cancelable: true }), { key: k, repeat, ...extra });
+    doc.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  const focus = (to: string) => {
+    focused = to;
+    doc.dispatchEvent(new Event('focusin'));
+  };
+  // Another control: held on A, the keyboard moved to B without a key-up: the repeat is stopped.
+  assert.equal(key('keydown', 'ArrowLeft'), false);
+  focus('B');
+  assert.equal(key('keydown', 'ArrowLeft', true), true, 'the repeat on B is stopped');
+  key('keyup', 'ArrowLeft');
+  // A to B to A: the keyboard back where the key went down, before a repeat: still stopped.
+  focus('A');
+  assert.equal(key('keydown', 'ArrowLeft'), false);
+  focus('B');
+  focus('A');
+  assert.equal(key('keydown', 'ArrowLeft', true), true, 'the repeat after A, B, A is stopped');
+  key('keyup', 'ArrowLeft');
+  // A fresh press acts; a held key in the field where it went down repeats.
+  focus('field');
+  assert.equal(key('keydown', 'Backspace'), false);
+  assert.equal(key('keydown', 'Backspace', true), false, "a field's held key repeats where it went down");
+  assert.equal(key('keydown', 'x', false, { isComposing: true }), false);
+  assert.deepEqual(reached, ['ArrowLeft on A', 'ArrowLeft on A', 'Backspace on field', 'Backspace repeat on field', 'x on field'], 'nothing after the rule saw a stopped repeat');
+  stop();
+  assert.equal(key('keydown', 'ArrowLeft', true), false, 'stopped listening');
+});

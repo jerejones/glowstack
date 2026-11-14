@@ -421,11 +421,15 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
     </div>
   );
 
+  // Every branch that draws the top bar draws the lock's line it names (K2b review 1, S2): before the seed's try-on
+  // arrives, the Leave is disabled by the lock too.
   if (mine === undefined || (!tryon && seed.starting && !seed.error)) {
     return (
       <div className={styles.screen}>
         {top}
-        <Shape kind="task" />
+        <Reasoned reason={lock} block className={cx(styles.lockWrap)} lineId={lockLine}>
+          {() => <Shape kind="task" />}
+        </Reasoned>
       </div>
     );
   }
@@ -435,6 +439,8 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
     return (
       <div className={styles.screen}>
         {top}
+        <Reasoned reason={lock} block className={cx(styles.lockWrap)} lineId={lockLine}>
+          {() => (
         <div className={styles.nothing}>
           {seed.error ? <Notice tone="bad">{seed.error}</Notice> : lost ? <Notice tone="bad">{put.kind === 'restarted' ? WORDS.restartedPending : WORDS.tryOnLostNamed(lostTryOn.name ?? '')}</Notice> : null}
           <h2 className={cx(text.d2, styles.nothingTitle)}>{WORDS.nothingTriedOn}</h2>
@@ -444,6 +450,8 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
             {WORDS.seeAllLooks}
           </Link>
         </div>
+          )}
+        </Reasoned>
       </div>
     );
   }
