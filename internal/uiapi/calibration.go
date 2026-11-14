@@ -40,7 +40,11 @@ func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibr
 		if e, ok := a.(interface{ expected() *calibrate.Expect }); ok {
 			expect = e.expected()
 		}
-		op := x.u.cal.As(calibrate.Call{By: x.by, Check: x.guard, Practice: x.u.practice, Expect: expect})
+		var seq uint64 // a session's command's, for its writes' listing (Touch.Seq)
+		if x.s != nil {
+			seq = x.seq
+		}
+		op := x.u.cal.As(calibrate.Call{By: x.by, Seq: seq, Check: x.guard, Practice: x.u.practice, Expect: expect})
 		before := x.u.cal.DoneSeq()
 		st, err := fn(op, x, a)
 		if err != nil {

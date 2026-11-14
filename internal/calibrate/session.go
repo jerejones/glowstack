@@ -95,16 +95,15 @@ type Manager struct {
 	// anchors.yaml lets go of mu for the disk (change), so the tick (Keep),
 	// a screen's read (State) and the frame loop never wait on a disk
 	// (decision 25; K1's review, N1). writing is set meanwhile.
-	calls    sync.Mutex
-	mu       sync.Mutex
-	writing  bool
+	calls   sync.Mutex
+	mu      sync.Mutex
+	writing bool
 	// litGen goes up each time the light is ended (every Stop, lit or
-	// not; End; the lease),
-	// with mu alone: ending the light never waits on a disk or on a call
-	// (review 1, M3). A call whose save was on the disk when it went up
+	// not; End; the lease), with mu alone: ending the light never waits
+	// on a disk or on a call (review 1, M3). A call whose save was on the disk when it went up
 	// keeps its measurement but neither relights nor undoes the stop
 	// (revoked, with the session as the stop left it in afterStop).
-	litGen    uint64
+	litGen uint64
 	// pressed is when each screen (by its public name) last pressed in
 	// this session: who else is on it, for the desk's chip (WP17, N2).
 	// Not the session's state: no call is judged by it.
@@ -117,14 +116,14 @@ type Manager struct {
 	rev       uint64
 	revoked   bool
 	afterStop session
-	lighting bool
-	target   *Target
-	plan     *plan
-	side     int
-	layers   []string // ids of our layers on the stack, top first
-	seq      int
-	view     app.View // config generation the plan was resolved against
-	message  string   // what the last action did
+	lighting  bool
+	target    *Target
+	plan      *plan
+	side      int
+	layers    []string // ids of our layers on the stack, top first
+	seq       int
+	view      app.View // config generation the plan was resolved against
+	message   string   // what the last action did
 	// previous is the target the last Confirm recorded, so a point that was
 	// just confirmed in the wrong place can be reopened and corrected.
 	previous *Target
@@ -157,8 +156,11 @@ type Manager struct {
 
 	lmu       sync.Mutex // guards listeners; never held with mu wanted
 	listeners []func()
-	reloaded  atomic.Bool
-	running   atomic.Bool
+	// wrote is told of each change a screen sees, with mu held: who made
+	// it and what it touched (OnWrite).
+	writes   atomic.Pointer[func(Write)]
+	reloaded atomic.Bool
+	running  atomic.Bool
 }
 
 var managers sync.Map // *app.App → *Manager
@@ -207,6 +209,39 @@ func (m *Manager) OnChange(fn func()) {
 	m.listeners = append(m.listeners, fn)
 }
 
+// Write is a change of the session a screen sees, as its marking point
+// saw it (decision 34): who made it, the seq of the screen's command that
+// made it (0 for none), and the things it touched.
+type Write struct {
+	By     journal.By
+	Seq    uint64
+	Things []string
+}
+
+// The things a change of the session touches, as the UI API lists them
+// (Touch.Things; WP17 review 3, N1): the light, ended (a Stop, End, the
+// lease running out); the session, changed by a call; its anchors, read
+// again (a save's reload, or a hand edit's).
+const (
+	ThingLight   = "cal:light"
+	ThingSession = "cal:session"
+	ThingAnchors = "cal:anchors"
+)
+
+// OnWrite sets fn to be told of each change a screen sees, at its
+// marking point: with the session's memory lock held, before any reader
+// can see it, so a listing is never later than the value it describes.
+// fn must not call back into the Manager.
+func (m *Manager) OnWrite(fn func(Write)) { m.writes.Store(&fn) }
+
+// bump raises the revision for a change by by and lists it (mu held).
+func (m *Manager) bump(by journal.By, seq uint64, things ...string) {
+	m.rev++
+	if fn := m.writes.Load(); fn != nil {
+		(*fn)(Write{By: by, Seq: seq, Things: things})
+	}
+}
+
 func (m *Manager) changed() {
 	m.lmu.Lock()
 	fns := slices.Clone(m.listeners)
@@ -224,6 +259,9 @@ type Call struct {
 	By       journal.By
 	Check    func() error
 	Practice bool
+	// Seq is the seq of the screen's command that makes the call (0 for
+	// none): its writes are listed with it (Write.Seq).
+	Seq uint64
 	// Expect is what the screen showed at the press (decision 19): when it
 	// no longer holds, the call is refused "changed" and does nothing.
 	Expect *Expect
@@ -424,7 +462,11 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		m.idle() // saved, and still stopped: no ruler, no flash
 	}
 	if m.wrote || m.fingerprint() != print {
-		m.rev++ // Keep going alone changes nothing a screen shows
+		things := []string{ThingSession}
+		if m.revoked {
+			things = append(things, ThingLight)
+		}
+		m.bump(o.c.By, o.c.Seq, things...) // Keep going alone changes nothing a screen shows
 	}
 	m.touched = m.now()
 	m.seen(o.c.By) // a press that changed something: a refused or idle one leaves the session as it was
@@ -940,7 +982,7 @@ func (o Op) Stop() (State, error) {
 	// on the disk does not relight. A Start pressed after it, on the
 	// revision it publishes, starts.
 	m.litGen++
-	m.rev++
+	m.bump(o.c.By, o.c.Seq, ThingLight)
 	if m.fingerprint() == print {
 		m.message = message
 		st := m.state()
@@ -1451,7 +1493,7 @@ func (o Op) End() State {
 	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
 	m.idle()
 	m.litGen++
-	m.rev++
+	m.bump(o.c.By, o.c.Seq, ThingLight)
 	m.removeLayers()
 	m.target, m.plan, m.side = nil, nil, 0
 	m.previous, m.pass, m.origin, m.back = nil, nil, "", nil
@@ -1474,7 +1516,7 @@ func (m *Manager) Keep() error {
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
 		m.litGen++
-		m.rev++
+		m.bump(journal.Calibration, 0, ThingLight)
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++
 		m.done = &Done{Seq: m.doneN, Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
@@ -1505,7 +1547,7 @@ func (m *Manager) refresh() {
 	if !m.reloaded.Swap(false) && m.view.Gen == v.Gen {
 		return
 	}
-	m.rev++ // a reload (a hand edit, or a save) changes what the screens show
+	m.bump(journal.Reload, 0, ThingAnchors) // a reload (a hand edit, or a save) changes what the screens show
 	m.cache = cache{}
 	if m.target == nil {
 		m.view = v
@@ -1745,7 +1787,9 @@ func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.La
 		return nil, configErr(err)
 	}
 	if after != nil {
-		h.Later(func() { m.app.Log.Warn("calibration saved "+config.AnchorsFileName+", but it may not survive a power cut", "err", after) })
+		h.Later(func() {
+			m.app.Log.Warn("calibration saved "+config.AnchorsFileName+", but it may not survive a power cut", "err", after)
+		})
 	}
 	return m.app.Current().Layout, nil
 }

@@ -9,6 +9,9 @@ import {
   answers, boxOf, calibrateIt, lightsOut, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
+import { CAL_THINGS } from './cal.ts';
+import { foreign } from '../../kit/members.ts';
+import type { Touch } from '../../api/types.gen.ts';
 
 const site = { strips: [{ id: 'shed-eave', name: 'Shed eave', first: 100, last: 599 }, { id: 'fence-w7', name: 'Fence w7', first: 600, last: 699 }] } as unknown as Site;
 
@@ -189,4 +192,17 @@ test('the desk\'s chip names the other screens that pressed in the session, and 
   assert.equal(othersOn(undefined, 'Desk'), null);
   assert.equal(othersOn(['Phone 2', 'Desk'], 'Desk'), 'Also on it: Phone 2');
   assert.equal(othersOn(['Phone 2', 'Phone 3', 'Desk', 'Kitchen tablet'], 'Desk'), 'Also on it: Phone 2, Phone 3 and 1 more');
+});
+
+test('the pad ends on another hand\'s change of the session, never on this screen\'s own (decision 34; review 3, N1)', () => {
+  const t = (things: string[], by: Partial<Touch['by']>): Touch => ({ v: 1, by: { kind: 'screen', label: 'x', ...by }, things });
+  const ends = (w: Touch[], gap = false) => foreign(w, gap, CAL_THINGS, 'Phone');
+  assert.equal(ends([t(['cal:light'], { screen: 'Desk' })]), true, "another screen's Stop");
+  assert.equal(ends([t(['cal:light'], { screen: 'Phone' })]), false, "this screen's own Stop");
+  assert.equal(ends([t(['cal:light'], { kind: 'calibration', label: 'Calibration' })]), true, 'the lease running out');
+  assert.equal(ends([t(['cal:anchors'], { kind: 'system', label: 'Config reload' })]), true, 'a reload');
+  assert.equal(ends([t(['cal:session'], { screen: 'Desk' })]), true, "another screen's press");
+  assert.equal(ends([t(['cal:session'], { screen: 'Phone' })]), false, "this screen's own press");
+  assert.equal(ends([t(['look:L/settings/color'], { screen: 'Desk' })]), false, 'a write of something else');
+  assert.equal(ends([], true), true, 'a gap: writes no longer listed');
 });

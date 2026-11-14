@@ -14,6 +14,8 @@
 import { useEffect } from 'react';
 import { useCommitted } from '../../kit/committed.ts';
 import { createHeldKeys } from '../../kit/heldKey.ts';
+import { foreign, storeAttribution } from '../../kit/members.ts';
+import { CAL_THINGS } from './cal.ts';
 import { keyFor, whereOf } from '../../studio/keys.ts';
 import { factsOf, keyOf, passOn } from '../../studio/useKeys.ts';
 
@@ -55,7 +57,13 @@ export function useCalKeys(on: boolean, lighting: boolean, point: string, nudge:
     window.addEventListener('keydown', down, true);
     window.addEventListener('keyup', up, true);
     window.addEventListener('focusin', moved, true);
+    // Another hand's change of the session (its Stop, the lease, a reload: decision 34; review 3, N1) ends a held
+    // arrow as the pad's press ends: the next repeat is a new press.
+    const off = storeAttribution.onTouched((touched, gap) => {
+      if (foreign(touched, gap, CAL_THINGS, storeAttribution.me())) held.moved();
+    });
     return () => {
+      off();
       window.removeEventListener('keydown', down, true);
       window.removeEventListener('keyup', up, true);
       window.removeEventListener('focusin', moved, true);

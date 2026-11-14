@@ -148,6 +148,13 @@ func Mount(opts Options) httpserver.Mount {
 		u.hub.everySecond = u.health.sample
 		u.power.request()
 		u.cal.OnChange(func() { u.hub.mark(topicCalibration) })
+		// Each change of the session a screen sees is listed at its marking
+		// point, with who made it (a system source where no screen did: the
+		// lease, a reload) and what it touched (WP17 review 3, N1), so
+		// another screen's pad ends when the light is stopped under it.
+		u.cal.OnWrite(func(w calibrate.Write) {
+			u.hub.touch(Touch{By: u.sessions.source(w.By), Things: w.Things, Seq: w.Seq})
+		})
 		s.Go(u.cal.Run)
 		u.startSchedule()
 		s.Go(u.schedRun)

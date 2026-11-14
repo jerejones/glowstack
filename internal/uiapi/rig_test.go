@@ -331,6 +331,7 @@ type client struct {
 
 	mu     sync.Mutex
 	states []received[StateMessage]
+	raws   [][]byte // each state message as sent, for the topics StateMessage doesn't decode
 	watch  []WatchingMessage
 	frames []received[[]byte]
 	closed error
@@ -416,6 +417,7 @@ func dialClientWith(t *testing.T, url string, opts *websocket.DialOptions) (*cli
 					c.mu.Lock()
 				}
 				c.states = append(c.states, received[StateMessage]{now, m})
+				c.raws = append(c.raws, slices.Clone(b))
 			case "pong":
 				var p PongMessage
 				_ = json.Unmarshal(b, &p)

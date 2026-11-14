@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
 import { HouseStage } from '../../app/HouseStage.tsx';
 import type { Box } from '../../house/geometry.ts';
-import { boxOf } from './cal.ts';
+import { boxOf, CAL_THINGS } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
 import { press } from '../../api/client.ts';
 import type { Outcome, Sent } from '../../api/commands.ts';
@@ -26,6 +26,8 @@ import { Guarded, Reasoned, useGated, type Demo } from '../../kit/control.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
+import { foreign, storeAttribution, type Attribution } from '../../kit/members.ts';
+import { abandonWithin } from '../../kit/press.ts';
 import { count } from '../../words.ts';
 import { navigate } from '../../app/router.ts';
 import { store } from '../../api/store.ts';
@@ -239,12 +241,30 @@ function PadButton({ dir, ten, value, lim, words, onStep, shell, describedBy }: 
 }
 
 /** The four buttons, and the line under them that says why one is disabled at its stop. */
+/**
+ * useEndsOnAnotherHand ends every press inside root when a state message lists another hand's change of the session
+ * (decision 34; WP17 review 3, N1): another screen's Stop, the lease running out, a reload, another screen's press,
+ * or a gap. Nothing is sent by ending it; this screen's own writes never end it. It compares no values.
+ */
+export function useEndsOnAnotherHand(root: { readonly current: HTMLElement | null }, from: Attribution = storeAttribution): void {
+  useEffect(
+    () =>
+      from.onTouched((touched, gap) => {
+        if (!foreign(touched, gap, CAL_THINGS, from.me())) return;
+        if (root.current) abandonWithin(root.current);
+      }),
+    [from, root],
+  );
+}
+
 export function Pad({ value, lim, s, onStep, shell }: { value: number; lim: PadLimits; s: Session; onStep: (v: number) => void; shell: Shell }) {
   const id = useId();
   const w = padWords(s);
   const reason = padReason(value, lim);
+  const root = useRef<HTMLDivElement>(null);
+  useEndsOnAnotherHand(root);
   return (
-    <div className={cx(styles.padGroup)} role="group" aria-label="Move the mark">
+    <div ref={root} className={cx(styles.padGroup)} role="group" aria-label="Move the mark">
       <div className={cx(styles.padRow)}>
         <PadButton dir={-1} ten={false} value={value} lim={lim} words={w.less} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} />
         <PadButton dir={1} ten={false} value={value} lim={lim} words={w.more} onStep={onStep} shell={shell} describedBy={reason ? id : undefined} />

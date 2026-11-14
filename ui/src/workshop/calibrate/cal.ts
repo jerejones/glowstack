@@ -109,6 +109,13 @@ export function pathFor(a: Asked): string {
 }
 
 /** gapKey is a gap's name in an address: its two nodes. */
+/**
+ * CAL_THINGS are what the server lists a change of the calibration session as touching (calibrate.Thing*; WP17
+ * review 3, N1): the light ended, the session changed by a call, its anchors read again. Another hand's write of any
+ * of them ends the pad's press (kit/members.ts, foreign).
+ */
+export const CAL_THINGS: readonly string[] = ['cal:light', 'cal:session', 'cal:anchors'];
+
 export const gapKey = (t: Pick<Target, 'from' | 'to'>) => `${t.from ?? ''}~${t.to ?? ''}`;
 
 /** The start screen's aim: the target the warm button starts, and its words. */

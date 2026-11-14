@@ -5,11 +5,11 @@
 package calibrate
 
 import (
-	"slices"
-	"fmt"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
