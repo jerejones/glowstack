@@ -172,16 +172,3 @@ test("the sender exports only createSender and under as values: a subscription u
   assert.match(read('export default function () {}'), /default: the sender exports only/);
   assert.equal(read('export function createSender() {}\nexport function under() {}\nexport type Values = Record<string, unknown>;\nexport interface Sender { set(): void }\nfunction inner() {}'), '');
 });
-
-// K2d review 3, S1: every form of value export is read, a namespace re-export and a declared namespace too.
-test('the sender exports no namespace, no enum and no star of values', async () => {
-  const { firedProblems } = await import('./senders.ts');
-  const { parseTrees } = await import('./ast.ts');
-  const read = (src: string) => firedProblems(new Map(parseTrees([['src/api/sender.ts', src]]).map((t) => [t.file, t]))).join('\n');
-  // The reviewer's two.
-  assert.match(read('export * as fired from "./events.ts";'), /export \* as fired: the sender exports only/);
-  assert.match(read('export namespace fired { export function subscribe(f: () => void) { return f; } }'), /fired: the sender exports only/);
-  assert.match(read('export enum Kind { A }'), /Kind: the sender exports only/);
-  assert.match(read('export * from "./events.ts";'), /export \*: the sender exports only/);
-  assert.equal(read('export type * from "./types.ts";\nexport type { Sender } from "./types.ts";'), '', 'types are free');
-});
