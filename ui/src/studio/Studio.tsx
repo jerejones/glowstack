@@ -497,7 +497,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} house={{ el: overlay, stage: stageApi }} />
+            {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} house={{ el: bar.open ? null : overlay, stage: stageApi }} />
           </div>
         )}
       </div>
