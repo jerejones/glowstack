@@ -40,7 +40,7 @@ import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
 import { Subject } from '../kit/subject.ts';
-import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
+import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, reachOf, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
 
@@ -128,6 +128,8 @@ function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoos
   const ctx = (edge: CueEdge): CueCtx => ({ edge, from: setting.value, end: endOf(setting.value, cue.end > cue.at ? cue.end : span), limit: span, pps, place: cue.place, row, rowAt });
   // Moved to another row by a drag: drawn in that row's first lane until the change lands.
   const y = setting.active && t.place !== cue.place ? (laneTop(t.place) ?? box.y) : box.y;
+  // Its button: the cue as drawn, reaching out to HIT_W when it is narrower (review 2, S2; timeline.ts lays lanes out by it).
+  const reach = reachOf(x, w);
   const choose = report('choose', () => onChoose(cue.key));
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
@@ -168,7 +170,7 @@ function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoos
     <Guarded guard={guard}>
       <div
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
-        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []) })}
+        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []), '--bx': `${reach.hitX - x}px`, '--bw': `${reach.hitW}px` })}
         data-cue-box={cue.key}
         data-moving={setting.active || undefined}
       >

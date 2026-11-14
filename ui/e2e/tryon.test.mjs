@@ -3416,12 +3416,22 @@ describe('the try-on', { concurrency: 16 }, () => {
               if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) over.push(`${cues[a].key}/${cues[b].key}`);
             }
             const out = cues.filter((c) => c.plate && (c.plate.left < c.r.left - 0.5 || c.plate.right > c.r.right + 0.5)).map((c) => c.key);
-            ok({ n: cues.length, over, out, rows: document.querySelectorAll('[data-row]').length, scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1 });
+            // Review 2, S2: each cue's button is a 24 px target, and no two overlap.
+            const hits = [...document.querySelectorAll('[data-show-part=cue]')].map((e) => ({ key: e.getAttribute('data-cue'), r: e.getBoundingClientRect() }));
+            const small = hits.filter((x) => x.r.width < 24 - 0.5 || x.r.height < 24 - 0.5).map((x) => `${x.key} ${Math.round(x.r.width)}×${Math.round(x.r.height)}`);
+            const hitOver = [];
+            for (let a = 0; a < hits.length; a++) for (let b = a + 1; b < hits.length; b++) {
+              const p = hits[a].r, q = hits[b].r;
+              if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) hitOver.push(`${hits[a].key}/${hits[b].key}`);
+            }
+            ok({ n: cues.length, over, out, small, hitOver, rows: document.querySelectorAll('[data-row]').length, scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1 });
           }))));
           const at = `${w}×${h}${deepest ? ', deepest zoom' : ''}`;
           assert.equal(g.n, 121, `${at}: every cue drawn`);
           assert.deepEqual(g.over, [], `${at}: cues overlap`);
           assert.deepEqual(g.out, [], `${at}: names leave their cues`);
+          assert.deepEqual(g.small, [], `${at}: cue buttons under the desk's 24 px`);
+          assert.deepEqual(g.hitOver, [], `${at}: cue buttons overlap`);
           assert.equal(g.rows, 1 + site.zones.length, `${at}: Everything and a row per zone`);
           assert.equal(g.scrolls, false, `${at}: the page scrolls`);
           if (deepest) await zoomToEnd(page, 'Zoom out');

@@ -74,6 +74,12 @@ export const ROW_MIN = 64;
 export const MIN_W = 10;
 /** Between two cues of one lane, as drawn. */
 export const GAP = 2;
+/**
+ * The least a cue's button is wide, to be pointed at (the desk's 24 px target; review 2, S2): a cue drawn narrower
+ * keeps its real length drawn, and its button reaches out evenly on both sides to this width. A row's lanes are laid
+ * out by these reaches, so no two buttons of a row overlap.
+ */
+export const HIT_W = 24;
 /** A label's plate: its room on each side inside the cue, and the fewest characters drawn before it is left out. */
 export const PLATE_PAD = 8;
 export const MIN_CHARS = 3;
@@ -190,6 +196,9 @@ export interface CueBox {
   /** Left edge and width as drawn (at least MIN_W). */
   x: number;
   w: number;
+  /** Its button's left edge and width: the drawn box, reaching out to HIT_W when narrower (no two of a row overlap). */
+  hitX: number;
+  hitW: number;
   y: number;
   h: number;
   /** The fades' slopes, in px, each within the drawn width. */
@@ -234,6 +243,12 @@ export interface LayoutInput {
   measure: (s: string) => number;
 }
 
+/** reachOf is a cue's button for its drawn box: the box, or HIT_W wide around its middle. */
+export function reachOf(x: number, w: number): { hitX: number; hitW: number } {
+  if (w >= HIT_W) return { hitX: x, hitW: w };
+  return { hitX: x + (w - HIT_W) / 2, hitW: HIT_W };
+}
+
 /** layout places every cue, act and mark of the timeline. */
 export function layout(i: LayoutInput): Layout {
   const span = spanOf(i.length, i.cues, i.acts);
@@ -253,19 +268,20 @@ export function layout(i: LayoutInput): Layout {
     const w = Math.max(xOf(end) - x, MIN_W);
     list.push({ c, i: n, x, w });
   });
-  const placed = new Map<string, { row: string; lane: number; x: number; w: number }>();
+  const placed = new Map<string, { row: string; lane: number; x: number; w: number; hitX: number; hitW: number }>();
   const lanesOf = new Map<string, number>();
   for (const [row, list] of byRow) {
     list.sort((a, b) => a.x - b.x || b.w - a.w || a.i - b.i);
     const ends: number[] = [];
     for (const it of list) {
-      let lane = ends.findIndex((e) => e + GAP <= it.x);
+      const { hitX, hitW } = reachOf(it.x, it.w);
+      let lane = ends.findIndex((e) => e + GAP <= hitX);
       if (lane < 0) {
         lane = ends.length;
-        ends.push(0);
+        ends.push(-Infinity);
       }
-      ends[lane] = it.x + it.w;
-      placed.set(it.c.key, { row, lane, x: it.x, w: it.w });
+      ends[lane] = hitX + hitW;
+      placed.set(it.c.key, { row, lane, x: it.x, w: it.w, hitX, hitW });
     }
     lanesOf.set(row, Math.max(ends.length, 1));
   }
@@ -295,7 +311,7 @@ export function layout(i: LayoutInput): Layout {
       fi = Math.floor(fi * k);
       fo = Math.floor(fo * k);
     }
-    cues.push({ key: c.key, row: p.row, lane: p.lane, x: p.x, w: p.w, y: top, h: CUE_H, fadeIn: fi, fadeOut: fo, label: fit(c.name, p.w - 2 * PLATE_PAD, i.measure) });
+    cues.push({ key: c.key, row: p.row, lane: p.lane, x: p.x, w: p.w, hitX: p.hitX, hitW: p.hitW, y: top, h: CUE_H, fadeIn: fi, fadeOut: fo, label: fit(c.name, p.w - 2 * PLATE_PAD, i.measure) });
   }
 
   const acts: ActBox[] = i.acts.map((a) => {

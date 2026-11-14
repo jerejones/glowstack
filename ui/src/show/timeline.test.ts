@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockText, EVERYTHING, fit, fitPps, GAP, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue } from './timeline.ts';
+import { clockText, EVERYTHING, fit, fitPps, GAP, HIT_W, layout, MIN_CHARS, MIN_W, overlaps, ROW_MIN, rowOf, rowsOf, spanOf, stepOf, timeAt, zooms, zoomStep, type SitePart, type TimelineAct, type TimelineCue } from './timeline.ts';
 
 // A fictional site: two zones (shed, porch), a place in the shed (loft),
 // one across both (gate), and Everything.
@@ -166,6 +166,11 @@ test('the thirty-act show at its worst: every zoom, no cue covers another and no
     for (const z of zooms(room, 360)) {
       const l = layout({ rows, site, length: 360, pps: fitPps(room, 360) * z, measure, cues, acts });
       assert.deepEqual(overlaps(l.cues), [], `cues overlap at ${room} px, zoom ${z}`);
+      // Review 2, S2: every cue's button is a target, and no two overlap; the cue keeps its real length drawn.
+      for (const c of l.cues) assert.ok(c.hitW >= HIT_W && c.hitX <= c.x && c.hitX + c.hitW >= c.x + c.w, `${c.key}'s button at zoom ${z}`);
+      assert.deepEqual(overlaps(l.cues.map((c) => ({ ...c, x: c.hitX, w: c.hitW }))), [], `buttons overlap at ${room} px, zoom ${z}`);
+      const flash = l.cues.find((c) => c.key === 'flash');
+      assert.equal(flash?.w, Math.max(Math.round(178.5 * l.pps) - Math.round(177 * l.pps), MIN_W), 'the flash cue drawn at its length');
       for (const c of l.cues) if (c.label.text) assert.ok(measure(c.label.text) <= c.w - 16, `${c.key}'s name leaves its cue at zoom ${z}`);
       assert.deepEqual(overlaps(l.acts.map((a) => ({ ...a, y: 0, h: 1 }))), [], 'acts overlap');
     }
