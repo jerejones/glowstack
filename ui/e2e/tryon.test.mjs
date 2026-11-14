@@ -1131,7 +1131,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       // S19, S21 (FX2): what a first change must not move: the house's size, the panel's Close, the strip under the pointer.
       const holding = () => page.evaluate(() => {
         const r = (e) => (e ? [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)] : null);
-        return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(document.querySelector('[data-panel="settings"] input[type=range]')) };
+        const strip = document.querySelector('[data-panel="settings"] input[type=range]');
+        const view = document.querySelector('[data-panel-scroll]')?.getBoundingClientRect();
+        const s = strip?.getBoundingClientRect();
+        return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(strip), shown: !!(view && s && s.top >= view.top && s.bottom <= view.bottom), view: view ? Math.round(view.height) : null };
       });
       const unmoved = await holding();
       await page.mouse.move(sb.x + sb.width * 0.8, sb.y + sb.height / 2);

@@ -12,6 +12,7 @@
 }
 
 .headLine {
+  min-height: 32px; /* the panel's held foot counts on it (Panel.module.css .footGhost) */
   display: flex;
   align-items: center;
   justify-content: space-between;

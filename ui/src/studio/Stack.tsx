@@ -313,20 +313,19 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
     if (set && !g.inert) complete(set);
   };
   const name = end === 'left' ? WORDS.leftEnd(work.name) : WORDS.rightEnd(work.name);
-  const endHelp = `end-help-${end}`;
   return (
     <Guarded guard={g.guard}>
     <span
       ref={ref}
       role="slider"
       tabIndex={g.inert ? -1 : 0}
-      aria-label={name}
+      aria-label={`${name}: ${WORDS.dragEnd}`}
       aria-valuemin={0}
       aria-valuemax={cols.length - 1}
       aria-valuenow={at}
       aria-valuetext={cols[at]?.name ?? ''}
       aria-disabled={g.inert || undefined}
-      aria-describedby={work.disabled ? lockLine : endHelp}
+      aria-describedby={work.disabled ? lockLine : undefined}
       className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
@@ -353,9 +352,6 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal,
     >
       {/* A grip on the handle, and on hover or focus what dragging it does (S28). */}
       <span className={styles.grip} aria-hidden="true" />
-      <span className={styles.hideText} id={endHelp}>
-        {WORDS.dragEnd}
-      </span>
     </span>
     </Guarded>
   );

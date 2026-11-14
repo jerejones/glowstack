@@ -470,7 +470,18 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       {/* More below: the settings scroll, and the foot's edge says so (S20). */}
       <div className={styles.foot} data-more={more || undefined}>
         {foot.triedFirst ? (
-          <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+          // A look that is on, nothing changed yet: the foot already holds the room its Put on will take (its list's
+          // head and one line, the buttons), so the first change moves nothing a person is holding (S19).
+          <div className={styles.footHold}>
+            <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+            {isEdit && (
+              <div className={styles.footGhost} aria-hidden="true">
+                <span className={styles.ghostHead} />
+                <span className={cx(text.m, styles.ghostLine)}>&nbsp;</span>
+                <span className={styles.ghostButtons} />
+              </div>
+            )}
+          </div>
         ) : !foot.putOn ? (
           <div className={styles.buttons}>
             <span className={styles.discard}>

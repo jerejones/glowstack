@@ -338,3 +338,32 @@
   border-top-color: var(--edge);
   background: linear-gradient(to bottom, var(--s3), var(--bg-clear) var(--space-12));
 }
+
+/* The foot of a look that is on before its first change: its line over a ghost the height of the Put on it will
+   have (Sends' head line and one item, the buttons), in one grid cell, so nothing moves when the change makes the edit. */
+.footHold {
+  display: grid;
+}
+
+.footHold > * {
+  grid-area: 1 / 1;
+}
+
+.footGhost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  visibility: hidden;
+}
+
+.ghostHead {
+  height: 32px;
+}
+
+.ghostLine {
+  margin-bottom: var(--space-10);
+}
+
+.ghostButtons {
+  height: 44px;
+}
