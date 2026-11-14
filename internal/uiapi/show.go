@@ -61,26 +61,12 @@ const draftID = "draft:new"
 // make one more is refused, making nothing.
 const maxDrafts = 16
 
-// maxEditUndo is how many steps the editor's undo list keeps.
-const maxEditUndo = 50
-
 // editing is a session's show editing. It is never changed once made.
 type editing struct {
 	serial uint64                 // its version: every change makes a new one
 	drafts map[string]*draftState // by show key: a saved show's id, or newShow
-	steps  []editStep             // the editor's undo list, oldest first
-}
-
-// editStep is one step of the editor's undo list: show's draft before it
-// (nil for none). made says before is the library's show as it was copied
-// for the draft's first change: undone, that leaves no draft, unless the
-// draft has been saved since (its base moved), when it leaves a draft of
-// that copy, changed against what was saved.
-type editStep struct {
-	show   string
-	before *draftState
-	made   bool
-	text   string
+	steps  []editStep             // the editor's undo list, oldest first (editundo.go)
+	redos  []editRedo             // the editor's redo list, oldest first
 }
 
 // draftState is one show's draft as it stands. It is never changed once
@@ -155,9 +141,11 @@ func editVersion(ed *editing) string { return "e" + strconv.FormatUint(ed.serial
 func draftVersion(st *draftState) string { return "s" + strconv.FormatUint(st.version, 10) }
 
 // with is ed with key's draft st (nil: none) and step on its undo list
-// (when given), the oldest forgotten past maxEditUndo.
+// (when given), with a new id, the oldest of its show's forgotten past
+// maxEditUndo. A step is a change that is not an undo or a redo, so it
+// clears the redo list (decision 35, item 8).
 func (ed *editing) with(key string, st *draftState, step *editStep) *editing {
-	next := &editing{serial: editSerials.Add(1), drafts: maps.Clone(ed.drafts), steps: ed.steps}
+	next := &editing{serial: editSerials.Add(1), drafts: maps.Clone(ed.drafts), steps: ed.steps, redos: ed.redos}
 	if next.drafts == nil {
 		next.drafts = map[string]*draftState{}
 	}
@@ -167,11 +155,9 @@ func (ed *editing) with(key string, st *draftState, step *editStep) *editing {
 		next.drafts[key] = st
 	}
 	if step != nil {
-		steps := append(slices.Clone(ed.steps), *step)
-		if len(steps) > maxEditUndo {
-			steps = steps[len(steps)-maxEditUndo:]
-		}
-		next.steps = steps
+		s := *step
+		s.id = stepIDs.Add(1)
+		next.steps, next.redos = withStep(ed.steps, s), nil
 	}
 	return next
 }
@@ -300,8 +286,7 @@ func (x *run) draftFor(key, base string) (*drafting, *CommandReply, *ErrorDetail
 		}
 	}
 	if len(ed.drafts) >= maxDrafts {
-		return nil, nil, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("This screen already holds its own copies of %d shows, the most it holds, so that wasn't done.", maxDrafts),
-			Fix: "Throw away this screen's copy of one of them: a show saved since loses nothing (saving keeps its copy, with its undo)."}
+		return nil, nil, tooManyDrafts()
 	}
 	if key != newShow {
 		d.st = fromLibrary(cfg, all, key)
@@ -317,13 +302,13 @@ var errDraftChanged = ErrorDetail{Code: "changed", Text: "The show changed since
 
 // changeDraft stages d's draft with spec in place of its own, as the next
 // version, checked as this session would then have it (a show that can
-// be drawn, or one with no cues yet), and undo saying what taking the
-// change back does: one state, the draft made by the change if it had
-// none. It reports a show that can't be drawn.
-func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, undo string) *ErrorDetail {
+// be drawn, or one with no cues yet), and a step of the editor's undo
+// saying what the change did (editWords): one state, the draft made by the
+// change if it had none. It reports a show that can't be drawn.
+func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, did string) *ErrorDetail {
 	was := d.st
 	next := &draftState{key: was.key, version: draftSerials.Add(1), base: was.base, source: was.source, spec: spec, cues: cues, acts: acts}
-	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, text: undo})
+	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, text: did})
 	if hook := x.u.hooks.privateBuilding.Load(); x.priv && hook != nil {
 		(*hook)()
 	}
@@ -481,26 +466,26 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	st := d.st
 	spec := cloneShow(st.spec)
-	var said []string
+	var said, fields []string
 	if c.Name != nil && x.inOrder(d.obj+"name") {
 		name := strings.TrimSpace(*c.Name)
 		if name == "" || len([]rune(name)) > maxLookName {
 			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A show's name is 1 to %d characters.", maxLookName)}
 		}
 		spec.Name = name
-		said = append(said, "its name")
+		said, fields = append(said, "its name"), append(fields, "name")
 	}
 	if c.Length != nil && x.inOrder(d.obj+"length") {
 		if bad := checkTime("The length", *c.Length); bad != nil {
 			return CommandReply{}, bad
 		}
 		spec.Length = durText(*c.Length)
-		said = append(said, "its length")
+		said, fields = append(said, "its length"), append(fields, "length")
 	}
 	loop := c.Loop != nil && x.inOrder(d.obj+"loop")
 	if loop {
 		spec.Loop = *c.Loop
-		said = append(said, "what it does at its end")
+		said, fields = append(said, "what it does at its end"), append(fields, "ending")
 	}
 	if c.Hold != nil && x.inOrder(d.obj+"hold") {
 		h := *c.Hold
@@ -508,7 +493,7 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		if h {
 			spec.Hold = nil
 		}
-		said = append(said, "what it does at its end")
+		said, fields = append(said, "what it does at its end"), append(fields, "ending")
 	}
 	if c.Speed != nil && x.inOrder(d.obj+"speed") {
 		if s := *c.Speed; math.IsNaN(s) || s < 0 || s > 100 {
@@ -519,12 +504,16 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		if sp == 1 {
 			spec.Speed = nil
 		}
-		said = append(said, "its speed")
+		said, fields = append(said, "its speed"), append(fields, "speed")
 	}
 	if len(said) == 0 {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
-	if bad := x.changeDraft(d, spec, st.cues, st.acts, "Put back "+joinAnd(uniq(said))); bad != nil {
+	did := editWords(wSettings, "", uniq(fields)...)
+	if fields := uniq(fields); len(fields) == 1 && fields[0] == "name" {
+		did = editWords(wName, showName(withID(st.spec, st.key)), spec.Name)
+	}
+	if bad := x.changeDraft(d, spec, st.cues, st.acts, did); bad != nil {
 		return CommandReply{}, bad
 	}
 	if loop {
@@ -680,7 +669,7 @@ func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	key := newPartKey("c")
 	spec.Cues = slices.Insert(spec.Cues, at, cue)
 	cues := slices.Insert(slices.Clone(st.cues), at, key)
-	if bad := x.changeDraft(d, spec, cues, st.acts, "Take "+name+" out"); bad != nil {
+	if bad := x.changeDraft(d, spec, cues, st.acts, editWords(wCueAdd, name)); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added " + name}, nil
@@ -703,7 +692,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	cue := &spec.Cues[i]
 	was := cueWords(*cue)
 	obj := d.obj + "cue/" + c.Cue + "/"
-	changed := false
+	changed, other := false, false
 	setTime := func(what, field string, v *float64, dst *string) *ErrorDetail {
 		if v == nil || !x.inOrder(obj+field) {
 			return nil
@@ -711,7 +700,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		if bad := checkTime(what, *v); bad != nil {
 			return bad
 		}
-		*dst, changed = durText(*v), true
+		*dst, changed, other = durText(*v), true, true
 		return nil
 	}
 	for _, f := range []struct {
@@ -737,7 +726,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		if bad := x.cuePlace(*c.Place); bad != nil {
 			return CommandReply{}, bad
 		}
-		cue.Target, changed = *c.Place, true
+		cue.Target, changed, other = *c.Place, true, true
 	}
 	if c.Travel != nil && x.inOrder(obj+"travel") {
 		if *c.Travel == "" {
@@ -745,27 +734,27 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		} else {
 			cue.Mapping = *c.Travel
 		}
-		changed = true
+		changed, other = true, true
 	}
 	if c.Blend != nil && x.inOrder(obj+"blend") {
 		blend := *c.Blend
 		if blend != "" && !slices.Contains([]string{"over", "replace", "add", "max", "multiply"}, blend) {
 			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A cue's blend is over, replace, add, max or multiply."}
 		}
-		cue.Blend, changed = blend, true
+		cue.Blend, changed, other = blend, true, true
 	}
 	if c.Opacity != nil && x.inOrder(obj+"opacity") {
 		if o := *c.Opacity; math.IsNaN(o) || o < 0 || o > 1 {
 			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A cue's opacity is 0 to 1."}
 		}
 		o := *c.Opacity
-		cue.Opacity, changed = &o, true
+		cue.Opacity, changed, other = &o, true, true
 		if o == 1 {
 			cue.Opacity = nil
 		}
 	}
 	if c.Reverse != nil && x.inOrder(obj+"reverse") {
-		cue.Reverse, changed = *c.Reverse, true
+		cue.Reverse, changed, other = *c.Reverse, true, true
 	}
 	for k, v := range c.Settings {
 		if !x.inOrder(obj + "settings/" + k) {
@@ -779,7 +768,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		} else {
 			cue.Params[k] = v
 		}
-		changed = true
+		changed, other = true, true
 	}
 	if !changed {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
@@ -789,7 +778,11 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		// carried to the new one as it is drawn again.
 		x.renamed = &[3]string{st.key, was, cue.Name}
 	}
-	if bad := x.changeDraft(d, spec, st.cues, st.acts, "Put "+was+" back as it was"); bad != nil {
+	did := editWords(wCueSet, cueWords(*cue))
+	if !other {
+		did = editWords(wCueName, was, cueWords(*cue))
+	}
+	if bad := x.changeDraft(d, spec, st.cues, st.acts, did); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Changed " + cueWords(*cue)}, nil
@@ -835,7 +828,7 @@ func showCueMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if slices.Equal(cues, st.cues) {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
-	if bad := x.changeDraft(d, spec, cues, st.acts, "Put "+cueWords(cue)+" back where it was"); bad != nil {
+	if bad := x.changeDraft(d, spec, cues, st.acts, editWords(wCueMove, cueWords(cue))); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Moved " + cueWords(cue)}, nil
@@ -861,7 +854,7 @@ func showPartRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		name := cueWords(spec.Cues[i])
 		spec.Cues = slices.Delete(spec.Cues, i, i+1)
-		if bad := x.changeDraft(d, spec, slices.Delete(slices.Clone(st.cues), i, i+1), st.acts, "Put "+name+" back"); bad != nil {
+		if bad := x.changeDraft(d, spec, slices.Delete(slices.Clone(st.cues), i, i+1), st.acts, editWords(wCueOut, name)); bad != nil {
 			return CommandReply{}, bad
 		}
 		return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Took " + name + " out"}, nil
@@ -872,7 +865,7 @@ func showPartRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	name := spec.Acts[i].Name
 	spec.Acts = slices.Delete(spec.Acts, i, i+1)
-	if bad := x.changeDraft(d, spec, st.cues, slices.Delete(slices.Clone(st.acts), i, i+1), "Put the act "+name+" back"); bad != nil {
+	if bad := x.changeDraft(d, spec, st.cues, slices.Delete(slices.Clone(st.acts), i, i+1), editWords(wActOut, name)); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Act, Text: "Took the act " + name + " out"}, nil
@@ -937,7 +930,7 @@ func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	spec.Acts = append(spec.Acts, config.ShowAct{Name: name, At: durText(c.At), For: durText(c.For)})
 	acts := append(slices.Clone(st.acts), key)
 	sortActs(spec.Acts, acts)
-	if bad := x.changeDraft(d, spec, st.cues, acts, "Take the act "+name+" out"); bad != nil {
+	if bad := x.changeDraft(d, spec, st.cues, acts, editWords(wActAdd, name)); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added the act " + name}, nil
@@ -960,7 +953,7 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	act := &spec.Acts[i]
 	was := act.Name
 	obj := d.obj + "act/" + c.Act + "/"
-	changed := false
+	changed, other := false, false
 	if c.Name != nil && x.inOrder(obj+"name") {
 		name := strings.TrimSpace(*c.Name)
 		if bad := actName(spec, name, i); bad != nil {
@@ -972,13 +965,13 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		if bad := checkTime("The start", *c.At); bad != nil {
 			return CommandReply{}, bad
 		}
-		act.At, changed = durText(*c.At), true
+		act.At, changed, other = durText(*c.At), true, true
 	}
 	if c.For != nil && x.inOrder(obj+"for") {
 		if bad := checkTime("The length", *c.For); bad != nil {
 			return CommandReply{}, bad
 		}
-		act.For, changed = durText(*c.For), true
+		act.For, changed, other = durText(*c.For), true, true
 	}
 	if !changed {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
@@ -986,7 +979,11 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	name := act.Name
 	acts := slices.Clone(st.acts)
 	sortActs(spec.Acts, acts)
-	if bad := x.changeDraft(d, spec, st.cues, acts, "Put the act "+was+" back as it was"); bad != nil {
+	did := editWords(wActSet, name)
+	if !other {
+		did = editWords(wActName, was, name)
+	}
+	if bad := x.changeDraft(d, spec, st.cues, acts, did); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Act, Text: "Changed the act " + name}, nil
@@ -998,52 +995,6 @@ func orSkip(skip *CommandReply) CommandReply {
 		return *skip
 	}
 	return CommandReply{}
-}
-
-// showUndo is show.undo: the newest step of the editor's undo list taken
-// back, whichever show it is in. The draft goes back to what it was
-// before the step; the step that made a draft leaves none, unless the
-// draft was saved since, when the show is left changed against what was
-// saved (a save is a checkpoint, and the library is never touched here).
-func showUndo(x *run, a any) (CommandReply, *ErrorDetail) {
-	x.noUndo = true
-	c := a.(*ShowUndo)
-	ed := x.s.editingOf()
-	switch {
-	case c.Expect == "":
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which version of the editor's undo this is for (expect), as the screen showed it."}
-	case c.Expect != editVersion(ed):
-		return CommandReply{}, &errDraftChanged
-	case len(ed.steps) == 0:
-		return CommandReply{}, &ErrorDetail{Code: "nothing_to_undo", Text: "There is nothing in the shows to undo."}
-	}
-	step := ed.steps[len(ed.steps)-1]
-	cur := ed.drafts[step.show]
-	// A step's snapshot is content; the show it belongs to is the step's
-	// (a save as new moves the steps to the new id): rebound here, so
-	// the draft put back is the step's show's (WP19b review 1, M2).
-	back := *step.before
-	back.key, back.version = step.show, draftSerials.Add(1)
-	back.spec.ID = effectID(step.show)
-	switch {
-	case cur != nil:
-		// It saves where it is saved now: what the draft is about stays.
-		back.base, back.source = cur.base, cur.source
-	case back.key != step.before.key:
-		cfg := x.u.app.Current().Config
-		back.base, back.source = revision(showsByID(cfg.ShowsInEffect()), step.show), "saved"
-		if _, mine := cfg.ConfigShow(step.show); mine {
-			back.source = "config"
-		}
-	}
-	var put *draftState = &back
-	if step.made && (cur == nil || cur.base == step.before.base) {
-		put = nil // the change that made the draft, not saved since: no draft
-	}
-	next := ed.with(step.show, put, nil)
-	next.steps = slices.Clone(ed.steps[:len(ed.steps)-1])
-	x.stageEditing(next)
-	return CommandReply{IDs: []string{}, Item: step.show, Text: "Undid: " + lowerFirst(step.text)}, nil
 }
 
 // showDiscard is show.discard: this session's changes to one show thrown
@@ -1075,7 +1026,7 @@ func showDiscard(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	x.mark(showMark(c.Show))
 	name := showName(withID(st.spec, c.Show))
-	x.stageEditing(ed.with(c.Show, nil, &editStep{show: c.Show, before: st, text: "Bring back the changes to " + name}))
+	x.stageEditing(ed.with(c.Show, nil, &editStep{show: c.Show, before: st, text: editWords(wDiscard, name)}))
 	return CommandReply{IDs: []string{}, Item: c.Show, Text: "Threw away the changes to " + name}, nil
 }
 

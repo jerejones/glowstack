@@ -135,6 +135,7 @@ func init() {
 		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true, private: true},
 		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true, private: true},
 		"show.undo":           {args: func() any { return &ShowUndo{} }, run: showUndo, screen: true, private: true},
+		"show.redo":           {args: func() any { return &ShowRedo{} }, run: showRedo, screen: true, private: true},
 		"show.discard":        {args: func() any { return &ShowDiscard{} }, run: showDiscard, screen: true, private: true},
 		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, kept: true},
 		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, kept: true},

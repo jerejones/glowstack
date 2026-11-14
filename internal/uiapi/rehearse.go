@@ -591,11 +591,11 @@ func (u *ui) showsTopic() ShowsTopic {
 	return out
 }
 
-// editingTopic is the mine topic's editing: this session's drafts and its
-// editor's undo; nil when it has neither.
+// editingTopic is the mine topic's editing: this session's drafts and what
+// its editor's Undo and Redo offer; nil when it has none of them.
 func (u *ui) editingTopic(s *session) *ShowEditing {
 	ed := s.editingOf()
-	if len(ed.drafts) == 0 && len(ed.steps) == 0 {
+	if len(ed.drafts) == 0 && len(ed.steps) == 0 && len(ed.redos) == 0 {
 		return nil
 	}
 	v := u.app.Current()
@@ -605,10 +605,9 @@ func (u *ui) editingTopic(s *session) *ShowEditing {
 		return c.out
 	}
 	lib := showsByID(v.Config.ShowsInEffect())
-	out := &ShowEditing{Version: editVersion(ed), Shows: []ShowView{}}
-	if n := len(ed.steps); n > 0 {
-		text, show := ed.steps[n-1].text, ed.steps[n-1].show
-		out.Undo, out.UndoShow = &text, &show
+	out := &ShowEditing{Version: editVersion(ed), Shows: []ShowView{}, Offers: editOffers(v.Config, ed)}
+	if o := offerOf(v.Config, ed, everyShow, undoList); o != nil {
+		out.Undo, out.UndoShow = &o.text, &o.show // going (decision 35, item 5)
 	}
 	for _, key := range slices.Sorted(maps.Keys(ed.drafts)) {
 		out.Shows = append(out.Shows, u.showView(v, lib, ed, key, ed.drafts[key]))
