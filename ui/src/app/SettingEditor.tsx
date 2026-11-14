@@ -32,7 +32,7 @@ import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
 import { PaletteList, loadFavorites, saveFavorites } from '../kit/PaletteList.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { SeeThrough } from '../kit/SeeThrough.tsx';
-import { ListEditor, SettingRow } from '../kit/SettingsColumn.tsx';
+import { ListEditor, SettingRow, lookColorsAt } from '../kit/SettingsColumn.tsx';
 import { fromColors, readBands, setColor, writeBands } from '../kit/bands.ts';
 import { read, type Row } from '../kit/settings.ts';
 import { humanize } from '../kit/labels.ts';
@@ -133,6 +133,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
           palettes={palettes}
           value={v.kind === 'text' ? v.value : ''}
           own={v.kind === 'stops' ? v.stops : undefined}
+          lookColors={lookColorsAt(values, row.key)}
           favorites={favorites}
           onChange={(p) => set(p, true)}
           onFavorite={(p, on) => {

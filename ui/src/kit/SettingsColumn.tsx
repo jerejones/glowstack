@@ -37,7 +37,7 @@ import { Ribbon } from './Ribbon.tsx';
 import { Length, Seed } from './Settings.tsx';
 import { Slider } from './Slider.tsx';
 import { Switch } from './Switch.tsx';
-import { paletteColors, isPalette } from './PaletteList.tsx';
+import { paletteColors, paletteShown, isPalette } from './PaletteList.tsx';
 import { readBands, fromColors } from './bands.ts';
 import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
@@ -102,14 +102,26 @@ export function SettingsColumn({ sections, errors, ...rest }: SettingsColumnProp
   );
 }
 
+/** A light that works and has nothing on it, as a picture shows it (tokens.css --off-dot). */
+const OFF_DOT: RGB = [106, 99, 90];
+
+/** lookColorsAt is the look's own colors beside a palette setting (its part's), as the setting's editor reads them. */
+export function lookColorsAt(values: Readonly<Record<string, unknown>>, key: string): RGB[] {
+  const prefix = key.slice(0, key.lastIndexOf('.') + 1);
+  const raw = values[prefix + 'colors'] ?? values[prefix + 'color'] ?? values.colors ?? values.color;
+  const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
+  return list.map((c) => (typeof c === 'string' ? parseLed(c)?.rgb : undefined)).filter((x): x is RGB => !!x).slice(0, 3);
+}
+
 function colorsOf(raw: readonly unknown[], perMeter: number): RGB[] {
   const bands = readBands(raw, perMeter)?.bands ?? fromColors(raw) ?? [];
   const out: RGB[] = [];
   for (const b of bands) {
     const c = parseLed(b.color);
-    if (c) out.push(onScreen(c));
+    // A color that is black is a light that is off: drawn as one (the off dot), never as nothing (S68).
+    if (c) out.push(c.rgb.every((x) => x === 0) ? OFF_DOT : onScreen(c));
   }
-  return out.length ? out : [[0, 0, 0]];
+  return out.length ? out : [OFF_DOT];
 }
 
 /** SettingRow draws one row's control. */
@@ -151,7 +163,8 @@ export function SettingRow({ row, values, schema, perMeter, palettes, travels, r
       if (v.kind === 'stops') return <ListRow name={row.label} picture={<Ribbon colors={paletteColors({ stops: v.stops })} width={56} height={28} round />} value={OWN_PALETTE} onPress={open} {...g} />;
       const name = v.kind === 'text' ? v.value : '';
       const p = palettes.find((x) => isPalette(x, name));
-      return <ListRow name={row.label} picture={p && <Ribbon colors={paletteColors(p)} width={56} height={28} round />} value={p?.name ?? name} onPress={open} {...g} />;
+      const shown = p ? paletteShown(p, lookColorsAt(values, row.key)) : null;
+      return <ListRow name={row.label} picture={shown && <Ribbon colors={shown.colors} width={56} height={28} round />} value={shown?.name ?? name} onPress={open} {...g} />;
     }
     case 'travel': {
       const id = v.kind === 'text' ? v.value : '';

@@ -22,7 +22,7 @@ import type { Palette } from '../api/types.gen.ts';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
 import { Ribbon } from './Ribbon.tsx';
-import { parseLed, type RGB } from './ledColor.ts';
+import type { RGB } from './ledColor.ts';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { vars } from '../styles/vars.ts';
 import styles from './PaletteList.module.css';
@@ -32,11 +32,8 @@ import { OWN_PALETTE } from './settings.ts';
 /** The key of the look's own palette's row: no palette's id begins with #. */
 const OWN = '#own';
 
-/** paletteColors gives a palette's colors left to right, for its strip. */
-export function paletteColors(p: Pick<Palette, 'stops'>): RGB[] {
-  const out = (p.stops ?? []).map((s) => parseLed(s.color)?.rgb).filter((c): c is RGB => !!c);
-  return out.length ? out : [[0, 0, 0]];
-}
+export { paletteColors, paletteShown } from './palettes.ts';
+import { paletteColors, paletteShown } from './palettes.ts';
 
 /** isPalette says whether a written value names this palette (by id or by name, as the engine reads it). */
 export const isPalette = (p: Pick<Palette, 'id' | 'name'>, value: unknown): boolean =>
@@ -64,9 +61,11 @@ export interface PaletteListProps extends Gated {
    * below it does.
    */
   own?: readonly { at: number; color: string }[] | undefined;
+  /** The look's own colors, its first, second and third, for the palettes made of them (paletteShown). */
+  lookColors?: readonly RGB[] | undefined;
 }
 
-export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, own, disabled, ...gate }: PaletteListProps) {
+export function PaletteList({ label, palettes, value, favorites, onChange, onFavorite, demo, own, lookColors, disabled, ...gate }: PaletteListProps) {
   const { isDisabled, reason, report, guard } = useGated({ disabled, ...gate });
   const named = ordered(palettes, favorites);
   const list: Palette[] = own ? [{ id: OWN, name: OWN_PALETTE, stops: [...own] }, ...named] : named;
@@ -96,9 +95,9 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
                   {p.id === chosen && <Icon name="check" size={18} />}
                 </span>
                 <span className={styles.strip}>
-                  <Ribbon colors={paletteColors(p)} width={120} height={28} round off={isDisabled} />
+                  <Ribbon colors={p.id === OWN ? paletteColors(p) : paletteShown(p, lookColors).colors} width={120} height={28} round off={isDisabled} />
                 </span>
-                <span className={styles.name}>{p.name}</span>
+                <span className={styles.name}>{p.id === OWN ? p.name : paletteShown(p).name}</span>
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
@@ -110,7 +109,7 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
               <span key={p.id} className={cx(styles.star, p.id === chosen && styles.onChosen)} data-stays-live>
                 <IconButton
                   icon="star"
-                  label={`Favorite: ${p.name}`}
+                  label={`Favorite: ${paletteShown(p).name}`}
                   on={favorites.has(p.id)}
                   disabled={disabled ?? null}
                   reasonElsewhere

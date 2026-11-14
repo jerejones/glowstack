@@ -349,6 +349,7 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  padding-bottom: var(--tail, 0px); /* the room to bring a row near the end to the top (Stack.tsx bring) */
 }
 
 /* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */

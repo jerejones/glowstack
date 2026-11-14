@@ -599,9 +599,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     const f = frame.current;
     if (!f) return;
-    const ro = new ResizeObserver(() => scrollTo(at.current));
+    const ro = new ResizeObserver(() => {
+      scrollTo(at.current);
+      const k = brought.current;
+      if (k && body.current) bringRef.current(k.key);
+    });
     ro.observe(f);
     if (body.current?.firstElementChild) ro.observe(body.current.firstElementChild);
+    if (body.current) ro.observe(body.current); // the rows' window grows as the studio settles: the brought row stays
     // A window scrolled by the browser itself (a wheel, a trackpad, a scrollbar) takes the others with it.
     const scrolled = (e: Event) => {
       const w = e.target as HTMLElement;
@@ -717,13 +722,29 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     seenWaiting.current = waitingKeys;
     if (newest !== null) setLastNew((was) => ({ key: newest, n: (was?.n ?? 0) + 1 }));
   });
+  // The row last brought in, kept at the top while the rows change size under it (a row's why arrives with the house),
+  // until the person scrolls the rows themselves.
+  const brought = useRef<{ key: string; at: number } | null>(null);
+  const [tail, setTail] = useState(0);
+  const tailRef = useRef(0);
+  const bringRef = useRef<(target: string | null) => void>(() => {});
   const bring = (target: string | null) => {
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
     // Brought in whole at the top of the rows, so no row above it is left cut under the place names (S33).
     const top = row.offsetTop - b.offsetTop;
-    if (top < b.scrollTop || top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = top;
+    if (top !== b.scrollTop) {
+      // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
+      // place's band goes on through it), so no row above is left cut under the names.
+      const max = b.scrollHeight - tailRef.current - b.clientHeight;
+      const need = Math.max(0, top - max);
+      tailRef.current = need;
+      setTail(need);
+      (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
+      b.scrollTop = top;
+    }
+    brought.current = target ? { key: target, at: b.scrollTop } : null;
     const r = rows.find((x) => x.key === target);
     const win = frame.current?.querySelector<HTMLElement>('[data-win]');
     if (!r || !win) return;
@@ -735,7 +756,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!shows && on[0] !== undefined) reveal(on[0]);
   };
   // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
-  useEffect(() => bring(chosen), [chosen]);
+  bringRef.current = bring;
+  useEffect(() => bring(chosen), [chosen, rows.length > 0]);
   useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
 
   // The columns' own grid, the same in every window: each column, with a little more room before each zone.
@@ -849,8 +871,8 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             )}
           </div>
         </div>
-        <div ref={body} className={styles.body} onScroll={measure} data-stack-rows>
-          <div className={styles.rows}>
+        <div ref={body} className={styles.body} onScroll={measure} onWheel={() => (brought.current = null)} data-stack-rows>
+          <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
               const head =

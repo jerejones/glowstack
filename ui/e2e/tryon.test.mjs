@@ -2449,6 +2449,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       // are tried on in their rows, and one Enter puts both on.
       const before4 = JSON.stringify((await layer('busy-04')).targets ?? [(await layer('busy-04')).target]);
       await choose('busy-04');
+      // S33 (FX2): no row is left cut at the top of the rows' window under the place names.
+      await within(page, 'no row cut at the top of the rows', page.waitForFunction(() => {
+        const b = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+        const first = [...document.querySelectorAll('[data-stack-rows] [data-row-line]')].find((r) => r.getBoundingClientRect().bottom > b.top + 1);
+        return !first || first.getBoundingClientRect().top >= b.top - 1;
+      }));
       await page.locator('[data-handle="right"]').focus();
       await page.keyboard.press('ArrowRight');
       await editShown('busy-04');
