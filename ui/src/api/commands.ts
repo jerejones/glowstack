@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, Rehearse, ShowActAdd, ShowActChange, ShowClose, ShowCueAdd, ShowCueChange, ShowCueMove, ShowExpect, ShowOpen, ShowPart, ShowPutOn, ShowSave, ShowSet, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, Rehearse, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowSet, ShowUndo, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -73,10 +73,8 @@ export interface CommandArgs {
   'looks.restore': LookID;
   /** A note for Glowstack that a controller is expected to be off: it switches nothing and sends nothing (E5.5). */
   'controller.mark_off': ControllerMarkOff;
-  // The show editor (WP20): this screen's draft show and its rehearsal (slice E9a), none of which reaches the
-  // house, and show.put_on, which does (decision 19: it names the saved show's version shown).
-  'show.open': ShowOpen;
-  'show.close': ShowClose;
+  // The show editor (WP20, decision 32): this session's changes to shows, its one undo list, the library's save,
+  // its rehearsal slot, none of which reaches the house, and show.put_on, which does (decision 19).
   'show.set': ShowSet;
   'show.cue.add': ShowCueAdd;
   'show.cue.change': ShowCueChange;
@@ -85,7 +83,8 @@ export interface CommandArgs {
   'show.act.add': ShowActAdd;
   'show.act.change': ShowActChange;
   'show.act.remove': ShowPart;
-  'show.undo': ShowExpect;
+  'show.undo': ShowUndo;
+  'show.discard': ShowDiscard;
   'show.save': ShowSave;
   'show.put_on': ShowPutOn;
   rehearse: Rehearse;

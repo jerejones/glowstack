@@ -27,12 +27,13 @@
 // moment on that row's place.
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
-import type { ShowDraft, ShowDraftAct, ShowDraftCue } from '../api/types.gen.ts';
+import type { ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import type { Sender } from '../api/sender.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { useSetting, type HeldSetting, type Phase, type Setting } from '../kit/useSetting.ts';
 import { LOOK_DRAG } from '../studio/LooksPanel.tsx';
-import { parseColor, cssColor } from '../styles/color.ts';
+import { cueLight } from './light.ts';
+import { useMeasure } from './useMeasure.ts';
 import { vars } from '../styles/vars.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
@@ -52,8 +53,8 @@ export interface Tip {
   y: number;
 }
 
-/** A draft whose cues and acts are lists (the wire's always are; its type allows null). */
-export type Draft = ShowDraft & { cues: ShowDraftCue[]; acts: ShowDraftAct[] };
+/** A show as the editor draws it (decision 32's ShowView), its cues and acts lists (the wire's always are; its type allows null). */
+export type View = ShowView & { cues: ShowViewCue[]; acts: ShowViewAct[] };
 
 /** What is chosen in the timeline. */
 export type Chosen = { kind: 'cue'; key: string } | { kind: 'act'; key: string } | null;
@@ -70,60 +71,14 @@ export interface TimelineKeys {
 }
 
 /** plateWords is what a cue's plate says, whole: its name, and "a show" after a show's (measured and drawn the same). */
-const plateWords = (c: Pick<ShowDraftCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
+const plateWords = (c: Pick<ShowViewCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
 
 /** A cue's times as its drags and keys hold them. */
-const timesOf = (c: ShowDraftCue): CueDragValue => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out, place: c.place });
+const timesOf = (c: ShowViewCue): CueDragValue => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out, place: c.place });
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
-/** cueLight is a cue's own light as a gradient, left to right (ShowDraftCue.light). */
-function cueLight(light: readonly string[]): string {
-  const cols = light.map((c) => parseColor(c)).filter((c): c is NonNullable<typeof c> => c !== null).map((c) => cssColor(c.r, c.g, c.b));
-  if (cols.length === 0) return cssColor(140, 140, 150);
-  if (cols.length === 1) return `linear-gradient(90deg, ${cols[0]}, ${cols[0]})`;
-  return `linear-gradient(90deg, ${cols.join(', ')})`;
-}
-
-/** useMeasure measures a name as a cue's plate draws it, from the plate's own font. */
-function useMeasure(probe: RefObject<HTMLElement | null>): (s: string) => number {
-  const [font, setFont] = useState('');
-  useLayoutEffect(() => {
-    const el = probe.current;
-    if (!el) return;
-    const cs = getComputedStyle(el);
-    setFont(`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`);
-  }, [probe]);
-  // Fonts load after first paint: measure again once they have.
-  useEffect(() => {
-    let alive = true;
-    void document.fonts?.ready.then(() => {
-      const el = probe.current;
-      if (!alive || !el) return;
-      const cs = getComputedStyle(el);
-      setFont(`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily} `);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [probe]);
-  return useMemo(() => {
-    const ctx = document.createElement('canvas').getContext('2d');
-    if (!ctx || !font) return (s: string) => [...s].length * 8;
-    ctx.font = font.trim();
-    const cache = new Map<string, number>();
-    return (s: string) => {
-      let w = cache.get(s);
-      if (w === undefined) {
-        w = Math.ceil(ctx.measureText(s).width);
-        cache.set(s, w);
-      }
-      return w;
-    };
-  }, [font]);
-}
-
 interface CueProps {
-  cue: ShowDraftCue;
+  cue: ShowViewCue;
   box: Layout['cues'][number];
   show: ShowRef;
   pps: number;
@@ -132,7 +87,7 @@ interface CueProps {
   reason: string | null;
   register: (key: string, n: ((el: Element, e: KeyboardEvent) => void) | null) => void;
   onChoose: (key: string) => void;
-  onOpen: (cue: ShowDraftCue) => void;
+  onOpen: (cue: ShowViewCue) => void;
   /** The row a pointer at y is over (read when called), and the top of a cue's first lane in the row of a place. */
   rowAt: (y: number) => { id: string; place: string } | null;
   laneTop: (place: string) => number | null;
@@ -268,7 +223,7 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
 const Cue = memo(CueBlock);
 
 interface ActProps {
-  act: ShowDraftAct;
+  act: ShowViewAct;
   box: Layout['acts'][number];
   show: ShowRef;
   pps: number;
@@ -364,7 +319,7 @@ function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoos
 const Act = memo(ActBlock);
 
 export interface TimelineProps {
-  draft: Draft;
+  draft: View;
   site: SitePart;
   rows: readonly RowDef[];
   /** The zoom factor over fitting the whole show (view state, timeline.ts's zooms). */
@@ -383,7 +338,7 @@ export interface TimelineProps {
   playing: boolean;
   /** A look dropped on a row at a moment. */
   addDropped: (look: string, at: number, row: RowDef) => void;
-  onOpen: (cue: ShowDraftCue) => void;
+  onOpen: (cue: ShowViewCue) => void;
   /** What the editor's keys ask of it. */
   keysRef: RefObject<TimelineKeys | null>;
   /** When the timeline has no cues: the line inside it. */
@@ -436,7 +391,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     [rows, site, draft, pps, measure],
   );
 
-  const ref = useMemo(() => refOf(draft), [draft.draft, draft.show]);
+  const ref = useMemo(() => refOf(draft), [draft.show, draft.version, draft.draft]);
   // The editor is keyed by its show (ShowEditor's Editing): this is that show's rehearsal for its whole life.
   const scrub = useOwnSender(() => scrubSender(ref));
 

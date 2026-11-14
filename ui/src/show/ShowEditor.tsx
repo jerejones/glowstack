@@ -9,21 +9,20 @@
 // timeline under it (show/Timeline.tsx), the transport on the picture,
 // and the panel at the right with the one warm button at its foot.
 //
-// What is shown is this screen's draft show (the mine topic's `show`,
-// slice E9a): a copy of a saved show, or a new one, that the server keeps
-// for this session alone and draws in this screen's own frames on its own
-// rehearsal clock. Both pictures draw those frames, and the playhead reads
-// that clock (show/playhead.ts): one clock, the server's, for both. Nothing
-// but "Put the show on the house" reaches the house (show/send.ts says
-// what each control sends).
+// Both pictures draw the show's rehearsal, and the playhead reads its
+// clock (show/playhead.ts): one clock, the server's, for both. Nothing but
+// "Put the show on the house" reaches the house (show/send.ts says what
+// each control sends).
 //
-// The draft is made by a press, "Open … here" (or "Start a new show
-// here"), and put away by a press; nothing is sent when the editor opens
-// or closes. That is the engine's shape as WP19 built it (a draft must be
-// opened before it can be changed); whether the first change should make
-// it, as decision 28 has the studio's edits do, is a question in WP20's
-// report. Every end of a draft (an open that replaces one, a put away)
-// goes through the ending lock (app/lock.ts).
+// Decision 32: looking sends nothing. The show is drawn from this
+// session's changes to it (mine.editing.shows) where there are any, else
+// from the library's published view (the shows topic), else, for a new
+// show, the empty one the editor makes itself; the first change makes the
+// draft. Nothing is started when the editor opens and nothing cleaned up
+// when it closes. Throwing a show's changes away is an end of private
+// work, held by the ending lock (app/lock.ts). Both pictures draw the
+// rehearsal feed of the show in view (watch.frames {show: "rehearsal",
+// of}), so a draft or a rehearsal left behind changes nobody's picture.
 //
 // Keys go through the editor's one dispatcher and its column of the key
 // table (show/useShowKeys.ts, studio/keys.ts): Space plays and pauses,
@@ -34,9 +33,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useMine } from '../api/mine.ts';
+import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useLink } from '../api/connection.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
-import type { LibraryLook, LibraryShow, ShowDraft, ShowDraftAct, ShowDraftCue } from '../api/types.gen.ts';
+import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -59,20 +59,41 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { addAct, addCue, clearShowLine, dropLook, closeShow, openShow, refOf, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
-import { Timeline, type Chosen, type Draft, type TimelineKeys } from './Timeline.tsx';
+import { addAct, addCue, discardShow, dropLook, refOf, removeCue, saveShow, transport, undoShow, useShowLine } from './send.ts';
+import { changedIn, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
+import { AroundRow } from './AroundRow.tsx';
+import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
 
-/** The route's id for a new show. */
-export const NEW = 'new';
+/** The route's id for the new show, and the engine's (decision 32): /shows/new is ":new". */
+export const NEW_ROUTE = 'new';
+export const NEW_SHOW = ':new';
+/** showOfRoute is the show a route's id names; routeOf, the route's id of a show. */
+export const showOfRoute = (id: string) => (id === NEW_ROUTE ? NEW_SHOW : id);
+export const routeOf = (show: string) => (show === NEW_SHOW ? NEW_ROUTE : show);
 /** How long a cue a look makes is, at first. */
 const NEW_CUE = 10;
-/** The drafts started as new shows on this screen: once one is saved, /shows/new goes to its id. */
-const startedNew = new Set<string>();
+/** The rehearsal of a show with no slot of its own: drawn paused at 0:00, with no command (decision 32, item 7). */
+const AT_START: RehearsalClock = { playing: false, at: 0, since: '', rate: 0, speed: 1, loop: false };
+
+/**
+ * emptyNew is the new show before its first change, which the editor makes itself (nothing publishes it: WP19b,
+ * "For the editor", correction 3).
+ */
+function emptyNew(name: string, problem: string): View {
+  return {
+    show: NEW_SHOW, version: NEW_SHOW, draft: false, base: '', source: 'new', name, changed: false, unsaved: false,
+    length: 0, length_set: 0, loop: false, hold: true, speed: 1, acts: [], cues: [], saved: null, drawn: '',
+    problem: { text: problem }, contains: [], in: [],
+  };
+}
+
+/** asView is a view with its lists never null (the wire's always are; the type allows null). */
+const asView = (v: ShowView): View => ({ ...v, cues: v.cues ?? [], acts: v.acts ?? [] });
 
 
 /** useServerNow is a reader of the server's time, renewed when the estimate moves. */
@@ -103,7 +124,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
     ro.observe(el);
     return () => ro.disconnect();
   }, [key, tight]);
-  const href = (i: number) => pathTo('show', { show: steps[i]?.show as string }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
+  const href = (i: number) => pathTo('show', { show: routeOf(steps[i]?.show as string) }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   const shownOuter = tight ? -1 : steps.length - 1;
   const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
@@ -134,31 +155,33 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   );
 }
 
-/** The editor's Undo, in the top bar where the house's stands everywhere else: the draft's newest change. */
-function ShowUndo({ draft, reason }: { draft: ShowDraft; reason: string | null }) {
+/** The editor's Undo, in the top bar where the house's stands everywhere else: its one list, across every show (decision 32). */
+function ShowUndo({ editing, reason }: { editing: ShowEditing | null; reason: string | null }) {
   const [busy, setBusy] = useState(false);
+  const what = editing?.undo ?? null;
   return (
-    <span className={styles.undo} title={draft.undo ? W.undoWhat(draft.undo) : undefined}>
-    <Button
-      tone="quiet"
-      size="sm"
-      icon="undo"
-      busy={busy}
-      disabled={reason ?? (draft.undo ? null : W.nothingToUndo)}
-      reasonElsewhere
-      onPress={() => {
-        setBusy(true);
-        void undoShow(draft.version).then(() => setBusy(false));
-      }}
-    >
-      {draft.undo ? W.undoWhat(draft.undo) : W.nothingToUndo}
-    </Button>
+    <span className={styles.undo} title={what ? W.undoWhat(what) : undefined}>
+      <Button
+        tone="quiet"
+        size="sm"
+        icon="undo"
+        busy={busy}
+        disabled={reason ?? (what && editing ? null : W.nothingToUndo)}
+        reasonElsewhere
+        onPress={() => {
+          if (!editing) return;
+          setBusy(true);
+          void undoShow(editing.version).then(() => setBusy(false));
+        }}
+      >
+        {what ? W.undoWhat(what) : W.nothingToUndo}
+      </Button>
     </span>
   );
 }
 
 /** The moment of the rehearsal, and its act, drawn each frame by itself (the rest of the editor does not redraw for it). */
-function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly ShowDraftAct[]; of: string }) {
+function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly ShowViewAct[]; of: string }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -186,68 +209,28 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
   );
 }
 
-/** The card shown before this screen has the show open: what opening it does, and the press that does it. */
-function OpenFirst({ id, show, draft, reason, title }: { id: string; show: LibraryShow | null; draft: ShowDraft | null; reason: string | null; title: string }) {
-  const [busy, setBusy] = useState(false);
-  const isNew = id === NEW;
-  const other = draft && draft.changed ? draft : null;
-  const name = isNew ? W.newShow : (show?.name ?? id);
-  const press = () => {
-    setBusy(true);
-    clearShowLine();
-    const replace = other ? other.draft : undefined;
-    const sent = isNew ? startNewShow(W.newShow, replace) : openShow(id, replace);
-    void sent.then(() => setBusy(false));
-  };
-  const line = useShowLine();
-  return (
-    <div className={styles.openFirst} data-open-first>
-      <Heading className={cx(text.m, styles.kicker)}>{title}</Heading>
-      <p className={cx(text.d1, styles.showName)}>{name}</p>
-      {show && (
-        <p className={cx(text.b, styles.facts)}>
-          {[show.length > 0 ? clockText(show.length) : W.of(0), `${show.acts} ${show.acts === 1 ? 'act' : 'acts'}`, `${show.cues} ${show.cues === 1 ? 'cue' : 'cues'}`].join(' · ')}
-        </p>
-      )}
-      <p className={cx(text.b, styles.openLine)}>{isNew ? W.startNewLine : W.openLine}</p>
-      {other && (
-        <Notice tone="warn">
-          {W.otherOpen(other.name)}{' '}
-          <Link to={other.show ? pathTo('show', { show: other.show }) : pathTo('show', { show: NEW })}>{W.backTo(other.name)}</Link>
-        </Notice>
-      )}
-      <div className={styles.openPress} data-open-show>
-        <Button tone="cool" icon={isNew ? 'plus' : 'eye'} busy={busy} disabled={reason} error={line} onPress={press}>
-          {other ? W.replaceHere(other.name, name) : isNew ? W.startNew : W.openHere(name)}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export default function ShowEditor({ title, match }: { title: string; match: Match }) {
   const mine = useMine();
+  const shows = useWorkshopTopic('shows');
   const library = useTopic('looks');
   const site = useSite();
   const lights = useLights();
   const lock = useLock();
-  const id = match.params.show ?? '';
+  const id = showOfRoute(match.params.show ?? '');
   const steps = useMemo(() => parseTrail(match.query.in), [match.query.in]);
-  // The draft, its lists never null (the wire's are always lists; the type allows null).
-  const raw = mine?.show ?? null;
-  const draft = useMemo<Draft | null>(() => (raw ? { ...raw, cues: raw.cues ?? [], acts: raw.acts ?? [] } : null), [raw]);
-  const isNew = id === NEW;
-  const show = library?.shows?.find((s) => s.id === id) ?? null;
-  const ours = draft && (isNew ? draft.source === 'new' || (startedNew.has(draft.draft) && !draft.show) : draft.show === id) ? draft : null;
   const reason = lights.live ? lock : lights.reason;
+  const editing = mine?.editing ?? null;
+  // A show as this screen draws it: its changes here, else the library's, else (the new show) the empty one.
+  const viewOf = useCallback(
+    (show: string): View | null => {
+      const v = editing?.shows?.find((x) => x.show === show) ?? shows?.shows?.find((x) => x.show === show) ?? null;
+      if (v) return asView(v);
+      return show === NEW_SHOW ? emptyNew(W.newShow, W.noCues) : null;
+    },
+    [editing, shows],
+  );
 
-  // A new show saved under a name: the address becomes its own.
-  if (isNew && draft?.source === 'new') startedNew.add(draft.draft);
-  useEffect(() => {
-    if (isNew && draft && draft.show && startedNew.has(draft.draft)) navigate(pathTo('show', { show: draft.show }), { replace: true });
-  }, [isNew, draft?.show, draft?.draft]);
-
-  if (mine === undefined || library === undefined || site === null) {
+  if (mine === undefined || shows === undefined || library === undefined || site === null) {
     return (
       <div className={styles.editor} data-show-editor data-loading>
         <Heading className={styles.hide}>{title}</Heading>
@@ -255,20 +238,22 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
       </div>
     );
   }
-  if (!ours && !isNew && !show) {
-    return <Message title={W.notFound} line={id} to="" action="Back to the studio" shell="desktop" />;
-  }
-  if (!ours) {
-    return (
-      <div className={styles.editor} data-show-editor>
-        <OpenFirst id={id} show={show} draft={draft} reason={reason} title={title} />
-      </div>
-    );
-  }
-  return <Editing key={refOf(ours).show} draft={ours} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} />;
+  const view = viewOf(id);
+  if (!view) return <Message title={W.notFound} line={id} to="" action="Back to the studio" shell="desktop" />;
+  // One instance per show (decision 31): another show is another editor, its stage, its senders and its panels.
+  return <Editing key={id} draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />;
 }
 
-function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: readonly Step[]; title: string; reason: string | null; live: string | null }) {
+function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf }: {
+  draft: View;
+  steps: readonly Step[];
+  title: string;
+  reason: string | null;
+  live: string | null;
+  editing: ShowEditing | null;
+  rehearsal: RehearsalState | null;
+  viewOf: (show: string) => View | null;
+}) {
   const site = useSite();
   const library = useTopic('looks');
   const slots = useContext(EditorSlot);
@@ -280,7 +265,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
   const [row, setRow] = useState('everything');
   const keysRef = useRef<TimelineKeys | null>(null);
   // The show every command of this editor is about (send.ts's ShowRef): its id is the subject everything is keyed by.
-  const ref = useMemo(() => refOf(draft), [draft.draft, draft.show]);
+  const ref = useMemo(() => refOf(draft), [draft.show, draft.version, draft.draft]);
   const now = useServerNow();
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
@@ -293,8 +278,11 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
   }, [chosen, chosenCue, chosenAct]);
 
   // The playhead's moment now, from the rehearsal clock as the server last said it.
-  const clockRef = useRef(draft);
-  clockRef.current = draft;
+  // The slot's clock while the session's rehearsal is of this show; else this show paused at 0:00, as its feed draws it.
+  const mineSlot = rehearsal?.show === draft.show ? rehearsal : null;
+  const clock = mineSlot?.clock ?? AT_START;
+  const clockRef = useRef({ clock, length: mineSlot?.length ?? draft.length, loop: draft.loop });
+  clockRef.current = { clock, length: mineSlot?.length ?? draft.length, loop: draft.loop };
   // While the link is not live the pictures are frozen at their last frame, so the playhead holds where it was when
   // the link went, and carries on from the server's clock when it is back (review 1, S6).
   const link = useLink();
@@ -312,7 +300,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
       heldAt.current = showTime(d.clock, d.length, d.loop, now());
     }
   }, [linkLive, now]);
-  const playing = draft.clock.playing;
+  const playing = clock.playing;
 
   const libLook = (lookId: string): LibraryLook | null => library?.looks?.find((l) => l.id === lookId) ?? null;
   const contains = (l: LibraryLook): string | null => {
@@ -333,25 +321,45 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
   };
-  const open = (cue: ShowDraftCue) => {
-    if (!draft.show) return;
+  const open = (cue: ShowViewCue) => {
     // Navigation, and nothing sent: the trail carries the cue it was opened from (one show can be used twice).
-    navigate(pathTo('show', { show: cue.pattern }, { in: formatTrail(inside(steps, draft.show, cue.key)) }));
+    navigate(pathTo('show', { show: routeOf(cue.pattern) }, { in: formatTrail(inside(steps, draft.show, cue.key)) }));
   };
   const backOut = () => {
     const out = outOf(steps);
     if (!out) return;
-    navigate(pathTo('show', { show: out.show }, out.steps.length ? { in: formatTrail(out.steps) } : {}));
+    navigate(pathTo('show', { show: routeOf(out.show) }, out.steps.length ? { in: formatTrail(out.steps) } : {}));
   };
+  // The show the editor was opened for (the root): Save keeps its closure, and Put on puts it on (closure.ts).
+  const rootId = opened(steps, draft.show);
+  const root = viewOf(rootId) ?? draft;
+  const closureOf = (show: string): ClosureView | null => viewOf(show);
+  const changed = changedIn(root, closureOf);
+  const save = {
+    words: changed.length ? W.saves(joinNames(changed.map((v) => v.name))) : null,
+    run: (name?: string) => {
+      // Save as a new show names the opened show too, changed or not.
+      const shown = name && !changed.some((v) => v.show === rootId) ? [...changed, root] : changed;
+      return saveShow(rootId, saveExpect(shown), name).then((o) => {
+        // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
+        if (o.kind === 'done' && name && o.reply.look) navigate(pathTo('show', { show: routeOf(o.reply.look) }), { replace: true });
+        return o;
+      });
+    },
+  };
+  const gate = putOnGate(root, closureOf);
+  // The show directly around, as this screen draws it, and the step that opened this one from it.
+  const outerStep = steps.at(-1) ?? null;
+  const outerShow = outerStep ? viewOf(outerStep.show) : null;
 
   useShowKeys(
     () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0 }),
     {
       play: () => {
-        if (reason === null && !draft.problem) void transport(ref, { play: !playing });
+        if (reason === null && !draft.problem) void transport(draft.show, { play: !playing });
       },
       undo: () => {
-        if (reason === null && draft.undo) void undoShow(draft.version);
+        if (reason === null && editing?.undo) void undoShow(editing.version);
       },
       unchoose: () => setChosen(null),
       backOut,
@@ -371,19 +379,21 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
     },
   );
 
-  const outer = steps.length ? (library?.shows?.find((s) => s.id === opened(steps, draft.show)) ?? null) : null;
-  const names = (sid: string) => library?.shows?.find((s) => s.id === sid)?.name ?? sid;
-  const status = draft.source === 'new' ? W.notSaved : draft.changed ? W.notSaved : W.saved;
+  const names = (sid: string) => viewOf(sid)?.name ?? library?.shows?.find((s) => s.id === sid)?.name ?? sid;
+  const status = draft.unsaved ? W.notSaved : draft.source === 'new' ? null : W.saved;
+  // Where a change here shows: every show it is in, and Looks (a show is a look).
+  const inLooks = library?.looks?.some((l) => l.id === draft.show) ?? false;
+  const usedIn = W.inShows((draft.in ?? []).length, inLooks);
   const allZooms = zooms(room, draft.length || 60);
   const cueAct = chosenCue ? (draft.acts[actAt(draft.acts, chosenCue.at)]?.name ?? null) : null;
   const disabledPlay = reason ?? (draft.problem ? draft.problem.text : null);
   const speeds = [0.5, 1, 2];
 
   return (
-    <div className={styles.editor} data-show-editor data-draft={draft.draft} data-version={draft.version}>
+    <div className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
       <Heading className={styles.hide}>{title}</Heading>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<ShowUndo draft={draft} reason={reason} />, slots.undo)}
+      {slots.undo && createPortal(<ShowUndo editing={editing} reason={reason} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)}>
@@ -394,17 +404,17 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
           <div className={styles.pair} key={ref.show}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
-              <HouseStage shell="desktop" fill show="mine" keyLine={false} label={W.streetLabel} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.streetLabel} />
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill keyBelow show="mine" label={W.backLabel} side="back" />
+              <HouseStage shell="desktop" fill keyBelow show="rehearsal" of={draft.show} label={W.backLabel} side="back" />
             </figure>
           </div>
           <div className={styles.transport} data-transport>
-            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { step: -1 })} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { play: !playing })} />
-            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { step: 1 })} />
+            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { step: -1 })} />
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { play: !playing })} />
+            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { step: 1 })} />
             <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
             {/* The transport's one reason, when it cannot move (no cues yet, the link lost): said once, not under each control. */}
             {disabledPlay && (
@@ -412,24 +422,24 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
                 {disabledPlay}
               </span>
             )}
-            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
-              <span data-on={draft.clock.loop || undefined}>{W.loops}</span>
+            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { loop: !clock.loop })} label={`${W.loops}: ${clock.loop ? 'on' : 'off'}`}>
+              <span data-on={clock.loop || undefined}>{W.loops}</span>
             </Button>
             <Button
               tone="quiet"
               size="sm"
               disabled={disabledPlay}
               reasonElsewhere
-              label={`${W.speedName}: ${W.speed(draft.clock.speed)}`}
-              onPress={() => void transport(ref, { speed: speeds[(speeds.indexOf(draft.clock.speed) + 1) % speeds.length] as number })}
+              label={`${W.speedName}: ${W.speed(clock.speed)}`}
+              onPress={() => void transport(draft.show, { speed: speeds[(speeds.indexOf(clock.speed) + 1) % speeds.length] as number })}
             >
-              {W.speed(draft.clock.speed)}
+              {W.speed(clock.speed)}
             </Button>
           </div>
           <p className={cx(text.m, styles.note)}>{W.about20}</p>
-          {draft.clock.too_many && (
+          {rehearsal?.too_many && (
             <div className={styles.tooMany}>
-              <Notice tone="warn">{draft.clock.too_many}</Notice>
+              <Notice tone="warn">{rehearsal.too_many}</Notice>
             </div>
           )}
         </div>
@@ -458,9 +468,9 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
               ) : chosenAct ? (
                 <ActPanel key={`${ref.show}/${chosenAct.key}`} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
               ) : (
-                <ShowPanel draft={draft} reason={reason} />
+                <ShowPanel draft={draft} reason={reason} save={save} discard={() => discardShow(draft.show, draft.version)} />
               )}
-              <Foot draft={draft} outer={outer} live={live} />
+              <Foot gate={gate} rootName={root.name} inside={steps.length > 0} live={live} />
             </div>
           )}
         </aside>
@@ -470,7 +480,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
           <h2 className={cx(text.cap, styles.timelineTitle)}>{W.timeline}</h2>
           {steps.length > 0 ? (
             <p className={cx(text.m, styles.timelineLine)}>
-              <strong>{W.inside(draft.name)}</strong> {W.insideLine(draft.name)}
+              <strong>{W.inside(draft.name)}</strong> {W.insideLine(draft.name, usedIn)}
             </p>
           ) : (
             <p className={cx(text.m, styles.timelineLine)}>{W.timelineLine}</p>
@@ -489,11 +499,22 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
             <Button tone={looksOpen ? 'cool' : 'gray'} size="sm" icon={looksOpen ? 'sliders' : 'looks'} onPress={() => setLooksOpen((o) => !o)}>
               {looksOpen ? W.hideLooks : W.looks}
             </Button>
-            <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void closeShow(ref).then((o) => o.kind === 'done' && navigate(''))}>
-              {draft.changed ? W.putAwayUnsaved : W.putAway}
-            </Button>
           </div>
         </div>
+        {outerShow && outerStep && (
+          // The show directly around, on its own time scale (around.ts), the cue this one was opened from at full strength.
+          <AroundRow
+            name={outerShow.name}
+            length={outerShow.length}
+            cues={outerShow.cues}
+            opened={outerStep.cue}
+            innerLength={draft.length}
+            openOther={(c) => {
+              const out = outOf(steps);
+              if (out) navigate(pathTo('show', { show: routeOf(c.pattern) }, { in: formatTrail(inside(out.steps, out.show, c.key)) }));
+            }}
+          />
+        )}
         {line && (
           <div className={styles.line}>
             <Notice tone="bad" live>

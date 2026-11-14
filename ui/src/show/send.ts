@@ -2,45 +2,44 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Everything the show editor sends, command by command. Only one of them
-// reaches the house: show.put_on, "Put the show on the house", which names
-// the saved show's version the screen showed (decision 19). Everything else
-// changes this screen's draft show or its rehearsal clock, which the server
-// keeps for this session alone and draws in this screen's own frames
-// (slice E9a): nothing of it reaches the lights or the house's stack.
+// Everything the show editor sends, command by command (decision 32). Only
+// one of them reaches the house: show.put_on, "Put the show on the house",
+// which names the saved show's version the screen showed (decision 19).
+// Everything else changes this session's changes to a show (its draft,
+// which the first change makes), its one undo list, the library (Save), or
+// its rehearsal slot, none of which reaches the lights or the house.
+// Nothing is sent when the editor opens or closes: looking sends nothing.
 //
-//   show.open      a press: "Open … here" (or "Start a new show"). It
-//                  replaces the screen's draft, so it is an end of private
-//                  work, held as one (app/lock.ts, ending()); a draft with
-//                  changes not kept is replaced only when the press names
-//                  it (replace), which only the press that says so does.
-//   show.close     a press: "Put the show away", an end, held as one.
-//   show.cue.add   a look dropped on a row, or chosen in Looks with Enter:
-//                  a cue at that moment, on that row's place.
-//   show.cue.change  a cue's times by a drag (the one sender, its end only,
-//                  so one drag is one step of the draft's undo), by a key
-//                  (a completed change), or a field of the panel.
-//   show.cue.remove  Delete on the cue, or the panel's "Take it out".
-//   show.act.add, show.act.change, show.act.remove   the same, for acts.
-//   show.set       the show's own settings (its name, loop, hold, speed).
-//   show.undo      the editor's Undo (Ctrl Z there): names the draft's
-//                  version shown.
-//   show.save      Save, or Save as a new show: names the version shown,
-//                  and changes no light.
-//   rehearse       the transport (play, pause, step, loop, speed) and the
-//                  playhead's scrub (the one sender, paced, its end once).
-//   show.put_on    the warm button.
+//   show.set, show.cue.*, show.act.*   a change of the show in view; each
+//                  names the show, and while the screen shows no draft of
+//                  it, the base it showed (the first change makes the
+//                  draft, and is refused `changed` if the library moved).
+//                  A cue's drag sends its end only (one step of the undo);
+//                  a key's step and a panel's field are one change each.
+//   show.undo      the editor's Undo (Ctrl Z there): its one list, across
+//                  every show, naming the list's version shown.
+//   show.discard   "Throw away the changes" of the show in view: an end of
+//                  private work, held as one (app/lock.ts, ending()),
+//                  naming the view's version; a step of the editor's undo.
+//   show.save      Save (every changed show in the opened show's closure,
+//                  each with the version and the saved revision shown) or
+//                  Save as a new show (with a name); changes no light.
+//   rehearse       the transport and the playhead's scrub (the one sender,
+//                  paced, its end once), of the show in view.
+//   show.put_on    the warm button: the opened show, at the saved version
+//                  shown.
 //
-// Every change of the draft asks the lock first (app/lock.ts): while an end
-// of this screen's private work is unanswered (a show.open replacing the
-// draft, a show.close, or the studio's try-on ends), nothing is sent, so an
-// end and a later change are never both on their way.
+// Every change asks the lock first (app/lock.ts): while an end of this
+// screen's private work is unanswered (a discard, or the studio's try-on
+// ends), nothing is sent, so an end and a later change are never both on
+// their way. A press that adds, takes out, moves or undoes members of the
+// timeline ends every press first (decision 31).
 
 import { useSyncExternalStore } from 'react';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
-import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowDraft, ShowSet } from '../api/types.gen.ts';
+import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSaveShown, ShowSet, ShowView } from '../api/types.gen.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
@@ -49,24 +48,23 @@ import { guarded } from '../studio/tryEdit.ts';
 // ---- which show a command is about ----
 
 /**
- * ShowRef is the show a command is about, as the screen has it: its id (the subject every instance is keyed by,
- * decision 31; "new" for the session's new show) and how today's engine names it on the wire (the draft's life,
- * WP19). named() is the one place a command names its show: when the engine names shows by id (decision 32, WP19b),
- * it is the one line that changes.
+ * ShowRef is the show a command is about, as the screen shows it: its id (the subject everything is keyed by,
+ * decision 31; ":new" for the session's new show) and, while the screen shows no draft of it, the base it shows
+ * (the view's version, which the first change names; the engine does not read it once there is a draft).
  */
 export interface ShowRef {
   show: string;
-  draft: string;
+  base: string;
 }
 
-/** refOf is the ShowRef of the draft the screen shows. */
-export function refOf(d: Pick<ShowDraft, 'draft' | 'show'>): ShowRef {
-  return { show: d.show || 'new', draft: d.draft };
+/** refOf is the ShowRef of the view shown. */
+export function refOf(v: Pick<ShowView, 'show' | 'version' | 'draft'>): ShowRef {
+  return { show: v.show, base: v.draft ? '' : v.version };
 }
 
-/** named is the field that names a command's show. */
-function named(r: ShowRef): { draft: string } {
-  return { draft: r.draft };
+/** named is the one place a command names its show. */
+function named(r: ShowRef): { show: string; base?: string } {
+  return r.base ? { show: r.show, base: r.base } : { show: r.show };
 }
 
 // ---- what the editor says about its last answer ----
@@ -110,26 +108,15 @@ export function clearShowLine(): void {
 
 const NOTHING: Promise<Outcome> = Promise.resolve({ kind: 'refused', code: 'locked', text: '' });
 
-/** openShow is "Open … here": the screen's draft becomes a copy of the saved show (replace names a draft with changes not kept). */
-export function openShow(show: string, replace?: string): Promise<Outcome> {
+/** discardShow is "Throw away the changes" of one show: an end of this session's work on it, held as one; a step of the undo. */
+export function discardShow(show: string, expect: string): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return ending(act('show.open', replace ? { show, replace } : { show }).outcome).then(heard);
-}
-
-/** startNewShow is "Start a new show here": the screen's draft becomes an empty show. */
-export function startNewShow(name: string, replace?: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return ending(act('show.open', replace ? { name, replace } : { name }).outcome).then(heard);
-}
-
-/** closeShow is "Put the show away": the draft goes, changes not kept and all. */
-export function closeShow(ref: ShowRef): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return ending(act('show.close', named(ref)).outcome).then(heard);
+  abandonEverywhere();
+  return ending(act('show.discard', { show, expect }).outcome).then(heard);
 }
 
 /** addCue is a look pressed in Looks (Enter or a click): a new cue in the draft, at the playhead on the chosen row. */
-export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<Outcome> {
+export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
   return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
@@ -140,7 +127,7 @@ export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<O
  * (decision 29's addendum: its drop is one completed action, and it has no steps to retire). A drag ended any other
  * way (Escape, a drop outside every row, the link lost) sends nothing: the timeline takes no drop then.
  */
-export function dropLook(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<Outcome> {
+export function dropLook(ref: ShowRef, args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere();
   return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
@@ -154,7 +141,7 @@ export function removeCue(ref: ShowRef, cue: string): Promise<Outcome> {
 }
 
 /** changeCue is one completed change of a cue: a field of the panel, or a key's step. */
-export function changeCue(ref: ShowRef, cue: string, change: Omit<ShowCueChange, 'draft' | 'cue'>): Promise<Outcome> {
+export function changeCue(ref: ShowRef, cue: string, change: Omit<ShowCueChange, 'show' | 'base' | 'cue'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   return act('show.cue.change', { ...named(ref), cue, ...change }).outcome.then(heard);
 }
@@ -167,7 +154,7 @@ export function moveCue(ref: ShowRef, cue: string, before: string): Promise<Outc
 }
 
 /** addAct is "+ Act": a new act at the playhead. */
-export function addAct(ref: ShowRef, args: Omit<ShowActAdd, 'draft'>): Promise<Outcome> {
+export function addAct(ref: ShowRef, args: Omit<ShowActAdd, 'show' | 'base'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere();
   return act('show.act.add', { ...named(ref), ...args }).outcome.then(heard);
@@ -187,28 +174,31 @@ export function removeAct(ref: ShowRef, actKey: string): Promise<Outcome> {
 }
 
 /** setShow is one of the show's own settings changed in its panel. */
-export function setShow(ref: ShowRef, change: Omit<ShowSet, 'draft'>): Promise<Outcome> {
+export function setShow(ref: ShowRef, change: Omit<ShowSet, 'show' | 'base'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   return act('show.set', { ...named(ref), ...change }).outcome.then(heard);
 }
 
-/** undoShow is the editor's Undo: the draft's newest change taken back, naming the version shown. */
+/** undoShow is the editor's Undo: the newest step of its one list, across every show, naming the list's version shown. */
 export function undoShow(expect: string): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // an undo can put back or take out cues and acts
   return act('show.undo', { expect }).outcome.then(heard);
 }
 
-/** saveShow is Save (over the show it was opened from) or, with a name, Save as a new show. */
-export function saveShow(expect: string, name?: string): Promise<Outcome> {
+/**
+ * saveShow is Save (show: the opened show; expect: every changed show in its closure, as shown) or, with a name,
+ * Save as a new show. It changes no light. Refused `changed` as a whole: nothing kept, every change still there.
+ */
+export function saveShow(show: string, expect: ShowSaveShown[], name?: string): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('show.save', name ? { expect, name } : { expect }).outcome.then(heard);
+  return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(heard);
 }
 
 /** transport is a press of the transport: play, pause, step by act, loop, the rehearsal's speed. */
-export function transport(ref: ShowRef, change: Omit<Rehearse, 'draft'>): Promise<Outcome> {
+export function transport(show: string, change: Omit<Rehearse, 'show'>): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('rehearse', { ...named(ref), ...change }).outcome.then(heard);
+  return act('rehearse', { show, ...change }).outcome.then(heard);
 }
 
 /** putShowOn is "Put the show on the house": the saved show, at the version the screen showed. The only press here that reaches the house. */
@@ -248,5 +238,5 @@ export function actSender(ref: ShowRef, actKey: string): Sender {
 
 /** scrubSender sends the playhead's moments to the rehearsal clock, paced, the newest winning, the end once. */
 export function scrubSender(ref: ShowRef): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('rehearse', { ...named(ref), at: v.at as number }), { outcome: heardOf }));
+  return guard(createSender((v: Values): Pressed => pressAct('rehearse', { show: ref.show, at: v.at as number }), { outcome: heardOf }));
 }

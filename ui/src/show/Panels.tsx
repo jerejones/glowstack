@@ -14,7 +14,7 @@
 // d-show draws (M2 review 2, note 4).
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { LibraryShow, ShowDraft, ShowDraftAct, ShowDraftCue, Site } from '../api/types.gen.ts';
+import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
 import { TextField } from '../kit/TextField.tsx';
@@ -27,7 +27,9 @@ import { SettingEditor } from '../app/SettingEditor.tsx';
 import { cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { changeAct, changeCue, cueSettingsSender, moveCue, putShowOn, refOf, removeAct, removeCue, saveShow, setShow } from './send.ts';
+import { changeAct, changeCue, cueSettingsSender, moveCue, putShowOn, refOf, removeAct, removeCue, setShow } from './send.ts';
+import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
+import type { Outcome } from '../api/commands.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
@@ -91,7 +93,7 @@ function perMeterOf(site: Site, place: string): number {
  * the end of a gesture only (one change is one step of the draft's undo). Keyed by its cue with the panel
  * (decision 31). A setting that opens its own editor (a palette, a color) opens it here, in the panel.
  */
-function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowDraft; cue: ShowDraftCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
+function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; cue: ShowViewCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
   const sender = useRef<Sender | null>(null);
   sender.current ??= cueSettingsSender(refOf(draft), cue.key);
   const s = sender.current;
@@ -127,13 +129,13 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowDraft; 
 }
 
 export interface CuePanelProps {
-  draft: ShowDraft;
-  cue: ShowDraftCue;
+  draft: ShowView;
+  cue: ShowViewCue;
   site: Site;
   reason: string | null;
   /** The act the cue starts in, for its eyebrow. */
   act: string | null;
-  onOpen: (cue: ShowDraftCue) => void;
+  onOpen: (cue: ShowViewCue) => void;
   onRemoved: () => void;
 }
 
@@ -227,7 +229,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
 }
 
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
-export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowDraft; act: ShowDraftAct; reason: string | null; onRemoved: () => void }) {
+export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
   const [name, setName] = useState<string | null>(null);
   useEffect(() => setName(null), [act.name]);
   return (
@@ -266,22 +268,31 @@ export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowDraft; 
 
 type End = 'loop' | 'hold' | 'stop';
 
-/** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, and Save. */
-export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string | null }) {
+/** What Save does from the show's panel (the editor knows the opened show's closure): its words, and its press. */
+export interface SaveProps {
+  /** "Saves Harvest and Ember", or null when nothing of the closure is changed. */
+  words: string | null;
+  /** Save (no name), or Save as a new show (a name). */
+  run: (name?: string) => Promise<Outcome>;
+}
+
+/** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
+export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
   const [name, setName] = useState<string | null>(null);
   const [asNew, setAsNew] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => setName(null), [draft.name]);
   const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
-  const save = (n?: string) => {
+  const press = (n?: string) => {
     setBusy(true);
-    void saveShow(draft.version, n).then((o) => {
+    void save.run(n).then((o) => {
       setBusy(false);
       if (o.kind === 'done') setAsNew('');
     });
   };
   const fresh = draft.source === 'new';
-  const status = fresh ? W.notSaved : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.changed ? W.notSaved : W.saved;
+  const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
+  const ref = refOf(draft);
   return (
     <>
       <div className={styles.head}>
@@ -289,7 +300,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {draft.name}
         </h2>
-        <p className={cx(text.m, styles.status)} data-saved={!draft.changed || undefined}>
+        <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
           {status}
         </p>
       </div>
@@ -298,7 +309,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
           className={styles.block}
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== draft.name) void setShow(refOf(draft), { name: name.trim() });
+            if (name !== null && name.trim() && name.trim() !== draft.name) void setShow(ref, { name: name.trim() });
           }}
         >
           <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
@@ -317,7 +328,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
             equal
             value={end}
             disabled={reason}
-            onChange={(v) => void setShow(refOf(draft), { loop: v === 'loop', hold: v === 'hold' })}
+            onChange={(v) => void setShow(ref, { loop: v === 'loop', hold: v === 'hold' })}
           />
         </div>
         <div className={styles.block}>
@@ -330,27 +341,32 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
             equal
             value={String(draft.speed)}
             disabled={reason}
-            onChange={(v) => void setShow(refOf(draft), { speed: Number(v) })}
+            onChange={(v) => void setShow(ref, { speed: Number(v) })}
           />
         </div>
         <div className={styles.actions}>
           {!fresh && !draft.gone && (
-            <Button tone="gray" size="md" icon="save" busy={busy} reasonElsewhere disabled={reason ?? (draft.changed ? null : W.saved)} onPress={() => save()}>
-              {W.save}
+            <Button tone="gray" size="md" icon="save" busy={busy} reasonElsewhere disabled={reason ?? (save.words ? null : W.saved)} onPress={() => press()} data-save>
+              {save.words ?? W.save}
             </Button>
           )}
           <form
             className={styles.saveNew}
             onSubmit={(e) => {
               e.preventDefault();
-              if (asNew.trim()) save(asNew.trim());
+              if (asNew.trim()) press(asNew.trim());
             }}
           >
             <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} reasonElsewhere disabled={reason ?? (asNew.trim() ? null : W.newName)} onPress={() => asNew.trim() && save(asNew.trim())}>
+            <Button tone="gray" size="md" icon="plus" busy={busy} reasonElsewhere disabled={reason ?? (asNew.trim() ? null : W.newName)} onPress={() => asNew.trim() && press(asNew.trim())}>
               {W.saveNew}
             </Button>
           </form>
+          {draft.draft && (
+            <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void discard()}>
+              {W.discard(draft.name)}
+            </Button>
+          )}
         </div>
       </div>
     </>
@@ -359,20 +375,20 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
 
 /**
  * Foot: "Put the show on the house", the one warm button, the only control
- * in the editor whose press reaches the house. It puts on the saved show
- * the editor was opened for (outer, inside a show inside a show, with the
- * line that says so), naming the version shown (decision 19). A show with
- * changes not saved puts on what is saved; so the button waits for Save,
- * and says why.
+ * in the editor whose press reaches the house. It puts on the show the
+ * editor was opened for (the root), at the saved version the engine's
+ * condition allows (closure.ts, putOnGate), never an inner show's; inside a
+ * show inside a show a line says which. While it cannot be pressed it says
+ * why: which shows to save first. A refusal that comes anyway (changed,
+ * unsaved, not_found) is said under it.
  */
-export function Foot({ draft, outer, live }: { draft: ShowDraft; outer: LibraryShow | null; live: string | null }) {
+export function Foot({ gate, rootName, inside, live }: { gate: PutOnGate; rootName: string; inside: boolean; live: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const target = outer ?? (draft.saved && draft.show ? { id: draft.show, version: draft.saved.version, name: draft.saved.name } : null);
-  const why = live ?? (draft.source === 'new' ? W.newFirst : !outer && draft.changed ? W.saveFirst : target ? null : W.newFirst);
+  const why = live ?? (gate.ok ? null : gateWords(gate.why));
   return (
     <div className={styles.foot} data-put-show>
-      {outer && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(outer.name)}</p>}
+      {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
       <Button
         tone="primary"
         icon="arrowup"
@@ -382,10 +398,10 @@ export function Foot({ draft, outer, live }: { draft: ShowDraft; outer: LibraryS
         disabled={why}
         error={error}
         onPress={() => {
-          if (!target) return;
+          if (!gate.ok) return;
           setBusy(true);
           setError(null);
-          void putShowOn(target.id, target.version).then((o) => {
+          void putShowOn(gate.show, gate.expect).then((o) => {
             setBusy(false);
             if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
           });
@@ -395,4 +411,20 @@ export function Foot({ draft, outer, live }: { draft: ShowDraft; outer: LibraryS
       </Button>
     </div>
   );
+}
+
+/** gateWords says why Put on cannot be pressed. */
+function gateWords(w: PutOnWhy): string {
+  switch (w.kind) {
+    case 'new':
+      return W.newFirst;
+    case 'unsaved':
+      return W.saveFirstNamed(joinNames(w.names));
+    case 'unsaved-unknown':
+      return W.saveFirst;
+    case 'moved':
+      return W.movedFirst;
+    case 'problem':
+      return w.text;
+  }
 }

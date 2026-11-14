@@ -27,7 +27,7 @@
 //     pixel follow from the room the timeline has and a factor, from 1 (the
 //     whole show fits) up to the most that leaves a second MAX_PPS px wide.
 
-/** A cue as the timeline needs it (ShowDraftCue). */
+/** A cue as the timeline needs it (ShowViewCue). */
 export interface TimelineCue {
   key: string;
   name: string;
@@ -40,7 +40,7 @@ export interface TimelineCue {
   place: string;
 }
 
-/** An act: a named span of the show's time (ShowDraftAct). */
+/** An act: a named span of the show's time (ShowViewAct). */
 export interface TimelineAct {
   key: string;
   name: string;

@@ -84,9 +84,6 @@ export const WORDS = {
   /** Walking the strips on the house (D5). */
   walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
-  /** A show open in the show editor on this screen: its rehearsal is what this screen draws (WP20). */
-  draftOpen: (show: string) => `${show} is open in the show editor, so this picture is its rehearsal, not this try-on.`,
-  backToShow: (show: string) => `Back to ${show}`,
   /** A show's row in Looks, and the footer's New show (WP20). */
   editShow: (show: string) => `Open ${show} in the show editor`,
   newShow: 'New show',
