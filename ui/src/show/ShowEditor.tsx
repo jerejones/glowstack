@@ -59,7 +59,7 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { addAct, addCue, discardShow, dropLook, refOf, removeCue, saveShow, transport, undoShow, useShowLine } from './send.ts';
+import { addAct, addCue, discardShow, dropLook, refOf, removeCue, saveShow, transport, undoShow, useShowCapped, useShowLine } from './send.ts';
 import { changedIn, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
@@ -258,6 +258,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const library = useTopic('looks');
   const slots = useContext(EditorSlot);
   const line = useShowLine();
+  const capped = useShowCapped();
   const [chosen, setChosen] = useState<Chosen>(null);
   const [zoom, setZoom] = useState(1);
   const [room, setRoom] = useState(800);
@@ -520,6 +521,24 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             <Notice tone="bad" live>
               {line}
             </Notice>
+            {/* The cap of copies a screen holds: the way to free a place, each copy with its Throw away, saved ones first (they lose nothing). */}
+            {capped && editing && (
+              <ul className={styles.copies} aria-label={W.copies} data-copies>
+                {[...(editing.shows ?? [])]
+                  .filter((v) => v.draft)
+                  .sort((a, b) => Number(a.unsaved) - Number(b.unsaved))
+                  .map((v) => (
+                    <li key={v.show} className={styles.copy}>
+                      <span className={text.m}>
+                        {v.name} · {v.unsaved ? W.notSaved : W.saved}
+                      </span>
+                      <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void discardShow(v.show, v.version)}>
+                        {W.throwAway}
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+            )}
           </div>
         )}
         {site && (

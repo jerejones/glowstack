@@ -50,6 +50,8 @@ export const SHOW_WORDS = {
   discard: (name: string) => `Throw away the changes to ${name}`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
+  copies: "This screen's copies of shows",
+  throwAway: 'Throw away',
   newFirst: 'Save it first, with a name: the house plays only a saved show.',
   save: 'Save',
   saveNew: 'Save as a new show',

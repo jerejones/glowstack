@@ -311,3 +311,19 @@
   flex: none;
   display: inline-flex;
 }
+
+.copies {
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+}
+
+.copy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+}

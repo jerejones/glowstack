@@ -77,10 +77,24 @@ function say(line: string | null): void {
   said = line;
   for (const fn of sayers) fn();
 }
+/** The last refusal's code ("too_many": the editor then lists this screen's copies, each with its Throw away). */
+let saidCode: string | null = null;
 /** heard says an outcome: nothing when it was done, else what went wrong, in words. */
 function heard(out: Outcome): Outcome {
+  saidCode = out.kind === 'refused' ? out.code : null;
   say(out.kind === 'done' ? null : failure(out));
   return out;
+}
+
+/** useShowCapped says whether the last refusal was the cap of copies a screen holds (too_many). */
+export function useShowCapped(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      sayers.add(fn);
+      return () => sayers.delete(fn);
+    },
+    () => said !== null && saidCode === 'too_many',
+  );
 }
 /** refusedNow says why nothing could be sent now (the lock). */
 function locked(): boolean {
