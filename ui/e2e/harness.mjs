@@ -770,25 +770,37 @@ export async function commandAnswer(page, name, form, { times = 1 } = {}) {
  */
 export const ARRIVAL_MS = 20_000;
 
+/** DIAGNOSE_MS is how long within waits for the page to say what it showed, once its bound has passed. */
+export const DIAGNOSE_MS = 1000;
+
 /**
  * within is a browser case's bounded wait (K2b review 1, M4: an await in a browser case always has a bound that fails
- * and names what it waited for): promise, or a failure after ms naming what and what the page showed then (its
- * address, whether it can act, its try-on, the start of its main text), which says which prerequisite was unmet.
- * page.evaluate runs with the page's clock stopped, so it reads inside paused too.
+ * and names what it waited for): promise, or a failure naming what, and what the page showed then (its address,
+ * whether it can act, its try-on, the start of its main text), which says which prerequisite was unmet. The failure
+ * comes at ms, plus at most diagnose for the page's answer: the page's reading is best-effort, with its own bound,
+ * so a page that no longer answers (the very thing that may have stalled) cannot hold the failure back (K2c review
+ * 1, S2). page.evaluate runs with the page's clock stopped, so it reads inside paused too.
  */
-export async function within(page, what, promise, ms = ARRIVAL_MS) {
+export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = DIAGNOSE_MS } = {}) {
   let timer;
+  let quiet;
   const late = new Promise((_, no) => {
-    timer = setTimeout(async () => {
-      const showed = await page
-        .evaluate(() => ({
-          at: location.pathname + location.search,
-          ready: typeof window.glowstack?.ready === 'function' ? window.glowstack.ready() : null,
-          tryon: window.glowstack?.mine?.()?.tryon ?? null,
-          main: (document.querySelector('main')?.innerText ?? document.body.innerText).slice(0, 160),
-        }))
+    timer = setTimeout(() => {
+      const read = Promise.resolve()
+        .then(() =>
+          page.evaluate(() => ({
+            at: location.pathname + location.search,
+            ready: typeof window.glowstack?.ready === 'function' ? window.glowstack.ready() : null,
+            tryon: window.glowstack?.mine?.()?.tryon ?? null,
+            main: (document.querySelector('main')?.innerText ?? document.body.innerText).slice(0, 160),
+          })),
+        )
         .catch((e) => `(the page could not be read: ${e.message})`);
-      no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}`));
+      const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
+      void Promise.race([read, silent]).then((showed) => {
+        clearTimeout(quiet);
+        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}`));
+      });
     }, ms);
   });
   try {
@@ -796,6 +808,26 @@ export async function within(page, what, promise, ms = ARRIVAL_MS) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * until polls fn (every 200 ms) until it is true, or fails at ms naming what. Each attempt is raced against the
+ * time left, so an attempt that never settles (a page that stopped answering) cannot hold the failure back (K2c
+ * review 1, S2: the same shape as within's reading).
+ */
+export async function until(fn, what, ms = 15_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const left = end - Date.now();
+    if (left <= 0) break;
+    let timer;
+    const late = new Promise((ok) => (timer = setTimeout(() => ok('late'), left)));
+    const got = await Promise.race([Promise.resolve().then(fn), late]).finally(() => clearTimeout(timer));
+    if (got === 'late') break;
+    if (got) return;
+    await new Promise((ok) => setTimeout(ok, Math.min(200, Math.max(0, end - Date.now()))));
+  }
+  throw new Error(`timed out: ${what} (not within ${ms / 1000} s)`);
 }
 
 async function intercept(page, pattern, form, times) {

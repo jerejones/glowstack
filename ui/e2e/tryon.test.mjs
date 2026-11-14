@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, within } from './harness.mjs';
+import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, until, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
 
@@ -109,14 +109,6 @@ describe('the try-on', { concurrency: 16 }, () => {
   }
   // Warm by hue, not by level: the power limit may hold the lights back.
   const warm = ([r, g, b]) => r > 30 && r > 2.5 * b && g > b;
-  const until = async (fn, what, ms = 15_000) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (await fn()) return;
-      await new Promise((ok) => setTimeout(ok, 200));
-    }
-    assert.fail(`timed out: ${what}`);
-  };
 
   async function phone() {
     const ctx = await browser.newContext(VIEWPORTS[0]);
