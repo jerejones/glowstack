@@ -235,10 +235,10 @@ type tryDraw struct {
 	// still is the rehearsal of show of drawn while the session's
 	// rehearsal is of another show (or none): at 0:00, paused.
 	still *rehearsal
-	gen  uint64
-	eng  *engine.Engine
-	comp *render.Compositor
-	buf  *render.Buffer
+	gen   uint64
+	eng   *engine.Engine
+	comp  *render.Compositor
+	buf   *render.Buffer
 
 	active []stack.Active
 	layers []*render.Layer

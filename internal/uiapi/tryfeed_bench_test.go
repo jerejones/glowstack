@@ -64,7 +64,7 @@ func benchTryOns(b *testing.B, a *app.App, n int) []*tryDraw {
 			b.Fatal(err)
 		}
 		tr.state.Store(&tryState{items: []tryItem{{key: key, layer: l, set: map[string]bool{}}}, next: 1})
-		draws = append(draws, newTryDraw(u, s))
+		draws = append(draws, newTryDraw(u, s, ""))
 	}
 	return draws
 }
@@ -115,21 +115,13 @@ func BenchmarkRehearsalFrame(b *testing.B) {
 	a := largeHouse(b)
 	u := &ui{app: a, log: slog.New(slog.DiscardHandler), sessions: newSessions(time.Now)}
 	s := u.sessions.create("desk", "")
-	all := showsByID(a.Current().Config.ShowsInEffect())
-	d := &showDraft{clock: clock.NewPreview(a.Clock)}
-	d.origin = d.clock.Now()
-	st := &draftState{from: "almanac", spec: cloneShow(all["almanac"]), layer: stack.Layer{ID: "rehearsal", Target: "everything", Seed: 1, Created: d.origin}}
-	st.spec.ID = "almanac"
-	if bad := u.drawDraft(d, &draftState{layer: st.layer}, st); bad != nil {
-		b.Fatal(bad.Text)
-	}
-	d.state.Store(st)
-	s.show.Store(d)
-	draw := newTryDraw(u, s)
+	r := u.newRehearsal(s, "almanac")
+	s.rehearsal.Store(r)
+	draw := newTryDraw(u, s, "almanac")
 	b.ReportAllocs()
 	i := 0
 	for b.Loop() {
-		d.clock.Seek(d.origin.Add(time.Duration(170_000+i*25) * time.Millisecond))
+		r.clock.Seek(r.origin.Add(time.Duration(170_000+i*25) * time.Millisecond))
 		if draw.frame() == nil {
 			b.Fatal("no frame")
 		}
