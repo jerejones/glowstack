@@ -3118,9 +3118,13 @@ Numbered by slice, so slices built side by side never collide.
 - **WP9.3. Take off here keeps this screen's edit, less that place**
   (`internal/uiapi/house.go`, `trimEdit`): `look.take_off` with a place also
   takes the place out of this session's edit of the look when the edit
-  sets its own place, in the same transaction; an edit left on nothing
-  follows the house's place again. Another screen's try-on is never
-  touched, and it is not on Undo.
+  sets its own place, in the same transaction. An edit left on nothing is
+  let go of alone, as `tryon.drop` would, the screen's other looks waiting
+  kept: an edit on no place shows nothing to try and putting it on would
+  take the look off everywhere; it is never widened to the house's place,
+  where its change would show everywhere else (review 1, M2). The place
+  algebra failing on the edit refuses the take-off, the house included.
+  Another screen's try-on is never touched, and it is not on Undo.
 - **WP9.4. The stack's keys** (`studio/keys.ts`): four more rows, the
   place names (the stack's one Tab stop: Left and Right along them, zone
   names included, Down to the top row), a row (Up and Down between rows;

@@ -15,8 +15,9 @@ import (
 // D3a: "Take off here" on a row with an edit waiting acts on the house at
 // once and keeps the edit, less that place (trimEdit). One case per path:
 // an edit that sets its own place loses the place too; one that sets no
-// place follows the house already; one left on nothing follows the house's
-// place again; another screen's edit is never touched.
+// place follows the house already; one left on nothing is let go of alone
+// (the screen's other looks waiting kept), never widened to the house's
+// place (review 1, M2); another screen's edit is never touched.
 
 // editPlace is the place of this screen's edit of look, as stored, and whether the edit sets it.
 func editPlace(t *testing.T, u *ui, sc *screen, look string) (targets, except []string, sets bool) {
@@ -60,12 +61,20 @@ func TestTakeOffHereKeepsTheEditLessThatPlace(t *testing.T) {
 		t.Fatalf("an edit that sets no place follows the house's: except %v (sets %v)", except, sets)
 	}
 
-	// An edit on the shed alone, the look then taken off the shed: nothing of the edit's own place is left, so it
-	// follows the house's place again rather than put the look back on the shed.
+	// An edit on the shed alone, at 13%, the look then taken off the shed: nothing of the edit's own place is
+	// left, so that edit alone is let go of. It is not widened to the house's place, where it would show 13%
+	// on everything but the shed (review 1, M2), and the screen's other edits wait on.
 	c := r.push("everything", "#ffffff")
-	sc.do("tryon.change", "", map[string]any{"edit": c, "place": map[string]any{"targets": []string{"shed"}, "except": []string{}}}).must(t)
+	sc.do("tryon.change", "", map[string]any{"edit": c, "settings": map[string]any{"brightness": 0.13}, "place": map[string]any{"targets": []string{"shed"}, "except": []string{}}}).must(t)
 	sc.do("look.take_off", "", map[string]any{"look": c, "place": "shed"}).must(t)
-	if targets, except, sets := editPlace(t, u, sc, c); sets || !slices.Equal(targets, []string{"everything"}) || !slices.Equal(except, []string{"shed"}) {
-		t.Fatalf("an edit left on nothing follows the house: %v less %v (sets %v)", targets, except, sets)
+	var edits []string
+	for _, it := range u.sessions.get(sc.session.Session).try.Load().load().items {
+		edits = append(edits, it.edit)
+	}
+	if slices.Contains(edits, c) || !slices.Contains(edits, a) || !slices.Contains(edits, b) {
+		t.Fatalf("the edit left on nothing is let go of alone: edits waiting %v (a %s, b %s, c %s)", edits, a, b, c)
+	}
+	if got := r.layer(c).Except; !slices.Equal(got, []string{"shed"}) {
+		t.Fatalf("the house look is taken off the shed: except %v", got)
 	}
 }
