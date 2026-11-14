@@ -27,6 +27,7 @@
 // history entry, so Back always returns to where the place was opened.
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { keepPressed, type Keeping } from '../app/keepInView.ts';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Light, Site, Strip, Why } from '../api/types.gen.ts';
@@ -276,42 +277,32 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   const [typedError, setTypedError] = useState<string | null>(null);
 
   // The control a quick light was pressed on stays in view when the look it put on lengthens the list above it
-  // (FX1b, P40): once the list has the look, the page scrolls only as far as that control needs.
-  const pressedOn = useRef<Element | null>(null);
+  // (FX1b, P40), from its press until the screen has settled, and never once the person has taken over: a touch, a
+  // key, or a scroll of their own, at any moment from the press on (R2-S1). app/keepInView.ts.
+  const keeping = useRef<Keeping | null>(null);
   // The quick lights' own buttons: a touch press does not focus a button, so the one pressed is known by its ref.
   const whiteButton = useRef<HTMLButtonElement>(null);
   const darkButton = useRef<HTMLButtonElement>(null);
-  // The new row lays itself out a moment after it arrives (its picture), so the control is kept in view while the
-  // screen's content settles: for a second, or until the person touches or types, whichever comes first.
+  // The row has arrived (the list lengthened): keep the pressed control in view while the screen settles.
   useEffect(() => {
-    const e = pressedOn.current;
-    if (!e) return;
-    pressedOn.current = null;
-    const keep = () => e.scrollIntoView({ block: 'nearest' });
-    keep();
-    const o = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keep);
-    o?.observe(document.body);
-    const stop = () => {
-      o?.disconnect();
-      window.removeEventListener('touchstart', stop);
-      window.removeEventListener('keydown', stop);
-    };
-    window.addEventListener('touchstart', stop, { passive: true });
-    window.addEventListener('keydown', stop);
-    const t = setTimeout(stop, 1000);
-    return () => {
-      clearTimeout(t);
-      stop();
-    };
+    keeping.current?.arrive();
   }, [rows.length]);
+  useEffect(() => () => keeping.current?.end(), []);
 
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
-    pressedOn.current = color === 'white' ? whiteButton.current : darkButton.current;
+    const button = color === 'white' ? whiteButton.current : darkButton.current;
+    keeping.current?.end();
+    keeping.current = button ? keepPressed(button) : null;
+    const mine = keeping.current;
     setQuick({ busy: color, error: null });
     const sent = act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) });
     void sent.outcome.then((out) => {
       setQuick({ busy: null, error: out.kind === 'done' ? null : words(out) });
+      // Refused, or not known to be done: nothing will arrive to keep it for. Done: the row has its time to arrive,
+      // and with none (it put on nothing new here) the keeping ends.
+      if (out.kind === 'done') mine?.done();
+      else mine?.end();
     });
   };
 

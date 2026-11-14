@@ -30,7 +30,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, goto, leave, paused, playwright, startGlowstack, within } from './harness.mjs';
+import { busy, chrome, goto, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
 import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
@@ -342,11 +342,27 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
       const card = document.querySelector('ol li[data-look]');
       return { slider: r(card?.querySelector('input[type="range"], [role="slider"]') ?? null), tabs: r(document.querySelector('nav[data-tabs]')), stage: r(document.querySelector('section[data-house]')) };
     });
+    // ready() is not a layout-settled signal (review 2, R2-M1): the picture's fit is applied from a ResizeObserver after
+    // it. So the rectangles are read once the stage, the newest card and the tabs have held still for 8 frames running.
+    const settled = () => within(page, "Tonight's picture and newest card settled", page.waitForFunction(() => new Promise((ok) => {
+      const key = () => ['section[data-house]', 'ol li[data-look]', 'nav[data-tabs]'].map((q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().top) + ':' + Math.round(e.getBoundingClientRect().bottom) : '-'; }).join('|');
+      let last = key(), still = 0, frames = 0;
+      const f = () => {
+        const k = key();
+        still = k === last ? still + 1 : 0;
+        last = k;
+        if (still >= 8) ok(true);
+        else if (++frames > 240) ok(false);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    }), null, { timeout: 0 }));
     // (a) 100% text, one change: Undo alone.
     await open('/v2/');
     assert.equal((await send('look.change', { look, settings: { brightness: 0.45 } })).kind, 'done');
     await within(page, 'Undo shown', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
     await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    await settled();
     const a = await rects();
     console.log('S1 (a) 100%, Undo alone:', JSON.stringify(a));
     assert.ok(a.slider && a.tabs && a.slider.bottom <= a.tabs.top, `the newest card's slider whole above the tabs on the first screen: ${JSON.stringify(a)}`);
@@ -356,9 +372,11 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
     await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
     await within(page, 'Undo and Redo shown', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
     await within(page, 'Tonight at rest at 130%', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    await settled();
     const b = await rects();
     console.log('S1 (b) 130%, Undo and Redo, first screen:', JSON.stringify(b));
     await page.locator('ol li[data-look]').first().getByRole('slider').first().scrollIntoViewIfNeeded();
+    await settled();
     const b2 = await rects();
     assert.ok(b2.slider.bottom <= b2.tabs.top, `scrolled into view, the newest card's slider is clear of the tabs: ${JSON.stringify(b2)}`);
     const end = await page.evaluate(() => {
@@ -394,7 +412,9 @@ test("Tonight's newest card and its slider against the tab bar; Done and Open on
   }
 });
 
-// FX1b review 1, N3: rendered reads of P7, P40 and P39 at 390 px (P6 and P10 are read in the house test's try-on).
+// FX1b review 1, N3: rendered reads of P7, P40 and P39 at 390 px. P6 and P10 (a chosen place's ring in the picture) have
+// no rendered read: it needs each light's place on the canvas, which the house does not give the page; they were looked
+// at by eye (review 2, N2).
 // P7: a look's list of places scrolled to its end keeps its top (title, Close and the line saying which form it is) on
 // screen. P40: White pressed at the foot of a place's screen, the look it puts on lengthening the list above it, is
 // still on screen once the list has it. P39: a place arrives as a sheet: a top edge, a handle, and a slide up that
@@ -433,7 +453,9 @@ test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stay
       const rowsBefore = await page.locator('[data-look]').count();
       await white.click();
       await within(page, 'the list has the look White put on', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rowsBefore, { timeout: 0 }));
-      await within(page, 'its control at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+      // The keeping's own end (app/keepInView.ts marks the button while it keeps it in view, a second after the row
+      // arrives): read before it, a correction still to come would be read as a failure (review 2, R2-M1).
+      await within(page, "White's keeping ended", page.waitForFunction(() => { const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? '')); return !!w && !w.hasAttribute('data-keeping'); }, null, { timeout: 0 }));
       const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight; return { top: Math.round(r.top), bottom: Math.round(r.bottom), above: Math.round(tabs) }; });
       assert.ok(after.top >= 0 && after.bottom <= after.above, `White still on screen, above the tabs, once the list has its look: ${JSON.stringify(after)}`);
       // P7: a look's list of places, scrolled to its end: its top still on screen.
@@ -492,5 +514,56 @@ test("hiding owner tools says where This phone is, says it on Tonight with an Un
     assert.equal(await page.getByText(/not built at the desk yet/).count(), 0, 'no promise of a desk setting');
   } finally {
     await desk.close();
+  }
+});
+
+// FX1b review 2, R2-S1: the person first. The reviewer's schedule, forced: what the server sends the page held (the
+// prefix proxy's hold, so the quick light's own request is answered but the state with its new row waits); White
+// tapped; a finger put down and the page scrolled with it, the finger still down; then the held state let through, so
+// the row arrives. The keeping gave way at the touch: the page stays where the finger left it, and nothing is kept.
+test('a quick light pressed, then the page touched before its row arrives: the page stays where the person put it', { skip, timeout: 2 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const site = await get('/api/ui/v1/site');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.name.length - b.name.length)[1];
+  const px = await proxy(gs.url, '/prefix');
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, `${px.url}/prefix/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+    await within(page, 'the place, live', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null, null, { timeout: 0 }));
+    const white = page.getByRole('button', { name: /^White on / }).first();
+    await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+    const rows = await page.locator('[data-look]').count();
+    const answered = page.waitForResponse((r) => r.url().endsWith('/do/quick_light'), { timeout: 0 });
+    px.hold(); // what the server sends the page waits from here: the new row with it
+    await white.tap();
+    await within(page, 'the quick light answered', answered);
+    // A finger down, the page scrolled up with it, the finger kept down.
+    const cdp = await ctx.newCDPSession(page);
+    const box = await page.evaluate(() => ({ x: Math.round(innerWidth / 2), y: Math.round(innerHeight * 0.4) }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x, y: box.y + i * 30 }] });
+    const put = await page.evaluate(() => Math.round(scrollY));
+    px.unhold(); // the row arrives
+    await within(page, 'the row arrived', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rows, { timeout: 0 }));
+    // As long as a keeping would have kept it: the settle a keeping waits (its mark gone, then frames held still).
+    await within(page, 'no keeping, and the page held still', page.waitForFunction(() => new Promise((ok) => {
+      const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
+      let last = scrollY, still = 0, frames = 0;
+      const f = () => {
+        still = scrollY === last && !w?.hasAttribute('data-keeping') ? still + 1 : 0;
+        last = scrollY;
+        if (still >= 30) ok(true);
+        else if (++frames > 300) ok(false);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    }), null, { timeout: 0 }));
+    const after = await page.evaluate(() => Math.round(scrollY));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok(Math.abs(after - put) <= 2, `the page stays where the finger put it (${put}), not moved to the pressed control (${after})`);
+  } finally {
+    await ctx.close();
+    await px.close();
   }
 });
