@@ -23,6 +23,15 @@ test('a held key belongs to the subject it went down on', () => {
       assert.equal(h.down('ArrowRight', st[2], st[1]), st[3], `${name}, step ${i}`);
     });
   }
+  // K2b, item 4 (review 2, N2): A, then B, then A again between two repeats, the focus changes seen as they happen:
+  // the sequence ended at the first change, and coming back does not revive it; a fresh press acts.
+  const f = createHeldKeys<object>();
+  assert.ok(f.down('ArrowRight', false, A));
+  f.moved(); // focus to B
+  f.moved(); // focus back to A
+  assert.equal(f.down('ArrowRight', true, A), false, 'a repeat after focus left and came back');
+  f.up('ArrowRight');
+  assert.ok(f.down('ArrowRight', false, A), 'a fresh press acts');
   // Each key is its own: a held Space does not end a held arrow.
   const h = createHeldKeys<object>();
   assert.ok(h.down('ArrowRight', false, A));
