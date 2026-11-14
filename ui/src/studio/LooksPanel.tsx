@@ -22,6 +22,7 @@ import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
 import { Menu } from '../kit/Overlays.tsx';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { Link } from '../app/Link.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
@@ -112,7 +113,7 @@ function ItemRow({ look, on, where, disabled, onTry, onDialog }: { look: Library
 /** A look's row is drawn again only when what it shows changes. */
 const Item = memo(ItemRow);
 
-export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
+export const LooksPanel = memo(function LooksPanel({ forName, placeWhy = null, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; placeWhy?: { words: string; to: string | null } | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
@@ -136,6 +137,17 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, a
         </h2>
         {adding && onDoneAdding && <IconButton icon="x" label={WORDS.close} onPress={onDoneAdding} />}
       </div>
+      {/* The chosen place's lights not all showing: said here, where the choice is, with its light path (S1). */}
+      {!adding && placeWhy && (
+        <p className={cx(text.m, styles.placeWhy)} data-place-why>
+          {placeWhy.words}{' '}
+          {placeWhy.to && (
+            <Link to={placeWhy.to} className={cx(styles.whyLink)} aria-label={WORDS.whyOf(forName ?? '')}>
+              {WORDS.why}
+            </Link>
+          )}
+        </p>
+      )}
       {library === undefined ? (
         <Shape kind="list" />
       ) : (

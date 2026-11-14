@@ -484,6 +484,8 @@ export interface StackProps {
   work: RowWork | null;
   /** The Dimmers button, at the end of the stack's title (d-studio): it opens the popover. */
   dimmersButton: (label: string) => ReactNode;
+  /** A dark or hatched place in the result row: its light path (S1). */
+  onWhy: (place: string) => void;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -496,7 +498,7 @@ function RowTag({ id, children }: { id: string | null; children: (m: { tag: stri
   return <>{children(useRowMark(id))}</>;
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
   const dimmers = useTopic('dimmers');
@@ -949,7 +951,18 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 const out = outOf(ci, cell.row);
                 const full = cell.row ? (fullOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM];
                 return (
-                  <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''} data-out={Math.round(out * 100)}>
+                  <div
+                    key={ci}
+                    className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, (cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0)) && styles.resWhy)}
+                    style={vars({ '--gc': String(gridCol(ci)) })}
+                    onPointerEnter={() => hover(ci)}
+                    // A place dark here, hatched or at 0%, opens its light path (S1); the keyboard's way is the place's line.
+                    onClick={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? () => cols[ci] && onWhy(cols[ci].place) : undefined}
+                    title={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? WORDS.whyDark : undefined}
+                    data-result={cols[ci]?.place}
+                    data-shows={cell.row ?? ''}
+                    data-out={Math.round(out * 100)}
+                  >
                     <ResultPic cell={cell} colors={dimRGB(full, swatchLevel(out))} dark={out <= 0} />
                   </div>
                 );

@@ -53,7 +53,7 @@ import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { holdHint } from './keys.ts';
-import { litCount, litWords } from './lit.ts';
+import { litCount, litWords, placeDark } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
 import { Panel } from './Panel.tsx';
 import { Stack } from './Stack.tsx';
@@ -102,6 +102,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [lit, setLit] = useState<string | null>(null);
+  // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
+  const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const dimmers = useTopic('dimmers');
   const undo = useUndo();
@@ -384,11 +386,18 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
   // A place's light path. FX1's place path (why/place) is not on main yet: until it is merged, the place's first
   // strip's, which names the place's strips that cannot light.
-  const whyPlacePath = (id: string): string | null => {
+  const whyPlacePath = (id: string, dark?: string): string | null => {
     const i = stripsOf(id)[0];
-    const strip = i === undefined ? undefined : site?.strips?.[i];
-    return strip ? pathTo('why-strip', { strip: strip.id }) : null;
+    const strip = dark ?? (i === undefined ? undefined : site?.strips?.[i]?.id);
+    return strip ? pathTo('why-strip', { strip }) : null;
   };
+  // A chosen place whose lights are not all showing says so where the choice is shown, with Why? (S1). Measured
+  // from the house's frame; while a try-on is drawn there is none to read, and it says nothing.
+  useEffect(() => {
+    if (waiting) setLitIds(null);
+  }, [waiting]);
+  const placeDarkLine = forPlace && site ? placeDark(stripsOf(forPlace), site, waiting ? null : litIds, strips?.strips) : null;
+  const placeWhy = placeDarkLine && forPlace ? { words: placeDarkLine.words, to: whyPlacePath(forPlace, placeDarkLine.first) } : null;
   const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
     const p = names?.places.find((x) => x.id === id);
@@ -474,7 +483,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
   // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
   // and the chosen row's parts are made again only when their data change.
-  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu });
+  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu, onWhy: (_p: string) => {} });
   const workSubject = subject ?? (chosen ? ({ kind: 'house', look: chosen } as const) : null);
   const workData = workSubject?.kind === 'item' ? workSubject.item : (workSubject?.look ?? null);
   const work: RowWork | null = useMemo(() =>
@@ -509,11 +518,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
     studio.setMenu({ at: 'cell', row: r.id });
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
-  acts.current = { choosePlace, onBarMenu, tookOff, closeMenu };
+  acts.current = { choosePlace, onBarMenu, tookOff, closeMenu, onWhy: (p: string) => {
+    const to = whyPlacePath(p, placeDark(stripsOf(p), site ?? { strips: null }, litIds, strips?.strips)?.first);
+    if (to) navigate(to);
+  } };
   const stable = useMemo(
     () => ({
       onPlace: (p: string) => acts.current.choosePlace(p),
       onBarMenu: (r: { id: string | null }, col: number) => acts.current.onBarMenu(r, col),
+      onWhy: (place: string) => acts.current.onWhy(place),
     }),
     [],
   );
@@ -662,7 +675,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ) : (
           (!sideOpen || adding) && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} />
+              <LooksPanel forName={forName} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} />
             </div>
           )
         )}
@@ -679,7 +692,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
             show={show}
             keyBelow={waiting}
             keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}
-            onFrame={waiting ? undefined : (rgb, ranges, s) => setLit(litWords(litCount(rgb, ranges, s, strips?.strips)))}
+            onFrame={
+              waiting
+                ? undefined
+                : (rgb, ranges, s) => {
+                    const c = litCount(rgb, ranges, s, strips?.strips);
+                    setLit(litWords(c));
+                    setLitIds((was) => (was && was.size === c.litIds.size && [...c.litIds].every((x) => was.has(x)) ? was : c.litIds));
+                  }
+            }
             keyExtra={
               walkStrip ? (
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
@@ -770,6 +791,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           placeCols={placeCols}
           onPlace={stable.onPlace}
           onBarMenu={stable.onBarMenu}
+          onWhy={stable.onWhy}
           work={work}
           dimmersButton={dimmersButton}
         />

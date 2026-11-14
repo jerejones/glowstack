@@ -656,3 +656,8 @@
   font-weight: var(--weight-semibold);
   text-decoration: underline;
 }
+
+/* A dark place in the result row leads to its light path (S1). */
+.resWhy {
+  cursor: pointer;
+}

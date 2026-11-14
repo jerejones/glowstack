@@ -118,3 +118,16 @@
 .all {
   flex: none;
 }
+
+/* The chosen place's lights not all showing (S1): one line under the title, with Why? to its light path. */
+.placeWhy {
+  margin: 0;
+  padding: 0 var(--space-20) var(--space-8);
+  color: var(--t2);
+}
+
+.whyLink {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
