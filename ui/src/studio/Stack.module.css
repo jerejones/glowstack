@@ -394,6 +394,11 @@
   min-width: 0;
 }
 
+/* The chosen row's handles, together: drawn again as one on another hand's place (Stack.tsx's Handles). */
+.handles {
+  display: contents;
+}
+
 /* A handle at an end of the chosen bar: in its column's place, at its outer edge, above the cells. Its target is
  * 24 px wide (a desk's), the bar drawn in it 12 px. */
 .handle {

@@ -113,6 +113,13 @@ export function setOf(w: Pick<Where, 'targets' | 'except'>): PlaceSet {
   return { targets: (w.targets ?? []).map((r) => r.id), except: (w.except ?? []).map((r) => r.id) };
 }
 
+/**
+ * handsOf is a place set as another hand's is told from this screen's own (kit/members.ts's useWholeList): its ids in
+ * order, since the server keeps a place's ids in its own order (lit first) and an echo of what this screen sent is
+ * its own.
+ */
+export const handsOf = (set: PlaceSet): PlaceSet => ({ targets: [...set.targets].sort(), except: [...set.except].sort() });
+
 export const sameSet = (a: PlaceSet, b: PlaceSet): boolean => a.targets.join('\n') === b.targets.join('\n') && a.except.join('\n') === b.except.join('\n');
 
 /**

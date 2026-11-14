@@ -2123,6 +2123,87 @@ describe('the try-on', { concurrency: 16 }, () => {
       await putOnByEnter();
       assert.notEqual(JSON.stringify((await layer('busy-04')).targets), before4, 'busy-04 is on a bigger place');
 
+      // Another screen replaces a chosen row's place under a handle held here (review 1, M1, the reviewer's schedule):
+      // the hold ends and nothing of it is sent; the row stays chosen; the next press starts from the new place.
+      // Screen B is a second browser session. The new place is the middle column's; a row is drawn on it when its
+      // only cells on a place are that column's.
+      const bctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      try {
+        const other = await bctx.newPage();
+        await goto(other, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await live(other);
+        const fromB = async (look, targets) => {
+          const out = await other.evaluate(([l, t]) => window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } }), [look, targets]);
+          assert.equal(out.kind, 'done', `screen B moved ${look} to ${targets}: ${JSON.stringify(out)}`);
+        };
+        const columns = await page.evaluate(() => [...document.querySelectorAll('[data-stack-names] [data-place]')].filter((e) => Number(e.getAttribute('data-stop')) % 2 === 1).map((e) => e.getAttribute('data-place')));
+        const mid = columns[Math.floor(columns.length / 2)];
+        const cellsOn = (look) => page.evaluate((l) => [...document.querySelectorAll(`[data-stack] [data-row-line="${l}"] [data-cell]`)].filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"], [data-mark="hatched"], [data-mark="ghost"]')).map((c) => { const k = c.getAttribute('data-cell'); return k.slice(k.indexOf(':') + 1); }), look);
+        const drawnOn = async (look, places) => {
+          try {
+            await until(async () => { const on = await cellsOn(look); return on.length > 0 && on.every((p) => places.includes(p)); }, `${look} drawn on ${places}`);
+          } catch (e) {
+            throw new Error(`${e.message}: drawn on ${await cellsOn(look)}`);
+          }
+        };
+        const changes = (from) => sent.slice(from).filter((x) => x === 'tryon.change').length;
+        const editPlace = async (look) => ((await mine())?.tryon?.looks ?? []).find((l) => l.edit === look && !l.gone)?.place?.targets?.map((t) => t.id) ?? null;
+
+        // A pointer held on busy-06's left end, out by one; B puts busy-06 on the middle column.
+        await choose('busy-06');
+        const left = page.locator('[data-handle="left"]');
+        await left.focus();
+        await left.scrollIntoViewIfNeeded();
+        const lb = await left.boundingBox();
+        await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(lb.x - 64, lb.y + lb.height / 2, { steps: 3 });
+        await page.waitForSelector('[data-end-note]');
+        const held = sent.length;
+        await fromB('busy-06', [mid]);
+        await drawnOn('busy-06', [mid]);
+        assert.equal(await page.locator('[data-end-note]').count(), 0, "the drag ends when B's place replaces the one it began on");
+        await page.mouse.up();
+        assert.equal(await row('busy-06').getAttribute('aria-current'), 'true', 'the row is still chosen');
+        assert.equal(await focused(), 'left', 'the keyboard is back on the left end');
+        // A fresh press starts from B's place: one change, the middle column and its left neighbour.
+        await page.keyboard.press('ArrowLeft');
+        await editShown('busy-06');
+        assert.equal(changes(held), 1, `nothing of the ended drag was sent, only the fresh press: ${sent.slice(held)}`);
+        const after6 = await editPlace('busy-06');
+        assert.ok(after6?.includes(mid) && !after6.includes('tower'), `the fresh press is made from B's place: ${after6}`);
+        await page.keyboard.press('Escape'); // Discard
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+        await settledPanel();
+
+        // An arrow held on busy-11's right end, at the house's last column (nothing to step to); B puts busy-11 on the
+        // middle column; the held arrow's repeats are over (kit/heldKey.ts), and a fresh press steps from B's place.
+        await fromB('busy-11', ['everything']);
+        await choose('busy-11');
+        await drawnOn('busy-11', columns);
+        const right = page.locator('[data-handle="right"]');
+        await right.focus();
+        const pressed = sent.length;
+        await page.keyboard.down('ArrowRight');
+        await fromB('busy-11', [mid]);
+        await drawnOn('busy-11', [mid]);
+        await page.keyboard.down('ArrowRight'); // a repeat of the held key
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.up('ArrowRight');
+        assert.equal(await focused(), 'right', 'the keyboard is back on the right end');
+        await page.keyboard.press('ArrowRight');
+        await editShown('busy-11');
+        assert.equal(changes(pressed), 1, `the held arrow's repeats sent nothing, the fresh press one change: ${sent.slice(pressed)}`);
+        const after11 = await editPlace('busy-11');
+        assert.ok(after11?.includes(mid) && !after11.includes('everything'), `the fresh press is made from B's place: ${after11}`);
+        await page.keyboard.press('Escape'); // Discard
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+        await settledPanel();
+        await page.keyboard.press('Escape'); // the row let go
+      } finally {
+        await bctx.close();
+      }
+
       // E3: the chosen row's strip, a step left, tried on; Enter puts it on.
       await choose('busy-02');
       await page.locator('[data-row-tools] input[type=range]').focus();

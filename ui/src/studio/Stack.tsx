@@ -55,8 +55,9 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { abandonEverywhere } from '../kit/press.ts';
+import { useKeepFocus, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
-import type { Lookup, PlaceSet } from './placeSet.ts';
+import { handsOf, type Lookup, type PlaceSet } from './placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -275,6 +276,10 @@ function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: 
   // report of a change (the change goes through the setting).
   const shownAt = view?.dragging ? view.at : null;
   useEffect(() => draw(shownAt === null ? null : { end, at: shownAt }, ref.current), [shownAt]);
+  // A handle drawn again (another hand's place) or gone mid-drag leaves no drawing of its drag.
+  const drawn = useRef(draw);
+  drawn.current = draw;
+  useEffect(() => () => drawn.current(null, null), []);
   if (start === null) return null;
   const at = view?.at ?? start;
   const setAt = (a: number) => endSet(work.set, cols, work.on, end, a, work.look);
@@ -323,6 +328,14 @@ function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: 
 /**
  * The chosen row's two handles: one instance for the row while it is chosen (decision 31), with one sender for its
  * place (both ends feed it), tried on first as the panel's changes are (useTryEdit.ts).
+ *
+ * The row's place is a list written whole (decision 31's addendum, item 3; kit/members.ts): a handle's setting is the
+ * whole place made from the place it began on. So while a handle is held (a pointer's press, or an arrow key down on
+ * it), a place from the server that these handles did not send (another screen changed the look's place) ends every
+ * interaction on them: the press is ended at its source and nothing of it is sent, and the handles are drawn again
+ * on the new place, so a held arrow's repeats are over too (kit/heldKey.ts: the focused handle is another element)
+ * and the keyboard is put back on the same end (WP9 review 1, M1). The next press starts from the new place. The
+ * row stays chosen, and what else waits on this screen is not touched.
  */
 function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
   // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
@@ -330,12 +343,41 @@ function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridC
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const send = useEditSender(line);
+  const root = useRef<HTMLDivElement>(null);
+  // An arrow key down on a handle: an interaction on the place, as a pointer's press is.
+  const arrow = useRef(false);
+  const held = useCallback(() => arrow.current, []);
+  const whole = useWholeList(handsOf(work.set), root, held);
+  const sent = useRef(whole.sent);
+  sent.current = whole.sent;
+  const sends = useCallback(
+    (values: Values, phase: Phase) => {
+      if (values.place) sent.current(handsOf(values.place as PlaceSet));
+      send(values, phase);
+    },
+    [send],
+  );
+  // The end the keyboard was on, put back on it when the handles are drawn again on another hand's place.
+  const focused = useRef<End | null>(null);
+  const to = useCallback(() => (focused.current ? root.current?.querySelector<HTMLElement>(`[data-handle="${focused.current}"]`) : null), []);
+  useKeepFocus(root, String(whole.gen), to);
   return (
-    <>
+    <div
+      ref={root}
+      className={styles.handles}
+      onFocus={(e) => (focused.current = ((e.target as HTMLElement).getAttribute('data-handle') as End | null))}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') arrow.current = true;
+      }}
+      onKeyUp={(e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') arrow.current = false;
+      }}
+      onBlur={() => (arrow.current = false)}
+    >
       {(['left', 'right'] as const).map((end) => (
-        <Handle key={end} end={end} work={work} send={send} {...rest} />
+        <Handle key={`${whole.gen}:${end}`} end={end} work={work} send={sends} {...rest} />
       ))}
-    </>
+    </div>
   );
 }
 
