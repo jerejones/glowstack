@@ -827,7 +827,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (flat) fitPlan();
     else {
       const front = poseFor(site?.cameras[0] ?? null, box, aspect());
-      startPose = side === 'back' ? behind(front) : front;
+      startPose = side === 'back' ? behind(front, box, aspect()) : front;
       applyPose(startPose);
     }
   }

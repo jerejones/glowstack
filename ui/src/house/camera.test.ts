@@ -69,7 +69,15 @@ test('dots are thinned in powers of two until they are far enough apart, and nev
   assert.equal(thinning(0, 4), 1);
 });
 
-test('the other side is the same eye turned half round its target', async () => {
-  const { behind } = await import('./camera.ts');
-  assert.deepEqual(behind({ from: [1, -10, 5], to: [1, 2, 0], fov: 35 }), { from: [1, 14, 5], to: [1, 2, 0], fov: 35 });
+test('the other side: the eye turned half round, looking at the middle of the house, standing back far enough to fit it (review 1, S2)', async () => {
+  const { behind, fitDistance } = await import('./camera.ts');
+  const box = [0, 0, 0, 20, 10, 6] as const;
+  // A front eye close in (a site camera with its own from): the back must not keep its distance.
+  const p = behind({ from: [10, -3, 4], to: [10, 2, 2], fov: 35 }, [...box] as never, 1.6);
+  assert.deepEqual(p.to, [10, 5, 3], 'the middle of the house');
+  const dir = [(p.from[0] - 10), (p.from[1] - 5), (p.from[2] - 3)];
+  const len = Math.hypot(dir[0]!, dir[1]!, dir[2]!);
+  assert.ok(dir[1]! > 0 && dir[2]! > 0, 'from the other side, still above');
+  assert.ok(Math.abs(len - fitDistance([...box] as never, [10, 5, 3], dir as never, 35, 1.6)) < 1e-9, 'as far back as fits the whole house');
+  assert.equal(p.fov, 35);
 });
