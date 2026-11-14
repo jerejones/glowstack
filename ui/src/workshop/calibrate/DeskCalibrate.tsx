@@ -142,7 +142,7 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
   const now = useNow(!!s?.stops_at);
   const [light, setLight] = useState<number | null>(null);
   // A strip clicked on the picture opens its corners in the list under it (W8; review 1, S4): it sends nothing.
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(match.route.name === 'calibrate-strips' ? (match.query.strip ?? null) : null);
   const onLight = useCallback((n: number) => setLight(n), []);
   const lastTarget = useRef<string>('');
   const key = s ? pointKey(s.target) : '';

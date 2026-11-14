@@ -327,7 +327,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         if (m.route.name === 'calibrate-strips') {
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <CalibrateStrips />
+              <CalibrateStrips open={m.query.strip} />
             </Suspense>
           );
           break;

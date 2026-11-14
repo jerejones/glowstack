@@ -589,6 +589,8 @@ export function calibrateIt(p: Pick<StripProgress, 'run' | 'group' | 'total'> | 
   if (!p) return { to: null, reason: 'Calibrate has not said yet what this strip has to measure.' };
   if (p.group === 'waiting') return { to: null, reason: SAY.waitingWiring };
   if (p.total === 0) return { to: null, reason: 'It is straight: there is no corner to measure.' };
+  // Every corner measured: its list of corners, where any can be done again (W2b; review 2, N2).
+  if (p.group === 'measured') return { to: `workshop/calibrate/strips?strip=${encodeURIComponent(p.run)}`, reason: null };
   return { to: pathFor({ strip: p.run, from: 'progress' }), reason: null };
 }
 

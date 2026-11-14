@@ -248,7 +248,7 @@ function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string
 }
 
 /** Progress by strip (p-calibrate-runs): a task screen over Calibrate. */
-function CalibrateStripsInner() {
+function CalibrateStripsInner({ open }: { open?: string | undefined }) {
   const { s, practice } = useCal();
   const site = useSite();
   if (!s) return <Shape kind="list" />;
@@ -263,6 +263,7 @@ function CalibrateStripsInner() {
         </div>
       </header>
       <Progress
+        opened={open}
         s={s}
         site={site}
         practice={practice}
@@ -362,8 +363,8 @@ export function CalibrateScreen(props: { query: Readonly<Record<string, string>>
 }
 
 /** Progress by strip, when owner tools are on here. */
-export function CalibrateStrips() {
-  return useDevice().tools ? <CalibrateStripsInner /> : <ToolsOff />;
+export function CalibrateStrips({ open }: { open?: string | undefined }) {
+  return useDevice().tools ? <CalibrateStripsInner open={open} /> : <ToolsOff />;
 }
 
 /** Can't see it, when owner tools are on here. */

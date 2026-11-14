@@ -139,6 +139,7 @@ test('progress by strip: a strip waiting for wiring with no corner is counted wi
 
 test('"Calibrate it" on a strip’s card: an address, or why not', () => {
   assert.deepEqual(calibrateIt({ run: 'shed-eave', group: 'left', total: 2 }), { to: 'workshop/calibrate?strip=shed-eave&from=progress', reason: null });
+  assert.deepEqual(calibrateIt({ run: 'shed-eave', group: 'measured', total: 2 }), { to: 'workshop/calibrate/strips?strip=shed-eave', reason: null }, 'every corner measured: its list of corners');
   assert.equal(calibrateIt({ run: 'x', group: 'waiting', total: 2 }).reason, 'It has to light before it can be measured.');
   assert.equal(calibrateIt({ run: 'x', group: 'straight', total: 0 }).reason, 'It is straight: there is no corner to measure.');
 });
