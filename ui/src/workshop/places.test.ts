@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { deleteQuestion, dropAt, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, nameProblem, PLACES, treeOf, type Row } from './places.ts';
+import { deleteQuestion, dropAt, listThings, footLines, groupFigure, groupProblem, lightsLine, menuOf, moveTo, nameProblem, PLACES, treeOf, type Row } from './places.ts';
 
 // A small made-up site in the large fictional site's words: two zones (Shed, Porch), a strip in no place, a
 // place of whole strips that is no column, a part of a strip, a place across both zones, a group made here and
@@ -180,4 +180,14 @@ test('a place’s other names (FX1’s also): shown on its row, typed separated 
   const t = treeOf({ ...SITE, places: (SITE.places ?? []).map((p) => (p.id === 'loft' ? { ...p, also: ['Hayloft'] } : p)) } as Site);
   assert.deepEqual(find(t.zones[0]!.children, 'loft').also, ['Hayloft']);
   assert.equal(menuOf(find(t.zones[0]!.children, 'loft'), t).items[1]?.label, 'Change its other names');
+});
+
+// K2d (decision 34; review 1, S2's WP18 row): what each list of the tree is, as the server's writes name it
+// (internal/uiapi/values.go: orderThing, and a group's existence), so another hand's reorder of it is foreign.
+test("each of the tree's lists names what the server's writes of it touch, and the places overlay read again", () => {
+  const site = { places: [{ id: 'porch-rail', zones: ['porch'] }, { id: 'gate', zones: ['porch', 'yard'] }] } as unknown as Site;
+  assert.deepEqual(listThings(site, 'groups', ['g1', 'g2']).sort(), ['group:g1', 'group:g2', 'order:group', 'reload:places']);
+  assert.deepEqual(listThings(site, 'zones', ['porch', 'yard']).sort(), ['order:zone', 'reload:places']);
+  assert.deepEqual(listThings(site, 'zone:porch/columns', ['porch-rail']).sort(), ['order:place/porch', 'reload:places']);
+  assert.deepEqual(listThings(site, 'across:porch+yard', ['gate']).sort(), ['order:place/porch,yard', 'reload:places']);
 });

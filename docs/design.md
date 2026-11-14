@@ -1429,6 +1429,13 @@ layer:
   since, it says so first. Changing where a WLED device's look is makes
   it the screen's.
 
+  Undo and Redo say what was done, the thing first: "Undo: Warm white
+  put on", then "Undone: Warm white put on Porch"; "Undo: Porch set to
+  70%". A redo says what it will apply. One adjustment of one control is one
+  step: the screen says which commands belong to it, as it does for a
+  drag (decision 36), and a command it does not group is a step of its
+  own.
+
   Redo puts back what this screen's undo took back. What it puts back
   is what the undo replaced, as it was then, not the original command
   again: if someone else had changed it in between and the undo was
@@ -2552,10 +2559,13 @@ one control, used wherever that kind appears.
   changes a value. A press that began while a control was disabled does
   nothing, even if the connection comes back before the finger lifts:
   press again.
-  A press does what the control showed when it went down: a Remove held
-  while the list moves under it removes the band it was pressed on, and a
-  screen drawn again in the meantime (or a redraw the app set aside)
-  changes nothing about it. A key held on one control does nothing once
+  A press does what the control showed when it went down (a switch pressed
+  at Off turns on), and a held key or stepper steps from what is shown at
+  each step. A list another screen changes while you are in the middle of
+  changing it is drawn again as it now is, and what you were doing ends
+  there (a Remove held while another screen reorders the bands removes
+  nothing when you let go): press again. A redraw the app set aside changes
+  nothing about a press. A key held on one control does nothing once
   the keyboard moves to another, or away and back: let it go and press
   again; a key held in a text field repeats as it always does. A control
   waiting for what it asked (a switch whose note is not yet kept) says it

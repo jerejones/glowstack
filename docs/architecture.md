@@ -2466,6 +2466,51 @@ Numbered by slice, so slices built side by side never collide.
   back"). The specific codes of a kept file's write stay as an undo has
   them (`places_unreadable`, `places_changed`, `library_changed`,
   `no_data`, `schedule_unreadable`, `not_saved`).
+- **F5a.12b. Labels: a step said as what was done** (package E-words,
+  rule 1). A step's label names what it did, in the design's form (what
+  a person calls the thing, then a past participle: "Warm white put
+  on", "Porch set to 70%", "Glitter renamed Sparkles", "Timed Aurora
+  drift off"), so it reads after "Undo:", "Undone:", "Redo:" and
+  "Redone:". It has two forms: the label for the button, and the full
+  form with where, for the line said once it is done ("Warm white put on
+  Porch"). It is worked out from the step's items (`labels.go`), never
+  from a command's sentence: on the undo list from each item's before to
+  its after, what was done; on the redo list from after (what is there)
+  to before (what the redo applies), what it will do. So a redo always
+  says what it will apply (decision 33's addendum), and a redo put back
+  on the undo list is said as what the redo did.
+  - **Settings** are said in the screens' words: "Solid changed:
+    Brightness 70%" (`valueText`, from the one dictionary).
+  - **Several parts:** looks of one kind are said together ("Red comet
+    and Warm white put on"; past two, "3 looks put on"); past one kind,
+    the first part and how many more.
+  - **On the wire (additive):** `undo_label`, `undo_full`, `redo_label`
+    and `redo_full`, on the mine topic and every reply. `undo` and
+    `redo`, an undo's reply, its question and the journal are as they
+    were.
+  - **No label has a fixed bound.** A palette's name, which the config
+    does not bound, can be a setting's value, and the full form adds the
+    look's place line. With names at their limits (a look 60 characters,
+    a place, group or travel 40) and no palette, the longest is two looks
+    put on together, 132 characters. The server never cuts a name to fit.
+- **F5a.12c. One adjustment, one step** (decision 36; package E-words).
+  The screen says which adjustment a command belongs to, by its `group`,
+  as it does for a drag. The server joins by group only. A command with a
+  group joins that group's step on the screen's undo list (`addStep`,
+  decision 18 unchanged: the earliest before, the footprints' union,
+  every mark kept). A command with no group is a step of its own, which
+  is all the old interfaces send.
+  - **No clock, and no rule of the server's own:** what ends an
+    adjustment is the screen's to see (decision 36, items 2 to 5). A key
+    sent before the news of another hand's write joins the marked step,
+    as a drag crossed by another hand does.
+  - **A step a redo puts back carries no group** (`inverse` makes it
+    with none), so a stale group never rejoins it.
+  - **The raise target** (item 7): a grouped command that leaves a dimmer
+    at 0 keeps, for the light path's raise, the before-level of the step
+    it landed in, when that is above 0 and nothing has marked the step
+    (`keepStepLit`, `House.KeepLastLit`). Otherwise the level stays as
+    tracked: the one before the write that reached 0.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
@@ -3703,18 +3748,24 @@ Numbered by slice, so slices built side by side never collide.
   it** (item 3, `WholeList`): its boundary sits outside the held value, on
   the server's list, and another hand's value under a live interaction (a
   press inside it, a value held, focus in a field) ends the presses inside
-  it and remounts the whole editor, strip and rows. **Its own is what its
-  interaction sent and what left** (K2c): an interaction begins on an
-  event, never on a render or an arrival (a press claimed inside the editor,
-  the press owner's `onPressClaimed`; focus coming in; a fresh key down in
-  it), and its beginning forgets every list of an earlier one whose
-  command was answered; a list the editor gives its sender is only
-  proposed until a command carrying it leaves (the sender's `onFired`,
-  never a step the pacer dropped or a cancel retired). Its own echo is
-  continuous across a release (the last list may leave after the press
-  ends, behind the command in flight, which is why the end itself forgets
-  nothing), and a list equal to one still in flight is taken as its own:
-  that is what the server will show. The
+  it and remounts the whole editor, strip and rows. **Whose write a list's
+  value is, the server says** (decision 34): every write is listed at
+  decision 18's marking point, with the lock held, as a touch (who made it:
+  `Source.screen`, the session's public name, unique to a live session;
+  the things it touched, as the marks name them; its command's seq), in
+  each state message beside its changes (`touched`, oldest first, no later
+  than the message whose topics hold it; an equal value written is still
+  listed; a command skipped by its seq lists nothing), and a gap is said
+  when writes since a socket's last message were dropped from the hub's
+  record. A message that lists a write covering the list not made by this
+  screen, or a gap, ends every interaction on it and remounts the editor
+  on the server's list, live or not (`useWholeList`; `useListThings` names
+  the list from its subject: a look's, the studio's edit, or the house
+  look a try-on item edits). A foreign write is never hidden by one of this
+  screen's own in the same message. Nothing on the client compares values
+  or keeps what it sent; nothing subscribes to fired commands
+  (`tools/senders.ts`). A try-on's lists change only by their session's
+  commands (a reload's prune drops whole items, which unmounts them). The
   source rule (`tools/subjects.ts`) holds who makes a sender; that a
   sender's press and every command a component sends (`act`, `press`,
   `pressAct`, `changeTryOn`, `dropTryOn`, `addTryOn`) name the value
@@ -3777,26 +3828,30 @@ Numbered by slice, so slices built side by side never collide.
 - **P6.5. A completed press runs what it went down on; a held key belongs
   to what it went down on** (decision 31's addendum, item 1; K2c). Both
   are the kit's, for every shell.
-  - **What a press runs** (`kit/shown.ts`, the whole rule in a page). A
-    control reports each handler in its render under a name written there
-    (`report('press', onPress)`, `useGated`); they go into that render's
-    own record, which is the one shown from that render's commit (its
-    layout effect), so a render React abandons, suspends or throws away is
-    never seen by an event. A press's down (the guard's pointerdown
-    capture, a key's first keydown) keeps the record shown then for its
-    gesture, and its completion runs the kept handler of that name, never
-    a later render's; with no down seen (assistive technology), the one
-    shown now. Nothing is compared and nothing is refused: a name the
-    kept record lacks was offered by no render shown at the down, so the
-    press runs nothing, which is what it went down on. A kept handler
-    still reads what it reads through a ref or a store when it runs (a
-    version it names is the one it read; decision 19's refusals protect
-    what changed since), and what the control computes from the event (a
-    row's index). A control gone inert or away between down and release
-    runs nothing (the guard's permit and the unmount stand before this).
-    `tools/style.ts` holds every control to it: a report is made in the
-    render (a `Reasoned`'s children draw in it; a `.map`'s row function
-    does not), under a string name written there, once per gate.
+  - **What a press keeps** (`kit/committed.ts`, the press record;
+    decision 34). A press keeps who and which action, never a closure. A
+    control's render builds its own record (`report(name, fn, offer?)`:
+    handlers by name, and an action's offer, the absolute value it said it
+    would do, such as a switch's next state or a cue's key); one layout
+    effect publishes it whole, with the control's permission
+    (`gestures.draw`, at that commit), so a render React abandons publishes
+    nothing and "drawn pressable" and "permitted" come from one commit. The
+    down keeps plain data: the names offered then and their offers. Every
+    later event of the press (the up, each repeat of a held key, each tick
+    of a held stepper, each value an adapter gives) checks that the
+    instance is mounted, the permit holds and the name was offered at the
+    down, then runs the handler of that name committed now, given the offer
+    kept at the down when the action has one. So a relative step steps from
+    the committed value each time, and an absolute one does what the control
+    showed when pressed. `useGated` asserts an instance's subject never
+    changes. A render writes nothing else an event can reach: every value a
+    handler, a timer or an effect reads of a render goes through a layout
+    effect (`useCommitted`, or the record). `tools/style.ts` holds both: a
+    report is made in the render (a `Reasoned`'s children draw in it; a
+    `.map`'s row function does not), under a string name written there,
+    once per gate; and no member is written, and no listed mutator called,
+    in a component's or hook's body outside a nested function
+    (`renderWriteProblems`).
   - **A held key** (`kit/heldKey.ts`, `listenHeld`, started with the
     guard). The document's keydowns, keyups and focus changes, in the
     capture phase, before any control or the browser's own action (a
@@ -3876,12 +3931,14 @@ Numbered by slice, so slices built side by side never collide.
       kit's ending (`store.onLinkDown`, one slot) when its status leaves
       open, before it tells any subscriber.
     - Inert from a render (a control's own `disabled`, `busy` or
-      `readOnly`, Undo's question on Eyes up, a stepper's limit): at the
-      render. The guard voids the press's permit there (`draw`), and from
-      then on nothing of the press is delivered, carried out, timed or sent
-      (a waiting or paced step included), whenever React commits; its next
-      delivery ends it. At commit, `useGated` ends the press in a layout
-      effect: the tidy-up.
+      `readOnly`, Undo's question on Eyes up, a stepper's limit): at that
+      render's commit (decision 34, which corrects decision 29 here: a
+      render React abandons must not void a permit the screen still draws
+      as able). The guard voids the press's permit in the layout effect that
+      publishes the control's record (`draw`), and from then on nothing of
+      the press is delivered, carried out, timed or sent (a waiting or paced
+      step included); its next delivery ends it, and `useGated` ends the
+      press in a layout effect.
     - A setting's own `inert` (`useSetting`'s; a row's, `useLive`'s) is seen
       at commit, in a layout effect: it lapses what the setting holds. Every
       such `inert` in the app comes with the same `disabled` on the control

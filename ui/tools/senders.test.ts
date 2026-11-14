@@ -148,3 +148,14 @@ test('decision 30: tryon.bar only from the bar\'s sender; the bar sends no start
   // A press of Put on passes.
   assert.equal(bar({ 'src/studio/Studio.tsx': `${PUT} export function runBar(t){ putOn(t,false); }` }), '');
 });
+
+// Decision 34: nothing subscribes to fired commands.
+test('nothing subscribes to fired commands: no onFired, and the sender exports no subscription', async () => {
+  const { firedProblems } = await import('./senders.ts');
+  const { parseTrees } = await import('./ast.ts');
+  const read = (files: [string, string][]) => firedProblems(new Map(parseTrees(files).map((t) => [t.file, t])));
+  assert.match(read([['src/kit/members.ts', "import { onFired } from '../api/sender.ts';\nexport const x = onFired;"]]).join('\n'), /onFired: nothing subscribes to fired commands/);
+  assert.match(read([['src/api/sender.ts', 'export function onSent(fn: () => void) { return fn; }']]).join('\n'), /onSent: the sender exports no subscription/);
+  assert.deepEqual(read([['src/api/sender.ts', 'export function createSender() {}\nfunction onInner() {}']]), []);
+  assert.deepEqual(read([['src/api/sender.test.ts', 'const onFired = 1;']]), [], 'a test may name it');
+});

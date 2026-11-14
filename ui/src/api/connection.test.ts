@@ -8,7 +8,7 @@ import { linkReader } from './connection.ts';
 import { createStore } from './store.ts';
 import type { StateMessage } from './types.gen.ts';
 
-const first = (epoch: number): StateMessage => ({ type: 'state', first: true, v: epoch, gen: 0, epoch, session: 'S', screen: 's1', topics: {}, changes: [] });
+const first = (epoch: number): StateMessage => ({ type: 'state', first: true, v: epoch, gen: 0, epoch, session: 'S', screen: 's1', topics: {}, changes: [], touched: [] });
 
 test('the shells read the socket store: connecting, open, lost since when, open again', () => {
   const store = createStore();
@@ -19,7 +19,7 @@ test('the shells read the socket store: connecting, open, lost since when, open 
   store.setStatus({ kind: 'open' }); // the socket counted a pong
   const open = getLink();
   assert.deepEqual(open, { kind: 'open', since: null, tooMany: null, seen: true });
-  store.apply({ type: 'state', v: 2, gen: 0, epoch: 1, topics: {}, changes: [] });
+  store.apply({ type: 'state', v: 2, gen: 0, epoch: 1, topics: {}, changes: [], touched: [] });
   assert.equal(getLink(), open, 'a state message is not a new link: nothing redraws');
   store.setStatus({ kind: 'lost', since: 42 });
   const lost = getLink();

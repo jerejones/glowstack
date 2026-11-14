@@ -23,7 +23,8 @@ import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
 import { createGestures, inert, listenTo, reasonOff, type Gesture, type Seen } from './gestures.ts';
-import { createShown, type Shown } from './shown.ts';
+import { createPressRecord, type PressRecord } from './committed.ts';
+import { useSubjectPath } from './subject.ts';
 import { listenHeld } from './heldKey.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
@@ -48,9 +49,13 @@ export interface Gated {
 /**
  * A function that wraps a control's callback so it reports only with a live permit (useGated). report(name, fn), in
  * the control's render, names the handler; the wrapper runs, for a press, the handler of that name shown when the
- * press went down (shown.ts).
+ * press went down (committed.ts).
  */
-export type Report = <A extends unknown[]>(name: string, fn: ((...a: A) => void) | undefined) => (...a: A) => void;
+export type Report = {
+  <A extends unknown[]>(name: string, fn: ((...a: A) => void) | undefined): (...a: A) => void;
+  /** With an offer: the handler is given the offer kept at the press's down, whatever the event carries. */
+  <O>(name: string, fn: ((offer: O) => void) | undefined, offer: O): (...a: unknown[]) => void;
+};
 /** A report bound to one gesture for what it causes later (take: a held stepper's repeats): it runs fn as given. */
 export type Taken = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
 
@@ -129,12 +134,13 @@ export type Claim = <S, C>(e: { pointerId: number; currentTarget: EventTarget | 
  * control's adapter and the settings it feeds; the press ends when the
  * control goes inert or away.
  *
- * - `report(name, fn)` is the one way a control reports a change (onChange,
- *   onChangeEnd, onPress, onAction, onApply), made in the control's render,
- *   once per name. Its wrapper calls the handler only if the gesture of the
- *   event being handled has a permit, and calls the one of that name shown
- *   when the press went down (shown.ts: a completed press runs what it went
- *   down on).
+ * - `report(name, fn, offer?)` is the one way a control reports a change
+ *   (onChange, onChangeEnd, onPress, onAction, onApply), made in the
+ *   control's render, once per name. Its wrapper runs, at each event of a
+ *   press, the handler of that name committed then, if the instance is still
+ *   mounted, the gesture has a permit, and the name was offered at the down;
+ *   an offer kept at the down is what the handler is given (committed.ts,
+ *   decision 34).
  * - `take()` gives a report bound to the gesture of the event being handled
  *   now, for what that gesture causes later (a held stepper's repeats).
  * - **A click** made by a pointer, or by a script or library (React Aria's
@@ -169,25 +175,33 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const why = reasonOff(disabled, changesLights, lights);
   const off = inert({ why, busy, readOnly });
   const seen = useRef<Seen | null>(null);
-  if (!seen.current) seen.current = gestures.seen(off);
-  gestures.draw(seen.current, off);
-  // A completed press runs what it went down on (shown.ts): this render's own record of what it reports, shown from
-  // its commit (a render React abandons commits nothing), kept at a press's down and read at its completion.
-  const shownRef = useRef<Shown<Gesture> | null>(null);
-  shownRef.current ??= createShown<Gesture>();
-  const shown = shownRef.current;
-  const mine = shown.render();
-  useLayoutEffect(() => shown.commit(mine));
+  seen.current ??= gestures.seen(off);
+  // An instance has one subject for its whole life (decision 31), which the press record rests on (decision 34).
+  const subject = useSubjectPath();
+  const firstSubject = useRef(subject);
+  if (firstSubject.current !== subject) throw new Error(`useGated: an instance's subject changed (${firstSubject.current || 'none'} to ${subject || 'none'}): key it by its subject (decision 31)`);
+  // The press record (committed.ts, decision 34): this render's own record of what it reports, published whole at
+  // its commit with the control's permission (gestures.draw), so what is drawn pressable and what is permitted come
+  // from one commit. A render React abandons publishes nothing.
+  const recordRef = useRef<PressRecord<Gesture> | null>(null);
+  recordRef.current ??= createPressRecord<Gesture>();
+  const record = recordRef.current;
+  const mine = record.render();
+  useLayoutEffect(() => {
+    gestures.draw(seen.current as Seen, off);
+    record.commit(mine);
+  });
+  useLayoutEffect(() => () => record.unmount(), [record]);
   const guard = useMemo<GuardProps>(() => ({
     'data-guard': '',
     onPointerDownCapture: (e) => {
       const part = e.target instanceof Element ? e.target.closest(PART) : null;
       gestures.downOn(seen.current as Seen, !!part && looksUnavailable(part));
-      if (gestures.current) shown.down(gestures.current);
+      if (gestures.current) record.down(gestures.current);
     },
-    // A key's first down on the control: what its press will run is what is shown now.
+    // A key's first down on the control: the names and offers committed now are what its press may run.
     onKeyDownCapture: (e) => {
-      if (!e.repeat && gestures.current) shown.down(gestures.current);
+      if (!e.repeat && gestures.current) record.down(gestures.current);
     },
     onPointerUpCapture: () => gestures.upOn(seen.current as Seen),
     onPointerCancelCapture: () => gestures.cancelOn(seen.current as Seen),
@@ -207,24 +221,26 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
       e.stopPropagation();
     },
   }), []);
-  // This render's report: it writes this render's record only, and its wrapper reads the record kept at the down.
-  const report: Report = <A extends unknown[]>(name: string, fn: ((...a: A) => void) | undefined) => {
-    mine.set(name, fn);
-    return (...a: A) => {
+  // This render's report: it writes this render's record only; its wrapper runs, at the event, the handler of its
+  // name committed then (committed.ts: run). An offer is the action's absolute value as drawn (a switch's next
+  // state): the handler is given the one kept at the press's down.
+  const report = ((name: string, fn: ((...a: unknown[]) => void) | undefined, ...offer: [] | [unknown]) => {
+    if (fn) mine.handlers.set(name, fn as never);
+    if (offer.length) mine.offers.set(name, offer[0]);
+    return (...a: unknown[]) => {
       const g = gestures.current;
-      if (!gestures.judge(g, seen.current as Seen)) return;
-      (shown.pick(g, name) as ((...a: A) => void) | undefined)?.(...a);
+      record.run(g, gestures.judge(g, seen.current as Seen), name, a);
     };
-  };
+  }) as Report;
   // The control's press ends when the control goes inert or away. A prop that makes it inert (disabled,
-  // busy, a question open) is a render's: the guard voids the press's permit in that render (draw), and the
-  // press asks it before anything it does; this ends the press at commit, tidily.
+  // busy, a question open) is a render's: the guard voids the press's permit at that render's commit (draw,
+  // above, decision 34), and this ends the press there too.
   useLayoutEffect(() => {
     if (off) presses?.abandonOn(seen.current as Seen);
   }, [off]);
   useLayoutEffect(() => () => presses?.abandonOn(seen.current as Seen), []);
   // The press holds the guard's permit itself (the gesture of this pointerdown, on this control), asked
-  // whenever it acts: a render that makes the control inert voids it there, before React commits.
+  // whenever it acts: the commit that draws the control inert voids it.
   const claim = useCallback<Claim>((e, spec) => {
     const g = gestures.current;
     const c = seen.current as Seen;

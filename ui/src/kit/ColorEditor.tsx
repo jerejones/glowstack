@@ -23,7 +23,7 @@
 // movement and then the end, each through a setting of its part made whole;
 // a press of a swatch is one completed change.
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
@@ -98,11 +98,15 @@ export function ColorEditor({ value, setting, strip, wheelSize = 264, demo, ...g
   // the last hue, for the white middle, where a color has none.
   const hue = useRef(0);
   const at = toWheel(c.rgb);
-  if (at.sat > 0) hue.current = at.hue;
   const point: WheelPoint = at.sat > 0 ? at : { hue: hue.current, sat: 0 };
+  useLayoutEffect(() => {
+    if (at.sat > 0) hue.current = at.hue; // the last hue drawn, kept from its commit
+  });
   // The color as drawn now, which a part's value is put into (its white channel, its hue).
   const now = useRef(c);
-  now.current = c;
+  useLayoutEffect(() => {
+    now.current = c;
+  });
   // The parts' settings: a point of the wheel, and the warm white's percent, each made whole.
   const parts = useMemo(
     () =>

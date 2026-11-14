@@ -31,7 +31,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { WholeList } from '../kit/WholeList.tsx';
 import { useSetting } from '../kit/useSetting.ts';
-import { alsoLine, alsoOf, alsoProblem, deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
+import { alsoLine, alsoOf, alsoProblem, deleteQuestion, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { failed, useMoveSender, type Move } from './useMoveSender.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
@@ -90,7 +90,7 @@ function Grip({ row, list, order, send, disabled, onLanding }: { row: Row; list:
   const { claim, touched, guard, report } = useGated({ disabled });
   const at = useRef<HTMLSpanElement>(null);
   const setting = useSetting<Move | null>(null, { release: true, send: (v, phase) => send(v, phase) });
-  // The landing line, reported in the render (kit/shown.ts): an inert grip draws none.
+  // The landing line, reported in the render (kit/committed.ts): an inert grip draws none.
   const land = report('landing', onLanding);
   const slotAt = (y: number): number | null => {
     const box = at.current?.closest<HTMLElement>('[data-move-list]');
@@ -309,8 +309,8 @@ export interface Landing {
 
 /**
  * A list of rows, and the line where a dragged row would land. The lists its rows move in are written whole
- * (decision 31's addendum, item 3): another hand's reorder while a drag or a field here is live ends it and
- * draws the list again from the server, and nothing is sent by ending.
+ * (decision 31's addendum, item 3; decision 34): another hand's write of their order, as the server lists it, ends
+ * what is under way here and draws the lists again from the server, and nothing is sent by ending.
  */
 export function RowList({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: (row: Row) => ReactNode }) {
   const [landing, setLanding] = useState<Landing | null>(null);
@@ -320,10 +320,10 @@ export function RowList({ rows, ctx, depth, label, children }: { rows: readonly 
     if (!live) setLanding(null);
   }, [live]);
   const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
-  const whole = lists.map((l) => [l, ctx.tree.lists[l] ?? []]);
+  // What these lists are as the server's writes name them (a places list is no look's: its things are given).
+  const things = [...new Set(lists.flatMap((l) => listThings(ctx.site, l, ctx.tree.lists[l] ?? [])))];
   return (
-    <WholeList list={whole}>
-      {() => (
+    <WholeList setting="places" things={things}>
         <ul className={styles.list} data-move-list="" {...(label ? { 'aria-label': label } : {})}>
           {rows.map((row) => {
             const list = row.list ? (ctx.tree.lists[row.list] ?? []) : [];
@@ -341,7 +341,6 @@ export function RowList({ rows, ctx, depth, label, children }: { rows: readonly 
             );
           })}
         </ul>
-      )}
     </WholeList>
   );
 }

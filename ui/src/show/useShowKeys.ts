@@ -14,7 +14,7 @@
 // Alt for a tenth: show/drags.ts, nudge), so a cue, a handle, an act and
 // the playhead step by the same key the table gives them.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useLayoutEffect } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../studio/keys.ts';
 import { factsOf } from '../studio/useKeys.ts';
 import { escapePress } from '../kit/press.ts';
@@ -45,9 +45,13 @@ function keyOf(e: KeyboardEvent): Key | null {
 /** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
 export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void {
   const ctx = useRef(context);
-  ctx.current = context;
+  useLayoutEffect(() => {
+    ctx.current = context;
+  });
   const act = useRef(doers);
-  act.current = doers;
+  useLayoutEffect(() => {
+    act.current = doers;
+  });
   useEffect(() => {
     // A held key belongs to the subject it went down on, and its sequence ends when the keyboard moves at all (the
     // kit's rule on every shell: kit/heldKey.ts, listenHeld, which the editor's controls start as they first render,

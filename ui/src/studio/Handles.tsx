@@ -93,13 +93,12 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
 function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
   useMoves(stage);
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
-  // drawn only where it fits inside the picture whole, never cut by its edge.
-  box.w = el.clientWidth;
-  box.h = el.clientHeight;
+  // drawn only where it fits inside the picture whole, never cut by its edge. It goes with the lens, this render's
+  // own (decision 34: a render writes nothing outside itself).
   const g = stage.geometry();
   if (!g) return null;
   const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
-  const lens: Lens = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto) };
+  const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
       {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
@@ -110,7 +109,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProp
 interface DrawnProps {
   h: HeldSetting<Def>;
   model: Model;
-  lens: Lens;
+  lens: Sized;
   lights: Lights;
   nodes: readonly NodeAt[];
   stage: StageAPI;
@@ -186,7 +185,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
             <circle cx={tail.x} cy={tail.y} r={6} className={styles.tail} />
           </svg>
           {model.upright ? (
-            <Flip h={h} place={switchAt(a.tail, a.head, lens, box, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
+            <Flip h={h} place={switchAt(a.tail, a.head, lens, lens, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
           ) : (
             <Grip
               h={h}
@@ -248,7 +247,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
           </svg>
           {/* Its points, numbered in order, as text (a pill); points at one place share one, every step read (S3). */}
           {routeLabels(pts).map((g) => {
-            const at = placedAt(g.x, g.y);
+            const at = placedAt(g.x, g.y, lens);
             return at.shown ? (
               <span key={g.steps.join()} className={cx(text.m, styles.point)} style={vars({ '--x': at.x, '--y': at.y })} data-route-point={g.steps[0]} data-route-steps={g.steps.join(',')} aria-hidden="true">
                 {g.steps.join(', ')}
@@ -278,14 +277,14 @@ function pointWords(p: Point | null): string {
   return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
 }
 
-/** The picture's size, as the layer last read it. */
-const box = { w: Infinity, h: Infinity };
+/** A lens with the picture's size, as its render read it. */
+type Sized = Lens & { w: number; h: number };
 
 /** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
 const EDGE = 20;
 
 /** fits says a canvas point is far enough inside the picture for a mark there to be drawn whole. */
-function fits(s: { x: number; y: number }): boolean {
+function fits(s: { x: number; y: number }, box: { w: number; h: number }): boolean {
   return s.x >= EDGE && s.y >= EDGE && s.x <= box.w - EDGE && s.y <= box.h - EDGE;
 }
 
@@ -293,22 +292,22 @@ function fits(s: { x: number; y: number }): boolean {
 const FLIP_INSET = { x: 48, y: 24 };
 
 /** placedAt is a canvas point as placed would place it, with the same edge rule. */
-function placedAt(x: number, y: number): { x: string; y: string; shown: boolean } {
-  const inside = fits({ x, y });
+function placedAt(x: number, y: number, box: { w: number; h: number }): { x: string; y: string; shown: boolean } {
+  const inside = fits({ x, y }, box);
   return { x: `${x.toFixed(1)}px`, y: `${y.toFixed(1)}px`, shown: inside };
 }
 
 /** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view, or so near the picture's edge that its mark would be cut. */
-function placed(at: Vec | null, lens: Lens): { x: string; y: string; shown: boolean } {
+function placed(at: Vec | null, lens: Sized): { x: string; y: string; shown: boolean } {
   const s = at ? lens.project(at) : null;
-  const inside = !!s && s.visible && fits(s);
+  const inside = !!s && s.visible && fits(s, lens);
   return { x: `${(s?.x ?? 0).toFixed(1)}px`, y: `${(s?.y ?? 0).toFixed(1)}px`, shown: inside };
 }
 
 /** How far below the picture's top a label's point must be: the label stands above it (18 px and its own height). */
 const LABEL_TOP = 64;
 
-function Label({ at, lens, words }: { at: Vec; lens: Lens; words: string }) {
+function Label({ at, lens, words }: { at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
   if (!p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   return (
@@ -319,7 +318,7 @@ function Label({ at, lens, words }: { at: Vec; lens: Lens; words: string }) {
 }
 
 /** An Around's curved arrow, counter-clockwise from where its lap starts (handles.ts, aroundArc). */
-function Arc({ points, lens }: { points: Vec[] | null; lens: Lens }) {
+function Arc({ points, lens }: { points: Vec[] | null; lens: Sized }) {
   if (!points) return null;
   const pts = points.map((p) => lens.project(p));
   if (!pts.some((p) => p.visible)) return null;
@@ -341,7 +340,7 @@ function Arc({ points, lens }: { points: Vec[] | null; lens: Lens }) {
  * each piece of strip it reaches, with an arrow where the piece is long enough (handles.ts, pieceArrow), and each gap
  * as a dashed bridge. An answer for a definition no longer shown is dropped.
  */
-function RooflinePath({ def, lens, gen }: { def: Def; lens: Lens; gen: number }) {
+function RooflinePath({ def, lens, gen }: { def: Def; lens: Sized; gen: number }) {
   const key = JSON.stringify(def);
   const [got, setGot] = useState<(AskedPath & { path: TravelPath }) | null>(null);
   useEffect(() => {
@@ -380,7 +379,7 @@ function RooflinePath({ def, lens, gen }: { def: Def; lens: Lens; gen: number })
   );
 }
 
-function Rings({ at, lens }: { at: Vec; lens: Lens }) {
+function Rings({ at, lens }: { at: Vec; lens: Sized }) {
   const c = lens.project(at);
   const edge = lens.project([at[0] + 1, at[1], at[2]]);
   const r = Math.max(8, Math.hypot(edge.x - c.x, edge.y - c.y));
@@ -397,7 +396,7 @@ function Rings({ at, lens }: { at: Vec; lens: Lens }) {
 interface GripProps {
   h: HeldSetting<Def>;
   at: Vec | null;
-  lens: Lens;
+  lens: Sized;
   label: string;
   valueText: string;
   kind: 'pin' | 'turn';

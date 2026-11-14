@@ -29,7 +29,7 @@ test('the watch is the defaults while nothing more is wanted, and the defaults a
 
 test('the store forgets a dropped topic and keeps its version', () => {
   const s = createStore();
-  s.apply({ type: 'state', v: 3, gen: 0, epoch: 1, first: true, topics: { health: { needs: [] } } as never, changes: null });
+  s.apply({ type: 'state', v: 3, gen: 0, epoch: 1, first: true, topics: { health: { needs: [] } } as never, changes: null, touched: null });
   let told = 0;
   s.subscribe(() => told++);
   s.drop('health');
