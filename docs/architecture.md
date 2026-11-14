@@ -6049,14 +6049,20 @@ map and `/api/v1/` unchanged.
   diagnosed like a failure and never run again blind. An operation with no
   checkpoint inside it (one `page.evaluate`, a screenshot's capture or
   comparison, a synchronous subprocess) cannot be told from a hang before
-  the ceiling: divisible work reports its pieces, and every wait a case
-  makes has its own bound that names it (`within`), so the ceiling is
-  rarely what fires. Each run prints each file's longest gap between
+  the ceiling: divisible work reports its pieces, and the waits a case
+  makes through `within` have their own bound that names them, so the
+  ceiling is rarely what fires. Not every wait is so bounded: a single
+  `page.evaluate`, a screenshot's capture, and a synchronous subprocess
+  inside a case rely on the ceiling; and the runner's own builds before
+  the lanes (`twin`, the Go programs) come before any watchdog exists,
+  so a hung build there is not under it at all. Each run prints each file's longest gap between
   advancements. Every process of a file carries its lane's token in its
   environment (`/proc` on Linux), so one detached or reparented is still
   found, and a signal goes only to a process that carries it when it is
-  sent (a pid reused since is left alone; the gap between that read and
-  the `kill()` itself remains). Each file has one cleanup, awaited by its
+  sent (a pid reused since is left alone). Two limits stand: the gap
+  between that read and the `kill()` itself (Node has no pidfd), and a
+  descendant started with a replaced environment, which does not carry
+  the token and so is neither waited for nor ended as the file's. Each file has one cleanup, awaited by its
   lane whether or not its test runner closes: if anything of it is still
   alive after SIGKILL, no further file starts, nothing is recorded, and
   the run says the slot is **NOT CLEAN**, naming the survivors.
