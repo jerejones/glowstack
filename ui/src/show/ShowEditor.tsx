@@ -81,6 +81,8 @@ import styles from './ShowEditor.module.css';
 
 /** How long a cue a look makes is, at first. */
 const NEW_CUE = 10;
+/** The least a show that never ends is first drawn across, so there is room after its first cue (FX4, T22). */
+const NEW_SPAN = 60;
 /** The rehearsal of a show with no slot of its own: drawn paused at 0:00, with no command (decision 32, item 7). */
 const AT_START: RehearsalClock = { playing: false, at: 0, since: '', rate: 0, speed: 1, loop: false };
 /** The editor's key, always (d-show): what is lit, and a strip not wired yet drawn as it will look. */
@@ -406,11 +408,23 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const [chosen, setChosen] = useState<Chosen>(null);
   const [zoom, setZoom] = useState(1);
   const [room, setRoom] = useState(800);
+  // The span the zoom is relative to (FX4, T22): the show's when the editor opened (a new or empty show's, a minute at
+  // least, so there is room after its first cue), changed only by a fit; a cue added past the end scrolls, never squeezes.
+  const showSpan = spanOf(draft.length, draft.cues, draft.acts);
+  const [scale, setScale] = useState(() => Math.max(showSpan, draft.length > 0 ? 0 : NEW_SPAN));
+  const wholeInView = showSpan <= scale + 1e-6;
   // The zoom's two ends, for its disabled states (FX4, T57).
   const zoomLimits = useMemo(() => {
-    const all = zooms(room, draft.length || 60);
+    const all = zooms(room, scale);
     return [all[0] ?? 1, all[all.length - 1] ?? 1] as const;
-  }, [room, draft.length]);
+  }, [room, scale]);
+  // Zoom out, at its widest with the show grown past the view: fits the whole show again (the one way the scale moves).
+  const zoomOut = () => {
+    if (zoom <= zoomLimits[0] && !wholeInView) {
+      setScale(showSpan);
+      setZoom(1);
+    } else setZoom((z) => zoomStep(room, scale, z, -1));
+  };
   const [looksOpen, setLooksOpen] = useState(draft.cues.length === 0);
   const [row, setRow] = useState('everything');
   // What each picture's key holds, as it draws it (only the site's conditions are read from it).
@@ -722,8 +736,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               </Button>
             )}
             {/* Zoom, disabled at each limit with its reason (FX4, T57), named for what it zooms (T55). */}
-            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] ? W.zoomedOut : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
-            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
+            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] && wholeInView ? W.zoomedOut : null} onPress={zoomOut} />
+            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} onPress={() => setZoom((z) => zoomStep(room, scale, z, 1))} />
             <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void presses.addAct({ name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>
@@ -783,6 +797,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             site={site}
             rows={rows}
             zoom={zoom}
+            scale={scale}
             onRoom={setRoom}
             chosen={chosen}
             onChoose={(c) => {

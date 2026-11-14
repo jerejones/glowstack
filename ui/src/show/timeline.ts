@@ -111,7 +111,7 @@ export function rowOf(site: SitePart, place: string): string {
 }
 
 /** spanOf is how long the timeline is drawn: the show's length, or for a show that never ends, past its last moment. */
-export function spanOf(length: number, cues: readonly TimelineCue[], acts: readonly TimelineAct[]): number {
+export function spanOf<C extends Pick<TimelineCue, 'at' | 'end'>, A extends Pick<TimelineAct, 'at' | 'end'>>(length: number, cues: readonly C[], acts: readonly A[]): number {
   if (length > 0) return length;
   let last = 0;
   for (const c of cues) last = Math.max(last, c.at, c.end);
@@ -241,6 +241,12 @@ export interface LayoutInput {
   length: number;
   pps: number;
   measure: (s: string) => number;
+  /**
+   * Where each cue was in the layout drawn before (FX4, T23): a cue keeps its row's lane while it still fits there, so
+   * adding or taking out one cue moves no other; a cue new, moved to another row, or no longer fitting its lane takes
+   * the first lane free for it. Without it, the cues are packed afresh (by start).
+   */
+  prev?: ReadonlyMap<string, { row: string; lane: number }> | undefined;
 }
 
 /** reachOf is a cue's button for its drawn box: the box, or HIT_W wide around its middle. */
@@ -272,18 +278,29 @@ export function layout(i: LayoutInput): Layout {
   const lanesOf = new Map<string, number>();
   for (const [row, list] of byRow) {
     list.sort((a, b) => a.x - b.x || b.w - a.w || a.i - b.i);
-    const ends: number[] = [];
-    for (const it of list) {
-      const { hitX, hitW } = reachOf(it.x, it.w);
-      let lane = ends.findIndex((e) => e + GAP <= hitX);
-      if (lane < 0) {
-        lane = ends.length;
-        ends.push(-Infinity);
-      }
-      ends[lane] = hitX + hitW;
+    // Each lane's buttons as placed: a cue fits a lane when its button keeps GAP from every one there.
+    const lanes: { from: number; to: number }[][] = [];
+    const fits = (lane: number, hitX: number, hitW: number) => (lanes[lane] ?? []).every((o) => hitX + hitW + GAP <= o.from || o.to + GAP <= hitX);
+    const put = (it: (typeof list)[number], lane: number, hitX: number, hitW: number) => {
+      while (lanes.length <= lane) lanes.push([]);
+      lanes[lane]?.push({ from: hitX, to: hitX + hitW });
       placed.set(it.c.key, { row, lane, x: it.x, w: it.w, hitX, hitW });
+    };
+    // First, every cue where it was, while it still fits there (T23); then the rest, each in the first lane free.
+    const rest: typeof list = [];
+    for (const it of list) {
+      const was = i.prev?.get(it.c.key);
+      const { hitX, hitW } = reachOf(it.x, it.w);
+      if (was && was.row === row && fits(was.lane, hitX, hitW)) put(it, was.lane, hitX, hitW);
+      else rest.push(it);
     }
-    lanesOf.set(row, Math.max(ends.length, 1));
+    for (const it of rest) {
+      const { hitX, hitW } = reachOf(it.x, it.w);
+      let lane = 0;
+      while (!fits(lane, hitX, hitW)) lane++;
+      put(it, lane, hitX, hitW);
+    }
+    lanesOf.set(row, Math.max(lanes.length, 1));
   }
 
   const rows: RowBox[] = [];

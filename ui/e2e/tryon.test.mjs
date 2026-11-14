@@ -5022,6 +5022,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       from = sent.length;
       await page.waitForSelector('[data-panel=looks] [data-look]');
       assert.deepEqual(names(from), [], 'a new show sends nothing until its first change');
+      // FX4, T22: the timeline's scale is the one it opened with, a cue added or not: never squeezed by what the show holds.
+      const ppsNow = async () => Number(await page.locator('[data-timeline]').getAttribute('data-pps'));
+      const ppsAt = await ppsNow();
       const look = page.locator('[data-panel=looks] [data-look]');
       await look.nth(0).locator('button, [role=button]').first().press('Enter');
       await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
@@ -5030,6 +5033,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await look.nth(2).locator('button, [role=button]').first().press('Enter');
       await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 2);
       assert.equal((await view(':new')).cues[1].place, site.zones.find((z) => z.id === 'shed').place, 'the second cue on the chosen row');
+      assert.equal(await ppsNow(), ppsAt, 'two cues added, the scale as it opened (T22)');
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === ':new' && window.glowstack.mine().rehearsal.clock.playing === true);
       await page.getByRole('button', { name: 'Pause', exact: true }).click();

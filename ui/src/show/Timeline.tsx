@@ -339,8 +339,13 @@ export interface TimelineProps {
   draft: View;
   site: SitePart;
   rows: readonly RowDef[];
-  /** The zoom factor over fitting the whole show (view state, timeline.ts's zooms). */
+  /** The zoom factor over fitting `scale` (view state, timeline.ts's zooms). */
   zoom: number;
+  /**
+   * The span, in seconds, the zoom is relative to (FX4, T22): the show's span as it was when the editor opened or was
+   * last fitted, so a cue added past the end makes the timeline longer, never denser.
+   */
+  scale: number;
   /** Told the room the timeline has, for the zoom's steps. */
   onRoom: (px: number) => void;
   chosen: Chosen;
@@ -366,7 +371,7 @@ export interface TimelineProps {
   playsOf?: (cue: ShowViewCue) => string | null;
 }
 
-export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null, playsOf = () => null }: TimelineProps) {
+export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null, playsOf = () => null }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -389,18 +394,14 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     return () => ro.disconnect();
   }, [onRoom]);
 
-  const span = useMemo(() => {
-    const length = draft.length;
-    if (length > 0) return length;
-    let last = 0;
-    for (const c of draft.cues) last = Math.max(last, c.at, c.end);
-    for (const a of draft.acts) last = Math.max(last, a.at, a.end);
-    return last + 30;
-  }, [draft]);
-  const pps = (Math.max(room, 1) / Math.max(span, 1)) * zoom;
+  // The scale changes only by Zoom, a fit, or the room the window gives (FX4, T22), never by what the show holds.
+  const pps = (Math.max(room, 1) / Math.max(scale, 1)) * zoom;
+  // Where each cue was as last drawn, so adding or taking out one moves no other (T23): kept from the commit.
+  const lanesRef = useRef<ReadonlyMap<string, { row: string; lane: number }> | undefined>(undefined);
   const lay = useMemo(
     () =>
       layout({
+        prev: lanesRef.current,
         rows,
         site,
         length: draft.length,
@@ -411,6 +412,11 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
       }),
     [rows, site, draft, pps, measure, playsOf],
   );
+  useLayoutEffect(() => {
+    lanesRef.current = new Map(lay.cues.map((c) => [c.key, { row: c.row, lane: c.lane }]));
+  }, [lay]);
+  // The show's span as drawn: its length, or past its last moment for a show that never ends.
+  const span = lay.span;
 
   const base = baseOf(draft);
   // The editor is keyed by its show (ShowEditor's Editing): this is that show's rehearsal for its whole life.
