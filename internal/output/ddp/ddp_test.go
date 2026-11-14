@@ -8,8 +8,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -404,4 +406,26 @@ func TestLateFrames(t *testing.T) {
 	if st[1].Late != 0 {
 		t.Errorf("quick: nothing behind its frame, want none late, got %+v", st[1])
 	}
+}
+
+// TestSentSaysWhetherAFrameWentOut: the sender reports each frame it took,
+// and whether all of it was written. One that was not is gone: a test
+// that waits for a controller to show every frame waits on this
+// (T-hang). The bad address fails its dial at once, without a lookup.
+func TestSentSaysWhetherAFrameWentOut(t *testing.T) {
+	ctx := t.Context()
+	d, addr := fake(t, ctx, fakewled.Config{Name: "good", Pixels: 10})
+	s := ddp.New([]ddp.Target{{ID: "good", Addr: addr}, {ID: "bad", Addr: "127.0.0.1"}}, ddp.Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	got := make(chan string, 2)
+	f := func(id string, ok bool) { got <- fmt.Sprintf("%s %v", id, ok) }
+	s.Sent.Store(&f)
+	good, bad := solid("good", 10, 7), solid("bad", 10, 7)
+	sendAll(t, s, []output.Frame{good, bad})
+	seen := []string{<-got, <-got}
+	slices.Sort(seen)
+	if want := []string{"bad false", "good true"}; !slices.Equal(seen, want) {
+		t.Errorf("sent %v, want %v", seen, want)
+	}
+	waitFor(t, d, good.Data)
 }

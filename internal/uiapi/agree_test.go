@@ -218,10 +218,43 @@ var limitCases = []agreeCase{
 type stoppable struct {
 	*ddp.Sink
 	stopped atomic.Pointer[string]
-	// sent counts the frames sent to each controller: a fake has shown a
-	// frame when it has shown that many (agreeRig.frame).
-	mu   sync.Mutex
-	sent map[string]uint64
+	// lose, when above zero, is how many of the next frames handed to it
+	// are lost as a write past its deadline loses one (tests of the rig).
+	lose atomic.Int64
+
+	// What became of the frames handed to each controller's sender, by
+	// controller (agreeRig.frame): how many were handed over, how many the
+	// sender took and how many of those went out whole, whether the last
+	// one taken did, and the last frame handed over, to send again. moved
+	// is closed and replaced at each frame taken.
+	mu     sync.Mutex
+	handed map[string]uint64
+	took   map[string]uint64
+	whole  map[string]uint64
+	lastOK map[string]bool
+	last   map[string]*output.Frame
+	moved  chan struct{}
+}
+
+func newStoppable(sink *ddp.Sink) *stoppable {
+	s := &stoppable{Sink: sink, handed: map[string]uint64{}, took: map[string]uint64{}, whole: map[string]uint64{},
+		lastOK: map[string]bool{}, last: map[string]*output.Frame{}, moved: make(chan struct{})}
+	sent := s.taken
+	sink.Sent.Store(&sent)
+	return s
+}
+
+// taken notes what the sender made of a frame it took.
+func (s *stoppable) taken(id string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.took[id]++
+	if ok {
+		s.whole[id]++
+	}
+	s.lastOK[id] = ok
+	close(s.moved)
+	s.moved = make(chan struct{})
 }
 
 func (s *stoppable) Send(f *output.Frame) error {
@@ -229,19 +262,48 @@ func (s *stoppable) Send(f *output.Frame) error {
 		return nil
 	}
 	s.mu.Lock()
-	if s.sent == nil {
-		s.sent = map[string]uint64{}
-	}
-	s.sent[f.ID]++
+	s.handed[f.ID]++
+	s.last[f.ID] = &output.Frame{ID: f.ID, Channels: f.Channels, Data: slices.Clone(f.Data)}
 	s.mu.Unlock()
+	if s.lose.Load() > 0 {
+		s.lose.Add(-1)
+		s.taken(f.ID, false)
+		return nil
+	}
 	return s.Sink.Send(f)
 }
 
-// sentTo is how many frames were sent to controller id.
-func (s *stoppable) sentTo(id string) uint64 {
+// outcome waits until controller id's sender has dealt with every frame
+// handed to it, and reports whether the last one went out whole, and how
+// many went out whole. A frame is dealt with when the sender has taken it
+// (and written it, or failed to) or when a newer one replaced it before it
+// was taken. Woken by each frame taken; a frame replaced is counted when
+// the one that replaced it is taken, so nothing else needs waking for.
+func (s *stoppable) outcome(id string) (ok bool, whole uint64) {
+	for {
+		s.mu.Lock()
+		moved := s.moved
+		handed, took, ok, whole := s.handed[id], s.took[id], s.lastOK[id], s.whole[id]
+		s.mu.Unlock()
+		var coalesced uint64
+		for _, st := range s.Sink.Stats() {
+			if st.ID == id {
+				coalesced = st.Coalesced
+			}
+		}
+		if took+coalesced >= handed {
+			return ok, whole
+		}
+		<-moved // the sender has a frame it has not taken: it will take it
+	}
+}
+
+// resend hands controller id's last frame to its sender again.
+func (s *stoppable) resend(id string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sent[id]
+	f := s.last[id]
+	s.mu.Unlock()
+	_ = s.Send(f)
 }
 
 func (s *stoppable) Health() map[string]output.ControllerHealth {
@@ -318,7 +380,7 @@ func newAgreeRigWith(t *testing.T, edits ...configEdit) *agreeRig {
 		r.fakes[c.Name] = d
 		targets = append(targets, ddp.Target{ID: c.Name, Addr: addr})
 	}
-	r.sink = &stoppable{Sink: ddp.New(targets, ddp.Options{PacketGap: -1})}
+	r.sink = newStoppable(ddp.New(targets, ddp.Options{PacketGap: -1}))
 	a, err := app.New(app.Options{ConfigDir: cfg, DataDir: t.TempDir(), Log: slog.New(slog.DiscardHandler), Clock: r.clock,
 		NewSink: func(*app.App) (output.Sink, error) { return r.sink, nil }})
 	if err != nil {
@@ -346,12 +408,24 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 		t.Fatal(err)
 	}
 	// Wait until each fake has shown this very frame: as many frames as
-	// were sent to it, besides the push it was first given. A fake shows
-	// a frame on its push packet, its last, so a frame shown is whole.
+	// its sender wrote whole, besides the push it was first given. A fake
+	// shows a frame on its push packet, its last, so a frame shown is
+	// whole. A frame the sender could not write (a write past its
+	// deadline on a loaded machine) never reaches the fake, and nothing
+	// sends it again: the sink's contract is the newest frame, not every
+	// one. So it is sent again here, until it goes out (T-hang: waiting
+	// for the fake to show a frame that was lost hung the package).
 	for id, d := range r.fakes {
-		if id != stopped {
-			r.shown(t, d, 1+r.sink.sentTo(id))
+		if id == stopped {
+			continue
 		}
+		ok, whole := r.sink.outcome(id)
+		for !ok {
+			t.Logf("frame %d was not written whole to %s: sent again", seq, id)
+			r.sink.resend(id)
+			ok, whole = r.sink.outcome(id)
+		}
+		r.shown(t, d, 1+whole)
 	}
 	l := r.a.Current().Layout
 	out := make([][]byte, len(l.Pixels))
@@ -1021,4 +1095,30 @@ func showingOf(lights, covered int) string {
 		return "hidden"
 	}
 	return "part"
+}
+
+// A frame the sink takes and cannot write (a write past its deadline, as
+// on a loaded machine) never reaches its fake; the rig sends it again, so
+// a frame is read as shown, and its wait for the fake does not hang on a
+// frame nothing will deliver (T-hang).
+func TestTheRigSendsAgainAFrameTheSinkLost(t *testing.T) {
+	t.Parallel()
+	r := newAgreeRigWith(t, noDitherNoLimit...)
+	r.put(t, "everything", "#ff0000", nil)
+	r.sink.lose.Store(1) // the first frame handed over is lost
+	at := r.clock.Now().Add(500 * time.Millisecond)
+	sent := r.frame(t, 1, at, false)
+	if n := r.sink.lose.Load(); n != 0 {
+		t.Fatalf("%d frames still to lose: none was", n)
+	}
+	// The same frame again, with nothing lost: the fakes show the same.
+	again := r.frame(t, 2, at, false)
+	if !slices.ContainsFunc(sent, lit8) {
+		t.Fatal("nothing lit")
+	}
+	for id := range sent {
+		if !bytes.Equal(sent[id], again[id]) {
+			t.Fatalf("light %d is shown %v after a lost frame, %v after one that was not", id, sent[id], again[id])
+		}
+	}
 }
