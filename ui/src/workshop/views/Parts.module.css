@@ -626,6 +626,8 @@
 .pointName {
   display: inline-flex;
   align-items: center;
+  /* A target of 24 px or more, the text its own size (review 2, R2-S2). */
+  min-height: 24px;
   gap: var(--space-4);
   padding: 0;
   border: 0;

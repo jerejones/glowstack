@@ -169,8 +169,11 @@ func main() {
 		signal.Notify(usr1, syscall.SIGUSR1)
 		go func() {
 			for range usr1 {
-				log.Info("controllers checked now, asked by a signal")
-				out.CheckNow()
+				done := out.CheckNow()
+				go func() {
+					<-done
+					log.Info("controllers checked now, asked by a signal")
+				}()
 			}
 		}()
 	}

@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/config"
@@ -33,8 +34,16 @@ import (
 //   - A travel deleted elsewhere keeps the screen's draft of it (review 1,
 //     M4): the page says it was deleted and offers the draft's Save as a
 //     new path and Discard, which end it as any save or discard does. A
-//     screen has at most one draft per travel and no other cap; its drafts
-//     go with the session (24 hours unseen, 64 sessions) or a restart.
+//     screen has at most one draft per travel and at most maxPathDrafts in
+//     all: a new one past it is refused, and none is dropped. Its drafts go
+//     with the session (evicted 24 hours after it was last connected, or
+//     when 64 sessions are kept) or a restart; a session that stays
+//     connected keeps them.
+
+// maxPathDrafts is how many moved paths one screen may hold (review 2,
+// R2-N1): a new one past it is refused "too_many", with what to do; none
+// is ever dropped to make room, since each is someone's unsaved work.
+const maxPathDrafts = 32
 
 // pathDrafts are a screen's moved paths: immutable, replaced whole.
 type pathDrafts struct {
@@ -131,6 +140,9 @@ func travelDraft(x *run, a any) (CommandReply, *ErrorDetail) {
 	d := PathDraft{Travel: t.ID, Name: t.Name, Def: st.Fields, Base: c.Version, Seq: x.seq}
 	if was, ok := cur.get(t.ID); ok {
 		d.Base = was.Base // the version it moved from, kept until it is saved or thrown away
+	} else if len(cur.list()) >= maxPathDrafts {
+		return CommandReply{}, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("This screen already has %d paths moved and not saved, so that move wasn't kept.", maxPathDrafts),
+			Fix: "Save or discard one of them (Travel paths lists them, deleted ones too), then move it again."}
 	} else if c.Version != t.Version {
 		// The first move names what this screen showed: made from another version, it would stamp one it never saw.
 		if c.Version == "" {

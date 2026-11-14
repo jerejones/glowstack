@@ -31,7 +31,7 @@
 // original, travel.restore {ends}. Only Save, Delete and Restore of a path
 // a look that is on the house uses change light, and they ask first.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { Link } from '../../app/Link.tsx';
 import { act } from '../../api/client.ts';
@@ -59,6 +59,7 @@ import { scaleWords, HOW } from '../views/path.ts';
 import { usePathView } from '../views/usePathView.ts';
 import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf, type Question, type Use } from './paths.ts';
 import { usePathSender } from './usePathSender.ts';
+import { goneWords, pathMoves } from './moves.ts';
 import type { Values } from '../../api/sender.ts';
 import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
@@ -174,19 +175,25 @@ function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
  */
 function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
   const open = useSubjectOf(['travel'], 'Gone');
+  // This screen's moves of it still on their way, or the last not kept (review 2, R2-M1): Save as a new path waits
+  // for every answer, and the words say which move is kept.
+  const m = useSyncExternalStore(pathMoves.subscribe, () => pathMoves.get(open.id));
   const [newName, setNewName] = useState<string | null>(null);
   const [line, setLine] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const taken = (site.travels ?? []).map((x) => x.name);
   const nameBad = newName === null ? null : checkName(newName, '', site.travels ?? []);
-  const held = saveTravelHeld({ pending: false }, true, lockedFor());
+  const held = saveTravelHeld({ pending: false }, m.out === 0, lockedFor());
   const finish = (name: string, sent: { outcome: Promise<Outcome> }) => {
     setBusy(name);
     void ending(sent.outcome).then((out) => {
       setBusy(null);
       const why = said(out);
       setLine(why);
-      if (!why) setNewName(null);
+      if (!why) {
+        setNewName(null);
+        pathMoves.forget(open.id);
+      }
       if (!why && out.kind === 'done' && name === 'new' && out.reply.ids?.[0]) navigate(`workshop/travel?path=${encodeURIComponent(out.reply.ids[0])}`);
     });
   };
@@ -201,10 +208,13 @@ function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
         <span className={text.cap}>Path</span>
         <h2 className={cx(text.d2, styles.pathName)}>{draft?.name ?? 'Not saved'}</h2>
       </div>
-      <p className={cx(text.b)} role="status">This path was deleted on another screen{draft ? '' : ', or was never saved'}.</p>
+      <p className={cx(text.b)} role="status">This path was deleted on another screen{draft || m.out > 0 || m.lost ? '' : ', or was never saved'}.</p>
+      {(m.lost || m.out > 0) && !draft && (
+        <p className={cx(text.m, m.lost && styles.error)} role={m.lost ? 'alert' : undefined} data-gone-moves>{goneWords(m, false)}</p>
+      )}
       {draft ? (
         <div className={cx(styles.question)} data-question="gone">
-          <p className={cx(text.m)}>This screen’s move of it is kept here, and changes no light. Save it as a new path, or discard it.</p>
+          <p className={cx(text.m, m.lost && styles.error)} role={m.lost ? 'alert' : undefined} data-gone-moves>{goneWords(m, true)}</p>
           <div className={styles.answers}>
             {newName === null && <Button tone="gray" onPress={() => setNewName(nextName(draft.name, taken))}>Save as a new path</Button>}
             <Button tone="quiet" busy={busy === 'discard'} onPress={() => finish('discard', act('travel.discard', { travel: open.id }))}>Discard</Button>
@@ -313,6 +323,8 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
   // Another hand's write of this path (a save, a delete, a restore elsewhere: the server lists it, decision 34) ends a
   // press held on the handle and remounts it on the saved path; nothing is sent by ending (K2d; review 1, N2).
   const whole = useWholeList([`travel:${t.id}`, `travel:${t.id}/def`], box);
+  // Shown again (brought back by Undo, say): what was lost while it was gone is no longer this page's to say.
+  useEffect(() => pathMoves.forget(t.id), [t.id]);
   return (
     <>
       <section className={styles.house} aria-label="The path on the house" ref={box}>

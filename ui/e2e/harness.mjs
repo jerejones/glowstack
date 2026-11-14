@@ -355,7 +355,7 @@ export async function startGlowstack(site = SITE, opts = {}) {
   });
   // stopFakes stops the fakes the site's flags name --stoppable and resolves once fakewled says each is stopped; then
   // checkControllers asks Glowstack for a round of its controllers' checks at once (SIGUSR1, which it honours only
-  // with --loopback, as here) and resolves once it says it has asked (WP16 review 1, M5): a test reads a controller
+  // with --loopback, as here) and resolves once it says that round is done (WP16 review 1, M5): a test reads a controller
   // that stopped answering without waiting for the minute's check. Each wait is the caller's to bound (within).
   const stopFakes = () => {
     if (!fake) throw new Error('stopFakes: started without fakes');
@@ -848,6 +848,9 @@ export async function holdAnswer(page, pattern, { times = 1 } = {}) {
  *   { unsent: true, hold: true }    the request waits, unsent, and fails on release(): the server never sees it, so
  *                                   it is never late there (the window before a command reaches its server: K2b
  *                                   review 1, S2)
+ *   { late: true }                  the request waits, unsent, and goes to the server on release(): the server
+ *                                   sees it after whatever happened meanwhile (a move on its way when another
+ *                                   screen deleted its path: WP16 review 2, R2-M1)
  * Resolves to { arrived, release, stop }, as holdAnswer's.
  */
 export async function commandAnswer(page, name, form, { times = 1 } = {}) {
@@ -944,6 +947,14 @@ async function intercept(page, pattern, form, times) {
   const held = [];
   let releasing = null;
   const handler = async (route) => {
+    if (form.late) {
+      first();
+      // Fetched only on release, then fulfilled with the server's own answer (the harness continues nothing).
+      const go = async () => route.fulfill({ response: await route.fetch() });
+      if (releasing) await go();
+      else held.push(go);
+      return;
+    }
     if (form.unsent && form.hold) {
       first();
       const fail = () => route.abort('failed');

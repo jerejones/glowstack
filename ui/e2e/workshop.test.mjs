@@ -374,6 +374,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const named = page.locator('[data-point-strip]').first();
       if (!(await named.count())) await page.locator('[aria-label="The path, laid straight"] [aria-expanded="false"]').first().click();
       const sid = await named.getAttribute('data-point-strip');
+      // Every name that points, and every disclosure, is 24 px or more to press (review 2, R2-S2).
+      for (const h of await page.locator('[aria-label="The path, laid straight"] button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) assert.ok(h >= 24, `a list control ${h} px tall`);
       await named.hover();
       await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
       await named.click();
@@ -413,6 +415,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const scale = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
       await within(page, "Power's key, once health is in", scale.waitFor());
       assert.equal(await scale.innerText(), 'Current on the output that feeds it, from 0 A (darker) to 6.5 A (lighter)');
+      // The names that point on Places and Power are 24 px or more to press (review 2, R2-S2).
+      const tall = async (where) => {
+        const hs = await page.locator(`${where} [data-point-strip]`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+        assert.ok(hs.length > 0 && hs.every((h) => h >= 24), `${where}: ${hs.join(', ')} px`);
+      };
+      await tall('[aria-label="Power by controller"]');
+      await page.locator('[data-view-chip="places"]').click();
+      await within(page, "Places' panel", page.locator('[aria-label="Places by zone"]').waitFor());
+      await tall('[aria-label="Places by zone"]');
+      await page.locator('[data-view-chip="power"]').click();
+      await within(page, "Power's key again", scale.waitFor());
       assert.equal(await page.evaluate(() => window.glowstack.frames()), null, 'a view asks for no frames');
       // A read of a path's figures that fails says so, with Try again, which reads it again (review 1, S7).
       const failing = (r) => r.abort();
@@ -589,6 +602,89 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
+  // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
+  // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be
+  // recovered, and Save as a new path keeps that one; with no earlier move, that nothing was kept.
+  test('review 2, R2-M1: a move held across a delete elsewhere is said as not kept, and Save as a new path waits for it', { skip }, async () => {
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
+    const a = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    const b = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = a;
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(b.page, "B's list", b.page.locator('[data-path="yard-sweep"]').waitFor());
+      // Two paths made here, so B may delete them: one A moves first, one A has not moved.
+      const made = async () => {
+        const r = await within(b.page, 'B duplicates Yard sweep', b.page.evaluate(() => window.glowstack.send('travel.duplicate', { travel: 'yard-sweep' })));
+        assert.equal(r.kind, 'done', JSON.stringify(r));
+        return (await get('site')).travels.find((t) => t.id === r.reply.ids[0]);
+      };
+      const deleted = async (t) => {
+        const r = await within(b.page, `B deletes ${t.id}`, b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [t.id, t.version]));
+        assert.equal(r.kind, 'done', JSON.stringify(r));
+      };
+      const gone = page.locator('[data-gone]');
+      const words = gone.locator('[data-gone-moves]');
+      for (const earlier of [true, false]) {
+        const t = await made();
+        await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(t.id)}`);
+        await within(page, `${t.id}'s handle`, grip.waitFor());
+        await grip.focus();
+        let kept = null;
+        if (earlier) {
+          await page.keyboard.press('ArrowRight');
+          await within(page, 'the first move, kept', page.waitForFunction((id) => !!window.glowstack.mine()?.paths?.find((d) => d.travel === id), t.id));
+          kept = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, t.id);
+        }
+        const heldThen = await paused(page, async () => {
+          const late = await commandAnswer(page, 'travel.draft', { late: true });
+          await page.keyboard.press('ArrowRight');
+          await within(page, 'the late move sent, its request held', late.arrived);
+          await deleted(t);
+          await within(page, 'A: the path said to be deleted', gone.waitFor());
+          const says = await words.innerText();
+          let held = null;
+          if (earlier) {
+            await gone.getByRole('button', { name: 'Save as a new path', exact: true }).click();
+            const button = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+            await within(page, "Save as a new path's name", button.waitFor());
+            held = await button.evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
+          }
+          await late.release();
+          return { says, held };
+        }, { live: true });
+        assert.match(heldThen.says, /^Waiting for the answer to this screen’s last move/, 'while the move is on its way');
+        if (earlier) assert.equal(heldThen.held, true, 'Save as a new path is held while a move is unanswered');
+        await within(page, 'the late move said as not kept', words.filter({ hasText: 'was not kept' }).waitFor());
+        assert.equal(await words.getAttribute('role'), 'alert');
+        if (earlier) {
+          assert.match(await words.innerText(), /Only the last move Glowstack accepted is kept here; Save as a new path keeps that one\.$/);
+          const button = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+          await within(page, 'Save as a new path, once the answer is in', page.waitForFunction(() => {
+            const e = document.querySelector('[data-save-as-new] button');
+            return !!e && !e.disabled && e.getAttribute('aria-disabled') !== 'true';
+          }));
+          await button.click();
+          await within(page, 'the kept move opened as its new path', page.waitForURL((u) => u.searchParams.get('path') !== t.id));
+          const saved = (await get('site')).travels.find((x) => x.id === new URL(page.url()).searchParams.get('path'));
+          assert.deepEqual(saved.def, kept, 'the new path is the last move accepted');
+        } else {
+          assert.match(await words.innerText(), /No move of it was kept, so there is nothing to save\.$/);
+          assert.equal(await gone.getByRole('button', { name: 'Save as a new path' }).count(), 0);
+        }
+      }
+      assert.deepEqual(errors, []);
+      assert.deepEqual(b.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
   // Review 1, M5: a controller that stops answering after it answered keeps its last figures, and Power says so
   // wherever one is read: the desk's card and total (left out of now, said apart), the phone's rows and its words
   // (worked out, not measured). Its own server: the large site's awning fake answers, then is stopped (fakewled's
@@ -607,10 +703,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
       assert.doesNotMatch(await card.innerText(), /then/);
       await within(null, 'fakewled: awning stopped', own.stopFakes());
-      await within(null, 'glowstack: a round of checks asked for', own.checkControllers());
+      await within(null, 'glowstack: a round of checks asked for, done', own.checkControllers());
+      // The round found awning down (Glowstack's own word for it), so what follows is the page's to show.
+      assert.match(own.log(), /msg="controller unreachable" controller=awning/, 'the check asked for found awning not answering');
       await within(page, "awning's card marked then, after the check asked for", card.getByText('Not answering: its figures are its last, from').waitFor());
       assert.match(await card.locator('h2').innerText(), /then, at \d{1,2}:\d\d [ap]m/);
       for (const row of await card.locator('[data-output]').allInnerTexts()) assert.match(row, /then, at /, `an output row: ${row}`);
+      // On the house too: awning's figures where its outputs begin, each with its time (review 2, R2-S1).
+      const pills = page.locator('[data-mark="output"]', { hasText: 'then, at' });
+      await within(page, "awning's figures on the house, said as then with their time", pills.first().waitFor());
+      for (const t of await page.locator('[data-mark="output"]', { hasText: 'then' }).allInnerTexts()) assert.match(t, /\d\.\d A then, at \d{1,2}:\d\d [ap]m$/, `a pill: ${t}`);
       const heading = page.locator('[aria-label="Power by controller"] > h2');
       assert.match(await heading.locator('[data-total-then]').innerText(), /^Not in it: Awning, not answering, last drew \d+\.\d A, then, at /);
       const p = await phone.newPage();

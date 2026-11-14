@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -190,6 +191,26 @@ func TestATravelsDraft(t *testing.T) {
 				t.Fatalf("a move after %s made a draft", end)
 			}
 		}
+	})
+	t.Run("a screen holds at most maxPathDrafts moved paths: a new one past it is refused, none is dropped (review 2, R2-N1)", func(t *testing.T) {
+		r, sc, _, _ := setup(t)
+		ids := make([]string, 0, maxPathDrafts+1)
+		for i := range maxPathDrafts + 1 {
+			id := sc.do("travel.save", "", map[string]any{"name": fmt.Sprintf("Path %d", i), "def": map[string]any{"kind": "radial", "center": "shed-se"}}).must(t).IDs[0]
+			ids = append(ids, id)
+		}
+		for _, id := range ids[:maxPathDrafts] {
+			r.send("travel.draft", sc.req(""), move(id, "gate-w", r.site().travel(t, id).Version)).must(t)
+		}
+		last := ids[maxPathDrafts]
+		r.send("travel.draft", sc.req(""), move(last, "gate-w", r.site().travel(t, last).Version)).refused(t, "too_many")
+		if got := drafts(r, sc); len(got) != maxPathDrafts {
+			t.Fatalf("drafts after the refusal: %d, want %d, none dropped", len(got), maxPathDrafts)
+		}
+		// One already moved moves again; one ended makes room.
+		r.send("travel.draft", sc.req(""), move(ids[0], "shed-sw", "")).must(t)
+		r.send("travel.discard", sc.req(""), map[string]any{"travel": ids[1]}).must(t)
+		r.send("travel.draft", sc.req(""), move(last, "gate-w", r.site().travel(t, last).Version)).must(t)
 	})
 	t.Run("refusals change nothing", func(t *testing.T) {
 		r, sc, id, _ := setup(t)

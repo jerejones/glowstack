@@ -5261,6 +5261,15 @@ pages draw them.
   nothing (decision 28's marks; `TestATravelsDraft`). It changes no file,
   no look and no light, and is not on Undo. The mine topic lists the
   screen's drafts (`Mine.paths`).
+- **W6b.3. A path deleted elsewhere keeps this screen's move** (review 1,
+  M4; review 2, R2-M1). The page shows it gone under its own address, with
+  no handle; the draft, named, is listed and offered to Save as a new path
+  or Discard. A move still on its way when the path went is counted by its
+  path outside the components that send it (`paths/moves.ts`): Save as a
+  new path waits for every answer, and a move refused or not confirmed is
+  said, with only the last accepted move kept. A screen holds at most 32
+  moved paths: a new one past that is refused `too_many`, and none is
+  dropped.
 - **W6b.2. What Travel paths lists:** the travels that are paths. The
   built-in each strip by itself, wiring order and plan are not paths and
   are not listed.

@@ -281,8 +281,13 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("checks after a minute's tick: %d", n)
 	}
-	m.CheckNow()
+	answered := m.CheckNow()
 	round("after CheckNow")
+	select {
+	case <-answered:
+	default:
+		t.Fatal("the round CheckNow asked for is done, and its channel is still open")
+	}
 	if n := hits.Load(); n != 3 || m.Status()[0].Reachable {
 		t.Fatalf("checks after CheckNow: %d, %+v", n, m.Status()[0])
 	}

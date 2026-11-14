@@ -162,6 +162,9 @@ type Monitor struct {
 	status map[string]*Status
 	cfgs   map[string]*Cfg // read since the last reboot; nil = read it next time
 	kick   chan struct{}
+	// asked are CheckNow's waiters for the next round to start: each is
+	// closed when that round is done.
+	asked []chan struct{}
 
 	// ticks, in a test, is the schedule Run waits on in place of a
 	// time.Ticker of the interval (the test sends each tick); checked is
@@ -181,15 +184,21 @@ func (m *Monitor) kicker() chan struct{} {
 }
 
 // CheckNow asks Run for a round of checks at once, outside its schedule
-// (one at most waits: a second ask before it runs is the same round).
-// The test servers' seam (cmd/glowstack, SIGUSR1 with --loopback): a
-// controller stopped by the harness is found not answering without the
-// minute's wait.
-func (m *Monitor) CheckNow() {
+// (one at most waits: a second ask before it runs is the same round),
+// and returns a channel closed when a round begun after the ask is done,
+// its results in Status. The test servers' seam (cmd/glowstack, SIGUSR1
+// with --loopback): a controller stopped by the harness is found not
+// answering without the minute's wait.
+func (m *Monitor) CheckNow() <-chan struct{} {
+	done := make(chan struct{})
+	m.mu.Lock()
+	m.asked = append(m.asked, done)
+	m.mu.Unlock()
 	select {
 	case m.kicker() <- struct{}{}:
 	default:
 	}
+	return done
 }
 
 // SetTargets replaces the controllers to check, for a config reload.
@@ -206,7 +215,10 @@ func (m *Monitor) SetTargets(ts []Target) {
 	}
 	m.Targets = slices.Clone(ts)
 	m.mu.Unlock()
-	m.CheckNow()
+	select {
+	case m.kicker() <- struct{}{}:
+	default:
+	}
 }
 
 // Run checks every target now and then every Interval until ctx is done.
@@ -227,7 +239,15 @@ func (m *Monitor) Run(ctx context.Context) error {
 	tick, stop := ticks(interval)
 	defer stop()
 	for {
+		// The asks made before this round are answered by it; one made during it, by the next (its kick waits).
+		m.mu.Lock()
+		asked := m.asked
+		m.asked = nil
+		m.mu.Unlock()
 		m.Check(ctx)
+		for _, a := range asked {
+			close(a)
+		}
 		if m.checked != nil {
 			m.checked()
 		}

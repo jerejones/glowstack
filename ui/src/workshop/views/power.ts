@@ -141,7 +141,7 @@ export function powerTotal(h: Pick<Health, 'controllers'>): { now: string; then:
   const was = old.reduce((n, c) => n + drawOf(c)!.power.drawn_ma, 0);
   const then = old.length === 1
     ? `Not in it: ${old[0]!.name}, not answering, last drew ${amps(was)}, ${thenWords(old[0]!)}`
-    : `Not in it: ${count(old.length)} controllers not answering, which last drew ${amps(was)} between them`;
+    : `Not in it: ${count(old.length)} controllers not answering, which last drew ${old.map((c) => `${c.name} ${amps(drawOf(c)!.power.drawn_ma)}, ${thenWords(c)}`).join('; ')}`;
   return { now: line, then };
 }
 

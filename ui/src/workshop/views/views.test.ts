@@ -126,6 +126,12 @@ test("Power: stand-ins count for nothing, and a controller with no figures leave
   assert.deepEqual(powerTotal({ controllers: [a, then] }), { now: '5.5 A in all now', then: `Not in it: A, not answering, last drew 0.9 A, then, at ${at}` }, 'now is the answering controllers only');
   assert.deepEqual(outputRows(SITE, then).map((o) => [o.value, o.then]), [[`0.9 A then, at ${at}`, true], ['No figure', true]]);
   assert.match(at, /^\d{1,2}:\d\d [ap]m$/);
+  // Several not answering: each by name, with its own figure and time, never one figure for them all (review 2, R2-S1).
+  const later = ctl('b', null, { state: 'not_answering', last: { at: '2026-01-01T00:20:00Z', fps: 0, power: { known: true, drawn_ma: 400, max_ma: 0, held: false, outputs: [], strips: [] } } as never });
+  assert.deepEqual(powerTotal({ controllers: [then, later] }), {
+    now: 'No controller with figures is answering',
+    then: `Not in it: 2 controllers not answering, which last drew A 0.9 A, then, at ${at}; B 0.4 A, then, at ${clockWords('2026-01-01T00:20:00Z')}`,
+  });
 });
 
 const ROWS: ListRow[] = [

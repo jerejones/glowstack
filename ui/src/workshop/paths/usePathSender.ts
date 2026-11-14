@@ -19,6 +19,7 @@ import { lockedFor } from '../../app/lock.ts';
 import type { Phase } from '../../kit/useSetting.ts';
 import { useSubjectOf } from '../../kit/subject.ts';
 import { guarded } from '../../studio/tryEdit.ts';
+import { pathMoves } from './moves.ts';
 
 /** The sender as a render reads it: a new object each render, so nothing is written to a kept one during render (decision 34; K2d review 1, S2). */
 export interface PathSet {
@@ -38,7 +39,19 @@ export function usePathSender(): PathSet {
   const [sender] = useState(() =>
     guarded(
       createSender(
-        (values: Values) => pressAct('travel.draft', { travel: open.id, def: (values.mapping ?? {}) as Record<string, unknown>, version: String(values.version ?? '') }),
+        (values: Values) => {
+          // Each move is counted by its path until it is answered, outside this hook (moves.ts): its answer may come
+          // after the path is deleted elsewhere and this sender has gone (review 2, R2-M1).
+          const p = pressAct('travel.draft', { travel: open.id, def: (values.mapping ?? {}) as Record<string, unknown>, version: String(values.version ?? '') });
+          return {
+            id: p.id,
+            fire: () => {
+              const sent = p.fire();
+              pathMoves.sent(open.id, sent.outcome);
+              return sent;
+            },
+          };
+        },
         {
           outcome: (_k, _v, out: Outcome) => {
             setSaid(out.kind === 'refused' ? [out.text, out.fix].filter(Boolean).join(' ') : out.kind === 'unconfirmed' ? "We couldn't confirm the move. This shows what is saved here now." : null);

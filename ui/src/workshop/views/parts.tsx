@@ -20,7 +20,7 @@ import type { Vec } from '../../house/camera.ts';
 import { cssColor, parseColor } from '../../styles/color.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
-import { HOME_UNIT } from '../../kit/units.ts';
+import { HOME_UNIT, homeWhole } from '../../kit/units.ts';
 import { count } from '../../words.ts';
 import type { Health } from '../health.ts';
 import type { CardLead } from './wiring.ts';
@@ -495,7 +495,7 @@ export function stretchParts(input: ViewInput): ViewParts {
       ) : (
         <div className={styles.cards3}>
           <div className={styles.card}>
-            <h2 className={cx(text.cap, styles.panelTitle)}>The whole path · {Math.round(pv.length)} m of strip</h2>
+            <h2 className={cx(text.cap, styles.panelTitle)}>The whole path · {homeWhole(pv.length)} of strip</h2>
             <p className={cx(text.m)}>{oneIs(pv)}</p>
             <span className={styles.stack} aria-hidden="true">
               {shares.filter((x) => x.share > 0).map((x) => <span key={x.step} data-step={x.step} style={vars({ '--share': `${x.share * 100}%` })} />)}
@@ -903,7 +903,7 @@ function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers
       const pos = od ? a.position(meta.first + o.start) : null;
       if (!od || !pos) continue;
       const at = a.project([pos])[0]!;
-      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: d.then ? `${amps(od.drawn_ma)} then` : amps(od.drawn_ma), held: od.held, at, behind: !!a.nearer && !a.nearer(pos) });
+      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: d.then ? `${amps(od.drawn_ma)} ${thenWords(c)}` : amps(od.drawn_ma), held: od.held, at, behind: !!a.nearer && !a.nearer(pos) });
     }
   }
   const boxes = items.map((it, i) => ({ x: it.at.x - pillWidth(it.text) / 2, y: it.at.y - PILL_H - 8, w: pillWidth(it.text) + (it.held ? 18 : 0), h: PILL_H, order: (it.behind ? 1000 : 0) + i }));

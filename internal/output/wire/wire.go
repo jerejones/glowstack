@@ -165,7 +165,7 @@ func (o *Outputs) Run(ctx context.Context) error { return o.monitor.Run(ctx) }
 // CheckNow asks for a round of the controllers' health checks at once
 // (health.Monitor.CheckNow): the test servers' seam, never offered to
 // the network.
-func (o *Outputs) CheckNow() { o.monitor.CheckNow() }
+func (o *Outputs) CheckNow() <-chan struct{} { return o.monitor.CheckNow() }
 
 // Controller is one controller's health and traffic, as the control API
 // reports it.
