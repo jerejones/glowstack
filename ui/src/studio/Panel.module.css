@@ -162,15 +162,6 @@
 }
 
 /* The long part of the amber line, first in the scroll: what the raise sets, what else is on those dimmers. */
-/* A row's edit that did not start: why, and Try again (review 3, S2). */
-.startRefused {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-8);
-  margin: var(--space-12) 18px 0;
-}
-
 .darkMore {
   margin: var(--space-12) 18px 0;
   padding-left: var(--space-10);

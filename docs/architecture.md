@@ -2821,39 +2821,61 @@ Numbered by slice, so slices built side by side never collide.
   Undo (`UndoButton.tsx`, which the studio's Ctrl Z presses) and one
   setting's editor (`SettingEditor.tsx`, the phone's setting screen and
   the studio's panel). The shells differ; the meaning does not.
-- **WP8.3. At a desk an edit is tried on first, on the one sender**
-  (`studio/useTryEdit.ts`, `studio/tryEdit.ts`; decision 27). The
-  panel's look is the chosen row's (`/look/{id}`) or the newest look
-  tried on. Opening the panel on a look that is on starts its edit in
-  this screen's try-on (`startEdit`: `tryon.start`, or `tryon.add` when
-  something is already tried on), a completed action before any change:
-  a setting's queue never starts it. Until a change is made the edit sets
-  nothing on its look (the server's `TryOnLook.sets`; the rest of it
-  follows the house), so it is untouched: nothing waits to be put on,
-  and the row is drawn as it was. That edit has one owner from the row's
-  opening to its end (`studio/rowEdits.ts`; its table is
-  `studio/rowEdit.ts`, unit-tested as a table): its start (answered or
-  not; a start whose answer was lost is never resent: the state, once
-  current, says), this screen's changes to it (noted as they are sent,
-  `studio/rowWork.ts`), and its drop. However the row ends (its close,
-  Escape, another row, the studio left), the owner drops the edit only
-  once it is in fact untouched, after everything this screen did to it
-  is answered: a change that went, or may have, keeps it (review 3, M2
-  and S1). A refused start is said once at the panel with Try again
-  (S2). Every setting's change is `tryon.change` of the item
-  through the one sender (`api/sender.ts`): one queue per setting, paced
-  while dragged, its end sent once, an abandoned gesture's unsent steps
-  retired, the panel's leaving retiring what was not sent while an end
-  let go of still goes. A change the panel cannot send (a Put on
-  unanswered, or the edit not there yet) is the gesture's cancel, and
+- **WP8.3. At a desk an edit is tried on first, made by its first change**
+  (`studio/useTryEdit.ts`, `studio/tryEdit.ts`; decisions 27 and 28).
+  The panel's look is the chosen row's (`/look/{id}`) or the newest look
+  tried on. Opening or closing a row's panel, another row and leaving
+  the studio send nothing: a chosen row is drawn from the house topic,
+  its controls ready, with nothing waiting (no Put on, no "this screen
+  only") until `mine` holds its edit. Every change of a look that is on
+  names the look, first step and later steps alike, through the one
+  sender (`api/sender.ts`: one queue per setting, paced while dragged,
+  its end sent once, an abandoned gesture's unsent steps retired, the
+  panel's leaving retiring what was not sent while an end let go of
+  still goes); no change depends on an earlier one having landed, and
+  the client keeps no lifetime of the edit. The sender and the subject
+  are keyed by the look's id, so the gesture that makes the edit keeps
+  its queue, and an open setting stays open, when the edit appears. A
+  new look's changes name its item, as the phone's do. A change the
+  panel cannot send (a Put on unanswered) is the gesture's cancel, and
   its control says why (`guarded`). Each command is tracked with the
-  try-on's other changes, so Put on waits for them and then names the
-  try-on's version (decision 19); M1's rule is unchanged. The place and
-  the time are one press each (`changeEdit`); Discard and a look pressed
-  or dropped are `studio/actions.ts`'s. Nothing in the panel reaches the
-  house but Put on and the amber line's raise. The server says a
-  try-on's `values`, `pitch` and `see_through` as it says a look's on
-  the house, so the panel shows every setting.
+  try-on's other changes, the first one's too, so Put on waits for them
+  and then names the try-on's version (decision 19); M1's rule is
+  unchanged. Escape and Discard count a change still unanswered as
+  something to discard: Discard retires the open panel's unsent steps
+  (`studio/openPanel.ts`) and sends `tryon.clear`. The place and the
+  time are one press each (`changeEdit`); a look pressed or dropped is
+  `studio/actions.ts`'s. Nothing in the panel reaches the house but Put
+  on and the amber line's raise. The server says a try-on's `values`,
+  `pitch` and `see_through` as it says a look's on the house, so the
+  panel shows every setting.
+  - **The wire (additive):** `tryon.change` takes `edit` (a look on the
+    house) in place of `item`, exactly one of the two, else
+    `bad_request`. With `edit: L` it changes this session's edit of L,
+    and if there is none it makes it (built as `tryon.add {edit}` builds
+    it, `editItem`), applies the change and stages both as one state,
+    appended, replacing nothing; it answers `item: "e"+L`. It refuses
+    `not_found` (L not on the house), `too_many` at the cap, a swap
+    (`bad_request`), and whatever the change is refused for: every
+    refusal stages nothing and records no ordering state. It is not on
+    Undo.
+  - **The marks:** `tryon.clear` (also on an empty try-on, which it no
+    longer refuses), `tryon.put_on` and a replacing `tryon.start` record
+    their seq as the session's try-on mark, and `tryon.drop` records its
+    seq for its item, each committed with its command and only rising
+    (`run.mark`). A change naming `edit` whose seq is below either mark
+    answers `skipped` and makes and applies nothing: pressed before a
+    Discard, a Put on, a replacing start or its edit's drop, it never
+    remakes the edit after. (Read for every `edit` form, not only one
+    that would create: an edit there now was made after the mark, so an
+    older change must not reach it either.) The `item` form, the phone's,
+    reads no mark. `internal/uiapi/decision28_test.go` holds each path
+    with explicit seqs on the manual clock.
+  - **Tests that hold a command:** a browser test holds the answer,
+    never the request (`ui/e2e/harness.mjs`, `commandAnswer` and
+    `holdAnswer`: fetched at once, answered on release; a refusal or a
+    request that never arrives is fabricated there too).
+    `ui/tools/holds.test.ts` holds every test file to it.
 - **WP8.4. Keys: one dispatcher, one table** (`studio/keys.ts`,
   `studio/useKeys.ts`; the build's decisions, section 4). Enter puts on
   what is waiting only where it has no other job (a slider, the house,

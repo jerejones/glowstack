@@ -3,46 +3,47 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The settings panel's changes. At a desk an edit is tried on first (the
-// design's "A drag is an edit, and at a desk an edit is tried on first"):
+// design's "A drag is an edit, and at a desk an edit is tried on first"),
+// and the first change makes it (decision 28):
 //
 //   - The panel's look is either a look being tried on (a try-on item) or
-//     a look that is on (a chosen row). The edit a row opens, from its
-//     start to its end, is rowEdits.ts's (one owner; rowEdit.ts has the
-//     table): its start as the panel opens (a completed action, before any
-//     change: decision 27, WP6's note for v2-wp8), this screen's changes to
-//     it counted until answered, and its drop only once it is in fact
-//     untouched. Until a change is made the edit is untouched (tryEdit.ts)
-//     and the studio shows the row as it was. Nothing reaches the house
-//     until Put on.
-//   - Every setting's change is tryon.change of that item, through the one
-//     sender (api/sender.ts; tryEdit.ts guards it): a drag paced, its end
-//     sent once, an abandoned gesture's unsent steps retired, the panel's
-//     leaving retiring what was not sent. The place and the time are one
-//     press each (changeEdit).
+//     a look that is on (a chosen row). Opening or closing a row's panel
+//     sends nothing. Every change of a look that is on names the look,
+//     tryon.change {edit}, first step and later steps alike: the server
+//     makes this screen's edit of it with the change if there is none
+//     (appended, replacing nothing), so no change depends on an earlier one
+//     having landed, and the client keeps no lifetime of the edit. A new
+//     look's changes name its item, as the phone's do.
+//   - Every setting's change goes through the one sender (api/sender.ts;
+//     tryEdit.ts guards it): a drag paced, its end sent once, an abandoned
+//     gesture's unsent steps retired, the panel's leaving retiring what was
+//     not sent. The place and the time are one press each (changeEdit).
+//     The sender is keyed by the look's id, so the gesture that makes the
+//     edit keeps its queue when the edit appears.
 //   - Each command is tracked with the try-on's other changes
-//     (app/edits.ts), so Put on waits until every one is answered and
-//     then names the try-on's version as shown (decision 19). While a Put
-//     on is unanswered nothing is sent (app/lock.ts): the change is the
-//     gesture's cancel, and the control says why.
+//     (app/edits.ts), so Put on waits until every one is answered, the
+//     first change's among them, and then names the try-on's version as
+//     shown (decision 19). While a Put on is unanswered nothing is sent
+//     (app/lock.ts): the change is the gesture's cancel, and the control
+//     says why.
 //   - It holds no copy of the values: a control shows its own gesture's
 //     value while it lasts and the server's otherwise (kit/useHeldValue).
 //     A change that was not done leaves its line at the control.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { createSender, type Values } from '../api/sender.ts';
-import { store } from '../api/store.ts';
 import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
 import { says, track } from '../app/edits.ts';
 import { lockedFor } from '../app/lock.ts';
 import { forget } from '../app/putting.ts';
 import { WORDS } from '../app/tryWords.ts';
 import type { Phase } from '../kit/gesture.ts';
-import { noteSent } from './rowWork.ts';
-import { guarded, STARTING } from './tryEdit.ts';
+import { openPanel } from './openPanel.ts';
+import { guarded } from './tryEdit.ts';
 
-/** The look the panel shows: being tried on, or on the house (its edit not started yet). */
+/** The look the panel shows: being tried on, or on the house (no edit of it yet: its first change makes one). */
 export type Subject = { kind: 'item'; item: TryOnLook } | { kind: 'house'; look: HouseLook };
 
 /** A change of the place or the time: one press. */
@@ -51,20 +52,12 @@ export interface Change {
   lifetime?: { for?: string; until?: string };
 }
 
-/** itemFor is the try-on item that is the subject now, as the store holds it, or null when none is. */
-function itemFor(lookID: string | null, item: string | null): string | null {
-  const looks = store.getSnapshot().topics.mine?.tryon?.looks ?? [];
-  if (item && looks.some((l) => l.item === item)) return item;
-  if (lookID) return looks.find((l) => l.edit === lookID && !l.gone)?.item ?? null;
-  return null;
-}
+/** What a change names: a look on the house (its edit, made by the change if none) or a new look's item. */
+type Target = { edit: string } | { item: string };
 
-/** changeEdit sets the try-on item's place or time: one press, a choice in the panel's list. */
-function changeEdit(look: string | null, item: string, c: Change): Promise<Outcome> {
-  const out = track('settings', act('tryon.change', { item, ...c }).outcome);
-  // A change of a row's edit: noted until answered, so its owner keeps the edit (rowWork.ts).
-  if (look) noteSent(look, out);
-  return out;
+/** changeEdit sets the place or the time: one press, a choice in the panel's list. */
+function changeEdit(target: Target, c: Change): Promise<Outcome> {
+  return track('settings', act('tryon.change', { ...target, ...c }).outcome);
 }
 
 /** Lines: the line under a control whose change was not done, by what it was for ("blend+opacity", "brightness", "place", "time"). */
@@ -88,10 +81,15 @@ export function useLines(): Lines {
   return { errors, line };
 }
 
-const subjectIDs = (subject: Subject | null) => ({
-  lookID: subject?.kind === 'house' ? subject.look.id : subject?.kind === 'item' ? (subject.item.edit ?? null) : null,
-  item: subject?.kind === 'item' ? subject.item.item : null,
-});
+/** targetOf is what the subject's changes name: a look that is on (chosen, or its edit) by its id, else a new look's item. */
+function targetOf(subject: Subject | null): Target | null {
+  if (subject?.kind === 'house') return { edit: subject.look.id };
+  if (subject?.kind === 'item') return subject.item.edit ? { edit: subject.item.edit } : { item: subject.item.item };
+  return null;
+}
+
+/** keyOf is the subject's identity for its sender: the same for a look that is on before and after its edit is made. */
+const keyOf = (t: Target | null) => (t === null ? null : 'edit' in t ? 'e:' + t.edit : 'i:' + t.item);
 
 /**
  * useEditSender is the panel's controls' one path (decision 27): every
@@ -99,39 +97,32 @@ const subjectIDs = (subject: Subject | null) => ({
  * sender, guarded (tryEdit.ts). A gesture reaches this and nothing else.
  */
 export function useEditSender(subject: Subject | null, line: Lines['line']): (values: Values, phase: Phase) => void {
-  const { lookID, item } = subjectIDs(subject);
-  // One sender for the panel's subject (a new subject, a new sender).
+  const target = targetOf(subject);
+  const key = keyOf(target);
+  // One sender for the panel's subject, keyed by the look's id for a look that is on: the gesture that makes the
+  // edit keeps its queue when the subject turns from the house look into its edit (decision 28).
   const sender = useMemo(
     () =>
       guarded(
         createSender(
           (values: Values) => {
-            const p = pressAct('tryon.change', { item: itemFor(lookID, item) ?? '', settings: values });
+            const p = pressAct('tryon.change', { ...(target ?? { item: '' }), settings: values });
             // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
-            // A change of a row's edit is noted until answered, so its owner never drops it under it (rowWork.ts, rowEdits.ts).
-            return {
-              id: p.id,
-              fire: () => {
-                const s = p.fire();
-                const outcome = track('settings', s.outcome);
-                if (lookID) noteSent(lookID, outcome);
-                return { id: s.id, outcome };
-              },
-            };
+            return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
           },
-          { outcome: (key, _values, out) => line(key, says(out)) },
+          { outcome: (k, _values, out) => line(k, says(out)) },
         ),
         {
-          item: () => itemFor(lookID, item),
           locked: () => lockedFor(),
-          refused: (key, why) => line(key, why === STARTING ? why : WORDS.notChanged(why)),
+          refused: (k, why) => line(k, WORDS.notChanged(why)),
           sending: () => forget(),
         },
       ),
-    [lookID ?? item, line],
+    [key, line],
   );
-  // The panel goes, or its subject changes: what of a gesture was not sent is retired; an end let go of still goes.
-  useEffect(() => () => sender.leave(), [sender]);
+  // The open panel's sender, for Discard (openPanel.ts); the panel goes, or its subject changes: what of a gesture
+  // was not sent is retired, and an end let go of still goes.
+  useEffect(() => openPanel.hold(sender), [sender]);
   return sender.set;
 }
 
@@ -145,18 +136,15 @@ export interface TryEdit {
   change(c: Change, key: 'place' | 'time'): void;
 }
 
-/** useTryEdit is the panel's subject's presses: its edit's start as the panel opens on a look that is on, and its place and time. */
+/** useTryEdit is the panel's subject's presses: its place and its time. */
 export function useTryEdit(subject: Subject | null, line: Lines['line']): TryEdit {
-  const { lookID, item } = subjectIDs(subject);
-
+  const target = targetOf(subject);
   const change = (c: Change, key: 'place' | 'time') => {
     const why = lockedFor();
     if (why) return line(key, WORDS.notChanged(why));
-    const it = itemFor(lookID, item);
-    if (!it) return line(key, STARTING);
+    if (!target) return;
     forget();
-    void changeEdit(lookID, it, c).then((out) => line(key, says(out)));
+    void changeEdit(target, c).then((out) => line(key, says(out)));
   };
-
   return { change };
 }

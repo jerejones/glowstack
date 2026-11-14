@@ -152,13 +152,3 @@ test('a look dropped on a strip goes on the smallest named place that holds the 
   assert.equal(placeFor({ strips }, 9), null, 'no such strip');
 });
 
-test('an edit the panel started and nothing changed is not waiting: its row is as it was (tryEdit.ts, untouched)', () => {
-  const a = look('a', where(['eave'], [[0, 9]]), { covered: ['none', 'none', 'none', 'none', 'none'] });
-  const started: TryOnLook = { item: 'ea', edit: 'a', name: 'a', look: 'a', pattern: 'solid', place: where(['eave'], [[0, 9]]), settings: {}, values: {}, pitch: 0.03, see_through: null, brightness: 0.6, lifetime: null, sets: [] };
-  const m = model({ site, house: [a], tryon: { version: '1', looks: [started], dark: [], also: [], over: [] }, now: 0 });
-  assert.equal(m.trying, false, 'nothing waits to be put on');
-  assert.equal(m.rows[0]?.edit, null, 'the row as it was, not an edit in place');
-  const changed = model({ site, house: [a], tryon: { version: '1', looks: [{ ...started, sets: ['brightness'], brightness: 0.3 }], dark: [], also: [], over: [] }, now: 0 });
-  assert.equal(changed.trying, true);
-  assert.equal(changed.rows[0]?.edit?.item, 'ea', 'once it sets something, an edit in place');
-});

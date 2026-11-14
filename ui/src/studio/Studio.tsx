@@ -25,7 +25,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { discardTryOn, startTryOn } from './actions.ts';
 import { changing } from './tryEdit.ts';
-import { rowEdits } from './rowEdits.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -95,8 +94,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => clearInterval(t);
   }, []);
 
-  // What waits to be put on: the try-on less an edit the panel started and nothing has changed yet (tryEdit.ts).
-  const items = changing(shown?.looks, house?.looks);
+  // What waits to be put on: the try-on's looks, less one that is gone (an edit exists only once a change made it).
+  const items = changing(shown?.looks);
   const waiting = items.length > 0;
   const chosenID = ROW_ROUTES.has(match.route.name) ? (match.params.look ?? null) : null;
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
@@ -104,8 +103,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const gone = chosenID !== null && house !== undefined && chosen === null;
   let subject: Subject | null = null;
   if (chosen) {
-    // Its edit, untouched or not: the panel's started it as the row opened (useTryEdit.ts).
-    const e = (shown?.looks ?? []).find((l) => l.edit === chosen.id && !l.gone);
+    // Its edit, once a change has made it (decision 28); until then the look as the house has it.
+    const e = items.find((l) => l.edit === chosen.id);
     subject = e ? { kind: 'item', item: e } : { kind: 'house', look: chosen };
   } else if (waiting) {
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
@@ -134,21 +133,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const to = base ? pathOfSub(now, base) : null;
     if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
   }, [st.sub]);
-  // The edit a row opens is its owner's (rowEdits.ts): opened as the row is chosen (the lights live, nothing locked),
-  // closed as it is let go however that happens (another row, closed, Escape, the studio left); the owner drops it
-  // only once it is in fact untouched (review 3, M2 and S1).
-  useEffect(() => {
-    if (chosenID && chosen && lights.live && lock === null) rowEdits.open(chosenID);
-  }, [chosenID, chosen !== null, lights.live, lock]);
-  useEffect(() => {
-    const id = chosenID;
-    return () => {
-      if (id) rowEdits.close(id);
-    };
-  }, [chosenID]);
 
-  // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one).
-  const subjectKey = subject?.kind === 'item' ? subject.item.item : (subject?.look.id ?? null);
+  // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one). A look
+  // that is on is the same subject before and after its first change makes its edit (decision 28): keyed by its id, so
+  // an open setting stays open through that change.
+  const subjectKey = subject?.kind === 'item' ? (subject.item.edit ?? subject.item.item) : (subject?.look.id ?? null);
   useEffect(() => {
     studio.open(urlSub);
   }, [subjectKey]);
@@ -164,7 +153,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // Put on's one rule (keys.ts, putOnReady): its key, its button and its Enter cap ask the same facts. A press
   // while it cannot be pressed does nothing, now or later (review 1, M1); if its cap was showing, the panel says so.
   const canPutOn = waiting && lights.live && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
-  const context = { waiting, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null };
+  // For the keys a change still unanswered is something waiting too (decision 28): Escape discards it (tryon.clear,
+  // whose mark keeps it from making an edit when it lands) rather than letting the row go under it.
+  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null };
   const [notDone, setNotDone] = useState(false);
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 

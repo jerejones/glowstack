@@ -236,8 +236,8 @@ const pictureOf = (look: string, pattern: string): Picture => (look ? { look } :
 export function model(i: Inputs): Model {
   const { cols, zones } = columnsOf(i.site, i.strips);
   const ranges = columnRanges(i.site);
-  // What waits to be put on: an untouched edit (the panel's start, nothing changed) is its row as it was (tryEdit.ts).
-  const tryLooks = changing(i.tryon?.looks, i.house);
+  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts).
+  const tryLooks = changing(i.tryon?.looks);
   const trying = tryLooks.length > 0;
   const edits = new Map(tryLooks.filter((l) => l.edit).map((l) => [l.edit as string, l]));
 

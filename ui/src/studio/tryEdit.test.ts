@@ -5,15 +5,16 @@
 // The desk's settings panel on the one sender (tryEdit.ts): what the panel
 // adds to the table of endings (api/sender.ts) — a key step in a field, a
 // drag in the panel, leaving the panel with a step or an end waiting, the
-// try-on locked mid-gesture, a change before the edit exists — composed
-// from the real createSender and newest, on a clock the test moves.
+// try-on locked mid-gesture — composed from the real createSender and
+// newest, on a clock the test moves. (The edit's making by its first
+// change is the server's: internal/uiapi/decision28_test.go.)
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Values } from '../api/sender.ts';
-import type { HouseLook, TryOnLook } from '../api/types.gen.ts';
-import { changing, guarded, keyOf, STARTING, untouched } from './tryEdit.ts';
+import type { TryOnLook } from '../api/types.gen.ts';
+import { changing, guarded, keyOf } from './tryEdit.ts';
 
 function clock() {
   let t = 0;
@@ -55,7 +56,6 @@ function panel(o: { item?: string | null; locked?: string | null } = {}) {
     },
   });
   const s = guarded(createSender(press, c.pace), {
-    item: () => state.item,
     locked: () => state.locked,
     refused: (key, why) => (lines[key] = why),
     sending: () => void sending++,
@@ -130,14 +130,6 @@ test('the try-on locked mid-drag (a Put on unanswered): the change is the gestur
   assert.deepEqual(sent(p), [{ speed: 1 }], 'nothing more of the gesture went');
 });
 
-test('a change before the edit of a look that is on exists: nothing is sent, and it says so', () => {
-  const p = panel({ item: null });
-  p.s.set({ speed: 1 }, true);
-  assert.deepEqual(p.fired, []);
-  assert.equal(p.lines.speed, STARTING);
-  assert.equal(p.sends(), 0);
-});
-
 test('a cancel always reaches the sender, locked or not: what waits of the gesture is retired', async () => {
   const p = panel();
   p.s.set({ speed: 1 }, false);
@@ -150,19 +142,11 @@ test('a cancel always reaches the sender, locked or not: what waits of the gestu
   assert.equal(p.lines.speed, undefined, 'a cancel is not a refused change');
 });
 
-test('an edit that sets nothing is untouched, and not waiting; a new look always waits; a gone one never', () => {
-  const base = { name: 'x', look: 'x', pattern: 'solid', place: { targets: [], except: [], name: '', spans: [], lights: 0 }, settings: {}, values: {}, pitch: 0.03, see_through: null, brightness: 1, lifetime: null } as const;
-  const started = { ...base, item: 'e1', edit: 'a', sets: [] } as unknown as TryOnLook;
-  const changed = { ...started, sets: ['brightness'] } as unknown as TryOnLook;
-  const timed = { ...started, lifetime: { for: '10 min' } } as unknown as TryOnLook;
-  const fresh = { ...base, item: 't1', sets: [] } as unknown as TryOnLook;
-  const gone = { ...changed, item: 'e2', gone: true } as unknown as TryOnLook;
-  const house = [{ id: 'a' }] as unknown as HouseLook[];
-  assert.equal(untouched(started), true);
-  assert.equal(untouched(changed), false);
-  assert.equal(untouched(timed), false, 'its own lifetime is a change');
-  assert.equal(untouched(fresh), false, 'a new look is not an edit');
-  assert.deepEqual(changing([started, fresh, gone], house).map((l) => l.item), ['t1']);
-  assert.deepEqual(changing([changed], house).map((l) => l.item), ['e1']);
-  assert.deepEqual(changing([started], []).map((l) => l.item), ['e1'], 'its look no longer on: not taken for untouched');
+test('what waits to be put on: the try-on less a look that is gone (an edit exists only once a change made it)', () => {
+  const base = { name: 'x', look: 'x', pattern: 'solid', place: { targets: [], except: [], name: '', spans: [], lights: 0 }, settings: {}, values: {}, pitch: 0.03, see_through: null, brightness: 1, lifetime: null, sets: [] } as const;
+  const edit = { ...base, item: 'e1', edit: 'a', sets: ['settings/brightness'] } as unknown as TryOnLook;
+  const fresh = { ...base, item: 't1' } as unknown as TryOnLook;
+  const gone = { ...edit, item: 'e2', gone: true } as unknown as TryOnLook;
+  assert.deepEqual(changing([edit, fresh, gone]).map((l) => l.item), ['e1', 't1']);
+  assert.deepEqual(changing(null), []);
 });
