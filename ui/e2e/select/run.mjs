@@ -688,15 +688,19 @@ export function fingerprint() {
  * signal }. jobs must be a whole number of at least 1, and the queue must
  * be empty when the lanes finish; either else throws.
  *
- * The watchdog: a file that makes no progress for stall ms (STALL_MS) is
- * ended, every process under its node --test sent SIGTERM and, 10 s on,
- * SIGKILL; it counts as a failure (worst 1, not an interruption), and its
- * launched entry says so: { code: 1, signal: null, stalled: { seconds,
- * inFlight } }, inFlight naming the tests taken up and not finished,
- * outermost first. Progress is a byte of its output or a line of its
- * reporter's (a test taken up or finished), so a slow file that is
- * working is never ended: only one whose test in flight waits, silent,
- * on something that never comes.
+ * The watchdog (WP20 review 3, M2, the ruling): a ceiling on a wedged
+ * run, not a judge of correctness. A file with no advancement for stall
+ * ms (STALL_MS) is ended: every process carrying its token sent SIGTERM,
+ * then SIGKILL, and its result is stalled, neither passed nor failed
+ * (launched: { stalled: { seconds, inFlight, active, last } }, said by
+ * stallWords). Advancement is a test taken up or finished, through the
+ * reporter, or an operation finished (progress.mjs), each name from each
+ * place once; output is not advancement. A correct but slow operation
+ * with no checkpoint inside it can be ended: it cannot be told from a
+ * hang before the ceiling. Each file's one cleanup is awaited here; if
+ * anything of it is alive after SIGKILL, no further file starts
+ * (unclean, unstarted). clock is the watchdog's (WATCH_CLOCK), a test's
+ * own in the selector's tests.
  */
 export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS, io = PROCESS_IO, closeMs = CLOSE_MS, clock = WATCH_CLOCK } = {}) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
@@ -819,7 +823,7 @@ function records(text) {
     if (!l) continue;
     try {
       const r = JSON.parse(l);
-      out.push({ kind: r.kind ?? 'done', what: String(r.what), where: r.where ?? '' });
+      out.push({ kind: r.kind ?? 'done', what: String(r.what), where: r.where ?? '', id: r.id ?? null });
     } catch {}
   }
   return out;
@@ -832,8 +836,9 @@ export function progressOf(text) {
   for (const r of records(text)) {
     if (r.kind === 'begin') open.push(r);
     else {
-      last = r;
-      const i = open.findLastIndex((o) => o.what === r.what);
+      if (r.kind === 'done') last = r;
+      // Closed by its own identity (review 4, S1); a record without one, by its name.
+      const i = r.id ? open.findIndex((o) => o.id === r.id) : open.findLastIndex((o) => o.what === r.what);
       if (i >= 0) open.splice(i, 1);
     }
   }

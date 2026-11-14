@@ -35,19 +35,32 @@ function where() {
   return '';
 }
 
-function record(kind, what) {
+let next = 0;
+
+function record(kind, what, id) {
   if (!FILE) return;
   try {
-    appendFileSync(FILE, JSON.stringify({ kind, at: Date.now(), what: String(what).slice(0, 200), where: where() }) + '\n');
+    appendFileSync(FILE, JSON.stringify({ kind, at: Date.now(), what: String(what).slice(0, 200), where: where(), ...(id ? { id } : {}) }) + '\n');
   } catch {}
 }
 
-/** begin records that an operation named what started. */
+/**
+ * begin records that an operation named what started, and returns its identity (review 4, S1): its finish
+ * (checkpoint) or its failure (fail) names the same, so an operation is closed by its own end, whatever words
+ * each says, and two that overlap under one name are told apart.
+ */
 export function begin(what) {
-  record('begin', what);
+  const id = `${process.pid}.${++next}`;
+  record('begin', what, id);
+  return id;
 }
 
-/** checkpoint records that an operation (or a piece of divisible work) named what finished. */
-export function checkpoint(what) {
-  record('done', what);
+/** checkpoint records that an operation (or a piece of divisible work) named what finished; id closes the one begun. */
+export function checkpoint(what, id) {
+  record('done', what, id);
+}
+
+/** fail records that the operation begun as id ended without finishing (named what). */
+export function fail(what, id) {
+  record('fail', what, id);
 }

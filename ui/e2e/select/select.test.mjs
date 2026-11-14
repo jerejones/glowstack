@@ -1334,6 +1334,32 @@ test('a signal goes only to a process that carries the file\'s token when it is 
   }
 });
 
+test('a finished page load is not left active, nor a failed one: an operation is closed by its own identity (review 4, S1)', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'select-goto-'));
+  try {
+    const prog = join(dir, 'p');
+    // The real goto, in a process with a progress file, on a page whose load succeeds and one whose load fails.
+    writeFileSync(join(dir, 'drive.mjs'), `import { goto } from ${JSON.stringify(join(import.meta.dirname, '../navigate.mjs'))};
+import { begin, checkpoint } from ${JSON.stringify(join(import.meta.dirname, '../progress.mjs'))};
+await goto({ goto: async () => 'ok' }, 'http://192.0.2.1/v2/');
+await goto({ goto: async () => { throw new Error('no'); } }, 'http://192.0.2.1/v2/gone').catch(() => {});
+const a = begin('the same name'); const b = begin('the same name'); checkpoint('the same name', a);
+`);
+    const r = spawnSync(process.execPath, [join(dir, 'drive.mjs')], { env: { PATH: process.env.PATH, GLOWSTACK_E2E_PROGRESS: prog }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const recs = readFileSync(prog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(recs.map((x) => x.kind), ['begin', 'done', 'begin', 'fail', 'begin', 'begin', 'done']);
+    assert.equal(recs[0].id, recs[1].id, 'the load and its finish share one identity, whatever their words');
+    const loads = progressOf(readFileSync(prog, 'utf8').split('\n').filter(Boolean).slice(0, 4).join('\n'));
+    assert.equal(loads.active, null, 'neither page load is left active, the failed one included');
+    assert.match(loads.last, /^loaded http:\/\/192\.0\.2\.1\/v2\/ /, 'the last finished is the load that finished');
+    // Of the two begun under one name, the one finished is closed and the other is still active.
+    assert.match(progressOf(readFileSync(prog, 'utf8')).active, /^the same name /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('operations counts the reporter\'s tests taken up and finished and the checkpoints, and no other line', () => {
   const dir = mkdtempSync(join(tmpdir(), 'select-ops-'));
   try {
