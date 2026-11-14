@@ -98,6 +98,14 @@ type Manager struct {
 	calls    sync.Mutex
 	mu       sync.Mutex
 	writing  bool
+	// litGen goes up each time the light is ended (Stop, End, the lease),
+	// with mu alone: ending the light never waits on a disk or on a call
+	// (review 1, M3). A call whose save was on the disk when it went up
+	// keeps its measurement but neither relights nor undoes the stop
+	// (revoked, with the session as the stop left it in afterStop).
+	litGen    uint64
+	revoked   bool
+	afterStop session
 	lighting bool
 	target   *Target
 	plan     *plan
@@ -342,7 +350,7 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	// (review 5, R8), so neither undoes the reload.
 	m.refresh()
 	was, print := m.save(), m.fingerprint()
-	m.checked, m.wrote, m.keep = false, false, false
+	m.checked, m.wrote, m.keep, m.revoked = false, false, false, false
 	defer func() {
 		if p := recover(); p != nil {
 			m.restore(was)
@@ -374,13 +382,22 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		// call that changed nothing leaves nothing changed: the session
 		// goes back to what it was, so the lights and the lease stay as
 		// they were.
-		m.restore(was)
+		if m.revoked {
+			// The light was ended while this call's save was on the disk:
+			// the session goes back to what the stop left, never to a lit one.
+			m.restore(m.afterStop)
+		} else {
+			m.restore(was)
+		}
 		m.refresh()
 		if err == nil {
 			st = m.state()
 		}
 		m.mu.Unlock()
 		return st, err
+	}
+	if m.revoked {
+		m.idle() // saved, and still stopped: no ruler, no flash
 	}
 	m.touched = m.now()
 	serr := m.sync()
@@ -856,21 +873,45 @@ func (m *Manager) setTarget(t Target, p *plan, origin string) {
 // give. The target is kept, aimed; a pass in progress is dropped, keeping
 // every old measurement.
 func (o Op) Stop() (State, error) {
+	// With the session's memory lock alone, never the call lock: a call
+	// may be saving on a slow disk, and the light ends at once all the same
+	// (review 1, M3). Otherwise as every call (Op.run): what the screen
+	// showed and the deadline are checked before anything changes, and a
+	// stop of a session that lights nothing changes nothing.
 	m := o.m
-	return o.doFree(func() error {
-		if err := o.check(); err != nil {
-			return err
-		}
-		m.idle()
-		m.endPass()
-		if !o.c.legacy && forbidden(m.target) {
-			// The old API's whole-controller target is ended, never kept
-			// for a screen to resume.
-			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
-		}
-		m.message = "stopped; nothing is lit"
-		return nil
-	})
+	m.mu.Lock()
+	m.refresh()
+	print, message := m.fingerprint(), m.message
+	err := m.expected(o.c.Expect)
+	if err == nil && o.c.Check != nil {
+		err = o.c.Check()
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return State{}, err
+	}
+	m.idle()
+	m.endPass()
+	if !o.c.legacy && forbidden(m.target) {
+		// The old API's whole-controller target is ended, never kept
+		// for a screen to resume.
+		m.target, m.plan, m.origin, m.back = nil, nil, "", nil
+	}
+	if m.fingerprint() == print {
+		m.message = message
+		st := m.state()
+		m.mu.Unlock()
+		return st, nil
+	}
+	m.message = "stopped; nothing is lit"
+	m.litGen++
+	m.touched = m.now()
+	serr := m.sync()
+	st := m.state()
+	st.Changed = true
+	m.mu.Unlock()
+	m.changed()
+	return st, serr
 }
 
 // Touch is "Keep going": it starts the lease again.
@@ -1331,10 +1372,9 @@ func (o Op) Forget(t *Target) (State, error) {
 // below shows again, and the target is let go.
 func (o Op) End() State {
 	m := o.m
-	m.calls.Lock()
-	defer m.calls.Unlock()
-	m.mu.Lock()
+	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
 	m.idle()
+	m.litGen++
 	m.removeLayers()
 	m.target, m.plan, m.side = nil, nil, 0
 	m.previous, m.pass, m.origin, m.back = nil, nil, "", nil
@@ -1352,10 +1392,11 @@ func (m *Manager) Keep() error {
 	m.mu.Lock()
 	m.refresh()
 	tell := false
-	// A call saving to anchors.yaml is a touch on its way (a press): the
-	// lease does not end under it. Its flash still ends on time.
-	if m.lighting && !m.writing && !m.now().Before(m.touched.Add(Lease)) {
+	// The lease ends on time even while a call is saving: ending the
+	// light never waits on a disk (review 1, M3).
+	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
+		m.litGen++
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++
 		m.done = &Done{Seq: m.doneN, Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
@@ -1585,10 +1626,14 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 	}
 	data := ms.format(v.Layout)
 	m.writing = true
+	gen := m.litGen
 	m.mu.Unlock()
 	lay, err := m.write(v, data, guard)
 	m.mu.Lock()
 	m.writing = false
+	if m.litGen != gen {
+		m.revoked, m.afterStop = true, m.save()
+	}
 	if err != nil {
 		return err
 	}

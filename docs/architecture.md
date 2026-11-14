@@ -5154,6 +5154,16 @@ button and sends nothing), `workshop/calibrate/strips`,
   leaves, from 260 px down to 104; at large text the main button holds to
   the window's foot.
 
+- **WP17.9. Ending the light never waits on a disk** (review 1, M3). Stop,
+  the old API's End and the lease's expiry take only the session's memory
+  lock (`mu`), never the call lock a save holds, and raise a lighting
+  generation (`litGen`). A call whose save was on the disk when it moved
+  keeps a saved measurement but ends as the stop left the session: on
+  success it is idle (no ruler, no flash), on a refusal it goes back to the
+  stopped session, never to the lit one it began on.
+- **WP17.10. What a press names** (review 1, M4) is in WP17.3 and the
+  table under it.
+
 What each command lights, and what puts the house back:
 
 | Command | Press | Lights | Back as before |

@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,5 +202,93 @@ func TestAPointIsReadAndAnEndReturnsWhereItWasOpened(t *testing.T) {
 	}
 	if f.file() != file {
 		t.Fatal("No change on the end wrote the file")
+	}
+}
+
+// Ending the light never waits on a save (review 1, M3): with a confirm's
+// write held at the disk, the lease running out (by the test's clock) and
+// an explicit Stop each end the light at once, and the house is dark at
+// 0%; the save then completes, keeps its measurement, and neither relights
+// the ruler or the flash nor undoes the stop.
+func TestEndingTheLightNeverWaitsOnASave(t *testing.T) {
+	for _, how := range []string{"the lease", "Stop", "Stop, then the save refused at its rename"} {
+		t.Run(how, func(t *testing.T) {
+			f := newFixture(t, exampleDir+"/data", nil)
+			f.atZero()
+			op := f.m.As(screenA)
+			f.ok(op.Aim(eaveMid, AimOptions{}))
+			f.ok(op.Start(nil))
+			f.frame()
+			if f.dark() {
+				t.Fatal("started, yet nothing lit")
+			}
+			at, release := make(chan struct{}), make(chan struct{})
+			hook := func() {
+				close(at)
+				<-release
+			}
+			writeHook.Store(&hook)
+			saved := make(chan error, 1)
+			refuse := how != "Stop" && how != "the lease"
+			asked := 0
+			late := errors.New("late at the rename")
+			go func() {
+				// The command's deadline, asked at the rename (after the disk): missed there when this case refuses.
+				_, err := f.m.As(Call{By: screenA.By, Check: func() error {
+					asked++
+					if refuse && asked >= 1 {
+						return late
+					}
+					return nil
+				}}).Confirm(ConfirmOptions{})
+				saved <- err
+			}()
+			<-at
+			writeHook.Store(nil)
+			ended := make(chan State, 1)
+			go func() {
+				if how != "the lease" {
+					st, _ := f.m.As(screenB).Stop()
+					ended <- st
+					return
+				}
+				f.clock.Advance(Lease + time.Second)
+				_ = f.m.Keep()
+				ended <- f.m.State()
+			}()
+			select {
+			case st := <-ended:
+				if st.Lighting {
+					t.Fatalf("%s while a save was held: still lighting", how)
+				}
+			case <-time.After(10 * time.Second): // names a hang; nothing waits on it when the code is right
+				close(release)
+				<-saved
+				t.Fatalf("%s waited for a save held at the disk", how)
+			}
+			f.frame()
+			if !f.dark() {
+				t.Fatalf("%s while a save was held: the ruler still shows", how)
+			}
+			close(release)
+			err := <-saved
+			if refuse != (err != nil) {
+				t.Fatalf("the save after %s: %v", how, err)
+			}
+			f.frame()
+			st := f.m.State()
+			if st.Lighting || !f.dark() {
+				t.Fatalf("the save finished after %s relit: lighting %v, dark %v", how, st.Lighting, f.dark())
+			}
+			if refuse {
+				if strings.Contains(f.file(), "shed-eave-mid") {
+					t.Fatalf("a save refused at its rename wrote:\n%s", f.file())
+				}
+				return
+			}
+			if !strings.Contains(f.file(), "shed-eave-mid") {
+				t.Fatalf("the save completed after %s lost its measurement:\n%s", how, f.file())
+			}
+		})
 	}
 }
