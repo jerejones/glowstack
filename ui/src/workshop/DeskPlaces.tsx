@@ -19,7 +19,7 @@
 // disabled. Nothing here changes the lights: every command changes the
 // places overlay, shows at once on every screen, and is one step for Undo.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
@@ -102,19 +102,43 @@ function Names({ site, ids, project, position }: { site: Site; ids: readonly str
       {at.map((x, i) => {
         const p = seen[i];
         if (!p?.visible) return null;
-        return (
-          <span key={x.id} className={cx(text.m, styles.nameOn)} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px` })} data-name-on={x.id}>
-            <span className={styles.nameDot} aria-hidden="true" />
-            {nameOf(site, x.id)}
-          </span>
-        );
+        return <NameOn key={x.id} id={x.id} name={nameOf(site, x.id)} x={p.x} y={p.y} />;
       })}
     </>
   );
 }
 
+/**
+ * One name on the house, kept inside its picture (review 2, R2-S1): centered over its light where it fits, else
+ * moved along until its whole pill is inside, read again at every placement (each camera move draws it again).
+ */
+function NameOn({ id, name, x, y }: { id: string; name: string; x: number; y: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const label = el.current;
+    const box = label?.parentElement;
+    if (!label || !box) return;
+    const room = box.clientWidth;
+    const w = label.offsetWidth;
+    const left = x - w / 2;
+    const shift = left < 4 ? 4 - left : left + w > room - 4 ? room - 4 - (left + w) : 0;
+    label.style.setProperty('--shift', `${Math.round(shift)}px`);
+  });
+  return (
+    <span ref={el} className={cx(text.m, styles.nameOn)} style={vars({ '--x': `${x}px`, '--y': `${y}px` })} data-name-on={id}>
+      <span className={styles.nameDot} aria-hidden="true" />
+      {name}
+    </span>
+  );
+}
+
 /** The group being made or changed: its name, its places as chips, Save group and Cancel, under its own subject. */
-function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void }) {
+/**
+ * The group being made or changed. gone: the group it was changing was deleted on another screen since; the editor
+ * stays, with what was typed and chosen, under a new group's subject, and offers to make it again or to leave (review
+ * 2, R2-M2): never hidden with its row, never a page stuck editing.
+ */
+function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void; gone?: boolean }) {
   const { id } = useSubjectOf(['group'], 'GroupEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -123,8 +147,8 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
   // Changed on another screen since the editing began: said, with both ways on, and Save waits for the choice
   // (decision 19: Save names the group as it was shown; a silent mix of the two is never sent).
   const now = edit.group ? shownGroup(site, edit.group) : null;
-  const moved = !!edit.base && !sameGroup(edit.base, now);
-  const problem = moved ? (now ? 'It changed on another screen: choose which to keep' : 'It was deleted on another screen') : groupProblem(site, edit.group, edit.name, edit.places);
+  const moved = !gone && !!edit.base && !sameGroup(edit.base, now);
+  const problem = moved ? 'It changed on another screen: choose which to keep' : groupProblem(site, gone ? '' : edit.group, edit.name, edit.places);
   const save = () => {
     if (problem) return;
     setBusy(true);
@@ -138,7 +162,7 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
     });
   };
   return (
-    <form className={styles.editor} aria-label={edit.group ? `Change ${nameOf(site, edit.group)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id}>
+    <form className={styles.editor} aria-label={gone ? 'A deleted group, kept here' : edit.group ? `Change ${nameOf(site, edit.group)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id}>
       <div className={styles.editorName}>
         <TextField label="Name" showLabel value={edit.name} onChange={(name) => setEditing({ ...edit, name })} disabled={off} />
       </div>
@@ -155,25 +179,24 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
           ))}
         </ul>
       </div>
-      {moved && (
+      {gone && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-group-gone>
+          <p>The group was deleted on another screen while you were changing it. What you typed and chose is still here: make it again, or cancel.</p>
+        </div>
+      )}
+      {moved && now && (
         <div className={cx(text.m, styles.conflict)} role="status" data-group-conflict>
-          {now ? (
-            <>
-              <p>
-                Changed on another screen while you were changing it: now {now.name}, {now.places.map((p) => nameOf(site, p)).join(', ')}.
-              </p>
-              <ButtonRow>
-                <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, name: now.name, places: [...now.places], base: now })}>Use theirs</Button>
-                <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, base: now })}>Keep mine</Button>
-              </ButtonRow>
-            </>
-          ) : (
-            <p>It was deleted on another screen. What you chose is still here: Cancel, or make it a new group.</p>
-          )}
+          <p>
+            Changed on another screen while you were changing it: now {now.name}, {now.places.map((p) => nameOf(site, p)).join(', ')}.
+          </p>
+          <ButtonRow>
+            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, name: now.name, places: [...now.places], base: now })}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, base: now })}>Keep mine</Button>
+          </ButtonRow>
         </div>
       )}
       <ButtonRow className={styles.editorButtons}>
-        <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>Save group</Button>
+        <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>{gone ? 'Make it again' : 'Save group'}</Button>
         <Button tone="quiet" size="sm" onPress={() => setEditing(null)}>Cancel</Button>
       </ButtonRow>
       <p className={cx(text.m, styles.says)}>{PLACES.editorSays}</p>
@@ -299,6 +322,8 @@ export default function DeskPlaces({ title }: { title: string }) {
     </figure>
   );
   const editingNew = editing && editing.group === '';
+  // The group being changed was deleted on another screen: its editor is drawn on its own, at the head of the groups.
+  const editingGone = editing && editing.group !== '' && !tree.groups.some((g) => g.id === editing.group);
   return (
     <div className={cx(desk.frame)}>
       <SideList current="places" />
@@ -336,6 +361,11 @@ export default function DeskPlaces({ title }: { title: string }) {
                   </Button>
                 )}
               </div>
+              {editingGone && (
+                <Subject kind="group" id=":new">
+                  <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
+                </Subject>
+              )}
               {editingNew && (
                 <Subject kind="group" id=":new">
                   <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />

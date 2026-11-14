@@ -475,6 +475,7 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/phone/Tonight.tsx': "a card's swipe reads the card's width at the lift it handles",
   'src/phone/EyesUp.tsx': "a drag reads the surface's size at the pointerdown it handles, for that gesture's whole width and height",
   'src/workshop/PlaceTree.tsx': "a row's grip reads its list's rows at the pointer event it handles, to find where the row would land",
+  'src/workshop/DeskPlaces.tsx': "a name on the house reads its own width and its picture's at each placement, which every camera move and resize draws again",
 };
 const LAYOUT_READ = /\.(?:getBoundingClientRect|getClientRects)\(|\.(?:client|offset|scroll)(?:Width|Height)\b|\bfontSize\b/;
 

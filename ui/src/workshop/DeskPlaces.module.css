@@ -442,7 +442,7 @@ h2.heading {
   color: var(--t1);
   font-weight: var(--weight-semibold);
   white-space: nowrap;
-  transform: translate(-50%, -150%);
+  transform: translate(calc(-50% + var(--shift, 0px)), -150%);
   pointer-events: none;
 }
 
