@@ -1499,6 +1499,11 @@ type CommandReply struct {
 	// as they were: they keep showing the look as it was until they are
 	// put on again (saving never changes the lights).
 	Kept []LookRef `json:"kept,omitempty"`
+	// Dropped is look.take_off's with a place: this screen's change to
+	// the look, waiting, was on that place only, so it was let go of
+	// (the screen's other changes kept): the screen says so (WP9 review
+	// 2, S1).
+	Dropped bool `json:"dropped,omitempty"`
 }
 
 // RaisedDimmer is a dimmer dimmer.raise raised: a zone, or the whole house

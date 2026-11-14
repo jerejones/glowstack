@@ -20,3 +20,16 @@ test('afterTakeOff: the row let go only while the address names the look taken o
   ];
   for (const [what, args, want] of table) assert.deepEqual(afterTakeOff(...args), want, what);
 });
+
+// Review 2, S1: off one place, with this screen's change to the look waiting there only, the change is let go of
+// (the server's trimEdit, its reply's dropped) and the person is told; the row stays chosen.
+test('afterTakeOff: the change waiting, let go of, is said', () => {
+  const dropped = { kind: 'done', reply: { ids: [], dropped: true } } as never;
+  const names = { look: 'Northern veil', place: (id: string) => ({ 'shed-eave': 'Shed eave' })[id] ?? id };
+  assert.deepEqual(afterTakeOff('a', 'shed-eave', dropped, { chosen: 'a', menuOpen: false }, 'u', names), {
+    note: 'Northern veil is off Shed eave. The change to it waiting here was on Shed eave only, so it was let go of; what else waits here is kept.',
+    letGo: false,
+  });
+  const kept = { kind: 'done', reply: { ids: [] } } as never;
+  assert.deepEqual(afterTakeOff('a', 'shed-eave', kept, { chosen: 'a', menuOpen: false }, 'u', names), { letGo: false }, 'nothing let go of: nothing said');
+});

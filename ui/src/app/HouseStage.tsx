@@ -38,6 +38,7 @@ import type { Vec } from '../house/camera.ts';
 import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
+import { HouseCanvas } from './HouseCanvas.tsx';
 import { WORDS } from '../words.ts';
 import { addHouseDiag, type FrameNote } from './houseDiag.ts';
 import { accepts, createLoads, fromKey, loadKey, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
@@ -606,7 +607,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
       {/* The canvas in a box of its own, so what a screen draws over the picture (onOverlay) sits beside a box with no
           words and no control: words and grips on a picture are the design, not two siblings colliding. */}
       <div className={styles.picture}>
-        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+        <HouseCanvas canvasRef={canvasRef} className={styles.canvas} drawn={drawn} label={label} house={houseRef} />
       </div>
       {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
