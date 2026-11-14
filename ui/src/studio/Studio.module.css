@@ -52,18 +52,22 @@
 
 /* The house never gets less than 240 px; the panels beside it take the band's height. */
 .upper {
+  /* Looks grows with the window at full width (S47, S60: names wrapped to three lines beside an empty picture). */
+  --looks-w: clamp(300px, 25vw, 380px);
   position: relative;
   flex: 1 1 0;
-  min-height: 280px;
+  /* Half the studio at least for the house and Looks, however many looks are on (S34: the stack took most of the
+     height and the house was drawn small); the stack's rows scroll past that, as the design has them. */
+  min-height: max(280px, min(50%, 100% - var(--stack-least)));
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: var(--looks-w) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-16);
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
 
 .studio[data-side='both'] .upper {
-  grid-template-columns: 300px minmax(0, 1fr) 356px;
+  grid-template-columns: var(--looks-w) minmax(0, 1fr) 356px;
   min-height: max(280px, min(60%, 100% - var(--stack-least)));
   flex: 0 0 auto;
   height: max(280px, min(60%, 100% - var(--stack-least)));

@@ -2438,6 +2438,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       // S38 (FX2): a look on the house that a newer look covers everywhere is "On, hidden under …" in Looks, never
       // "On the house now" (the busy site has one: its house says which, by hidden_by).
       await within(page, 'Looks says a look covered everywhere is hidden', page.locator('[data-panel="looks"] [data-look]', { hasText: /On, hidden under / }).first().waitFor());
+      // S34, S47 (FX2): with twelve looks on, the house and Looks keep half the studio, and Looks is wider than 300 px.
+      const band = await page.evaluate(() => {
+        const st = document.querySelector('[data-studio]').getBoundingClientRect();
+        const looks = document.querySelector('[data-panel="looks"]').getBoundingClientRect();
+        const stack = document.querySelector('[data-stack]').getBoundingClientRect();
+        return { share: (stack.top - st.top) / st.height, looks: looks.width };
+      });
+      assert.ok(band.share >= 0.49 && band.looks > 300, `the house's band and Looks: ${JSON.stringify(band)}`);
       // S26 (FX2): the filter chips are one Tab stop, the chosen chip, and the arrows move along them.
       const chipStops = await page.evaluate(() => [...document.querySelectorAll('[data-panel="looks"] [role="group"] button')].filter((b) => b.tabIndex >= 0).map((b) => b.textContent));
       assert.equal(chipStops.length, 1, `one chip is a Tab stop: ${JSON.stringify(chipStops)}`);
