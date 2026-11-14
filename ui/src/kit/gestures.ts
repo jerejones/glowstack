@@ -18,10 +18,7 @@
 //   - a click with no pointer behind it, trusted (detail 0): the activation
 //     of the key that makes one, an Enter going down or a Space coming up,
 //     when that was the last key event; otherwise it has no origin;
-//   - a click a script or a library makes while a key's down is being
-//     handled (React Aria's menu item, which clicks itself on Enter's
-//     down): that key's gesture, as a click a key makes is that key's;
-//   - a pointer's click (detail 1 or more), and any other click a script or a
+//   - a pointer's click (detail 1 or more), and any click a script or a
 //     library makes (React Aria's fallback after a press): no gesture yet.
 //     The control it lands on matches it to the one pointer sequence that
 //     ended on that control last, or drops it;
@@ -106,8 +103,6 @@ export interface Gestures {
   pointerLift(pointerId: number): void;
   keyDown(key: string, repeat: boolean): void;
   keyUp(key: string): void;
-  /** A key's down has been handled (the window heard it last): a script's click from now on is not that key's. */
-  keyHandled(): void;
   /** Focus entered a text field. */
   focusText(): void;
   click(trusted: boolean, detail: number): void;
@@ -142,7 +137,6 @@ export function createGestures(): Gestures {
   const voided = new WeakSet<Gesture>(); // pointer gestures a blur or a system cancel ended: no permit, ever
   const keys = new Map<string, Gesture>(); // each key's latest gesture
   let lastKey: { g: Gesture; key: string; up: boolean } | null = null;
-  let keying: Gesture | null = null; // the key whose down is being handled now
   let current: Gesture | null = null;
 
   const begin = (kind: Gesture['kind'], primary?: boolean): Gesture => ({ n: ++started, kind, ...(primary === undefined ? {} : { primary }) });
@@ -180,7 +174,6 @@ export function createGestures(): Gestures {
       pressed.add(g);
       current = g;
       lastKey = null;
-      keying = null;
     },
     pointerMove(pointerId) {
       const g = pointers.get(pointerId);
@@ -207,16 +200,11 @@ export function createGestures(): Gestures {
       if (!repeat || !g) keys.set(key, (g = begin('key')));
       current = g;
       lastKey = { g, key, up: false };
-      keying = g;
-    },
-    keyHandled() {
-      keying = null;
     },
     keyUp(key) {
       const g = keys.get(key) ?? begin('key');
       current = g;
       lastKey = { g, key, up: true };
-      keying = null;
     },
     focusText() {
       current = begin('focus');
@@ -225,8 +213,7 @@ export function createGestures(): Gestures {
       if (trusted && detail === 0) {
         const k = lastKey;
         current = k && ((k.key === 'Enter' && !k.up) || (k.key === ' ' && k.up)) ? k.g : begin('none');
-      } else if (!trusted && keying) current = keying; // made by the handling of a key's down: that key's
-      else current = UNMATCHED; // a pointer's, or a script's: the control it lands on matches it
+      } else current = UNMATCHED; // a pointer's, or a script's: the control it lands on matches it
     },
     seen(inert) {
       return { inert, since: started, mine: new WeakSet(), barred: new WeakSet(), held: new Set(), ended: null, spent: new WeakSet(), refused: false };
@@ -303,7 +290,6 @@ export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: E
   const cancel = (e: Event) => g.pointerCancel(f(e).pointerId ?? 0);
   const keyDown = (e: Event) => g.keyDown(f(e).key ?? '', f(e).repeat ?? false);
   const keyUp = (e: Event) => g.keyUp(f(e).key ?? '');
-  const keyHandled = () => g.keyHandled();
   const focusIn = (e: Event) => {
     if (textField(e.target)) g.focusText();
   };
@@ -318,7 +304,6 @@ export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: E
   doc.addEventListener('focusin', focusIn, capture);
   doc.addEventListener('click', click, capture);
   win.addEventListener('blur', blur);
-  win.addEventListener('keydown', keyHandled); // bubbling, last: the down's handlers have all run
   return () => {
     doc.removeEventListener('pointerdown', down, capture);
     doc.removeEventListener('pointermove', move, capture);
@@ -329,6 +314,5 @@ export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: E
     doc.removeEventListener('focusin', focusIn, capture);
     doc.removeEventListener('click', click, capture);
     win.removeEventListener('blur', blur);
-    win.removeEventListener('keydown', keyHandled);
   };
 }
