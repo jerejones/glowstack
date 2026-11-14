@@ -187,6 +187,7 @@
 
 .bar {
   position: absolute;
+  z-index: 1; /* over the Sunset and Now lines, which run behind */
   top: calc(6px + var(--lane) * 32px);
   left: calc(var(--from) * 100%);
   width: max(24px, calc((var(--to) - var(--from)) * 100%));
@@ -296,6 +297,7 @@
   top: 28px;
   bottom: 0;
   left: calc(var(--names) + (100% - var(--names)) * var(--at));
+  z-index: 0;
   pointer-events: none;
 }
 
