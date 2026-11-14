@@ -1,0 +1,159 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Wiring view at a desk (d-view-wiring): the top line, two houses side
+ * by side from 1280 px (stacked under it), the key that wraps, the cards. */
+.frame {
+  align-items: start;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-20);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+}
+
+.title {
+  margin: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--h-chip);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+  color: var(--on-chosen);
+  font-weight: var(--weight-semibold);
+}
+
+.question {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--t2);
+  text-align: end;
+}
+
+.houses {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-16);
+}
+
+@media (min-width: 1280px) {
+  .houses {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.side {
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px solid var(--line2); /* not text: the picture's panel edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  min-width: 0;
+}
+
+.sideName {
+  display: block;
+  margin-bottom: var(--space-8);
+}
+
+.legend {
+  padding: 0 var(--space-12);
+}
+
+.label {
+  margin: 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.controller {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line2); /* not text: the card's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  color: var(--t2);
+  text-align: start;
+}
+
+.controller[data-hovered] {
+  background: var(--s2);
+}
+
+.controller[aria-pressed='true'] {
+  border-color: var(--t2); /* not text: the chosen card's firmer edge */
+  background: var(--s2);
+}
+
+.controller[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.cTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+}
+
+.state {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.feeds {
+  overflow-wrap: anywhere;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-12);
+  border: 1px solid var(--line2); /* not text: the card's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+}
+
+.cardName {
+  margin: 0;
+  color: var(--t1);
+}
+
+.cardIdle {
+  margin: 0;
+}

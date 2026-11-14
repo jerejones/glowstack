@@ -4702,6 +4702,52 @@ states.
   currents to 10 mA, so the topic is published only when a figure a
   person reads changes.
 
+### The Workshop: Health and Wiring (WP15: W1, W4, W2a, W2b)
+
+The owner's tools, on the phone (a tab) and at a desk (pages beside the
+Workshop's side list). `ui/src/workshop/`: `health.ts` and
+`views/wiring.ts` are pure (their words, figures and orders, each with a
+node test); the screens draw them.
+
+- **WP15.1. Health is watched only while shown.** `api/topics.ts` keeps who
+  wants a Workshop topic; while any screen does, the socket's watch is the
+  default topics and it, and when the last lets go the store drops it
+  (`store.drop`), so a later visit never shows old figures as now. The
+  server rereads health only for watchers (E5.7), so a phone on Tonight
+  costs nothing.
+- **WP15.2. Never dark.** The words come from `health.ts`, whose test
+  reads every line a stopped controller gets and fails on "dark".
+- **WP15.3. The one command is a note.** "Expected to be off" sends
+  `controller.mark_off` (E5.5) as a completed press (listed in
+  `tools/senders.ts`); it switches nothing and reaches no controller.
+  "Hide owner tools on this phone" is this device's own setting.
+- **WP15.4. The tab follows the device.** `app/device.ts`'s `tabsFor`;
+  settings are read at first use, so `?tools=` kept from the address by
+  `keepTools` holds on the load that carries it (it did not before).
+- **WP15.5. The renderer's view mode** (`house.setInk`, `house.setSide`,
+  added; nothing changed): in view mode frames are ignored and every light
+  is painted its strip's ink (`frame.ts`, `inkColors`); a not-wired strip's
+  dashes take its ink. `HouseStage` with `show="view"` asks the feed for
+  no frames, takes an `overlay` placed by `project()` on every camera
+  event, a `legend` in place of the strip states' key, and gives
+  `position(pixel)` to the screen. The back of the house is the site's
+  camera turned half round its target (`camera.ts`, `behind`).
+- **WP15.6. Controllers' colors and numbers.** Tokens `--wire-1` to
+  `--wire-10`, pairwise at least 8 apart in OKLab ×100 in four kinds of
+  vision (`views/colors.test.ts` recomputes it from `tokens.css`). A
+  controller's number is its place among the config's real controllers.
+- **WP15.7. What feeds a strip.** The site document's controllers carry
+  `outputs` (WLED's number, start and count, in the controller's own
+  indices), additive. A strip's data comes in at its lowest controller
+  index, its `first` global id.
+- **WP15.8. The house in a view has its own row of the key table**
+  (`studio/keys.ts`, `view`): arrows walk the strips, the strip the
+  keyboard is on counts as pointed at, Enter keeps it and never widens,
+  Escape lets go and then ends the walk, Ctrl and an arrow turn the
+  picture, and no key changes anything (Ctrl Z, Ctrl K and Space are the
+  page's own). `workshop/views/useViewKeys.ts` is the view page's
+  dispatcher over that row.
+
 ### Places kept by the app (slice E7)
 
 The places overlay, `places.yaml` in the data folder (`config.Places`;

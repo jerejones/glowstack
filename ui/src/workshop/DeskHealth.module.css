@@ -1,0 +1,331 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Health at a desk (d-health): needs at the top, the signal picture (a
+ * line from Glowstack to each controller's row), the key, the strips no
+ * controller feeds, and three tiles for the whole house. Labels keep 12 px
+ * from a panel's edge (W4). */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+}
+
+.loading,
+.stale {
+  margin: 0;
+  color: var(--t2);
+}
+
+.stale {
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  border-radius: var(--radius-14);
+  background: var(--bad-bg);
+  color: var(--t1);
+}
+
+.needs ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.signals {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: start;
+}
+
+.source {
+  position: sticky;
+  top: var(--space-20);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: 48px;
+  padding: var(--space-16) var(--space-12);
+  border: 1px solid var(--line2); /* not text: the source's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  color: var(--t1);
+  text-align: center;
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.columns,
+.rowHead {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) minmax(150px, 1.3fr) minmax(120px, 1fr) minmax(110px, 0.9fr) 18px;
+  gap: var(--space-16);
+  align-items: center;
+}
+
+.columns {
+  padding: 0 var(--space-16) 0 calc(36px + var(--space-16));
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row and the stub of the line that reaches it from the trunk at the left. */
+.signal {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding: var(--space-4) 0;
+}
+
+.stub {
+  position: relative;
+  border-left: 2px solid var(--line2); /* not text: the trunk */
+}
+
+.signal:first-child .stub {
+  border-left-color: transparent;
+}
+
+.stub::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 0;
+  height: 34px;
+  border-left: 2px solid var(--line2); /* not text: the trunk down to this row */
+}
+
+.signal:first-child .stub::before {
+  top: 32px;
+  height: 0;
+}
+
+.stub::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 33px;
+  border-top: 2px dashed var(--edge); /* not text: a quiet line, idle or powered off */
+}
+
+.signal[data-state='lighting'] .stub::after {
+  border-top: 2px solid var(--real); /* not text: a line carrying light */
+}
+
+.signal[data-state='not_answering'] .stub::after {
+  border-top-color: var(--warn);
+}
+
+.signal:last-child .stub {
+  border-left-color: transparent;
+}
+
+.row {
+  min-width: 0;
+  border: 1px solid var(--line2); /* not text: the row's edge */
+  border-radius: var(--radius-14);
+  background: var(--s1);
+}
+
+.open {
+  background: var(--s2);
+}
+
+.rowHead {
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-10) var(--space-16);
+  border-radius: var(--radius-14);
+  text-align: start;
+  color: var(--t1);
+}
+
+.rowHead[data-hovered] {
+  background: var(--s2);
+}
+
+.rowHead[data-focus-visible],
+.seeIt[data-focus-visible],
+.unassigned[data-focus-visible],
+.tile[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.cName,
+.cPower,
+.cStrips {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  color: var(--t1);
+}
+
+.cState {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.stateWords {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.chevron {
+  color: var(--t2);
+}
+
+.rowBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-4) var(--space-16) var(--space-16);
+}
+
+.seeIt {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-16);
+  border: 1px solid var(--edge); /* not text: the outlined button's edge */
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.seeIt[data-hovered] {
+  background: var(--s3);
+}
+
+.bar {
+  display: flex;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+}
+
+.hatched {
+  background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, var(--s3) 2px 5px);
+}
+
+.fill {
+  width: var(--share);
+  background: var(--real);
+}
+
+.held {
+  background: var(--warn);
+}
+
+.key {
+  padding-left: calc(36px + var(--space-16));
+}
+
+.key li {
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+}
+
+.none {
+  margin: 0;
+  color: var(--t2);
+}
+
+.unassigned {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin-left: 36px;
+  min-height: var(--h-btn-md);
+  padding: var(--space-8) var(--space-16);
+  border: 1px dashed var(--hatch-line); /* not text: strips no controller feeds, dashed as on the house */
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.unassigned .name {
+  flex: 1;
+}
+
+.unassigned[data-hovered] {
+  background: var(--s2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-16);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line2); /* not text: the tile's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.tile[data-hovered] {
+  background: var(--s2);
+}
+
+.hour {
+  height: 14px;
+}
+
+.tileHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.figure {
+  color: var(--t2);
+}
+
+.tileList {
+  max-width: 880px;
+  border: 1px solid var(--line2); /* not text: the list's panel edge */
+  border-radius: var(--radius-20);
+  overflow: hidden;
+  background: var(--bg);
+}

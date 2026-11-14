@@ -24,7 +24,7 @@
 
 .tab {
   flex: 0 1 96px;
-  min-width: 64px;
+  min-width: 0;
   min-height: 50px;
   display: flex;
   flex-direction: column;
@@ -41,6 +41,11 @@
 }
 
 .label {
+  /* Three tabs at 320 px and 200% text (review 1, S3): a caption wraps inside its own tab, by syllable
+     ("Work-shop"), rather than run into the next one; the text keeps its size. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   font-family: var(--text);
   font-weight: var(--weight-semibold);
   font-size: var(--type-cap-size);
@@ -92,4 +97,12 @@
   border-radius: var(--radius-pill);
   background: var(--warn);
   border: 2px solid var(--bg); /* not text: lifts the dot off the icon */
+}
+
+/* A narrow column: the bar's sides give the tabs their room first. */
+@media (max-width: 359px) {
+  .bar {
+    gap: var(--space-4);
+    padding-inline: var(--space-8);
+  }
 }

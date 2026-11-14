@@ -113,3 +113,17 @@ export function thinning(pitchPx: number, minPx: number): number {
   while (s * pitchPx < minPx && s < 1024) s *= 2;
   return s;
 }
+
+/**
+ * behind is a pose from the other side of the house (a view's back yard,
+ * W2a): the same eye's direction turned half round about the vertical,
+ * looking at the middle of box and standing back as far as fits box on a
+ * screen of that aspect (review 1, S2: a turned eye kept the front's
+ * distance and target, and cut the house off).
+ */
+export function behind(p: Pose, box: Box, aspect: number): Pose {
+  const dir = norm([p.to[0] - p.from[0], p.to[1] - p.from[1], p.from[2] - p.to[2]]);
+  const to = center(box);
+  const d = fitDistance(box, to, dir, p.fov, aspect);
+  return { from: [to[0] + dir[0] * d, to[1] + dir[1] * d, to[2] + dir[2] * d], to, fov: p.fov };
+}

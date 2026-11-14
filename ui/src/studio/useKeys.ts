@@ -33,6 +33,7 @@ export function factsOf(el: Element | null): FocusFacts | null {
     role: el.getAttribute('role'),
     contentEditable: h.isContentEditable,
     house: el.tagName === 'CANVAS' && el.closest('[data-house]') !== null,
+    view: el.tagName === 'CANVAS' && el.closest('[data-show="view"]') !== null,
     // An open menu, popover or dialog: the innermost thing, which has its own keys.
     inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
     bar: el.closest('[data-command-bar]') !== null,
@@ -47,7 +48,7 @@ export function whereNow(): Where {
 }
 
 /** keyOf names a key event as the table does, or null for a key it gives no meaning. */
-function keyOf(e: KeyboardEvent): Key | null {
+export function keyOf(e: KeyboardEvent): Key | null {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key === 'Enter' && ctrl && !e.altKey) return 'CtrlEnter';
   if (e.key === 'Enter' && !ctrl && !e.altKey && !e.shiftKey) return 'Enter';

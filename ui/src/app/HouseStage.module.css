@@ -92,7 +92,7 @@
 
 /* What a screen draws on the house (the studio's travel handles): over the canvas, exactly; it takes no pointer
    itself, so a press beside what is drawn on it reaches the picture and turns it. */
-.overlay {
+.handles {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -281,4 +281,18 @@
 .count {
   flex: none;
   color: var(--t2);
+}
+
+/* A view's overlay (W2a): marks and words over the picture, placed by the camera. It takes no pointer, so a
+ * tap goes to the house underneath. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.withOverlay {
+  position: relative;
+  min-width: 0;
 }

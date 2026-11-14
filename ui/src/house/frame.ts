@@ -66,3 +66,35 @@ export function litStrips(colors: Uint8Array, strip: Uint16Array, strips: number
   }
   return out;
 }
+
+/** A strip's ink in a Workshop view: its color (0 to 255 each), dimmed or not; null draws it as having no answer. */
+export interface Ink {
+  rgb: readonly [number, number, number];
+  dim: boolean;
+}
+
+/** How much a dimmed ink keeps: the strips of a controller not chosen. */
+export const DIM = 0.3;
+
+/** inkOf is a strip's ink as it is drawn: its color, dimmed when asked, or null. */
+export function inkOf(ink: Ink | null | undefined): [number, number, number] | null {
+  if (!ink) return null;
+  const k = ink.dim ? DIM : 1;
+  return [Math.round(ink.rgb[0] * k), Math.round(ink.rgb[1] * k), Math.round(ink.rgb[2] * k)];
+}
+
+const NONE = [0, 0, 0] as const;
+
+/**
+ * inkColors paints every light in its strip's ink (a Workshop view: no
+ * frame is drawn, the view's answer is). A light on no strip, or on a strip
+ * with no ink, is 0: drawn as off. Strips are by index in the site.
+ */
+export function inkColors(colors: Uint8Array, strip: Uint16Array, inks: readonly (Ink | null)[]): void {
+  const drawn = inks.map(inkOf);
+  for (let i = 0; i < strip.length; i++) {
+    const s = strip[i]!;
+    const c = s === NO_STRIP ? null : (drawn[s] ?? null);
+    colors.set(c ?? NONE, i * 3);
+  }
+}

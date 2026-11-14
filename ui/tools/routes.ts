@@ -39,7 +39,7 @@
 // Beside the table's rows: /?tools=off and /device?tools=off (the hidden
 // owner tools, decision O1), and one unknown path (the not-found screen).
 
-import { ROUTES, VIEWS, fill, type Route } from '../src/app/routes.ts';
+import { ROUTES, TILE_NAMES, VIEWS, fill, type Route } from '../src/app/routes.ts';
 
 /** What the lister reads from a running instance, every name already filled in (normalize). */
 export interface Sources {
@@ -57,6 +57,12 @@ export interface Sources {
    * amber line with every dimmer it has (scripts/dev.sh --dark).
    */
   everything?: string | undefined;
+  /**
+   * The controller that feeds the most strips: Health's Controllers detail
+   * is also visited with its row open (WP15 review 1, M4), so an open
+   * row's names and links are measured.
+   */
+  controller?: string | undefined;
 }
 
 /** The id the look routes use when nothing is on: not on, so the screen is "that look has ended". */
@@ -83,10 +89,11 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
   if (kind === 'place') return [need(longest(src.places), 'place').id];
   if (kind === 'strip') return [need(longest(src.strips), 'strip').id];
   if (kind === 'view') return [...VIEWS];
+  // Health's four details are one screen with four lists (W1): each is listed, since each draws its own rows.
+  if (kind === 'tile') return Object.keys(TILE_NAMES);
   if (kind === 'id') {
     if (name === 'look') return [longest(src.looks)?.id ?? NO_LOOK];
     if (name === 'show') return [src.shows[0]?.id ?? NO_SHOW];
-    if (name === 'tile') return ['power'];
     if (name === 'pixel') return [String(src.light ?? 0)];
   }
   throw new Error(`routes: no source for :${name} (${kind ?? 'no kind'}) in route "${route.name}"; add one to ui/tools/routes.ts`);
@@ -145,6 +152,8 @@ export function concretePaths(src: Sources): string[] {
       }
     }
   }
+  // An open row: Health's Controllers with the busiest controller's row open (its strips' names and links).
+  if (src.controller) out.push(`workshop/health/controllers?row=${encodeURIComponent(src.controller)}`);
   out.splice(1, 0, '?tools=off');
   out.push(UNKNOWN);
   return [...new Set(out)];
@@ -157,7 +166,7 @@ export function concretePaths(src: Sources): string[] {
  */
 interface Named { id: string; name?: string | null }
 export interface Raw {
-  site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null; everything?: string | null };
+  site: { places?: Named[] | null; strips?: (Named & { first?: number })[] | null; everything?: string | null; controllers?: { id: string; unassigned?: boolean; strips?: number[] | null }[] | null };
   layers: { layers?: { id: string; preset?: string | null }[] | null };
   presets: { presets?: Named[] | null };
   effects: { effects?: (Named & { show?: boolean })[] | null };
@@ -167,6 +176,13 @@ export interface Raw {
 function lightOfLongest(strips: readonly (Named & { first?: number })[]): { light?: number } {
   const s = longest(strips.map((x) => ({ ...x, name: shown(x).name })));
   return typeof s?.first === 'number' ? { light: s.first } : {};
+}
+
+/** mostStrips is the controller (not a stand-in) that feeds the most strips; on a tie, the first. */
+function mostStrips(cs: readonly { id: string; unassigned?: boolean; strips?: number[] | null }[]): { controller?: string } {
+  let best: { id: string; n: number } | null = null;
+  for (const c of cs) if (!c.unassigned && (c.strips?.length ?? 0) > (best?.n ?? 0)) best = { id: c.id, n: c.strips?.length ?? 0 };
+  return best ? { controller: best.id } : {};
 }
 
 /** shown is what the app would call an entry: its name, or its id when it has none. */
@@ -184,6 +200,7 @@ export function normalize(raw: Raw): Sources {
     shows: (raw.effects.effects ?? []).filter((e) => e.show).map(shown),
     ...lightOfLongest(raw.site.strips ?? []),
     ...(raw.site.everything ? { everything: raw.site.everything } : {}),
+    ...mostStrips(raw.site.controllers ?? []),
   };
 }
 

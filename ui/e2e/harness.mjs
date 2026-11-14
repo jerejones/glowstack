@@ -136,28 +136,51 @@ async function freeBlock(n) {
 const release = (port, n) => unclaim((port - 20000) / n);
 
 /**
- * fakesUp resolves once every fake the site starts answers on its port:
- * the site's controllers (stand-ins have none), less those the flags
- * skip, each named in a "fake WLED" line and taking connections there. It
- * fails if fakewled exits first.
+ * fakesUp resolves once every fake fakewled starts answers on its port:
+ * each named in a "fake WLED" line before its "fakes started" line (the
+ * site's controllers, less those the flags skip), and taking connections
+ * there. It is awaited before Glowstack starts, so Glowstack's first check
+ * of its controllers finds every fake that is meant to answer listening
+ * (WP15 review 1, M3); a skipped one stays absent.
+ *
+ * It ends, one way or the other, and leaves nothing behind (review 2, S1):
+ * it fails when fakewled exits first, and when deadline ms pass without
+ * every fake ready, saying what it was waiting for; either way its polling
+ * stops, so a failed start never keeps the test process alive.
  */
-async function fakesUp(url, fake, flags, said) {
-  const skip = new Set(flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(',')));
-  const site = await (await fetch(url + '/api/ui/v1/site')).json();
-  const want = site.controllers.filter((c) => !c.unassigned && !skip.has(c.id)).map((c) => c.id);
-  const exited = new Promise((_, fail) => fake.once('exit', (code) => fail(new Error(`fakewled exited ${code}:\n${said()}`))));
+export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
+  let done = false;
+  let poll = null;
+  let late = null;
+  let waiting = 'the "fakes started" line';
+  const exited = new Promise((_, fail) => fake.once('exit', (code) => fail(new Error(`fakewled exited ${code} while the harness waited for ${waiting}:\n${said()}`))));
   exited.catch(() => {});
+  const overdue = new Promise((_, fail) => {
+    late = setTimeout(() => fail(new Error(`fakewled was not ready after ${deadline / 1000} s: the harness was waiting for ${waiting}:\n${said()}`)), deadline);
+  });
   const listens = async (port) => new Promise((ok) => {
     const s = net.connect(port, '127.0.0.1').once('connect', () => { s.destroy(); ok(true); }).once('error', () => ok(false));
   });
   const up = (async () => {
-    for (;;) {
-      const at = new Map([...said().matchAll(/msg="fake WLED" name=(\S+) listen=127\.0\.0\.1:(\d+)/g)].map((m) => [m[1], Number(m[2])]));
-      if (want.every((id) => at.has(id)) && (await Promise.all(want.map((id) => listens(at.get(id))))).every(Boolean)) return;
-      await new Promise((ok) => setTimeout(ok, 20));
+    while (!done) {
+      const log = said();
+      if (log.includes('msg="fakes started"')) {
+        const ports = [...log.matchAll(/msg="fake WLED" name=\S+ listen=127\.0\.0\.1:(\d+)/g)].map((m) => Number(m[1]));
+        const ready = await Promise.all(ports.map(listens));
+        if (ready.every(Boolean)) return;
+        waiting = `the fakes on ports ${ports.filter((_, i) => !ready[i]).join(', ')} to take connections`;
+      }
+      if (done) return;
+      await new Promise((ok) => { poll = setTimeout(ok, 20); });
     }
   })();
-  await Promise.race([up, exited]);
+  try {
+    await Promise.race([up, exited, overdue]);
+  } finally {
+    done = true;
+    clearTimeout(poll);
+    clearTimeout(late);
+  }
 }
 
 /**
@@ -177,7 +200,9 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // unless the test measures frames (house, GL): a server rendering the large
   // site's looks at its configured 40 costs eight times the CPU, and so does
   // every page drawing the house from that stream.
-  const { bin, fakes = false, fps = TEST_FPS } = opts;
+  // stopped: controllers whose fakes are never started (the Workshop's job O1: a controller that does not
+  // answer from Glowstack's first check, so no test waits for the minute between checks).
+  const { bin, fakes = false, fps = TEST_FPS, stopped = [] } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
   // listens there (the same port again) instead of on a free one.
@@ -187,13 +212,15 @@ export async function startGlowstack(site = SITE, opts = {}) {
   let fake = null;
   let base = null;
   let fakeLog = '';
-  let fakeFlags = [];
   let onExit = null;
   if (fakes) {
     base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
-    const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
-    fakeFlags = flags;
+    let flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
+    if (stopped.length > 0) {
+      const skip = flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(','));
+      flags = [...flags.filter((f) => !f.startsWith('--skip=') && !f.startsWith('--stoppable=')), `--skip=${[...skip, ...stopped].join(',')}`];
+    }
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
     fake.stderr.on('data', (chunk) => (fakeLog += chunk));
     const b = base;
@@ -202,25 +229,50 @@ export async function startGlowstack(site = SITE, opts = {}) {
     process.once('exit', onExit);
     out = ['--loopback', String(base)];
   }
-  const child = spawn(bin ?? binary(), [
+  // A start that fails leaves nothing behind (review 2, S1): what it started is stopped, its ports and
+  // its folder given back, before the failure is reported.
+  let child = null;
+  let orphan = null;
+  const unwind = async () => {
+    for (const p of [child, fake]) {
+      if (p && p.exitCode === null && p.signalCode === null) {
+        const done = new Promise((ok) => p.once('exit', ok));
+        p.kill('SIGKILL');
+        await done;
+      }
+    }
+    if (base !== null) release(base, 64);
+    if (onExit) process.off('exit', onExit);
+    if (orphan) process.off('exit', orphan);
+    rmSync(tmp, { recursive: true, force: true });
+  };
+  let log = '';
+  let url;
+  try {
+  // The fakes listen before Glowstack starts: its first check of its controllers (then one a minute)
+  // finds each that is meant to answer, and a test reads them from its first frame (review 1, M3).
+  if (fake) await fakesUp(fake, () => fakeLog);
+  child = spawn(bin ?? binary(), [
     '--config', join(site, 'config'), '--data', data,
     '--http', opts.addr ?? '127.0.0.1:0', ...out, '--wled-bind', 'off', '--fps', String(fps),
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   // Never outlive the test run, even when it is killed mid-way.
-  const orphan = () => child.kill('SIGKILL');
+  const proc = child;
+  orphan = () => proc.kill('SIGKILL');
   process.once('exit', orphan);
-  let log = '';
-  const url = await new Promise((ok, fail) => {
+  url = await new Promise((ok, fail) => {
     const timer = setTimeout(() => fail(new Error('glowstack did not start:\n' + log)), 30_000);
-    child.stderr.on('data', (chunk) => {
+    proc.stderr.on('data', (chunk) => {
       log += chunk;
       const m = /msg="http listening" addr=(\S+)/.exec(log);
       if (m) { clearTimeout(timer); ok('http://' + m[1]); }
     });
-    child.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
+    proc.on('exit', (code) => { clearTimeout(timer); fail(new Error(`glowstack exited ${code}:\n${log}`)); });
   });
-  // The server sends to the fakes from its first frame, and a test reads them: neither before they listen.
-  if (fake) await fakesUp(url, fake, fakeFlags, () => fakeLog);
+  } catch (err) {
+    await unwind();
+    throw err;
+  }
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((ok) => child.once('exit', ok));
