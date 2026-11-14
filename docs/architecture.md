@@ -5713,8 +5713,8 @@ layer owns.
   only by `show.discard` (an end: it names the version shown, records
   its mark even with no draft, and is a step of the editor's undo), the
   session's end or a restart. The editor's undo is one list per session,
-  across every show, each step naming its show and its draft before
-  (`show.undo` names the list's version); undoing the change that made a
+  across every show, each step naming its show and its draft before;
+  what an editor offers from it is E9a.5's. Undoing the change that made a
   draft leaves none, unless it was saved since. Every show is drawn and
   checked as the session has it (`asHad`, over the library with the
   session's drafts in place): the rehearsal, the seek, the views
@@ -5801,6 +5801,70 @@ layer owns.
   picture (`api.Strips.StripLight`), cached; a show inside the show, the
   first color of each of its cues. It is in the mine topic beside the
   cue.
+- **E9a.5. The editor's Undo offers what the editor is working on;
+  Redo** (package E-show; decision 35, with decision 33). Code:
+  `uiapi/editundo.go`. Every step has an id from a counter that only
+  goes up (`stepIDs`, for the whole start, as draft versions); a save as
+  new moves a step to the new show and it keeps its id. An editor's root
+  is the show it was opened for (the first of the trail); its scope is the
+  root and every show inside it at any depth, over the overlay.
+  `offerOf(cfg, editing, root, list)` is the one function that says what
+  Undo or Redo offers there: the newest entry of the list whose show is
+  in the scope, with what applying it would leave and, when that can't
+  be applied, why. Two things are checked on the result before anything
+  is staged, reading only the shows' graph (a draft that can't be drawn
+  yet vetoes nothing): a show put inside itself (`contains`, naming the
+  show to open) and a draft brought back past the cap (`too_many`, the
+  cap's words). A refusal changes nothing, keeps the entry and never
+  skips to an older one. The mine topic publishes, for every root with
+  something to offer, `editing.offers[root] {undo, redo}`, each
+  `{step, show, name, text, saved, refused}`; a root with nothing is
+  absent. The root is the screen's to name, since looking at a show sends
+  nothing (decision 28): publishing every root's offer keeps the server
+  free of any record of which show a screen has open and survives a
+  reconnect with no message. It is one `offerPass` per change of the
+  editing or the library (cached with the views): the library and the
+  overlay built once, a scope walk per root, each entry's offer worked out
+  once whichever roots offer it, and its loop check made on the pass's own
+  overlay with one show put in place (about 9 ms and 0.7 MB for 512 shows
+  with 16 drafts of 50 steps, `BenchmarkAstraOffers`). `show.undo {within,
+  step}` and `show.redo {within, step}` compute the offer for `within`
+  again and refuse `changed` unless it is `step`; `apply` is the one path
+  that puts a snapshot back, for both: an undo removes that one step,
+  wherever it is, and keeps what it replaced (with whether a draft was
+  there) as a redo entry; a redo puts that back and returns the step to
+  the undo list with a new id. The offer was checked on one reading of
+  the library, so the private commit puts it in place only while that is
+  still the published config, holding the config's read lock across the
+  check and the store (`App.WhileConfig`, `run.libRead`); a library write
+  or reload in between refuses it `changed`, recording nothing and
+  keeping the entry. That lock is the one the frame path reads its view
+  under (`RenderFrame` copies the view under `rlockConfig`), and a
+  publication queued behind the commit's read lock holds later frame
+  reads until the commit lets go. So what runs inside `WhileConfig` is
+  memory work only: comparing a pointer, registering marks, swapping the
+  staged values in. Nothing slower ever goes inside it: no build, no
+  file, no wait on another lock or goroutine. A redo of a discard is an end, as the discard was: it
+  records the show's mark. An undo is not an end (decision 32, item 3), so
+  a change pressed before an undo that left no draft, arriving after it,
+  is done and is a step of its own. A step keeps what kind of change it
+  was (`editOp`: the kind, the cue's or act's key, the settings), and its
+  words are worked out when it is offered, from the two states it goes
+  between: an undo's from what it will leave (its snapshot, or the
+  library's show as it is now when it leaves no draft) to what is there,
+  a redo's from
+  what is there to what it puts back (33's addendum), names read from the
+  states, so a save as new that renamed the show is said as it is. Any change of the screen's that is not an undo or a redo
+  (an edit of any show, a discard, a save that writes) clears the redo
+  list; a save keeps the undo list and marks each step of a show it wrote
+  `saved` (past the save). The cap is per show (50 steps of each). A
+  step's words say what was done (`editWords`, a table, in the form of
+  F5a.12b's labels): "comets
+  moved", "Act Opening added", "Changes thrown away", the show left out
+  for the screen to say. Going, for the editor on main until FX4: the
+  old `show.undo {expect}` (the newest step of the whole list, through the
+  same function with every show in scope) and `mine.editing.undo`,
+  `undo_show`.
 - **E9b.1. Kept in a file of its own.** `shows.saved.yaml` in the data
   folder, loaded strictly as `places.yaml` is (E7.1) and written as it is
   (E7.2, decision 16): one replace, whose last steps are the command's
