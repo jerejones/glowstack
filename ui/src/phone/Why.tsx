@@ -31,6 +31,9 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from '../app/claim.ts';
 import { outlineOf, WhyPath } from '../app/WhyPath.tsx';
+import { placeStrips, STRIP_STATE, whyHeading } from '../app/why.ts';
+import { pathTo } from '../app/routes.ts';
+import { Gone } from './settings/Frame.tsx';
 import { LOOK_GONE, whyTitle } from '../app/page.ts';
 import { useSite } from '../app/useSite.ts';
 import styles from './Why.module.css';
@@ -38,12 +41,12 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 const SAY = {
-  goneWhy: 'It ended or was taken off, so there is nothing to explain. Tonight shows what is on now.',
+  itsStrips: 'Its strips',
   failed: "The light path couldn't be read. It will be read again when the house changes.",
 };
 
-export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: string | undefined }) {
-  const query = look !== undefined ? `look=${encodeURIComponent(look)}` : `strip=${encodeURIComponent(strip ?? '')}`;
+export function WhyScreen({ look, strip, place }: { look?: string | undefined; strip?: string | undefined; place?: string | undefined }) {
+  const query = look !== undefined ? `look=${encodeURIComponent(look)}` : place !== undefined ? `place=${encodeURIComponent(place)}` : `strip=${encodeURIComponent(strip ?? '')}`;
   const house = useTopic('house');
   // A look the house topic no longer has is gone: nothing to ask.
   const gone = look !== undefined && house !== undefined && !(house.looks ?? []).some((l) => l.id === look);
@@ -61,24 +64,21 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
       alive = false;
     };
   }, [fonts, got.kind]);
-  useTitle(got.kind === 'ok' ? whyTitle(got.why.name) : got.kind === 'gone' ? LOOK_GONE : null);
+  useTitle(got.kind === 'ok' ? whyHeading(got.why.name, got.why.shows) : got.kind === 'gone' ? LOOK_GONE : null);
   const close = (
     <div className={cx(styles.top)}>
       <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
     </div>
   );
-  if (got.kind === 'gone' || got.kind === 'failed') {
+  // A look no longer on is said by the one screen every look's screen uses for it (FX1, D23).
+  if (got.kind === 'gone') return <Gone />;
+  if (got.kind === 'failed') {
     return (
       <div className={cx(styles.screen)}>
         {close}
         <div className={cx(styles.body)}>
-          <Heading className={cx(text.d2, styles.title)}>{got.kind === 'gone' ? LOOK_GONE : WORDS.whyTitle}</Heading>
-          <p className={cx(text.b, styles.sub)}>{got.kind === 'gone' ? SAY.goneWhy : SAY.failed}</p>
-          {got.kind === 'gone' && (
-            <Link to="" className={cx(text.b, styles.back)}>
-              {WORDS.goTo('phone')}
-            </Link>
-          )}
+          <Heading className={cx(text.d2, styles.title)}>{WORDS.whyTitle}</Heading>
+          <p className={cx(text.b, styles.sub)}>{SAY.failed}</p>
         </div>
       </div>
     );
@@ -87,6 +87,8 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
   // screen says it is checking, and draws no path.
   const w = got.kind === 'ok' ? got.why : null;
   const outline = outlineOf(w, site?.strips);
+  const placeDoc = place !== undefined ? site?.places?.find((p) => p.id === place) : undefined;
+  const strips = w && placeDoc ? placeStrips((placeDoc.strips ?? []).flatMap((i) => (site?.strips?.[i] ? [site.strips[i]] : [])), w) : null;
   // The house is drawn from the start, so nothing under it moves when the path arrives.
   return (
     <div className={cx(styles.screen)}>
@@ -101,11 +103,31 @@ export function WhyScreen({ look, strip }: { look?: string | undefined; strip?: 
         </div>
       ) : (
         <div className={cx(styles.body)} aria-busy={fonts ? undefined : true}>
-          <Heading className={cx(text.d2, styles.title)}>{whyTitle(w.name)}</Heading>
+          <Heading className={cx(text.d2, styles.title)}>{whyHeading(w.name, w.shows)}</Heading>
           <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
             {w.says}
           </p>
           <WhyPath why={w} />
+          {/* A place is answered for: its strips counted by state, each named (FX1, D18). */}
+          {strips && (
+            <section className={cx(styles.strips)} aria-label={SAY.itsStrips} data-place-strips>
+              <h2 className={cx(text.h, styles.stripsTitle)}>{strips.line}</h2>
+              <ul className={cx(styles.stripList)}>
+                {strips.rows.map((r) => (
+                  <li key={r.id} className={cx(styles.stripRow)} data-state={r.state}>
+                    {r.state === 'lit' ? (
+                      <span className={cx(text.b)}>{r.name}</span>
+                    ) : (
+                      <Link to={pathTo('why-strip', { strip: r.id })} className={cx(text.b, styles.stripLink)}>
+                        {r.name}
+                      </Link>
+                    )}
+                    <span className={cx(text.m, styles.stripState)}>{STRIP_STATE[r.state]}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
     </div>

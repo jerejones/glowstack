@@ -65,6 +65,7 @@ import { WORDS } from '../app/tryWords.ts';
 import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
 import { useSeed } from '../app/useSeed.ts';
+import { SeedQuestion } from '../app/SeedQuestion.tsx';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from '../app/tryon.ts';
 import { useSite } from '../app/useSite.ts';
@@ -267,6 +268,8 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
           <Menu
             label={WORDS.moreFor(look.name)}
             title={look.name}
+            trigger="save"
+            words={WORDS.saveWord}
             actions={[
               ...(saved ? [{ id: 'replace', label: WORDS.saveChangesTo(saved.name), says: WORDS.saveChangesSays }] : []),
               { id: 'new', label: WORDS.saveAsLook, says: WORDS.saveAsLookSays },
@@ -471,6 +474,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   return (
     <div className={styles.screen} data-sentences={looks.length}>
       {top}
+      {seed.ask && <SeedQuestion ask={seed.ask} trying={looks.map((l) => l.name)} />}
       {/* Three or more sentences scroll under the house: it stays in view above them. */}
       <div className={cx(styles.frame, looks.length >= 3 && styles.pinned)} data-held={held || undefined}>
         <div className={styles.label}>{held ? <p className={cx(text.m, styles.nowLabel)}>{WORDS.whatsOnNow}</p> : <ContextLine cool />}</div>

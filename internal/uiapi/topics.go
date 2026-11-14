@@ -171,6 +171,11 @@ func (u *ui) houseDetail() (House, []lookPath) {
 	path := u.pathNow(g)
 	h.Version = path.ver.String()
 	paths := make([]lookPath, len(h.Looks))
+	shows := make([]shownLook, len(h.Looks))
+	for i := range h.Looks {
+		shows[i] = shownLook{id: h.Looks[i].ID, lights: cover[i].lights, covers: h.Looks[i].SeeThrough.Mode == "off"}
+	}
+	h.Places = placeShows(site, len(v.Layout.Pixels), shows)
 	for i := range h.Looks {
 		hl, c := &h.Looks[i], cover[i]
 		lm := win.Look(path.ver, layers[i], c.lights)
@@ -190,6 +195,9 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl.Showing = claim.Showing(lm)
 		hl.Cells, hl.Covered = g.lights.cells(c.lights, lm)
 		hl.NotShowing = path.notShowing(paths[i])
+		if hl.NotShowing == nil {
+			hl.CantLight = path.cantLight(paths[i])
+		}
 	}
 	return h, paths
 }

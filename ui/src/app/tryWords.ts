@@ -8,10 +8,26 @@
 // first screen (the first-load budget, F1b). A word another screen says
 // belongs in ../words.ts.
 
-import { WORDS as SHARED } from '../words.ts';
+import { count, WORDS as SHARED } from '../words.ts';
 import { joinNames } from '../app/placeLine.ts';
 
+/**
+ * seedAskWords is what a link to try a look says when a try-on with work in
+ * it is open (FX1, D3): "This link asks for Ember glow on Porch. You are
+ * trying on Tide breath, shown below.", and its two ways on.
+ */
+export function seedAskWords(look: string, place: string | null, trying: readonly string[]): { line: string; add: string; keep: string } {
+  const asked = place ? `${look} on ${place}` : look;
+  return {
+    line: `This link asks for ${asked}. You are trying on ${joinNames(trying)}, shown below.`,
+    add: `Try ${look} with ${trying.length === 1 ? 'it' : 'them'}`,
+    keep: trying.length === 1 ? 'Keep it as it is' : 'Keep them as they are',
+  };
+}
+
 export const WORDS = {
+  /** The word on the sentence's own menu, which saves it: told apart from Put on's "…" (FX1, D22). */
+  saveWord: 'Save',
   ...SHARED,
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",
   nothingToUndo: 'Nothing to undo',
@@ -27,10 +43,10 @@ export const WORDS = {
   dropSentence: (name: string) => `Take ${name} out of the try-on`,
   goesOnTopOfAbove: (before: readonly string[], place: string) => `Goes on top of ${joinNames(before)} from this try-on, and of what is on ${place}.`,
   tryAnother: 'Try another look with it',
-  tryOnFull: (n: number) => `A try-on holds ${n} looks at most.`,
+  tryOnFull: (n: number) => `A try-on holds ${count(n)} looks at most.`,
   putAllOn: (n: number) => `Put all ${n} on the house`,
   putAllOnPractice: (n: number) => `Put all ${n} on (practice)`,
-  putAllOnNamed: (name: string, names: readonly string[]) => `Put ${names.length} looks on the house: ${names.join(', ')}`,
+  putAllOnNamed: (name: string, names: readonly string[]) => `Put ${count(names.length)} looks on the house: ${names.join(', ')}`,
   putAllOnTop: 'Put them on top',
   putAllOnOnly: 'Put them on, and take everything else off',
   itsSettings: 'Its settings',
@@ -91,6 +107,7 @@ export const WORDS = {
   /** Undo (the build's plan, P3b): the kit's quiet button, "Undo: {what}". */
 
   undoWhat: (what: string) => `Undo: ${what}`,
+  undone: (what: string) => `Undone: ${what}`,
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */

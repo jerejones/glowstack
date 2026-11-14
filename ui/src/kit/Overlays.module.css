@@ -27,6 +27,12 @@
   color: var(--t2);
 }
 
+/* The menu's own box never draws a ring: focus is shown on the item that has it, with the item's shape (FX1, D24). */
+.popover:focus,
+.popover:focus-visible {
+  outline: none;
+}
+
 .menu {
   display: flex;
   flex-direction: column;

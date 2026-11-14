@@ -9,6 +9,7 @@
 
 import type { Why } from '../api/types.gen.ts';
 import type { Claim } from './claim.ts';
+import { count } from '../words.ts';
 
 /**
  * flowTo is the step the warm line flows down to on the light path: all of
@@ -27,14 +28,17 @@ export function flowTo(w: Pick<Why, 'shows' | 'first'>, steps: number): number {
 export type PlaceLine =
   | { kind: 'none' }
   | { kind: 'checking' }
-  | { kind: 'part' | 'dark' | 'unknown'; says: string; version: string; why: { strip: string; asks: 'dark' | 'unknown' } | null };
+  | { kind: 'part' | 'dark' | 'unknown'; says: string; version: string; why: { strip: string; asks: 'dark' | 'unknown' } | null; warn: boolean };
+
+/** The causes that are unexpectedly wrong, said in amber (FX1, D20); a place off on purpose, dimmed or not wired yet is said plainly. */
+const UNEXPECTED = new Set(['not_answering', 'not_sent', 'power', 'repair', 'replace']);
 
 /**
  * placeLine is that line from the claim: "Checking…" while there is no
  * answer for the house as it is; nothing when all of it is lit; else the
  * server's sentence (Why.says), with the light path of a strip that is
  * dark (asked "Why is this dark?"), or of one whose light is not known
- * ("Why is this not known?").
+ * (asked why it is not showing).
  */
 export function placeLine(claim: Claim): PlaceLine {
   if (claim.kind !== 'ok') return { kind: 'checking' };
@@ -42,5 +46,62 @@ export function placeLine(claim: Claim): PlaceLine {
   if (w.shows === 'all') return { kind: 'none' };
   const strip = w.dark_strips?.[0] ?? w.unknown_strips?.[0] ?? null;
   const kind = w.shows === 'none' ? 'dark' : w.shows;
-  return { kind, says: w.says, version: w.version, why: strip ? { strip, asks: w.shows === 'unknown' ? 'unknown' : 'dark' } : null };
+  const warn = (w.steps ?? []).some((st) => st.status === 'blocking' && UNEXPECTED.has(st.cause));
+  return { kind, says: w.says, version: w.version, why: strip ? { strip, asks: w.shows === 'unknown' ? 'unknown' : 'dark' } : null, warn };
+}
+
+/**
+ * whyHeading is the light path's heading, true of its subject's state
+ * (FX1, D11): a lit thing is not asked why it is dark, a partly lit one is
+ * asked about its part, and one whose light is not known says so.
+ */
+export function whyHeading(name: string, shows: Why['shows']): string {
+  switch (shows) {
+    case 'all':
+      return `${name} is lit`;
+    case 'part':
+      return `Why is part of ${name} dark?`;
+    case 'unknown':
+      return `What ${name} shows is not known`;
+  }
+  return `Why is ${name} dark?`;
+}
+
+/** The words for a strip's state on a place's light path, one phrase for one state (FX1, D11). */
+export const STRIP_STATE = {
+  not_wired: 'Not wired yet',
+  repair: 'Needs repair',
+  replace: 'To be replaced',
+  dark: 'Dark',
+  unknown: 'Not known',
+  lit: 'Lit',
+} as const;
+
+export type StripState = keyof typeof STRIP_STATE;
+
+/**
+ * placeStrips is a place's strips on its light path (FX1, D18): each by
+ * name with its state (a strip's own condition first, then what the
+ * server measured: dark, not known, else lit), and a line counting them by
+ * state, "8 of its 8 strips: not wired yet", or "Of its 8 strips: 3 not
+ * wired yet, 5 lit". Empty for a place of one strip or none.
+ */
+export function placeStrips(
+  strips: readonly { id: string; name: string; condition: string }[],
+  w: Pick<Why, 'dark_strips' | 'unknown_strips'>,
+): { rows: { id: string; name: string; state: StripState }[]; line: string } | null {
+  if (strips.length < 2) return null;
+  const dark = new Set(w.dark_strips ?? []);
+  const unknown = new Set(w.unknown_strips ?? []);
+  const rows = strips.map((s) => {
+    const state: StripState = s.condition === 'not_wired' || s.condition === 'repair' || s.condition === 'replace' ? s.condition : dark.has(s.id) ? 'dark' : unknown.has(s.id) ? 'unknown' : 'lit';
+    return { id: s.id, name: s.name, state };
+  });
+  const order: StripState[] = ['not_wired', 'repair', 'replace', 'dark', 'unknown', 'lit'];
+  const counts = order.map((k) => [k, rows.filter((r) => r.state === k).length] as const).filter(([, n]) => n > 0);
+  const only = counts.length === 1 ? counts[0] : undefined;
+  const line = only
+    ? `${count(only[1])} of its ${count(rows.length)} strips: ${STRIP_STATE[only[0]].toLowerCase()}`
+    : `Of its ${count(rows.length)} strips: ${counts.map(([k, n]) => `${count(n)} ${STRIP_STATE[k].toLowerCase()}`).join(', ')}`;
+  return { rows, line };
 }

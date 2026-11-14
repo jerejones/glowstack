@@ -25,6 +25,7 @@ import type { Site } from '../../api/types.gen.ts';
 import type { Claim } from '../../app/claim.ts';
 import type { Ink } from '../../house/frame.ts';
 import type { ControllerHealth, Health, State } from '../health.ts';
+import { count } from '../../words.ts';
 
 /** How many controller colors there are; past that they repeat, and the number tells them apart. */
 export const WIRE_COLORS = 10;
@@ -140,7 +141,7 @@ export function stripName(site: Site, strip: number): string {
   return same.length > 1 ? `${s.name} ${same.findIndex(([, i]) => i === strip) + 1}` : s.name;
 }
 
-const n = (x: number) => x.toLocaleString('en-US');
+const n = (x: number) => count(x);
 const CONDITION: Readonly<Record<SiteStrip['condition'], string>> = { working: 'working', not_wired: 'not wired yet', repair: 'needs repair', replace: 'to be replaced' };
 
 /** placeOf is a strip's place and zone in words: the smallest named place that holds it and is not the strip itself, then its zone. */
@@ -174,7 +175,7 @@ export function showingNowLine(s: Pick<SiteStrip, 'condition'>, claim: Claim, ct
   if (ctl?.light_unknown || w.shows === 'unknown') return { label, value: 'Light state unknown', ...(says ? { more: says } : {}) };
   if (w.shows === 'none') return { label, value: 'None of its lights is lit', ...(says ? { more: says } : {}) };
   const top = (w.looks ?? []).find((l) => l.shows === 'all' || l.shows === 'part');
-  const lit = `${n(w.lit)} of ${n(w.lights)} lights lit`;
+  const lit = `${count(w.lit)} of ${count(w.lights)} lights lit`;
   return { label, value: top ? `${top.name} · ${lit}` : lit, ...(says ? { more: says } : {}) };
 }
 

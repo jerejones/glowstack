@@ -16,6 +16,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
+  min-height: calc(var(--hit-phone) + var(--space-16)); /* Undo's one line comes and goes without moving anything (FX1, D9) */
   padding: var(--space-12) var(--space-16) var(--space-4);
 }
 
@@ -96,12 +97,13 @@
   align-items: center;
   gap: var(--space-8);
   min-height: var(--hit-phone);
-  color: var(--warn);
-  text-decoration: none;
+  color: var(--t1);
+  text-decoration: underline; /* a link, never the look of a warning (FX1, D34) */
+  text-underline-offset: 3px;
 }
 
 .why[data-hovered] {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .why[data-focus-visible] {
@@ -217,7 +219,8 @@
   outline-offset: var(--focus-offset);
 }
 
-/* What is measured of a dark place, in amber, before the way to its light path. */
+/* What is measured of a dark place when something is unexpectedly wrong (a controller, the power limit, a strip to
+   mend), in amber, before the way to its light path; a place off on purpose is said in the text tone (FX1, D20). */
 .darkLine {
   margin: 0;
   color: var(--warn);
@@ -227,4 +230,10 @@
 /* The part of a place's screen that owns its actions (decision 31's addendum): its own subject, no box of its own. */
 .actions {
   display: contents;
+}
+
+/* When it ends, beside its name, as Tonight's card says it (FX1, D12). */
+.sampleLeft {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
 }

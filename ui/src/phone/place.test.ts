@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutPlace, lightAt, sample, tapped } from './place.ts';
+import { aboutPlace, hereWords, lightAt, sample, tapped } from './place.ts';
 import type { Strip } from '../api/types.gen.ts';
 
 const look = (id: string, spans: [number, number][], mode: 'off' | 'mixes' = 'off') => ({
@@ -60,6 +60,15 @@ test('a light by its number along a strip, either way round', () => {
 });
 
 test('the line under a place', () => {
-  assert.equal(aboutPlace({ lights: 1041, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,041 lights · part of Porch');
+  assert.equal(aboutPlace({ lights: 1290, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,290 lights · part of Porch');
   assert.equal(aboutPlace({ lights: 5, strips: ['a', 'b', 'c'], zone: null }), '3 strips · 5 lights');
+});
+
+test('a look\'s line on a place: underneath only when hidden there, and the counts said once (FX1, D28, D29)', () => {
+  const part = { shows: 'part', text: 'Shows on 1,250 of its 2,040 lights here.' };
+  assert.equal(hereWords(1, 'hidden', { shows: 'none', text: 'Hidden here under the looks above.' }, false), 'Underneath · Hidden here under the looks above.');
+  assert.equal(hereWords(1, 'through', { shows: 'all', text: 'Shows here.' }, false), 'Shows here.', 'a look shown through one above is not "underneath"');
+  assert.equal(hereWords(0, 'showing', part, true), 'Shows on part of it here.', 'the place says the counts: the look does not again');
+  assert.equal(hereWords(0, 'showing', part, false), 'Shows on 1,250 of its 2,040 lights here.');
+  assert.equal(hereWords(0, 'showing', null, false), 'Checking…');
 });

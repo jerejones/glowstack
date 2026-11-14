@@ -166,6 +166,8 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
     'src/styles/base.css :focus:not(:focus-visible)': 'a mouse or touch focus: no ring',
     'src/kit/Overlays.module.css .menu': 'the menu is the container; its items draw the ring',
     'src/kit/Overlays.module.css .item': 'the item draws its ring on [data-focus-visible] below',
+    'src/kit/Overlays.module.css .popover:focus, .popover:focus-visible': 'the menu\'s box: its focused item draws the ring, with the item\'s shape (FX1, D24)',
+    'src/phone/TryOn.module.css .hold:focus-visible:not([data-focus-visible])': 'a touch React Aria knows is not the keyboard: [data-focus-visible] draws the keyboard\'s ring (FX1, D36)',
     'src/kit/Overlays.module.css .modal': 'the dialog is the container; its title and buttons take focus',
     'src/kit/Overlays.module.css .dialog': 'the dialog is the container; its title and buttons take focus',
     'src/kit/Sheet.module.css .title:focus': 'the sheet\'s title takes focus as it opens; it is not a control',

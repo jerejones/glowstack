@@ -24,7 +24,8 @@
 // place without pointing is the list of places, a named control (later
 // screens); the canvas's label says what it is.
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { keyBreaks } from './keyRows.ts';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
 import { feed, takes, type FeedShow } from '../api/feed.ts';
@@ -648,12 +649,16 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
               {legend}
             </div>
           ) : (
-          <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
-            {key.map((k) => (
-              <li key={k} className={cx(text.m, styles.entry)}>
-                <KeyMark entry={k} />
-                {WORDS.keys[k]}
-              </li>
+          <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone)} aria-label={WORDS.key} hidden={!drawn}>
+            {key.map((k, i) => (
+              <Fragment key={k}>
+                {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
+                {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+                <li className={cx(text.m, styles.entry)}>
+                  <KeyMark entry={k} />
+                  {WORDS.keys[k]}
+                </li>
+              </Fragment>
             ))}
           </ul>
           )}
