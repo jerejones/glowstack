@@ -18,7 +18,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, glowctlBin, goto, playwright, startGlowstack } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
@@ -40,8 +40,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
     await gs?.stop();
   });
 
-  async function open(opts, path) {
+  async function open(opts, path, { clock = false } = {}) {
     const ctx = await browser.newContext(opts);
+    if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -50,7 +51,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   }
 
   test('O1 on the phone: the Workshop tab, the card, the stopped controller first with what is known, never dark; the mark is a note', { skip }, async () => {
-    const { page, ctx, errors } = await open(PHONE, '');
+    const { page, ctx, errors } = await open(PHONE, '', { clock: true });
     try {
       // W1: the tab appears (a new phone shows the owner's tools).
       const tabs = page.getByRole('navigation', { name: 'Tabs' }).getByRole('link');
@@ -77,9 +78,24 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
       // The mark: a note. Switched on, the controller reads "Powered off · expected" and leaves Needs you; switched off again, as it was.
       const sw = row.getByRole('switch', { name: 'Expected to be off' });
-      await sw.click();
+      // While its note is unanswered the switch says it is waiting, as the kit's waiting button does (React Aria's
+      // pending state: aria-disabled and data-pending), even once the topic shows the mark: a press then is refused
+      // by a switch that says why it waits, never dropped by one that looks ready (K2c part 1).
+      const marking = await commandAnswer(page, 'controller.mark_off', { hold: true });
+      const waiting = await paused(page, async () => {
+        await sw.click();
+        await marking.arrived;
+        await within(page, 'the mark shown by the topic, its answer held', page.locator('[data-row="awning"] [role="switch"][aria-checked="true"]').waitFor());
+        const says = await page.locator('[data-row="awning"] [role="switch"]').evaluate((e) => ({ disabled: e.getAttribute('aria-disabled'), pending: e.hasAttribute('data-pending') }));
+        await marking.release();
+        return says;
+      }, { live: true });
+      assert.deepEqual(waiting, { disabled: 'true', pending: true }, 'the switch says it is waiting while its note is unanswered');
       await page.locator('[data-row="awning"]', { hasText: 'Powered off · expected' }).waitFor();
-      await page.locator('[data-row="awning"] [role="switch"][aria-checked="true"]').waitFor();
+      // The second press waits for the switch to say it can be pressed: the health topic shows the mark before the
+      // command's answer settles, and until then the switch is waiting (busy: aria-disabled, data-pending, the kit's
+      // pending state), and a press on it is refused (E-private's landing run: the topic, not the switch, was read).
+      await page.locator('[data-row="awning"] [role="switch"][aria-checked="true"]:not([aria-disabled="true"]):not([data-pending])').waitFor();
       await page.locator('[data-row="awning"] [role="switch"]').click();
       await page.locator('[data-row="awning"]', { hasText: 'Not answering for' }).waitFor();
       assert.deepEqual(errors, []);
@@ -226,6 +242,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const stripRow = row.locator(`[data-strip="${working}"]`);
       await stripRow.locator('button').click();
       // What the server's light path says for it: unknown, with its reason; nothing said to be sent (review 2, M1).
+      // Read once the path has settled: just after a change to the site (O1's mark, set and cleared, on this server)
+      // it says Checking… because the house changed since it was last measured, and then what it found (K2c part
+      // 1's landing run read it in that moment). The wait is bounded and names what it waited for.
+      await within(page, "awning's strip card settled on what the light path found", stripRow.getByText('Light state unknown').waitFor());
       const words = await stripRow.innerText();
       assert.match(words, /Showing now\nLight state unknown\nWhat it shows is not known: Glowstack can't reach the controller\./);
       assert.doesNotMatch(words, /sending it/);

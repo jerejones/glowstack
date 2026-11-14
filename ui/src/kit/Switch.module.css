@@ -56,6 +56,15 @@
   transition: background-color var(--dur-step);
 }
 
+/* Waiting for what it asked (busy): the pending look, as a waiting button's, until its answer */
+.switch[data-pending] {
+  cursor: progress;
+}
+
+.switch[data-pending]::after {
+  background: var(--t3);
+}
+
 /* The thumb: at the left when off, at the right and dark when on */
 .switch::after {
   content: '';
