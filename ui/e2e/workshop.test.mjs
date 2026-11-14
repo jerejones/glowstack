@@ -34,6 +34,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { REORDER } from '../src/workshop/places.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -389,11 +390,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // of Shed ridge's grip is live (down, moved over Shed eave, the landing line drawn) when another screen swaps the
   // Shed's last two columns: the list is drawn again from the server, and the release sends nothing (the order is
   // the other hand's, Shed ridge where it was).
-  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip: skip || 'the reorder is not offered until K2d lands (review 1, M4; places.ts, REORDER)' }, async () => {
+  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip }, async () => {
     const other = await open(DESK, 'workshop/places');
     const places = await open(DESK, 'workshop/places');
     try {
       const { page } = places;
+      if (!REORDER) {
+        // Until K2d lands the page offers no reorder (review 1, M4): no grip, nothing to drag. With K2d, REORDER is
+        // turned on and the read below runs.
+        await within(page, 'the Shed’s columns', page.locator('[data-row="zone:shed/shed-ridge"]').waitFor());
+        assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
+        return;
+      }
       const order = () => page.locator('[data-move-row="zone:shed/columns"]').evaluateAll((els) => els.map((e) => e.dataset.place));
       await within(page, 'the Shed’s columns', page.locator('[data-grip="shed-ridge"]').waitFor());
       const before = await order();
