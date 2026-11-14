@@ -51,9 +51,11 @@ type commandMemory interface {
 	recall(s *session, id string, seq uint64) (commandRecord, recallState)
 	// take is recall for a command about to be done (WP17 review 3, M2):
 	// an id unknown is taken until release is called, once its record is
-	// kept and published or it was refused. A second sending of an id
-	// being done waits for that one and is answered as it was (or, when
-	// that one was refused, is done itself); a different command with it
+	// kept and published or it was refused; and so is an id recorded but
+	// not yet published, until its finalizer publishes it or fails to
+	// (review 4, M2b). A second sending of an id being done or finalized
+	// waits for that one and is answered as it was (or, when that one was
+	// refused or its publication failed, does it or finalizes it itself); a different command with it
 	// is recalled as one that was, and is refused as a reuse. Nothing is
 	// held while it waits: the one it waits for is a command of the same
 	// name (a digest names it), and an ending command never waits on
@@ -103,7 +105,13 @@ func (m sessionMemory) take(s *session, id string, seq uint64, digest string) (c
 			continue
 		}
 		rec, state := m.recallLocked(s, id, seq)
-		if state != unknown {
+		// An id unknown is taken to be done; one recorded but not yet
+		// published (not final), to be finalized (WP17 review 4, M2b): a
+		// second sending meanwhile waits for the one finalizer and is
+		// answered with what it published, never publishing again and
+		// replacing it. A publication that failed is let go of, and the
+		// next sending finalizes it.
+		if state != unknown && (state != recalled || rec.final || rec.digest != digest) {
 			m.t.mu.Unlock()
 			return rec, state, func() {}
 		}
@@ -114,7 +122,7 @@ func (m sessionMemory) take(s *session, id string, seq uint64, digest string) (c
 		s.running[id] = r
 		m.t.mu.Unlock()
 		var once sync.Once
-		return rec, unknown, func() {
+		return rec, state, func() {
 			once.Do(func() {
 				m.t.mu.Lock()
 				delete(s.running, id)

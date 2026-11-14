@@ -429,3 +429,68 @@ func TestAStopFromBeforeItsSessionCameBackStopsNothing(t *testing.T) {
 		_, _ = r.cal().As(calibrate.Call{}).Stop()
 	}
 }
+
+// A Stop whose publication failed is recorded, and finalized once (WP17
+// review 4, M2b, the reviewer's schedule): its first sending answers
+// unconfirmed; a retry finalizes it, held at its publication; a second
+// retry meanwhile waits for that one finalizer, a Start by another screen
+// comes between, and both retries, and a replay after, answer the one
+// reply it published. The Stop was done once: the new light stays on.
+func TestAStopFinalizedOnceForConcurrentRetries(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	a, b := r.screen("Phone"), r.screen("Desk")
+	u := r.uiOf()
+	a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	q := a.req("stop")
+	fail := func(stage string) {
+		if stage == "published" {
+			panic("a publication that fails")
+		}
+	}
+	u.hooks.failAfterCommit.Store(&fail)
+	r.send("cal.stop", q, nil).refused(t, "unconfirmed")
+	at, release, waiting := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var n atomic.Int32
+	hold := func(stage string) {
+		if stage == "published" && n.Add(1) == 1 {
+			close(at)
+			<-release
+		}
+	}
+	var once sync.Once
+	waits := func() { once.Do(func() { close(waiting) }) }
+	u.hooks.failAfterCommit.Store(&hold)
+	u.hooks.idWaits.Store(&waits)
+	first := make(chan answer, 1)
+	go func() { first <- r.send("cal.stop", q, nil) }()
+	<-at
+	second := make(chan answer, 1)
+	go func() { second <- r.send("cal.stop", q, nil) }()
+	select {
+	case <-waiting:
+	case got := <-second:
+		close(release)
+		<-first
+		t.Fatalf("a second retry of a Stop being finalized answered %d %s without waiting for it", got.status, got.raw)
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the second retry neither waited nor answered")
+	}
+	b.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	close(release)
+	one, two := <-first, <-second
+	one.must(t)
+	two.must(t)
+	u.hooks.failAfterCommit.Store(nil)
+	u.hooks.idWaits.Store(nil)
+	again := r.send("cal.stop", q, nil)
+	again.must(t)
+	if !bytes.Equal(one.raw, two.raw) || !bytes.Equal(one.raw, again.raw) {
+		t.Errorf("one Stop's reply was published more than once:\n%s\n%s\n%s", one.raw, two.raw, again.raw)
+	}
+	if !r.cal().State().Lighting {
+		t.Error("the Stop's retries stopped the Start made since")
+	}
+	b.do("cal.stop", "", map[string]any{}).must(t)
+}
