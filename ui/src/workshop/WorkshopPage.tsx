@@ -76,7 +76,7 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
   if (name === 'calibrate' || name === 'calibrate-strips' || name === 'calibrate-problem' || name === 'calibrate-menu') {
     return (
       <Suspense fallback={<Shape kind="workshop" />}>
-        <DeskCalibrate title="Calibrate" match={match} />
+        <DeskCalibrate title={title} match={match} />
       </Suspense>
     );
   }
