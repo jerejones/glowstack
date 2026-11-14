@@ -25,6 +25,8 @@ export interface Paced<T> {
   stop(): void;
   /** flush sends a waiting value now, and nothing later (the screen is leaving with a gesture's value held). */
   flush(): void;
+  /** Whether a value is held back now. */
+  holding(): boolean;
 }
 
 export function paced<T>(send: (value: T) => void, o: PacedOptions = {}): Paced<T> {
@@ -65,6 +67,7 @@ export function paced<T>(send: (value: T) => void, o: PacedOptions = {}): Paced<
     if (timer !== null) cancel(timer);
     fire();
   };
+  f.holding = () => held !== null;
   f.stop = () => {
     if (timer !== null) cancel(timer);
     timer = null;

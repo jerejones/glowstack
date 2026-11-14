@@ -1,0 +1,428 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The rule that holds the one path for a gesture's values (decision 27 and
+// its addendum; WP6 reviews 3 and 4), run by style.ts beside the guard
+// rule over every script under src/ at once. It is for accidents, not for
+// someone trying to defeat it, but it must not be passable by an ordinary
+// way of writing code: it accepts a few forms, and any other form it
+// cannot read is a problem.
+//
+// (a) The transport is called by its own name. api/client.ts's act, press,
+//     pressAct and send, and api/commands.ts's newest, are imported by name
+//     from their own module and only ever called by that name: an import
+//     under another name, a namespace import, a re-export, or any use but
+//     a call (an alias, a value passed on) is a problem. newest is called
+//     only by api/sender.ts. Every call of a send function is made inside
+//     the arguments of createSender or useLive (the press the one sender
+//     sends), or is a completed action listed in COMPLETED_ACTIONS by its
+//     file, its command and the function it is called in.
+// (b) A completed action is not a gesture's. Its call is a problem when it
+//     lies in, or is reachable from, a gesture's handler: the arguments of
+//     the gesture owner's hooks and of press-and-repeat (createGesture,
+//     useHeldValue, createPressRepeat, usePressRepeat, usePointerDrag,
+//     useRangeInput, watchEnds), and the on… attributes of a gesture
+//     control (a component that calls one of those, takes an end, or draws
+//     one) or of a native element's pointer and touch events. Reachable
+//     follows names to what they are bound to, across files: a function's
+//     body, a const's initializer, an import to the declaration it names, a
+//     component's prop to every value given for it.
+// (c) A component that takes an end takes a cancel and passes it on. Its
+//     props' type is read through local and imported interfaces and type
+//     aliases (and Omit, Pick, Partial, Readonly and Required of one); a
+//     type it cannot read is a problem. Takes an end: onChangeEnd, or an
+//     onChange with a parameter named end or phase. Passes it on: the cancel
+//     it destructures (onChangeCancel, or onCancel) is given as a child's
+//     onChangeCancel or onCancel, put in an object under onChangeCancel,
+//     onCancel or cancel, or called; a mention is not enough. An element
+//     given an end is given a cancel, and not one that does nothing; an
+//     object with onChangeEnd has onChangeCancel; a drag's onEnd has onCancel.
+
+import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, tagName, textOf, unwrap, type Node, type Tree } from './ast.ts';
+
+/**
+ * The commands sent as a completed action, not a gesture, by file (under
+ * src/), command and the function the call is in, and what each is: one
+ * press, one completed command; a batch one press sends; a start from the
+ * route; the test hook. `*` is a command named by a value.
+ */
+export const COMPLETED_ACTIONS: Record<string, string> = {
+  'main.tsx * send': "the test hook: the end-to-end harness's own window.glowstack.send; no control sends through it",
+  'phone/Adjust.tsx tryon.start AdjustMenu': "a press: the menu's Try it on this screen first starts a try-on",
+  'phone/Adjust.tsx conflict.settle settle': 'a press: Keep theirs or Put mine back settles the conflict shown (decision 19)',
+  'phone/Adjust.tsx look.take_off takeOff': 'a press: Take off',
+  'phone/Adjust.tsx look.change StaysOnRows': "a press: one of Stays on's choices sets the look's lifetime",
+  'phone/CardControls.tsx looks.save save': "a press: the save dialog's Save keeps the look in Looks, and changes no light",
+  'phone/Place.tsx look.take_off takeOffHere': "a press: a place's Take off",
+  'phone/Place.tsx quick_light quickLight': "a press: one of a place's quick lights",
+  'phone/PlacePicker.tsx look.change choose': 'a press: a place chosen in the list moves the look (E6)',
+  'app/useSeed.ts tryon.start useSeed': 'a start from the route: the try-on the link names, once, as the screen opens',
+  'app/UndoButton.tsx undo go': 'a press: Undo undoes the step it names (decision 19)',
+  'phone/Why.tsx dimmer.set raise': "a batch one press sends: Why is it dark's raise sets each dimmer it names, one undo step",
+  'app/lock.ts tryon.change changeTryOn': "a press: a part of the try-on's sentence chosen (its look, its place, its time)",
+  'app/lock.ts dimmer.set raise': "a batch one press sends: the try-on's raise sets each dimmer it names, one undo step",
+  'app/lock.ts tryon.clear leave': "a press: the try-on's X drops it",
+  'app/putting.ts tryon.put_on putOn': 'a press: Put on (decision 19)',
+};
+
+/**
+ * Props types from outside src/ a component may take, by module and name,
+ * and why none takes an end. Any other type from outside src/ cannot be
+ * read here, and is a problem.
+ */
+export const LIBRARY_PROPS: Record<string, string> = {
+  'react-aria-components LinkProps': "react-aria's link: a press that navigates; it has no change and no end",
+};
+
+const CLIENT = 'src/api/client.ts';
+const COMMANDS = 'src/api/commands.ts';
+const SENDER = 'src/api/sender.ts';
+const SENDS = new Set(['act', 'press', 'pressAct', 'send']);
+const ENTRIES: Record<string, string> = { createSender: SENDER, useLive: 'src/app/useLive.ts' };
+const GESTURE_HOOKS = new Set(['createGesture', 'useHeldValue', 'createPressRepeat', 'usePressRepeat', 'usePointerDrag', 'useRangeInput', 'watchEnds']);
+const NATIVE_GESTURE = /^on(Pointer|Touch)/;
+const CANCELS = /^(onChangeCancel|onCancel)$/;
+const UTILITY = new Set(['Omit', 'Pick', 'Partial', 'Readonly', 'Required']);
+const K = SyntaxKind;
+
+/** resolve is the file under src/ an import names, relative to the file it is in, or null. */
+export function resolve(from: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  const parts = from.split('/').slice(0, -1);
+  for (const p of spec.split('/')) {
+    if (p === '..') parts.pop();
+    else if (p !== '.') parts.push(p);
+  }
+  return parts.join('/');
+}
+
+/** The declaration of a top-level name a file exports (a function, a const, an interface, a type alias), or null. */
+function exported(t: Tree, name: string): Node | null {
+  for (const st of list(t.sf, 'statements')) {
+    if ((st.kind === K.FunctionDeclaration || st.kind === K.InterfaceDeclaration || st.kind === K.TypeAliasDeclaration) && idText(field(st, 'name')) === name) return st;
+    if (st.kind === K.VariableStatement) for (const d of list(field(st, 'declarationList'), 'declarations')) if (idText(field(d, 'name')) === name) return d;
+  }
+  return null;
+}
+
+/** fnName is the name of the function a node is in: a function declared, a const or property bound to one, a method; null at the top. */
+export function fnName(n: Node): string | null {
+  for (const a of ancestors(n)) {
+    if (a.kind === K.FunctionDeclaration || a.kind === K.MethodDeclaration) return idText(field(a, 'name')) ?? keyName(field(a, 'name'));
+    if ((a.kind === K.ArrowFunction || a.kind === K.FunctionExpression) && a.parent) {
+      const p = a.parent;
+      if (p.kind === K.VariableDeclaration) return idText(field(p, 'name'));
+      if (p.kind === K.PropertyAssignment) return keyName(field(p, 'name'));
+    }
+  }
+  return null;
+}
+
+interface Region { file: string; node: Node }
+
+/**
+ * senderProblems reads every script at once (files: path under ui/ → its
+ * tree) and returns the problems, and the COMPLETED_ACTIONS keys it used.
+ */
+export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record<string, string> = COMPLETED_ACTIONS): { problems: string[]; used: Set<string> } {
+  const problems: string[] = [];
+  const used = new Set<string>();
+  const completed: { t: Tree; call: Node; key: string }[] = [];
+  const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
+  /** origin: what an identifier is bound to through its import: the file and the name it is exported as, or null when it is not imported from src/. */
+  const origin = (t: Tree, id: Node): { file: string; name: string; star: boolean } | null => {
+    const imp = t.importOf(id);
+    if (!imp) return null;
+    const file = resolve(t.file, imp.from);
+    return file ? { file, name: imp.name, star: imp.name === '*' } : null;
+  };
+  /** declOf: the declaration a name is bound to, here or in the src/ file it is imported from. */
+  const declOf = (t: Tree, id: Node): Region | null => {
+    const o = origin(t, id);
+    if (o) {
+      const other = files.get(o.file);
+      const d = other && !o.star ? exported(other, o.name) : null;
+      return d && other ? { file: other.file, node: d } : null;
+    }
+    const d = t.decl(id);
+    return d ? { file: t.file, node: d } : null;
+  };
+  /** callee: a call's callee as the name it is bound to (imported from src/, or declared in its file), or null. */
+  const callee = (t: Tree, call: Node): { file: string; name: string } | null => {
+    const c = unwrap(field(call, 'expression'));
+    if (c?.kind !== K.Identifier) return null;
+    const o = origin(t, c);
+    if (o) return { file: o.file, name: o.name };
+    return { file: t.file, name: idText(c)! };
+  };
+  const calls = (t: Tree) => t.all.filter((n) => n.kind === K.CallExpression);
+  const inside = (n: Node, r: Node) => n.pos >= r.pos && n.end <= r.end;
+
+  // (a) the transport, called by its own name
+  for (const t of files.values()) {
+    if (t.file === CLIENT || t.file === COMMANDS) continue;
+    for (const st of list(t.sf, 'statements')) {
+      const from = str(field(st, 'moduleSpecifier'));
+      const file = from ? resolve(t.file, from) : null;
+      if (file !== CLIENT && file !== COMMANDS) continue;
+      if (st.kind === K.ExportDeclaration) {
+        at(t, st, `a re-export of ${file}: the transport is imported by name where it is called, never passed on (decision 27)`);
+        continue;
+      }
+      const clause = field(st, 'importClause');
+      if (!clause || (clause as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+      if (field(clause, 'name')) at(t, st, `a default import of ${file}: import the transport by name`);
+      const bindings = field(clause, 'namedBindings');
+      if (bindings?.kind === K.NamespaceImport) {
+        at(t, st, `a namespace import of ${file}: import act, press, pressAct, send or newest by name, so each call is seen (decision 27)`);
+        continue;
+      }
+      for (const spec of list(bindings, 'elements')) {
+        if ((spec as unknown as { isTypeOnly?: boolean }).isTypeOnly) continue;
+        const name = idText(field(spec, 'propertyName')) ?? idText(field(spec, 'name'));
+        if (!name || !(SENDS.has(name) || name === 'newest')) continue;
+        if (field(spec, 'propertyName')) at(t, spec, `${name} imported as ${idText(field(spec, 'name'))}: import it by its own name (decision 27)`);
+      }
+    }
+    for (const id of t.all.filter((n) => n.kind === K.Identifier)) {
+      const o = origin(t, id);
+      if (!o || (o.file !== CLIENT && o.file !== COMMANDS) || !(SENDS.has(o.name) || o.name === 'newest')) continue;
+      if (id.parent?.kind === K.ImportSpecifier) continue;
+      const call = id.parent?.kind === K.CallExpression && unwrap(field(id.parent, 'expression')) === id ? id.parent : null;
+      if (o.name === 'newest') {
+        if (t.file === SENDER) continue; // the one sender makes the queue (its default)
+        at(t, id, call ? 'newest(): the queue is made only by the one sender (api/sender.ts, decision 27): send through createSender or useLive' : 'newest used other than called: the queue is made only by the one sender (api/sender.ts, decision 27)');
+        continue;
+      }
+      if (!call) {
+        at(t, id, `${o.name} used other than called by its name (an alias, a value passed on, an export): call it where the command is sent, so this rule sees each call (decision 27)`);
+        continue;
+      }
+      const inEntry = ancestors(call).some((a) => {
+        if (a.kind !== K.CallExpression) return false;
+        const c = callee(t, a);
+        return !!c && ENTRIES[c.name] === c.file && list(a, 'arguments').some((arg) => inside(call, arg));
+      });
+      if (inEntry) continue;
+      const command = str(list(call, 'arguments')[0]);
+      const fn = fnName(call) ?? '(top)';
+      const key = `${t.file.replace(/^src\//, '')} ${command ?? '*'} ${fn}`;
+      if (actions[key] === undefined) {
+        at(t, call, `${fn} sends ${command ?? 'a command named by a value'} with ${o.name}() outside the one sender: a gesture's values go through createSender or useLive (api/sender.ts, decision 27); a completed action is listed in COMPLETED_ACTIONS (tools/senders.ts) as '${key}', with what it is`);
+        continue;
+      }
+      used.add(key);
+      completed.push({ t, call, key });
+    }
+  }
+
+  // (c) the components that take an end, by their props' type
+  const takesEnd = new Map<string, boolean>(); // 'file name' → whether it takes an end
+  const TAKES_END = /\bonChangeEnd\??\s*:|\bonChange\??\s*:\s*\(?\s*\([^)]*\b(end|phase)\??\s*:/;
+  /** typeText: the props type's text, with the interfaces and aliases it names read where they are; null where one cannot be read. */
+  const typeText = (t: Tree, n: Node | undefined, seen = new Set<Node>()): string | null => {
+    const x = n;
+    if (!x) return '';
+    if (x.kind === K.TypeLiteral) return textOf(t, x);
+    if (x.kind === K.ParenthesizedType) return typeText(t, field(x, 'type'), seen);
+    if (x.kind === K.IntersectionType || x.kind === K.UnionType) {
+      const parts = list(x, 'types').map((p) => typeText(t, p, seen));
+      return parts.some((p) => p === null) ? null : parts.join('\n');
+    }
+    if (x.kind === K.TypeReference) {
+      const nameNode = field(x, 'typeName');
+      const name = idText(nameNode);
+      if (!name || !nameNode) return null;
+      if (UTILITY.has(name)) return typeText(t, list(x, 'typeArguments')[0], seen);
+      const imp = t.importOf(nameNode);
+      if (imp && LIBRARY_PROPS[`${imp.from} ${imp.name}`] !== undefined) return '';
+      const r = declOf(t, nameNode);
+      if (!r || seen.has(r.node)) return r ? '' : null;
+      seen.add(r.node);
+      const rt = files.get(r.file)!;
+      if (r.node.kind === K.TypeAliasDeclaration) return typeText(rt, field(r.node, 'type'), seen);
+      if (r.node.kind === K.InterfaceDeclaration) {
+        let out = list(r.node, 'members').map((m) => textOf(rt, m)).join('\n');
+        for (const h of list(r.node, 'heritageClauses')) {
+          for (const e of list(h, 'types')) {
+            const en = field(e, 'expression');
+            const d = en ? declOf(rt, en) : null;
+            if (!d) return null;
+            const more = d.node.kind === K.InterfaceDeclaration ? list(d.node, 'members').map((m) => textOf(files.get(d.file)!, m)).join('\n') : d.node.kind === K.TypeAliasDeclaration ? typeText(files.get(d.file)!, field(d.node, 'type'), seen) : null;
+            if (more === null) return null;
+            out += '\n' + more;
+          }
+        }
+        return out;
+      }
+      return null;
+    }
+    return null;
+  };
+  const components: { t: Tree; name: string; fn: Node }[] = [];
+  for (const t of files.values()) {
+    for (const st of list(t.sf, 'statements')) {
+      let name: string | null = null;
+      let fn: Node | undefined;
+      if (st.kind === K.FunctionDeclaration) {
+        name = idText(field(st, 'name'));
+        fn = st;
+      } else if (st.kind === K.VariableStatement) {
+        const d = list(field(st, 'declarationList'), 'declarations')[0];
+        name = idText(field(d, 'name'));
+        fn = unwrap(field(d, 'initializer'));
+      }
+      if (!name || !fn || !isFunction(fn)) continue;
+      components.push({ t, name, fn });
+      const props = list(fn, 'parameters')[0];
+      const pattern = field(props, 'name');
+      if (!props || pattern?.kind !== K.ObjectBindingPattern) continue; // not a component's props
+      const text = typeText(t, field(props, 'type'));
+      if (text === null) {
+        at(t, props, `${name}: its props' type cannot be read here (${field(props, 'type') ? textOf(t, field(props, 'type')!) : 'none written'}): write it as a type literal, or an interface or type alias declared in src/, so this rule can see whether it takes an end (decision 27)`);
+        continue;
+      }
+      if (!TAKES_END.test(text)) continue;
+      takesEnd.set(`${t.file} ${name}`, true);
+      const cancel = list(pattern, 'elements').find((b) => CANCELS.test(idText(field(b, 'propertyName')) ?? idText(field(b, 'name')) ?? ''));
+      if (!cancel) {
+        at(t, props, `${name} takes an end and no cancel: take onChangeCancel and pass it on, so an abandoned drag reaches the gesture's owner in the same task (decision 27)`);
+        continue;
+      }
+      const local = field(cancel, 'name');
+      const uses = t.all.filter((x) => x.kind === K.Identifier && x !== local && inside(x, fn) && t.decl(x) === cancel);
+      const delivers = uses.some((u) => {
+        const p = u.parent;
+        if (!p) return false;
+        if (p.kind === K.JsxExpression && p.parent?.kind === K.JsxAttribute) return CANCELS.test(textOf(t, field(p.parent, 'name')!));
+        if (p.kind === K.ShorthandPropertyAssignment) return CANCELS.test(idText(field(p, 'name')) ?? '');
+        if (p.kind === K.PropertyAssignment && field(p, 'initializer') === u) return /^(onChangeCancel|onCancel|cancel)$/.test(keyName(field(p, 'name')) ?? '');
+        if (p.kind === K.CallExpression && unwrap(field(p, 'expression')) === u) return true;
+        return false;
+      });
+      if (!delivers) at(t, cancel, `${name} takes ${idText(local)} and never passes it on: give it to the child that takes it (onChangeCancel={${idText(local)}}), or call it (decision 27)`);
+    }
+  }
+  const hasEndParam = (fn: Node | undefined) => isFunction(unwrap(fn)) && list(unwrap(fn), 'parameters').some((p) => /^(end|phase)$/.test(idText(field(p, 'name')) ?? ''));
+  const doesNothing = (e: Node | undefined) => {
+    const f = unwrap(e);
+    if (!f || !isFunction(f)) return false;
+    const body = field(f, 'body');
+    if (body?.kind === K.Block) return list(body, 'statements').length === 0;
+    const b = unwrap(body);
+    return b?.kind === K.UndefinedKeyword || idText(b) === 'undefined' || b?.kind === K.VoidExpression;
+  };
+  for (const t of files.values()) {
+    for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
+      const attrs = list(field(el, 'attributes'), 'properties').filter((a) => a.kind === K.JsxAttribute);
+      const named = (a: Node) => textOf(t, field(a, 'name')!);
+      const valueOf = (a: Node) => {
+        const i = field(a, 'initializer');
+        return i?.kind === K.JsxExpression ? field(i, 'expression') : undefined;
+      };
+      const end = attrs.find((a) => named(a) === 'onChangeEnd' || (named(a) === 'onChange' && hasEndParam(valueOf(a))));
+      if (!end) continue;
+      const cancel = attrs.find((a) => CANCELS.test(named(a)));
+      const v = cancel && valueOf(cancel);
+      if (!cancel || unwrap(v)?.kind === K.UndefinedKeyword || idText(v) === 'undefined') at(t, el, `<${tagName(t, el)}>: given an end (${named(end)}) and no cancel: give it onChangeCancel too, so an abandoned drag reaches the gesture's owner in the same task (decision 27)`);
+      else if (doesNothing(v)) at(t, el, `<${tagName(t, el)}>: given a cancel that does nothing: give it the gesture owner's cancel, or the cancel this component takes (decision 27)`);
+    }
+    for (const o of t.all.filter((x) => x.kind === K.ObjectLiteralExpression)) {
+      const keys = new Set(list(o, 'properties').map((p) => keyName(field(p, 'name'))).filter((k): k is string => k !== null));
+      if (keys.has('onChangeEnd') && !keys.has('onChangeCancel')) at(t, o, 'an object with onChangeEnd and no onChangeCancel: pass the cancel on beside the end (decision 27)');
+      if (keys.has('onEnd') && !keys.has('onCancel')) at(t, o, "a drag's handlers with onEnd and no onCancel: a cancelled drag must reach the gesture's owner (decision 27)");
+    }
+  }
+
+  // (b) the gesture's handlers, and what they reach
+  const compKey = (file: string, name: string) => `${file} ${name}`;
+  const byKey = new Map(components.map((c) => [compKey(c.t.file, c.name), c]));
+  const gestureComp = new Set<string>([...takesEnd.keys()]);
+  const tagOf = (t: Tree, el: Node): string | null => {
+    const tag = field(el, 'tagName');
+    if (tag?.kind !== K.Identifier) return null;
+    const o = origin(t, tag);
+    if (o) return compKey(o.file, o.name);
+    return compKey(t.file, idText(tag)!);
+  };
+  for (const c of components) if (calls(c.t).some((call) => inside(call, c.fn) && GESTURE_HOOKS.has(callee(c.t, call)?.name ?? ''))) gestureComp.add(compKey(c.t.file, c.name));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of components) {
+      const k = compKey(c.t.file, c.name);
+      if (gestureComp.has(k)) continue;
+      const draws = c.t.all.some((x) => (x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement) && inside(x, c.fn) && gestureComp.has(tagOf(c.t, x) ?? ''));
+      if (draws) {
+        gestureComp.add(k);
+        changed = true;
+      }
+    }
+  }
+  const seeds: Region[] = [];
+  for (const t of files.values()) {
+    for (const call of calls(t)) if (GESTURE_HOOKS.has(callee(t, call)?.name ?? '')) for (const a of list(call, 'arguments')) seeds.push({ file: t.file, node: a });
+    for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
+      const native = /^[a-z]/.test(tagName(t, el));
+      const gesture = !native && gestureComp.has(tagOf(t, el) ?? '');
+      for (const a of list(field(el, 'attributes'), 'properties')) {
+        if (a.kind !== K.JsxAttribute) continue;
+        const name = textOf(t, field(a, 'name')!);
+        if ((gesture && /^on[A-Z]/.test(name)) || (native && NATIVE_GESTURE.test(name))) {
+          const init = field(a, 'initializer');
+          if (init) seeds.push({ file: t.file, node: init });
+        }
+      }
+    }
+  }
+  // Follow names from each region to what they are bound to.
+  const reached: (Region & { seed: Region })[] = [];
+  const seen = new Set<Node>();
+  const propSites = (comp: string, prop: string): Region[] => {
+    const out: Region[] = [];
+    for (const t of files.values()) {
+      for (const el of t.all.filter((x) => x.kind === K.JsxOpeningElement || x.kind === K.JsxSelfClosingElement)) {
+        if (tagOf(t, el) !== comp) continue;
+        for (const a of list(field(el, 'attributes'), 'properties')) if (a.kind === K.JsxAttribute && textOf(t, field(a, 'name')!) === prop && field(a, 'initializer')) out.push({ file: t.file, node: field(a, 'initializer')! });
+      }
+    }
+    return out;
+  };
+  const regionOf = (r: Region): Region[] => {
+    const n = r.node;
+    if (n.kind === K.FunctionDeclaration || n.kind === K.VariableDeclaration) return [{ file: r.file, node: field(n, 'body') ?? field(n, 'initializer') ?? n }];
+    if (n.kind === K.BindingElement || n.kind === K.Parameter) {
+      // a component's prop: every value given for it; else what it is destructured from
+      let p: Node | undefined = n;
+      while (p && p.kind !== K.VariableDeclaration && p.kind !== K.Parameter) p = p.parent;
+      if (p?.kind === K.VariableDeclaration) return [{ file: r.file, node: field(p, 'initializer') ?? p }];
+      if (p?.kind === K.Parameter) {
+        const fn = p.parent;
+        const comp = components.find((c) => c.t.file === r.file && c.fn === fn);
+        const prop = n.kind === K.BindingElement ? (idText(field(n, 'propertyName')) ?? idText(field(n, 'name'))) : null;
+        if (comp && prop && list(fn, 'parameters')[0] === p) return propSites(compKey(r.file, comp.name), prop);
+      }
+      return [];
+    }
+    return [];
+  };
+  const work = seeds.map((r) => ({ ...r, seed: r }));
+  while (work.length) {
+    const r = work.pop()!;
+    if (seen.has(r.node)) continue;
+    seen.add(r.node);
+    reached.push(r);
+    const t = files.get(r.file)!;
+    for (const id of t.all) {
+      if (id.kind !== K.Identifier || !inside(id, r.node)) continue;
+      const d = declOf(t, id);
+      if (!d || inside(d.node, r.node)) continue;
+      for (const next of regionOf(d)) if (!seen.has(next.node)) work.push({ ...next, seed: r.seed });
+    }
+  }
+  for (const { t, call, key } of completed) {
+    const r = reached.find((x) => x.file === t.file && inside(call, x.node));
+    if (r) at(t, call, `${key.split(' ')[2]} sends ${key.split(' ')[1]}, listed as a completed action, but the gesture's handler at ${r.seed.file}:${files.get(r.seed.file)!.line(r.seed.node)} reaches it: a gesture's values go through createSender or useLive (decision 27)`);
+  }
+  return { problems, used };
+}

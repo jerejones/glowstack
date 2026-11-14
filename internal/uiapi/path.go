@@ -783,6 +783,9 @@ func (h *pathHouse) raiseFix(lights []int32, lookID string) *WhyFix {
 	f := &WhyFix{Command: "dimmer.raise", Look: lookID, Version: h.ver.String()}
 	f.Text, f.Also, f.AlsoLooks = h.u.raiseWords(rs)
 	f.Text = "Raise " + f.Text
+	// What the press sets, exactly, each dimmer from its level now (WP4's
+	// raises): the phone sends these as dimmer.set, so what changes is what
+	// was shown. A fact about the dimmers, not a claim about light (decision 20).
 	for _, ch := range rs.changes {
 		f.Raises = append(f.Raises, RaisedDimmer{Zone: ch.Zone, Name: h.u.dimmerName(ch.Zone), From: liveView{h.u.app}.Level(ch.Zone), To: ch.Level})
 	}

@@ -55,7 +55,7 @@ function Row({ row }: { row: DimmerRow }) {
           {live.value}%
         </span>
       </div>
-      <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere onChange={live.set} onChangeEnd={live.end} />
+      <BrightnessStrip label={SAY.label(row.name)} value={live.value} noSun noNumber changesLights reasonElsewhere onChange={live.set} onChangeEnd={live.end} onChangeCancel={live.cancel} />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
           {live.error}

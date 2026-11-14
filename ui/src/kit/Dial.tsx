@@ -33,6 +33,8 @@ export interface DialProps extends Gated {
   value: number;
   onChange?: (deg: number) => void;
   onChangeEnd?: (deg: number) => void;
+  /** The drag was abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   /** What 0° points at on this house: "0° points at the back yard". */
   zero?: string | undefined;
   demo?: Demo | undefined;
@@ -47,7 +49,7 @@ export function angleAt(dx: number, dy: number): number {
 
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
-export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate }: DialProps) {
+export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero, demo, ...gate }: DialProps) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -84,6 +86,11 @@ export function Dial({ label, value, onChange, onChangeEnd, zero, demo, ...gate 
       const a = at(p);
       report(onChange)(a);
       report(onChangeEnd)(a);
+    },
+    // Abandoned: nothing is committed; the gesture's owner drops what it held, in this task (decision 27).
+    onCancel: () => {
+      setDragging(false);
+      onChangeCancel?.();
     },
   });
 

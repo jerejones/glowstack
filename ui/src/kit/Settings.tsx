@@ -36,6 +36,7 @@ import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { useHeldValue } from './useHeldValue.ts';
+import { watchEnds } from './gesture.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
 import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
@@ -52,10 +53,17 @@ function single(onChange: ((id: string) => void) | undefined) {
   };
 }
 
-export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; demo?: Demo | undefined }) {
+/**
+ * TravelTiles: `missing` are the ways this house has no travel for. Their
+ * tiles are disabled, and one line under the grid says why (F6.1: disabled
+ * is a reason), naming them.
+ */
+export function TravelTiles({ value, onChange, missing = [], demo, ...gate }: Gated & { value: IconName; onChange?: (travel: IconName) => void; missing?: readonly IconName[]; demo?: Demo | undefined }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
+  const words = TRAVELS.filter((t) => missing.includes(t.icon)).map((t) => t.word);
+  const none = words.length ? `This house has no travel for ${words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`} yet.` : null;
   return (
-    <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
+    <Reasoned reason={reason ?? none} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <ToggleButtonGroup
           className={cx(styles.tiles)}
@@ -65,19 +73,35 @@ export function TravelTiles({ value, onChange, demo, ...gate }: Gated & { value:
           selectedKeys={[value]}
           isDisabled={isDisabled}
           onSelectionChange={single(report(onChange as (id: string) => void))}
-          {...defined({ 'aria-describedby': describedBy })}
+          {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })}
         >
-          {TRAVELS.map((t) => (
-            <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
-              <Icon name={t.icon} size={18} />
-              <span>{t.word}</span>
-              {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
-            </ToggleButton>
-          ))}
+          {TRAVELS.map((t) => {
+            const tile = (
+              <ToggleButton key={t.icon} id={t.icon} className={cx(styles.tile)} isDisabled={isDisabled || missing.includes(t.icon)} {...defined({ 'aria-describedby': isDisabled || missing.includes(t.icon) ? describedBy : undefined })} {...demoAttrs(t.icon === value ? demo : undefined)}>
+                <Icon name={t.icon} size={18} />
+                <span>{t.word}</span>
+                {t.icon === value && <Icon name="check" size={14} className={cx(styles.cornerCheck)} />}
+              </ToggleButton>
+            );
+            // A way this house has no travel for is inert by the kit's one predicate: its own guard, with the reason.
+            return missing.includes(t.icon) && none ? (
+              <InertTile key={t.icon} reason={none}>
+                {tile}
+              </InertTile>
+            ) : (
+              tile
+            );
+          })}
         </ToggleButtonGroup>
       )}
     </Reasoned>
   );
+}
+
+/** InertTile holds a tile that cannot be chosen, with a guard that is inert for its reason (F6.11's walks). */
+function InertTile({ reason, children }: { reason: string; children: ReactNode }) {
+  const g = useGated({ disabled: reason });
+  return <Guarded guard={g.guard}>{children}</Guarded>;
 }
 
 export function WMark() {
@@ -147,7 +171,14 @@ function usePressRepeat(step: (report: Report) => void, disabled: boolean, take:
   const latest = useRef(step);
   latest.current = step;
   const machine = useRef<PressRepeat<Report> | null>(null);
-  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
+  machine.current ??= createPressRepeat<Report>(
+    (r) => latest.current(r),
+    take,
+    { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
+    // The owner's endings from outside the button (gesture.ts): the window blurred, at once. The
+    // press's own pointer endings are React Aria's press end.
+    (abandon) => watchEnds({ doc: document, win: window, later: (fn) => setTimeout(fn, 0), pointer: false }, abandon),
+  );
   const m = machine.current;
   useEffect(() => () => m.disabled(), [m]);
   useEffect(() => {
@@ -360,7 +391,7 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
 
 /** `demo` (/kit only) draws a state on the slider. */
 /** `onChangeEnd` is once at the end of each change: a drag let go, a key's step, a typed length applied. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; demo?: Demo | undefined }) {
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, onChangeCancel, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; onChangeCancel?: (() => void) | undefined; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
@@ -372,7 +403,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} demo={demo} {...shared} />
+          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} onChangeCancel={onChangeCancel} demo={demo} {...shared} />
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}

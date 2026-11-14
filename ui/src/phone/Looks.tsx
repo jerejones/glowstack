@@ -30,25 +30,15 @@ import { TextField } from '../kit/TextField.tsx';
 import { WORDS } from '../words.ts';
 import { chips, defaultFilter, filterKey, noMatch, pick, type Described, type Filter } from '../app/looks.ts';
 import { useSite } from '../app/useSite.ts';
+import { TRAVEL_ICON } from './adjust.ts';
 import styles from './Looks.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/** The pictogram for each kind of travel (kit/Icon.tsx's six). */
-const TRAVEL_ICON: Record<string, IconName> = {
-  flow: 'travel-roofline',
-  axis: 'travel-sweep',
-  plan: 'travel-sweep',
-  radial: 'travel-ripple',
-  angular: 'travel-around',
-  route: 'travel-route',
-  index: 'travel-each',
-  local: 'travel-each',
-};
 
 /** howItMoves is a look's line, led by the pictogram for the way it travels (a show's is play). */
 function howItMoves(l: Described): { icon: IconName | null; words: string } {
-  const icon = l.travel_kind === 'show' ? 'play' : (TRAVEL_ICON[l.travel_kind] ?? null);
+  const icon = l.travel_kind === 'show' ? 'play' : (TRAVEL_ICON[l.travel_kind as keyof typeof TRAVEL_ICON] ?? null);
   return { icon: l.moves || l.travel_kind === 'show' ? icon : null, words: l.line };
 }
 

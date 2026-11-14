@@ -2,18 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// useLive is api/live.ts for a control: the value to show while it is
-// dragged and until the server holds it, and the last answer that was not
-// done, in words for the line under the control. While any control is
-// dragged, `touching` says so, so nothing else on the screen moves under
-// the thumb (a tag arriving waits for it).
+// useLive is a dragged value on Tonight and the try-on (a card's
+// brightness, a dimmer, the try-on's brightness), on the one path every
+// gesture takes (decision 27): the control reports move, end and cancel to
+// the gesture's owner (kit/useHeldValue.ts), which delivers every ending
+// (a system cancel, the link lost, the window blurred, the control gone)
+// to the one sender (api/sender.ts) through api/live.ts, and the screen
+// going retires what was not sent. What Tonight needs beside it stays
+// here: the value to show until the house holds it, the last answer that
+// was not done, in words for the line under the control, the undo group
+// (live.ts), and `touching` while a thumb is down, so nothing else on the
+// screen moves under it (a tag arriving waits for it).
 
-import { useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
 import { randomID, type Outcome, type Pressed } from '../api/commands.ts';
 import { createLive } from '../api/live.ts';
 import { store } from '../api/store.ts';
+import { useHeldValue } from '../kit/useHeldValue.ts';
 import { hold } from './touching.ts';
-import { useLights } from './LightsGate.tsx';
 
 export { useTouching } from './touching.ts';
 
@@ -33,29 +39,36 @@ export function failure(out: Outcome | null): string | null {
 }
 
 export interface LiveControl {
-  /** The value to show: the thumb's while it is down or not yet held by the server, else `server`. */
+  /** The value to show: the gesture's while it lasts, then the released value until the house holds it, else `server`. */
   value: number;
   error: string | null;
+  /** A step of the gesture. */
   set(value: number): void;
+  /** The gesture ends at this value. */
   end(value: number): void;
+  /** The gesture is abandoned: nothing more of it is sent, and the server's value shows. */
+  cancel(): void;
+}
+
+export interface LiveOptions {
+  /** The control is inert now (beside the link, which the owner reads itself): the gesture lapses. */
+  inert?: boolean | undefined;
+  /** Asked before each step and end: false abandons the gesture instead (the try-on's lock). */
+  allow?: (() => boolean) | undefined;
 }
 
 /**
- * useLive keeps a dragged value; press sends one value in an undo group.
- * When the control stops being able to change the lights mid-drag (the
- * link lost: the lights gate), the drag is cut short (live.cancel):
- * nothing more is sent, the server's value shows at once, and other hands'
- * tags are no longer held back for it (WP4 review 1, M3).
+ * useLive keeps a dragged value; press makes the command for one value in
+ * an undo group (the sender presses it, and fires it in its turn).
  */
-export function useLive(server: number, press: (value: number, group: string) => Pressed): LiveControl {
-  const active = useLights().live;
+export function useLive(server: number, press: (value: number, group: string) => Pressed, opts: LiveOptions = {}): LiveControl {
   const [, tick] = useReducer((n: number) => n + 1, 0);
-  const pressRef = useMemo(() => ({ current: press }), []);
-  pressRef.current = press;
+  const latest = useRef({ press, allow: opts.allow });
+  latest.current = { press, allow: opts.allow };
   const live = useMemo(
     () =>
       createLive({
-        press: (v, g) => pressRef.current(v, g),
+        press: (v, g) => latest.current.press(v, g),
         version: () => store.getSnapshot().v,
         newGroup: randomID,
         changed: tick,
@@ -63,27 +76,26 @@ export function useLive(server: number, press: (value: number, group: string) =>
     [],
   );
   useEffect(() => store.subscribe(() => live.check()), [live]);
+  // The screen goes: the steps not yet sent are retired; an end let go of still goes.
+  useEffect(() => () => live.leave(), [live]);
+  const h = useHeldValue<number>(server, {
+    inert: opts.inert,
+    send(v, phase) {
+      const allow = latest.current.allow;
+      live.send(v, phase !== 'cancel' && allow && !allow() ? 'cancel' : phase);
+    },
+  });
+  // A thumb down: counted while its gesture lasts, however it ends.
   useEffect(() => {
-    if (active || !live.dragging()) return;
-    hold(-1);
-    live.cancel();
-  }, [active, live]);
-  useEffect(
-    () => () => {
-      if (live.dragging()) hold(-1);
-    },
-    [live],
-  );
+    if (!h.active) return;
+    hold(1);
+    return () => hold(-1);
+  }, [h.active]);
   return {
-    value: live.value() ?? server,
+    value: h.active ? h.value : (live.value() ?? server),
     error: failure(live.failed()),
-    set(v) {
-      if (!live.dragging()) hold(1);
-      live.set(v);
-    },
-    end(v) {
-      if (live.dragging()) hold(-1);
-      live.end(v);
-    },
+    set: h.move,
+    end: h.end,
+    cancel: h.cancel,
   };
 }

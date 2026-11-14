@@ -60,7 +60,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
     case 'color': {
       body = (
         <HeldValue server={v.kind === 'text' ? v.value : DARK} send={set}>
-          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
+          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
         </HeldValue>
       );
       break;
@@ -75,7 +75,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       if (bandAt !== null && bands[bandAt]) {
         body = (
           <HeldValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
-            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
           </HeldValue>
         );
         break;
@@ -88,6 +88,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
               widths={widths}
               perMeter={perMeter}
               onChange={(b, end) => (end ? h.end(b) : h.move(b))}
+              onChangeCancel={h.cancel}
               onRecolor={onRecolor}
               {...common}
             />
@@ -141,6 +142,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
                 opacity={h.value.opacity}
                 reading={reading(prefix)}
                 onChange={(w, end) => (end ? h.end(w) : h.move(w))}
+                onChangeCancel={h.cancel}
                 {...common}
               />
             )}

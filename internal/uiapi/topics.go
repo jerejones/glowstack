@@ -134,9 +134,10 @@ func (u *ui) houseDetail() (House, []lookPath) {
 			src, at := u.sessions.source(l.ChangedBy), l.ChangedAt
 			hl.ChangedBy, hl.ChangedAt = &src, &at
 		}
-		var pix []int32
-		if p, err := v.Engine.Pixels(&l); err == nil {
-			pix = p
+		pix := f.pixels
+		hl.Values = hl.Settings
+		if f.values != nil {
+			hl.Values = f.values
 		}
 		L, err := v.Engine.Inspect(&l)
 		if err != nil {
@@ -215,6 +216,8 @@ type facts struct {
 	travel     string
 	// values are the settings it plays with: its saved look's, with its own over them.
 	values map[string]any
+	// pixels are its lights, in order (nil when they can't be read).
+	pixels []int32
 }
 
 // lookFacts reads a look's facts on the view v, naming its places as the
@@ -232,6 +235,7 @@ func (u *ui) lookFacts(v app.View, site *Site, l stack.Layer) facts {
 	f := facts{pattern: l.Effect, brightness: 1, values: l.Params,
 		where: Where{Targets: ref(l.Areas()), Except: ref(l.Except), Spans: [][2]int32{}, Name: u.app.PlaceName(l)}}
 	if pix, err := v.Engine.Pixels(&l); err == nil {
+		f.pixels = pix
 		for _, r := range frames.Ranges(pix) {
 			f.where.Spans = append(f.where.Spans, [2]int32(r))
 		}

@@ -12,7 +12,8 @@
 // comes after the screen in reading order, so the screen is the first
 // thing the keyboard and a screen reader reach.
 
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
+import { useTopic } from '../api/useTopic.ts';
 import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
@@ -47,6 +48,10 @@ const PlacePicker = later(() => import('./PlacePicker.tsx').then((m) => m.PlaceP
 const PlaceScreen = later(() => import('./Place.tsx').then((m) => m.PlaceScreen), NotLoaded);
 const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotLoaded);
 const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+// A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
+const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
+const StaysOnRows = later(() => import('./Adjust.tsx').then((m) => m.StaysOnRows), NotLoaded);
+const EyesUp = later(() => import('./EyesUp.tsx').then((m) => m.EyesUp), NotLoaded);
 // A sheet's frame loads after the first paint too; if it cannot, the screen under it stays and Back still works.
 const Sheet = later(() => import('../kit/Sheet.tsx').then((m) => m.Sheet), () => null);
 
@@ -58,6 +63,12 @@ const pictureFor = (shape: Kind) => (shape === 'tonight' ? <HouseStage shell="ph
 function parentMatch(m: Match): Match | null {
   const route = ROUTES.find((r) => r.path === m.route.parent);
   return route ? { route, params: m.params, query: {} } : null;
+}
+
+/** IfOn draws its children only while the look is on the house: a sheet over a look that is not on does not open (Adjust says so). */
+function IfOn({ look, children }: { look: string; children: ReactNode }) {
+  const house = useTopic('house');
+  return house?.looks?.some((l) => l.id === look) ? children : null;
 }
 
 /** NotLoaded is a screen whose code could not be fetched: it says so, and the tabs still work. */
@@ -131,6 +142,28 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (under?.route.name === 'look') {
+          // A sheet over Adjust (Stays on): Adjust stays under it, with no tab bar.
+          tabs = false;
+          const id = m.params.look ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <Adjust id={id} />
+            </Suspense>
+          );
+          sheet = (
+            <IfOn look={id}>
+              <Suspense fallback={<Waiting />}>
+                <Sheet title={page.heading} onClose={close}>
+                  <Suspense fallback={<Shape kind="list" />}>
+                    <StaysOnRows id={id} />
+                  </Suspense>
+                </Sheet>
+              </Suspense>
+            </IfOn>
+          );
+          break;
+        }
         screen = under?.route.name === 'tonight' ? <Tonight /> : under && (
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
@@ -154,6 +187,15 @@ export function PhoneShell({ loc }: { loc: Location }) {
       }
       case 'task':
         tabs = false;
+        if (m.route.name === 'look' || m.route.name === 'eyes-up') {
+          const id = m.params.look ?? '';
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              {m.route.name === 'look' ? <Adjust id={id} /> : <EyesUp id={id} />}
+            </Suspense>
+          );
+          break;
+        }
         if (m.route.name === 'look-more' || m.route.name === 'look-setting') {
           const id = m.params.look ?? '';
           screen = (

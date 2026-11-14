@@ -35,13 +35,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
 import { Reasoned } from '../kit/control.tsx';
-import { newest, type Pressed } from '../api/commands.ts';
 import { useLink } from '../api/connection.ts';
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { restColors } from '../api/thumbs.ts';
 import type { TryOnLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
+import { useLive } from '../app/useLive.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import { closeTo, navigate } from '../app/router.ts';
@@ -62,7 +62,6 @@ import { clock } from '../words.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { clearEdits, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
 import { changeTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
-import { useBrightness } from '../app/useBrightness.ts';
 import { useSeed } from '../app/useSeed.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
@@ -117,6 +116,35 @@ function PartLine({ error }: { error: string | null }) {
   );
 }
 
+/**
+ * useBrightness is the brightness strip's value and its gesture, on the one path (app/useLive.ts,
+ * decision 27): the person's value while unsettled, the server's after. A change while the try-on
+ * is locked (a Put on unanswered) is not sent, and the line says why.
+ */
+function useBrightness(look: TryOnLook | null, locked: boolean) {
+  const item = look?.item;
+  return useLive(
+    Math.round((look?.brightness ?? 1) * 100),
+    (v) => {
+      const p = pressAct('tryon.change', { item: item ?? '', settings: { brightness: v / 100 } });
+      // Its answer is the part's line (edits.ts), a lost answer by the state.
+      return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('bright', s.outcome) }; } };
+    },
+    {
+      inert: locked || !item,
+      allow: () => {
+        const why = lockedFor('bright');
+        if (why) {
+          refuse('bright', WORDS.notChanged(why));
+          return false;
+        }
+        forget();
+        return true;
+      },
+    },
+  );
+}
+
 export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const mine = useMine();
   const site = useSite();
@@ -131,9 +159,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const tryon = useShownTryOn() ?? null;
   const look = tryon?.looks?.[0] ?? null;
   const sprite = useSprite(look ? (look.look ? { look: look.look } : { pattern: look.pattern }) : null);
-  const bright = useBrightness(look);
   const lock = useLock();
   const brightLock = useLock('bright');
+  const bright = useBrightness(look, brightLock !== null);
   const still = lock !== null;
 
   const leave = () => {
@@ -244,7 +272,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sAt}</span>
           <span className={styles.strip} data-part="bright" data-value={bright.value}>
-            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={brightLock} reasonElsewhere onChange={bright.set} />
+            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={brightLock} reasonElsewhere onChange={bright.set} onChangeEnd={bright.end} onChangeCancel={bright.cancel} />
           </span>
           <PartLine error={edits.error('bright')} />
         </div>

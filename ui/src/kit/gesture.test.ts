@@ -98,15 +98,24 @@ function page() {
   return { doc, win, turns, later: (fn: () => void) => void turns.push(fn), run: () => turns.splice(0).forEach((f) => f()) };
 }
 
-test('watchEnds: a pointer let go anywhere, or the window blurred, lapses the gesture a turn later', () => {
-  for (const [target, type] of [['doc', 'pointerup'], ['doc', 'pointercancel'], ['win', 'blur']] as const) {
+test('watchEnds: a pointer let go anywhere lapses the gesture a turn later, after the control\'s own end', () => {
+  const p = page();
+  let lapsed = 0;
+  watchEnds({ ...p, pointer: true }, () => lapsed++);
+  p.doc.dispatchEvent(new Event('pointerup'));
+  assert.equal(lapsed, 0, "not before the control's own handlers have run");
+  p.run();
+  assert.equal(lapsed, 1, 'then');
+});
+
+test('watchEnds: a pointer the system cancelled, or the window blurred, lapses the gesture at once, in the same task (review 3, R3-M1)', () => {
+  for (const [target, type] of [['doc', 'pointercancel'], ['win', 'blur']] as const) {
     const p = page();
     let lapsed = 0;
     watchEnds({ ...p, pointer: true }, () => lapsed++);
     p[target].dispatchEvent(new Event(type));
-    assert.equal(lapsed, 0, `${type}: not before the control's own handlers have run`);
-    p.run();
-    assert.equal(lapsed, 1, `${type}: then`);
+    assert.equal(lapsed, 1, `${type}: at once, before any answer can run`);
+    assert.equal(p.turns.length, 0, `${type}: nothing waits a turn`);
   }
 });
 
@@ -118,7 +127,6 @@ test('watchEnds: a typed field (pointer: false) ignores a pointer let go, not a 
   p.run();
   assert.equal(lapsed, 0);
   p.win.dispatchEvent(new Event('blur'));
-  p.run();
   assert.equal(lapsed, 1);
   stop();
   p.win.dispatchEvent(new Event('blur'));

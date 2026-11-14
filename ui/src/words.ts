@@ -33,6 +33,8 @@ export const WORDS = {
   reconnecting: 'Reconnecting to Glowstack…',
   /** A screen open across a restart (the build's decisions, section 11; api/commands.ts, Restart). */
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
+  undo: 'Undo',
+  adjust: (look: string) => `Adjust ${look}`,
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
   /** Output to the real lights is switched off: everything is this screen's. */

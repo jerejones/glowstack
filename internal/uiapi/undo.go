@@ -5,8 +5,10 @@
 package uiapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"reflect"
 	"slices"
@@ -691,9 +693,23 @@ func whoName(b journal.By) string {
 // newest step set on it, as a step of its own that Undo takes back.
 func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ConflictSettle)
-	item := x.s.lastTouch(c.Look)
+	if c.Keep != "theirs" && c.Keep != "mine" {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: `Keep "theirs" or "mine", not "` + c.Keep + `".`}
+	}
+	if c.Expect == "" {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Name the conflict this answers (expect: its version, as this screen had it)."}
+	}
+	step, item := x.s.lastTouch(c.Look)
 	if item == nil {
 		return CommandReply{}, &ErrorDetail{Code: "nothing_to_settle", Text: "This screen hasn't changed that look."}
+	}
+	// The conflict the screen showed at the press, judged here, in the
+	// transaction: if this screen's step on the look changed or ended
+	// since, the server must not choose what to put back or drop for it
+	// (decision 19).
+	if conflictVersion(step, *item) != c.Expect {
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "The change to settle is not the one your screen showed when you pressed, so nothing was changed.",
+			Fix: "Check what the screen says now."}
 	}
 	cur, live := x.h.Stack.Get(c.Look)
 	switch c.Keep {
@@ -733,17 +749,44 @@ func conflictSettle(x *run, a any) (CommandReply, *ErrorDetail) {
 	return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: `Keep "theirs" or "mine", not "` + c.Keep + `".`}
 }
 
-// lastTouch is a copy of the item of the session's newest step that
-// changed the look id, or nil.
-func (s *session) lastTouch(id string) *undoItem {
+// lastTouch is the id of the session's newest step that changed the look
+// id, and a copy of its item for it; nil when none did.
+func (s *session) lastTouch(id string) (string, *undoItem) {
 	for i := len(s.steps) - 1; i >= 0; i-- {
 		for _, it := range s.steps[i].items {
 			if it.dimmer == nil && it.look == id {
-				return &it
+				return s.steps[i].id, &it
 			}
 		}
 	}
-	return nil
+	return "", nil
+}
+
+// conflictVersion names a conflict as a screen is shown it (Conflict.Version):
+// the step, the look, and what the step left on it (every value it set,
+// as before and after, and the look as it left it). Anything that would
+// change what "Put mine back" puts back, or what "Keep theirs" drops,
+// changes it: a later command of the same step, a newer step, an undo.
+func conflictVersion(step string, it undoItem) string {
+	h := fnv.New64a()
+	w := func(v any) {
+		b, _ := json.Marshal(v)
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	w(step)
+	w(it.look)
+	w(it.putOn)
+	keys := slices.Sorted(maps.Keys(it.fields))
+	for _, k := range keys {
+		w(k)
+		w(it.fields[k].before)
+		w(it.fields[k].after)
+	}
+	if it.after != nil {
+		w(*it.after)
+	}
+	return step + "." + strconv.FormatUint(h.Sum64(), 36)
 }
 
 // forgetLook drops the look id from every step of an undo list (a copy);

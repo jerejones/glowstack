@@ -9,10 +9,9 @@
 // step for the visit. A row that opens a list, a color or the bands opens
 // it as its own screen (look/{id}/setting?name=…).
 //
-// Until Adjust is built (WP6) this screen has a control for every
-// setting, the look's brightness, travel and See-through included; Adjust
-// then passes the ones it shows itself (its main settings, brightness,
-// travel, See-through) to leave out, as the design's More settings does.
+// It leaves out what Adjust shows itself (phone/adjust.ts, shownOnAdjust):
+// brightness, the look's main settings, its travel and See-through, so
+// every setting has one control between the two screens.
 
 import { navigate } from '../../app/router.ts';
 import { pathTo } from '../../app/routes.ts';
@@ -20,6 +19,7 @@ import { SettingsColumn } from '../../kit/SettingsColumn.tsx';
 import { sections } from '../../kit/settings.ts';
 import { Frame, Gone, Waiting } from './Frame.tsx';
 import { useLookScreen } from './useLookScreen.ts';
+import { shownOnAdjust } from '../adjust.ts';
 
 export default function MoreSettings({ id }: { id: string }) {
   const d = useLookScreen(id);
@@ -31,7 +31,7 @@ export default function MoreSettings({ id }: { id: string }) {
         <Waiting failed={d.siteFailed} retry={d.retry} />
       </Frame>
     );
-  const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? []);
+  const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? [], shownOnAdjust(d.look.main, d.schema));
   return (
     <Frame title="More settings" look={d.look.name} back={back}>
       <SettingsColumn

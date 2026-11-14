@@ -2177,6 +2177,7 @@ relative, so the app works behind a proxy under any prefix.
 | The list of places, for a try-on | `/try/place` | a task screen | the studio with the panel |
 | For how long, for a try-on | `/try/time` | a sheet over the try-on | the studio with the panel |
 | A look that is on | `/look/{id}`, `/look/{id}/more`, `/look/{id}/eyes-up` | Adjust, More settings, Eyes up | the studio, that row chosen |
+| How long a look stays on | `/look/{id}/time` | a sheet over Adjust | the studio, that row chosen |
 | Dimmers | `/dimmers` | a sheet over Tonight | a popover |
 | Why is it dark? | `/why/look/{id}`, `/why/strip/{id}` | a task screen | a panel |
 | Show editor | `/shows/{id}` | a desk job | the editor |
@@ -2205,7 +2206,8 @@ A view's path names it: `wiring`, `travel`, `stretch`, `measured`,
   that was renamed or removed: "There's no such place: "…" isn't a place
   on this house. It may have been renamed or removed since the link was
   made." A view: "The Workshop has no view called "…"." A look that has
-  ended gets its own words with Adjust (slice P6a).
+  ended, or an id that is not on the house: "That look is no longer on"
+  with **Back to Tonight**, on Adjust, Eyes up and every settings screen.
 - **A screen not built yet** shows its name, "This screen is still being
   built." and its own shape in gray. Nothing links to it.
 - **The page's title** is the screen's name, then the product's: "Looks ·
@@ -2302,6 +2304,30 @@ pointer and a keyboard.
   that is not a phone gets the studio. A phone's screen the studio does
   not have yet (a place, Dimmers, why it is dark) says so at a desk,
   with the way back to the studio.
+
+### Adjust and Eyes up (the phone)
+
+- **Adjust** is a look's own screen, opened by the arrow on its card on
+  Tonight (or Adjust in the card's menu). Changes go to the house as
+  they are made, and the warm line says so. Top to bottom: brightness,
+  with the power supply's own sentence under it when it holds the look
+  back; the look's main settings, at most three (a color as six swatches
+  and the wheel); the six travels, a kind the house has no travel for
+  disabled with one line naming it; then See-through, Stays on and More
+  settings; Save as a look and Take off at the foot. The place under the
+  name opens the list of places; choosing one moves the look at once.
+  Leaving Adjust and pressing Undo on Tonight takes back everything
+  changed on Adjust and on every screen it opened, in one step.
+- **Someone else changes the look** while Adjust is open: "Changed on
+  {source}", with **Keep theirs** and **Put mine back**.
+- **Try it on this screen first** (Adjust's menu) makes the look this
+  screen's try-on, where changes stay on the phone until Put on.
+- **Eyes up** ("Eyes up" beside Brightness, or the menu) turns the whole
+  screen into a dimmer: drag up or down for brightness, left or right
+  for the look's speed (for a look with no speed in meters a second, its
+  main rate: right is always faster). Nothing needs aiming: a drag may
+  begin anywhere. The arrows are buttons too, and the arrow keys step.
+  The screen stays awake while it is open. **Done** goes back to Adjust.
 
 ### A place, and why it is dark (the phone)
 

@@ -37,6 +37,8 @@ export interface WheelProps extends Gated {
   onChange?: (p: WheelPoint, rgb: RGB) => void;
   /** Once, when a drag ends or a key's step is made. */
   onChangeEnd?: (p: WheelPoint, rgb: RGB) => void;
+  /** The drag was abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   /** The drawn size in px; the phone's is 264. */
   size?: number;
   demo?: Demo | undefined;
@@ -60,7 +62,7 @@ export function pointAt(dx: number, dy: number): WheelPoint {
 const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate }: WheelProps) {
+export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264, demo, ...gate }: WheelProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
@@ -127,6 +129,11 @@ export function Wheel({ value, onChange, onChangeEnd, size = 264, demo, ...gate 
       set(at(p), true);
     },
     onTap: (p) => set(at(p), true),
+    // Abandoned: nothing is committed; the gesture's owner drops what it held, in this task (decision 27).
+    onCancel: () => {
+      setDragging(false);
+      onChangeCancel?.();
+    },
   });
 
   const key = (e: KeyboardEvent) => {

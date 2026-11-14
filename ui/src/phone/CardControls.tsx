@@ -39,6 +39,8 @@ import { cx } from '../styles/cx.ts';
 
 const SAY = {
   more: (name: string) => `More for ${name}`,
+  adjust: 'Adjust',
+  adjustSays: 'Brightness, its settings, where it is: changed on the house as you go.',
   takeOff: 'Take off',
   takeOffSays: 'What is underneath shows again.',
   where: 'Change where it is',
@@ -72,6 +74,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         reasonElsewhere
         onChange={live.set}
         onChangeEnd={live.end}
+        onChangeCancel={live.cancel}
       />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
@@ -85,6 +88,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
 export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () => void }) {
   const [saving, setSaving] = useState(false);
   const actions: MenuAction[] = [
+    { id: 'adjust', label: SAY.adjust, says: SAY.adjustSays, icon: 'sliders' },
     { id: 'off', label: SAY.takeOff, says: SAY.takeOffSays, icon: 'x' },
     { id: 'where', label: SAY.where, says: SAY.whereSays, icon: 'pin' },
     { id: 'save', label: SAY.save, says: SAY.saveSays, icon: 'save' },
@@ -96,7 +100,8 @@ export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () =
         title={look.name}
         actions={actions}
         onAction={(id) => {
-          if (id === 'off') onTakeOff();
+          if (id === 'adjust') navigate(pathTo('look', { look: look.id }));
+          else if (id === 'off') onTakeOff();
           else if (id === 'where') navigate(pathTo('look-place', { look: look.id }));
           else if (id === 'save') setSaving(true);
         }}
@@ -106,7 +111,7 @@ export function CardMenu({ look, onTakeOff }: { look: HouseLook; onTakeOff: () =
   );
 }
 
-function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
+export function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
   const [name, setName] = useState(look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

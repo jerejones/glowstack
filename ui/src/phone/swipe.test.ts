@@ -8,7 +8,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { down, inert, lift, move, type Down } from './swipe.ts';
+import { down, inert, lift, move, type Down, type Swipe } from './swipe.ts';
+import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
 
 const touch = (over: Partial<Down> = {}): Down => ({ id: 1, x: 200, y: 300, mouse: false, owned: false, inert: false, ...over });
 /** drag runs a touch from its start through (x, y) points, and says whether its lift at the last takes the look off a 360 px card. */
@@ -56,4 +57,78 @@ test('another pointer\'s events do not move or lift this one\'s swipe', () => {
   assert.equal(m.swipe, s);
   assert.equal(m.dx, 0);
   assert.equal(lift(move(s, 1, 100, 300).swipe, 9, 20, 360), false);
+});
+
+/**
+ * swiper composes the swipe's rule with the gesture's owner and watchEnds as Tonight's Swipeable does
+ * (decision 27; WP6 review 4, R4-M1): a move past the threshold is the owner's step (release-only,
+ * nothing sent), the lift its end, and every other ending reaches it through watchEnds.
+ */
+function swiper() {
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  const sent: [boolean, Phase][] = [];
+  let away = 0;
+  let s: Swipe = null;
+  const g = createGesture<boolean>(() => ({
+    release: true,
+    send: (v, p) => {
+      sent.push([v, p]);
+      if (p === 'cancel') s = null;
+      else if (p && v) away++;
+    },
+  }));
+  let stop: (() => void) | null = null;
+  return {
+    doc,
+    win,
+    sent,
+    away: () => away,
+    down(x: number) {
+      g.down();
+      s = down(touch({ x }));
+    },
+    move(x: number) {
+      const m = move(s, 1, x, 300);
+      s = m.swipe;
+      if (m.swipe?.on) {
+        g.move(false);
+        stop ??= watchEnds({ doc, win, pointer: true, later: () => {} }, g.lapse);
+      }
+    },
+    lift(x: number) {
+      const a = lift(s, 1, x, 360);
+      s = null;
+      if (g.active) g.end(a);
+    },
+  };
+}
+
+test('a swipe past the threshold, then the window blurs: the swipe is void, and the lift takes nothing off (review 4, R4-M1)', () => {
+  const w = swiper();
+  w.down(300);
+  for (const x of [280, 220, 150]) w.move(x);
+  w.win.dispatchEvent(new Event('blur'));
+  w.lift(140);
+  assert.equal(w.away(), 0);
+  assert.deepEqual(w.sent, [[false, 'cancel']], 'nothing but the abandonment');
+});
+
+test('a system cancel mid-swipe is the same; an ordinary swipe still takes the look off, once', () => {
+  const c = swiper();
+  c.down(300);
+  for (const x of [280, 150]) c.move(x);
+  c.doc.dispatchEvent(new Event('pointercancel'));
+  c.lift(140);
+  assert.equal(c.away(), 0);
+  const o = swiper();
+  o.down(300);
+  for (const x of [280, 220, 150]) o.move(x);
+  o.lift(140);
+  assert.equal(o.away(), 1);
+  const short = swiper();
+  short.down(300);
+  for (const x of [280, 250]) short.move(x);
+  short.lift(250);
+  assert.equal(short.away(), 0, 'a swipe let go short of the threshold takes nothing off');
 });

@@ -181,15 +181,8 @@ export type IconName = keyof typeof SHAPES;
 /** ICON_NAMES lists the family, in the order ui.js gives it, for /kit. */
 export const ICON_NAMES = Object.keys(SHAPES) as IconName[];
 
-/** The six ways a pattern travels: each pictogram and its word (the design's Adjust and the studio's panel). */
-export const TRAVELS: readonly { icon: IconName; word: string }[] = [
-  { icon: 'travel-roofline', word: 'Roofline' },
-  { icon: 'travel-sweep', word: 'Sweep' },
-  { icon: 'travel-ripple', word: 'Ripple' },
-  { icon: 'travel-around', word: 'Around' },
-  { icon: 'travel-route', word: 'Route' },
-  { icon: 'travel-each', word: 'Each strip' },
-];
+/** The six ways a pattern travels (kit/travels.ts, pure, for the screens' tested modules). */
+export { TRAVELS } from './travels.ts';
 
 /**
  * Sizes in px: 22 is the family's own, 18 small (in a small button or a

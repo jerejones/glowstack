@@ -533,6 +533,34 @@
   color: var(--screen);
 }
 
+/* The card's arrow to Adjust: a 44 px target, the icon quiet until pointed at. */
+.toAdjust {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--hit-phone);
+  height: var(--hit-phone);
+  margin-right: calc(-1 * var(--space-8));
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+}
+
+.toAdjust[data-hovered] {
+  background: var(--s3);
+  color: var(--t1);
+}
+
+.toAdjust[data-pressed] {
+  background: var(--s2);
+  transform: scale(var(--press-scale));
+}
+
+.toAdjust[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
 /* A part of a card that owns its touches (its strip, its menu): no box of its own. */
 .own {
   display: contents;

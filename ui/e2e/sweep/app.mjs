@@ -16,10 +16,11 @@ import { chooseShell } from '../../src/app/shell.ts';
  * BUILT is every screen a link may lead to: Tonight, Looks, a try-on and
  * the studio, all at the mount ('', 'looks', 'try'); and WP4's: the list
  * of places, a place, one light, the light path for a look or a strip,
- * and a look's list of places. A link to any other path leads to a screen
+ * and a look's list of places; and WP6's: a look's own screen (Adjust), its
+ * Stays on sheet and Eyes up. A link to any other path leads to a screen
  * not built yet. Grow it as screens are built.
  */
-export const BUILT = /^(|looks|try|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+\/place)$/;
+export const BUILT = /^(|looks|try|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?)$/;
 
 /**
  * /kit is the controls kit, not a screen: its heading is its own ("Every

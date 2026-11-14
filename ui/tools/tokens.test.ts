@@ -157,8 +157,16 @@ test('the radii are the scale the mockups use', () => {
   assert.deepEqual(radii, ['4', '6', '8', '10', '12', '14', '16', '20', '24', '28'].map((n) => `--radius-${n}=${n}px`).concat('--radius-pill=999px'));
 });
 
+// The one named exception to the six (P6b): Eyes up's number, 96 px, and its percent sign, 44 px,
+// read at arm's length in the street. Decided in that slice, used nowhere else.
+const EYES = ['--type-eyes-size', '--type-eyes-line', '--type-eyespct-size', '--type-eyespct-line'];
+
+test('the named exception: Eyes up\'s number and its percent sign, in rem', () => {
+  assert.deepEqual(EYES.map((k) => tokens.get(k)), ['6rem', '6.25rem', '2.75rem', '2.75rem']);
+});
+
 test('six type styles, in rem, none under 12 px, three weights', () => {
-  const sizes = [...tokens].filter(([k]) => /^--type-[\w]+-size$/.test(k));
+  const sizes = [...tokens].filter(([k]) => /^--type-[\w]+-size$/.test(k) && !EYES.includes(k));
   assert.deepEqual(sizes.map(([k]) => k), ['--type-d1-size', '--type-d2-size', '--type-h-size', '--type-b-size', '--type-m-size', '--type-cap-size']);
   const px = sizes.map(([, v]) => {
     const m = /^([\d.]+)rem$/.exec(v);
@@ -168,6 +176,14 @@ test('six type styles, in rem, none under 12 px, three weights', () => {
   assert.deepEqual(px, [30, 22, 17, 15, 13, 12]); // the design's six
   for (const [k, v] of tokens) if (/^--type-\w+-line$/.test(k)) assert.match(v, /^[\d.]+rem$/, k);
   assert.deepEqual(['--weight-regular', '--weight-semibold', '--weight-bold'].map((w) => tokens.get(w)), ['400', '600', '700']);
+});
+
+test('Eyes up\'s night colors: opaque words at 4.5 to 1 on its screen and its buttons', () => {
+  for (const t of ['--night-t1', '--night-t2']) {
+    assert.equal(color(t).a, 1, t);
+    atLeast(4.5, t, '--night');
+    atLeast(4.5, t, '--night-s');
+  }
 });
 
 test('every motion token is 0s under reduced motion', () => {
@@ -216,7 +232,7 @@ test('tokens.css holds the tokens and nothing else', () => {
   // the reduced-motion block sets only durations and the pressed scale
   for (const k of reducedRoot().keys()) assert.match(k, /^--(?:dur-[\w-]+|press-scale)$/, `${k} under reduced motion`);
   // exactly six sizes, six lines, three weights, two families, and nothing else of the type
-  const type = [...tokens.keys()].filter((k) => /^--(?:type-|weight-|text$|display$)/.test(k));
+  const type = [...tokens.keys()].filter((k) => /^--(?:type-|weight-|text$|display$)/.test(k) && !EYES.includes(k));
   assert.deepEqual(type.sort(), [
     '--display', '--text',
     '--type-b-line', '--type-b-size', '--type-cap-line', '--type-cap-size', '--type-cap-tracking',
@@ -224,7 +240,7 @@ test('tokens.css holds the tokens and nothing else', () => {
     '--type-h-line', '--type-h-size', '--type-m-line', '--type-m-size',
     '--weight-bold', '--weight-regular', '--weight-semibold',
   ]);
-  const lines = [...tokens].filter(([k]) => /-line$/.test(k) && k.startsWith('--type-')).map(([, v]) => Number(/^([\d.]+)rem$/.exec(v)?.[1]) * 16);
+  const lines = [...tokens].filter(([k]) => /-line$/.test(k) && k.startsWith('--type-') && !EYES.includes(k)).map(([, v]) => Number(/^([\d.]+)rem$/.exec(v)?.[1]) * 16);
   assert.deepEqual(lines, [34, 28, 22, 20, 18, 16]);
 });
 

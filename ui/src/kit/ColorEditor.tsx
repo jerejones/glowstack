@@ -78,6 +78,8 @@ export interface ColorEditorProps extends Gated {
   value: string;
   onChange?: (value: string) => void;
   onChangeEnd?: (value: string) => void;
+  /** A drag of the wheel or the warm-white strip abandoned: the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   /** Above the words: the look playing in this color (the screen's). */
   strip?: ReactNode;
   /** The wheel's drawn size. */
@@ -86,7 +88,7 @@ export interface ColorEditorProps extends Gated {
   demo?: Demo | undefined;
 }
 
-export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
+export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
   const c = parseLed(value) ?? { rgb: [0, 0, 0] as RGB, w: null };
   // The wheel's point is the value's, never a copy of its own (WP5 review 3): it shows what
   // `value` says, which is the server's except while a gesture holds it. The one thing kept is
@@ -133,6 +135,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
           if (p.sat > 0) hue.current = p.hue;
           send({ rgb, w: c.w }, true);
         }}
+        onChangeCancel={onChangeCancel}
         {...gate}
       />
       <div className={styles.warm}>
@@ -150,6 +153,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, strip, wheelSize = 2
             noSun
             onChange={(n) => send(withWarm(c, n), false)}
             onChangeEnd={(n) => send(withWarm(c, n), true)}
+            onChangeCancel={onChangeCancel}
             {...gate}
           />
           </div>

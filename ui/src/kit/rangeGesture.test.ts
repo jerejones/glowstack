@@ -75,10 +75,16 @@ test('a pen that never shows a touchmove acts only where it lifts', () => {
   assert.deepEqual(r.ends, [60]);
 });
 
-test('a cancel after the slider took the touch (a system gesture) ends the drag as it stands', () => {
+// WP6 review 2, M1: a system gesture abandons the drag. It is answered with 'cancel', never an end, so
+// nothing the drag reached is committed; a mouse's cancel mid-drag the same.
+test('a cancel after the slider took the touch (a system gesture) abandons the drag: cancel, no end', () => {
   const r = run([down(40), touchmove, move(30), cancel()]);
   assert.deepEqual(r.changes, [30]);
-  assert.deepEqual(r.ends, [30]);
+  assert.deepEqual(r.ends, [], 'nothing committed');
+  assert.deepEqual(r.effects.filter((f) => f.do === 'cancel').length, 1, 'the abandonment, once');
+  assert.deepEqual(r.state, IDLE, 'and the slider owns nothing after it');
+  const mouse = run([down(20, 'mouse'), move(30, 'mouse'), { type: 'cancel', id: 1, pointer: 'mouse' }]);
+  assert.deepEqual([mouse.ends, mouse.effects.filter((f) => f.do === 'cancel').length], [[], 1], 'a mouse the same');
 });
 
 test('a press on a disabled slider is no gesture: nothing it does reports, even once enabled', () => {

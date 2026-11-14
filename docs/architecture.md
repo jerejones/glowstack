@@ -2152,6 +2152,7 @@ Numbered by slice, so slices built side by side never collide.
   changes its color, or its width in its own unit, precision and mark,
   and nothing else; order, removal and a copy keep entries whole
   (review 1, M4).
+
 - **WP5.11. A control shows the server's value, except during its own
   gesture; the gesture's end, by any route, clears everything it held**
   (reviews 2 and 3). `kit/gesture.ts` owns a control's gesture, pure and
@@ -2164,11 +2165,11 @@ Numbered by slice, so slices built side by side never collide.
   one function, `finish`: release (after the end is sent), cancel, and a
   lapse (a pointer let go anywhere without the control ending it, its
   capture lost or a release outside; the window blurring; the control
-  turning inert, the link closed; unmount), the pointer and the blur heard
-  by `watchEnds` a turn after the control's own handlers. It clears the
+  turning inert, the link closed; unmount), heard by `watchEnds`: a
+  pointer let go a turn after the control's own handlers, a pointer the
+  system cancelled and the window blurring at once (P6.2). It clears the
   local value and, unless the gesture ended by being sent, tells the
-  sender `'cancel'`: `phone/settings/lookSender.ts` (what `useLookEdit`
-  sends, pure) then forgets its memory of what the gesture last sent and
+  sender `'cancel'`: `api/sender.ts`, the one sender (P6.2), then forgets its memory of what the gesture last sent and
   retires every step of it not yet sent: the one its pacer holds back and
   the one waiting behind the command in flight (`newest`'s `retire`; an
   end the person let go of, pushed back by later steps, waits again in
@@ -2923,14 +2924,18 @@ Numbered by slice, so slices built side by side never collide.
   house's gray outline).
 - **P4a.2. A dragged value** (`api/live.ts`, `app/useLive.ts`). The
   thumb's value is shown while it is down and until the store's version
-  holds the last change sent; at most one change is in flight, the
-  newest waiting (plan 3.2, "Order"), each pressed at its own moment. One
-  drag is one undo group; a key's step is its own. A refusal or no answer
-  drops the local value at once and says why under the control. A drag
-  cut short (the control stops being live mid-drag: the link lost) ends
-  at once: nothing more is sent, a value waiting behind one in flight is
-  dropped, the server's value shows, and other hands' tags are no longer
-  held back for it (`live.cancel`; WP4 review 1, M3). The
+  holds the last change sent. Since decision 27 the sending is the one
+  sender's (P6.2): steps paced, at most one change in flight with the
+  newest waiting (plan 3.2, "Order"), each pressed at its own moment, an
+  end let go of always sent, and the gesture's endings delivered by its
+  owner (`useHeldValue`). One drag is one undo group; a key's step is its
+  own. A refusal or no answer drops the local value once nothing is left
+  to send, and says why under the control. A drag cut short (the link
+  lost, a system cancel, the window blurred, the card gone) ends at once:
+  nothing more of it is sent, a step waiting behind one in flight is
+  retired, the server's value shows, and other hands' tags are no longer
+  held back for it (`touching` counts a thumb while its gesture lasts;
+  WP4 review 1, M3). The
   delivered figure is not shown as a number: the bolt says the power
   limit holds the look back, and its spoken value adds what the house
   shows, a sample up to half a second old.
@@ -3085,39 +3090,152 @@ Numbered by slice, so slices built side by side never collide.
   its faces are in). The light path is read once the first state is in,
   and the key line under the house holds its 44 px while the house loads.
 
-### Output-relative indices
-
-62. **Nothing on disk is a controller index.** Outputs are numbered as in
-    WLED and laid end to end (`config.outputStarts`); a run names
-    `output`/`outputs` and optional `leds`; anchors, dead ranges, area
-    ranges and anchors.yaml count from the run's first LED in data order
-    (`config.Run.Span`), or for dead pixels off any run, from an output's.
-    `Load` resolves them (`config.resolve`) into the same absolute fields
-    the solver always used (`Run.Indices`, `Anchor.Index`, `Dead.Indices`,
-    `AnchorOverride.Index`, `EndOverride.FirstIndex`/`LastIndex`), which
-    are `yaml:"-"`. Configs built in code set those directly, as before.
-    Calibration keeps its measurements as indices and converts on write
-    (`measurements.format`, then `encode`). The scene model no longer
-    carries indices. There is no compatibility path: old fields are
-    unknown-field errors.
-63. **Stale measurements.** Each anchors.yaml entry records `pixels`, its
-    run's LED count when measured. A mismatch is one `Config.Warnings`
-    entry per run (passed into `Layout.Warnings`), never an error, because
-    the common case, LEDs added or removed at the far end, leaves every
-    offset right. `glowstack anchors accept|shift|clear` (`calibrate.Adjust`)
-    settles it on the file's offsets, loading the config without the data
-    folder, so it works even when the stale entries stop a full load.
-64. **Density check and All.** `layout.checkDensity` compares each stretch
-    between a run's ends and measured anchors, next to a measured one, with
-    the run's average pixels per drawn length (not the pitch, so a drawing
-    off in scale overall doesn't warn everywhere). Off by more than
-    `DensityTolerance` (25%) and at least 4 pixels, it's a
-    `Layout.Density` entry and a warning; calibration's confirm reports the
-    new ones in `State.Checks`. In the map, `buildTree` adds an `all` node
-    over every top node, so tapping climbs run → … → zone → All → run.
-
-### Who changed what (slice E1)
-
+- **P6a.1. Adjust is the look's own screen** (`phone/Adjust.tsx`,
+  `phone/adjust.ts`), at `/look/{id}`, a task screen. Top to bottom:
+  the look's name, and its place as a button that opens the list of
+  places in its second form (the live house, the warm line; P5.6); the
+  warm line; the conflict notice when there is one; brightness (the big
+  strip, with "Eyes up" on its line) and the power limit's own sentence
+  (`power.looks[].held.text`) under it; the look's main settings
+  (`HouseLook.main`, at most three, never brightness, travel or
+  See-through, which have their own places), each with its one kit
+  control, a color as the six swatches and the wheel (warm white is on
+  Color's own screen); the six travels; See-through, Stays on and More
+  settings as rows; Save as a look and Take off, which stay in reach.
+  An id not on the house, and a look taken off while open, get "That
+  look is no longer on" (`settings/Frame.tsx`'s `Gone`), as every screen
+  of a look does.
+- **P6a.2. One visit, one step.** Every command of every screen of a
+  look's visit carries the visit's group (`settings/visit.ts`, WP5.3):
+  brightness, each setting, the travel, the place chosen from Adjust's
+  title, Stays on, Put mine back and Take off. Tonight's Undo then takes
+  the whole visit back. The visit's module loads with those screens; the
+  shell tells it of every move with a dynamic import, in order.
+- **P6a.3. What More settings leaves out** is `shownOnAdjust`: Adjust's
+  own (brightness, mapping, blend, opacity) and the look's main settings.
+  Between the two screens every setting has exactly one control
+  (`adjust.test.ts`).
+- **P6a.4. The six travels** are tiles, each choosing a travel of its
+  kind (`travelTiles`): the look's own when it is of that kind, else the
+  house's default, else the first the house has. A kind the house has
+  none of is a disabled tile, and one line under the grid names those
+  kinds (`TravelTiles`'s `missing`). A show has no travels: it plays its
+  cues along their own.
+- **P6a.5. Stays on** is a sheet over Adjust (`/look/{id}/time`): ten
+  minutes or an hour from now, or until taken off (`look.change`'s
+  `lifetime`, which counts from now). The sheet closes once the house has
+  it, and says why otherwise. It does not open over a look that is not on.
+- **P6a.6. Someone else's change** is `mine.conflict` for this look: the
+  kit's notice, "Changed on {source}", with Keep theirs and Put mine back
+  (`conflict.settle`).
+- **P6a.7. "Try it on this screen first"** is in Adjust's menu. It
+  starts this screen's try-on as an edit of the look (`tryon.start` with
+  `edit`) and opens the try-on, where Put on puts the edit on the house.
+  It is refused while another try-on is open, with the reason in the
+  menu. It is an action, not a switch that changes how Adjust sends: the
+  try-on screen is the place for changes that stay on this screen.
+- **P6a.8. The way in from Tonight** is the card's arrow (p-tonight's
+  ">"), beside the card's menu, which has Adjust first. The card's title
+  is not a link, so a swipe can start anywhere on it.
+- **P6b.1. Eyes up** (`phone/EyesUp.tsx`, `phone/eyesup.ts`), at
+  `/look/{id}/eyes-up`: the whole window is the dimmer. A drag decides
+  its axis once it has moved 10 px and keeps it: up and down is
+  brightness (the window's height is the whole range), left and right is
+  the look's main rate (`mainRate`: the first of its main settings that
+  is a speed, rate, evolve, period or decay; else its shallowest speed,
+  then rate). A speed moves by its slider's span across the window and
+  goes through zero with no step; a rate or a duration is scaled, four
+  times across the window, and a duration never reaches 0. Right is
+  faster for all of them. Sparkle's decay and Burst's rate go when the
+  finger lifts (WP5.3's `releaseOnly`); the rest go as they move, through
+  `useLookEdit` (30 a second at most, the end at once), in the visit's
+  step. A drag may begin anywhere, the arrows included: the surface
+  listens in the capture phase, and a press that became a drag does not
+  also step. The arrows are buttons (Brighter, Dimmer, Slower, Faster),
+  and the arrow keys step on the focused surface. With the link not live
+  the surface takes no drag and no key, and says why. It keeps the screen
+  awake (`navigator.wakeLock`, asked again when the page is shown again)
+  and the page does not scroll (`html[data-eyes-up]`).
+- **P6b.2. Its colors and its number** are named exceptions in
+  `tokens.css`: the night palette (`--night`, `--night-s`, `--night-off`,
+  and the text colors `--night-t1` and `--night-t2`, which the style
+  rule accepts and `tokens.test.ts` holds at 4.5 to 1 on both surfaces),
+  and the type sizes `--type-eyes-…` (96 px) and `--type-eyespct-…`
+  (44 px), outside the six for this one screen. The column shows the
+  look's colors at full value, so a look whose still frame is mostly dark
+  still shows its hue.
+- **P6a.9. A conflict has a version** (decision 19; WP6 review 1, R2).
+  `mine.conflict.version` names the conflict as the screen is sent it:
+  the step, the look, and what the step left on it (every value it set,
+  before and after, and the look as it left it), so it changes whenever
+  what "Put mine back" would put back or "Keep theirs" would drop
+  changes: a later command of the same step, a newer step, an undo.
+  `conflict.settle` carries it as `expect` (required from a screen) and
+  is refused `changed`, with nothing changed, when it is not the conflict
+  there. Adjust sends the version it showed at the press.
+- **P6a.10. Settings not read are said** (review 1, S2). Until the site
+  document is in, Adjust shows the loading shape where its main controls
+  and travels go; if it could not be read, that, why, and Try again
+  (`settings/Frame.tsx`'s `Waiting`). Eyes up says speed could not be
+  read, with Try again, and never that the look has no speed.
+- **P6b.3. Nothing but the mode's own controls changes the lights**
+  (review 1, R1). The surface hears only its own events (a dialog in a
+  portal is under it in React's tree, not in the page), and is inert by
+  the kit's one predicate while Undo's question is open, which cancels a
+  drag under way and voids its permit. Its guard records gestures and
+  judges no click, so the question, drawn elsewhere, stays answerable.
+  The kit's `ConfirmDialog` takes `armAfter`: its confirm is inert for
+  that long after it opens, so neither the touch under way nor a stray
+  one can answer it; only a press begun after it is able acts (F6.12).
+  Eyes up's Undo arms at 800 ms; the confirm sits in the middle of the
+  screen, away from the Undo at its foot, and changes the lights through
+  the gate.
+- **P6b.4. What did not take is said in the mode's own line** (S1): a
+  refused, unconfirmed or restarted change replaces the instructions,
+  in the night palette's bright words, announced, until the next change
+  takes. The column takes the middle, up to the mockup's 420 px, and less
+  only where the screen has not the room (S3).
+- **P6.2. One owner and one queue for every gesture that changes the
+  house** (decision 27; WP6 review 3). A control reports move, end and
+  cancel to the gesture's owner (`kit/gesture.ts` through
+  `kit/useHeldValue.ts`) and nothing else; the owner gives the one sender
+  (`api/sender.ts`, `createSender` over `newest`, which only it makes) a
+  step, the end or `'cancel'`, whatever command it carries: `look.change`
+  from a look's settings screens, Adjust and Eyes up (`useLookEdit`), and
+  `look.change`, `dimmer.set` and `tryon.change` from Tonight's cards and
+  dimmers and the try-on's brightness (`useLive`). Every ending but a
+  release reaches the sender in the same task as its event: a system
+  cancel (the range's rule, the pointer-drag rule's cancel, which the
+  dial, the wheel and the bands hand on as `onChangeCancel`), a
+  `pointercancel` or a window blur heard by `watchEnds`, the link lost
+  or the control inert (Undo's question), the control gone. Only a
+  pointer's release waits a turn for the control's own end handler. A
+  stepper's press-and-repeat stops on the same endings and needs a fresh
+  press to go on (`pressRepeat.ts`, the blur through `watchEnds`); its
+  ticks are completed steps, ends, as a held arrow key's repeats are
+  (decision 27's addendum, item 2), so one already made is sent. Tonight's
+  swipe to take a look off is a release-only gesture under the same owner
+  (review 4, R4-M1): an abandoned swipe is void and a later lift does
+  nothing; its take-off, and the menu's, go through a sender of their own,
+  one queue per look. The sender's comment holds the specification, every
+  ending by every state of the queue, one unit case a cell
+  (`sender.test.ts`). The source check holds the path (`tools/senders.ts`,
+  run by `tools/style.ts` over every script at once; review 4, R4-M3): the
+  transport (`act`, `press`, `pressAct`, `send`, `newest`) is imported by
+  name from its own module and only called by that name; nothing calls a
+  send function except inside `createSender`'s or `useLive`'s arguments,
+  or as a completed action listed in `COMPLETED_ACTIONS` by file, command
+  and function, which no gesture's handler may reach (followed through
+  names, imports and props across files); `newest` is made only by the
+  sender; and a component whose props take an end (read through local and
+  imported types, or rejected) takes `onChangeCancel` and passes it to the
+  child that takes it, or calls it.
+- **P6.1. The first load** is watched, not a limit (decision 23). The
+  squeezes this package once made for the old 200 kB number (the
+  fallback screens and the icon family split off, setting titles in
+  plain words, the settings visit loaded late) are undone. Adjust, its
+  Stays on sheet and Eyes up load when first opened, as every phone
+  screen but Tonight does.
 - **E1.1. `journal.By` is passed, never defaulted.** Every stack, brightness
   and library mutation takes one as its first argument, so a new path
   can't forget to say who it is. The native API records `api`, or `cli`

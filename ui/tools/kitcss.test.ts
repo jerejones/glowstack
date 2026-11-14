@@ -257,6 +257,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/kit/Dial.module.css .dial: pan-y',
     'src/kit/Slider.module.css .grip: pan-y',
     'src/kit/Wheel.module.css .disc: pan-y',
+    'src/phone/EyesUp.module.css .surface: none', // Eyes up: the whole window is the dimmer, a drag either way, never a scroll (WP6)
     'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
   ]);
@@ -350,7 +351,8 @@ test('the page\'s own styles and the type scale ask nothing of the width', () =>
 // travels and the swatches are one choice each (React Aria's ToggleButtonGroup with one selection
 // is a radio group: pressing and arrowing it are the library's), and a travel is always chosen.
 test('six travels, each with its word; travels and swatches are one choice each', () => {
-  const each = travels(tree('src/kit/Icon.tsx'));
+  // Written in kit/travels.ts, pure, so the screens' tested modules read it too (Icon.tsx re-exports it).
+  const each = travels(tree('src/kit/travels.ts'));
   assert.ok(each, 'TRAVELS is an array of { icon, word } written in, nothing else');
   assert.equal(each.length, 6, 'six travels');
   assert.equal(new Set(each.map((x) => x.icon)).size, 6, 'six pictograms');

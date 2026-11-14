@@ -1,0 +1,176 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The one sender (decision 27): every gesture that changes the house or a
+// try-on sends through it, whatever command it carries (look.change from
+// a look's settings screens and Eyes up, look.change and dimmer.set from
+// Tonight's cards and dimmers, tryon.change from the try-on's brightness;
+// app/useLive.ts and phone/settings/useLookEdit.ts make it). Pure, so
+// node --test runs it on a clock of its own (sender.test.ts):
+//
+//   - one queue per setting (settings sent together, See-through's blend
+//     and opacity, are one), each paced to under 30 a second while a
+//     control is dragged (paced.ts), into one command in flight with only
+//     the newest waiting (commands.ts's newest, made only here);
+//   - an end that repeats the value its gesture just gave is not sent
+//     again (a second copy could land after an undo); the memory of it
+//     lasts until the gesture ends, by any route, so the same value given
+//     by a later gesture is sent (WP5 review 3, M1);
+//   - this is the one owner of a gesture's unsent values: a gesture
+//     abandoned ('cancel') and the screen leaving (leave()) retire every
+//     step not yet sent, held by the pacer or waiting behind the command
+//     in flight. An end the person let go of still goes; a command already
+//     fired is not undone; abandoning sends nothing.
+//
+// The boundary. A control reports its move, end and cancel only to the
+// gesture's owner (kit/gesture.ts, through kit/useHeldValue.ts), and the
+// owner gives this sender a step (false), the end (true) or 'cancel'. Every
+// ending but a release reaches it as 'cancel' in the same task as the
+// event: a system cancel (pointercancel, a range's or a drag's cancel), the
+// link lost or the control inert (Undo's question open), the window
+// blurred, the control gone. Only a pointer's release waits a turn, so the
+// control's own end handler runs first. A screen going calls leave().
+// Tonight's swipe is such a gesture, release-only (phone/Tonight.tsx). The
+// source check (tools/senders.ts) holds the boundary: the transport is
+// called by its own name, nothing under src/ sends a command from a gesture
+// except through this sender, a completed action it lists is reached by no
+// gesture's handler, and a component that takes an end takes a cancel and
+// passes it on.
+//
+// The specification: what each ending does in each state of one setting's
+// queue. "Handed on" is given to the queue (newest); "fires" is the request
+// sent. I is the command in flight; P a step held by the pacer; Q a step
+// handed on, waiting behind I; E an end handed on, waiting behind I; R the
+// value released. A command in flight is never undone. sender.test.ts has
+// one case per cell. Where states overlap, each part keeps its own rule:
+// the pacer's step is dropped or handed on, the queue's step is replaced or
+// retired, and an older end behind it waits again unless a newer end
+// supersedes it.
+//
+//  state before       release, a new value R  release repeating the   'cancel' (every         leave(): the
+//                                             last step given         ending but release)     screen goes
+//  -----------------  ----------------------  ----------------------  ----------------------  --------------------
+//  idle: nothing in   R fires now             nothing more (the step  nothing                 nothing
+//  flight or waiting                          has fired)
+//  I alone            R handed on: fires      nothing more (the step  nothing; I finishes     nothing; I finishes
+//                     when I answers          is I)
+//  Q behind I         R replaces Q: fires     Q is made the end       Q retired: never fires  Q retired
+//                     when I answers          (ended): fires once
+//                                             when I answers, and
+//                                             survives leave() and a
+//                                             later 'cancel' (WP6
+//                                             review 2, M2)
+//  E behind I         R replaces E (the       no step of this         E kept: fires when I    E kept: fires when I
+//                     newer end of the same   gesture was given, so   answers                 answers
+//                     setting)                not a repeat: as R
+//  Q behind I, an     R replaces Q; E is      Q is made the end; E    Q retired; E waits      Q retired; E waits
+//  older E behind Q   superseded              is superseded           again: fires when I     again
+//                                                                     answers
+//  P (I in flight,    P dropped; R handed     P handed on now as the  P dropped; any Q        P dropped; any Q
+//  any Q behind it)   on: replaces Q, fires   end: replaces Q, fires  retired                 retired
+//                     when I answers          when I answers
+//  P while E waits    P dropped; R replaces   P handed on as the end, P dropped; E kept       P dropped; E kept
+//  behind I           E                       replacing E
+//  P, nothing in      P dropped; R fires now  P fires now, as the     P dropped: nothing      P dropped: nothing
+//  flight (I answered                         end                     fires                   fires
+//  inside the pacer's
+//  gap)
+//  P and Q in front   P dropped; R replaces   P handed on as the end, P dropped; Q retired;   P dropped; Q retired;
+//  of an older E      Q; E superseded         replacing Q; E          E waits again: fires    E waits again
+//  (behind I)                                 superseded              when I answers
+//
+// Press-and-repeat (a held stepper, kit/pressRepeat.ts) gives no steps:
+// each tick is a completed step, an end (decision 27, addendum, item 2),
+// handed on as R in the first column. An ending of the hold (its press
+// ended, the window blurred, the link lost or the control inert, the
+// control gone) stops it: no new tick is made. Ticks already handed on are
+// ends, so no ending retires them: one waiting behind I fires when I
+// answers.
+//
+// A fired command's later fate (a refusal, a restart) is the transport's
+// and the outcome's: nothing here sends it again.
+
+import { paced, type Paced, type PacedOptions } from './paced.ts';
+import { newest, type Newest, type Outcome, type Pressed } from './commands.ts';
+import type { Phase } from '../kit/gesture.ts';
+
+export type Values = Record<string, unknown>;
+
+export interface Sender {
+  /** A step (false), the end of a gesture (true), or its abandonment ('cancel'). */
+  set(values: Values, phase: Phase): void;
+  /** The screen goes: every step not yet sent is retired; ends already let go of still go. */
+  leave(): void;
+  /** Nothing held by a pacer, in flight or waiting, for any setting. */
+  idle(): boolean;
+}
+
+export interface SenderOptions extends PacedOptions {
+  /** Each fired command's outcome, by its key (the settings' names, sorted, joined by +) and the values it carried. */
+  outcome?: ((key: string, values: Values, out: Outcome) => void) | undefined;
+  /** The queue each key sends through: newest, unless a test gives its own. */
+  queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void) => Newest<Values>) | undefined;
+}
+
+/** createSender presses each value as the command it carries (press) and sends it through one queue per key. */
+export function createSender(press: (values: Values, key: string) => Pressed, o: SenderOptions = {}): Sender {
+  const { outcome, queue: makeQueue = newest, ...pace } = o;
+  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out));
+  const senders = new Map<string, { paced: Paced<Values>; queue: Newest<Values> }>();
+  // The value the gesture in progress last gave each sender, to know an end that repeats it.
+  const given = new Map<string, string>();
+  // Whether what the pacer hands on now is a gesture's end.
+  let ending = false;
+  const sender = (key: string) => {
+    let s = senders.get(key);
+    if (!s) {
+      const queue = open(key);
+      s = { queue, paced: paced((v: Values) => queue(v, ending), pace) };
+      senders.set(key, s);
+    }
+    return s;
+  };
+  const retire = (s: { paced: Paced<Values>; queue: Newest<Values> }) => {
+    s.paced.stop();
+    s.queue.retire();
+  };
+  return {
+    set(values, phase) {
+      const key = Object.keys(values).sort().join('+');
+      if (phase === 'cancel') {
+        given.delete(key);
+        const s = senders.get(key);
+        if (s) retire(s);
+        return;
+      }
+      const s = sender(key);
+      const json = JSON.stringify(values);
+      if (phase) {
+        const repeat = given.get(key) === json;
+        given.delete(key);
+        ending = true;
+        try {
+          if (repeat) {
+            // The release repeats the last step: sent once, as the end. Held by the pacer, it goes now,
+            // as an end; already handed to the queue and waiting there, it is marked the end there,
+            // so leaving or a later gesture's cancel does not retire it (review 2, M2); in flight or
+            // sent, it is done.
+            s.paced.flush();
+            s.queue.ended();
+          } else s.paced(values, true);
+        } finally {
+          ending = false;
+        }
+        return;
+      }
+      given.set(key, json);
+      s.paced(values, false);
+    },
+    leave() {
+      for (const s of senders.values()) retire(s);
+      given.clear();
+    },
+    idle: () => [...senders.values()].every((s) => !s.paced.holding() && s.queue.idle()),
+  };
+}

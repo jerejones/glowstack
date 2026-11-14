@@ -33,6 +33,8 @@ type undoLook struct {
 	id    string
 	after stack.Layer
 	mark  *itemMark
+	// version names the conflict this item would be (conflictVersion).
+	version string
 }
 
 // publishUndo copies the session's undo for its mine topic. The command
@@ -43,7 +45,7 @@ func (u *ui) publishUndo(s *session) {
 	if step := s.lastStep(); step != nil {
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil && it.mark != nil {
-				v.looks = append(v.looks, undoLook{id: it.look, after: *it.after, mark: it.mark})
+				v.looks = append(v.looks, undoLook{id: it.look, after: *it.after, mark: it.mark, version: conflictVersion(step.id, it)})
 			}
 		}
 	}
@@ -88,7 +90,7 @@ func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 		if i := slices.IndexFunc(house, func(h stack.Layer) bool { return h.ID == l.id }); i >= 0 {
 			look = house[i]
 		}
-		return &Conflict{Look: l.id, Name: u.app.LookName(look), By: u.sessions.source(by[0].by), At: look.ChangedAt}
+		return &Conflict{Look: l.id, Name: u.app.LookName(look), By: u.sessions.source(by[0].by), At: look.ChangedAt, Version: l.version}
 	}
 	return nil
 }

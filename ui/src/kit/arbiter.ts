@@ -19,8 +19,9 @@
 //
 // A mouse press is a click until it has moved more than a few pixels
 // (`far`): a release before that is a tap, never a drag (review 2, R2);
-// once it has, it is a drag. A cancel after a drag started ends it where
-// it stands. Pure, so node --test runs it; usePointerDrag.ts wires it.
+// once it has, it is a drag. A cancel after a drag started abandons it
+// ('cancel', never 'end': nothing it reached is committed; WP6 review 2,
+// M1). Pure, so node --test runs it; usePointerDrag.ts wires it.
 
 export type Kind = 'mouse' | 'touch' | 'pen';
 
@@ -32,7 +33,7 @@ export type Event =
   | { type: 'cancel' };
 
 /** What the control does with the pointer's position at this event. */
-export type Action = 'start' | 'move' | 'end' | 'tap' | 'none';
+export type Action = 'start' | 'move' | 'end' | 'tap' | 'cancel' | 'none';
 
 export type State = { phase: 'idle' } | { phase: 'waiting'; moved: boolean } | { phase: 'pressing' } | { phase: 'dragging' };
 
@@ -55,6 +56,6 @@ export function step(s: State, e: Event): [State, Action] {
       if (s.phase === 'pressing' || (s.phase === 'waiting' && !s.moved)) return [IDLE, 'tap'];
       return [IDLE, 'none'];
     case 'cancel':
-      return [IDLE, s.phase === 'dragging' ? 'end' : 'none'];
+      return [IDLE, s.phase === 'dragging' ? 'cancel' : 'none'];
   }
 }

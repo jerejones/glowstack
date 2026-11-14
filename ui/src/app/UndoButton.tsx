@@ -38,7 +38,24 @@ export function pressUndo(): boolean {
  * first when someone else changed what the step covers, and the
  * confirmation names the same step.
  */
-export function UndoButton({ className, size = 'sm' }: { className?: string | undefined; size?: 'sm' | 'md' }) {
+/**
+ * Eyes up's form (WP6): `short` is the one word "Undo", what it takes back
+ * said to assistive technology, and `className` is the button's.
+ * `onAsking` is told when its question opens and closes, so the screen can
+ * stop taking gestures meanwhile; `armAfter` arms the question's confirm
+ * only that long after it opens (the kit's ConfirmDialog). Otherwise
+ * `className` is the wrapper's, and `size` the button's (the studio's top
+ * bar, Tonight).
+ */
+export interface UndoButtonProps {
+  short?: boolean;
+  className?: string | undefined;
+  size?: 'sm' | 'md';
+  onAsking?: (open: boolean) => void;
+  armAfter?: number;
+}
+
+export function UndoButton({ short = false, className, size = 'sm', onAsking, armAfter = 0 }: UndoButtonProps = {}) {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
@@ -52,6 +69,11 @@ export function UndoButton({ className, size = 'sm' }: { className?: string | un
       if (pressOnScreen === mine) pressOnScreen = null;
     };
   }, []);
+  const asking = u.ask !== null;
+  useEffect(() => {
+    onAsking?.(asking);
+  }, [asking, onAsking]);
+  useEffect(() => () => onAsking?.(false), [onAsking]);
   const go = (step: string | null, confirm: boolean) => {
     const sent = undoCommand(step, confirm);
     if (!sent) return;
@@ -72,10 +94,12 @@ export function UndoButton({ className, size = 'sm' }: { className?: string | un
   };
   if (!undo.text && !undo.restarted) return null;
   return (
-    <div className={cx(className)}>
+    <div className={cx(!short && className)}>
       <Button
         tone="quiet"
-        size={size}
+        size={short ? 'lg' : size}
+        className={short ? className : undefined}
+        label={short && undo.text ? WORDS.undoWhat(undo.text) : undefined}
         icon="undo"
         busy={busy}
         error={undoLine(u, undo.step)}
@@ -83,7 +107,7 @@ export function UndoButton({ className, size = 'sm' }: { className?: string | un
         disabled={undo.text && undo.step ? null : WORDS.restartedUndo}
         onPress={() => go(undo.step, false)}
       >
-        {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
+        {short ? WORDS.undo : undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
       {ask && (
         <Suspense fallback={<Waiting />}>
@@ -93,6 +117,8 @@ export function UndoButton({ className, size = 'sm' }: { className?: string | un
         confirm={ask?.fix ?? WORDS.undoAnyway}
         onConfirm={() => go(ask?.step ?? null, true)}
         onCancel={() => setU({ ...u, ask: null })}
+        changesLights
+        armAfter={armAfter}
       >
         {ask?.text}
           </ConfirmDialog>

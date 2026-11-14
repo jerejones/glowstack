@@ -2,15 +2,25 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// Tonight's dragged values (live.ts) on the one sender (sender.ts, decision
+// 27), with the gesture's owner (kit/gesture.ts) in front, as useLive puts
+// them: WP4's behaviors (one in flight with the newest waiting, one undo
+// group per drag and per key step, the thumb kept until the house holds it,
+// a refusal said and the truth shown, a drag cut short sending nothing
+// more), re-pointed here, and WP6 review 3's two R3-M2 sequences.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLive } from './live.ts';
 import type { Outcome, Pressed } from './commands.ts';
+import { createGesture } from '../kit/gesture.ts';
 
-/** A fake server: each fired press waits until answered by hand. */
+/** A fake server: each fired press waits until answered by hand. The pacing clock stands still unless moved. */
 function rig() {
   let v = 10;
   let groups = 0;
+  let t = 0;
+  const timers: { at: number; fn: () => void }[] = [];
   const sent: { value: number; group: string; answer: (out: Outcome) => void }[] = [];
   const live = createLive({
     press(value, group): Pressed {
@@ -27,32 +37,53 @@ function rig() {
     version: () => v,
     newGroup: () => `g${++groups}`,
     changed: () => {},
+    pace: {
+      now: () => t,
+      later: (fn, ms) => {
+        const h = { at: t + ms, fn };
+        timers.push(h);
+        return h;
+      },
+      cancel: (h) => void timers.splice(timers.indexOf(h as (typeof timers)[number]), 1),
+    },
   });
+  // The control's gesture, as useLive gives it: steps and the end through the owner, which sends to live.
+  const g = createGesture<number>(() => ({ send: live.send }));
+  const settle = () => new Promise((r) => setTimeout(r, 0));
   const done = async (i: number, at: number) => {
     sent[i]!.answer({ kind: 'done', reply: { v: at, text: '', ids: [], undo: null } as never });
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
   };
-  return { live, sent, done, setV: (x: number) => (v = x) };
+  const advance = (ms: number) => {
+    t += ms;
+    for (const h of timers.filter((x) => x.at <= t)) {
+      timers.splice(timers.indexOf(h), 1);
+      h.fn();
+    }
+  };
+  return { live, g, sent, done, settle, advance, setV: (x: number) => (v = x) };
 }
 
 test('a drag sends one value at a time, the newest waiting, all in one group', async () => {
-  const { live, sent, done } = rig();
-  live.set(10);
-  live.set(20);
-  live.set(30);
+  const { g, sent, done, advance } = rig();
+  g.move(10);
+  advance(40);
+  g.move(20);
+  advance(40);
+  g.move(30);
   assert.deepEqual(sent.map((s) => s.value), [10]);
   await done(0, 11);
   assert.deepEqual(sent.map((s) => s.value), [10, 30]);
-  live.end(40);
+  g.end(40);
   await done(1, 12);
   assert.deepEqual(sent.map((s) => s.value), [10, 30, 40]);
   assert.deepEqual(new Set(sent.map((s) => s.group)), new Set(['g1']));
 });
 
 test('the thumb keeps its value until the state holds the last change', async () => {
-  const { live, done, setV } = rig();
-  live.set(50);
-  live.end(50);
+  const { live, g, done, setV } = rig();
+  g.move(50);
+  g.end(50);
   assert.equal(live.value(), 50);
   await done(0, 15); // the reply came; the state is still at 10
   assert.equal(live.value(), 50);
@@ -62,40 +93,81 @@ test('the thumb keeps its value until the state holds the last change', async ()
 });
 
 test('a refusal drops the thumb to the truth and says why', async () => {
-  const { live, sent } = rig();
-  live.set(70);
-  live.end(70);
+  const { live, g, sent, settle } = rig();
+  g.move(70);
+  g.end(70);
   sent[0]!.answer({ kind: 'refused', code: 'not_found', text: 'gone' });
-  await new Promise((r) => setTimeout(r, 0));
+  await settle();
   assert.equal(live.value(), null);
   assert.equal(live.failed()?.kind, 'refused');
 });
 
 test('each drag, and each key step, is its own undo group', async () => {
-  const { live, sent, done } = rig();
-  live.set(10);
-  live.end(10);
+  const { g, sent, done, advance } = rig();
+  g.move(10);
+  g.end(10);
   await done(0, 11);
-  live.end(20); // a key's step
+  advance(40);
+  g.end(20); // a key's step
   await done(1, 12);
-  live.set(30);
-  live.end(30);
+  advance(40);
+  g.move(30);
+  g.end(30);
   await done(2, 13);
   assert.deepEqual(sent.map((s) => s.group), ['g1', 'g2', 'g3']);
 });
 
-test('a drag cut short (the link lost) ends at once: nothing more is sent, the server\'s value shows, and the next drag is a new step', async () => {
-  const { live, sent, done } = rig();
-  live.set(30);
-  live.set(40); // waits behind 30
-  assert.equal(live.value(), 40);
-  live.cancel();
-  assert.equal(live.dragging(), false, 'the drag is over');
-  assert.equal(live.value(), null, "the server's value shows at once");
+test("a drag cut short (the link lost) ends at once: nothing more is sent, the server's value shows, and the next drag is a new step", async () => {
+  const { live, g, sent, done, advance } = rig();
+  g.move(30);
+  advance(40);
+  g.move(40); // waits behind 30
+  assert.equal(g.shown(0), 40);
+  g.lapse(); // the owner hears the link lost
+  assert.equal(g.active, false, 'the drag is over');
+  assert.equal(g.shown(0), 0, "the server's value shows at once");
+  assert.equal(live.value(), null);
   await done(0, 11); // the change already in flight is answered
   assert.deepEqual(sent.map((s) => s.value), [30], 'the waiting value is dropped, never sent');
-  assert.equal(live.value(), null);
-  live.set(60);
-  live.end(60);
+  g.down();
+  advance(40);
+  g.move(60);
+  g.end(60);
   assert.notEqual(sent.at(-1)!.group, sent[0]!.group, 'a new drag after it is a new undo step');
+});
+
+// WP6 review 3, R3-M2: the reviewer's two sequences, on the one sender.
+test('leaving Tonight mid-drag with a step waiting: the step is never sent (review 3, R3-M2)', async () => {
+  const { live, g, sent, done, advance } = rig();
+  g.move(38); // in flight
+  advance(40);
+  g.move(81); // waits behind it
+  g.lapse(); // the card unmounts: its owner lapses the gesture
+  live.leave(); // and the screen leaves
+  await done(0, 11);
+  assert.deepEqual(sent.map((s) => s.value), [38]);
+});
+
+test('a released value survives a later gesture cancelled before the reply (review 3, R3-M2)', async () => {
+  const { g, sent, done, advance } = rig();
+  g.move(20); // in flight
+  advance(40);
+  g.move(80);
+  g.end(80); // released at the waiting value: the end
+  g.down();
+  advance(40);
+  g.move(40); // a later gesture's step, in front of it
+  g.cancel(); // abandoned
+  await done(0, 11);
+  assert.deepEqual(sent.map((s) => s.value), [20, 80], 'the released 80 goes; the abandoned 40 never does');
+});
+
+test('an end let go of still goes after leaving; a step waiting does not', async () => {
+  const { live, g, sent, done, advance } = rig();
+  g.move(20);
+  advance(40);
+  g.end(70); // waits, an end
+  live.leave();
+  await done(0, 11);
+  assert.deepEqual(sent.map((s) => s.value), [20, 70]);
 });

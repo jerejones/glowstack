@@ -43,7 +43,9 @@ export const LOOK_GONE = 'That look is no longer on';
  * known: a place by its name; a strip's light path, and one light (by its
  * strip and number), from the site; a look's light path and its list of
  * places from the looks on the house (looks, the house topic's), or that it
- * is no longer on. Null while not known: the route's own name.
+ * is no longer on; so too a look's own screen (Adjust), Eyes up and the
+ * Stays on sheet over Adjust (WP6), each by the look's name. Null while not
+ * known: the route's own name.
  */
 function ownName(m: Match, names: Record<string, string>, site: Named | null, looks: readonly { id: string; name: string }[] | null | undefined): string | null {
   switch (m.route.name) {
@@ -56,6 +58,15 @@ function ownName(m: Match, names: Record<string, string>, site: Named | null, lo
       const s = site?.strips?.find((x) => x.first !== undefined && x.last !== undefined && p >= x.first && p <= x.last);
       if (!s || s.first === undefined || s.last === undefined) return null;
       return lightTitle(s.name, s.reversed ? s.last - p + 1 : p - s.first + 1);
+    }
+    case 'look':
+    case 'eyes-up':
+    case 'look-time': {
+      if (!looks) return null;
+      const l = looks.find((x) => x.id === m.params.look);
+      if (!l) return LOOK_GONE;
+      // A sheet is named by its own title over the screen under it (Stays on).
+      return m.route.name === 'look-time' ? null : l.name;
     }
     case 'why-look':
     case 'look-place': {

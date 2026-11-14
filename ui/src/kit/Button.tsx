@@ -44,7 +44,7 @@ export interface ButtonProps extends Gated {
   /** An icon after the words: the pill's arrow. */
   trail?: IconName | undefined;
   /** Waiting for the house: the turning ring, no glow. */
-  busy?: boolean;
+  busy?: boolean | undefined;
   /** The pill's amber form: something here needs you. */
   warn?: boolean;
   /** What went wrong and what to do, under the button. */

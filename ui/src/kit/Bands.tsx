@@ -77,10 +77,12 @@ interface StripProps extends Gated {
   onOpen?: (i: number) => void;
   /** Every movement of a handle or a drag; `end` once when it is let go. */
   onChange?: (bands: Band[], chosen: number, end: boolean) => void;
+  /** A drag abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   demo?: Demo | undefined;
 }
 
-export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, demo, ...gate }: StripProps) {
+export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, onChangeCancel, demo, ...gate }: StripProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
@@ -138,6 +140,11 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
       if (!d || !d.moved) return; // it never left its place: nothing to write
       report(onChange)(...placed(d, p.x), true);
     },
+    // Abandoned: nothing is written; the gesture's owner drops what it held, in this task (decision 27).
+    onCancel: () => {
+      start.current = null;
+      onChangeCancel?.();
+    },
   });
   /**
    * placed gives the bands with the dragged one moved by how far the pointer
@@ -174,6 +181,10 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
       const d = start.current;
       start.current = null;
       if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, true);
+    },
+    onCancel: () => {
+      start.current = null;
+      onChangeCancel?.();
     },
   });
   const left = usePointerDrag(handle('left'));
@@ -370,6 +381,8 @@ export interface BandsProps extends Gated {
   perMeter: number;
   /** Every change; `end` false while a handle or a band is being dragged. */
   onChange?: (bands: Band[], end: boolean) => void;
+  /** A drag abandoned: the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   /** Change color: the screen opens Color for band i. */
   onRecolor?: (i: number) => void;
   /** Change color opens a dialog (on /kit), not a screen. */
@@ -382,7 +395,7 @@ export interface BandsProps extends Gated {
 }
 
 /** The bands screen's body: the repeat and the strip, pinned, then the rows. */
-export function Bands({ bands, widths = true, perMeter, onChange, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
+export function Bands({ bands, widths = true, perMeter, onChange, onChangeCancel, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
   const [open, setOpen] = useState<number | null>(initialOpen);
   const n = bands.length;
   const o = open !== null && open < n ? open : null;
@@ -408,6 +421,7 @@ export function Bands({ bands, widths = true, perMeter, onChange, onRecolor, rec
             setOpen(at);
             onChange?.(b, end);
           }}
+          onChangeCancel={onChangeCancel}
           {...gate}
         />
       </div>
