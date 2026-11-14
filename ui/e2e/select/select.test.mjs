@@ -8,7 +8,7 @@
 // directions: what must count as a change, and what may not. Runs without
 // a browser, from scripts/check.sh.
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, carries, inFlight, IO, keep, lanes, LANE_ENV, line, merged, operations, parseArgs, PROCESS_IO, progressOf, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1196,6 +1196,27 @@ test('a lane whose file left anything alive takes no further file, and says the 
   } finally {
     for (const pid of real) try { process.kill(pid, 'SIGKILL'); } catch {} // the processes this test kept alive, by the pids it recorded
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a signal goes only to a process that carries the file\'s token when it is sent (review 3, S2)', { timeout: 30_000 }, async () => {
+  const sleeper = (env) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
+  const token = `test.${process.pid}.${Date.now()}`;
+  const mine = sleeper({ [LANE_ENV]: token });
+  const other = sleeper({}); // stands for a pid reused by another check's process
+  const pids = [mine.pid, other.pid];
+  try {
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(carries(token, mine.pid), true);
+    assert.equal(carries(token, other.pid), false, 'another process does not carry it');
+    assert.equal(carries('another token', mine.pid), false);
+    const gone = (p) => new Promise((ok) => p.once('exit', () => ok(true)));
+    PROCESS_IO.kill(other.pid, 'SIGTERM', token);
+    assert.equal(await Promise.race([gone(other), new Promise((ok) => setTimeout(() => ok(false), 500))]), false, 'left alone');
+    PROCESS_IO.kill(mine.pid, 'SIGTERM', token);
+    assert.equal(await Promise.race([gone(mine), new Promise((ok) => setTimeout(() => ok(false), 5000))]), true, 'its own process, ended');
+  } finally {
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {} // the two this test started, by the pids it recorded
   }
 });
 

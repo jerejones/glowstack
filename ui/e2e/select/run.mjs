@@ -836,14 +836,11 @@ export function progressOf(text) {
  * reparented.
  */
 export function owned(token, pid = null) {
-  const mark = `${LANE_ENV}=${token}`;
   if (existsSync('/proc/self/environ')) {
     const found = [];
     for (const d of readdirSync('/proc')) {
       if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
-      try {
-        if (readFileSync(`/proc/${d}/environ`, 'latin1').split('\0').includes(mark)) found.push(Number(d));
-      } catch {}
+      if (carries(token, Number(d))) found.push(Number(d));
     }
     return found;
   }
@@ -865,11 +862,31 @@ export const KILL_MS = 2000;
 /** CLOSE_MS is how long a stalled file's test runner has to close once its processes were ended. */
 export const CLOSE_MS = 5000;
 
-/** PROCESS_IO is how the lanes find, read and signal a file's processes; a test hands in its own (one that survives). */
+/**
+ * carries says whether process pid carries token in its environment now (Linux: /proc/pid/environ); elsewhere,
+ * where it cannot be read, true (the tree from ps is all there is).
+ */
+export function carries(token, pid) {
+  if (!existsSync('/proc/self/environ')) return true;
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'latin1').split('\0').includes(`${LANE_ENV}=${token}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * PROCESS_IO is how the lanes find, read and signal a file's processes; a test hands in its own (one that survives).
+ * A signal goes only to a process that carries the file's token at that moment (review 3, S2): a pid read in a scan
+ * and reused since by another process is read again first and left alone. What remains is the gap between that read
+ * and the kill() call itself, microseconds, for which Node has no pidfd; and the token reaches only processes that
+ * inherit their parent's environment (one started with a replacement environment is not this file's to the lanes).
+ */
 export const PROCESS_IO = {
   owned: (token, pid) => owned(token, pid),
   alive: (pid) => isAlive(pid),
-  kill: (pid, sig) => {
+  kill: (pid, sig, token) => {
+    if (token !== undefined && !carries(token, pid)) return;
     try {
       process.kill(pid, sig);
     } catch {}
@@ -885,13 +902,13 @@ export async function end(token, pid, grace, io = PROCESS_IO) {
   const alive = () => io.owned(token, pid).filter((p) => io.alive(p));
   const found = alive();
   if (!found.length) return { ended: 0, alive: [] };
-  for (const p of found) io.kill(p, 'SIGTERM');
+  for (const p of found) io.kill(p, 'SIGTERM', token);
   const until = async (ms) => {
     for (const t = Date.now(); Date.now() - t < ms; await sleep(50)) if (!alive().length) return true;
     return false;
   };
   if (!(await until(grace))) {
-    for (const p of alive()) io.kill(p, 'SIGKILL');
+    for (const p of alive()) io.kill(p, 'SIGKILL', token);
     await until(KILL_MS);
   }
   return { ended: found.length, alive: alive() };
