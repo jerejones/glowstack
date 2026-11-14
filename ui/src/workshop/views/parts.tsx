@@ -182,6 +182,22 @@ const PILL_H = 26;
 /** About how wide a pill's words are: their characters at the m style's average width, and the pill's padding. */
 export const pillWidth = (s: string) => Math.round(s.length * 7.4 + 20);
 
+let measurer: CanvasRenderingContext2D | null = null;
+/**
+ * namePillWidth is a place name's pill as drawn: its words measured in the page's own font (the m style,
+ * semibold), its zone's mark, the gap and padding, and its edge. The pill is given this width, so the
+ * names are placed by the width they are drawn at (W5b: 8 px apart as drawn).
+ */
+export function namePillWidth(words: string): number {
+  if (!measurer) measurer = document.createElement('canvas').getContext('2d');
+  const root = getComputedStyle(document.documentElement);
+  const px = parseFloat(root.fontSize) * parseFloat(root.getPropertyValue('--type-m-size'));
+  if (measurer) measurer.font = `${root.getPropertyValue('--weight-semibold').trim()} ${px}px ${root.getPropertyValue('--text')}`;
+  const w = measurer ? measurer.measureText(words).width : words.length * 7.4;
+  // 10 px of padding each side, the 10 px mark and its 6 px gap, 1 px of edge each side, and 2 px of slack.
+  return Math.ceil(w + 20 + 16 + 2 + 2);
+}
+
 // ---- Travel ----
 
 export function travelParts(input: ViewInput): ViewParts {
@@ -663,14 +679,14 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
       items.push({ id: `${z.id}/${p.id}`, text: p.name, color: css(colors.zones[z.color - 1]!), shape: z.shape, at });
     }
   }
-  const placed = placeLabels(items.map((i) => ({ id: i.id, w: pillWidth(i.text) + 14, h: PILL_H, anchor: { x: i.at.x, y: i.at.y } })), a.box);
+  const placed = placeLabels(items.map((i) => ({ id: i.id, w: namePillWidth(i.text), h: PILL_H, anchor: { x: i.at.x, y: i.at.y } })), a.box);
   return (
     <>
       <svg className={styles.marks} aria-hidden="true">
         {placed.map((p, i) => (p?.line ? <line key={i} x1={p.line.x1} y1={p.line.y1} x2={p.line.x2} y2={p.line.y2} className={styles.nameLine} /> : null))}
       </svg>
       {placed.map((p, i) => (p ? (
-        <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px` })}>
+        <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px`, '--w': `${p.w}px`, '--h': `${p.h}px` })}>
           <ZoneMark color={items[i]!.color} shape={items[i]!.shape} />
           {items[i]!.text}
         </span>

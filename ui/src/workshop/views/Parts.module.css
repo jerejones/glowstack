@@ -236,6 +236,14 @@
   transform: translate(-50%, -50%);
 }
 
+/* A place's name: the box it was placed in (places.ts), whatever its words' own width. */
+.namePill {
+  box-sizing: border-box;
+  width: var(--w);
+  height: var(--h);
+  overflow: hidden;
+}
+
 .pill[data-behind] {
   color: var(--t2);
 }
