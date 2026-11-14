@@ -706,3 +706,25 @@ export function switchAt(tail: Vec, head: Vec, lens: Lens, frame: { w: number; h
   }
   return best && { at: best.at, x: best.x, y: best.y };
 }
+
+/**
+ * nearestLight is the light nearest a point, by its position, and how far it is, in meters (FX2b, SB42: a pin is
+ * said by the place it is near); null with no light placed.
+ */
+export function nearestLight(at: Vec, lights: Lights): { light: number; meters: number } | null {
+  let best = -1;
+  let d2 = Infinity;
+  for (let i = 0; i < lights.count; i++) {
+    const x = lights.positions[i * 3] as number;
+    if (Number.isNaN(x)) continue;
+    const dx = x - at[0];
+    const dy = (lights.positions[i * 3 + 1] as number) - at[1];
+    const dz = (lights.positions[i * 3 + 2] as number) - at[2];
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d < d2) [best, d2] = [i, d];
+  }
+  return best < 0 ? null : { light: best, meters: Math.sqrt(d2) };
+}
+
+/** How near a pin must be to its nearest light to be said to be at its place, in meters. */
+export const AT_PLACE = 0.5;

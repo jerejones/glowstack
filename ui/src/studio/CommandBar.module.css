@@ -112,10 +112,9 @@
   gap: var(--space-6);
   padding: var(--space-12) 18px var(--space-10);
   border-bottom: 1px solid var(--line); /* not text: the hairline under the reading */
-  /* The reading gives way first: it shrinks and scrolls so the list keeps its three rows (review 1, S1). */
-  flex: 0 1 auto;
-  min-height: 72px;
-  overflow-y: auto;
+  /* The reading is never cut (FX2b, SB15): it takes its whole height first, asking which of two or not; the list
+     under it gives way (it scrolls), as Put on's list of what it sends does (S5). */
+  flex: none;
 }
 
 .capLine {
@@ -131,7 +130,21 @@
 
 .ask {
   margin: 0;
+  padding: var(--space-2) var(--space-6);
+  margin-inline: calc(0px - var(--space-6));
+  border-radius: var(--radius-8);
   color: var(--t1);
+}
+
+.tabTakes {
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+/* Enter pressed on a tie (SB16): the line it answers is marked, until the reading changes. */
+.ask.nudged {
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1.5px var(--warn); /* not text: Enter answered here */
 }
 
 /* How the bar reads what was typed: a sentence, the named parts in primary text. */
@@ -155,9 +168,10 @@
 
 .listWrap {
   position: relative;
-  /* Three rows, the list's title and the fade over its foot, whatever the reading above says (D4): the reading scrolls instead. */
-  flex: 1 0 calc(3 * var(--h-row) + 2 * var(--space-32));
-  min-height: 0;
+  /* Three rows, the list's title and the fade over its foot, where the panel has the room (D4); short, the list gives
+     way to the reading (SB15) down to one row. */
+  flex: 1 1 calc(3 * var(--h-row) + 2 * var(--space-32));
+  min-height: calc(var(--h-row) + var(--space-32));
   display: flex;
 }
 

@@ -98,6 +98,7 @@
   margin: var(--space-4) 0 0;
   color: var(--t2);
   overflow-wrap: anywhere;
+  white-space: pre-line; /* a step's lines (the dimmer step's one a zone: FX2b, SB21) */
 }
 
 .fix {

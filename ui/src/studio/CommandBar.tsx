@@ -343,9 +343,14 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
       <div className={styles.top}>
         <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>
         {r.kind === 'empty' && <p className={cx(text.m, styles.hint)}>{WORDS.barEmpty}</p>}
+        {/* On a tie, directly under the input (FX2b, SB16): which one, and that Tab takes the highlighted one. Enter there
+            marks this line until the reading changes (no clock), and says it again (the alert below). */}
         {r.kind === 'ambiguous' && (
-          <p className={cx(text.d2, styles.ask)} data-ask>
-            {r.ask}
+          <p className={cx(styles.ask, nudge > 0 && styles.nudged)} data-ask data-nudged={nudge > 0 || undefined}>
+            <span className={cx(text.d2)}>{r.ask}</span>{' '}
+            <span className={cx(text.m, styles.tabTakes)}>
+              <kbd className={styles.kbd}>Tab</kbd> {WORDS.tabTakes(list && model.hi >= 0 ? ([...list.looks, ...list.places][model.hi]?.name ?? '') : '')}
+            </span>
           </p>
         )}
         {/* Enter on a tie: said again to a screen reader; on the screen the button's line says it and the highlighted

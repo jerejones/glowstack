@@ -367,6 +367,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
+  // A tie's mark (SB16) lasts until the reading changes: what is typed, not a clock.
+  useEffect(() => setTieNudge(0), [bar.text]);
   // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
   // The opening a Put on was pressed in, or 0: its outcome finishes only that opening, and sends nothing (review 2, M1).
   const barPut = useRef(0);

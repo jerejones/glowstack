@@ -543,13 +543,21 @@
 }
 
 /* The place line as it will read, under the handle being dragged (fixed, so no window clips it). */
+/* Over its handle where the window has no room below (SB39). */
+.endNote.endNoteAbove {
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+}
+
 .endNote {
   position: fixed;
   z-index: 10;
   left: var(--tx);
   top: var(--ty);
   transform: translate(-50%, var(--space-6));
-  max-width: 420px;
+  max-width: min(420px, calc(100vw - 32px));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-10);
   background: var(--s1);

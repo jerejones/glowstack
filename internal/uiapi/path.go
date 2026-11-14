@@ -946,31 +946,50 @@ type zoneFactor struct{ name, level string }
 
 // dimmerFactors writes what acts on the lights asked about at the dimmer
 // step: the look's level (empty for none), each zone's dimmer, the whole
-// house's. Lights in one zone (or none) read as one product; lights in
-// several zones read zone by zone, since each zone's dimmer acts only on
-// its own lights and one chain across them hides which factors act on
-// which light (FX2, S44).
+// house's. Lights in one zone (or none) read as one product. Lights in
+// several zones never read as one chain across them (FX2, S44), and never
+// as a paragraph of sums (FX2b, SB21): when every zone has the same level,
+// one sentence says so; otherwise the factors they share, then one line a
+// zone (a small labeled list, each on its own line), the zones at 100%
+// said together.
 func dimmerFactors(look string, zones []zoneFactor, house string) string {
-	chain := func(z *zoneFactor) string {
+	chain := func(zone string) string {
 		var f []string
 		if look != "" {
 			f = append(f, "Look "+look)
 		}
-		if z != nil {
-			f = append(f, z.name+" "+z.level)
+		if zone != "" {
+			f = append(f, zone)
 		}
 		return strings.Join(append(f, "Whole house "+house), " × ")
 	}
 	if len(zones) <= 1 {
-		var z *zoneFactor
+		z := ""
 		if len(zones) == 1 {
-			z = &zones[0]
+			z = zones[0].name + " " + zones[0].level
 		}
 		return chain(z) + "."
 	}
-	parts := make([]string, len(zones))
+	names := make([]string, len(zones))
+	same := true
 	for i := range zones {
-		parts[i] = "On " + zones[i].name + ": " + chain(&zones[i]) + "."
+		names[i] = zones[i].name
+		same = same && zones[i].level == zones[0].level
 	}
-	return strings.Join(parts, " ")
+	if same {
+		return chain(joinAnd(names)+" "+zones[0].level+" each") + "."
+	}
+	lines := []string{chain("its zone") + ":"}
+	var full []string
+	for _, z := range zones {
+		if z.level == "100%" {
+			full = append(full, z.name)
+			continue
+		}
+		lines = append(lines, z.name+" "+z.level)
+	}
+	if len(full) > 0 {
+		lines = append(lines, joinAnd(full)+" 100%")
+	}
+	return strings.Join(lines, "\n")
 }

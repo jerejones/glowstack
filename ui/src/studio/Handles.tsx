@@ -48,10 +48,11 @@ import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
   addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
-  TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
+  AT_PLACE, nearestLight, TURN_BIG, TURN_STEP, headingDef, turnAcross, turnBy, verticalDef, withCenter, withOrigin, type Def, type Spans, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
 import { studio } from './state.ts';
+import { homeLength } from '../kit/units.ts';
 import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -80,6 +81,8 @@ export interface HandlesProps {
   labels?: boolean;
   /** The lights the look's place covers (Where.spans): an upright arrow is drawn on them (FX2b, SB3). */
   covers?: Spans | null;
+  /** A strip's nearest named place, by name: what a pin is said to be near (SB42). */
+  placeOf?: ((strip: number) => string | null) | null;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -99,7 +102,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true, covers = null, placeOf = null }: HandlesProps) {
   useMoves(stage);
   // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
   const mappingThings = useValueThings('mapping');
@@ -112,7 +115,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, l
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} covers={covers} placeOf={placeOf} />}
     </SettingValue>
   );
 }
@@ -130,11 +133,12 @@ interface DrawnProps {
   cue: boolean;
   labels: boolean;
   covers: Spans | null;
+  placeOf: ((strip: number) => string | null) | null;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels, covers, placeOf }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -238,7 +242,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue
             at={center?.at ?? null}
             lens={lens}
             label={model.kind === 'pin' ? WORDS.handlePin : WORDS.handleMiddle}
-            valueText={pointWords(center)}
+            valueText={pointWords(center, lights, placeOf)}
             kind="pin"
             disabled={disabled}
             drag={(at) => {
@@ -290,10 +294,16 @@ function groundOf(lights: Lights): number {
   return Number.isFinite(z) ? z : 0;
 }
 
-function pointWords(p: Point | null): string {
-  if (!p) return WORDS.notPlaced;
-  if (p.node) return WORDS.atNode(p.node);
-  return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
+/**
+ * pointWords is a pin's spoken value in the owner's words (FX2b, SB42): the nearest named place, by the light nearest
+ * the pin, and how far from it in the home unit (kit/units.ts homeLength), never a node's file name or meters.
+ */
+function pointWords(p: Point | null, lights: Lights, placeOf: ((strip: number) => string | null) | null): string {
+  if (!p?.at) return WORDS.notPlaced;
+  const near = nearestLight(p.at, lights);
+  const place = near && placeOf ? placeOf(lights.strip[near.light] as number) : null;
+  if (!near || !place) return WORDS.notPlaced;
+  return near.meters <= AT_PLACE ? WORDS.atPlace(place) : WORDS.nearPlace(place, homeLength(near.meters));
 }
 
 /** A lens with the picture's size, as its render read it, and what brings a handle off the picture back: the picture's own view again (S49). */

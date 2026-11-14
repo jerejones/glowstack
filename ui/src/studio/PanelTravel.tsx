@@ -37,6 +37,7 @@ import { TRAVEL_ICON } from '../phone/adjust.ts';
 import { deskTiles } from './deskTiles.ts';
 import { motionLine, travelSays } from './travelSays.ts';
 import { motionOf } from '../kit/travels.ts';
+import { placeFor } from './stack.ts';
 import { Handles } from './Handles.tsx';
 import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf, type Spans } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -237,7 +238,7 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
       {def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
-        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} />
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} covers={covers} placeOf={(k) => { const p = placeFor(site, k); return p ? (site.places ?? []).find((x) => x.id === p)?.name ?? null : null; }} />
       )}
     </div>
   );

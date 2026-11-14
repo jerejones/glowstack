@@ -1658,6 +1658,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && /eave/i.test(l.place?.name ?? '')));
         assert.equal(await barButton.isDisabled(), true, 'asking: the highlighted candidate is tried on, and the button waits for Tab');
         await page.keyboard.press('Enter');
+        // FX2b, SB16 and SB15: Enter on the tie is answered under the input, where the person is looking: the line that
+        // asks which one, and says Tab takes the highlighted one, is marked, in view, the reading whole above the list.
+        {
+          await within(page, 'the tie line marked by Enter', page.locator('[data-command-panel] [data-ask][data-nudged]').waitFor());
+          const tie = await page.evaluate(() => {
+            const ask = document.querySelector('[data-command-panel] [data-ask]').getBoundingClientRect();
+            const input = document.querySelector('[data-command-bar] input').getBoundingClientRect();
+            const top = document.querySelector('[data-command-panel] [data-ask]').parentElement;
+            return { below: ask.top >= input.bottom - 1, inView: ask.top >= 0 && ask.bottom <= innerHeight, whole: top.scrollHeight <= top.clientHeight + 1, says: document.querySelector('[data-command-panel] [data-ask]').textContent };
+          });
+          assert.ok(tie.below && tie.inView && tie.whole && /Tab takes /.test(tie.says), `the tie's line under the input, in view, whole, saying what Tab takes: ${JSON.stringify(tie)}`);
+        }
         await page.keyboard.press('Tab');
         await page.waitForFunction(() => /^Put Hearth glow on (Shed|Loft) eave /.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
         assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') !== null), true, 'Tab wrote the name in; the caret stays in the bar');
@@ -3110,7 +3122,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'why/look/busy-01');
       const dimStep = page.locator('[data-panel="why"] [data-step="dimmers"]');
       await within(page, "busy-01's dimmer step", dimStep.waitFor());
-      assert.match(await dimStep.innerText(), /On .+: Look \d+% × .+ \d+% × Whole house \d+%\. On .+: /, 'zone by zone');
+      // FX2b, SB21: never a paragraph of sums: one sentence when every zone has the same level, else one line a zone.
+      // A fine step is its one line at a desk (SB9): its words are its tip.
+      const dimSaid = (await dimStep.getAttribute('title')) ?? (await dimStep.innerText());
+      assert.match(dimSaid, /^Look \d+% × (.+ \d+% each × Whole house \d+%\.|its zone × Whole house \d+%:\n.+ \d+%)/, `one sentence for zones alike, else one line a zone: ${dimSaid}`);
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // The shed chosen as a place (its name, or its strips on the house): where the choice is shown, a line says how many
       // of its strips are dark, from the frame, with Why?.
@@ -5425,7 +5440,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const byKey = await center();
       const k = JSON.parse(byKey);
       // The grip redrawn where the key put it, before a pointer starts from it.
-      await page.waitForFunction((w) => document.querySelector('[data-handle="pin"]')?.getAttribute('aria-valuetext') === w, `At ${k[0].toFixed(1)} m, ${k[1].toFixed(1)} m`);
+      await page.waitForFunction((w) => (document.querySelector('[data-handle="pin"]')?.getAttribute('data-at') ?? '').split(',').slice(0, 2).join(',') === w, `${k[0].toFixed(3)},${k[1].toFixed(3)}`);
       await within(page, 'the travel said moved on this screen', page.locator('[data-travel-moved="screen"]').waitFor());
       assert.equal(await page.locator('[data-travel-name]').innerText(), 'Moved by hand');
       assert.equal(await page.locator('[data-travel-where]').innerText(), 'This screen only · Put on the house sends it');
@@ -5459,8 +5474,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       }));
       const moved = settled.center;
       assert.notEqual(JSON.stringify(moved), byKey, 'the drag moved it');
-      const humanize = (id) => { const t = id.replace(/[_-]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
-      assert.equal(settled.said, Array.isArray(moved) ? `At ${moved[0].toFixed(1)} m, ${moved[1].toFixed(1)} m` : `At ${humanize(moved)}`, 'the pin says where it is');
+      // FX2b, SB42: in the owner's words: the nearest named place, and how far in feet (the home unit), never a node's
+      // file name or meters.
+      assert.match(settled.said, /^(At [^,]+|Near [^,]+, [\d.]+ ft away)$/, `the pin says where it is: ${settled.said}`);
+      assert.doesNotMatch(settled.said, /\d m\b|[a-z]+-[a-z]+/, `not in meters or by a file name: ${settled.said}`);
       // Saved by name: the look travels along the saved travel, and the panel names it.
       await page.getByRole('button', { name: 'Save this travel' }).click();
       await page.getByLabel('Name for this travel').fill('Ripple from the yard');

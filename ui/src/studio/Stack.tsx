@@ -86,6 +86,9 @@ import { cx } from '../styles/cx.ts';
 export const COL = 60;
 const GAP = 3;
 const ZONE_GAP = 7;
+/** The end handle's note (SB39): the room it needs under the handle, and half its widest (Stack.module.css .endNote). */
+const NOTE_ROOM = 48;
+const NOTE_HALF = 210;
 /** A section heading's height over the rows (Stack.module.css .section). */
 const SECTION_H = 24;
 /** The headings a first change can bring (an edit in the middle: Trying on over it, On the house now above and under it). */
@@ -743,7 +746,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   }, [firstPlaceCol, reveal]);
   // A handle's drag under way, and its note: the place line as it will read, under the handle.
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [note, setNote] = useState<NameTip | null>(null);
+  const [note, setNote] = useState<(NameTip & { above?: boolean }) | null>(null);
   const drawDrag = useCallback(
     (d: Drag | null, el: HTMLElement | null) => {
       setDrag(d);
@@ -751,7 +754,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const start = startOf(work.on, d.end);
       const set = d.at === start ? work.set : endSet(work.set, cols, work.on, d.end, d.at, work.look);
       const r = el.getBoundingClientRect();
-      setNote(set ? { name: work.placeLine(set), x: r.left + r.width / 2, y: r.bottom } : null);
+      // One line, inside the window, under the handle (never over the place names or the Dimmers button above it),
+      // or over it where the window has no room below (FX2b, SB39); kept from the window's sides by half its widest.
+      const below = r.bottom + NOTE_ROOM <= innerHeight;
+      const x = Math.min(Math.max(r.left + r.width / 2, NOTE_HALF + 16), innerWidth - NOTE_HALF - 16);
+      setNote(set ? { name: work.placeLine(set), x, y: below ? r.bottom : r.top, above: !below } : null);
     },
     [work, cols],
   );
@@ -1213,7 +1220,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         {edges.below > 0 && <div className={styles.below} style={vars({ '--below': `${edges.below}px`, '--below-at': `${edges.belowAt}px` })} aria-hidden="true" />}
       </div>
       {note && (
-        <div className={cx(text.m, styles.endNote)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">
+        <div className={cx(text.m, styles.endNote, note.above && styles.endNoteAbove)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">
           {note.name}
         </div>
       )}

@@ -56,6 +56,8 @@ export const WORDS = {
   waitingWord: 'Waiting',
   /** The row under Brightness that brings the panel's Travels into view (SB8). */
   toTravels: 'Travels: aim it on the house',
+  /** On a tie in the bar (SB16): what Tab takes. */
+  tabTakes: (name: string) => (name ? `takes ${name}` : 'takes the highlighted one'),
   /** By the pointer over a strip of the picture (SB30): what a click there chooses. */
   clickChooses: (place: string) => `Click: ${place}`,
   /** Under the Dimmers popover's title (SB41). */
@@ -152,6 +154,9 @@ export const WORDS = {
   headingShort: (deg: number) => `Heading ${deg}°`,
   atNode: (node: string) => `At ${humanize(node)}`,
   atPoint: (x: number, y: number) => `At ${x.toFixed(1)} m, ${y.toFixed(1)} m`,
+  /** A pin's spoken value (SB42): the nearest named place, and how far from it in the home unit. */
+  atPlace: (place: string) => `At ${place}`,
+  nearPlace: (place: string, far: string) => `Near ${place}, ${far} away`,
   notPlaced: 'Not placed on the house',
   /** The panel's travel (D6). */
   travels: 'Travels',
