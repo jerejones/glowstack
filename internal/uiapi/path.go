@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/app"
@@ -596,7 +595,7 @@ func (h *pathHouse) stripList(r pathResult, cause string) string {
 // listOf names up to three things, or says how many.
 func listOf(names []string, things string) string {
 	if len(names) > 3 {
-		return strconv.Itoa(len(names)) + " " + things
+		return claim.Count(len(names)) + " " + things
 	}
 	return joinAnd(names)
 }
@@ -724,9 +723,9 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 			s.Title = "Strips: " + list + " " + isAre(h.stripCount(r, s.Cause)) + " to be replaced"
 			s.Fix = &WhyFix{Text: "Replace " + list + ".", AlsoLooks: []LookRef{}}
 		}
-		s.Text = fmt.Sprintf("%d of %d working.", working, len(r.stripSeen))
+		s.Text = fmt.Sprintf("%s of %s working.", claim.Count(working), claim.Count(len(r.stripSeen)))
 	default:
-		s.Text = fmt.Sprintf("%d of %d working.", working, len(r.stripSeen))
+		s.Text = fmt.Sprintf("%s of %s working.", claim.Count(working), claim.Count(len(r.stripSeen)))
 	}
 	out = append(out, s)
 	// The house.
@@ -766,7 +765,7 @@ func plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return strconv.Itoa(n) + " " + many
+	return claim.Count(n) + " " + many
 }
 
 // touches reports whether a zone holds any of the lights walked.

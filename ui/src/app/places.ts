@@ -9,6 +9,7 @@
 // node --test runs it (places.test.ts).
 
 import type { House, Site, Strip } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 export interface PlaceRow {
   id: string;
@@ -56,7 +57,7 @@ export function showingOf(house: Pick<House, 'looks' | 'places'> | null | undefi
 export function showingWords(s: Showing): string {
   if (s.kind === 'one') return s.name;
   if (s.kind === 'part') return `${s.name} on part`;
-  return `${s.count} looks`;
+  return `${count(s.count)} looks`;
 }
 
 type Spans = readonly (readonly [number, number])[] | null | undefined;
@@ -168,7 +169,7 @@ export function placeSub(r: PlaceRow, flat: boolean): string {
   if (r.found) parts.push(r.found);
   if (flat && r.zone && r.depth === 0 && r.places === 0) parts.push(r.zone);
   if (r.condition) parts.push(CONDITION_WORDS[r.condition]);
-  if (r.places > 0) parts.push(`${r.places} places`);
+  if (r.places > 0) parts.push(`${count(r.places)} places`);
   parts.push(lights);
   if (r.showing && !r.condition) parts.push(showingWords(r.showing));
   return parts.join(' · ');

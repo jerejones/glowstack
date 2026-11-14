@@ -8,6 +8,11 @@
 
 import type { Shell } from './app/routes.ts';
 
+/** count writes a count of things the one way every screen does: "18,640" (FX1, D13; the server's is claim.Count). */
+export function count(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
 /** clock writes a time of day the way the design does: "9:38 pm", in this screen's time zone. */
 export function clock(ms: number): string {
   const d = new Date(ms);

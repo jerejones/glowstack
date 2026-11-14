@@ -45,6 +45,7 @@ import { countLine, deleteLine, facts, order, reasonLine, restoreLine, rove, sta
 import styles from './ManageLooks.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { count } from '../words.ts';
 
 const SAY = {
   title: 'Manage looks',
@@ -71,7 +72,7 @@ const SAY = {
   noneWhy: 'This is where saved looks are kept in order. Try a look on, then save it from the try-on, or save one that is on the house from its card.',
   toLooks: 'Go to Looks',
   noMatch: (q: string) => `No looks match “${q.trim()}”`,
-  noMatchWhy: (n: number) => `There are ${n} looks in all.`,
+  noMatchWhy: (n: number) => `There are ${count(n)} looks in all.`,
 };
 
 /** said is an answer's words when it was not done. */

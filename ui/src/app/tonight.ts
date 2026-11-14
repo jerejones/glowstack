@@ -7,6 +7,7 @@
 // favorites row. Pure, so node --test runs it (tonight.test.ts).
 
 import type { LibraryLook } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 /** How many looks stay full cards once the rest fold (the design's "the newest two"). */
 export const FULL = 2;
@@ -51,7 +52,7 @@ export function timeLeft(until: string | null, now: number, clock: (ms: number) 
 
 /** looksCount is the heading over the cards: the count once there are more than the cards show whole. */
 export function onTheHouse(n: number): string {
-  return n > ALL_FULL ? `On the house · ${n} looks` : 'On the house';
+  return n > ALL_FULL ? `On the house · ${count(n)} looks` : 'On the house';
 }
 
 /** percent writes a fraction (0 to 1) as a whole percent. */

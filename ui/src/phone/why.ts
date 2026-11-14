@@ -9,6 +9,7 @@
 
 import type { Why } from '../api/types.gen.ts';
 import type { Claim } from './claim.ts';
+import { count } from '../words.ts';
 
 /**
  * flowTo is the step the warm line flows down to on the light path: all of
@@ -94,10 +95,9 @@ export function placeStrips(
   });
   const order: StripState[] = ['not_wired', 'repair', 'replace', 'dark', 'unknown', 'lit'];
   const counts = order.map((k) => [k, rows.filter((r) => r.state === k).length] as const).filter(([, n]) => n > 0);
-  const total = rows.length.toLocaleString('en-US');
   const only = counts.length === 1 ? counts[0] : undefined;
   const line = only
-    ? `${only[1].toLocaleString('en-US')} of its ${total} strips: ${STRIP_STATE[only[0]].toLowerCase()}`
-    : `Of its ${total} strips: ${counts.map(([k, n]) => `${n.toLocaleString('en-US')} ${STRIP_STATE[k].toLowerCase()}`).join(', ')}`;
+    ? `${count(only[1])} of its ${count(rows.length)} strips: ${STRIP_STATE[only[0]].toLowerCase()}`
+    : `Of its ${count(rows.length)} strips: ${counts.map(([k, n]) => `${count(n)} ${STRIP_STATE[k].toLowerCase()}`).join(', ')}`;
   return { rows, line };
 }

@@ -7,6 +7,7 @@
 
 import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
 import { joinNames } from './placeLine.ts';
+import { count } from '../words.ts';
 
 /** The three lengths the time sheet offers; its fourth row is a time of day (atOf). */
 export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [
@@ -154,7 +155,7 @@ export function conditionLine(list: readonly Unlit[]): string | null {
     const say = SAYS[c];
     if (names.length === 1) clauses.push(`${names[0]} ${say.one}`);
     else if (names.length <= 3) clauses.push(`${joinNames(names)} ${say.many}`);
-    else clauses.push(`${names.length} strips here ${say.many}`);
+    else clauses.push(`${count(names.length)} strips here ${say.many}`);
   }
   return `${joinNames(clauses)}, so ${list.length === 1 ? 'it stays' : 'they stay'} dark.`;
 }

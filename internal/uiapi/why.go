@@ -178,7 +178,7 @@ func (u *ui) whyLight(g *genData, p int) (Why, bool) {
 		return Why{}, false
 	}
 	h, paths := u.houseDetail()
-	return u.whySelIn(g, h, paths, "light", strconv.Itoa(p), "Light "+strconv.Itoa(p), []int32{int32(p)}), true
+	return u.whySelIn(g, h, paths, "light", strconv.Itoa(p), "Light "+claim.Count(p), []int32{int32(p)}), true
 }
 
 // whySelIn is the light path of some lights (sorted global ids), named

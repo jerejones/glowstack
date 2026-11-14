@@ -64,7 +64,7 @@ func (r Reason) Text() string {
 	case NotSent:
 		return "Glowstack isn't sending to the controller."
 	case StripNotWorking:
-		return "the strip isn't working (above)."
+		return "it is on strips that can't light yet."
 	case Changed:
 		return "the house has changed since it was last measured."
 	default:
@@ -238,7 +238,7 @@ func LooksOn(names []string, place string, l Lights) string {
 	case DegreeOf(l.Lit(), l.Of()) == All && l.Known():
 		return list + " shows on " + place + "."
 	case DegreeOf(l.Lit(), l.Of()) == Part:
-		return fmt.Sprintf("%s shows on %d of %s's %d lights.", list, l.Lit(), place, l.Of())
+		return fmt.Sprintf("%s shows on %s of %s's %s lights.", list, Count(l.Lit()), place, Count(l.Of()))
 	}
 	return list + map[bool]string{true: " is", false: " are"}[one] + " on " + place + "."
 }
@@ -263,10 +263,10 @@ func House(l Lights, strips, dark int, why Reason) string {
 	}
 	var parts []string
 	if n := l.Dark(); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d of %d lights are dark", n, l.n))
+		parts = append(parts, fmt.Sprintf("%s of %s lights are dark", Count(n), Count(l.n)))
 	}
 	if unknown > 0 {
-		parts = append(parts, fmt.Sprintf("%d of %d are not known", unknown, l.n))
+		parts = append(parts, fmt.Sprintf("%s of %s are not known", Count(unknown), Count(l.n)))
 	}
 	s := capFirst(strings.Join(parts, "; "))
 	if dark > 0 {
@@ -330,11 +330,11 @@ func NoLight(c Contribution) string {
 	case DegreeOf(c.black, c.of) == All:
 		return "With it, what is sent to these lights is black: it darkens them."
 	case DegreeOf(c.black, c.of) == Part:
-		return fmt.Sprintf("With it, %d of these %d lights are sent black: it darkens them.", c.black, c.of)
+		return fmt.Sprintf("With it, %s of these %s lights are sent black: it darkens them.", Count(c.black), Count(c.of))
 	case DegreeOf(c.noLight, c.of) == All:
 		return "Taking it off would not have changed what was sent to these lights over the last two seconds."
 	case DegreeOf(c.noLight, c.of) == Part:
-		return fmt.Sprintf("Taking it off would not have changed what was sent to %d of these %d lights over the last two seconds.", c.noLight, c.of)
+		return fmt.Sprintf("Taking it off would not have changed what was sent to %s of these %s lights over the last two seconds.", Count(c.noLight), Count(c.of))
 	}
 	return ""
 }
@@ -354,11 +354,11 @@ func NoLightShort(c Contribution, brightness, strength float64) string {
 	case DegreeOf(c.black, c.of) == All:
 		return "darkens these lights"
 	case DegreeOf(c.black, c.of) == Part:
-		return fmt.Sprintf("darkens %d of these %d lights", c.black, c.of)
+		return fmt.Sprintf("darkens %s of these %s lights", Count(c.black), Count(c.of))
 	case DegreeOf(c.noLight, c.of) == All:
 		return "sends no light here"
 	}
-	return fmt.Sprintf("sends no light to %d of these %d lights", c.noLight, c.of)
+	return fmt.Sprintf("sends no light to %s of these %s lights", Count(c.noLight), Count(c.of))
 }
 
 // Unreached is the controller step's sentence for controllers (list) that
@@ -387,7 +387,7 @@ const Practice = "Practice: nothing is sent to the controllers, so the screens s
 func List(names []string, things string) string {
 	switch {
 	case len(names) > 3:
-		return strconv.Itoa(len(names)) + " " + things
+		return Count(len(names)) + " " + things
 	case len(names) < 2:
 		return strings.Join(names, "")
 	}
@@ -405,7 +405,7 @@ func plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return strconv.Itoa(n) + " " + many
+	return Count(n) + " " + many
 }
 
 // Why is why the claim's lights are not known: its reason when it knows
@@ -466,7 +466,11 @@ func LookHere(l Lights, covered int) string {
 	lit, unknown := l.Lit(), l.NotKnown()
 	tail := ""
 	if unknown > 0 && l.known {
-		tail = fmt.Sprintf(" %d of them %s not known: %s", unknown, map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
+		tail = fmt.Sprintf(" %s of them %s not known: %s", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1], l.Why().Text())
+		if l.Why() == StripNotWorking {
+			// One phrase for one state (FX1, D11): lights on strips that cannot light are said so, never "not known".
+			tail = fmt.Sprintf(" %s of them %s on strips that can't light yet.", Count(unknown), map[bool]string{true: "is", false: "are"}[unknown == 1])
+		}
 	}
 	switch Kind(l) {
 	case "unknown":
@@ -474,7 +478,7 @@ func LookHere(l Lights, covered int) string {
 	case "all":
 		return "Shows here."
 	case "part":
-		return fmt.Sprintf("Shows on %d of its %d lights here.", lit, l.n) + tail
+		return fmt.Sprintf("Shows on %s of its %s lights here.", Count(lit), Count(l.n)) + tail
 	}
 	if l.n == 0 {
 		return "No lights here."
@@ -494,7 +498,7 @@ func Summary(l Lights, blocking int, first string, look bool) string {
 	case blocking == 1:
 		stops = "The light stops at one step: " + first + "."
 	case blocking > 1:
-		stops = fmt.Sprintf("The light stops at %d steps, first: %s.", blocking, first)
+		stops = fmt.Sprintf("The light stops at %s steps, first: %s.", Count(blocking), first)
 	}
 	lit, unknown := l.Lit(), l.NotKnown()
 	join := func(a, b string) string {
@@ -505,13 +509,19 @@ func Summary(l Lights, blocking int, first string, look bool) string {
 	}
 	switch Kind(l) {
 	case "unknown":
-		return join(Checking(l.Why()), stops)
+		// A confirmed cause leads; what is not known follows (FX1, D11).
+		if stops != "" {
+			return join(stops, Checking(l.Why()))
+		}
+		return Checking(l.Why())
 	case "all":
 		return "It isn't dark: all of its lights are lit."
 	case "part":
-		s := fmt.Sprintf("%d of its %d lights are lit", lit, l.n)
-		if unknown > 0 {
-			s += fmt.Sprintf(", %d not known", unknown)
+		s := fmt.Sprintf("%s of its %s lights are lit", Count(lit), Count(l.n))
+		if unknown > 0 && l.Why() == StripNotWorking {
+			s += fmt.Sprintf(", %s on strips that can't light yet", Count(unknown))
+		} else if unknown > 0 {
+			s += fmt.Sprintf(", %s not known", Count(unknown))
 		}
 		return join(s+".", stops)
 	}
@@ -519,7 +529,31 @@ func Summary(l Lights, blocking int, first string, look bool) string {
 		return "It has no lights."
 	}
 	if look && stops != "" {
-		return "It's on the house, but none of its lights is lit. " + stops
+		return "It's on the house, but " + noneLit(l.n) + " " + stops
 	}
-	return join("None of its lights is lit.", stops)
+	return join(capFirst(noneLit(l.n)), stops)
+}
+
+// Count writes a count of things the one way every screen does (FX1, D13):
+// with thousands separators, "18,640".
+func Count(n int) string {
+	s := strconv.Itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	if neg {
+		return "-" + s
+	}
+	return s
+}
+
+// noneLit says that nothing of n lights is lit, of one light as of many
+// (FX1, D11).
+func noneLit(n int) string {
+	if n == 1 {
+		return "its light isn't lit."
+	}
+	return "none of its lights is lit."
 }

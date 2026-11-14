@@ -17,6 +17,7 @@
 // one rung; tapping another strip chooses that strip.
 
 import type { HouseLook, Site, Strip } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 type Span = readonly [number, number];
 type Spans = readonly Span[] | null | undefined;
@@ -114,9 +115,26 @@ export function lightAt(s: Pick<Strip, 'first' | 'last' | 'lights' | 'reversed'>
 export function aboutPlace(p: { lights: number; strips: readonly string[]; zone: string | null }): string {
   const parts: string[] = [];
   if (p.strips.length > 0 && p.strips.length <= 2) parts.push(p.strips.join(' and '));
-  else if (p.strips.length > 2) parts.push(`${p.strips.length} strips`);
+  else if (p.strips.length > 2) parts.push(`${count(p.strips.length)} strips`);
   parts.push(`${p.lights.toLocaleString('en-US')} ${p.lights === 1 ? 'light' : 'lights'}`);
   if (p.zone) parts.push(`part of ${p.zone}`);
   return parts.join(' · ');
 }
 
+
+/** Each look's line on a place, when its claim is in: the server's words, and how much of it shows. */
+type LookClaim = { shows: string; text: string } | null;
+
+/**
+ * hereWords is a look's line on a place's screen (FX1, D28, D29): the
+ * server's claim over its lights there, "Underneath · …" only for a look
+ * that a look above it hides there (in whole or in part), never for one
+ * that shows beside or through it; and for the place's one look, when the
+ * place's own line says the counts, the short form, so they are said once.
+ */
+export function hereWords(index: number, here: Here, claim: LookClaim, placeSaysCounts: boolean): string {
+  if (!claim) return 'Checking…';
+  const short: Record<string, string> = { all: 'Shows here.', part: 'Shows on part of it here.', none: 'Dark here.', unknown: 'Not known here.' };
+  const text = placeSaysCounts ? (short[claim.shows] ?? claim.text) : claim.text;
+  return index > 0 && (here === 'hidden' || here === 'part') ? `Underneath · ${text}` : text;
+}

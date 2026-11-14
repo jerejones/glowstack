@@ -47,7 +47,7 @@ import { Ladder } from '../kit/Ladder.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import type { PickEvent } from '../house/house.ts';
 import { WORDS } from '../app/tryWords.ts';
-import { aboutPlace, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
+import { aboutPlace, hereWords, lightAt, rungIndex, sample, stripOf, tapped } from './place.ts';
 import { CHECKING, useClaim } from './claim.ts';
 import { placeLine } from './why.ts';
 import { thumbFor, useNow } from './Tonight.tsx';
@@ -74,7 +74,6 @@ const SAY = {
   whyDark: 'Why is this dark?',
   whyPart: 'Why is part of this dark?',
   whyUnknown: "Why isn't this showing?",
-  underneath: (claim: string) => `Underneath · ${claim}`,
   light: 'Light',
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
   showLight: 'Show this light',
@@ -326,7 +325,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                   {left(r.id) && <span className={cx(text.m, styles.sampleLeft)} data-left>{` · ${left(r.id)}`}</span>}
                 </span>
                 <span className={cx(text.m, styles.sampleHere)} data-claim={lookClaim(r.id)?.shows ?? 'checking'} data-version={lookClaim(r.id) ? why?.version : undefined}>
-                  {i === 0 ? (lookClaim(r.id)?.text ?? CHECKING) : SAY.underneath(lookClaim(r.id)?.text ?? CHECKING)}
+                  {lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING}
                 </span>
               </span>
               {r.here !== 'hidden' && !lightInfo && (

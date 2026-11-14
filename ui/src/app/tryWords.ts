@@ -8,7 +8,7 @@
 // first screen (the first-load budget, F1b). A word another screen says
 // belongs in ../words.ts.
 
-import { WORDS as SHARED } from '../words.ts';
+import { count, WORDS as SHARED } from '../words.ts';
 import { joinNames } from '../app/placeLine.ts';
 
 /**
@@ -41,10 +41,10 @@ export const WORDS = {
   dropSentence: (name: string) => `Take ${name} out of the try-on`,
   goesOnTopOfAbove: (before: readonly string[], place: string) => `Goes on top of ${joinNames(before)} from this try-on, and of what is on ${place}.`,
   tryAnother: 'Try another look with it',
-  tryOnFull: (n: number) => `A try-on holds ${n} looks at most.`,
+  tryOnFull: (n: number) => `A try-on holds ${count(n)} looks at most.`,
   putAllOn: (n: number) => `Put all ${n} on the house`,
   putAllOnPractice: (n: number) => `Put all ${n} on (practice)`,
-  putAllOnNamed: (name: string, names: readonly string[]) => `Put ${names.length} looks on the house: ${names.join(', ')}`,
+  putAllOnNamed: (name: string, names: readonly string[]) => `Put ${count(names.length)} looks on the house: ${names.join(', ')}`,
   putAllOnTop: 'Put them on top',
   putAllOnOnly: 'Put them on, and take everything else off',
   itsSettings: 'Its settings',
