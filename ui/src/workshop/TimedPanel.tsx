@@ -108,14 +108,29 @@ function useCheck(timed: string | null, form: Form): ScheduleCheckReply | null {
 }
 
 /** The timed look open in the panel (its subject), or a new one (':new'). */
-function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: { t: TimedLook | null } & Omit<PanelProps, 'panel'>) {
+/** What has been typed into a timed look's form, and the timed look as it was when the typing began (the version Save names). */
+export interface Typed {
+  form: Form;
+  base: TimedLook | null;
+}
+
+type SetTyped = (next: Typed | null | ((cur: Typed | null) => Typed | null)) => void;
+
+type EditorProps = Omit<PanelProps, 'panel'> & {
+  t: TimedLook | null;
+  /** The typing, kept by the panel by timed look, outside this form's life (review 2, R2-M1). */
+  typed: Typed | null;
+  setTyped: SetTyped;
+  /** The timed look this typing was for, removed on another screen since: the form keeps it, as a new one. */
+  gone?: TimedLook | undefined;
+};
+
+function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typed, setTyped, gone }: EditorProps) {
   const { id } = useSubjectOf(['timed'], 'TimedEditor');
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const z = zoneOf(topic.time_zone);
   const everything = site.places?.find((p) => p.everything)?.id ?? 'everything';
-  // What has been typed, and the timed look as it was when the typing began: the version Save names (review 1, M1).
-  const [typed, setTyped] = useState<{ form: Form; base: TimedLook | null } | null>(null);
   const [fresh] = useState<Form>(() => newForm(everything));
   const state = formAgainst(t, typed && typed.base ? { form: typed.form, base: typed.base } : null);
   // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
@@ -163,6 +178,11 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
   return (
     <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id}>
       <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
+      {gone && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
+          <p>“{gone.text}” was removed on another screen while you were changing it. What you typed is still here: keep it as a new timed look, or discard it.</p>
+        </div>
+      )}
       <div className={cx(text.m, styles.sentence)}>
         <span>Put</span>
         <Pick label="Look" value={form.look} onChange={(look) => set({ look })} disabled={!!off}>
@@ -268,10 +288,10 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
           <>
             <ButtonRow>
               <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={busy ? null : error}>
-                Save
+                {gone ? 'Keep it as a new timed look' : 'Save'}
               </Button>
-              {t && (
-                <Button tone="quiet" size="sm" onPress={() => setTyped(null)}>
+              {(t || gone) && (
+                <Button tone="quiet" size="sm" onPress={() => { setTyped(null); if (gone) setPanel(null); }}>
                   Discard
                 </Button>
               )}
@@ -363,27 +383,46 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
 export function TimedPanel(props: PanelProps) {
   const { panel, topic } = props;
   const t = panel?.kind === 'timed' ? (topic.timed ?? []).find((x) => x.id === panel.id) ?? null : null;
+  // What has been typed, by timed look (':new' for a new one), kept here so that nothing another screen does (a
+  // removal included) drops it (review 2, R2-M1).
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Typed>>(new Map());
+  const setFor = (key: string): SetTyped => (next) =>
+    setDrafts((m) => {
+      const cur = m.get(key) ?? null;
+      const value = typeof next === 'function' ? next(cur) : next;
+      const out = new Map(m);
+      if (value) out.set(key, value);
+      else out.delete(key);
+      return out;
+    });
   // Under 1280 px the panel follows the list: what was just chosen is brought into view.
   const box = useRef<HTMLElement>(null);
   const shown = panel ? (panel.kind === 'timed' ? panel.id : panel.kind) : '';
   useEffect(() => {
     if (shown) box.current?.scrollIntoView({ block: 'nearest' });
   }, [shown]);
+  // The timed look open here was removed on another screen: what was typed for it stays, as a new timed look.
+  const goneDraft = panel?.kind === 'timed' && !t ? drafts.get(panel.id) ?? null : null;
+  const typedFor = (d: Typed | null, base: TimedLook) => !!d && JSON.stringify(draftOf(d.form)) !== JSON.stringify(draftOf(formOf(d.base ?? base)));
   return (
     <aside ref={box} className={styles.panel} aria-label="The timed look">
       {panel?.kind === 'locate' ? (
         <Locate topic={topic} setPanel={props.setPanel} />
       ) : panel?.kind === 'new' ? (
         <Subject kind="timed" id=":new">
-          <TimedEditor t={null} {...props} />
+          <TimedEditor t={null} {...props} typed={drafts.get(':new') ?? null} setTyped={setFor(':new')} />
         </Subject>
       ) : t ? (
         <Subject kind="timed" id={t.id}>
-          <TimedEditor t={t} {...props} />
+          <TimedEditor t={t} {...props} typed={drafts.get(t.id) ?? null} setTyped={setFor(t.id)} />
+        </Subject>
+      ) : goneDraft?.base && typedFor(goneDraft, goneDraft.base) ? (
+        <Subject kind="timed" id=":new">
+          <TimedEditor t={null} {...props} typed={{ form: goneDraft.form, base: null }} setTyped={setFor(panel?.kind === 'timed' ? panel.id : ':new')} gone={goneDraft.base} />
         </Subject>
       ) : (
         <p className={cx(text.m, styles.panelIdle)}>
-          {panel?.kind === 'timed' ? 'That timed look is gone: someone removed it.' : `Choose a timed look on the day or in the list, or ${SCHEDULE.add.toLowerCase()}.`}
+          {panel?.kind === 'timed' ? 'That timed look is gone: it was removed on another screen.' : `Choose a timed look on the day or in the list, or ${SCHEDULE.add.toLowerCase()}.`}
         </p>
       )}
     </aside>
