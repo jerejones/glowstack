@@ -27,9 +27,13 @@
 //       when what it is given is, or cannot be shown not to be, a
 //       function: an object key computed from an expression, an
 //       assignment el[expr] = …, an addEventListener or setAttribute whose
-//       name is not a literal. Reflect's functions, Object.defineProperty,
-//       defineProperties, assign and fromEntries are not called at all
-//       (nothing under src/ needs them). A value is shown not to be a
+//       name is not a literal; Reflect.set, Reflect.defineProperty and
+//       Object.defineProperty whose name (their second argument) is not a
+//       literal. With a literal name they are allowed, and (a) reads that
+//       name as it reads any string (src/main.tsx's window.glowstack). The
+//       rest of Reflect, Object.defineProperties, Object.assign and
+//       Object.fromEntries are not called at all (nothing under src/ needs
+//       them). A value is shown not to be a
 //       function when its expression plainly is not one (a literal, an
 //       object or array literal, arithmetic, a comparison, a new object,
 //       Math's and the number and string conversions), or is a const of
@@ -49,6 +53,20 @@
 // that COMPUTED's listed keys carry data, as their reasons say. A further
 // exotic spelling of a computed name is a note for this list, as the
 // orchestrator has said (review 7, item 3).
+//
+// What it does not read (review 8, N1), with a name built so (a) cannot
+// see it (const name = 'onpointer' + 'up'):
+//
+//   - a computed method, { [name]() { … } }: (b) reads computed property
+//     assignments, not methods;
+//   - a logical or compound assignment, el[name] ||= handler (and &&=,
+//     ??=): (b) reads a plain el[expr] = only;
+//   - a constructor that returns a function: (b) takes every new object
+//     for plain (new X() is shown not to be a function unless X is
+//     Function).
+//
+// None is in src/; each is a spelling for this list, not a reason to hold
+// a package.
 //
 // Then, of what may be written:
 //
