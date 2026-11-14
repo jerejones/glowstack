@@ -7,6 +7,7 @@
  * foot, which never scrolls: Put on, and the amber line's consequence and
  * raise beside it (review 1, M4). */
 .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -66,7 +67,14 @@
 }
 
 .closeBtn {
-  margin-left: auto;
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+  z-index: 1;
+}
+
+.panel:has(.closeBtn) .sentence {
+  padding-right: 56px;
 }
 
 .scroll {
@@ -226,7 +234,9 @@
 
 .putWords {
   display: inline-flex;
-  flex-wrap: wrap;
+  /* The key cap stays on the label's line at every panel width (S67): with it shown the arrow gives way. */
+  flex-wrap: nowrap;
+  white-space: nowrap;
   justify-content: center;
   row-gap: var(--space-2);
   align-items: center;
@@ -319,4 +329,14 @@
   align-items: flex-start;
   gap: var(--space-8);
   margin-top: var(--space-16);
+}
+
+/* The settings go on below what is in view (S20): a fade over the last line, the width of the panel. */
+.moreFade {
+  flex: none;
+  position: relative;
+  height: 28px;
+  margin-top: -28px;
+  background: linear-gradient(to bottom, var(--bg-clear), var(--panel));
+  pointer-events: none;
 }

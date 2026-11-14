@@ -9,6 +9,8 @@
  * that. */
 
 .studio {
+  /* What the stack needs at least: its title, the place names, a row and the result row, at the text's size. */
+  --stack-least: 20rem;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -62,14 +64,22 @@
 
 .studio[data-side='both'] .upper {
   grid-template-columns: 300px minmax(0, 1fr) 356px;
-  min-height: max(280px, 60%);
+  min-height: max(280px, min(60%, 100% - var(--stack-least)));
+  flex: 0 0 auto;
+  height: max(280px, min(60%, 100% - var(--stack-least)));
 }
 
 .studio[data-side='settings'] .upper {
+  /* With the settings panel open the band's height is fixed (S19): staging an edit adds the stack's try-on heading,
+     and nothing a person is holding or reading moves for it; the stack has the rest, and its rows scroll. */
+  flex: 0 0 auto;
+  height: max(280px, min(60%, 100% - var(--stack-least)));
   grid-template-columns: minmax(0, 1fr) 356px;
   /* The settings panel needs room for its settings: with a long stack the
-   * band keeps half the studio, and the stack's rows scroll. */
-  min-height: max(280px, 60%);
+   * band keeps 60% of the studio, and the stack's rows scroll; but never so
+   * much that the stack cannot show its names, one row and the result row
+   * (S33: no row cut mid-line). */
+  min-height: max(280px, min(60%, 100% - var(--stack-least)));
 }
 
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
@@ -120,8 +130,16 @@
   border-radius: var(--radius-24);
 }
 
+/* With the settings panel open, the frame's room is kept whether or not something is tried on, so the house does
+   not change size for a first change (S19). */
+.studio:is([data-side='settings'], [data-side='both']) .houseArea {
+  border: 1.5px dashed transparent;
+  padding: var(--space-8);
+}
+
 /* The cool frame: this house is a try-on, on this screen only. */
-.houseArea[data-try-frame] {
+.houseArea[data-try-frame],
+.studio:is([data-side='settings'], [data-side='both']) .houseArea[data-try-frame] {
   border: 1.5px dashed var(--screen-line);
   background: linear-gradient(to bottom, var(--screen-wash), var(--screen-wash-end));
   padding: var(--space-8);
@@ -167,12 +185,22 @@
   bottom: 60px;
 }
 
-/* The stack: what it needs, up to the room the house leaves. */
+/* The stack: what it needs, up to the room the house leaves; with the settings panel open, all of the rest. */
 .studio > section[data-stack] {
   flex: 0 1 auto;
+}
+
+.studio:is([data-side='settings'], [data-side='both']) > section[data-stack] {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 .count {
   color: var(--t2);
   white-space: nowrap;
+}
+
+/* The key line under the picture is as tall with the hold chip in it as without (S19: the house keeps its size). */
+.studio:is([data-side='settings'], [data-side='both']) .houseArea [data-house-keyline] {
+  min-height: 40px;
 }

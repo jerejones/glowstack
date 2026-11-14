@@ -11,6 +11,13 @@
   padding: 0 var(--space-4);
 }
 
+.headLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
 .head {
   margin: 0;
   color: var(--t1);

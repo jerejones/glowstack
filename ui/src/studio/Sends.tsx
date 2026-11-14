@@ -7,6 +7,7 @@
 // which scrolls, so the whole list is in view whenever the button is. It
 // is written from the try-on the screen shows, the version Put on names.
 
+import type { ReactNode } from 'react';
 import type { Site, TryOn, TryOnLook } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
 import { timeWords } from '../app/tryon.ts';
@@ -20,12 +21,15 @@ import { cx } from '../styles/cx.ts';
 const timeOf = (l: TryOnLook) => (l.lifetime && (l.lifetime.for || l.lifetime.until) ? timeWords(l.lifetime, clock) : null);
 
 /** The list under its head, or nothing when nothing waits to be put on. */
-export function Sends({ tryon, site }: { tryon: TryOn | null; site: Site }) {
+export function Sends({ tryon, site, add = null }: { tryon: TryOn | null; site: Site; /** A control on the head's line (the panel's "Try another look with it"). */ add?: ReactNode }) {
   const s = sends(tryon?.looks, WORDS.sends, (l) => placeLine(l.place, { places: site.places }), timeOf);
   if (!s) return null;
   return (
     <div className={styles.sends} data-sends={s.rows.length}>
-      <p className={cx(text.m, styles.head)}>{s.head}</p>
+      <div className={styles.headLine}>
+        <p className={cx(text.m, styles.head)}>{s.head}</p>
+        {add}
+      </div>
       <ul className={styles.list}>
         {s.rows.map((r) => (
           <li key={r.item} className={cx(text.m, styles.row)} data-sends-item={r.item}>

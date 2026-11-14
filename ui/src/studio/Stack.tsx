@@ -709,9 +709,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
+    // Brought in whole at the top of the rows, so no row above it is left cut under the place names (S33).
     const top = row.offsetTop - b.offsetTop;
-    if (top < b.scrollTop) b.scrollTop = top;
-    else if (top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = Math.min(top, top + row.offsetHeight - b.clientHeight);
+    if (top < b.scrollTop || top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = top;
     const r = rows.find((x) => x.key === target);
     const win = frame.current?.querySelector<HTMLElement>('[data-win]');
     if (!r || !win) return;

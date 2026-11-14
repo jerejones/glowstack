@@ -329,7 +329,10 @@
 }
 
 .body {
-  flex: 0 1 auto;
+  /* Its rows, and any room the stack has past them: the result row stays at the stack's foot. A scroll comes to
+     rest at a row's start, so none is left cut under the place names (S33); the lowest is under the fade. */
+  flex: 1 1 auto;
+  scroll-snap-type: y proximity;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -632,11 +635,12 @@
 /* More rows below: a fade over the lowest row's pictures in view, just above the result row (the names stay whole, to be read). */
 .below {
   position: absolute;
-  left: var(--names);
+  left: 0;
   right: 0;
   bottom: 56px;
-  height: 24px;
-  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 85%); /* not text: rows scrolled out of view, above the result row */
+  height: 32px;
+  /* Over the names too (S33): a row cut at the fold is under the fade, never cut bare. */
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 80%); /* not text: rows scrolled out of view, above the result row */
   pointer-events: none;
 }
 
@@ -663,4 +667,9 @@
 /* A dark place in the result row leads to its light path (S1). */
 .resWhy {
   cursor: pointer;
+}
+
+
+.body [data-row-line] {
+  scroll-snap-align: start;
 }

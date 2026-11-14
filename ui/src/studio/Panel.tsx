@@ -135,6 +135,9 @@ function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lif
   );
 }
 
+/** The common settings' section, by its title (kit/settings.ts sections). */
+const EVERY_LOOK = 'Every look';
+
 export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
@@ -182,12 +185,35 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // Travels has its own group (PanelTravel, D6): its tiles, its handles on the house and Save this travel; the list of
   // saved travels still opens from it, by its row.
   const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness', 'mapping']));
+  const ownSecs = secs.filter((x) => x.title !== EVERY_LOOK);
+  const everySecs = secs.filter((x) => x.title === EVERY_LOOK);
   const rows = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness'])).flatMap((s) => s.rows);
   const sub = st.sub;
   const close = () => studio.open(null);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
   // opened it, its row in the list or its part of the sentence, never to the page (review 1, S3).
   const panelRef = useRef<HTMLElement>(null);
+  // Whether the settings go on below what is in view (S20), measured from the scroll and kept as it changes size.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const measureMore = () => {
+    const el = scrollRef.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+  };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    measureMore();
+    const ro = new ResizeObserver(measureMore);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    const mo = new MutationObserver(measureMore);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
   const was = useRef(sub);
   useLayoutEffect(() => {
     const before = was.current;
@@ -302,7 +328,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
     <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
-      <div className={styles.scroll}>
+      {/* Close, at the top right of the panel's head whatever the length of the sentence, and there whether or not an
+          edit waits (S19, S21): what waits stays waiting, and Discard is in the foot. */}
+      {isEdit && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+      <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
@@ -321,7 +350,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
             <span data-part="time">{timeWords(life, clock)}</span>
           </Token>
-          {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+
         </div>
           )}
         </Reasoned>
@@ -375,6 +404,29 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </p>
               )}
             </div>
+            {/* The look's own settings first, under the brightness, then its Travels, then what every look has (S20):
+                what makes this look this look is in the first view. */}
+            {perMeter === null ? (
+              <p className={cx(text.m, styles.line)}>{WORDS.noPitch}</p>
+            ) : (
+              <div className={styles.settings}>
+              <SettingsColumn
+                sections={ownSecs}
+                values={shown.values}
+                errors={lines.errors}
+                schema={schema}
+                perMeter={perMeter}
+                palettes={site.palettes ?? []}
+                travels={site.travels ?? []}
+                reading={reading}
+                underneath={underneath}
+                changesLights
+                disabled={controlsWait}
+                onSet={set}
+                onOpen={(row) => studio.open({ kind: 'setting', key: row.key, band: null })}
+              />
+              </div>
+            )}
             {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
             <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
@@ -392,12 +444,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
             </ShareReason>
-            {perMeter === null ? (
-              <p className={cx(text.m, styles.line)}>{WORDS.noPitch}</p>
-            ) : (
+            {perMeter === null ? null : (
               <div className={styles.settings}>
               <SettingsColumn
-                sections={secs}
+                sections={everySecs}
                 values={shown.values}
                 errors={lines.errors}
                 schema={schema}
@@ -417,6 +467,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
       </div>
 
+      {/* More below: the settings scroll, and a fade over the last line in view says so (S20). */}
+      {more && <div className={styles.moreFade} aria-hidden="true" data-more-below />}
       <div className={styles.foot}>
         {foot.triedFirst ? (
           <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
@@ -493,13 +545,19 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
             )}
             {/* Everything Put on sends, by name and place, beside it (S5, S7): from the try-on shown, the version Put on
                 names; the foot never scrolls, so it is in view whenever the button is. */}
-            <Sends tryon={tryon} site={site} />
-            {/* "Try another look with it": Looks opens beside the panel, and a look clicked there is added (Studio's onTry). */}
-            {!st.adding && (
-              <Button tone="quiet" size="sm" icon="plus" block onPress={() => studio.setAdding(true)}>
-                {WORDS.tryAnother}
-              </Button>
-            )}
+            {/* "Try another look with it" on the list's own line (S20: the foot gives the settings their room): Looks opens
+                beside the panel, and a look clicked there is added (Studio's onTry). */}
+            <Sends
+              tryon={tryon}
+              site={site}
+              add={
+                st.adding ? null : (
+                  <Button tone="quiet" size="sm" icon="plus" label={WORDS.tryAnother} onPress={() => studio.setAdding(true)}>
+                    {WORDS.addALook}
+                  </Button>
+                )
+              }
+            />
             </div>
             <div className={styles.buttons}>
               <span className={styles.discard}>
@@ -508,7 +566,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </span>
               <span className={styles.main} data-put-on>
-                <Button tone="primary" size="md" icon={main.busy ? undefined : 'arrowup'} busy={main.busy} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
+                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
                   <span className={styles.putWords}>
                     {main.words}
                     {cap && (
