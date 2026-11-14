@@ -458,8 +458,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                       const was = subject.kind === 'item' && subject.item.edit && onHouse ? Math.round(onHouse.brightness * 100) : null;
                       const aside =
                         was !== null && was !== Math.round(v) ? (
-                          <span className={cx(text.m, styles.waitWords)} data-brightness-waiting>
-                            {ROW_WORDS.onHouse(`${was}%`)} · <span className={cx(styles.waitCool)}>{ROW_WORDS.waiting(`${Math.round(v)}%`)}</span>
+                          // On the heading's one line, never wrapping it (S19: the strip under it never moves when an edit begins).
+                          <span className={cx(text.m, styles.waitWords)} data-brightness-waiting title={`${ROW_WORDS.waiting(`${Math.round(v)}%`)} · ${ROW_WORDS.onHouse(`${was}%`)}`}>
+                            <span className={cx(styles.waitCool)}>{WORDS.waitingWord}</span> · {ROW_WORDS.onHouse(`${was}%`)}
                           </span>
                         ) : undefined;
                       return <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={v} colors={colors} changesLights disabled={controlsWait} setting={h} aside={aside} />;

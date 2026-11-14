@@ -48,6 +48,8 @@ export const WORDS = {
   keyCovered: 'Covered by a newer look',
   /** A look below its full level (SB28): its own mark, told from covered by its form. */
   keyLevel: 'Below full: the bar is its level',
+  /** The panel's Brightness while a value waits (SB24), beside the number it marks. */
+  waitingWord: 'Waiting',
   keyNotWired: 'Not wired yet, stays dark',
   keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',
