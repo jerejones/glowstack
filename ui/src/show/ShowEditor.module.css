@@ -109,11 +109,13 @@
 }
 
 .caption {
-  position: absolute;
-  z-index: 2;
-  top: 52px;
-  left: var(--space-14);
+  flex: none;
+  margin: 44px var(--space-6) var(--space-4);
   color: var(--t2);
+}
+
+.view + .view .caption {
+  margin-top: 44px;
 }
 
 .transport {
@@ -261,12 +263,9 @@
 }
 
 .current {
-  flex: 0 1 auto;
-  min-width: 8ch;
+  flex: none;
   color: var(--t1);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .saved {
@@ -326,4 +325,12 @@
   align-items: center;
   gap: var(--space-8);
   color: var(--t1);
+}
+
+/* A copy of the trail's current name, measured off the page (the trail's cut). */
+.probe {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
 }

@@ -38,7 +38,8 @@ import { vars } from '../styles/vars.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
-import { actSender, cueSender, moveCue, refOf, scrubSender, type ShowRef } from './send.ts';
+import { baseOf, useActSender, useCuePresses, useCueSender, useScrubSender } from './send.ts';
+import { Subject } from '../kit/subject.ts';
 import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
@@ -80,7 +81,8 @@ const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 interface CueProps {
   cue: ShowViewCue;
   box: Layout['cues'][number];
-  show: ShowRef;
+  /** The version a first change names (send.ts's baseOf): its show's, while no copy of it is shown. */
+  base: string;
   pps: number;
   span: number;
   chosen: boolean;
@@ -108,12 +110,13 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
   // it goes (keyed by both, so another cue or another show is another instance).
-  const sender = useOwnSender(() => cueSender(show, cue.key));
+  const sender = useCueSender(base);
+  const presses = useCuePresses(base);
   const setting = useSetting<CueDragValue>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const t = setting.value;
   const end = endOf(t, cue.end > cue.at ? cue.end : span);
@@ -136,7 +139,7 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
         if (e.altKey) {
           // A layer up (Alt Up: nearer the top) or down: show.cue.move, a completed press.
           const before = layer(up < 0 ? 1 : -1);
-          if (before !== null) void moveCue(show, cue.key, before);
+          if (before !== null) void presses.move(before);
           return;
         }
         // The row above or below: the cue goes on that row's place, through the same queue as its drag.
@@ -149,7 +152,7 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
       if (dt) setting.complete({ ...cueTimes(from, cue.end > cue.at ? cue.end : span, edge, dt, span), place: from.place });
     });
     return () => register(cue.key, null);
-  }, [cue, span, register, setting, rows, row, layer, show]);
+  }, [cue, span, register, setting, rows, row, layer, presses]);
   const name = cue.is_show ? `${cue.name}, ${W.aShow}` : cue.name;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
@@ -225,7 +228,8 @@ const Cue = memo(CueBlock);
 interface ActProps {
   act: ShowViewAct;
   box: Layout['acts'][number];
-  show: ShowRef;
+  /** The version a first change names (send.ts's baseOf): its show's, while no copy of it is shown. */
+  base: string;
   pps: number;
   span: number;
   chosen: boolean;
@@ -238,11 +242,11 @@ interface ActProps {
 }
 
 /** An act, along the top: its name, and, chosen, its two ends to drag. */
-function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoose, nameTip, tipId }: ActProps) {
+function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoose, nameTip, tipId }: ActProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
   // One subject for this instance's life: this act of this show, keyed by both (decision 31).
-  const sender = useOwnSender(() => actSender(show, act.key));
+  const sender = useActSender(base);
   const setting = useSetting<ActTimes>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const end = act.end > act.at ? act.end : span;
   const t = setting.value;
@@ -391,9 +395,9 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     [rows, site, draft, pps, measure],
   );
 
-  const ref = useMemo(() => refOf(draft), [draft.show, draft.version, draft.draft]);
+  const base = baseOf(draft);
   // The editor is keyed by its show (ShowEditor's Editing): this is that show's rehearsal for its whole life.
-  const scrub = useOwnSender(() => scrubSender(ref));
+  const scrub = useScrubSender();
 
   // The keys' steps: each cue and act registers how it moves.
   const nudgers = useRef(new Map<string, (el: Element, e: KeyboardEvent) => void>());
@@ -497,7 +501,12 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               <div className={styles.acts} onClick={unchoose}>
                 {lay.acts.map((b) => {
                   const a = actOf.get(b.key);
-                  return a ? <Act key={`${ref.show}/${b.key}`} act={a} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} nameTip={setTip} tipId={tipId} /> : null;
+                  return a ? (
+                    // One instance per act (decision 31): its own subject, sender and setting.
+                    <Subject key={b.key} kind="act" id={b.key}>
+                      <Act act={a} box={b} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} nameTip={setTip} tipId={tipId} />
+                    </Subject>
+                  ) : null;
                 })}
               </div>
               <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
@@ -517,7 +526,12 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               ))}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
-                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} /> : null;
+                return c ? (
+                  // One instance per cue (decision 31): its own subject, sender, setting and handles.
+                  <Subject key={b.key} kind="cue" id={b.key}>
+                    <Cue cue={c} box={b} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
+                  </Subject>
+                ) : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>
@@ -538,14 +552,6 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
   );
 }
 
-/** useOwnSender is this instance's sender, made once for its one subject, and left when the instance goes (at layout cleanup). */
-function useOwnSender(make: () => Sender): Sender {
-  const ref = useRef<Sender | null>(null);
-  ref.current ??= make();
-  const s = ref.current;
-  useLayoutEffect(() => () => s.leave(), [s]);
-  return s;
-}
 
 /**
  * A handle of the chosen cue or act: a control of its own, so when it goes (another cue chosen, the cue taken out)

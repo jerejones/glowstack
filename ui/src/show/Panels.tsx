@@ -27,7 +27,7 @@ import { SettingEditor } from '../app/SettingEditor.tsx';
 import { cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { changeAct, changeCue, cueSettingsSender, moveCue, putShowOn, refOf, removeAct, removeCue, setShow } from './send.ts';
+import { baseOf, useActPresses, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import type { Outcome } from '../api/commands.ts';
 import { clockText, parseClock } from './timeline.ts';
@@ -94,10 +94,8 @@ function perMeterOf(site: Site, place: string): number {
  * (decision 31). A setting that opens its own editor (a palette, a color) opens it here, in the panel.
  */
 function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; cue: ShowViewCue; site: Site; pattern: NonNullable<Site['patterns']>[number]; reason: string | null }) {
-  const sender = useRef<Sender | null>(null);
-  sender.current ??= cueSettingsSender(refOf(draft), cue.key);
-  const s = sender.current;
-  useLayoutEffect(() => () => s.leave(), [s]);
+  // Its own sender, for the cue of its subject (decision 31): made once, left when it goes.
+  const s = useCueSettingsSender(baseOf(draft));
   const [open, setOpen] = useState<{ key: string; band: number | null } | null>(null);
   const secs = sections(cue.name, pattern.settings ?? [], [], new Set(['brightness']));
   const rows = secs.flatMap((x) => x.rows);
@@ -143,8 +141,8 @@ export interface CuePanelProps {
 export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
-  const ref = refOf(draft);
-  const change = (c: Parameters<typeof changeCue>[2]) => void changeCue(ref, cue.key, c);
+  const cp = useCuePresses(baseOf(draft));
+  const change = (c: Parameters<typeof cp.change>[0]) => void cp.change(c);
   // The pattern the cue plays (a show inside the show has no settings of its own here: it is opened instead).
   const pattern = cue.is_show ? undefined : site.patterns?.find((p) => p.id === cue.pattern);
   // See-through's reading: the list's rule with the pattern's own gaps and the cue's strength, zero included (review 1, S3).
@@ -206,10 +204,10 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
         </Line>
         {pattern && <CueSettings draft={draft} cue={cue} site={site} pattern={pattern} reason={reason} />}
         <div className={styles.layers} role="group" aria-label={W.layers}>
-          <Button tone="gray" size="sm" icon="up" disabled={reason ?? (upBefore === null ? W.onTop : null)} reasonElsewhere onPress={() => upBefore !== null && void moveCue(ref, cue.key, upBefore)}>
+          <Button tone="gray" size="sm" icon="up" disabled={reason ?? (upBefore === null ? W.onTop : null)} reasonElsewhere onPress={() => upBefore !== null && void cp.move(upBefore)}>
             {W.layerUp}
           </Button>
-          <Button tone="gray" size="sm" icon="down" disabled={reason ?? (downBefore === null ? W.atBottom : null)} reasonElsewhere onPress={() => downBefore !== null && void moveCue(ref, cue.key, downBefore)}>
+          <Button tone="gray" size="sm" icon="down" disabled={reason ?? (downBefore === null ? W.atBottom : null)} reasonElsewhere onPress={() => downBefore !== null && void cp.move(downBefore)}>
             {W.layerDown}
           </Button>
         </div>
@@ -219,7 +217,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
               {W.openShow(cue.name)}
             </Button>
           )}
-          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeCue(refOf(draft), cue.key).then((o) => o.kind === 'done' && onRemoved())}>
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void cp.remove().then((o) => o.kind === 'done' && onRemoved())}>
             {W.takeOut}
           </Button>
         </div>
@@ -230,6 +228,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
 
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
 export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
+  const ap = useActPresses(baseOf(draft));
   const [name, setName] = useState<string | null>(null);
   useEffect(() => setName(null), [act.name]);
   return (
@@ -245,19 +244,19 @@ export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; a
           className={styles.block}
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== act.name) void changeAct(refOf(draft), act.key, { name: name.trim() });
+            if (name !== null && name.trim() && name.trim() !== act.name) void ap.change({ name: name.trim() });
           }}
         >
           <TextField label={W.actName} showLabel value={name ?? act.name} onChange={setName} disabled={reason} />
         </form>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void changeAct(refOf(draft), act.key, { at: t })} />
+          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void ap.change({ at: t })} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void changeAct(refOf(draft), act.key, { for: t })} />
+          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void ap.change({ for: t })} />
         </Line>
         <div className={styles.actions}>
-          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeAct(refOf(draft), act.key).then((o) => o.kind === 'done' && onRemoved())}>
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void ap.remove().then((o) => o.kind === 'done' && onRemoved())}>
             {W.takeActOut}
           </Button>
         </div>
@@ -280,6 +279,11 @@ export interface SaveProps {
 export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
   const [name, setName] = useState<string | null>(null);
   const [asNew, setAsNew] = useState('');
+  // Save as a new show pressed with no name: said under it, until a name is typed.
+  const [nameless, setNameless] = useState(false);
+  useEffect(() => {
+    if (asNew.trim()) setNameless(false);
+  }, [asNew]);
   const [busy, setBusy] = useState(false);
   useEffect(() => setName(null), [draft.name]);
   const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
@@ -292,7 +296,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
   };
   const fresh = draft.source === 'new';
   const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
-  const ref = refOf(draft);
+  const sp = useShowPresses(baseOf(draft));
   return (
     <>
       <div className={styles.head}>
@@ -309,7 +313,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
           className={styles.block}
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== draft.name) void setShow(ref, { name: name.trim() });
+            if (name !== null && name.trim() && name.trim() !== draft.name) void sp.setShow({ name: name.trim() });
           }}
         >
           <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
@@ -328,7 +332,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
             equal
             value={end}
             disabled={reason}
-            onChange={(v) => void setShow(ref, { loop: v === 'loop', hold: v === 'hold' })}
+            onChange={(v) => void sp.setShow({ loop: v === 'loop', hold: v === 'hold' })}
           />
         </div>
         <div className={styles.block}>
@@ -341,13 +345,14 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
             equal
             value={String(draft.speed)}
             disabled={reason}
-            onChange={(v) => void setShow(ref, { speed: Number(v) })}
+            onChange={(v) => void sp.setShow({ speed: Number(v) })}
           />
         </div>
         <div className={styles.actions}>
-          {!fresh && !draft.gone && (
-            <Button tone="gray" size="md" icon="save" busy={busy} reasonElsewhere disabled={reason ?? (save.words ? null : W.saved)} onPress={() => press()} data-save>
-              {save.words ?? W.save}
+          {/* Save while something of the opened show's closure is changed; else the status says it is saved. */}
+          {!fresh && !draft.gone && save.words && (
+            <Button tone="gray" size="md" icon="save" busy={busy} disabled={reason} onPress={() => press()}>
+              {save.words}
             </Button>
           )}
           <form
@@ -358,7 +363,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
             }}
           >
             <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} reasonElsewhere disabled={reason ?? (asNew.trim() ? null : W.newName)} onPress={() => asNew.trim() && press(asNew.trim())}>
+            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={reason} error={nameless ? W.giveName : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
               {W.saveNew}
             </Button>
           </form>
@@ -386,6 +391,8 @@ export function Foot({ gate, rootName, inside, live }: { gate: PutOnGate; rootNa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const why = live ?? (gate.ok ? null : gateWords(gate.why));
+  // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
+  const root = useRootPresses();
   return (
     <div className={styles.foot} data-put-show>
       {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
@@ -401,7 +408,7 @@ export function Foot({ gate, rootName, inside, live }: { gate: PutOnGate; rootNa
           if (!gate.ok) return;
           setBusy(true);
           setError(null);
-          void putShowOn(gate.show, gate.expect).then((o) => {
+          void root.putOn(gate.expect).then((o) => {
             setBusy(false);
             if (o.kind !== 'done') setError(o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.notConfirmed);
           });

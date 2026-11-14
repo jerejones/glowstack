@@ -35,7 +35,8 @@
 // their way. A press that adds, takes out, moves or undoes members of the
 // timeline ends every press first (decision 31).
 
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useSubjectOf } from '../kit/subject.ts';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
@@ -45,26 +46,11 @@ import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
 import { guarded } from '../studio/tryEdit.ts';
 
-// ---- which show a command is about ----
+// ---- what a first change names ----
 
-/**
- * ShowRef is the show a command is about, as the screen shows it: its id (the subject everything is keyed by,
- * decision 31; ":new" for the session's new show) and, while the screen shows no draft of it, the base it shows
- * (the view's version, which the first change names; the engine does not read it once there is a draft).
- */
-export interface ShowRef {
-  show: string;
-  base: string;
-}
-
-/** refOf is the ShowRef of the view shown. */
-export function refOf(v: Pick<ShowView, 'show' | 'version' | 'draft'>): ShowRef {
-  return { show: v.show, base: v.draft ? '' : v.version };
-}
-
-/** named is the one place a command names its show. */
-function named(r: ShowRef): { show: string; base?: string } {
-  return r.base ? { show: r.show, base: r.base } : { show: r.show };
+/** baseOf is what a change of a view names as its base: the version shown while no copy of it is shown, else "". */
+export function baseOf(v: Pick<ShowView, 'version' | 'draft'>): string {
+  return v.draft ? '' : v.version;
 }
 
 // ---- what the editor says about its last answer ----
@@ -118,79 +104,148 @@ export function clearShowLine(): void {
   say(null);
 }
 
-// ---- the presses: each one completed command ----
+// ---- the presses: each one completed command, named from its subject ----
+//
+// Decision 31 and K2: a command names what it changes from the subject open
+// around the control that sends it, never from a prop read at the press.
+// The editor opens `root` (the show it was opened for), `show` (the show in
+// view), and inside the timeline and the panel `cue` and `act` (kit/subject.ts;
+// tools/subjects.ts lists each site). Each hook below asks for its subject and
+// its commands use that subject's id. `base` is not a destination: it is the
+// version the screen shows (decision 32's first change), given by the caller.
 
 const NOTHING: Promise<Outcome> = Promise.resolve({ kind: 'refused', code: 'locked', text: '' });
 
-/** discardShow is "Throw away the changes" of one show: an end of this session's work on it, held as one; a step of the undo. */
-export function discardShow(show: string, expect: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
-  return ending(act('show.discard', { show, expect }).outcome).then(heard);
+/** The presses of the show in view (its subject, `show`); base: the version shown while no copy is shown, else "". */
+export function useShowPresses(base: string) {
+  const subject = useSubjectOf(['show'], 'useShowPresses');
+  const show = subject.id;
+  return useMemo(() => {
+    const on = base ? { show, base } : { show };
+    return {
+      /** A look pressed in Looks (Enter or a click): a new cue at the playhead on the chosen row. */
+      addCue(args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
+        return act('show.cue.add', { ...on, ...args }).outcome.then(heard);
+      },
+      /**
+       * A look dropped on a row: the browser's own drag from Looks (decision 29's addendum: its drop is one completed
+       * action, with no steps to retire). A drag ended any other way (Escape, a drop outside every row, the link
+       * lost) sends nothing: the timeline takes no drop then.
+       */
+      dropLook(args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return act('show.cue.add', { ...on, ...args }).outcome.then(heard);
+      },
+      /** Delete on a cue (the keyboard's, from the focused cue's key). */
+      removeCue(cue: string): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return act('show.cue.remove', { ...on, cue }).outcome.then(heard);
+      },
+      /** "+ Act": a new act at the playhead. */
+      addAct(args: Omit<ShowActAdd, 'show' | 'base'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return act('show.act.add', { ...on, ...args }).outcome.then(heard);
+      },
+      /** One of the show's own settings, in its panel. */
+      setShow(change: Omit<ShowSet, 'show' | 'base'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        return act('show.set', { ...on, ...change }).outcome.then(heard);
+      },
+      /** "Throw away the changes": an end of this session's work on the show, held as one; a step of the undo. */
+      discard(expect: string): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return ending(act('show.discard', { show, expect }).outcome).then(heard);
+      },
+      /** A press of the transport: play, pause, step by act, loop, the rehearsal's speed, of the show in view. */
+      transport(change: Omit<Rehearse, 'show'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        return act('rehearse', { show, ...change }).outcome.then(heard);
+      },
+    };
+  }, [show, base]);
 }
 
-/** addCue is a look pressed in Looks (Enter or a click): a new cue in the draft, at the playhead on the chosen row. */
-export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
-  return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
+/** The presses of one cue of the show in view (its subjects, `show` and `cue`): the panel's fields, its layer, Take it out. */
+export function useCuePresses(base: string) {
+  const subject = useSubjectOf(['show'], 'useCuePresses');
+  const part = useSubjectOf(['cue'], 'useCuePresses');
+  const show = subject.id;
+  const cue = part.id;
+  return useMemo(() => {
+    const on = base ? { show, base } : { show };
+    return {
+      /** One completed change of the cue: a field of the panel, or a key's step. */
+      change(change: Omit<ShowCueChange, 'show' | 'base' | 'cue'>): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        return act('show.cue.change', { ...on, cue, ...change }).outcome.then(heard);
+      },
+      /** A layer up or down: it goes under before, or on top (""). */
+      move(before: string): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere(); // a reorder of the timeline's members ends every press first (decision 31)
+        return act('show.cue.move', { ...on, cue, before }).outcome.then(heard);
+      },
+      /** The panel's "Take it out of the show". */
+      remove(): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return act('show.cue.remove', { ...on, cue }).outcome.then(heard);
+      },
+    };
+  }, [show, cue, base]);
 }
 
-/**
- * dropLook is a look dropped on a row: the browser's own drag from Looks, as the studio's drop onto the house is
- * (decision 29's addendum: its drop is one completed action, and it has no steps to retire). A drag ended any other
- * way (Escape, a drop outside every row, the link lost) sends nothing: the timeline takes no drop then.
- */
-export function dropLook(ref: ShowRef, args: Omit<ShowCueAdd, 'show' | 'base'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
-  return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
+/** The presses of one act of the show in view (its subjects, `show` and `act`). */
+export function useActPresses(base: string) {
+  const subject = useSubjectOf(['show'], 'useActPresses');
+  const part = useSubjectOf(['act'], 'useActPresses');
+  const show = subject.id;
+  const actKey = part.id;
+  return useMemo(() => {
+    const on = base ? { show, base } : { show };
+    return {
+      /** One completed change of the act: its name, its start, its length. */
+      change(change: { name?: string; at?: number; for?: number }): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        return act('show.act.change', { ...on, act: actKey, ...change }).outcome.then(heard);
+      },
+      /** "Take the act out". */
+      remove(): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        abandonEverywhere();
+        return act('show.act.remove', { ...on, act: actKey }).outcome.then(heard);
+      },
+    };
+  }, [show, actKey, base]);
 }
 
-/** removeCue is Delete on a cue, or the panel's "Take it out of the show". */
-export function removeCue(ref: ShowRef, cue: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
-  return act('show.cue.remove', { ...named(ref), cue }).outcome.then(heard);
-}
-
-/** changeCue is one completed change of a cue: a field of the panel, or a key's step. */
-export function changeCue(ref: ShowRef, cue: string, change: Omit<ShowCueChange, 'show' | 'base' | 'cue'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return act('show.cue.change', { ...named(ref), cue, ...change }).outcome.then(heard);
-}
-
-/** moveCue is a cue moved a layer up or down (Alt and Up or Down on it, or the panel's buttons): it goes under before, or on top (""). */
-export function moveCue(ref: ShowRef, cue: string, before: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere(); // a reorder of the timeline's members ends every press first (decision 31)
-  return act('show.cue.move', { ...named(ref), cue, before }).outcome.then(heard);
-}
-
-/** addAct is "+ Act": a new act at the playhead. */
-export function addAct(ref: ShowRef, args: Omit<ShowActAdd, 'show' | 'base'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
-  return act('show.act.add', { ...named(ref), ...args }).outcome.then(heard);
-}
-
-/** changeAct is one completed change of an act: its name, or a key's step. */
-export function changeAct(ref: ShowRef, actKey: string, change: { name?: string; at?: number; for?: number }): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return act('show.act.change', { ...named(ref), act: actKey, ...change }).outcome.then(heard);
-}
-
-/** removeAct is the act panel's "Take the act out". */
-export function removeAct(ref: ShowRef, actKey: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  abandonEverywhere();
-  return act('show.act.remove', { ...named(ref), act: actKey }).outcome.then(heard);
-}
-
-/** setShow is one of the show's own settings changed in its panel. */
-export function setShow(ref: ShowRef, change: Omit<ShowSet, 'show' | 'base'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return act('show.set', { ...named(ref), ...change }).outcome.then(heard);
+/** The presses of the show the editor was opened for (its subject, `root`): Save of its closure, and Put on. */
+export function useRootPresses() {
+  const subject = useSubjectOf(['root'], 'useRootPresses');
+  const show = subject.id;
+  return useMemo(
+    () => ({
+      /**
+       * Save (expect: every changed show in the root's closure, as shown) or, with a name, Save as a new show. It
+       * changes no light. Refused `changed` as a whole: nothing kept, every change still there.
+       */
+      save(expect: ShowSaveShown[], name?: string): Promise<Outcome> {
+        if (locked()) return NOTHING;
+        return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(heard);
+      },
+      /** "Put the show on the house": the root, at the saved version shown. The only press here that reaches the house. */
+      putOn(expect: string): Promise<Outcome> {
+        return act('show.put_on', { show, expect }).outcome.then(heard);
+      },
+    }),
+    [show],
+  );
 }
 
 /** undoShow is the editor's Undo: the newest step of its one list, across every show, naming the list's version shown. */
@@ -200,27 +255,7 @@ export function undoShow(expect: string): Promise<Outcome> {
   return act('show.undo', { expect }).outcome.then(heard);
 }
 
-/**
- * saveShow is Save (show: the opened show; expect: every changed show in its closure, as shown) or, with a name,
- * Save as a new show. It changes no light. Refused `changed` as a whole: nothing kept, every change still there.
- */
-export function saveShow(show: string, expect: ShowSaveShown[], name?: string): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return act('show.save', name ? { show, expect, name } : { show, expect }).outcome.then(heard);
-}
-
-/** transport is a press of the transport: play, pause, step by act, loop, the rehearsal's speed. */
-export function transport(show: string, change: Omit<Rehearse, 'show'>): Promise<Outcome> {
-  if (locked()) return NOTHING;
-  return act('rehearse', { show, ...change }).outcome.then(heard);
-}
-
-/** putShowOn is "Put the show on the house": the saved show, at the version the screen showed. The only press here that reaches the house. */
-export function putShowOn(show: string, expect: string): Promise<Outcome> {
-  return act('show.put_on', { show, expect }).outcome.then(heard);
-}
-
-// ---- the drags: the one sender ----
+// ---- the drags: the one sender, a hook per subject ----
 
 /** guard is a drag's sender, asking the lock before each value (studio/tryEdit.ts's guarded). */
 function guard(s: Sender): Sender {
@@ -230,27 +265,52 @@ function guard(s: Sender): Sender {
 /** heardOf passes an outcome on to the line, as a sender's outcome. */
 const heardOf = (_k: string, _v: Values, out: Outcome) => void heard(out);
 
-/** cueSender sends a cue's times as a drag's end, for the draft named (each drag of it one show.cue.change). */
-export function cueSender(ref: ShowRef, cue: string): Sender {
-  return guard(
-    createSender(
-      (v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
-      { outcome: heardOf },
+/** useOwn keeps one sender for the instance's life (its one subject), and leaves it at layout cleanup. */
+function useOwn(make: () => Sender): Sender {
+  const ref = useRef<Sender | null>(null);
+  ref.current ??= make();
+  const s = ref.current;
+  useLayoutEffect(() => () => s.leave(), [s]);
+  return s;
+}
+
+/** useCueSender: a cue's times as a drag's end (each drag of it one show.cue.change), for the cue of its subject. */
+export function useCueSender(base: string): Sender {
+  const subject = useSubjectOf(['show'], 'useCueSender');
+  const part = useSubjectOf(['cue'], 'useCueSender');
+  const show = subject.id;
+  const cue = part.id;
+  return useOwn(() =>
+    guard(
+      createSender(
+        (v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
+        { outcome: heardOf },
+      ),
     ),
   );
 }
 
-/** cueSettingsSender sends a cue's pattern settings from its panel's controls: each gesture's end, one show.cue.change. */
-export function cueSettingsSender(ref: ShowRef, cue: string): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, settings: v }), { outcome: heardOf }));
+/** useCueSettingsSender: a cue's pattern settings from its panel's controls, each gesture's end one show.cue.change. */
+export function useCueSettingsSender(base: string): Sender {
+  const subject = useSubjectOf(['show'], 'useCueSettingsSender');
+  const part = useSubjectOf(['cue'], 'useCueSettingsSender');
+  const show = subject.id;
+  const cue = part.id;
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }), { outcome: heardOf })));
 }
 
-/** actSender sends an act's times as a drag's end. */
-export function actSender(ref: ShowRef, actKey: string): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('show.act.change', { ...named(ref), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf }));
+/** useActSender: an act's times as a drag's end, for the act of its subject. */
+export function useActSender(base: string): Sender {
+  const subject = useSubjectOf(['show'], 'useActSender');
+  const part = useSubjectOf(['act'], 'useActSender');
+  const show = subject.id;
+  const actKey = part.id;
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.act.change', { show, ...(base ? { base } : {}), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf })));
 }
 
-/** scrubSender sends the playhead's moments to the rehearsal clock, paced, the newest winning, the end once. */
-export function scrubSender(ref: ShowRef): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('rehearse', { show: ref.show, at: v.at as number }), { outcome: heardOf }));
+/** useScrubSender: the playhead's moments to the rehearsal of the show of its subject, paced, the newest winning, the end once. */
+export function useScrubSender(): Sender {
+  const subject = useSubjectOf(['show'], 'useScrubSender');
+  const show = subject.id;
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('rehearse', { show, at: v.at as number }), { outcome: heardOf })));
 }

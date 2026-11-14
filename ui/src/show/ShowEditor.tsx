@@ -59,11 +59,12 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { addAct, addCue, discardShow, dropLook, refOf, removeCue, saveShow, transport, undoShow, useShowCapped, useShowLine } from './send.ts';
+import { baseOf, undoShow, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
+import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
-import { clockText, cueNameFor, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
+import { clockText, cueNameFor, rowsOf, zoomStep, type RowDef } from './timeline.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -126,6 +127,30 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   }, [key, tight]);
   const href = (i: number) => pathTo('show', { show: routeOf(steps[i]?.show as string) }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   const shownOuter = tight ? -1 : steps.length - 1;
+  // The current name is cut last: with the show around folded and the status gone, cut to what the bar holds, at
+  // least eight characters and "…" (its whole on hover and focus, as a title), never by an overflow.
+  const currentRef = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState<number | null>(null);
+  useLayoutEffect(() => setCut(null), [key]);
+  useLayoutEffect(() => {
+    const el = currentRef.current;
+    const nav = navRef.current;
+    if (!el || !nav || !tight) return;
+    // The room it has: what the bar holds less what the rest of the trail takes; measured on a copy beside it.
+    const room = nav.clientWidth - (nav.scrollWidth - el.offsetWidth);
+    if (el.offsetWidth <= room) return;
+    const probe = el.cloneNode() as HTMLSpanElement;
+    probe.className = el.className + ' ' + (styles.probe ?? '');
+    el.parentElement?.appendChild(probe);
+    const chars = [...name];
+    let n = chars.length - 1;
+    for (; n > 8; n--) {
+      probe.textContent = chars.slice(0, n).join('').trimEnd() + '…';
+      if (probe.offsetWidth <= room) break;
+    }
+    probe.remove();
+    setCut(n);
+  }, [key, tight]);
   const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
     <nav ref={navRef} className={styles.trail} aria-label={W.showsAround}>
@@ -147,10 +172,10 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
         </>
       )}
       <Icon name="right" size={18} className={styles.sep} />
-      <span className={cx(text.h, styles.current)} title={name} aria-current="page">
-        {name}
+      <span ref={currentRef} className={cx(text.h, styles.current)} title={name} aria-current="page" aria-label={cut !== null ? name : undefined}>
+        {cut !== null ? [...name].slice(0, cut).join('').trimEnd() + '…' : name}
       </span>
-      {status && <span className={cx(text.m, styles.saved)}>{status}</span>}
+      {status && !tight && <span className={cx(text.m, styles.saved)}>{status}</span>}
     </nav>
   );
 }
@@ -159,6 +184,8 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
 function ShowUndo({ editing, reason }: { editing: ShowEditing | null; reason: string | null }) {
   const [busy, setBusy] = useState(false);
   const what = editing?.undo ?? null;
+  // Nothing to undo: no button, as the house's Undo has none (a disabled control must say why, and there is no why).
+  if (!what || !editing) return null;
   return (
     <span className={styles.undo} title={what ? W.undoWhat(what) : undefined}>
       <Button
@@ -166,8 +193,7 @@ function ShowUndo({ editing, reason }: { editing: ShowEditing | null; reason: st
         size="sm"
         icon="undo"
         busy={busy}
-        disabled={reason ?? (what && editing ? null : W.nothingToUndo)}
-        reasonElsewhere
+        disabled={reason}
         onPress={() => {
           if (!editing) return;
           setBusy(true);
@@ -209,6 +235,21 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
   );
 }
 
+/** One of this screen's copies, under the cap's refusal: its name, whether it has changes, and its Throw away. */
+function CopyRow({ name, unsaved, version, reason }: { name: string; unsaved: boolean; version: string; reason: string | null }) {
+  const presses = useShowPresses('');
+  return (
+    <li className={styles.copy}>
+      <span className={text.m}>
+        {name} · {unsaved ? W.notSaved : W.saved}
+      </span>
+      <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void presses.discard(version)}>
+        {W.throwAway}
+      </Button>
+    </li>
+  );
+}
+
 export default function ShowEditor({ title, match }: { title: string; match: Match }) {
   const mine = useMine();
   // The library's shows. A new socket's first message has only the default topics, so between a reconnect and the
@@ -247,7 +288,15 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   const view = viewOf(id);
   if (!view) return <Message title={W.notFound} line={id} to="" action="Back to the studio" shell="desktop" />;
   // One instance per show (decision 31): another show is another editor, its stage, its senders and its panels.
-  return <Editing key={id} draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />;
+  // One instance per show (decision 31): the show the editor was opened for (root: what Save keeps and Put on puts
+  // on) and the show in view (everything the editor changes), each a subject; another show is another editor.
+  return (
+    <Subject kind="root" id={opened(steps, id)}>
+      <Subject kind="show" id={id}>
+        <Editing draft={view} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} editing={editing} rehearsal={mine.rehearsal ?? null} viewOf={viewOf} />
+      </Subject>
+    </Subject>
+  );
 }
 
 function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf }: {
@@ -272,7 +321,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const [row, setRow] = useState('everything');
   const keysRef = useRef<TimelineKeys | null>(null);
   // The show every command of this editor is about (send.ts's ShowRef): its id is the subject everything is keyed by.
-  const ref = useMemo(() => refOf(draft), [draft.show, draft.version, draft.draft]);
+  // The presses of the show in view and of the opened show, from their subjects (send.ts).
+  const presses = useShowPresses(baseOf(draft));
+  const rootPresses = useRootPresses();
   const now = useServerNow();
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
@@ -324,7 +375,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
     const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
     const args = { ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' };
-    void (dropped ? dropLook(ref, args) : addCue(ref, args)).then((o) => {
+    void (dropped ? presses.dropLook(args) : presses.addCue(args)).then((o) => {
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
   };
@@ -347,7 +398,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     run: (name?: string) => {
       // Save as a new show names the opened show too, changed or not.
       const shown = name && !changed.some((v) => v.show === rootId) ? [...changed, root] : changed;
-      return saveShow(rootId, saveExpect(shown), name).then((o) => {
+      return rootPresses.save(saveExpect(shown), name).then((o) => {
         // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
         if (o.kind === 'done' && name && o.reply.look) navigate(pathTo('show', { show: routeOf(o.reply.look) }), { replace: true });
         return o;
@@ -363,7 +414,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0 }),
     {
       play: () => {
-        if (reason === null && !draft.problem) void transport(draft.show, { play: !playing });
+        if (reason === null && !draft.problem) void presses.transport({ play: !playing });
       },
       undo: () => {
         if (reason === null && editing?.undo) void undoShow(editing.version);
@@ -372,7 +423,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       backOut,
       remove: (e) => {
         const key = (e.target as Element | null)?.getAttribute?.('data-cue');
-        if (key && reason === null) void removeCue(ref, key).then((o) => o.kind === 'done' && setChosen(null));
+        if (key && reason === null) void presses.removeCue(key).then((o) => o.kind === 'done' && setChosen(null));
       },
       nudge: (e) => {
         const el = document.activeElement;
@@ -391,7 +442,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // Where a change here shows: every show it is in, and Looks (a show is a look).
   const inLooks = library?.looks?.some((l) => l.id === draft.show) ?? false;
   const usedIn = W.inShows((draft.in ?? []).length, inLooks);
-  const allZooms = zooms(room, draft.length || 60);
   const cueAct = chosenCue ? (draft.acts[actAt(draft.acts, chosenCue.at)]?.name ?? null) : null;
   const disabledPlay = reason ?? (draft.problem ? draft.problem.text : null);
   const speeds = [0.5, 1, 2];
@@ -408,7 +458,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             {W.rehearsing}
           </p>
           {/* The stage is one subject, the show (decision 31): another show is another stage. */}
-          <div className={styles.pair} key={ref.show}>
+          <div className={styles.pair}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
               <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.streetLabel} />
@@ -419,9 +469,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             </figure>
           </div>
           <div className={styles.transport} data-transport>
-            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { step: -1 })} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { play: !playing })} />
-            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { step: 1 })} />
+            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: -1 })} />
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ play: !playing })} />
+            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: 1 })} />
             <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
             {/* The transport's one reason, when it cannot move (no cues yet, the link lost): said once, not under each control. */}
             {disabledPlay && (
@@ -429,7 +479,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 {disabledPlay}
               </span>
             )}
-            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void transport(draft.show, { loop: !clock.loop })} label={`${W.loops}: ${clock.loop ? 'on' : 'off'}`}>
+            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ loop: !clock.loop })} label={`${W.loops}: ${clock.loop ? 'on' : 'off'}`}>
               <span data-on={clock.loop || undefined}>{W.loops}</span>
             </Button>
             <Button
@@ -438,7 +488,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               disabled={disabledPlay}
               reasonElsewhere
               label={`${W.speedName}: ${W.speed(clock.speed)}`}
-              onPress={() => void transport(draft.show, { speed: speeds[(speeds.indexOf(clock.speed) + 1) % speeds.length] as number })}
+              onPress={() => void presses.transport({ speed: speeds[(speeds.indexOf(clock.speed) + 1) % speeds.length] as number })}
             >
               {W.speed(clock.speed)}
             </Button>
@@ -471,11 +521,15 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           ) : (
             <div className={styles.settings}>
               {chosenCue && site ? (
-                <CuePanel key={`${ref.show}/${chosenCue.key}`} draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
+                <Subject kind="cue" id={chosenCue.key}>
+                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
+                </Subject>
               ) : chosenAct ? (
-                <ActPanel key={`${ref.show}/${chosenAct.key}`} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
+                <Subject kind="act" id={chosenAct.key}>
+                  <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
+                </Subject>
               ) : (
-                <ShowPanel draft={draft} reason={reason} save={save} discard={() => discardShow(draft.show, draft.version)} />
+                <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} />
               )}
               <Foot gate={gate} rootName={root.name} inside={steps.length > 0} live={live} />
             </div>
@@ -498,9 +552,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 {W.backOut}
               </Button>
             )}
-            <IconButton icon="minus" label={W.zoomOut} reasonElsewhere disabled={zoom <= (allZooms[0] ?? 1) ? W.zoomWhole : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
-            <IconButton icon="plus" label={W.zoomIn} reasonElsewhere disabled={zoom >= (allZooms.at(-1) ?? 1) ? W.zoomIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
-            <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void addAct(ref, { name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
+            <IconButton icon="minus" label={W.zoomOut} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
+            <IconButton icon="plus" label={W.zoomIn} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
+            <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void presses.addAct({ name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>
             <Button tone={looksOpen ? 'cool' : 'gray'} size="sm" icon={looksOpen ? 'sliders' : 'looks'} onPress={() => setLooksOpen((o) => !o)}>
@@ -534,14 +588,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                   .filter((v) => v.draft)
                   .sort((a, b) => Number(a.unsaved) - Number(b.unsaved))
                   .map((v) => (
-                    <li key={v.show} className={styles.copy}>
-                      <span className={text.m}>
-                        {v.name} · {v.unsaved ? W.notSaved : W.saved}
-                      </span>
-                      <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void discardShow(v.show, v.version)}>
-                        {W.throwAway}
-                      </Button>
-                    </li>
+                    // Each copy its own subject: its Throw away names that show (decision 31).
+                    <Subject key={v.show} kind="show" id={v.show}>
+                      <CopyRow name={v.name} unsaved={v.unsaved} version={v.version} reason={reason} />
+                    </Subject>
                   ))}
               </ul>
             )}

@@ -118,9 +118,11 @@
 
 .tick {
   position: absolute;
+  z-index: 2; /* over the playhead's knob: the playhead runs behind every label */
   left: var(--x);
   top: 2px;
-  padding-left: var(--space-4);
+  padding: 0 var(--space-4);
+  background: var(--bg);
   border-left: 1px solid var(--line2); /* not text: a mark of the ruler */
   color: var(--t2);
   white-space: nowrap;
