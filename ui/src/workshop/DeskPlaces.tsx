@@ -40,7 +40,7 @@ import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
 import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
-import { RowList, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
+import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { wireColors } from './views/useWiring.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -269,6 +269,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   if (at.fence !== fence) setFence(at.fence);
   const { epoch } = at.fence;
   const treeBox = useRef<HTMLDivElement>(null);
+  useTreeFocus(treeBox, !!site && !!tree);
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const [scrollTo, setScrollTo] = useState<string | null>(null);

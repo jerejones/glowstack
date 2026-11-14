@@ -961,6 +961,78 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // WP18c review 1, M4: the keyboard across the remounts another screen's writes make. Focus on a row's menu button
+  // stays on that button (the same row's) across a zone moved elsewhere (the tree read again, every list remounted)
+  // and across the groups reordered elsewhere (the groups' own list remounted too); the group editor's Name field,
+  // being typed in, keeps the keyboard and its caret; focus outside the tree is never taken. Each read is of the
+  // element focused.
+  test('WP18c: the keyboard stays on its control, and the group editor’s field, across another screen’s writes', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      await within(page, 'the zones', page.locator('[data-move-row="zones"]').nth(2).waitFor());
+      const zones = await shownOrder(page, 'zones');
+      const groups = await shownOrder(page, 'groups');
+      const tree = page.locator('[data-epoch]');
+      const focused = () => page.evaluate(() => {
+        const a = document.activeElement;
+        return { label: a?.getAttribute('aria-label') ?? null, row: a?.closest('[data-row]')?.getAttribute('data-row') ?? null, editor: a?.closest('[data-group-editor]')?.getAttribute('data-group-editor') ?? null, tag: a?.tagName ?? null, value: a instanceof HTMLInputElement ? a.value : null, caret: a instanceof HTMLInputElement ? [a.selectionStart, a.selectionEnd] : null };
+      });
+      const after = async (what, fn) => {
+        const epoch = Number(await tree.getAttribute('data-epoch'));
+        await fn();
+        await within(page, `${what}: the tree read again and remounted`, page.waitForFunction((e) => Number(document.querySelector('[data-epoch]')?.dataset.epoch) > e && !document.querySelector('[data-fenced]'), epoch));
+      };
+      const move = (what, args) => after(what, async () => {
+        const done = await sendFrom(other.page, what, 'place.move', args);
+        assert.equal(done.kind, 'done', JSON.stringify(done));
+      });
+
+      // A row's menu button, across a zone moved elsewhere.
+      const button = `What to do with ${await page.locator(`[data-move-row="zones"][data-place="${zones[2]}"] [aria-label^="What to do with "]`).first().getAttribute('aria-label').then((l) => l.slice('What to do with '.length))}`;
+      await page.getByRole('button', { name: button, exact: true }).first().focus();
+      const zoneRow = (await focused()).row;
+      await move('a zone moved elsewhere', { place: zones[1], before: zones[0] });
+      assert.deepEqual(await focused().then(({ label, row }) => ({ label, row })), { label: button, row: zoneRow }, 'the same button of the same row');
+
+      // A group row's menu button, across the groups reordered elsewhere (their own list remounted too).
+      const gButton = (await page.locator(`[data-move-list] > [data-move-row="groups"][data-place="${groups[1]}"] [aria-label^="What to do with "]`).first().getAttribute('aria-label'));
+      await page.locator(`[data-move-list] > [data-move-row="groups"][data-place="${groups[1]}"]`).getByRole('button', { name: gButton, exact: true }).first().focus();
+      const groupRow = (await focused()).row;
+      await move('the groups reordered elsewhere', { place: groups[1], before: groups[0] });
+      assert.deepEqual(await focused().then(({ label, row }) => ({ label, row })), { label: gButton, row: groupRow }, 'the same button of the same group row');
+
+      // The group editor's Name field, being typed in, its caret inside the name.
+      const site = await within(page, 'the site document', page.evaluate(() => fetch(new URL('site', new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') || '../api/ui/v1/', document.baseURI))).then((r) => r.json())));
+      const group = (site.groups ?? []).find((g) => !g.config);
+      assert.ok(group, 'a group made here');
+      await page.locator(`[data-move-list] > [data-move-row="groups"][data-place="${group.id}"]`).getByRole('button', { name: `What to do with ${group.name}`, exact: true }).first().click();
+      await page.getByRole('menuitem', { name: 'Change its places' }).click();
+      const editor = page.locator(`[data-group-editor="${group.id}"]`);
+      const name = editor.getByRole('textbox', { name: 'Name' });
+      await within(page, 'the group editor', name.waitFor());
+      await name.fill('Way in, typed');
+      await name.evaluate((e) => e.setSelectionRange(3, 3));
+      await move('a zone moved back elsewhere', { place: zones[0], before: zones[1] });
+      assert.deepEqual(await focused().then(({ editor, tag, value, caret }) => ({ editor, tag, value, caret })), { editor: group.id, tag: 'INPUT', value: 'Way in, typed', caret: [3, 3] }, 'the Name field keeps the keyboard, its text and its caret');
+      await editor.getByRole('button', { name: 'Cancel' }).click();
+
+      // Focus outside the tree: never taken.
+      const outside = page.getByRole('link', { name: 'Schedule' }).first();
+      await outside.focus();
+      await move('the groups put back elsewhere', { place: groups[0], before: groups[1] });
+      assert.equal(await outside.evaluate((e) => e === document.activeElement), true, 'focus outside the tree stays there');
+
+      // Put back.
+      for (const id of zones) await sendFrom(other.page, `${id} put back last`, 'place.move', { place: id, before: '' });
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
   // WP18c, the site document's boundary (K2d review 2, Note 2): Places draws from the site document, fetched after the
   // server's notice. The fetch is held; another screen moves a zone; once the notice has come, a fresh press finds the
   // reorder waiting (the menu's moves disabled with the reason, the grips off), and a rename typed meanwhile is kept.

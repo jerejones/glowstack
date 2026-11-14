@@ -5286,6 +5286,11 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
     lifts nothing. Places reads the document with `useSiteLoad`, which
     says a failed request and offers Read them again, a new request
     replacing the one that failed or never answered (review 1, M3).
+  - The epoch keys the rows inside `WholeList`, not `WholeList`, so its
+    focus memory lives on, and the tree keeps its own (`useTreeFocus`):
+    a control removed by a remount gets the keyboard back on the same
+    control of the same row or group editor, caret included; focus
+    outside the tree is never taken (review 1, M4).
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen
