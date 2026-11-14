@@ -529,7 +529,7 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 			for i := range now {
 				inv[i] = undoItem{show: &showItem{id: now[i].ID, name: step.items[i].show.name, before: entryFrom(was[i]), after: entryFrom(now[i])}}
 			}
-			x.inverse(step, inv)
+			x.inverse(step, text, inv)
 			x.register()
 		}}
 	var ids []string

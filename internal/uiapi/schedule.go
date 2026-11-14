@@ -1064,7 +1064,7 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, id)
 	}
 	x.consume()
-	x.inverse(step, inv)
+	x.inverse(step, text, inv)
 	if len(items) == 0 {
 		return CommandReply{IDs: ids, Text: w.already}, nil
 	}

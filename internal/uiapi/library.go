@@ -597,12 +597,9 @@ func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	// replaced is the step that takes it back (decision 33).
 	it := step.items[0].lib
 	x.consume()
-	said := x.by.Name() + " " + w.verb + ": " + lowerFirst(x.u.itemText(step.items[0]))
-	if x.redoing {
-		said = x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
-	}
+	said := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
 	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, said, func(was libState) {
-		x.inverse(step, []undoItem{{lib: &libItem{id: it.id, before: was, after: it.before}}})
+		x.inverse(step, text, []undoItem{{lib: &libItem{id: it.id, before: was, after: it.before}}})
 		x.register()
 	}); err != nil {
 		x.unconsume()

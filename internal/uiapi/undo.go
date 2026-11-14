@@ -45,8 +45,17 @@ type undoStep struct {
 	// kind is what the step changed, and so how it is undone.
 	kind stepKind
 	// did is what the step did, as its command said it, without who
-	// ("put Warm white on Porch"): what a redo of it says (decision 33).
+	// ("put Warm white on Porch"); for an inverse, what applying the step
+	// it takes back did. A redo of it says it only when the redo would
+	// apply exactly that (say).
 	did string
+	// say, when set, is what applying this step does, in place of the
+	// words its items make (applyText): for an inverse that puts back
+	// exactly what the step it took back did, that step's did; for a
+	// kept file's inverse that does not, its did and what it differs by
+	// (decision 33, addendum: a redo says what it will apply, from the
+	// inverse it holds, never only the undone command's sentence).
+	say string
 }
 
 // stepKind is what a step changed: the house (looks and dimmers), the
@@ -417,17 +426,102 @@ func (x *run) unconsume() { x.after, x.redoAfter = nil, nil }
 
 // inverse records the step that takes back what applying step did: items,
 // each built from what it replaced. It goes on the redo list for an undo,
-// back on the undo list for a redo (prepare), saying what step said.
-func (x *run) inverse(step *undoStep, items []undoItem) {
+// back on the undo list for a redo (prepare). text is what applying step
+// did (its words at the judgment), which the inverse keeps as its did.
+//
+// Its words (say) are step's own, what its command said, only when the
+// inverse puts back exactly what step left (exactInverse). Otherwise
+// someone else's change was replaced, or a part of step was not taken
+// back: the house's inverse is said from its values (applyText), a saved
+// look's from its entries (libText), and the other kept files' as step
+// said it with what the inverse differs by (asLeft).
+func (x *run) inverse(step *undoStep, text string, items []undoItem) {
 	if len(items) == 0 {
 		return
 	}
-	inv := &undoStep{items: items, kind: step.kind, did: step.did}
+	inv := &undoStep{items: items, kind: step.kind, did: lowerFirst(text)}
+	switch {
+	case exactInverse(step, items):
+		inv.say = step.did
+	case step.kind == stepOfPlaces || step.kind == stepOfSchedule || step.items[0].show != nil:
+		inv.say = x.asLeft(step)
+	}
 	if x.redoing {
 		x.pushUndo = inv
 		return
 	}
 	x.pushRedo = inv
+}
+
+// exactInverse reports whether items, what applying step replaced, are
+// exactly what step left: each of its items has its inverse, and each
+// inverse puts back the value step's item set. Then applying the inverse
+// does what step did, and may be said as step said it.
+func exactInverse(step *undoStep, items []undoItem) bool {
+	if len(items) != len(step.items) {
+		return false // a part was not taken back
+	}
+	for _, o := range step.items {
+		i := slices.IndexFunc(items, func(it undoItem) bool { return it.key() == o.key() })
+		if i < 0 || !putsBack(o, items[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// putsBack reports whether inv, the inverse of applying o, puts back what
+// o left.
+func putsBack(o, inv undoItem) bool {
+	switch {
+	case o.dimmer != nil:
+		return inv.dimmer != nil && inv.dimmer.before == o.dimmer.after
+	case o.value != nil:
+		return inv.value != nil && sameValue(inv.value.before, o.value.after)
+	case o.lib != nil:
+		return inv.lib != nil && reflect.DeepEqual(inv.lib.before, o.lib.after)
+	case o.show != nil:
+		return inv.show != nil && reflect.DeepEqual(inv.show.before, o.show.after)
+	case o.timed != nil:
+		return inv.timed != nil && reflect.DeepEqual(inv.timed.before, o.timed.after)
+	case o.putOn:
+		// o put the look on: its inverse puts it back as o left it.
+		return o.after != nil && inv.off != nil && len(fieldKeys(*o.after, inv.off.Layer)) == 0
+	case o.off != nil:
+		return inv.putOn // o took it off: its inverse takes it off
+	}
+	if inv.fields == nil || len(inv.fields) != len(o.fields) {
+		return false
+	}
+	for k, c := range o.fields {
+		if ic, ok := inv.fields[k]; !ok || !reflect.DeepEqual(ic.before, c.after) {
+			return false
+		}
+	}
+	return true
+}
+
+// asLeft is what a kept file's inverse that is not exactly what step did
+// puts back: step's words, and that it is what was there when it was
+// applied, after the changes that marked it ("Renamed Yard to Garden, as
+// it was when you undid it, after B renamed Garden to Lawn"), or only the
+// part its application took back.
+func (x *run) asLeft(step *undoStep) string {
+	if step.did == "" {
+		return ""
+	}
+	press, did := "undo", "undid"
+	if x.redoing {
+		press, did = "redo", "redid"
+	}
+	var said []string
+	for _, t := range setBy(step) {
+		said = append(said, x.u.sayTouch(t))
+	}
+	if len(said) == 0 {
+		return step.did + ", only as far as your " + press + " took it back"
+	}
+	return step.did + ", as it was when you " + did + " it, after " + joinAnd(uniq(said))
 }
 
 // pushStep puts step, an inverse, on a list as a step of its own: a new
@@ -499,10 +593,7 @@ func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
 		return nil, "", &ErrorDetail{Code: "changed", Text: "What Redo would put back changed before your press arrived, so nothing was redone.",
 			Fix: "Check what Redo says now."}
 	}
-	text := x.u.stepText(step)
-	if x.redoing {
-		text = redoText(step)
-	}
+	text := x.u.applyText(step, x.redoing)
 	if by := setBy(step); len(by) > 0 && !x.confirm {
 		var said []string
 		for _, t := range by {
@@ -535,13 +626,91 @@ func (x *run) judgeStepNoMarks(a any) (*undoStep, string, *ErrorDetail) {
 	return x.judgeStep(a, "")
 }
 
-// redoText is what a redo entry puts back, as its button says it: what
-// the step its undo took back did ("Put Warm white on Porch").
-func redoText(step *undoStep) string {
-	if step.did == "" {
-		return "Put back what was undone"
+// applyText is what applying a step does, as its button says it: its
+// say when it has one; otherwise, on the redo list, what its items put
+// back, from their values (redoItemText), and on the undo list, what
+// undoing them does (stepText).
+func (u *ui) applyText(step *undoStep, redo bool) string {
+	switch {
+	case step.say != "":
+		return upperFirst(step.say)
+	case redo:
+		return u.partsText(step, u.redoItemText, "Put back what was undone")
 	}
-	return upperFirst(step.did)
+	return u.stepText(step)
+}
+
+// redoItemText says what applying a redo entry's item does, from the
+// values it holds: what it sets, and where ("Set Porch to 70%", "Put
+// Solid on Porch", "Move Solid to Shed", "Change Solid on Porch to color
+// #0000ff"). A kept file's item other than a saved look's says nothing
+// here: its step's say does (inverse).
+func (u *ui) redoItemText(it undoItem) string {
+	switch {
+	case it.lib != nil:
+		return libText(it.lib)
+	case it.value != nil || it.timed != nil || it.show != nil:
+		return ""
+	case it.dimmer != nil:
+		return fmt.Sprintf("Set %s to %s", u.dimmerName(it.dimmer.zone), percentText(it.dimmer.before))
+	case it.putOn:
+		if it.after == nil {
+			return ""
+		}
+		return fmt.Sprintf("Take %s off %s", u.app.LookName(*it.after), u.app.PlaceName(*it.after))
+	case it.off != nil:
+		l := it.restored(it.off.Layer)
+		return fmt.Sprintf("Put %s on %s", u.app.LookName(l), u.app.PlaceName(l))
+	case it.after == nil:
+		return ""
+	}
+	l := it.restored(*it.after) // the look as applying it leaves it
+	var parts, values []string
+	if _, moved := it.fields["place"]; moved {
+		parts = append(parts, fmt.Sprintf("Move %s to %s", u.app.LookName(l), u.app.PlaceName(l)))
+	}
+	for _, k := range slices.Sorted(maps.Keys(it.fields)) {
+		if t := u.valueText(l, k); t != "" {
+			values = append(values, t)
+		}
+	}
+	if len(values) > 0 {
+		parts = append(parts, fmt.Sprintf("Change %s on %s to %s", u.app.LookName(l), u.app.PlaceName(l), strings.Join(values, ", ")))
+	}
+	return joinAnd(parts)
+}
+
+// valueText is one value of a look as a redo says it sets it ("color
+// #0000ff"); "" for its place (said as a move) and its owner.
+func (u *ui) valueText(l stack.Layer, key string) string {
+	switch key {
+	case "place", "owner":
+		return ""
+	case "look":
+		return "the look " + u.app.LookName(l)
+	case "name":
+		if l.Name == "" {
+			return "no name of its own"
+		}
+		return "the name " + l.Name
+	case "lifetime":
+		switch {
+		case !l.Lifetime.Until.IsZero():
+			return "an end at " + l.Lifetime.Until.Format("3:04 pm")
+		case l.Lifetime.For > 0:
+			return "a lifetime of " + time.Duration(l.Lifetime.For).String()
+		}
+		return "no end"
+	}
+	name := strings.TrimPrefix(key, "settings/")
+	v, ok := l.Params[name]
+	if !ok {
+		return name + " as the look sets it"
+	}
+	if f, ok := v.(float64); ok {
+		return name + " " + strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return fmt.Sprintf("%s %v", name, v)
 }
 
 // didText is what a command's reply says it did, without who: the words
@@ -561,7 +730,7 @@ func didText(by journal.By, text string) string {
 func cloneSteps(steps []*undoStep) []*undoStep {
 	out := make([]*undoStep, len(steps))
 	for i, st := range steps {
-		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), kind: st.kind, did: st.did}
+		c := &undoStep{id: st.id, group: st.group, items: slices.Clone(st.items), kind: st.kind, did: st.did, say: st.say}
 		for j := range c.items {
 			it := &c.items[j]
 			it.fields = maps.Clone(it.fields)
@@ -590,7 +759,7 @@ func (u *ui) stepsText(steps []*undoStep) (text, id *string) {
 		return nil, nil
 	}
 	step := steps[len(steps)-1]
-	t := u.stepText(step)
+	t := u.applyText(step, false)
 	return &t, &step.id
 }
 
@@ -601,7 +770,7 @@ func (u *ui) redoText(redos []*undoStep) (text, id *string) {
 		return nil, nil
 	}
 	step := redos[len(redos)-1]
-	t := redoText(step)
+	t := u.applyText(step, true)
 	return &t, &step.id
 }
 
@@ -609,14 +778,20 @@ func (u *ui) redoText(redos []*undoStep) (text, id *string) {
 // Warm white off Porch, set Porch back to 60% and …"); past four, the
 // first three and how many more.
 func (u *ui) stepText(step *undoStep) string {
+	return u.partsText(step, u.itemText, "Take back a change that is already undone")
+}
+
+// partsText is a step's items, each said by say, as one sentence; none
+// when no item says anything.
+func (u *ui) partsText(step *undoStep, say func(undoItem) string, none string) string {
 	var parts []string
 	for _, it := range step.items {
-		if t := u.itemText(it); t != "" {
+		if t := say(it); t != "" {
 			parts = append(parts, t)
 		}
 	}
 	if len(parts) == 0 {
-		return "Take back a change that is already undone"
+		return none
 	}
 	if len(parts) > 4 {
 		parts = append(parts[:3], strconv.Itoa(len(parts)-3)+" more changes")
@@ -715,7 +890,7 @@ func undoRun(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: "None of that could be " + w.done + ", so nothing changed: " + joinAnd(couldNot) + "."}
 	}
 	x.consume()
-	x.inverse(step, inv)
+	x.inverse(step, text, inv)
 	out := CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + lowerFirst(text)}
 	rest := append(couldNot, left...)
 	switch {
@@ -780,7 +955,7 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		put(v)
 	}
 	x.consume()
-	x.inverse(step, inv)
+	x.inverse(step, text, inv)
 	x.placesText = x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
 	x.travelsText = x.placesText
 	if len(ids) == 0 {
