@@ -38,14 +38,16 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Values } from '../api/sender.ts';
+import type { TravelPath } from '../api/types.gen.ts';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import { defined, Guarded, useGated } from '../kit/control.tsx';
 import type { Point as ClientPoint } from '../kit/arbiter.ts';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
-  addStrip, arrowAt, directionWords, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  addStrip, aroundArc, arrowAt, boundsOf, directionWords, pieceArrow, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   TURN_BIG, TURN_STEP, turnBy, turnTo, withCenter, withOrigin, type Def, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -135,6 +137,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
       const start = model.start;
       return (
         <>
+          <RooflinePath def={h.value} lens={lens} />
           <Grip
             h={h}
             at={start?.at ?? null}
@@ -162,9 +165,15 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
       const tail = lens.project(a.tail);
       const head = lens.project(a.head);
       const mid: Vec = [(a.tail[0] + a.head[0]) / 2, (a.tail[1] + a.head[1]) / 2, (a.tail[2] + a.head[2]) / 2];
+      // The wave fronts it makes, faintest at the edges (d-travel), and its heading in degrees: the site names no north.
+      const fronts = waveFronts(model, lens, lights).map(([p, q]) => [lens.project(p), lens.project(q)] as const);
+      const said = model.upright || model.heading === null ? label : speed ? `${WORDS.headingShort(Math.round(model.heading))} · ${speed}` : WORDS.headingShort(Math.round(model.heading));
       return (
         <>
           <svg className={styles.ink} aria-hidden="true">
+            {fronts.map(([p, q], i) => (
+              <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} className={cx(styles.front, i === 2 ? styles.frontMid : i === 1 || i === 3 ? styles.frontNear : undefined)} data-front />
+            ))}
             <defs>
               <marker id="travel-arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 0 L 10 5 L 0 10 z" className={styles.head} />
@@ -192,7 +201,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
               }}
             />
           )}
-          <Label at={model.upright ? a.label : mid} lens={lens} words={label} />
+          <Label at={model.upright ? a.label : mid} lens={lens} words={said} />
         </>
       );
     }
@@ -202,6 +211,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
       return (
         <>
           {model.kind === 'pin' && center?.at && <Rings at={center.at} lens={lens} />}
+          {model.kind === 'around' && <Arc points={aroundArc(model, boundsOf(lights))} lens={lens} />}
           <Grip
             h={h}
             at={center?.at ?? null}
@@ -287,6 +297,68 @@ function Label({ at, lens, words }: { at: Vec; lens: Lens; words: string }) {
     <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
       {words}
     </span>
+  );
+}
+
+/** An Around's curved arrow, counter-clockwise from where its lap starts (handles.ts, aroundArc). */
+function Arc({ points, lens }: { points: Vec[] | null; lens: Lens }) {
+  if (!points) return null;
+  const pts = points.map((p) => lens.project(p));
+  if (!pts.some((p) => p.visible)) return null;
+  return (
+    <svg className={styles.ink} aria-hidden="true">
+      <defs>
+        <marker id="travel-archead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" className={styles.head} />
+        </marker>
+      </defs>
+      <polyline points={pts.map(xy).join(' ')} className={styles.line} markerEnd="url(#travel-archead)" data-arc />
+    </svg>
+  );
+}
+
+/**
+ * A path along the roofline (the design's "the path, with arrows along it ... gaps the pattern crosses in step drawn
+ * as dashed bridges"): the server solves the definition shown (GET travels/path), saved or moved here, and this draws
+ * each piece of strip it reaches, with an arrow where the piece is long enough (handles.ts, pieceArrow), and each gap
+ * as a dashed bridge. An answer for a definition no longer shown is dropped.
+ */
+function RooflinePath({ def, lens }: { def: Def; lens: Lens }) {
+  const key = JSON.stringify(def);
+  const [got, setGot] = useState<{ key: string; path: TravelPath } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetch(apiURL(pageAPIBase(document), `travels/path?def=${encodeURIComponent(key)}`))
+      .then((r) => (r.ok ? (r.json() as Promise<TravelPath>) : null))
+      .then((path) => {
+        if (live && path) setGot({ key, path });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  if (!got || got.key !== key) return null;
+  const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
+  return (
+    <svg className={styles.ink} aria-hidden="true">
+      {(got.path.pieces ?? []).map((pc, i) => {
+        const a = lens.project(v(pc.from));
+        const b = lens.project(v(pc.to));
+        const arrow = pieceArrow(v(pc.from), v(pc.to), pc.rises, lens);
+        return (
+          <g key={i}>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.pathLine} />
+            {arrow && <path d="M -6 -5 L 4 0 L -6 5" transform={`translate(${arrow.x.toFixed(1)} ${arrow.y.toFixed(1)}) rotate(${arrow.deg.toFixed(1)})`} className={styles.chevron} data-path-arrow />}
+          </g>
+        );
+      })}
+      {(got.path.gaps ?? []).map((gp, i) => {
+        const a = lens.project(v(gp.from));
+        const b = lens.project(v(gp.to));
+        return <line key={`g${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.bridge} data-gap />;
+      })}
+    </svg>
   );
 }
 

@@ -218,7 +218,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           travels={site.travels ?? []}
           reading={reading}
           band={sub.band}
-          set={set}
+          // A travel chosen from the list closes it, as a place or a time chosen does: the panel's Travels and the
+          // chosen travel's handles on the house show at once (review 3, S1).
+          set={row.key === 'mapping' ? (v, phase) => {
+            set(v, phase);
+            if (phase === true) close();
+          } : set}
           disabled={controlsWait}
           onRecolor={(i) => studio.open({ kind: 'setting', key: row.key, band: i })}
         />

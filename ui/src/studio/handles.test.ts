@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addStrip, arrowAt, dropLast, ends, modelOf, nudge, pinTo, stepNode, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT,
+  addStrip, ARC_POINTS, aroundArc, arrowAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
   type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
 } from './handles.ts';
 
@@ -199,4 +199,33 @@ test('a look’s mapping: its own (moved), a saved travel by id, or its place’
   assert.equal(travelOf('', 'front', travels).saved?.id, 'front', 'none named: its place’s');
   assert.equal(travelOf(undefined, 'front', travels).saved?.id, 'front');
   assert.deepEqual(travelOf('gone', 'front', travels), { def: null, saved: null, moved: false }, 'a travel deleted meanwhile draws nothing');
+});
+
+test('a sweep’s wave fronts: square to its heading, over the middle of the arrow, as wide as the lights; none upright', () => {
+  const m = arrow(modelOf({ kind: 'axis', angle: '0 deg' }, NODES, LIGHTS));
+  const f = waveFronts(m, lens(), LIGHTS);
+  assert.equal(f.length, FRONTS);
+  for (const [a, b] of f) {
+    assert.equal(a[0], b[0], 'square to an arrow along x: each front runs along y');
+    near([a[1], b[1], a[2]], [0, 4, 0], 'as wide as the lights, on the ground');
+  }
+  assert.deepEqual(f.map(([a]) => Number(a[0].toFixed(2))), [1.8, 2.4, 3, 3.6, 4.2], 'over the middle of the arrow, the way it points');
+  assert.deepEqual(waveFronts(arrow(modelOf({ kind: 'axis', direction: [0, 0, -1] }, NODES, LIGHTS)), lens(), LIGHTS), []);
+});
+
+test('an Around’s curved arrow: counter-clockwise from where its lap starts, round its middle', () => {
+  const m = modelOf({ kind: 'angular', center: [3, 2, 0], lap: '20 m', angle: '90 deg' }, NODES, LIGHTS);
+  assert.equal(m.kind, 'around');
+  const arc = aroundArc(m as Extract<Model, { kind: 'around' }>, { min: [0, 0, 0], max: [6, 4, 3] })!;
+  assert.equal(arc.length, ARC_POINTS + 1);
+  near(arc[0]!, [3, 3, 0], 'starts where the lap starts (90°), a meter out: the nearest edge is 2 m away');
+  near(arc[ARC_POINTS / 3]!, [2, 2, 0], 'a third of the way, 90° further counter-clockwise');
+  assert.equal(aroundArc({ kind: 'around', at: { node: 'hidden', at: null }, lap: 10, angle: 0 }, null), null);
+});
+
+test('a roofline piece’s arrow: at its middle, the way the pattern moves, only when long enough on the screen and not lit together', () => {
+  assert.deepEqual(pieceArrow([0, 0, 0], [6, 0, 0], true, lens()), { x: 230, y: 200, deg: 0 });
+  assert.equal(pieceArrow([6, 0, 0], [0, 0, 0], true, lens())?.deg, 180, 'the other way');
+  assert.equal(pieceArrow([0, 0, 0], [3, 0, 0], true, lens()), null, '30 px on the screen: too short');
+  assert.equal(pieceArrow([0, 0, 0], [6, 0, 0], false, lens()), null, 'reached all at once: no arrow');
 });

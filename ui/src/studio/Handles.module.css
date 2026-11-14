@@ -25,6 +25,42 @@
   fill: var(--screen);
 }
 
+/* A sweep's wave fronts: faint, strongest at the middle one (d-travel). */
+.front {
+  stroke: var(--screen-line); /* not text: a wave front across the ground */
+  stroke-width: 1.5;
+  opacity: 0.35; /* not text: the outer wave fronts */
+}
+
+.frontNear {
+  opacity: 0.6; /* not text: the wave fronts next to the middle one */
+}
+
+.frontMid {
+  opacity: 1;
+}
+
+/* A path along the roofline: each piece of strip it reaches, its arrows, and the gaps it crosses as dashed bridges. */
+.pathLine {
+  stroke: var(--screen-line); /* not text: the path along a strip */
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.chevron {
+  fill: none;
+  stroke: var(--screen);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bridge {
+  stroke: var(--screen);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+}
+
 .tail {
   fill: var(--bg);
   stroke: var(--screen);

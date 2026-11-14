@@ -2697,6 +2697,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n + 2, drawn);
       await page.getByRole('button', { name: 'Take the last strip off' }).click();
       await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n, drawn);
+      // The design's drawn cues (review 3, S1): a roofline's arrows along its path (its pieces from the server's solve),
+      // a sweep's wave fronts with its heading in degrees, an Around's curved arrow.
+      await page.getByRole('radio', { name: /Roofline/ }).click();
+      await page.locator('[data-path-arrow]').first().waitFor();
+      await page.locator('[data-travel-name]').click();
+      await page.locator('[data-panel="settings"]').getByText('Across the yard', { exact: true }).click();
+      await page.waitForFunction(() => document.querySelectorAll('[data-front]').length === 5);
+      assert.match(await page.locator('[data-handle-label]').innerText(), /^Heading 0°/, 'a sweep along x is labeled with its heading');
+      await page.getByRole('radio', { name: /Around/ }).click();
+      await page.locator('[data-arc]').waitFor();
       // Back to the saved ripple, from the list of saved travels (the Ripple tile takes the site's first), then Put on.
       await page.locator('[data-travel-name]').click();
       await page.locator('[data-panel="settings"]').getByText('Ripple from the yard', { exact: true }).click();

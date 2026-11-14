@@ -510,3 +510,83 @@ export function travelOf<T extends { id: string; name: string; def: Def | null }
   const t = travels.find((x) => x.id === id) ?? null;
   return { def: t?.def ?? null, saved: t ? { id: t.id, name: t.name, def: t.def ?? {} } : null, moved: false };
 }
+
+/** How many wave fronts a sweep draws across the ground, and how far apart they spread along it (a share of its length). */
+export const FRONTS = 5;
+
+/**
+ * waveFronts are a sweep's wave fronts (the design's "the wave fronts it makes"): FRONTS lines across the ground,
+ * square to its heading, spread over the middle of the arrow, each as wide as the lights reach across it. None for
+ * an upright arrow, whose fronts are level planes the picture cannot show as lines.
+ */
+export function waveFronts(m: Extract<Model, { kind: 'arrow' }>, lens: Lens, lights: Lights): [Vec, Vec][] {
+  if (m.upright) return [];
+  const a = arrowAt(m, lens, lights);
+  const h = unit([m.dir[0], m.dir[1], 0]) ?? [1, 0, 0];
+  const across: Vec = [-h[1], h[0], 0];
+  const { min, max } = m.bounds;
+  const center: Vec = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, a.tail[2]];
+  const corners: Vec[] = [];
+  for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) corners.push([x, y, a.tail[2]]);
+  const wide = corners.map((p) => (p[0] - center[0]) * across[0] + (p[1] - center[1]) * across[1]);
+  const lo = Math.min(...wide);
+  const hi = Math.max(...wide);
+  const len = Math.hypot(a.head[0] - a.tail[0], a.head[1] - a.tail[1]);
+  const out: [Vec, Vec][] = [];
+  for (let i = 0; i < FRONTS; i++) {
+    const t = 0.3 + (0.4 * i) / (FRONTS - 1); // over the middle 40% of the arrow
+    const at: Vec = [a.tail[0] + h[0] * len * t, a.tail[1] + h[1] * len * t, a.tail[2]];
+    out.push([
+      [at[0] + across[0] * lo, at[1] + across[1] * lo, at[2]],
+      [at[0] + across[0] * hi, at[1] + across[1] * hi, at[2]],
+    ]);
+  }
+  return out;
+}
+
+/** How many points an Around's curved arrow is drawn through, and how far round it goes, in degrees. */
+export const ARC_POINTS = 24;
+export const ARC_TURN = 270;
+
+/**
+ * aroundArc is an Around's curved arrow (the design's "a center pin and a curved arrow"): from where its lap starts
+ * (its angle), counter-clockwise seen from above (the way a pattern moving forward goes), ARC_TURN degrees round its
+ * middle at the middle's height, a third of the way to the lights' nearest edge, never under a meter. Null when the
+ * middle has no position.
+ */
+export function aroundArc(m: Extract<Model, { kind: 'around' }>, bounds: Bounds | null): Vec[] | null {
+  const c = m.at?.at;
+  if (!c) return null;
+  let r = 1;
+  if (bounds) {
+    const reach = Math.min(c[0] - bounds.min[0], bounds.max[0] - c[0], c[1] - bounds.min[1], bounds.max[1] - c[1]);
+    r = Math.max(1, reach / 3);
+  }
+  const out: Vec[] = [];
+  for (let i = 0; i <= ARC_POINTS; i++) {
+    const deg = m.angle + (ARC_TURN * i) / ARC_POINTS;
+    const rad = (deg * Math.PI) / 180;
+    out.push([c[0] + r * Math.cos(rad), c[1] + r * Math.sin(rad), c[2]]);
+  }
+  return out;
+}
+
+/** How long a piece of a roofline path must be on the screen to carry an arrow, in CSS pixels (the Travel view's rule). */
+export const ARROW_MIN_PX = 34;
+
+/**
+ * pieceArrow is where a roofline path's piece carries its arrow: at its middle on the screen, pointing from the end
+ * the pattern reaches first to the other, with the screen angle of that direction in degrees (0 to the right,
+ * clockwise, as the screen's y runs down). Null for a piece reached all at once (no arrow: lit together), one not in
+ * view, or one shorter than ARROW_MIN_PX on the screen.
+ */
+export function pieceArrow(from: Vec, to: Vec, rises: boolean, lens: Lens): { x: number; y: number; deg: number } | null {
+  if (!rises) return null;
+  const a = lens.project(from);
+  const b = lens.project(to);
+  if (!a.visible || !b.visible) return null;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.hypot(dx, dy) < ARROW_MIN_PX) return null;
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, deg: (Math.atan2(dy, dx) * 180) / Math.PI };
+}

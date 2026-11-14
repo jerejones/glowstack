@@ -95,6 +95,7 @@ export const WORDS = {
   up: 'Up',
   startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),
   heading: (deg: number) => `Heading ${deg}°, counter-clockwise from the plan's x`,
+  headingShort: (deg: number) => `Heading ${deg}°`,
   atNode: (node: string) => `At ${humanize(node)}`,
   atPoint: (x: number, y: number) => `At ${x.toFixed(1)} m, ${y.toFixed(1)} m`,
   notPlaced: 'Not placed on the house',
@@ -109,6 +110,12 @@ export const WORDS = {
   routeAdd: 'Click strips on the house in order to add them to the route.',
   routeDropLast: 'Take the last strip off',
   routeShort: 'A route keeps at least one strip',
+  noHandle: (kind: string) =>
+    kind === 'plan'
+      ? 'This travel runs across the plan’s drawing in its own order, so there is nothing to aim on the house.'
+      : kind === 'index'
+        ? 'This travel follows the wiring’s order, so there is nothing to aim on the house.'
+        : 'Each strip travels by itself, so there is nothing to aim on the house.',
   placeOwn: "The place's own",
   cancel: 'Cancel',
   routeAddStrip: 'Add a strip',

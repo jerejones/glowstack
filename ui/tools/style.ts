@@ -421,6 +421,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/api/base.ts': "apiURL: every API path resolved against the page's <base> (the mount), its leading slashes stripped",
   'src/api/site.ts': 'fetches apiURL(base(), …) only',
   'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
+  'src/studio/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
   'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
   'src/api/commands.ts': 'fetch is handed in for tests; the URL is apiURL',
   'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",
