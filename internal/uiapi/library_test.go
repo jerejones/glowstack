@@ -18,7 +18,7 @@ import (
 func (sc *screen) libLook(v uint64, id string, ok func(*LibraryLook) bool) *LibraryLook {
 	sc.r.t.Helper()
 	var out *LibraryLook
-	sc.c.until(5e9, "the library's "+id, func() bool {
+	sc.c.until("the library's "+id, func() bool {
 		lib, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
 		if lib == nil || sc.c.v() < v {
 			return false
@@ -87,6 +87,10 @@ func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
 	// Favorite, and its undo.
 	fav := sc.do("looks.favorite", "", map[string]any{"look": "glitter", "favorite": true}).must(t)
 	sc.libLook(fav.V, "glitter", func(l *LibraryLook) bool { return l != nil && l.Favorite })
+	// Its undo says it is a favorite's (FX1, D31), not a look put back as it was.
+	if fav.Undo == nil || *fav.Undo != "Take Glitter out of the favorites" {
+		t.Errorf("a favorite's undo says %v", fav.Undo)
+	}
 	un = sc.do("undo", "", nil).must(t)
 	sc.libLook(un.V, "glitter", func(l *LibraryLook) bool { return l != nil && !l.Favorite })
 
@@ -100,6 +104,17 @@ func TestEveryLibraryCommandAndItsUndo(t *testing.T) {
 	if p, _ := r.a.Current().Config.Preset(save.Look); p.Params["brightness"] != 0.5 {
 		t.Errorf("saved settings %v", p.Params)
 	}
+	// A look saved here, starred and its star taken off: each undo says it is the favorite's (FX1, D31).
+	for _, c := range []struct {
+		on   bool
+		want string
+	}{{true, "Take Soft glitter out of the favorites"}, {false, "Make Soft glitter a favorite again"}} {
+		if f := sc.do("looks.favorite", "", map[string]any{"look": save.Look, "favorite": c.on}).must(t); f.Undo == nil || *f.Undo != c.want {
+			t.Errorf("favorite %v: its undo says %q, want %q", c.on, deref(f.Undo), c.want)
+		}
+	}
+	sc.do("undo", "", nil).must(t)
+	sc.do("undo", "", nil).must(t)
 	un = sc.do("undo", "", nil).must(t)
 	sc.libLook(un.V, save.Look, gone)
 	same("the library's commands")
@@ -203,4 +218,11 @@ func TestLibraryUndoAsksFirst(t *testing.T) {
 	if rep := r.send("looks.favorite", CommandRequest{}, map[string]any{"look": "glitter", "favorite": true}).must(t); rep.Undo != nil {
 		t.Errorf("a session-less command has an undo: %v", *rep.Undo)
 	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
 }

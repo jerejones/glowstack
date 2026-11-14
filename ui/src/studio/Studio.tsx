@@ -49,6 +49,7 @@ import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
+import { SeedQuestion } from '../app/SeedQuestion.tsx';
 import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
@@ -688,6 +689,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
             }}
             onOverlay={setOverlay}
           />
+          {seed.ask && (
+            <div className={styles.startError}>
+              <SeedQuestion ask={seed.ask} trying={(shown?.looks ?? []).map((l) => l.name)} />
+            </div>
+          )}
           {(startError || seed.error || gone || rowError) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>

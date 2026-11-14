@@ -2,14 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The count of what is lit, in the studio's key ("8 of 54 strips lit ·
-// 5,179 of 22,322 lights"): measured from the frames the house is drawn
+// The count of what is lit, in the studio's key ("3 of 11 strips lit ·
+// 2,345 of 12,345 lights"): measured from the frames the house is drawn
 // with, never predicted (decision 20). A light is lit when any of its
 // channels is and its strip can light: a strip not wired yet, or one the
 // strips topic says gets no output, is drawn in the frame and lights
 // nothing. Pure, so node --test runs it (lit.test.ts).
 
 import type { Site, StripState } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 export interface LitCount {
   strips: number;
@@ -47,5 +48,5 @@ export function litCount(rgb: Uint8Array, ranges: readonly (readonly [number, nu
 
 /** litWords writes a count the design's way. */
 export function litWords(c: LitCount): string {
-  return `${c.strips} of ${c.ofStrips} strips lit · ${c.lights.toLocaleString('en-US')} of ${c.ofLights.toLocaleString('en-US')} lights`;
+  return `${count(c.strips)} of ${count(c.ofStrips)} strips lit · ${count(c.lights)} of ${count(c.ofLights)} lights`;
 }

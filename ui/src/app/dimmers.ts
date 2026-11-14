@@ -24,7 +24,7 @@ export interface DimmerRow {
 type Spans = readonly (readonly [number, number])[] | null | undefined;
 const overlaps = (a: Spans, b: Spans) => (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
 
-/** offLine is a dimmer at 0%: "Off · by Home Assistant, 10:00 pm". */
+/** offLine is a dimmer at 0%: "Off · by Home Assistant, 8:17 pm". */
 export function offLine(d: Pick<Dimmer, 'by' | 'at'>, clock: (ms: number) => string): string {
   if (!d.by) return 'Off · who set it is not known';
   const at = d.at ? Date.parse(d.at) : NaN;

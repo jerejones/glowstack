@@ -64,7 +64,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 		}
 		return m.Topics.Calibration.Session, true
 	}
-	sc.c.until(5*time.Second, "the calibration topic", func() bool { _, ok := session(); return ok })
+	sc.c.until("the calibration topic", func() bool { _, ok := session(); return ok })
 
 	reply := sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
 	if !strings.Contains(reply.Text, "Aimed") {
@@ -94,7 +94,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	if y := now["yard"]; len(y) > 0 && strings.Trim(string(y), "\x00") != "" {
 		t.Errorf("the yard lit while the shed was calibrated")
 	}
-	sc.c.until(5*time.Second, "lighting in the topic", func() bool { s, _ := session(); return s.Lighting && s.StopsAt != nil })
+	sc.c.until("lighting in the topic", func() bool { s, _ := session(); return s.Lighting && s.StopsAt != nil })
 
 	// Another screen joining does not move the target.
 	other := r.screen("Laptop")

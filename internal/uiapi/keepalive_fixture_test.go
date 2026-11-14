@@ -6,7 +6,6 @@ package uiapi
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -82,17 +81,12 @@ func (s *stoppingTimers) Every(d time.Duration) clock.Every {
 	return &stoppingEvery{Every: e, stopped: s.stopped}
 }
 
-// within waits for ch, or fails the test with what.
+// within waits for ch (what it is, for the reader of a goroutine dump):
+// the test's own timeout is the only deadline (E-redo review 2, M2b).
 func within[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(5 * time.Second):
-		t.Fatalf("%s: never", what)
-	}
-	var zero T
-	return zero
+	_ = what
+	return <-ch
 }
 
 // The socket's keep-alive, on the clock the test moves (asked for with
@@ -154,17 +148,12 @@ func TestTheKeepAliveClosesOnlyASocketThatDoesntAnswer(t *testing.T) {
 		t.Fatal("a ping nobody answered came back answered")
 	}
 	within(t, st.stopped, "the silent socket's keep-alive ticker stopped when it was closed")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	// What the server sent before closing it is read, then its end.
+	// What the server sent before closing it is read, then its end: a
+	// socket the server never closed is a hang to the test's own timeout,
+	// never a duration (E-redo review 2, M2b).
 	for {
-		_, _, err := ws.Read(ctx)
-		if err == nil {
-			continue
+		if _, _, err := ws.Read(context.Background()); err != nil {
+			break
 		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			t.Fatal("the silent socket wasn't closed by the server")
-		}
-		break
 	}
 }

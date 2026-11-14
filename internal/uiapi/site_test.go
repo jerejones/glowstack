@@ -737,3 +737,33 @@ func TestZoneInsideAZone(t *testing.T) {
 		t.Errorf("porch's ladder %v (%+v)", got, porch.Ladder)
 	}
 }
+
+// TestCommonSettingsCarryTheSiteFade holds FX1's D1 for the fades: a look
+// with no fade of its own takes the site's, and the site document says so
+// as the setting's default, so no screen shows a blank fade as zero or as
+// words of its own.
+func TestCommonSettingsCarryTheSiteFade(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	want := map[string]any{"fade_in": "300 ms", "fade_out": "500 ms", "mapping": ""}
+	for _, c := range s.CommonSettings {
+		if w, ok := want[c.Name]; ok && c.Default != w {
+			t.Errorf("%s: default %#v, want %#v", c.Name, c.Default, w)
+		}
+	}
+}
+
+// TestAPlaceCarriesItsOtherNames holds FX1's D19: the other names a place
+// is given in places.yaml are in the site document, for a search to find
+// it by; a place given none has none.
+func TestAPlaceCarriesItsOtherNames(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	for id, want := range map[string][]string{"porch": {"Doorstep", "Veranda"}, "shed": {"Barn", "Garden shed"}, "porch-rail": nil} {
+		i := slices.IndexFunc(s.Places, func(p Place) bool { return p.ID == id })
+		if i < 0 {
+			t.Fatalf("no place %s", id)
+		}
+		if got := s.Places[i].Also; !slices.Equal(got, want) {
+			t.Errorf("%s: also %v, want %v", id, got, want)
+		}
+	}
+}

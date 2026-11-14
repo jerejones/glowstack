@@ -32,6 +32,7 @@ const TABLE: [string, string][] = [
   ['look/12/eyes-up', 'eyes-up'],
   ['dimmers', 'dimmers'],
   ['why/look/12', 'why-look'],
+  ['why/place/porch', 'why-place'],
   ['why/strip/porch-rail', 'why-strip'],
   ['shows/7', 'show'],
   ['workshop', 'workshop'],

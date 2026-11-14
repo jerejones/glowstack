@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // R7. A group puts a look on (or changes one) and takes it off; the API's
@@ -160,7 +159,7 @@ func TestAFailureAfterTheCommitKeepsTheID(t *testing.T) {
 		// And the screen, however far behind its socket falls, is sent the
 		// look at a version at least as new as the reply's: its newest
 		// house, once it has been sent that version.
-		sc.c.until(5*time.Second, "the reply's version", func() bool { return sc.c.v() >= again.V })
+		sc.c.until("the reply's version", func() bool { return sc.c.v() >= again.V })
 		sc.c.mu.Lock()
 		var seen *House
 		sent := sc.c.v()

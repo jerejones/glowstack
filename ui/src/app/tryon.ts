@@ -7,6 +7,7 @@
 
 import type { LifetimeSet, LookRef, RaisedDimmer, Strip } from '../api/types.gen.ts';
 import { joinNames } from './placeLine.ts';
+import { count } from '../words.ts';
 
 /** The three lengths the time sheet offers; its fourth row is a time of day (atOf). */
 export const TIMES: readonly { key: string; label: string; lifetime: LifetimeSet | null }[] = [
@@ -98,9 +99,21 @@ export function timeWords(l: LifetimeSet | null | undefined, clock: (ms: number)
 
 /** overLine says what the try-on goes on top of: "Goes on top of Tide breath and Cinder walk on Fence." */
 export function overLine(over: readonly LookRef[] | null | undefined, place: string): string {
-  const names = (over ?? []).map((l) => l.name);
-  if (names.length === 0) return `Nothing else is on ${place} now.`;
-  return `Goes on top of ${joinNames(names)} on ${place}.`;
+  const list = over ?? [];
+  if (list.length === 0) return 'Nothing else is on there now.';
+  // Each look by where it is (FX1, D16): "White on Porch and Shed, and Ember glow on Everything", never one place
+  // for all. A look the server names no place for (the desk's bar) is said on the place it goes on.
+  const by = new Map<string, string[]>();
+  for (const l of list) {
+    const at = l.place || place;
+    const places = by.get(l.name) ?? [];
+    if (!places.includes(at)) places.push(at);
+    by.set(l.name, places);
+  }
+  const parts = [...by].map(([name, places]) => `${name} on ${joinNames(places)}`);
+  const all = [...by.values()].every((p) => p.length === 1 && p[0] === place);
+  if (all) return `Goes on top of ${joinNames([...by.keys()])} on ${place}.`;
+  return `Goes on top of ${parts.length > 2 ? parts.join('; ') : parts.join(', and ')}.`;
 }
 
 type StripIn = Pick<Strip, 'name' | 'first' | 'last' | 'condition'>;
@@ -154,7 +167,7 @@ export function conditionLine(list: readonly Unlit[]): string | null {
     const say = SAYS[c];
     if (names.length === 1) clauses.push(`${names[0]} ${say.one}`);
     else if (names.length <= 3) clauses.push(`${joinNames(names)} ${say.many}`);
-    else clauses.push(`${names.length} strips here ${say.many}`);
+    else clauses.push(`${count(names.length)} strips here ${say.many}`);
   }
   return `${joinNames(clauses)}, so ${list.length === 1 ? 'it stays' : 'they stay'} dark.`;
 }

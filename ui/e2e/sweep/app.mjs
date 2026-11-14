@@ -11,18 +11,19 @@ import { segments } from '../../src/app/paths.ts';
 import { deskJob, notAtDesk, notFound, pageOf, pageTitle } from '../../src/app/page.ts';
 import { documentTitle, match } from '../../src/app/routes.ts';
 import { chooseShell } from '../../src/app/shell.ts';
+import { whyHeading } from '../../src/app/why.ts';
 
 /**
  * BUILT is every screen a link may lead to: Tonight, Looks, a try-on and
  * the studio, all at the mount ('', 'looks', 'try'); and WP4's: the list
- * of places, a place, one light, the light path for a look or a strip,
+ * of places, a place, one light, the light path for a look, a place or a strip,
  * and a look's list of places, and the dimmers' sheet; and WP6's: a look's own screen (Adjust), its
  * Stays on sheet and Eyes up; and WP7's: Manage looks, This phone, the
  * dashboard card, and a try-on's settings; and WP15's: the Workshop, a
  * tile of Health, and the Wiring view. A link to any other path leads
  * to a screen not built yet. Grow it as screens are built.
  */
-export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?|workshop|workshop\/health\/(controllers|frames|power|strips)|workshop\/views\/wiring|workshop\/calibrate(\/(strips|problem|menu))?)$/;
+export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/place|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?|workshop|workshop\/health\/(controllers|frames|power|strips)|workshop\/views\/wiring|workshop\/calibrate(\/(strips|problem|menu))?)$/;
 
 /**
  * /kit is the controls kit, not a screen: its heading is its own ("Every
@@ -51,7 +52,11 @@ export function appExpect(site, mount = '/v2/', looks = null) {
       : shell === 'phone' && m?.route.phone === 'deskJob' ? deskJob(page.heading)
       : shell === 'desktop' && m?.route.desk === 'later' ? notAtDesk(page.heading, m.route.name) // a later package's desk view (review 1, S4)
       : null;
+    // The light path is headed by what is true of its subject now (whyHeading), any of its forms.
+    const why = /^Why is (.+) dark\?$/.exec(page.heading ?? '');
+    const also = why && m?.route.name.startsWith('why-') && !message ? ['all', 'part', 'none', 'unknown'].map((k) => whyHeading(why[1], k)).map((h) => ({ title: documentTitle(h), heading: h })) : [];
     return {
+      also,
       title: documentTitle(pageTitle(page)),
       heading: kit ? KIT.heading : message ? message.title : page.heading,
       needs: message ? [{ path: mount + message.to, words: message.action }] : [],

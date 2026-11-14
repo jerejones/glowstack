@@ -11,6 +11,20 @@ export type Unit = 'm' | 'ft' | 'lights';
 
 export const UNITS: readonly Unit[] = ['m', 'ft', 'lights'];
 
+/**
+ * HOME_UNIT is the unit lengths and speeds read in first on the phone and at
+ * the desk (FX1, D15: feet, for a house in the US). This is the one place to
+ * change it: speedWords, spokenSpeed, a length's words and its unit switch's
+ * first choice all follow it. Stored values stay in meters.
+ */
+export const HOME_UNIT: Unit = 'ft';
+
+/** UNITS_SHOWN is the unit switch's order: the home unit first. */
+export const UNITS_SHOWN: readonly Unit[] = [HOME_UNIT, ...UNITS.filter((u) => u !== HOME_UNIT)];
+
+/** UNIT_LABEL is a unit's name on the unit switch: a unit, never a value (FX1, D15). */
+export const UNIT_LABEL: Record<Unit, string> = { m: 'm', ft: 'ft', lights: 'lights' };
+
 const FT = 0.3048;
 
 /** meters says a length in meters: centimeters under one meter, one decimal under ten, whole meters after. */
@@ -75,11 +89,52 @@ export function spoken(m: number, perMeter: number, first: Unit = 'm'): string {
   return [first, ...UNITS.filter((u) => u !== first)].map((u) => said[u]).join(', ');
 }
 
-/** spokenSpeed says a speed in meters a second with its direction: "0.6 meters a second, toward the shed", or "Stopped". */
+/**
+ * sig keeps a number to two significant digits, so a slow speed is never
+ * rounded to zero and a fast one carries no false precision (FX1, D1).
+ */
+export function sig(n: number, digits = 2): number {
+  if (n === 0 || !Number.isFinite(n)) return 0;
+  const k = 10 ** (digits - 1 - Math.floor(Math.log10(Math.abs(n))));
+  return Math.round(n * k) / k;
+}
+
+const IN = 0.0254;
+
+/**
+ * speedWords says how fast, in the units the phone uses (FX1, D15: feet
+ * for a house in the US): "Stopped", "0.42 ft/s", "16 ft/s", or, for a
+ * crawl slower than a twentieth of a foot a second, "1 in every 12 s".
+ * The one place a speed is put in words: the direction is the caller's.
+ * Stored values stay in meters; this is only how they read.
+ */
+export function speedWords(mps: number): string {
+  const v = Math.abs(mps);
+  if (v === 0) return 'Stopped';
+  if (HOME_UNIT === 'm') return v >= 0.01 ? `${sig(v).toLocaleString('en-US')} m/s` : `1 cm every ${Math.max(2, Math.round(0.01 / v)).toLocaleString('en-US')} s`;
+  const fps = v / FT;
+  if (fps >= 0.05) return `${sig(fps).toLocaleString('en-US')} ft/s`;
+  return `1 in every ${Math.max(2, Math.round(IN / v)).toLocaleString('en-US')} s`;
+}
+
+/** spokenSpeed says a speed as a person would, with its direction: "0.42 feet a second, forward", "1 inch every 12 seconds, forward", or "Stopped". */
 export function spokenSpeed(v: number, toward: readonly [string, string]): string {
   if (v === 0) return 'Stopped';
-  const n = Math.abs(v);
-  return `${n} ${n === 1 ? 'meter' : 'meters'} a second, ${v < 0 ? toward[0] : toward[1]}`;
+  const a = Math.abs(v);
+  const fps = a / FT;
+  const way = v < 0 ? toward[0] : toward[1];
+  if (HOME_UNIT === 'm') {
+    if (a >= 0.01) {
+      const n = sig(a);
+      return `${n.toLocaleString('en-US')} ${n === 1 ? 'meter' : 'meters'} a second, ${way}`;
+    }
+    return `1 centimeter every ${Math.max(2, Math.round(0.01 / a)).toLocaleString('en-US')} seconds, ${way}`;
+  }
+  if (fps >= 0.05) {
+    const n = sig(fps);
+    return `${n.toLocaleString('en-US')} ${n === 1 ? 'foot' : 'feet'} a second, ${way}`;
+  }
+  return `1 inch every ${Math.max(2, Math.round(IN / a)).toLocaleString('en-US')} seconds, ${way}`;
 }
 
 /** seedOf reads a typed seed: a whole number from 0 to 65535, written in up to five digits; anything else is none yet. */

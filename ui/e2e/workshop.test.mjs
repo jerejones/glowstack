@@ -247,7 +247,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // 1's landing run read it in that moment). The wait is bounded and names what it waited for.
       await within(page, "awning's strip card settled on what the light path found", stripRow.getByText('Light state unknown').waitFor());
       const words = await stripRow.innerText();
-      assert.match(words, /Showing now\nLight state unknown\nWhat it shows is not known: Glowstack can't reach the controller\./);
+      // A confirmed cause leads what is not known (FX1, D11): here, that no look covers it.
+      assert.match(words, /Showing now\nLight state unknown\nThe light stops at \d+ steps, first: No look covers this\. What it shows is not known: Glowstack can't reach the controller\./);
       assert.doesNotMatch(words, /sending it/);
       // The key names the controllers' states that are on the screen, and no other.
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));

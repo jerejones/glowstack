@@ -23,6 +23,7 @@ import { Guarded, Reasoned, useGated } from '../../kit/control.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
+import { count } from '../../words.ts';
 import { navigate } from '../../app/router.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
@@ -606,7 +607,7 @@ export function Photo({ s, site, shell, onOff }: { s: Session; site: Site | null
         <PhotoBright bright={p.bright} />
       </Subject>
       <h2 className={cx(text.cap, styles.label)}>
-        {(p.strips?.length ?? 0) === 1 ? '1 strip lit' : `${p.strips?.length ?? 0} strips lit`} · every 10th light is white
+        {(p.strips?.length ?? 0) === 1 ? '1 strip lit' : `${count(p.strips?.length ?? 0)} strips lit`} · every 10th light is white
       </h2>
       <dl className={cx(styles.photoList)}>
         {(p.strips ?? []).map((x) => (
@@ -672,7 +673,7 @@ export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Ses
       )}
       {(rows.measured.length > 0 || rows.gapsMeasured.length > 0) && (
         <section aria-label="Measured">
-          <h3 className={cx(text.cap, styles.label)}>Measured · {rows.measured.length === 1 ? '1 strip' : `${rows.measured.length} strips`}</h3>
+          <h3 className={cx(text.cap, styles.label)}>Measured · {rows.measured.length === 1 ? '1 strip' : `${count(rows.measured.length)} strips`}</h3>
           <ul className={cx(styles.rows)}>
             {rows.gapsMeasured.map(gapRow)}
             {stripRows(rows.measured)}
@@ -681,7 +682,7 @@ export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Ses
       )}
       {rows.waiting.length > 0 && (
         <section aria-label="Waiting for wiring">
-          <h3 className={cx(text.cap, styles.label)}>Waiting for wiring · {rows.waiting.length === 1 ? '1 strip' : `${rows.waiting.length} strips`}</h3>
+          <h3 className={cx(text.cap, styles.label)}>Waiting for wiring · {rows.waiting.length === 1 ? '1 strip' : `${count(rows.waiting.length)} strips`}</h3>
           <ul className={cx(styles.rows)}>{stripRows(rows.waiting)}</ul>
         </section>
       )}

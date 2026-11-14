@@ -364,9 +364,10 @@ func TestD28AResumedSessionStampsAboveItsFloor(t *testing.T) {
 	}
 
 	s := u.sessions.get(sc.session.Session)
+	gone := detachedFrom(u, s.id) // an event: the server has let go of it
 	sc.c.cancel()
 	sc.c.ws.CloseNow()
-	sc.c.until(5*time.Second, "the old socket gone", func() bool { return u.sessions.current(s) == nil })
+	<-gone
 	sc.c = r.dial(sc.session.Session)
 	first := sc.c.first()
 	if first.Session != sc.session.Session || first.Epoch != clear.Epoch+1 {

@@ -29,7 +29,7 @@ import { Chip, ChipRow } from '../kit/Chip.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { WORDS } from '../words.ts';
+import { count, WORDS } from '../words.ts';
 import { chips, defaultFilter, filterKey, noMatch, pick, type Described, type Filter } from '../app/looks.ts';
 import { useSite } from '../app/useSite.ts';
 import { TRAVEL_ICON } from './adjust.ts';
@@ -167,7 +167,7 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
 
 function NoMatch({ filter, query, total, onWider, onClear, onBuild }: { filter: Filter; query: string; total: number; onWider: () => void; onClear: () => void; onBuild: () => void }) {
   // No looks kept at all: what the screen is for, and the next step (the raw patterns).
-  const said = total === 0 && filter.kind !== 'build' ? { title: WORDS.noLooksYet, line: WORDS.noLooksYetWhy, wider: null } : query.trim() ? noMatch(filter, query, total) : { title: WORDS.noneHere, line: WORDS.noneHereWhy, wider: `Search all ${total} looks` };
+  const said = total === 0 && filter.kind !== 'build' ? { title: WORDS.noLooksYet, line: WORDS.noLooksYetWhy, wider: null } : query.trim() ? noMatch(filter, query, total) : { title: WORDS.noneHere, line: WORDS.noneHereWhy, wider: `Search all ${count(total)} looks` };
   return (
     <div className={styles.none} role="status">
       <span className={styles.noneIcon}>

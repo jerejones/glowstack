@@ -7,6 +7,7 @@
 // favorites row. Pure, so node --test runs it (tonight.test.ts).
 
 import type { LibraryLook } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 /** How many looks stay full cards once the rest fold (the design's "the newest two"). */
 export const FULL = 2;
@@ -25,10 +26,12 @@ export function fold<T>(looks: readonly T[]): { full: T[]; folded: T[] } {
  * stack's order said in place: "on top of" between full cards, "on top of
  * N more" above the first folded line, and nothing above the first look.
  */
-export function stack<T>(looks: readonly T[]): { look: T; kind: 'card' | 'line'; over: string | null }[] {
+export function stack<T>(looks: readonly T[], overlaps: (above: T, below: T) => boolean = () => true): { look: T; kind: 'card' | 'line'; over: string | null }[] {
   const { full, folded } = fold(looks);
   return [
-    ...full.map((look, i) => ({ look, kind: 'card' as const, over: i > 0 ? 'on top of' : null })),
+    // "on top of" joins a card to the one above only where their places share lights (FX1, D17): two looks on
+    // places apart are not one over the other.
+    ...full.map((look, i) => ({ look, kind: 'card' as const, over: i > 0 && overlaps(full[i - 1] as T, look) ? 'on top of' : null })),
     ...folded.map((look, i) => ({ look, kind: 'line' as const, over: i === 0 ? `on top of ${folded.length} more` : null })),
   ];
 }
@@ -51,7 +54,7 @@ export function timeLeft(until: string | null, now: number, clock: (ms: number) 
 
 /** looksCount is the heading over the cards: the count once there are more than the cards show whole. */
 export function onTheHouse(n: number): string {
-  return n > ALL_FULL ? `On the house · ${n} looks` : 'On the house';
+  return n > ALL_FULL ? `On the house · ${count(n)} looks` : 'On the house';
 }
 
 /** percent writes a fraction (0 to 1) as a whole percent. */
@@ -91,4 +94,23 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
   if (ns.step === 'look' && ns.cause === 'covered') return l.showing === 'hidden' ? { kind: 'hidden', text: ns.text } : { kind: 'card' };
   if (ns.step === 'strips' && ns.cause === 'not_wired') return { kind: 'unwired' };
   return { kind: 'amber', text: ns.text };
+}
+
+/**
+ * partDark is Tonight's one line under the house (FX1, D27): for the top
+ * look that shows in part while some of its lights cannot (the server's
+ * cant_light, a fact about the house), what stops them and what that
+ * leaves, in decision 20's words: dark for a strip that cannot light, not
+ * known for a controller that does not answer. Null when no look has it.
+ */
+export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; text: string } | null }[] | null | undefined): { look: string; says: string } | null {
+  const l = (looks ?? []).find((x) => x.cant_light);
+  if (!l?.cant_light) return null;
+  const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
+  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.` };
+}
+
+/** spansMeet says whether two places, as their spans, share any light. */
+export function spansMeet(a: readonly (readonly [number, number])[] | null | undefined, b: readonly (readonly [number, number])[] | null | undefined): boolean {
+  return (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
 }

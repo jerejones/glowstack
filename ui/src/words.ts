@@ -8,6 +8,11 @@
 
 import type { Shell } from './app/routes.ts';
 
+/** count writes a count of things the one way every screen does: "18,640" (FX1, D13; the server's is claim.Count). */
+export function count(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
 /** clock writes a time of day the way the design does: "9:38 pm", in this screen's time zone. */
 export function clock(ms: number): string {
   const d = new Date(ms);
@@ -35,6 +40,7 @@ export const WORDS = {
   restartedUndo: "Glowstack restarted. Undo can't take back changes made before that.",
   undo: 'Undo',
   thisPhone: 'This phone',
+  moreFavorites: (n: number) => `${count(n)} more ${n === 1 ? 'favorite' : 'favorites'}`,
   tryFirstLook: (look: string) => `Try changes to ${look} on this screen first`,
   brightnessOf: (name: string) => `Brightness of ${name}`,
   adjust: (look: string) => `Adjust ${look}`,

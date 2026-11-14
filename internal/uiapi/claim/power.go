@@ -66,6 +66,9 @@ func MeasuredPower(use Window, ver app.HouseVersion, lights []int32) Power {
 // known, for reason r.
 func UnknownPower(r Reason, n int) Power { return Power{r: r, of: n} }
 
+// Known reports whether there is a record to say what the limit did.
+func (p Power) Known() bool { return p.known }
+
 // Black reports whether the record has the limit making some light black.
 func (p Power) Black() bool { return p.known && p.black > 0 }
 
@@ -87,13 +90,13 @@ func (p Power) Text() string {
 	case DegreeOf(p.black, p.of) == All:
 		return "The power limit lets no light through to these lights."
 	case DegreeOf(p.black, p.of) == Part:
-		return fmt.Sprintf("The power limit has %d of these %d lights at 0%%.", p.black, p.of)
+		return fmt.Sprintf("The power limit has %s of these %s lights at 0%%.", Count(p.black), Count(p.of))
 	case DegreeOf(p.held, p.of) == None:
 		return "The power limit isn't holding these lights back."
 	case DegreeOf(p.held, p.of) == All:
 		return "The power limit is holding these lights back."
 	default:
-		return fmt.Sprintf("The power limit is holding back %d of these %d lights.", p.held, p.of)
+		return fmt.Sprintf("The power limit is holding back %s of these %s lights.", Count(p.held), Count(p.of))
 	}
 }
 
@@ -106,7 +109,7 @@ func (p Power) Title() string {
 	case DegreeOf(p.black, p.of) == All:
 		return "Power: the limit lets no light through"
 	}
-	return fmt.Sprintf("Power: the limit has %d of %d lights at 0%%", p.black, p.of)
+	return fmt.Sprintf("Power: the limit has %s of %s lights at 0%%", Count(p.black), Count(p.of))
 }
 
 // Short is the amber line's words for it; empty unless the limit made
@@ -118,5 +121,5 @@ func (p Power) Short() string {
 	case DegreeOf(p.black, p.of) == All:
 		return "the power limit lets no light through"
 	}
-	return fmt.Sprintf("the power limit has %d of %d lights at 0%%", p.black, p.of)
+	return fmt.Sprintf("the power limit has %s of %s lights at 0%%", Count(p.black), Count(p.of))
 }

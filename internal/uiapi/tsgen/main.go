@@ -38,8 +38,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +54,7 @@ const Out = "ui/src/api/types.gen.ts"
 func main() {
 	out := flag.String("o", Out, `output file, or "-" for stdout`)
 	flag.Parse()
-	src, err := Generate(uiapi.Wire)
+	src, err := File()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "tsgen:", err)
 		os.Exit(1)
@@ -77,6 +79,27 @@ var (
 	timeType = reflect.TypeFor[time.Time]()
 	rawType  = reflect.TypeFor[json.RawMessage]()
 )
+
+// File is the generated file: the wire types (Generate of uiapi.Wire),
+// then the setting labels (uiapi.SettingLabels) as SETTING_LABELS, so the
+// screens and the engine read one dictionary (E-redo review 2, S3).
+func File() ([]byte, error) {
+	src, err := Generate(uiapi.Wire)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.Write(src)
+	b.WriteString("\n/** The design's names for the engine's settings (uiapi.SettingLabels). */\n")
+	b.WriteString("export const SETTING_LABELS: Readonly<Record<string, string>> = {\n")
+	for _, k := range slices.Sorted(maps.Keys(uiapi.SettingLabels)) {
+		key, _ := json.Marshal(k)
+		val, _ := json.Marshal(uiapi.SettingLabels[k])
+		fmt.Fprintf(&b, "  %s: %s,\n", key, val)
+	}
+	b.WriteString("};\n")
+	return b.Bytes(), nil
+}
 
 // Generate returns the TypeScript for the named struct types in roots and
 // every named struct they refer to.

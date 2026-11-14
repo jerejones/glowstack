@@ -9,7 +9,6 @@ import (
 	"math"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/frames"
@@ -28,7 +27,7 @@ func TestAPushShowsInTheNextFrameOrTheOneAfter(t *testing.T) {
 	c := r.dial(r.session(SessionRequest{}).Session)
 	c.first()
 	watchAll(c, frameFPS)
-	c.until(5*time.Second, "frames flowing", func() bool { return len(c.frames) >= 10 })
+	c.until("frames flowing", func() bool { return len(c.frames) >= 10 })
 
 	porch, _ := r.a.Layout.Area("porch")
 	p := int(porch.Pixels[len(porch.Pixels)/2])
@@ -46,7 +45,7 @@ func TestAPushShowsInTheNextFrameOrTheOneAfter(t *testing.T) {
 	}
 	id := r.pushLook("porch", "solid", map[string]any{"color": "#ff8000"})
 	created := clock.Seconds(r.layer(id).Created)
-	c.until(5*time.Second, "the porch lit", func() bool { return lit(c.frames[len(c.frames)-1].msg) })
+	c.until("the porch lit", func() bool { return lit(c.frames[len(c.frames)-1].msg) })
 
 	c.mu.Lock()
 	var since [][]byte

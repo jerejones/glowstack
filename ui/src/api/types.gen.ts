@@ -128,6 +128,8 @@ export interface CommandReply {
   skipped?: boolean;
   undo: string | null;
   undo_step: string | null;
+  redo?: string;
+  redo_step?: string;
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
@@ -168,6 +170,10 @@ export interface ConflictSettle {
 }
 
 export interface Undo {
+  step: string;
+}
+
+export interface Redo {
   step: string;
 }
 
@@ -596,6 +602,7 @@ export interface Place {
   zones: string[] | null;
   renamed?: boolean;
   config_name?: string;
+  also?: string[];
 }
 
 export interface Group {
@@ -801,7 +808,7 @@ export interface WhyLook {
 
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
-  status: 'fine' | 'blocking' | 'not_applicable';
+  status: 'fine' | 'blocking' | 'not_checked' | 'not_applicable';
   cause: string;
   title: string;
   text: string;
@@ -999,6 +1006,7 @@ export interface Plan {
 export interface House {
   looks: HouseLook[] | null;
   version: string;
+  places: HousePlace[] | null;
 }
 
 export interface Strips {
@@ -1033,6 +1041,8 @@ export interface Mine {
   rehearsal?: RehearsalState;
   undo: string | null;
   undo_step: string | null;
+  redo: string | null;
+  redo_step: string | null;
   conflict: Conflict | null;
 }
 
@@ -1323,6 +1333,13 @@ export interface HouseLook {
   cells: ('on' | 'part' | 'off')[] | null;
   covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
   not_showing: NotShowing | null;
+  cant_light: NotShowing | null;
+}
+
+export interface HousePlace {
+  id: string;
+  looks: string[] | null;
+  whole: boolean;
 }
 
 export interface StripState {
@@ -1610,6 +1627,7 @@ export interface NotShowing {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   cause: string;
   text: string;
+  lights?: number;
 }
 
 export interface Held {
@@ -1667,3 +1685,55 @@ export interface PowerLimit {
   controller: string;
   output: number;
 }
+
+/** The design's names for the engine's settings (uiapi.SettingLabels). */
+export const SETTING_LABELS: Readonly<Record<string, string>> = {
+  "accent": "Second color",
+  "at": "Starts at",
+  "background": "Between the lights",
+  "bands": "Bands",
+  "brightness": "Brightness",
+  "centers": "Where bursts start",
+  "color": "Color",
+  "colors": "Colors",
+  "decay": "Then fades over",
+  "density": "Sparkles",
+  "edge": "Edges",
+  "evolve": "Changes in place",
+  "fade_in": "Fades in over",
+  "fade_out": "Fades out over",
+  "for": "Plays for",
+  "glow": "Glow inside",
+  "length": "Lasts",
+  "level": "Level",
+  "life": "Each burst lasts",
+  "lifetime": "Each one stays lit for",
+  "loop": "Plays again at the end",
+  "mapping": "Travel",
+  "max": "Highest",
+  "min": "Lowest",
+  "mode": "Kind",
+  "offset": "Shifted along by",
+  "origin_x": "Center, across",
+  "origin_y": "Center, deep",
+  "origin_z": "Center, up",
+  "overlay": "Leaves gaps",
+  "palette": "Palette",
+  "period": "One breath takes",
+  "phase": "Phase",
+  "rate": "Bursts",
+  "reverse": "Runs the other way",
+  "scale": "Size",
+  "scatter": "Scatter",
+  "see-through": "See-through",
+  "seed": "Seed",
+  "smooth": "Smooth when slow",
+  "space": "Spreads",
+  "spacing": "From one to the next",
+  "span": "Palette repeats every",
+  "speed": "Speed",
+  "spill_tail": "Tail on a spill, times",
+  "tail": "Tail",
+  "white": "White LED",
+  "width": "Width",
+};

@@ -8,7 +8,8 @@
 // matching rows flat, each with its zone in the second line. Pure, so
 // node --test runs it (places.test.ts).
 
-import type { HouseLook, Site, Strip } from '../api/types.gen.ts';
+import type { House, Site, Strip } from '../api/types.gen.ts';
+import { count } from '../words.ts';
 
 export interface PlaceRow {
   id: string;
@@ -26,13 +27,40 @@ export interface PlaceRow {
   condition: 'not_wired' | 'repair' | 'replace' | 'mixed' | null;
   /** Its strips, when it is made of more than one: each its own row, under it when opened. */
   strips: { id: string; name: string; lights: number; condition: Strip['condition'] }[];
-  /** The newest look on the house showing anywhere in it, or null. */
-  showing: { id: string; name: string; look: string } | null;
+  /**
+   * What shows on it, as the server works it out (house.places; FX1, D2):
+   * one look on all of it, one look on part of it, several looks, or null
+   * for nothing. Never one look's name for a place it covers only part of.
+   */
+  showing: Showing | null;
+  /** In a search, how it was found when not by its own name: "Also called Doorstep", "Has Porch rail" (FX1, D19). */
+  found?: string;
+}
+
+export type Showing =
+  | { kind: 'one'; id: string; name: string; look: string }
+  | { kind: 'part'; id: string; name: string; look: string }
+  | { kind: 'mixed'; count: number };
+
+/** showingOf reads what shows on a place from the house topic's places and looks. */
+export function showingOf(house: Pick<House, 'looks' | 'places'> | null | undefined, place: string): Showing | null {
+  const hp = (house?.places ?? []).find((x) => x.id === place);
+  const ids = hp?.looks ?? [];
+  if (!hp || ids.length === 0) return null;
+  if (ids.length > 1) return { kind: 'mixed', count: ids.length };
+  const l = (house?.looks ?? []).find((x) => x.id === ids[0]);
+  if (!l) return null;
+  return { kind: hp.whole ? 'one' : 'part', id: l.id, name: l.name, look: l.look };
+}
+
+/** showingWords says it in a row's second line: "White", "White on part", "3 looks". */
+export function showingWords(s: Showing): string {
+  if (s.kind === 'one') return s.name;
+  if (s.kind === 'part') return `${s.name} on part`;
+  return `${count(s.count)} looks`;
 }
 
 type Spans = readonly (readonly [number, number])[] | null | undefined;
-
-const overlaps = (a: Spans, b: Spans) => (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
 
 /** conditionOf says why none of a place's strips can light: their one condition, "mixed", or null when any can. */
 function conditionOf(own: readonly Pick<Strip, 'condition'>[]): PlaceRow['condition'] {
@@ -50,7 +78,7 @@ export const CONDITION_WORDS: Record<NonNullable<PlaceRow['condition']>, string>
 };
 
 /** placeRows lists the places of a site, as the list draws them. */
-export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks: readonly Pick<HouseLook, 'id' | 'name' | 'look' | 'place'>[] | null | undefined, query = ''): PlaceRow[] {
+export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, house: Pick<House, 'looks' | 'places'> | null | undefined, query = ''): PlaceRow[] {
   const places = site.places ?? [];
   const zones = site.zones ?? [];
   const strips = site.strips ?? [];
@@ -63,7 +91,6 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
     const p = places.find((x) => x.id === id);
     if (!p) return null;
     const own = (p.strips ?? []).map((i) => strips[i]).filter((s) => s !== undefined);
-    const top = (looks ?? []).find((l) => overlaps(l.place.spans, p.spans));
     const zone = zones.find((z) => z.place === id);
     return {
       id,
@@ -75,7 +102,7 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
       unwired: own.length > 0 && own.every((s) => s.condition !== 'working'),
       condition: conditionOf(own),
       strips: own.length > 1 ? own.map((s) => ({ id: s.id, name: s.name, lights: s.lights, condition: s.condition })) : [],
-      showing: top ? { id: top.id, name: top.name, look: top.look } : null,
+      showing: showingOf(house, id),
     };
   };
   const out: PlaceRow[] = [];
@@ -101,18 +128,50 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, looks
   for (const p of places) add(row(p.id, 0));
   const q = query.trim().toLowerCase();
   if (!q) return out;
-  return out.filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }));
+  return search(out, places, q);
 }
 
-/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "Needs repair · 300 lights", "540 lights · Tide breath". */
+/**
+ * search finds a place by its name, then by any other name it is given
+ * (places.yaml's also), then by the name of a place inside it, each said
+ * as such (FX1, D19): flat, in that order. Everything is never found
+ * only for holding a match: it holds them all.
+ */
+function search(rows: readonly PlaceRow[], places: Site['places'], q: string): PlaceRow[] {
+  const doc = new Map((places ?? []).map((p) => [p.id, p]));
+  const has = (s: string) => s.toLowerCase().includes(q);
+  const inside = (outer: Spans, inner: Spans) => (inner ?? []).length > 0 && (inner ?? []).every(([lo, hi]) => (outer ?? []).some(([a, b]) => a <= lo && hi <= b));
+  const named: PlaceRow[] = [];
+  const also: PlaceRow[] = [];
+  const holds: PlaceRow[] = [];
+  for (const r of rows) {
+    const p = doc.get(r.id);
+    if (has(r.name)) {
+      named.push({ ...r, depth: 0 });
+      continue;
+    }
+    const other = (p?.also ?? []).find(has);
+    if (other) {
+      also.push({ ...r, depth: 0, found: `Also called ${other}` });
+      continue;
+    }
+    if (!p || p.everything) continue;
+    const child = (places ?? []).find((c) => c.id !== p.id && !c.everything && (has(c.name) || (c.also ?? []).some(has)) && inside(p.spans, c.spans) && !inside(c.spans, p.spans));
+    if (child) holds.push({ ...r, depth: 0, found: `Has ${child.name}` });
+  }
+  return [...named, ...also, ...holds];
+}
+
+/** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "Needs repair · 300 lights", "540 lights · Tide breath", "18,640 lights · 3 looks". */
 export function placeSub(r: PlaceRow, flat: boolean): string {
   const lights = `${r.lights.toLocaleString('en-US')} ${r.lights === 1 ? 'light' : 'lights'}`;
   const parts: string[] = [];
+  if (r.found) parts.push(r.found);
   if (flat && r.zone && r.depth === 0 && r.places === 0) parts.push(r.zone);
   if (r.condition) parts.push(CONDITION_WORDS[r.condition]);
-  if (r.places > 0) parts.push(`${r.places} places`);
+  if (r.places > 0) parts.push(`${count(r.places)} places`);
   parts.push(lights);
-  if (r.showing && !r.condition) parts.push(r.showing.name);
+  if (r.showing && !r.condition) parts.push(showingWords(r.showing));
   return parts.join(' · ');
 }
 
