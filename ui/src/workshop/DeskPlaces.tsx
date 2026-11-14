@@ -88,8 +88,8 @@ function GroupEditor({ site, edit, setEditing }: { site: Site; edit: GroupEdit; 
     if (problem) return;
     setBusy(true);
     setError(null);
-    const args = { ...(id === ':new' ? {} : { place: id }), name: edit.name.trim(), places: edit.places };
-    void act('place.group', args).outcome.then((out: Outcome) => {
+    const name = edit.name.trim();
+    void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places }).outcome.then((out: Outcome) => {
       setBusy(false);
       const words = failed(out);
       if (words) setError(words);

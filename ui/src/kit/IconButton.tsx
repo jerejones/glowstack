@@ -41,7 +41,7 @@ export function IconButton({ icon, label, filled = false, on, dot = false, onPre
         <AriaButton
           className={cx(styles.ib, filled && styles.filled, on && styles.on, className)}
           aria-label={label}
-          {...defined({ ref: buttonRef, 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
+          {...defined({ ref: buttonRef, 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
           isDisabled={isDisabled}
           excludeFromTabOrder={!tabStop}
           {...(on !== undefined ? { 'aria-pressed': on } : {})}

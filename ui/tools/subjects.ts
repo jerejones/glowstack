@@ -63,6 +63,7 @@ export const SENDER_HOOKS: Record<string, string> = {
 export const SENDER_EXCEPTIONS: Record<string, string> = {
   'src/api/live.ts createLive': 'the factory useLive calls with its subject (useLive is the only caller, held below)',
   'src/studio/useBarTry.ts createBarTry': "the command bar's one slot (decision 30): module level, a fixed key (BAR_KEY), no gesture: the one exception decision 31 lists",
+  'src/kit/KitSubjects.tsx BandsHarness': "/kit's stand-in server for the bands list (kit.test.mjs): its press names no destination and reaches no server; it answers each command at once, in the page (K2c, M3: its sends leave through a real sender, so its list editor sees what left)",
   'src/phone/Tonight.tsx useTakeOff': "Tonight's take-offs: completed presses only (a menu's Take off, a swipe's end under no Lease), each naming its look in its value's key; no gesture streams into it",
 };
 
@@ -131,18 +132,74 @@ function objectsOf(e: Node | undefined): Node[] {
   return [];
 }
 
-/** Whether a command call names every destination it writes from the subject (names), and some destination at all. */
+/**
+ * The object literals a spread carries, when the rule can read them: written there (or a choice between two), or a
+ * const name whose initializer is; null when it cannot.
+ */
+function spreadObjects(t: Tree, e: Node | undefined): Node[] | null {
+  const x = unwrap(e);
+  const os = objectsOf(x);
+  if (os.length) return os;
+  if (x?.kind === K.Identifier) {
+    const d = t.decl(x);
+    const list_ = d?.parent;
+    const isConst = list_?.kind === K.VariableDeclarationList && ((list_ as unknown as { flags: number }).flags & 2) !== 0;
+    if (d?.kind === K.VariableDeclaration && isConst) {
+      const from = objectsOf(field(d, 'initializer'));
+      if (from.length) return from;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a command call names every destination it writes from the subject (names), and some destination at all.
+ * Fails closed on what it cannot read (K2b review 1, S1): the argument carrying the command's values is an object
+ * literal (or a choice between two); a spread in it is read when it carries object literals (written there, or a
+ * const's), and one it cannot read may not come after a destination (it could overwrite it) nor be where the only
+ * destination would come from.
+ */
 function destinationsFromSubject(t: Tree, call: Node, command: string, names: ReadonlySet<string>): boolean {
   if (!uses(t, call, names)) return false;
   const keys = DESTINATIONS[command];
   if (!keys) return true;
-  for (const o of list(call, 'arguments').flatMap((a) => objectsOf(a))) {
+  const c = calleeOf(call);
+  const at = c === 'act' || c === 'press' || c === 'pressAct' || c === 'changeTryOn' ? 1 : 0;
+  const values = list(call, 'arguments')[at];
+  const os = objectsOf(values);
+  if (values && os.length === 0) return false; // not an object written here: its destinations cannot be read
+  /** Reads one object's properties in order: false on a destination not from the subject or a spread that may overwrite one. */
+  const read = (o: Node, state: { seen: boolean; unread: boolean }): boolean => {
     for (const p of list(o, 'properties')) {
+      if (p.kind === K.SpreadAssignment) {
+        const inner = spreadObjects(t, field(p, 'expression'));
+        if (inner) {
+          // Each branch of a choice is read from the same point.
+          const before = { ...state };
+          for (const io of inner) {
+            const s2 = { ...before };
+            if (!read(io, s2)) return false;
+            state.seen ||= s2.seen;
+            state.unread ||= s2.unread;
+          }
+          continue;
+        }
+        if (state.seen) return false; // a spread it cannot read, after a destination, may overwrite it
+        state.unread = true;
+        continue;
+      }
       const key = p.kind === K.ShorthandPropertyAssignment ? idText(field(p, 'name')) : keyName(field(p, 'name'));
       if (!key || !keys.includes(key)) continue;
+      state.seen = true;
       const value = p.kind === K.ShorthandPropertyAssignment ? field(p, 'name') : field(p, 'initializer');
       if (!value || !usesValue(t, value, names)) return false;
     }
+    return true;
+  };
+  for (const o of os) {
+    const state = { seen: false, unread: false };
+    if (!read(o, state)) return false;
+    if (state.unread && !state.seen) return false; // its destination would come only from what it cannot read
   }
   return true;
 }
@@ -169,6 +226,7 @@ export const COMMANDS: Record<string, string> = {
   'src/app/useSeed.ts changeTryOn useSeed': "a link's swap: the sentence the link names, or the first, once; no control",
   'src/phone/Tonight.tsx look.take_off useTakeOff': "Tonight's take-offs (SENDER_EXCEPTIONS): completed presses, each naming the look of the keyed card pressed",
   'src/app/WhyPath.tsx dimmer.set Step': "Why is it dark's raise: the zones this step shows at 0%, read at the press, one undo group; the screen is keyed by its path",
+  'src/studio/Stack.tsx look.take_off RowMenuOpen': "the row menu's take-off (WP9): the look is the row's subject; the place, when there is one, is the one the menu item pressed names (one of the row's own places, read from the item at the press, as a row's id from the row pressed); found by K2c's stricter reading of spreads",
   'src/studio/actions.ts look.take_off takeOff': "Delete on the chosen row (WP9), from the studio's key dispatcher: the route's chosen look, read at the press; the dispatcher is the screen's and holds no row (the row menu's take-offs are under the row's subject, Stack.tsx)",
   'src/studio/Studio.tsx addTryOn Studio': "a look clicked in Looks while something waits (WP9, Try another look with it): the look and the place of that press, named at it, as startTryOn's are; no instance holds them",
   'src/studio/actions.ts tryon.start startTryOn': 'a look pressed or dropped in the studio: the look and place of that press or drop, named at it; no instance holds them',
@@ -229,25 +287,35 @@ function subjectNames(t: Tree, fn: Node): Set<string> {
     const third = press && isFunction(unwrap(press)) ? list(unwrap(press)!, 'parameters')[2] : undefined;
     if (third) for (const b of bindingNames(field(third, 'name'))) names.add(b);
   }
-  // Derived: a name whose initializer uses one (a name ever reassigned is no subject's: see below).
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const n of all) {
-      if (n.kind !== K.VariableDeclaration) continue;
-      const init = field(n, 'initializer');
-      if (!init || !uses(t, init, names)) continue;
-      for (const b of bindingNames(field(n, 'name'))) if (!names.has(b)) (names.add(b), (grew = true));
-    }
-  }
-  // A name reassigned anywhere in the function (x = …, x += …) is not a subject's, whatever it began as (K2b, item 5).
+  // A name reassigned anywhere in the function (x = …, x += …) is not a subject's, whatever it began as (K2b, item 5),
+  // and nothing is derived from it: found first, so a name made from it before or after is not derived either (K2b
+  // review 1, S1: let x = id; x = prop; const y = x).
+  const reassigned = new Set<string>();
   for (const n of all) {
     if (n.kind !== K.BinaryExpression) continue;
     const op = field(n, 'operatorToken')?.kind ?? 0;
     if (op < K.FirstAssignment || op > K.LastAssignment) continue;
     const left = unwrap(field(n, 'left'));
-    if (left?.kind === K.Identifier) names.delete(idText(left) ?? '');
+    if (left?.kind === K.Identifier) reassigned.add(idText(left) ?? '');
+  }
+  for (const r of reassigned) names.delete(r);
+  // Derived: a name whose initializer uses one and calls nothing (a helper given the id may return anything: K2b
+  // review 1, S1, fails closed), never a reassigned name.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const n of all) {
+      if (n.kind !== K.VariableDeclaration) continue;
+      const init = field(n, 'initializer');
+      if (!init || !uses(t, init, names) || callsIn(init)) continue;
+      for (const b of bindingNames(field(n, 'name'))) if (!names.has(b) && !reassigned.has(b)) (names.add(b), (grew = true));
+    }
   }
   return names;
+}
+
+/** Whether an expression calls anything (or makes a function, whose body the rule does not follow). */
+function callsIn(e: Node): boolean {
+  return [e, ...walk(e)].some((x) => x.kind === K.CallExpression || x.kind === K.NewExpression || x.kind === K.TaggedTemplateExpression || isFunction(x));
 }
 
 /** The names a binding pattern (or a name) binds. */

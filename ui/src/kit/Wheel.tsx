@@ -124,6 +124,7 @@ export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps)
     },
   });
 
+  const complete = report('complete', (p: WheelPoint) => setting?.complete(p));
   const key = (e: KeyboardEvent) => {
     const v = latest.current;
     const big = e.shiftKey ? 3 : 1;
@@ -156,8 +157,7 @@ export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps)
     }
     if (!next) return;
     e.preventDefault();
-    const step = next;
-    report(() => setting?.complete(step))();
+    complete(next);
   };
 
   // Where the thumb sits, from the center, as a fraction of the radius.

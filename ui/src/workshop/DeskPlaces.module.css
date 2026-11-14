@@ -109,6 +109,7 @@
 
 .heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
@@ -235,10 +236,11 @@ h2.heading {
 
 .name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-2) var(--space-8);
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 7em;
   min-height: 36px;
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-14);
@@ -251,7 +253,8 @@ h2.heading {
 }
 
 .nameWords {
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow-wrap: break-word;
   font-weight: var(--weight-semibold);
 }
 
@@ -261,9 +264,9 @@ h2.heading {
 }
 
 .lights {
-  flex: none;
+  flex: 0 1 auto;
   color: var(--t2);
-  white-space: nowrap;
+  text-align: end;
 }
 
 .end {

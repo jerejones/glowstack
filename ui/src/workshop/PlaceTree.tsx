@@ -64,6 +64,8 @@ function Grip({ row, list, send, disabled, onLanding }: { row: Row; list: readon
   const { claim, touched, guard, report } = useGated({ disabled });
   const at = useRef<HTMLSpanElement>(null);
   const setting = useSetting<string | null>(null, { release: true, send: (v, phase) => send(v, phase) });
+  // The landing line, reported in the render (kit/shown.ts): an inert grip draws none.
+  const land = report('landing', onLanding);
   const slotAt = (y: number): number | null => {
     const box = at.current?.closest<HTMLElement>('[data-move-list]');
     if (!box || !row.list) return null;
@@ -80,8 +82,8 @@ function Grip({ row, list, send, disabled, onLanding }: { row: Row; list: readon
     claim,
     touched,
     settings: [setting],
-    view: (v) => report(onLanding)(typeof v === 'number' && row.list ? { list: row.list, slot: v } : null),
-    ended: () => report(onLanding)(null),
+    view: (v) => land(typeof v === 'number' && row.list ? { list: row.list, slot: v } : null),
+    ended: () => land(null),
     act: (a, p) => {
       const slot = slotAt(p.y);
       const lands = slot === null ? null : dropAt(list, row.id, slot);

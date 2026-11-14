@@ -520,19 +520,20 @@ test('every kit control reports through its guard, and acts inside it', () => {
     </Reasoned>
   );
 }`;
-  ok(sw('() => report(onChange)(!on)'));
+  ok(sw('report("change", () => onChange(!on))'));
   ok(`export function Button({ onPress, ...gate }: ButtonProps) {
   const { report, guard } = useGated(gate);
   return (
     <Reasoned reason={null} guard={guard}>
-      {() => <AriaButton {...defined({ onPress: onPress && report(onPress) })} />}
+      {() => <AriaButton {...defined({ onPress: onPress && report('press', onPress) })} />}
     </Reasoned>
   );
 }`);
   ok(`export function Slider({ value, onChange, onChangeEnd, ...gate }: SliderProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const { inputRef } = useRangeInput({ report, disabled: isDisabled, onChange, onChangeEnd });
-  const strip = (d: string) => <input type="range" aria-valuetext={spoken} onChange={(e) => report(onChange)(Number(e.currentTarget.value))} />;
+  const change = report('change', onChange);
+  const strip = (d: string) => <input type="range" aria-valuetext={spoken} onChange={(e) => change(Number(e.currentTarget.value))} />;
   return (
     <Reasoned reason={reason} guard={guard}>
       {(d) => strip(d)}
@@ -547,7 +548,7 @@ test('every kit control reports through its guard, and acts inside it', () => {
     <Reasoned reason={null} guard={guard}>
       {() => (
         <Guarded guard={lessGate.guard}>
-          <NumberEditor onApply={report((n: number) => { onChange?.(n); })} />
+          <NumberEditor onApply={report('typed', (n: number) => { onChange?.(n); })} />
         </Guarded>
       )}
     </Reasoned>
@@ -555,9 +556,10 @@ test('every kit control reports through its guard, and acts inside it', () => {
 }`);
   ok(`export function NumberEditor({ onApply, onCancel }: { onApply: (n: number) => void; onCancel: () => void }) {
   const { report, guard } = useGated({ disabled: null });
+  const apply = report('apply', onApply);
   return (
     <Reasoned reason={null} guard={guard}>
-      {() => <form onSubmit={() => report(onApply)(1)}><Button onPress={onCancel} /></form>}
+      {() => <form onSubmit={() => apply(1)}><Button onPress={onCancel} /></form>}
     </Reasoned>
   );
 }`);
@@ -575,7 +577,7 @@ test('every kit control reports through its guard, and acts inside it', () => {
   );
 }`, /Button: onPress reaches the caller without the guard/);
   // the guard not placed, or the control outside it
-  const unplaced = guardProblems('src/kit/X.tsx', sw('() => report(onChange)(!on)', '<Reasoned reason={reason} disabled={isDisabled} block>')).join('\n');
+  const unplaced = guardProblems('src/kit/X.tsx', sw('report("change", () => onChange(!on))', '<Reasoned reason={reason} disabled={isDisabled} block>')).join('\n');
   assert.match(unplaced, /Switch: the guard useGated gives is not placed/);
   assert.match(unplaced, /Switch: <AriaSwitch> acts outside the guard/);
   bad(`export function Chip({ chosen, onChange, ...gate }: ChipProps) {
@@ -583,7 +585,7 @@ test('every kit control reports through its guard, and acts inside it', () => {
   return (
     <span>
       <Guarded guard={guard}>{null}</Guarded>
-      <ToggleButton isSelected={chosen} onChange={report(onChange)} />
+      <ToggleButton isSelected={chosen} onChange={report('change', onChange)} />
     </span>
   );
 }`, /Chip: <ToggleButton> acts outside the guard/);
@@ -613,30 +615,31 @@ test('the guard rule fails closed: a control in ui/src/kit it cannot read is a p
 }`, /Chip: onChange is renamed to change/);
   one(`export function Chip(props: ChipProps) {
   const { report, guard } = useGated(props);
-  return <Guarded guard={guard}><ToggleButton onChange={report(props.onChange)} /></Guarded>;
+  return <Guarded guard={guard}><ToggleButton onChange={report('change', props.onChange)} /></Guarded>;
 }`, /Chip: a control's props are destructured/);
   // the guard handed to another component, or spread
   const handed = kit(`export function Switch({ on, onChange, ...gate }: SwitchProps) {
   const { report, guard } = useGated(gate);
-  return <Holder guard={guard}><Guarded guard={guard}><AriaSwitch onPress={() => report(onChange)(!on)} /></Guarded></Holder>;
+  return <Holder guard={guard}><Guarded guard={guard}><AriaSwitch onPress={report('change', () => onChange(!on))} /></Guarded></Holder>;
 }`);
   assert.equal(handed.length, 1, handed.join('\n'));
   assert.match(handed[0] ?? '', /Switch: the guard is handed to <Holder>/);
   one(`export function Switch({ on, onChange, ...gate }: SwitchProps) {
   const { report, guard } = useGated(gate);
-  return <Reasoned reason={null} guard={guard}><span {...guard}><AriaSwitch onPress={() => report(onChange)(!on)} /></span></Reasoned>;
+  return <Reasoned reason={null} guard={guard}><span {...guard}><AriaSwitch onPress={report('change', () => onChange(!on))} /></span></Reasoned>;
 }`, /Switch: the guard is spread onto an element/);
   // what is left of the guard after taking a handler out, on a Reasoned, is placed
   assert.deepEqual(kit(`export function Editor({ onApply, ...gate }: EditorProps) {
   const { report, guard } = useGated(gate);
   const { onClickCapture: _c, ...submitGuard } = guard;
-  return <Reasoned reason={null} guard={submitGuard as GuardProps}><form onSubmit={() => report(onApply)(1)} /></Reasoned>;
+  const apply = report('apply', onApply);
+  return <Reasoned reason={null} guard={submitGuard as GuardProps}><form onSubmit={() => apply(1)} /></Reasoned>;
 }`), []);
   // a part drawn where no guard holds it
   one('export function Page() { return <Rungs onChange={() => {}} />; }', /Page: <Rungs> is drawn with no guard/);
   // the lists stay true
   one('export function Rungs() { return <p>No control</p>; }', /Rungs is listed in UNGUARDED or PARTS but draws no such control/);
-  one('export function Sheet({ onPress, ...gate }: P) { const { report, guard } = useGated(gate); return <Guarded guard={guard}><Press onPress={report(onPress)} /></Guarded>; }', /Sheet.dialog is listed in UNGUARDED or PARTS but Sheet calls useGated/);
+  one('export function Sheet({ onPress, ...gate }: P) { const { report, guard } = useGated(gate); return <Guarded guard={guard}><Press onPress={report("press", onPress)} /></Guarded>; }', /Sheet.dialog is listed in UNGUARDED or PARTS but Sheet calls useGated/);
   // a listing names the element: another control in a listed component is still a problem
   one('export function Sheet() { return <dialog onCancel={() => {}}><button>Go</button></dialog>; }', /Sheet: <button> is a control with no guard/);
 });
@@ -844,29 +847,29 @@ test('a report is the one useGated gives, however a stand-in is named or bound',
   const without = /onChange reaches the caller without the guard/;
   one(sw('', 'r(onChange)', 'const r = (fn: () => void) => fn;\n'), without); // the reviewer's
   one(sw('const r = (fn: () => void) => fn;', 'r(onChange)'), without);
-  one(sw('const again = report;', 'again(onChange)'), without);
-  one(sw('const f = (report: (x: unknown) => unknown) => report(onChange);', 'f((x) => x)'), without);
-  one(sw('const cb = onChange;', 'report(cb)'), without);
+  one(sw('const again = report;', 'again("change", onChange)'), without);
+  one(sw('const f = (report: (x: unknown) => unknown) => report("change", onChange);', 'f((x) => x)'), without);
+  one(sw('const cb = onChange;', 'report("change", cb)'), without);
   one(sw('', '() => onChange?.(!on)'), without);
   one(sw('', '{ ...{ onChange } }.onChange'), without);
-  one(sw('const { report: rep } = useOther();', 'rep(onChange)'), without);
-  one(sw('', 'report.call(null, onChange)'), without);
-  ok(sw('', '() => report(onChange)(!on)'));
-  ok(sw('', 'onChange && report(onChange)'));
+  one(sw('const { report: rep } = useOther();', 'rep("change", onChange)'), without);
+  one(sw('', 'report.call(null, "change", onChange)'), without);
+  ok(sw('', 'report("change", () => onChange(!on))'));
+  ok(sw('', 'onChange && report("change", onChange)'));
   // Review 2, finding 6: (onChange ?? (() => {}))(!on) in Switch ran the callback without the gate:
   // || and ?? were taken as tests, but they hand their left on. A callback is used only as listed.
   for (const press of ['() => (onChange ?? (() => {}))(!on)', '() => (onChange || (() => {}))(!on)', 'onChange ?? (() => {})', 'onChange || undefined',
-    '(on ? onChange : undefined)', '() => (0, onChange)(!on)', '() => [onChange][0](!on)', '() => report(() => { saved = onChange; })', '() => report(() => keep(onChange))',
-    '() => report(() => onChange.call(null, !on))', 'Boolean(onChange) ? report(onChange) : undefined', '() => { const f = onChange!; f(!on); }', '`${onChange}`']) one(sw('let saved: unknown; const keep = (x: unknown) => x;', press), without);
-  ok(sw('', '() => report(() => onChange(!on))'));
-  ok(sw('', 'onChange ? report(onChange) : undefined'));
-  ok(sw('', '() => { if (!onChange) return; report(onChange)(!on); }'));
-  ok(sw('', "typeof onChange === 'function' ? report(onChange) : undefined"));
-  ok(sw('const g = useGated(gate);', 'g.report(onChange)').replace('<Reasoned reason={reason} guard={guard}>', '<Reasoned reason={reason} guard={guard}><Guarded guard={g.guard}>').replace('</Reasoned>', '</Guarded></Reasoned>'));
-  ok(sw('', 'rep(onChange)', "import { useGated as gated } from './control.tsx';\n").replace('useGated(gate)', 'gated(gate)').replace('const { isDisabled, reason, report, guard }', 'const { isDisabled, reason, report: rep, guard }'));
+    '(on ? onChange : undefined)', '() => (0, onChange)(!on)', '() => [onChange][0](!on)', 'report("change", () => { saved = onChange; })', 'report("change", () => keep(onChange))',
+    'report("change", () => onChange.call(null, !on))', 'Boolean(onChange) ? report("change", onChange) : undefined', '() => { const f = onChange!; f(!on); }', '`${onChange}`']) one(sw('let saved: unknown; const keep = (x: unknown) => x;', press), without);
+  ok(sw('', 'report("change", () => onChange(!on))'));
+  ok(sw('', 'onChange ? report("change", onChange) : undefined'));
+  ok(sw('', `report("change", () => { if (!onChange) return; onChange(!on); })`));
+  ok(sw('', `typeof onChange === 'function' ? report("change", onChange) : undefined`));
+  ok(sw('const g = useGated(gate);', 'g.report("change", onChange)').replace('{() => <AriaSwitch', '{() => <Guarded guard={g.guard}><AriaSwitch').replace(' />}</Reasoned>', ' /></Guarded>}</Reasoned>'));
+  ok(sw('', 'rep("change", onChange)', "import { useGated as gated } from './control.tsx';\n").replace('useGated(gate)', 'gated(gate)').replace('const { isDisabled, reason, report, guard }', 'const { isDisabled, reason, report: rep, guard }'));
   // useGated is the kit's: a local one of that name holds nothing
-  one(sw('', 'report(onChange)', 'const useGated = (g: unknown) => ({ isDisabled: false, reason: null, report: (f: unknown) => f, guard: {} });\n'), /<AriaSwitch> is a control with no guard/);
-  one(sw('', 'report(onChange)', "import { useGated } from './fake.ts';\n"), /<AriaSwitch> is a control with no guard/);
+  one(sw('', 'report("change", onChange)', 'const useGated = (g: unknown) => ({ isDisabled: false, reason: null, report: (f: unknown) => f, guard: {} });\n'), /<AriaSwitch> is a control with no guard/);
+  one(sw('', 'report("change", onChange)', "import { useGated } from './fake.ts';\n"), /<AriaSwitch> is a control with no guard/);
   // the stepper's: the step handed to usePressRepeat with a gate's take
   const stepper = (take: string) => `export function Stepper({ onChange, ...gate }: StepperProps) {
   const { report, guard } = useGated(gate);
@@ -888,10 +891,10 @@ test('a report is the one useGated gives, however a stand-in is named or bound',
   one(range('{ report: (f: unknown) => f, onChange }'), without);
   one(range('{ report, onChange }').replace('useRangeInput(', 'useOtherInput('), without);
   // the guard: placed, and used nowhere else
-  one(sw('const g = guard;', 'report(onChange)').replace('guard={guard}', 'guard={g}'), /used other than placed/);
-  one(sw('keep(guard);', 'report(onChange)'), /used other than placed/);
+  one(sw('const g = guard;', 'report("change", onChange)').replace('guard={guard}', 'guard={g}'), /used other than placed/);
+  one(sw('keep(guard);', 'report("change", onChange)'), /used other than placed/);
   // the rest of the props goes only to useGated
-  one(sw('', 'report(onChange)').replace('<AriaSwitch isSelected={on}', '<AriaSwitch {...gate} isSelected={on}'), /the rest of its props \(gate\) goes elsewhere/);
+  one(sw('', 'report("change", onChange)').replace('<AriaSwitch isSelected={on}', '<AriaSwitch {...gate} isSelected={on}'), /the rest of its props \(gate\) goes elsewhere/);
   // a spread the rule cannot read is a control
   one(`export function Plain({ more }: P) { return <div {...more} />; }`, /Plain: <div> is a control with no guard/);
   assert.deepEqual(guardProblems('src/kit/X.tsx', "export function Plain({ live }: P) { return <div {...(live ? { role: 'status' } : {})} />; }"), [], 'a spread read where written, with no handler');
@@ -910,4 +913,30 @@ test('a tree binds its names when first asked, after later reads too', () => {
     assert.equal(ids.length, 2);
     assert.equal(t.decl(ids[1]!), ids[0]!.parent, `${t.file}: x is bound to its own declaration`);
   }
+});
+
+// K2c, after K2b review 1, M1: a completed press runs the handler shown when it went down (kit/shown.ts), matched by
+// the name its report gives. So each report is made in the control's render (a Reasoned's children draw in it), with
+// a name written there, once: a report made inside a function is made at an event, in no render, and a row's in a
+// .map would write one name over the others.
+test("a control reports each handler in its render, by a name of its own", () => {
+  const problems = (body: string, press: string) =>
+    guardProblems('src/kit/X.tsx', `export function Switch({ on, onChange, onAway, ...gate }: SwitchProps) {
+  const { isDisabled, reason, report, guard } = useGated(gate);
+  ${body}
+  return <Reasoned reason={reason} guard={guard}>{() => <AriaSwitch isSelected={on} onPress={${press}} />}</Reasoned>;
+}`);
+  assert.deepEqual(problems('', `report('change', () => onChange(!on))`), [], 'in the render, inside the Reasoned that draws it');
+  assert.deepEqual(problems(`const change = report('change', onChange);`, '() => change(!on)'), [], 'made in the render, called at the event');
+  const one = (body: string, press: string, why: RegExp) => {
+    const p = problems(body, press);
+    assert.equal(p.length, 1, `${body} ${press}\n${p.join('\n') || 'passed'}`);
+    assert.match(p[0] ?? '', why);
+  };
+  one('', `() => report('change', onChange)(!on)`, /report\('change'\) is made inside a function, at an event, in no render/);
+  one(`const rows = [1, 2].map((i) => report('change', () => onChange(i)));`, 'rows[0]', /report\('change'\) is made inside a function/);
+  one(`const name = 'change'; const change = report(name, onChange);`, 'change', /names its handler with a string written there/);
+  one(`const a = report('change', onChange); const b = report('change', () => onChange(!on));`, 'a', /report\('change'\) is made twice/);
+  // Two names, one handler each, pass; the same name on two gates is each gate's own.
+  assert.deepEqual(problems(`const a = report('change', onChange); const b = report('away', onAway);`, 'a'), []);
 });

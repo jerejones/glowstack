@@ -6,12 +6,18 @@
 // kit.test.mjs: a subject boundary whose id changes (its children are a
 // new instance, the old one's elements gone), and the bands list whose
 // membership changes under a held stepper (review 8's harness: the hold
-// ends with its band, and the next band's stepper is a new instance).
+// ends with its band, and the next band's stepper is a new instance); and a
+// render React abandons (K2c, after K2b review 1, M1): what is shown stays
+// what a press runs.
 
-import { useEffect, useState } from 'react';
+import { startTransition, StrictMode, Suspense, useEffect, useMemo, useState } from 'react';
+import { createSender } from '../api/sender.ts';
+import type { Outcome } from '../api/commands.ts';
 import { Bands } from './Bands.tsx';
 import type { Band } from './bands.ts';
+import { Waiting } from '../app/Shape.tsx';
 import { Button } from './Button.tsx';
+import { NumberEditor } from './Settings.tsx';
 import { Section } from './KitParts.tsx';
 import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
@@ -37,16 +43,36 @@ const START: Band[] = [
   { color: led(0, 0, 255), width: 40 },
 ];
 
+/** What a command's answer is here: done at once, as a server would answer. */
+const DONE = { kind: 'done', reply: { v: 0, text: '', ids: [], undo: null, undo_step: null } } as unknown as Outcome;
+let pressedHere = 0;
+
 /**
  * The bands list as a settings screen holds it (SettingEditor): its membership boundary on the list as the server
- * has it (WholeList), outside the held value. Every value it sends is kept (window.__k2Bands) and taken at once, as
- * a server would answer; window.__k2Other(change) is another hand changing the list from elsewhere.
+ * has it (WholeList), outside the held value, and its sends through a real sender (api/sender.ts: paced, one in
+ * flight, each command told to onFired as it leaves). Every list a command carries is kept as it leaves
+ * (window.__k2Bands) and taken at once, as a server would answer, unless window.__k2Quiet holds the server's echo;
+ * window.__k2Other(change, list?) is another hand changing the list from elsewhere.
  */
 function BandsHarness() {
   const [bands, setBands] = useState<Band[]>(START);
+  const sender = useMemo(
+    () =>
+      createSender((values) => ({
+        id: `kit-${++pressedHere}`,
+        fire() {
+          const w = window as unknown as { __k2Bands?: Band[][]; __k2Quiet?: boolean };
+          const v = values.bands as Band[];
+          (w.__k2Bands ??= []).push(v);
+          if (!w.__k2Quiet) setBands(v);
+          return { id: `kit-${pressedHere}`, outcome: Promise.resolve(DONE) };
+        },
+      })),
+    [],
+  );
   useEffect(() => {
-    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first') => void };
-    w.__k2Other = (change) => setBands((b) => (change === 'reverse' ? [...b].reverse() : b.slice(1)));
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[]) => void };
+    w.__k2Other = (change, list) => setBands((b) => (change === 'reverse' ? [...b].reverse() : change === 'set' ? (list ?? b) : b.slice(1)));
     return () => {
       delete w.__k2Other;
     };
@@ -58,11 +84,8 @@ function BandsHarness() {
           <SettingValue
             server={bands}
             send={(v: Band[], phase) => {
-              if (phase !== true && phase !== false) return;
-              whole.sent(v);
-              const w = window as unknown as { __k2Bands?: Band[][] };
-              (w.__k2Bands ??= []).push(v);
-              setBands(v);
+              if (phase === true || phase === false) whole.sent(v);
+              sender.set({ bands: v }, phase);
             }}
           >
             {(h) => {
@@ -79,6 +102,53 @@ function BandsHarness() {
   );
 }
 
+/** A promise that never settles: what a part that waits forever throws (Suspense). */
+const forever = new Promise<never>(() => {});
+
+/** A later part of the same boundary: it waits for ever once the transition asks for it. */
+function WaitsForever({ asked }: { asked: number }) {
+  if (asked > 0) throw forever;
+  return null;
+}
+
+/** Records each render it is given, committed or not (window.__k2cRendered). */
+function Renders({ asked }: { asked: number }) {
+  ((window as unknown as { __k2cRendered?: number[] }).__k2cRendered ??= []).push(asked);
+  return null;
+}
+
+/**
+ * K2b review 1, M1's case: under StrictMode and Suspense, a transition renders the controls again and then suspends
+ * in a later part, so React abandons that render and keeps the old one shown. A fresh press on what is shown runs
+ * what is shown: the real NumberEditor's Apply and a Button, each recorded with the render it belongs to
+ * (window.__k2cRan). window.__k2cSuspend() starts the transition.
+ */
+function AbandonedRender() {
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const w = window as unknown as { __k2cSuspend?: () => void };
+    w.__k2cSuspend = () => startTransition(() => setAsked(1));
+    return () => {
+      delete w.__k2cSuspend;
+    };
+  }, []);
+  const ran = (what: string) => ((window as unknown as { __k2cRan?: string[] }).__k2cRan ??= []).push(what);
+  return (
+    <StrictMode>
+      <div data-k2c-abandoned>
+        <Suspense fallback={<Waiting />}>
+          <Renders asked={asked} />
+          <Button size="md" tone="gray" onPress={() => ran(`button ${asked}`)}>
+            Press once
+          </Button>
+          <NumberEditor label="Amount" initial="10" decimal={false} autoFocus={false} read={(t) => ({ value: Number(t) })} onApply={(n) => ran(`apply ${n} ${asked}`)} onCancel={() => ran('cancel')} />
+          <WaitsForever asked={asked} />
+        </Suspense>
+      </div>
+    </StrictMode>
+  );
+}
+
 export function SubjectKinds() {
   const [which, setWhich] = useState('a');
   return (
@@ -92,6 +162,7 @@ export function SubjectKinds() {
         </Button>
       </div>
       <BandsHarness />
+      <AbandonedRender />
     </Section>
   );
 }

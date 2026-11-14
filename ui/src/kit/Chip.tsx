@@ -40,7 +40,7 @@ export function Chip({ children, chosen, onChange, label, demo, ...gate }: ChipP
   const why = useSharedReason();
   return (
     <Guarded guard={guard}>
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report(onChange), 'aria-label': label, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report('change', onChange), 'aria-label': label, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>
