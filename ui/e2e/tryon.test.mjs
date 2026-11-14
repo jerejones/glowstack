@@ -1376,6 +1376,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         return { house: r(document.querySelector('[data-studio] canvas')), close: r(document.querySelector('[data-panel="settings"] button[aria-label="Close"]')), strip: r(strip), shown: !!(view && s && s.top >= view.top && s.bottom <= view.bottom), view: view ? Math.round(view.height) : null };
       });
       const unmoved = await holding();
+      const footBefore = await page.evaluate(() => [...(document.querySelector('[data-panel="settings"]')?.children ?? [])].map((e) => `${e.className.slice(0, 14)}@${Math.round(e.getBoundingClientRect().top)}+${Math.round(e.getBoundingClientRect().height)}: ${(e.textContent ?? '').slice(0, 160)}`).join(' | '));
       await page.mouse.move(sb.x + sb.width * 0.8, sb.y + sb.height / 2);
       await page.mouse.down();
       await strip.evaluate((el) => { el.__beforeEdit = true; });
@@ -1393,8 +1394,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
       const held19 = await holding();
       if (JSON.stringify(held19) !== JSON.stringify(unmoved)) {
-        const foot = await page.locator('[data-panel="settings"] [data-foot-more]').innerText().catch(() => '(none)');
-        assert.deepEqual(held19, unmoved, `the house, Close and the strip are where they were once the edit is waiting (the foot says: ${JSON.stringify(foot)})`);
+        const foot = await page.evaluate(() => {
+          const f = document.querySelector('[data-panel="settings"]')?.lastElementChild;
+          const parts = [...(f?.querySelectorAll('[data-foot-more] > *, [data-foot-more] [data-sends] > *, button, p') ?? [])].map((e) => `${e.tagName}:${(e.textContent ?? '').slice(0, 24)}@${Math.round(e.getBoundingClientRect().top)}+${Math.round(e.getBoundingClientRect().height)}`);
+          const panel = document.querySelector('[data-panel="settings"]');
+          const above = [...(panel?.children ?? [])].map((e) => `${e.className.slice(0, 14)}@${Math.round(e.getBoundingClientRect().top)}+${Math.round(e.getBoundingClientRect().height)}: ${(e.textContent ?? '').slice(0, 160)}`).slice(0, 3);
+          return { foot: f ? Math.round(f.getBoundingClientRect().height) : null, parts, above, active: document.activeElement?.tagName };
+        });
+        assert.deepEqual(held19, unmoved, `the house, Close and the strip are where they were once the edit is waiting (the foot before: ${footBefore}; after: ${JSON.stringify(foot)})`);
       }
       assert.ok(sent.slice(opened).every((c) => c === 'tryon.change'), `the drag sent changes only, no start: ${sent.slice(opened)}`);
       assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
