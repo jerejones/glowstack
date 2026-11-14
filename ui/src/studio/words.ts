@@ -121,11 +121,15 @@ export const WORDS = {
   /** The travel handles on the house (D6). */
   handleStart: 'Where the path starts',
   handleTurn: 'Which way it sweeps: drag its head around to turn it',
+  /** An upright sweep's grip, its value (SB3): which way it runs; a drag across the ground lays it across. */
+  sweepsDown: 'Down the house; drag it out across the ground to sweep across',
+  sweepsUp: 'Up the house; drag it out across the ground to sweep across',
+  /** The up-and-down switch's name: what it sets, never a direction (SB27). */
+  sweepWay: 'Up or down the house',
   handlePin: 'Where it spreads from',
   /** A handle off the picture: its marker at the edge (S49). */
   offPicture: (handle: string) => `${handle}: off the picture. Show it`,
   handleMiddle: 'What it goes around',
-  handleDown: 'Points down',
   down: 'Down',
   up: 'Up',
   startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),

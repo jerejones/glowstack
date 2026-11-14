@@ -507,6 +507,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               refused={lines.errors.mapping}
               disabled={controlsWait}
               house={houseAt}
+              covers={(subject.kind === 'item' ? subject.item.place : subject.look.place)?.spans ?? null}
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
             </ShareReason>

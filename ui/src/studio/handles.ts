@@ -158,11 +158,15 @@ export function pointOf(v: unknown, nodes: readonly NodeAt[]): Point | null {
   return null;
 }
 
-/** boundsOf is the box around every light whose position is known, or null when none is. */
-export function boundsOf(lights: Lights): Bounds | null {
+/** Light index ranges, each inclusive (Where.spans): the lights a look's place covers. */
+export type Spans = readonly (readonly [number, number])[];
+
+/** boundsOf is the box around every light whose position is known (of spans only, when given), or null when none is. */
+export function boundsOf(lights: Lights, spans?: Spans | null): Bounds | null {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity;
   let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (let i = 0; i < lights.count; i++) {
+  const each = spans ? spans.flatMap(([lo, hi]) => (hi >= lo ? [[Math.max(0, lo), Math.min(lights.count - 1, hi)] as const] : [])) : [[0, lights.count - 1] as const];
+  for (const [lo, hi] of each) for (let i = lo; i <= hi; i++) {
     const x = lights.positions[i * 3] as number;
     if (Number.isNaN(x)) continue;
     const y = lights.positions[i * 3 + 1] as number;
@@ -263,16 +267,35 @@ export interface ArrowAt {
 /** How far out from the house the upright arrow stands, in meters. */
 export const UPRIGHT_OUT = 1;
 
+/** The shortest an upright arrow drawn on the house is, in meters (a look on one level of strips). */
+export const UPRIGHT_MIN = 1;
+
+/** How far across the ground a drag must take an upright arrow's grip, in meters, before it turns it across (SB3). */
+export const ACROSS_AT = 0.75;
+
 /**
  * arrowAt places an arrow (the design's "an arrow on the ground with a turn handle"): across the ground under the
  * middle of the lights, as long as the lights reach along it; or, pointing more up or down than across, upright
  * beside the house (the rule at the top of this file), at the ground corner of the bounds furthest right on the
  * screen through lens, UPRIGHT_OUT meters out.
  */
-export function arrowAt(m: Extract<Model, { kind: 'arrow' }>, lens: Lens, lights: Lights): ArrowAt {
+export function arrowAt(m: Extract<Model, { kind: 'arrow' }>, lens: Lens, lights: Lights, covers?: Spans | null): ArrowAt {
   const { min, max } = m.bounds;
   const light = (i: number | null): Vec | null =>
     i === null ? null : [lights.positions[i * 3] as number, lights.positions[i * 3 + 1] as number, lights.positions[i * 3 + 2] as number];
+  // The studio's (FX2b, SB3): an upright arrow drawn on the house, through the middle of the lights its look covers,
+  // from their highest to their lowest (at least UPRIGHT_MIN long), so it is on the picture wherever the house is.
+  const on = m.upright && covers ? boundsOf(lights, covers) : null;
+  if (on) {
+    const x = (on.min[0] + on.max[0]) / 2;
+    const y = (on.min[1] + on.max[1]) / 2;
+    const mid = (on.min[2] + on.max[2]) / 2;
+    const half = Math.max((on.max[2] - on.min[2]) / 2, UPRIGHT_MIN / 2);
+    const down = m.dir[2] < 0;
+    const top: Vec = [x, y, mid + half];
+    const bottom: Vec = [x, y, mid - half];
+    return { tail: down ? top : bottom, head: down ? bottom : top, label: down ? top : bottom };
+  }
   if (m.upright) {
     const corners: Vec[] = [
       [min[0], min[1], min[2]],
@@ -336,6 +359,24 @@ export function turnTo(m: Extract<Model, { kind: 'arrow' }>, at: { x: number; y:
   const dx = p[0] - mid[0];
   const dy = p[1] - mid[1];
   if (Math.hypot(dx, dy) < 1e-6) return null;
+  return headingDef((Math.atan2(dy, dx) * 180) / Math.PI);
+}
+
+/**
+ * turnAcross is an upright arrow's grip dragged to the canvas point (x, y) (FX2b, SB3; the engine takes an axis's
+ * direction in any way, so one drag turns a sweep from down the house to across it): once the point, on the ground
+ * at the arrow's foot, is ACROSS_AT or more from the foot, the arrow points across the ground that way; nearer, it
+ * stays as it is (null). A ground arrow turns as turnTo has it.
+ */
+export function turnAcross(m: Extract<Model, { kind: 'arrow' }>, at: { x: number; y: number }, lens: Lens, lights: Lights, covers?: Spans | null): Def | null {
+  if (!m.upright) return turnTo(m, at, lens, lights);
+  const a = arrowAt(m, lens, lights, covers);
+  const foot: Vec = a.head[2] < a.tail[2] ? a.head : a.tail;
+  const p = lens.unproject(at.x, at.y, foot[2]);
+  if (!p) return null;
+  const dx = p[0] - foot[0];
+  const dy = p[1] - foot[1];
+  if (Math.hypot(dx, dy) < ACROSS_AT) return null;
   return headingDef((Math.atan2(dy, dx) * 180) / Math.PI);
 }
 

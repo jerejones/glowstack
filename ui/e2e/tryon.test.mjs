@@ -5323,13 +5323,91 @@ describe('the try-on', { concurrency: 16 }, () => {
       // What was kept is the released value, the one the look carried (review 3, M2).
       const kept = (await (await fetch(gs.url + '/api/ui/v1/site')).json()).travels.find((t) => t.id === saved);
       assert.deepEqual(kept?.def?.center, moved, 'the saved travel holds the released point');
-      // The path straight down (the site's "falling", the Sweep tile's first): upright beside the house, its switch Down.
+      // The path straight down (the site's "falling", the Sweep tile's first): upright, its switch Down.
       await page.getByRole('radio', { name: /Sweep/ }).click();
       await page.locator('[data-handle="flip"]').waitFor();
       assert.equal(await page.locator('[data-arrow]').getAttribute('data-arrow'), 'upright');
-      assert.equal(await page.locator('[data-handle="flip"]').innerText(), 'Down');
-      // A route (the site's fence walk): its points numbered; a tap on a strip adds it, Take the last strip off takes it back.
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === 'falling');
+      // FX2b, SB3 (SB27, SB35): a drag that starts on the sweep's arrow, on its line or at its far end, never turns the
+      // picture (its view read, not a screenshot); the handle is drawn on the house; the up-and-down control is a switch
+      // drawn as one, its line clear of it, its name what it sets and its value the way drawn; one drag of the grip
+      // takes the sweep across the house, and a drag of the ground grip turns its heading in its label and in what Put
+      // on sends. Holds: the large site's falling sweep, at 1440, from the picture's own view. Not: a route's line
+      // (a tap on a strip under it adds the strip; it takes no press).
+      {
+        const view = () => page.evaluate(() => JSON.stringify(window.glowstack.house().project([[0, 0, 0], [5, 5, 3], [-5, 2, 1]]).map((q) => [Math.round(q.x), Math.round(q.y)])));
+        const ends = () => page.evaluate(() => {
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const pts = document.querySelector('[data-arrow]').getAttribute('points').split(' ').map((q) => q.split(',').map(Number));
+          return pts.map(([x, y]) => [o.left + x, o.top + y]);
+        });
+        const v0 = await view();
+        const [[tx, ty], [hx, hy]] = await ends();
+        for (const [what, x, y] of [['the middle of its line', (tx + hx) / 2, (ty + hy) / 2], ['its far end', tx, ty]]) {
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + 120, y + 40, { steps: 6 });
+          await page.mouse.up();
+          assert.equal(await view(), v0, `a drag from ${what} leaves the picture's view as it was`);
+        }
+        // On the house: the grip inside the box of the lights the picture draws (read by picking the picture).
+        const on = await page.evaluate(() => {
+          const h = window.glowstack.house();
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (let x = 0; x < o.width; x += 16) for (let y = 0; y < o.height; y += 16) {
+            const q = h.pick(x, y);
+            if (q && q.strip !== null) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+          }
+          const g = document.querySelector('[data-handle="turn"]')?.getBoundingClientRect();
+          const gx = g ? g.left + g.width / 2 - o.left : NaN;
+          const gy = g ? g.top + g.height / 2 - o.top : NaN;
+          return { box: [x0, y0, x1, y1], grip: [gx, gy], ok: gx >= x0 && gx <= x1 && gy >= y0 && gy <= y1 };
+        });
+        assert.ok(on.ok, `the sweep's grip is drawn on the house: ${JSON.stringify(on)}`);
+        // The switch: a group of two, its name what it sets, the way checked the one drawn; its line clear of it.
+        const sw = () => page.evaluate(() => {
+          const f = document.querySelector('[data-handle="flip"]');
+          const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+          const b = f.getBoundingClientRect();
+          const pts = document.querySelector('[data-arrow]').getAttribute('points').split(' ').map((q) => q.split(',').map(Number)).map(([x, y]) => [o.left + x, o.top + y]);
+          const [[ax, ay], [bx, by]] = pts;
+          let crosses = false;
+          for (let i = 0; i <= 50; i++) { const x = ax + ((bx - ax) * i) / 50; const y = ay + ((by - ay) * i) / 50; if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) crosses = true; }
+          return { role: f.getAttribute('role'), name: f.getAttribute('aria-label'), checked: [...f.querySelectorAll('[role="radio"][aria-checked="true"]')].map((r) => r.textContent), crosses, headUp: by < ay };
+        });
+        const s1 = await sw();
+        assert.deepEqual([s1.role, s1.name, s1.checked, s1.crosses, s1.headUp], ['radiogroup', 'Up or down the house', ['Down'], false, false], `the switch, down: ${JSON.stringify(s1)}`);
+        await page.locator('[data-handle="flip"] [role="radio"]', { hasText: 'Up' }).click();
+        await within(page, 'the sweep turned up', page.waitForFunction(() => document.querySelector('[data-handle="flip"]')?.getAttribute('data-way') === 'up'));
+        const s2 = await sw();
+        assert.deepEqual([s2.name, s2.checked, s2.crosses, s2.headUp], ['Up or down the house', ['Up'], false, true], `the switch, up: ${JSON.stringify(s2)}`);
+        // One drag of the grip, out across the ground: the sweep runs across the house.
+        const g = await page.locator('[data-handle="turn"]').boundingBox();
+        await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(g.x + 260, g.y + 120, { steps: 10 });
+        await page.mouse.up();
+        await within(page, 'the sweep across the house', page.waitForFunction(() => document.querySelector('[data-arrow]')?.getAttribute('data-arrow') === 'ground'));
+        const heading = async () => {
+          await within(page, 'its heading settled', page.waitForFunction(() => {
+            const m = window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping;
+            const said = /^Heading (\d+)°/.exec(document.querySelector('[data-handle-label]')?.textContent ?? '');
+            return said && m && typeof m === 'object' && m.angle === `${said[1]} deg`;
+          }));
+          return page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.angle);
+        };
+        const first = await heading();
+        // The ground grip, dragged the other way round: the label and what Put on sends say the new heading.
+        const g2 = await page.locator('[data-handle="turn"]').boundingBox();
+        await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(g2.x - 200, g2.y + 140, { steps: 10 });
+        await page.mouse.up();
+        await within(page, 'the heading turned', page.waitForFunction((was) => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping?.angle !== was, first));
+        await heading();
+      }
+      // A route (the site's fence walk): its points numbered; a tap on a strip adds it, Take the last strip off takes it back.
       await page.getByRole('radio', { name: /Route/ }).click();
       // Steps, not pills: points at one place share one pill that reads each step (review 3, S3).
       const points = () => page.evaluate(() => [...document.querySelectorAll('[data-route-steps]')].reduce((n, e) => n + e.getAttribute('data-route-steps').split(',').length, 0));
@@ -5414,7 +5492,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             if (!f) return null;
             const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
             const b = f.getBoundingClientRect();
-            const css = getComputedStyle(f);
+            const css = getComputedStyle(f.querySelector('[role="radio"]'));
             const ring = parseFloat(css.getPropertyValue('--focus-width')) + parseFloat(css.getPropertyValue('--focus-offset'));
             const at = f.getAttribute('data-at').split(',').map(Number);
             const arrow = window.glowstack.house().project([at])[0];
@@ -5424,7 +5502,8 @@ describe('the try-on', { concurrency: 16 }, () => {
               top: b.top - ring - o.top,
               right: o.right - (b.right + ring),
               bottom: o.bottom - (b.bottom + ring),
-              dx: b.left + b.width / 2 - o.left - arrow.x,
+              // Beside its arrow (FX2b, SB35): its near edge by the arrow's point, never across its line.
+              dx: Math.min(Math.abs(b.left - o.left - arrow.x), Math.abs(b.right - o.left - arrow.x)),
               dy: b.top + b.height / 2 - o.top - arrow.y,
               arrow,
               frame: { w: o.width, h: o.height },
@@ -5434,8 +5513,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         const r = JSON.stringify(sw);
         assert.ok(sw.ring > 0, `the focus ring is read: ${r}`);
         assert.ok(sw.left >= 0 && sw.top >= 0 && sw.right >= 0 && sw.bottom >= 0, `the switch is whole inside the picture: ${r}`);
-        assert.ok(Math.abs(sw.dx) <= 48.5 && Math.abs(sw.dy) <= 24.5, `the switch stands by its arrow: ${r}`);
-        assert.equal(await np.locator('[data-handle="flip"]').innerText(), 'Down');
+        assert.ok(sw.dx <= 30 && Math.abs(sw.dy) <= 24.5, `the switch stands by its arrow: ${r}`);
+        assert.equal(await np.locator('[data-handle="flip"] [role="radio"][aria-checked="true"]').innerText(), 'Down');
       } finally {
         await narrow.close();
       }
