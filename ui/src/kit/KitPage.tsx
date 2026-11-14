@@ -14,6 +14,7 @@
 // Under the controls is the token and type specimen (F1b), measured from
 // the rendered page.
 
+import { CalibrateKinds } from '../workshop/calibrate/KitCalibrate.tsx';
 import { Subject } from './subject.ts';
 import { SubjectKinds } from './KitSubjects.tsx';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -45,6 +46,7 @@ import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import type { Setting } from './setting.ts';
 import { Specimen } from '../styles/Specimen.tsx';
+import { HandleKinds } from './KitHandles.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Fed, heard, Section, States } from './KitParts.tsx';
 import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
@@ -583,6 +585,8 @@ function Notes() {
 
 function Overlays() {
   const [did, setDid] = useState<string | null>(null);
+  // Every action the menu ran, in order, for kit.test.mjs (K2f: once per key, never on the key and its click).
+  const [ran, setRan] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   return (
     <Section id="kit-overlays" title="Menus, tips, asking first, a task screen’s top" intro="A menu says what it is on, then its actions; an action that cannot be done says why on its second line. A tip is shown on pointer-over and on keyboard focus, and is never the only place a thing is said.">
@@ -595,7 +599,10 @@ function Overlays() {
             { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },
             { id: 'off', label: 'Take off', icon: 'x', disabled: 'Nothing is on here' },
           ]}
-          onAction={heard((id) => setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.'))}
+          onAction={heard((id) => {
+            setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.');
+            setRan((r) => [...r, id]);
+          })}
         />
         <Tip tip="Lanterns drifting past the far cart gate">
           <Button tone="quiet" size="sm">
@@ -606,7 +613,7 @@ function Overlays() {
           Restore original
         </Button>
       </div>
-      <p className={text.m} aria-live="polite">
+      <p className={text.m} aria-live="polite" data-menu-ran={ran.join(' ')}>
         {did ?? 'Open the menu with the button, or Enter on it; the arrows move and Escape closes it.'}
       </p>
       <ConfirmDialog
@@ -905,8 +912,10 @@ function Kit() {
       <Sheets />
       <Cards />
       <Icons />
+      <HandleKinds />
       <Specimen />
       <SubjectKinds />
+      <CalibrateKinds />
     </main>
   );
 }

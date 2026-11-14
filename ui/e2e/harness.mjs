@@ -216,7 +216,7 @@ export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
  * system's way in; the Schedule's last row reads what it did), which wled()
  * gives by zone; without, they are off. The site's own timed looks are
  * switched off in the copy unless liveSchedule is set: they start by the
- * wall clock. It resolves to { url, stop, … }.
+ * wall clock. It resolves to { url, stop, stopFakes, checkControllers, … }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -341,7 +341,35 @@ export async function startGlowstack(site = SITE, opts = {}) {
       }, ms);
       told.add(check);
     });
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices };
+  // A line in a process's log, by name: resolves once its log holds more lines with text than it did (after), read as
+  // each chunk comes (the log's own listener, registered first, has appended it).
+  const count = (read, text) => read().split(text).length - 1;
+  const logged = (stream, read, text, after) => new Promise((ok) => {
+    const look = () => {
+      if (count(read, text) <= after) return;
+      stream.off('data', look);
+      ok();
+    };
+    stream.on('data', look);
+    look();
+  });
+  // stopFakes stops the fakes the site's flags name --stoppable and resolves once fakewled says each is stopped; then
+  // checkControllers asks Glowstack for a round of its controllers' checks at once (SIGUSR1, which it honours only
+  // with --loopback, as here) and resolves once it says that round is done (WP16 review 1, M5): a test reads a controller
+  // that stopped answering without waiting for the minute's check. Each wait is the caller's to bound (within).
+  const stopFakes = () => {
+    if (!fake) throw new Error('stopFakes: started without fakes');
+    const seen = count(() => fakeLog, 'fake stopped on request');
+    fake.kill('SIGUSR1');
+    return logged(fake.stderr, () => fakeLog, 'fake stopped on request', seen);
+  };
+  const checkControllers = () => {
+    if (!fake) throw new Error('checkControllers: started without fakes (Glowstack honours the ask only with --loopback)');
+    const seen = count(() => log, 'controllers checked now');
+    child.kill('SIGUSR1');
+    return logged(child.stderr, () => log, 'controllers checked now', seen);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers };
 }
 
 /**
@@ -595,12 +623,13 @@ export async function planBlobs(ctx) {
  * pathAborted says whether an error from watch is the abort of a roofline
  * path's request: the studio's handles end the request for a definition a
  * newer one superseded, or for a generation a reload ended (review 4, N1;
- * Handles.tsx, RooflinePath), so an abort of GET travels/path is the
- * page's own doing. Only the abort: the endpoint's error answers are
+ * Handles.tsx, RooflinePath), and a view's path request one another path
+ * or a reload overtook (WP16, workshop/views/usePathView.ts), so an abort
+ * of GET travels/path or views/travel is the page's own doing. Only the abort: the endpoint's error answers are
  * recorded as any other (http 4xx and 5xx lines).
  */
 export function pathAborted(e) {
-  return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/travels\/path\?\S* net::ERR_ABORTED$/.test(e);
+  return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/(?:travels\/path|views\/travel)\?\S* net::ERR_ABORTED$/.test(e);
 }
 
 /** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */
@@ -819,6 +848,9 @@ export async function holdAnswer(page, pattern, { times = 1 } = {}) {
  *   { unsent: true, hold: true }    the request waits, unsent, and fails on release(): the server never sees it, so
  *                                   it is never late there (the window before a command reaches its server: K2b
  *                                   review 1, S2)
+ *   { late: true }                  the request waits, unsent, and goes to the server on release(): the server
+ *                                   sees it after whatever happened meanwhile (a move on its way when another
+ *                                   screen deleted its path: WP16 review 2, R2-M1)
  * Resolves to { arrived, release, stop }, as holdAnswer's.
  */
 export async function commandAnswer(page, name, form, { times = 1 } = {}) {
@@ -953,6 +985,14 @@ async function intercept(page, pattern, form, times) {
   const held = [];
   let releasing = null;
   const handler = async (route) => {
+    if (form.late) {
+      first();
+      // Fetched only on release, then fulfilled with the server's own answer (the harness continues nothing).
+      const go = async () => route.fulfill({ response: await route.fetch() });
+      if (releasing) await go();
+      else held.push(go);
+      return;
+    }
     if (form.unsent && form.hold) {
       first();
       const fail = () => route.abort('failed');

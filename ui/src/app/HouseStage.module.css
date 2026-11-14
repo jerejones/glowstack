@@ -303,7 +303,8 @@
   min-width: 0;
 }
 
-/* A filled picture with an overlay (the Places page, WP18): the overlay's wrapper takes the room the stage would. */
+/* A filled picture with an overlay (the Places page, WP18; Calibrate's locator, WP17): the overlay's wrapper takes the
+   room the stage would. */
 .house[data-fill] .withOverlay {
   flex: 1 1 auto;
   display: flex;

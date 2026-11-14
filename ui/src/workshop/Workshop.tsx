@@ -15,11 +15,15 @@
 import { type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
+import { useWorkshopTopic } from '../api/useTopic.ts';
+import { workshopLine } from './calibrate/cal.ts';
 import { tryNow } from '../api/retry.ts';
 import { setDevice } from '../app/device.ts';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
+import { VIEWS } from '../app/routes.ts';
+import { lastView } from './views/remember.ts';
 import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -39,12 +43,13 @@ export const SAY = {
   now: 'Right now',
   tools: 'Tools',
   views: 'Views',
-  viewsSays: 'Wiring: which controller feeds each strip, on the house',
+  viewsSays: 'Wiring, travel, stretch, measured, places and power, on the house',
   atDesk: 'At a desk',
-  /** The Workshop's desk pages (W6a, W7): what each is, and that it is done at a desk, with no way in that ends nowhere. */
+  /** The Workshop's desk pages (W6a, W7, W6b): what each is, and that it is done at a desk, with no way in that ends nowhere. */
   desk: [
     ['places', 'Places', 'What each part of the house is called, their order, and your groups.'],
     ['cal', 'Schedule', 'Looks that go on and come off by themselves, at a time or at sunset.'],
+    ['travel-route', 'Travel paths', 'The saved ways a pattern travels across the house, and the looks that use each.'],
   ] as const,
   deskSays: 'Open Glowstack on a computer to change these.',
   thisPhone: 'This phone',
@@ -206,6 +211,13 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
   );
 }
 
+/** The Calibrate row (W1's three forms): corners measured and the walk's next strip, or the gaps left, or that everything that can light is measured. Opening it lights nothing. */
+function CalibrateRow() {
+  const cal = useWorkshopTopic('calibration');
+  const site = useSite();
+  return <ListRow name="Calibrate" sub={cal ? workshopLine(cal.session, site) : 'Where each corner of the strips really is'} picture={<Icon name="ruler" />} to="workshop/calibrate" />;
+}
+
 export function Workshop() {
   const { health, now } = useHealth();
   const link = useLink();
@@ -239,7 +251,8 @@ export function Workshop() {
       )}
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.tools}</h2>
-        <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to="workshop/views/wiring" />
+        <CalibrateRow />
+        <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to={`workshop/views/${lastView(VIEWS)}`} />
       </section>
       <section className={styles.section} aria-labelledby="at-desk">
         <h2 id="at-desk" className={cx(text.cap, styles.label)}>{SAY.atDesk}</h2>

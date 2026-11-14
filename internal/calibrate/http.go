@@ -103,13 +103,18 @@ func (m *Manager) Routes(s *httpserver.Server) {
 	}
 	h("GET "+Prefix, func(*http.Request) (State, error) { return m.State(), nil })
 	h("POST "+Prefix+"/start", func(r *http.Request) (State, error) {
+		// The light's generation as the Start arrives, before it can wait
+		// on a call (review 4, M1): a Stop answered meanwhile refuses it.
+		since := m.Ended()
 		var b struct {
 			Target *Target `json:"target"`
 		}
 		if err := decode(r, &b); err != nil {
 			return State{}, err
 		}
-		return as(r).Start(b.Target)
+		op := as(r)
+		op.c.Since = since
+		return op.Start(b.Target)
 	})
 	h("POST "+Prefix+"/end", func(r *http.Request) (State, error) { return as(r).End(), nil })
 	h("POST "+Prefix+"/target", func(r *http.Request) (State, error) {

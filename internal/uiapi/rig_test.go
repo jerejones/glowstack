@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -603,6 +604,16 @@ func (r *rig) dataFile(name string) string { return filepath.Join(r.data, name) 
 type recorder struct {
 	mu   sync.Mutex
 	last map[string][]byte
+	// checks, when a test sets them, are what it reports as the
+	// controllers' checks and traffic (output.HealthReporter); nil, as
+	// with no reporter, by default.
+	checks map[string]output.ControllerHealth
+}
+
+func (s *recorder) Health() map[string]output.ControllerHealth {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.checks)
 }
 
 func (s *recorder) Send(f *output.Frame) error {

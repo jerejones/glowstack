@@ -5,14 +5,15 @@
 package calibrate
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,15 +91,42 @@ type Manager struct {
 	// flash's end and the keep ticker run on them.
 	timers clock.Timers
 
-	mu       sync.Mutex
-	lighting bool
-	target   *Target
-	plan     *plan
-	side     int
-	layers   []string // ids of our layers on the stack, top first
-	seq      int
-	view     app.View // config generation the plan was resolved against
-	message  string   // what the last action did
+	// calls is held by a call for its whole run (Op.run), so calls come
+	// one at a time; mu is held for memory work only. A call that writes
+	// anchors.yaml lets go of mu for the disk (change), so the tick (Keep),
+	// a screen's read (State) and the frame loop never wait on a disk
+	// (decision 25; K1's review, N1). writing is set meanwhile.
+	calls   sync.Mutex
+	mu      sync.Mutex
+	writing bool
+	// litGen goes up each time the light is ended (every Stop, lit or
+	// not; End; the lease), with mu alone: ending the light never waits
+	// on a disk or on a call (review 1, M3). A call whose save was on the disk when it went up
+	// keeps its measurement but neither relights nor undoes the stop
+	// (revoked, with the session as the stop left it in afterStop).
+	litGen uint64
+	// pressed is when each screen last pressed in this session, by its
+	// public id (the part of By.Session before "@"), with its name then,
+	// for display only: who else is on it, for the desk's chip (WP17, N2;
+	// review 5, S2). Not the session's state: no call is judged by it.
+	// Keep lets go of those older than ten minutes and publishes it.
+	pressed map[string]pressedBy
+	// rev is the session's revision as the screens see it (State.Rev):
+	// raised by every call that changes what they show (but Keep going),
+	// by the light ending and by every Stop (lit or not), and by a reload. A press that changes a
+	// measurement names the rev its screen showed (Expect.Rev; review 1,
+	// M4), so a second screen's press on the same view is refused.
+	rev       uint64
+	revoked   bool
+	afterStop session
+	lighting  bool
+	target    *Target
+	plan      *plan
+	side      int
+	layers    []string // ids of our layers on the stack, top first
+	seq       int
+	view      app.View // config generation the plan was resolved against
+	message   string   // what the last action did
 	// previous is the target the last Confirm recorded, so a point that was
 	// just confirmed in the wrong place can be reopened and corrected.
 	previous *Target
@@ -120,6 +148,7 @@ type Manager struct {
 	flash  *flashSpec
 	walk   walkState
 	steps  []*step
+	stepN  uint64 // the newest step's id; ids only go up
 	done   *Done
 	doneN  uint64
 	cache  cache
@@ -130,8 +159,11 @@ type Manager struct {
 
 	lmu       sync.Mutex // guards listeners; never held with mu wanted
 	listeners []func()
-	reloaded  atomic.Bool
-	running   atomic.Bool
+	// wrote is told of each change a screen sees, with mu held: who made
+	// it and what it touched (OnWrite).
+	writes   atomic.Pointer[func(Write)]
+	reloaded atomic.Bool
+	running  atomic.Bool
 }
 
 var managers sync.Map // *app.App → *Manager
@@ -149,7 +181,14 @@ func For(a *app.App) *Manager {
 // New returns a calibration manager for a. The calibration effect must
 // be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
-	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock)}
+	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock), litGen: 1} // litGen never 0, Since's "not asked"
+	// The revision is this boot's (WP17 review 3, N3): it starts at 1 or
+	// more, never 0, which a press uses for "not asked". Starting from
+	// the clock is a convenience, not a fence: a frozen or rolled-back
+	// clock can give a revision a screen saw before a restart. The fence
+	// is the boot: a screen's command made for an earlier start of
+	// Glowstack is refused "restarted" before its revision is read.
+	m.rev = uint64(max(1, a.Clock.Now().UnixMilli()))
 	m.view = a.Current()
 	a.OnReload(func() { m.reloaded.Store(true); m.changed() })
 	return m
@@ -173,6 +212,48 @@ func (m *Manager) OnChange(fn func()) {
 	m.listeners = append(m.listeners, fn)
 }
 
+// Ended is the light's generation: it moves each time the light is ended
+// (every Stop, End, the lease), never 0. A call reads it when it arrives
+// (Call.Since).
+func (m *Manager) Ended() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.litGen
+}
+
+// Write is a change of the session a screen sees, as its marking point
+// saw it (decision 34): who made it, the seq of the screen's command that
+// made it (0 for none), and the things it touched.
+type Write struct {
+	By     journal.By
+	Seq    uint64
+	Things []string
+}
+
+// The things a change of the session touches, as the UI API lists them
+// (Touch.Things; WP17 review 3, N1): the light, ended (a Stop, End, the
+// lease running out); the session, changed by a call; its anchors, read
+// again (a save's reload, or a hand edit's).
+const (
+	ThingLight   = "cal:light"
+	ThingSession = "cal:session"
+	ThingAnchors = "cal:anchors"
+)
+
+// OnWrite sets fn to be told of each change a screen sees, at its
+// marking point: with the session's memory lock held, before any reader
+// can see it, so a listing is never later than the value it describes.
+// fn must not call back into the Manager.
+func (m *Manager) OnWrite(fn func(Write)) { m.writes.Store(&fn) }
+
+// bump raises the revision for a change by by and lists it (mu held).
+func (m *Manager) bump(by journal.By, seq uint64, things ...string) {
+	m.rev++
+	if fn := m.writes.Load(); fn != nil {
+		(*fn)(Write{By: by, Seq: seq, Things: things})
+	}
+}
+
 func (m *Manager) changed() {
 	m.lmu.Lock()
 	fns := slices.Clone(m.listeners)
@@ -190,9 +271,112 @@ type Call struct {
 	By       journal.By
 	Check    func() error
 	Practice bool
+	// Seq is the seq of the screen's command that makes the call (0 for
+	// none): its writes are listed with it (Write.Seq).
+	Seq uint64
+	// Since is the light's generation (Ended) read when the call reached
+	// the server, before it could wait for anything; 0: not asked. A Start
+	// carries it (review 4, M1): the light ended after it arrived refuses
+	// it "changed", whether or not it names a revision.
+	Since uint64
+	// Expect is what the screen showed at the press (decision 19): when it
+	// no longer holds, the call is refused "changed" and does nothing.
+	Expect *Expect
 	// legacy marks the old API: a confirm stays on its target unless it
 	// asks for the next.
 	legacy bool
+}
+
+// Expect is what a screen showed when the person pressed (the build's
+// decision 19): a call that names it is refused "changed", with nothing
+// done, when the session has moved on since. So two screens pressing at
+// once are ordered by the server, each sees the other's step, and nothing
+// is confirmed twice or moved for the wrong point. Every field is
+// optional; the old API names none.
+type Expect struct {
+	// Target is the point shown; the session must still be on it.
+	Target *Target `json:"target,omitempty"`
+	// Light is the light the mark was shown on (from 1); 0: not asked.
+	Light int `json:"light,omitempty"`
+	// Step is the step Undo was shown to take back (State.UndoStep).
+	Step uint64 `json:"step,omitempty"`
+	// Idle: the screen showed the session idle (the warm Start).
+	Idle bool `json:"idle,omitempty"`
+	// Lighting: the screen showed the session lighting (a move of the
+	// ruler from the list).
+	Lighting bool `json:"lighting,omitempty"`
+	// Point is the point shown as a screen keys it (PointOf), when it
+	// names one that way in place of Target.
+	Point string `json:"point,omitempty"`
+	// Rev is the session's revision the screen showed (State.Rev); 0:
+	// not asked.
+	Rev uint64 `json:"rev,omitempty"`
+	// Photo is wall photo mode's scope shown, "strip:shed-eave",
+	// "zone:porch" or "everything:" (a change of its brightness).
+	Photo string `json:"photo,omitempty"`
+}
+
+// PointOf reads a point as a screen keys it (its subject's id, WP17):
+// "kind|run|node|end|from|to|opened from". ok is false for anything else,
+// and for "none".
+func PointOf(key string) (t Target, from string, ok bool) {
+	p := strings.Split(key, "|")
+	if len(p) != 7 || p[0] == "" || p[0] == "none" {
+		return Target{}, "", false
+	}
+	t = Target{Kind: p[0], Run: p[1], Node: p[2], End: p[3], From: p[4], To: p[5]}
+	return t, p[6], true
+}
+
+// expected refuses a call whose screen showed something the session no
+// longer is.
+func (m *Manager) expected(e *Expect) error {
+	if e == nil {
+		return nil
+	}
+	moved := func(now string) error {
+		return refused("changed", "Calibrate moved on before this press arrived (%s); nothing was done", now)
+	}
+	if e.Rev != 0 && e.Rev != m.rev {
+		return moved("another screen or hand changed it since this screen showed it")
+	}
+	if e.Idle && m.lighting {
+		return moved("it is lighting now")
+	}
+	if e.Lighting && !m.lighting {
+		return moved("it is idle now")
+	}
+	want := e.Target
+	if e.Point != "" {
+		t, _, ok := PointOf(e.Point)
+		if !ok {
+			return invalidf("expect.point: %q is not a point", e.Point)
+		}
+		want = &t
+	}
+	if want != nil {
+		if m.target == nil || !sameTarget(*want, *m.target) {
+			return moved("it is on " + m.targetLabel() + " now")
+		}
+	}
+	if e.Light > 0 {
+		if m.plan == nil || m.side >= len(m.plan.cursors) || m.plan.cursors[m.side].Light != e.Light {
+			now := "the mark is elsewhere now"
+			if m.plan != nil && m.side < len(m.plan.cursors) {
+				now = "the mark is on light " + lightText(m.plan.cursors[m.side].Light) + " now"
+			}
+			return moved(now)
+		}
+	}
+	if e.Photo != "" && (m.photo == nil || m.photo.scope+":"+m.photo.id != e.Photo) {
+		return moved("wall photo mode shows something else now")
+	}
+	if e.Step != 0 {
+		if s := m.lastStep(); s == nil || s.id != e.Step {
+			return moved("its last step is another now")
+		}
+	}
+	return nil
 }
 
 // Op is the session as one caller uses it.
@@ -235,6 +419,8 @@ func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
 //     and the screens told.
 func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
+	m.calls.Lock()
+	defer m.calls.Unlock()
 	m.mu.Lock()
 	// What happened before this call, by another writer (a reload
 	// re-resolving the target), is not the call's: the session first
@@ -243,7 +429,7 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	// (review 5, R8), so neither undoes the reload.
 	m.refresh()
 	was, print := m.save(), m.fingerprint()
-	m.checked, m.wrote, m.keep = false, false, false
+	m.checked, m.wrote, m.keep, m.revoked = false, false, false, false
 	defer func() {
 		if p := recover(); p != nil {
 			m.restore(was)
@@ -252,7 +438,14 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		}
 	}()
 	m.wide = o.c.legacy
-	if guarded && !o.c.legacy && forbidden(m.target) {
+	err = m.expected(o.c.Expect)
+	if err == nil && o.c.Since != 0 && o.c.Since != m.litGen {
+		// The light was ended (a Stop, End, the lease) after this call
+		// reached the server (WP17 review 4, M1): a Start that names no
+		// revision is fenced all the same.
+		err = refused("changed", "Calibrate was stopped after this press arrived; nothing was done")
+	}
+	if err == nil && guarded && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
 	}
 	if err == nil {
@@ -274,7 +467,13 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		// call that changed nothing leaves nothing changed: the session
 		// goes back to what it was, so the lights and the lease stay as
 		// they were.
-		m.restore(was)
+		if m.revoked {
+			// The light was ended while this call's save was on the disk:
+			// the session goes back to what the stop left, never to a lit one.
+			m.restore(m.afterStop)
+		} else {
+			m.restore(was)
+		}
 		m.refresh()
 		if err == nil {
 			st = m.state()
@@ -282,7 +481,18 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		m.mu.Unlock()
 		return st, err
 	}
+	if m.revoked {
+		m.idle() // saved, and still stopped: no ruler, no flash
+	}
+	if m.wrote || m.fingerprint() != print {
+		things := []string{ThingSession}
+		if m.revoked {
+			things = append(things, ThingLight)
+		}
+		m.bump(o.c.By, o.c.Seq, things...) // Keep going alone changes nothing a screen shows
+	}
 	m.touched = m.now()
+	m.seen(o.c.By) // a press that changed something: a refused or idle one leaves the session as it was
 	serr := m.sync()
 	st = m.state()
 	st.Changed = true
@@ -350,6 +560,7 @@ func forbidden(t *Target) bool {
 
 // session is what a call can change, to put back when it is refused.
 type session struct {
+	stepN                  uint64
 	lighting, wide         bool
 	target, previous, back *Target
 	plan                   *plan
@@ -368,7 +579,7 @@ type session struct {
 }
 
 func (m *Manager) save() session {
-	s := session{lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
+	s := session{stepN: m.stepN, lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
 		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
 		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
 		view: m.view}
@@ -388,7 +599,7 @@ func (m *Manager) save() session {
 }
 
 func (m *Manager) restore(s session) {
-	m.lighting, m.wide, m.target, m.previous, m.back = s.lighting, s.wide, s.target, s.previous, s.back
+	m.stepN, m.lighting, m.wide, m.target, m.previous, m.back = s.stepN, s.lighting, s.wide, s.target, s.previous, s.back
 	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
 	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
 	// The generation goes back with the plan resolved against it; a
@@ -514,6 +725,18 @@ type State struct {
 	// take back now ("" for nothing).
 	Done *Done  `json:"done,omitempty"`
 	Undo string `json:"undo,omitempty"`
+	// UndoStep names the step Undo would take back now (0 for none), for a
+	// screen's cal.undo to name what it showed (Expect.Step).
+	UndoStep uint64 `json:"undo_step,omitempty"`
+	// Rev is the session's revision (Expect.Rev): it changes with anything
+	// a screen shows but the time left.
+	Rev uint64 `json:"rev"`
+	// Screens are the screens whose press changed this session in the last
+	// ten minutes, oldest first: who else is on it (review 5, S2).
+	Screens []ScreenOn `json:"screens,omitempty"`
+	// Writing is set while a call is saving to anchors.yaml: the session
+	// shown is as it was before that call, until the save is done.
+	Writing bool `json:"writing,omitempty"`
 
 	// Changed is the call's own report, in the state it answers with,
 	// that it changed the calibration's state (decision E6.12). It is not
@@ -626,15 +849,26 @@ func (m *Manager) state() State {
 		st.Done = &d
 	}
 	if s := m.lastStep(); s != nil {
-		st.Undo = s.undoText
+		st.Undo, st.UndoStep = s.undoText, s.id
 	}
+	st.Writing = m.writing
+	st.Rev = m.rev
+	st.Screens = m.screensNow(now)
 	return st
 }
 
 // Start lights the session: at target t, or with t nil at the target it
 // is aimed at, or else at the first step of the walk. It is the one call
 // that turns anything on.
-func (o Op) Start(t *Target) (State, error) {
+func (o Op) Start(t *Target) (State, error) { return o.StartFrom(t, "walk") }
+
+// StartFrom is Start, the target counted as opened from from ("walk",
+// "corner" or "progress", AimOptions.From): a screen's start screen, aimed
+// at a corner in progress by strip, returns there afterwards (WP17).
+func (o Op) StartFrom(t *Target, from string) (State, error) {
+	if from == "" {
+		from = "walk"
+	}
 	m := o.m
 	return o.doFree(func() error {
 		if t == nil && m.target == nil {
@@ -656,7 +890,7 @@ func (o Op) Start(t *Target) (State, error) {
 			if err := o.check(); err != nil {
 				return err
 			}
-			m.setTarget(*t, p, o.origin("walk"))
+			m.setTarget(*t, p, o.origin(from))
 		} else if err := o.check(); err != nil {
 			return err
 		}
@@ -740,21 +974,124 @@ func (m *Manager) setTarget(t Target, p *plan, origin string) {
 // give. The target is kept, aimed; a pass in progress is dropped, keeping
 // every old measurement.
 func (o Op) Stop() (State, error) {
+	// With the session's memory lock alone, never the call lock: a call
+	// may be saving on a slow disk, and the light ends at once all the same
+	// (review 1, M3). Otherwise as every call (Op.run): what the screen
+	// showed and the deadline are checked before anything changes, and a
+	// stop of a session that lights nothing changes nothing.
 	m := o.m
-	return o.doFree(func() error {
-		if err := o.check(); err != nil {
-			return err
+	m.mu.Lock()
+	m.refresh()
+	print, message := m.fingerprint(), m.message
+	err := m.expected(o.c.Expect)
+	if err == nil && o.c.Check != nil {
+		err = o.c.Check()
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return State{}, err
+	}
+	m.idle()
+	m.endPass()
+	if !o.c.legacy && forbidden(m.target) {
+		// The old API's whole-controller target is ended, never kept
+		// for a screen to resume.
+		m.target, m.plan, m.origin, m.back = nil, nil, "", nil
+	}
+	// Every Stop is a barrier for what was pressed before it (review 3,
+	// M1): the generation and the revision move whether or not anything
+	// was lit, so a Start admitted before it and arriving after (it names
+	// the revision its screen showed) is refused "changed", and a call
+	// on the disk does not relight. A Start pressed after it, on the
+	// revision it publishes, starts.
+	m.litGen++
+	m.bump(o.c.By, o.c.Seq, ThingLight)
+	if m.fingerprint() == print {
+		m.message = message
+		st := m.state()
+		st.Changed = true // its revision, for the screens to press on
+		m.mu.Unlock()
+		m.changed()
+		return st, nil
+	}
+	m.message = "stopped; nothing is lit"
+	m.seen(o.c.By) // who else is on it: a Stop that ended a light
+	m.touched = m.now()
+	serr := m.sync()
+	st := m.state()
+	st.Changed = true
+	m.mu.Unlock()
+	m.changed()
+	return st, serr
+}
+
+// ScreenOn is a screen that pressed in the session: its public id (the
+// one a screen knows itself by, SessionReply.Screen), and its name when it
+// pressed, for display.
+type ScreenOn struct {
+	Screen string `json:"screen"`
+	Label  string `json:"label"`
+}
+
+// pressedBy is when a screen last pressed, and its name then.
+type pressedBy struct {
+	label string
+	at    time.Time
+}
+
+// screenID is a screen's public id: the part of its session's key before
+// "@" ("s2@<instance>"), or "" for a source that is not a screen.
+func screenID(by journal.By) string {
+	if by.Kind != journal.KindScreen {
+		return ""
+	}
+	id, _, _ := strings.Cut(by.Session, "@")
+	return id
+}
+
+// seen notes that a screen pressed now (mu held).
+func (m *Manager) seen(by journal.By) {
+	id := screenID(by)
+	if id == "" {
+		return
+	}
+	if m.pressed == nil {
+		m.pressed = map[string]pressedBy{}
+	}
+	m.pressed[id] = pressedBy{label: by.Label, at: m.now()}
+}
+
+// screensNow lists the screens that pressed in the last ten minutes,
+// oldest first (mu held).
+func (m *Manager) screensNow(now time.Time) []ScreenOn {
+	var ids []string
+	for id, p := range m.pressed {
+		if now.Sub(p.at) <= Lease {
+			ids = append(ids, id)
 		}
-		m.idle()
-		m.endPass()
-		if !o.c.legacy && forbidden(m.target) {
-			// The old API's whole-controller target is ended, never kept
-			// for a screen to resume.
-			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
+	}
+	// Oldest first; screens that pressed at the same instant by id, so
+	// the order never depends on the map's (review 5, M1).
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(m.pressed[a].at.Compare(m.pressed[b].at), strings.Compare(a, b)) })
+	var out []ScreenOn
+	for _, id := range ids {
+		out = append(out, ScreenOn{Screen: id, Label: m.pressed[id].label})
+	}
+	return out
+}
+
+// pruneScreens lets go of the screens that pressed more than ten minutes
+// ago, and reports whether one went: the chip's change, published on the
+// server's clock (Keep; review 5, S2). mu held.
+func (m *Manager) pruneScreens(now time.Time) bool {
+	gone := false
+	for id, p := range m.pressed {
+		if now.Sub(p.at) > Lease {
+			delete(m.pressed, id)
+			gone = true
 		}
-		m.message = "stopped; nothing is lit"
-		return nil
-	})
+	}
+	return gone
 }
 
 // Touch is "Keep going": it starts the lease again.
@@ -1168,6 +1505,12 @@ func (o Op) Forget(t *Target) (State, error) {
 			return refused("pass_pending", "%s is being measured again; finish or stop the pass first", m.stripName(m.pass.run))
 		}
 		done := "Used the config's figure for " + m.targetName(tt) + " again"
+		if tt.Kind == KindDead && len(tt.Indices) == 1 {
+			// "That light works after all", from outside the walk (the Strips detail).
+			if r, ok := runAt(v.Layout, tt.Controller, tt.Indices[0]); ok {
+				done = fmt.Sprintf("Light %s on %s works after all", lightText(tt.Indices[0]-dataStart(r)+1), m.stripName(r.ID))
+			}
+		}
 		err := m.saveStep(o, done, func(ms *measurements) error {
 			found := false
 			switch tt.Kind {
@@ -1215,8 +1558,10 @@ func (o Op) Forget(t *Target) (State, error) {
 // below shows again, and the target is let go.
 func (o Op) End() State {
 	m := o.m
-	m.mu.Lock()
+	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
 	m.idle()
+	m.litGen++
+	m.bump(o.c.By, o.c.Seq, ThingLight)
 	m.removeLayers()
 	m.target, m.plan, m.side = nil, nil, 0
 	m.previous, m.pass, m.origin, m.back = nil, nil, "", nil
@@ -1234,8 +1579,12 @@ func (m *Manager) Keep() error {
 	m.mu.Lock()
 	m.refresh()
 	tell := false
+	// The lease ends on time even while a call is saving: ending the
+	// light never waits on a disk (review 1, M3).
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
+		m.litGen++
+		m.bump(journal.Calibration, 0, ThingLight)
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++
 		m.done = &Done{Seq: m.doneN, Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
@@ -1243,6 +1592,9 @@ func (m *Manager) Keep() error {
 	}
 	if m.flash != nil && !m.now().Before(m.flash.until) {
 		m.flash = nil
+	}
+	if m.pruneScreens(m.now()) {
+		tell = true // the desk's chip loses a screen: published now, not at the next change
 	}
 	if !m.lighting && len(m.layers) == 0 {
 		m.mu.Unlock()
@@ -1266,6 +1618,7 @@ func (m *Manager) refresh() {
 	if !m.reloaded.Swap(false) && m.view.Gen == v.Gen {
 		return
 	}
+	m.bump(journal.Reload, 0, ThingAnchors) // a reload (a hand edit, or a save) changes what the screens show
 	m.cache = cache{}
 	if m.target == nil {
 		m.view = v
@@ -1439,11 +1792,21 @@ func (m *Manager) removeLayers() {
 	}
 }
 
-// change applies fn to anchors.yaml's measurements, checks the result
-// loads and solves (in a scratch copy of the data folder), writes it
-// atomically and reloads the config. If the new file wouldn't load, nothing
-// is written and the config errors are returned. check, when set, is asked
-// once everything is checked, just before the write.
+// change applies fn to anchors.yaml's measurements and writes the file
+// as a kept file (decisions 16 and 25): with the data gate held, the
+// config is loaded and solved with the new file in its place, so a file
+// that wouldn't load is never written (its errors are returned); guard
+// (the command's deadline) is asked just before the rename; the file is
+// replaced only if it is still what the published config was read from,
+// so a hand edit a reload has read is in the measurements fn starts from,
+// and one no reload has read is never written over (the call is refused
+// and the file left alone); the new config is then published.
+//
+// The disk work is done with the session's lock (mu) let go, under the
+// call's own (calls): the tick, a screen's read and the frame loop never
+// wait on it (K1's review, N1). Nothing of the session has been changed
+// by the call yet when it gets here, so a reader meanwhile sees the
+// session as it was before the call (with State.Writing set).
 func (m *Manager) change(fn func(*measurements) error, guard func() error) error {
 	v := m.app.Current()
 	if v.Config.DataDir == "" {
@@ -1454,25 +1817,61 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 		return err
 	}
 	data := ms.format(v.Layout)
-	lay, err := check(v.Config.Dir, v.Config.DataDir, data)
+	m.writing = true
+	gen := m.litGen
+	m.mu.Unlock()
+	lay, err := m.write(v, data, guard)
+	m.mu.Lock()
+	m.writing = false
+	if m.litGen != gen {
+		m.revoked, m.afterStop = true, m.save()
+	}
 	if err != nil {
 		return err
 	}
-	if guard != nil {
-		if err := guard(); err != nil {
-			return err
-		}
-	}
 	m.checks = newDensity(v.Layout, lay)
-	if _, err := m.app.WriteDataConfig(config.AnchorsFileName, data); err != nil {
-		return configErr(err)
-	}
 	m.wrote = true
 	// The next refresh resolves the target again on the new layout,
 	// keeping a cursor that was moved where it is.
 	m.reloaded.Store(true)
 	return nil
 }
+
+// write is change's disk work, with the data gate held and the session's
+// lock not held: it returns the layout the write published.
+func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.Layout, error) {
+	h, unlock := m.app.LockData()
+	defer unlock()
+	if hook := writeHook.Load(); hook != nil {
+		(*hook)()
+	}
+	if now := m.app.Current(); now.Gen != v.Gen {
+		// Another reload was published after the call read the config:
+		// the measurements were worked out from the one before it.
+		return nil, refused("changed", "the config was reloaded while this was being saved; nothing was written. Press again")
+	}
+	_, after, err := h.KeepAnchors(journal.Reload, v.Config.AnchorsRead, data, guard)
+	switch {
+	case errors.Is(err, app.ErrKeptChanged):
+		return nil, refused("file_changed", "%s was changed by hand since Glowstack last read it, so nothing was written over it. Reload the config to read it, then press again", config.AnchorsFileName)
+	case err != nil:
+		return nil, configErr(err)
+	}
+	if after != nil {
+		h.Later(func() {
+			m.app.Log.Warn("calibration saved "+config.AnchorsFileName+", but it may not survive a power cut", "err", after)
+		})
+	}
+	return m.app.Current().Layout, nil
+}
+
+// writeHook, when set, is called by write with the data gate held and the
+// session's lock let go (tests: hold a save at the disk).
+var writeHook atomic.Pointer[func()]
+
+// HoldWrites sets (nil clears) the hook a save calls at the disk, with the
+// data gate held: for another package's tests to hold a save there.
+func HoldWrites(fn *func()) { writeHook.Store(fn) }
 
 // newDensity lists the density warnings in after that weren't in before.
 func newDensity(before, after *layout.Layout) []string {
@@ -1485,38 +1884,6 @@ func newDensity(before, after *layout.Layout) []string {
 		}
 	}
 	return out
-}
-
-// check loads the config with anchors.yaml replaced by data, without
-// touching the real data folder, and returns the solved layout.
-func check(configDir, dataDir string, data []byte) (*layout.Layout, error) {
-	tmp, err := os.MkdirTemp("", "glowstack-calibrate-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp)
-	if saved, err := os.ReadFile(filepath.Join(dataDir, config.SavedPresetsFileName)); err == nil {
-		if err := os.WriteFile(filepath.Join(tmp, config.SavedPresetsFileName), saved, 0o644); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("checking %s: %w", config.SavedPresetsFileName, err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, config.AnchorsFileName), data, 0o644); err != nil {
-		return nil, err
-	}
-	cfg, err := config.Load(configDir, tmp)
-	if err != nil {
-		return nil, configErr(err)
-	}
-	lay, err := layout.Build(cfg)
-	if err != nil {
-		return nil, configErr(err)
-	}
-	if _, err := layout.SolveMappings(lay, cfg); err != nil {
-		return nil, configErr(err)
-	}
-	return lay, nil
 }
 
 // configErr reports config errors as a 422 that names what's wrong. The

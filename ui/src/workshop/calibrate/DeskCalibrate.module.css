@@ -1,0 +1,124 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Calibrate at a desk (d-calibrate): the Workshop's pages at the left, the
+ * locator large with progress by strip under it, and the panel at the
+ * right, which keeps its width under 1280 px while the locator gives way. */
+
+.frame {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: var(--space-20);
+  min-height: 100%;
+  padding: var(--space-20) var(--space-16) var(--space-24);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-20);
+}
+
+.kicker {
+  color: var(--t2);
+}
+
+.title,
+.panelTitle {
+  color: var(--t1);
+}
+
+.lead {
+  color: var(--t2);
+}
+
+/* Who else is on it (d-calibrate's chip at the top right): there only when another screen pressed in the session. */
+.chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--h-btn-sm);
+  padding: 0 var(--space-12);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: var(--space-16);
+  align-items: start;
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.locatorBox {
+  display: flex;
+  height: clamp(320px, 52vh, 560px);
+}
+
+.locatorBox > * {
+  flex: 1 1 auto;
+}
+
+.progressBox {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  padding: var(--space-16) var(--space-20);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.panel {
+  position: sticky;
+  top: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  min-width: 0;
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-20);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--space-20);
+  border-top: 1px solid var(--line);
+}
+
+.foot > * {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 1279px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}

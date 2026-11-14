@@ -44,6 +44,25 @@ export function feet(m: number): string {
   return rest ? `${ft} ft ${rest} in` : `${ft} ft`;
 }
 
+/**
+ * homeFigure and homeLength say a length measured along a path (a distance, a range's end, a lap, a gap) in the
+ * home unit with one decimal ("84.3 ft", or "25.7 m" were the home unit meters), the start, exactly 0, as "0 ft";
+ * homeFigure without the unit, for the first end of a range ("84.3 to 106.3 ft"). Stored values stay in meters
+ * (WP16, through HOME_UNIT as every length is, FX1 D15).
+ */
+export function homeFigure(m: number): string {
+  const v = HOME_UNIT === 'ft' ? m / FT : m;
+  if (Math.abs(v) < 0.05) return '0';
+  return (Math.round(v * 10) / 10).toFixed(1);
+}
+export function homeLength(m: number): string {
+  return `${homeFigure(m)} ${HOME_UNIT === 'ft' ? 'ft' : 'm'}`;
+}
+/** homeWhole is a length in the home unit, whole ("12 ft"): a histogram's share of a path. */
+export function homeWhole(m: number): string {
+  return `${Math.round(HOME_UNIT === 'ft' ? m / FT : m).toLocaleString('en-US')} ${HOME_UNIT === 'ft' ? 'ft' : 'm'}`;
+}
+
 /** lights says a count of lights: "1 light", "180 lights". */
 export function lights(n: number): string {
   const v = Math.round(n);

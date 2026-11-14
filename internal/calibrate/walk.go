@@ -510,6 +510,23 @@ type StripProgress struct {
 	// End is its far end: the light it ends at now, the config's, and
 	// whether it was measured.
 	End EndInfo `json:"end"`
+	// Out are the lights calibration recorded as out on it, for "That
+	// light works after all" outside the walk (the Strips detail; WP17).
+	// At most maxOut, the first along it; OutMore says how many more
+	// there are (review 5, N1), so the list never stops without a word.
+	Out     []OutLight `json:"out,omitempty"`
+	OutMore int        `json:"out_more,omitempty"`
+}
+
+// maxOut is how many of a strip's lights recorded as out are listed.
+const maxOut = 20
+
+// OutLight is a light calibration recorded as out: its number along the
+// strip, from 1, and its controller and index.
+type OutLight struct {
+	Light      int    `json:"light"`
+	Controller string `json:"controller"`
+	Index      int    `json:"index"`
 }
 
 // EndInfo is a strip's far end.
@@ -537,6 +554,22 @@ func (m *Manager) stripProgress() []StripProgress {
 		s.End = EndInfo{End: end, Light: last, Config: configLights(r), Source: "config"}
 		if endMeasured(cfg, r.ID, end) {
 			s.End.Source = config.SourceMeasured
+		}
+		if r.Controller >= 0 && r.Controller < len(l.Controllers) {
+			ctl := l.Controllers[r.Controller].ID
+			lo, hi := min(r.First, r.Last), max(r.First, r.Last)
+			for _, d := range cfg.MeasuredDead {
+				if d.Controller != ctl {
+					continue
+				}
+				for idx := max(lo, d.Indices[0]); idx <= min(hi, d.Indices[1]); idx++ {
+					if len(s.Out) == maxOut {
+						s.OutMore++
+						continue
+					}
+					s.Out = append(s.Out, OutLight{Light: idx - dataStart(r) + 1, Controller: ctl, Index: idx})
+				}
+			}
 		}
 		switch {
 		case !s.Lights:
@@ -603,4 +636,18 @@ func (m *Manager) configGap(from, to string, now float64) float64 {
 		}
 	}
 	return now
+}
+
+// runAt is the run of controller (by id) that holds controller index idx.
+func runAt(l *layout.Layout, controller string, idx int) (*layout.Run, bool) {
+	for i := range l.Runs {
+		r := &l.Runs[i]
+		if r.Controller < 0 || r.Controller >= len(l.Controllers) || l.Controllers[r.Controller].ID != controller {
+			continue
+		}
+		if idx >= min(r.First, r.Last) && idx <= max(r.First, r.Last) {
+			return r, true
+		}
+	}
+	return nil, false
 }

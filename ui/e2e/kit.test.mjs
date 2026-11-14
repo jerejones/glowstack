@@ -1851,6 +1851,142 @@ describe('the controls kit', () => {
     }
   });
 
+  // K2f: a kit Menu's action from the keys. React Aria's line clicks itself on Enter's or Space's down (a script's
+  // click), which the guard refuses; the kit takes the key's own down, on the line it went down on (Overlays.tsx,
+  // Menu). Positive and negative, as WP18c's review asked (M1, N2): once per key, never on the key and its click;
+  // nothing on a repeat, under a held key on a new instance, on an unavailable menu, for an unrelated key or target,
+  // or for a script's click after the key or with none.
+  test('K2f: a menu line chosen by Enter or Space acts once; a repeat, an unrelated key, a later click, an inert or new menu, a bare script click do nothing', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const part = page.locator('[data-k2f-menu]');
+      await part.scrollIntoViewIfNeeded();
+      const opener = part.getByRole('button', { name: 'Keys for the lantern' });
+      const menu = page.getByRole('menu', { name: 'Keys for the lantern' });
+      const line = (name) => menu.getByRole('menuitem', { name });
+      const ran = () => page.evaluate(() => [...(window.__k2fRan ?? [])]);
+      const clear = () => page.evaluate(() => { window.__k2fRan = []; });
+      const opened = async () => {
+        await opener.focus();
+        await page.keyboard.press('Enter');
+        await within(page, 'the menu open, its first line focused', menu.waitFor());
+        await within(page, 'its first line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
+      };
+      const closed = () => within(page, 'the menu closed', menu.waitFor({ state: 'detached' }));
+      // The menu's guard, as committed: inertness takes effect at the commit (decision 34), so a key is sent only once the
+      // guard says what the case needs (K2f review 1, M1: an Enter before the disabled render commits rightly acts).
+      const guard = part.locator(':scope > [data-guard]');
+      const inertNow = (on) => within(page, on ? "the menu's guard committed inert" : "the menu's guard committed able", page.waitForFunction((on) => {
+        const g = document.querySelector('[data-k2f-menu] > [data-guard]');
+        return !!g && g.hasAttribute('data-inert') === on;
+      }, on));
+      // A task the page runs after the key's whole dispatch: what it did by then is all it did.
+      const settled = () => page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
+
+      // Enter on the first line, Space on the second: each acts once, closes the menu and gives focus back.
+      await opened();
+      await page.keyboard.press('Enter');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one'], 'Enter: its line, once');
+      await within(page, 'focus back on its button', page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Keys for the lantern'));
+      await opened();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press(' ');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one', 'two'], 'Space: its line, once (not on its down and again on its up or click)');
+
+      // A line that cannot be done is off the arrows' path, so no key lands on it; and a keydown a script dispatches
+      // on a line is no one's.
+      await clear();
+      await opened();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      assert.notEqual(await page.evaluate(() => document.activeElement?.textContent ?? ''), 'Not nowIt cannot be done here', 'the arrows skip a disabled line');
+      await page.evaluate(() => {
+        for (const key of ['Enter', ' ']) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      });
+      await settled();
+      assert.deepEqual(await ran(), [], "a script's keydown on a line");
+
+      // An unrelated key's listener clicking a line, and Enter's own listener clicking another: a script's clicks.
+      await line(/First action/).focus();
+      await page.evaluate(() => {
+        const two = [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Second action/.test(e.textContent ?? ''));
+        window.__k2fUnrelated = (e) => { if (e.key === 'x' || e.key === 'Enter') two?.click(); };
+        document.addEventListener('keydown', window.__k2fUnrelated, true);
+      });
+      await page.keyboard.press('x');
+      await settled();
+      assert.deepEqual(await ran(), [], 'an unrelated key whose listener clicks a line grants nothing');
+      await page.keyboard.press('Enter');
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['one'], "Enter acts on the line it went down on, and its listener's click on another is refused");
+      await page.evaluate(() => document.removeEventListener('keydown', window.__k2fUnrelated, true));
+
+      // A key whose propagation a component stops, then a click after its dispatch; and a bare script click.
+      await clear();
+      await opened();
+      await page.evaluate(() => {
+        const one = document.activeElement;
+        one.addEventListener('keydown', (e) => e.stopPropagation(), { once: true });
+      });
+      await page.keyboard.down('ArrowDown');
+      await settled();
+      await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /First action/.test(e.textContent ?? ''))?.click());
+      await page.keyboard.up('ArrowDown');
+      await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Second action/.test(e.textContent ?? ''))?.click());
+      await settled();
+      assert.deepEqual(await ran(), [], 'a click after a stopped key, while it is held, and a script click with no key: refused');
+      assert.equal(await menu.count(), 1, 'and the menu is still open');
+
+      // Unavailable while open: its lines' keys do nothing, once the menu's guard has committed it inert.
+      await page.evaluate(() => window.__k2fOff(true));
+      await inertNow(true);
+      await line(/First action/).focus();
+      await page.keyboard.press('Enter');
+      await settled();
+      assert.deepEqual(await ran(), [], 'an unavailable menu');
+      await page.evaluate(() => window.__k2fOff(false));
+      await inertNow(false);
+      await page.keyboard.press('Escape');
+      await closed();
+
+      // A held Enter: its down opens the menu on its button; its repeats land on a line, then on a new instance's.
+      await clear();
+      await opener.focus();
+      await page.keyboard.down('Enter');
+      await within(page, 'the menu open under the held key', menu.waitFor());
+      await within(page, 'a line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
+      await page.keyboard.down('Enter'); // a repeat, on the line
+      await page.keyboard.down('Enter');
+      // Drawn again: the old instance's guard gone from the page, a new one there, before the next repeat.
+      const old = await guard.elementHandle();
+      await page.evaluate(() => window.__k2fRemount());
+      await within(page, 'the old menu gone and a new one drawn', page.waitForFunction((was) => {
+        const now = document.querySelector('[data-k2f-menu] > [data-guard]');
+        return !was.isConnected && !!now && now !== was;
+      }, old));
+      await old.dispose();
+      await page.keyboard.down('Enter'); // a repeat, after the menu is drawn again
+      await page.keyboard.up('Enter');
+      await settled();
+      assert.deepEqual(await ran(), [], 'a repeat, and a repeat on the new instance, send nothing');
+
+      // A pointer's click on a line acts once, as before.
+      await opener.click();
+      await within(page, 'the menu open by the pointer', menu.waitFor());
+      await line(/Second action/).click();
+      await closed();
+      await settled();
+      assert.deepEqual(await ran(), ['two'], "a pointer's click: once");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
   // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
   // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes
@@ -2089,6 +2225,30 @@ describe('the controls kit', () => {
       const forced = await sent();
       assert.ok(!forced[0].includes('#00ff00') && forced[0].includes('#ff0000') && forced[0].includes('#0000ff'), `the fresh Remove removes the row shown (Green): ${JSON.stringify(forced)}`);
       assert.deepEqual(seen.errors, [], 'no error on the page');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // Calibrate's parts on /kit say what the screens say (WP17 review 5, S5): the answer on a light recorded as out is
+  // "That light works after all" for light 140, its sample corner's, and no sample names light 0 (a fixture with no
+  // cursor named); the answers and tiles show their error; nothing there sends a command.
+  test('Calibrate on /kit: the answers name the sample corner\'s light, the error states are drawn, nothing is sent', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const sentNow = [];
+      page.on('request', (r) => r.url().includes('/api/ui/v1/do/') && sentNow.push(r.url()));
+      const cal = page.locator('section[aria-labelledby="kit-calibrate"]');
+      await within(page, 'Calibrate on /kit', cal.waitFor());
+      await cal.scrollIntoViewIfNeeded();
+      const words = await cal.innerText();
+      assert.match(words, /That light works after all/, 'the answer on a light recorded as out');
+      assert.match(words, /Takes back the record that light 140 is out/, 'it names the sample corner\'s light');
+      assert.match(words, /Records light 140 as out/, 'the answer that records it names the same light');
+      assert.doesNotMatch(words, /light 0\b/, 'no sample names light 0');
+      assert.match(words, /Calibrate moved on before this press arrived; nothing was done\./, 'an answer\'s error');
+      assert.match(words, /Lost touch with Glowstack, so the ruler didn.t move\./, 'a tile\'s error');
+      assert.deepEqual(sentNow, [], 'Calibrate on /kit sends nothing');
     } finally {
       await ctx.close();
     }

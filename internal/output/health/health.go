@@ -162,6 +162,43 @@ type Monitor struct {
 	status map[string]*Status
 	cfgs   map[string]*Cfg // read since the last reboot; nil = read it next time
 	kick   chan struct{}
+	// asked are CheckNow's waiters for the next round to start: each is
+	// closed when that round is done.
+	asked []chan struct{}
+
+	// ticks, in a test, is the schedule Run waits on in place of a
+	// time.Ticker of the interval (the test sends each tick); checked is
+	// told after each round of checks.
+	ticks   func(d time.Duration) (<-chan time.Time, func())
+	checked func()
+}
+
+// kicker is the channel that asks Run for a round of checks now.
+func (m *Monitor) kicker() chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.kick == nil {
+		m.kick = make(chan struct{}, 1)
+	}
+	return m.kick
+}
+
+// CheckNow asks Run for a round of checks at once, outside its schedule
+// (one at most waits: a second ask before it runs is the same round),
+// and returns a channel closed when a round begun after the ask is done,
+// its results in Status. The test servers' seam (cmd/glowstack, SIGUSR1
+// with --loopback): a controller stopped by the harness is found not
+// answering without the minute's wait.
+func (m *Monitor) CheckNow() <-chan struct{} {
+	done := make(chan struct{})
+	m.mu.Lock()
+	m.asked = append(m.asked, done)
+	m.mu.Unlock()
+	select {
+	case m.kicker() <- struct{}{}:
+	default:
+	}
+	return done
 }
 
 // SetTargets replaces the controllers to check, for a config reload.
@@ -177,13 +214,9 @@ func (m *Monitor) SetTargets(ts []Target) {
 		}
 	}
 	m.Targets = slices.Clone(ts)
-	if m.kick == nil {
-		m.kick = make(chan struct{}, 1)
-	}
-	kick := m.kick
 	m.mu.Unlock()
 	select {
-	case kick <- struct{}{}:
+	case m.kicker() <- struct{}{}:
 	default:
 	}
 }
@@ -195,20 +228,33 @@ func (m *Monitor) Run(ctx context.Context) error {
 	if interval <= 0 {
 		interval = DefaultInterval
 	}
-	m.mu.Lock()
-	if m.kick == nil {
-		m.kick = make(chan struct{}, 1)
+	kick := m.kicker()
+	ticks := m.ticks
+	if ticks == nil {
+		ticks = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTicker(d)
+			return t.C, t.Stop
+		}
 	}
-	kick := m.kick
-	m.mu.Unlock()
-	t := time.NewTicker(interval)
-	defer t.Stop()
+	tick, stop := ticks(interval)
+	defer stop()
 	for {
+		// The asks made before this round are answered by it; one made during it, by the next (its kick waits).
+		m.mu.Lock()
+		asked := m.asked
+		m.asked = nil
+		m.mu.Unlock()
 		m.Check(ctx)
+		for _, a := range asked {
+			close(a)
+		}
+		if m.checked != nil {
+			m.checked()
+		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-tick:
 		case <-kick:
 		}
 	}

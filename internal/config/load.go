@@ -93,6 +93,10 @@ type Config struct {
 	SavedShowsRead []byte
 	SavedShowsErr  error
 	Anchors        []AnchorOverride // anchors.yaml from the data dir
+	// AnchorsRead is anchors.yaml's bytes as Load read them (nil: there
+	// was no file), so calibration's write can tell that the file changed
+	// on disk since (decisions 16 and 25).
+	AnchorsRead []byte
 	// The rest of anchors.yaml. Load has already applied them to Layout
 	// (see measured.go); they're kept so calibration can rewrite the file.
 	Ends         []EndOverride
@@ -173,7 +177,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 	load(dir, MappingsFileName, false, &mappings)
 	load(dir, PalettesFileName, false, &palettes)
 	load(dir, PresetsFileName, false, &presets)
-	load(dataDir, AnchorsFileName, false, &anchors)
+	anchorsRead := load(dataDir, AnchorsFileName, false, &anchors)
 	savedRead := load(dataDir, SavedPresetsFileName, false, &saved)
 	if len(errs) > 0 {
 		return nil, errs
@@ -191,7 +195,7 @@ func LoadOver(dir, dataDir string, over map[string][]byte) (*Config, error) {
 		c.SavedPresetsRead = savedRead
 	}
 	c.Shows = presets.Shows
-	c.Anchors = anchors.Anchors
+	c.Anchors, c.AnchorsRead = anchors.Anchors, anchorsRead
 	c.Ends, c.Gaps, c.MeasuredDead = anchors.Ends, anchors.Gaps, anchors.Dead
 	c.loadPlaces()
 	c.loadSavedShows()
