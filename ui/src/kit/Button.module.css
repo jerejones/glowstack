@@ -42,7 +42,7 @@
   z-index: -1;
   border-radius: inherit;
   background: var(--over, transparent);
-  opacity: 0;
+  opacity: 0; /* not text: the pointer-over fill under the words, none at rest */
   pointer-events: none;
   transition: opacity var(--dur-step);
 }
@@ -275,7 +275,7 @@
 }
 
 .btn[data-disabled]::before {
-  opacity: 0;
+  opacity: 0; /* not text: no pointer-over fill on a disabled button */
   transition: none;
 }
 
