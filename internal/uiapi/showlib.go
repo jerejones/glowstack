@@ -252,6 +252,10 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		names[i] = showName(withID(specs[i], key))
 	}
 	if len(keys) == 0 {
+		// Nothing to write, and the save's mark all the same: a change of
+		// the show pressed before it is skipped (decision 32, item 3;
+		// WP19b review 1, M5).
+		x.mark(showMark(c.Show))
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "There are no changes to save"}, nil
 	}
 	change := app.ShowChange{What: journal.SaveShow}
@@ -292,6 +296,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		lib := showsByID(u.app.Current().Config.ShowsInEffect())
 		next := ed.with("", nil, nil)
 		next.steps = slices.Clone(ed.steps)
+		x.mark(showMark(c.Show)) // the named show, written or not
 		for i, key := range keys {
 			id := now[i].ID
 			x.mark(showMark(key))

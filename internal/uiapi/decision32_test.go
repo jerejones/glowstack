@@ -736,3 +736,43 @@ func TestD32AParentOfADraftIsPublishedAsThisScreenDrawsIt(t *testing.T) {
 		t.Fatal("B was sent A's view")
 	}
 }
+
+// WP19b review 1, M5: a save records the named show's mark whatever it
+// writes: with no draft, with a draft that has no changes (a clean
+// checkpoint), and with the named show unchanged and a show inside it
+// changed; a refused save records none.
+func TestD32ASaveMarksTheNamedShowWhateverItWrites(t *testing.T) {
+	t.Parallel()
+	for _, c := range []string{"no draft", "a clean checkpoint", "an unchanged outer show"} {
+		t.Run(c, func(t *testing.T) {
+			t.Parallel()
+			r, _, sc := d32(t)
+			show := "evening"
+			switch c {
+			case "a clean checkpoint":
+				sc.do("show.set", "", sc.of(show, map[string]any{"speed": 2.0})).must(t)
+				sc.do("show.save", "", sc.saving(show, "")).must(t)
+			case "an unchanged outer show":
+				var inner string
+				inner, show = innerOuter(t, sc)
+				sc.do("show.discard", "", map[string]any{"show": show, "expect": sc.shownOf(show)}).must(t)
+				sc.do("show.set", "", sc.of(inner, map[string]any{"speed": 3.0})).must(t)
+			}
+			fields := sc.of(show, map[string]any{"name": "Older"})
+			before := sc.req("")
+			// A refused save first: it records nothing.
+			stale := sc.saving(show, "")
+			stale["expect"] = []map[string]any{{"show": "nothing", "version": "x", "saved": ""}}
+			mark := markOf(sc, show)
+			sc.do("show.save", "", stale).refused(t, "changed")
+			if markOf(sc, show) != mark {
+				t.Fatal("a refused save recorded a mark")
+			}
+			sc.do("show.save", "", sc.saving(show, "")).must(t)
+			was := sc.draft(show)
+			if a := r.send("show.set", before, fields).must(t); !a.Skipped || sc.draft(show) != was {
+				t.Fatalf("%s: a change pressed before the save: %+v", c, a)
+			}
+		})
+	}
+}
