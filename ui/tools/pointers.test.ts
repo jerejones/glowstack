@@ -78,3 +78,27 @@ export function Grip({ claim }: { claim: (e: unknown, s: unknown) => boolean }) 
   };
   assert.equal(check(files, { 'src/house/o.ts': 'orbit' }), '');
 });
+
+test("review 6, M2: what the rule cannot read fails, each with an old candidate's handler in it", () => {
+  // The review's two forms: an event named by a variable, and a DOM handler property.
+  const named = `import { act } from '../api/client.ts';
+export function useGrip(el: Element) {
+  let at: number | null = null;
+  const event = 'pointermove';
+  el.addEventListener(event, (e) => { if (at !== null) act('look.change', { at }); });
+}`;
+  assert.match(check({ 'src/kit/grip.ts': named }), /addEventListener with an event named by an expression/);
+  const property = `export function useGrip(el: HTMLElement, onEnd: (x: number) => void) {
+  let at: number | null = null;
+  el.onpointerup = (e) => { if (at !== null) onEnd(e.clientX); at = null; };
+}`;
+  assert.match(check({ 'src/kit/grip.ts': property }), /onpointerup = …/);
+  assert.match(check({ 'src/kit/grip.ts': "export function f(w: Window) { w.onblur = () => {}; }" }), /onblur = …/);
+  assert.match(check({ 'src/kit/grip.ts': "export function f(el: HTMLElement) { el['onpointercancel'] = () => {}; }" }), /onpointercancel = …/);
+  assert.match(check({ 'src/kit/grip.ts': "export function f(el: HTMLElement, k: string) { (el as any)[k] = () => {}; }" }), /a property named by an expression = …/);
+  assert.match(check({ 'src/kit/grip.ts': "export function useGrip(k: string) { return { [k]: () => {} }; }" }), /a function under a computed property name/);
+  assert.match(check({ 'src/kit/grip.ts': "export function f(el: Element, n: string) { el.setAttribute(n, 'x'); }" }), /setAttribute\(a name this rule cannot read\)/);
+  assert.match(check({ 'src/kit/grip.ts': "export function f(el: Element) { el.setAttribute('onpointerup', 'go()'); }" }), /setAttribute\('onpointerup'\)/);
+  // The owner's own file reads as it must.
+  assert.equal(check({ 'src/kit/press.ts': "export function own(d: EventTarget) { const ev = 'pointerup'; d.addEventListener(ev, () => {}); }" }), '');
+});

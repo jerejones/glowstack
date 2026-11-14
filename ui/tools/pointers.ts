@@ -27,6 +27,18 @@
 //   (3) The adapter a claim names comes from a module that imports
 //       nothing from React and nothing that sends, and calls no listener
 //       and no timer: an adapter is a reducer (its state is the press's).
+//   (4) What the rule cannot read fails (review 6, M2), outside the
+//       owner's files and the views: an addEventListener whose event name
+//       is not a literal; an assignment to an on… property of a pointer
+//       event or of blur (el.onpointerup = …), in any spelling, or to a
+//       property named by an expression with a function on its right; an
+//       object property whose name is computed and whose value is a
+//       function; a setAttribute of an on… name, or of a name that is not
+//       a literal. A spread of props onto an element carries only
+//       properties written somewhere as properties, and each of those is
+//       read where it is written (an attribute, an object property, an
+//       assignment, a computed name): so a spread cannot bring a handler
+//       the rule has not seen.
 //
 // What it cannot check: that an adapter's reducer is right, or that a
 // claim gives the right settings. Those are the owner's table
@@ -53,6 +65,8 @@ const K = SyntaxKind;
 const LATER = /^on(PointerMove|PointerUp|PointerCancel|LostPointerCapture)(Capture)?$/;
 const DOWN = /^onPointerDown(Capture)?$/;
 const LATER_EVENTS = new Set(['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur']);
+/** An on… property of a pointer event or of blur, as the DOM spells it (el.onpointerup), in any case. */
+const ON_PROPERTY = /^on(pointer\w*|lostpointercapture|gotpointercapture|blur)$/i;
 const SENDERS = /(^|\/)(api\/(client|sender|live)|app\/useLive)(\.tsx?)?$/;
 
 /** The name an attribute or a property is given. */
@@ -188,6 +202,20 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       at(t, n, `${what}: a pointer's later events and the window's blur are the press's (src/kit/press.ts, decision 29): claim the pointer at its pointerdown and let the owner deliver the rest`);
     };
     for (const n of t.all) {
+      // (4) an object property named by an expression, with a function for its value
+      if (n.kind === K.PropertyAssignment && field(n, 'name')?.kind === K.ComputedPropertyName && !ownerFile && !viewFile && isFunction(unwrap(field(n, 'initializer')))) {
+        const key = str(unwrap(field(field(n, 'name'), 'expression')));
+        if (key === null) at(t, n, 'a function under a computed property name this rule cannot read: name a handler as a property (decision 29), so the rule can see what it is');
+      }
+      // (4) an assignment to an on… property (el.onpointerup = …), or to a property named by an expression
+      if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken && !ownerFile && !viewFile) {
+        const left = unwrap(field(n, 'left'));
+        if (left?.kind === K.PropertyAccessExpression && ON_PROPERTY.test(idText(field(left, 'name')) ?? '')) at(t, n, `${idText(field(left, 'name'))} = …: a pointer's events and the window's blur are the press's (src/kit/press.ts, decision 29), and a control claims at its onPointerDown`);
+        if (left?.kind === K.ElementAccessExpression) {
+          const key = str(unwrap(field(left, 'argumentExpression')));
+          if (key !== null ? ON_PROPERTY.test(key) : isFunction(unwrap(field(n, 'right')))) at(t, n, `${key ?? 'a property named by an expression'} = …: this rule cannot read which event it handles, or it is a pointer's or blur's (decision 29)`);
+        }
+      }
       // (1) and (2), as attributes and object properties
       if (n.kind === K.JsxAttribute || isProp(n)) {
         const name = nameOf(n) ?? '';
@@ -201,11 +229,18 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       // (1) and (2), as listeners
       if (name === 'addEventListener') {
         const ev = str(list(n, 'arguments')[0]);
-        if (ev && LATER_EVENTS.has(ev)) outside(n, `addEventListener('${ev}')`);
+        if (ev === null && !ownerFile && !viewFile) at(t, n, 'addEventListener with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)');
+        else if (ev && LATER_EVENTS.has(ev)) outside(n, `addEventListener('${ev}')`);
         else if (ev === 'pointerdown' && !ownerFile) {
           if (viewFile) usedViews.add(t.file);
           else at(t, n, "addEventListener('pointerdown'): a control's pointerdown is its onPointerDown, which claims the press (decision 29)");
         }
+        continue;
+      }
+      // (4) a handler set as an attribute
+      if (name === 'setAttribute' && !ownerFile && !viewFile) {
+        const attr = str(list(n, 'arguments')[0]);
+        if (attr === null || /^on/i.test(attr)) at(t, n, `setAttribute(${attr === null ? 'a name this rule cannot read' : `'${attr}'`}): a handler is not set as an attribute; a pointer's events are the press's (decision 29)`);
         continue;
       }
       // (3) the adapter a claim names
