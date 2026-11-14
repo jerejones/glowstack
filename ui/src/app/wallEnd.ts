@@ -7,7 +7,8 @@
 // pm", the site's date, the zone, a skipped time moved), and the screen
 // says those, formatting nothing in its own zone: the time field holds the
 // same reading it sends back, so confirming an unchanged field keeps the
-// moment. When the phone's zone is not the house's, or the house's zone
+// house's clock reading ("23:30"); the server resolves its next occurrence
+// as it answers, which is tomorrow's once its clock has passed it. When the phone's zone is not the house's, or the house's zone
 // is not named (the server's own, unnamed), the words say "house time".
 // Which day it falls on is worked out again from the server's clock
 // (api/serverClock.ts) in the site's zone, so "tomorrow" becomes "today" at

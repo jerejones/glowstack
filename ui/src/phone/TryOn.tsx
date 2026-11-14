@@ -140,7 +140,8 @@ export function TimeRows({ item }: { item?: string | undefined }) {
   if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
   if (sheet.kind === 'none') return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
   const { look, chosen } = sheet;
-  // The field holds the house's reading of the end, the same it sends back: confirming it unchanged keeps the moment.
+  // The field holds the house's reading of the end, the same it sends back: confirming it unchanged keeps that clock
+  // reading, and the server resolves its next occurrence as it answers (tomorrow's once its clock has passed it).
   const shownAt = at ?? look.ends?.clock ?? '';
   // Another zone than the house's, or the house's not named: the field's time is said to be the house's.
   const elsewhere = houseTime(look.ends ?? { zone: siteZone ?? '' }, phoneZone());
