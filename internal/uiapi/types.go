@@ -681,8 +681,11 @@ type Topics struct {
 // decision E5.1), and a state message's topics then hold it beside
 // Topics' own.
 type WorkshopTopics struct {
-	Health   *Health        `json:"health,omitempty"`
-	Schedule *ScheduleTopic `json:"schedule,omitempty"`
+	Health *Health `json:"health,omitempty"`
+	// Calibration is the calibration topic (E6): the Wiring view's card
+	// reads a strip's corners from it (WP15 review 1, S5).
+	Calibration *CalibrationTopic `json:"calibration,omitempty"`
+	Schedule    *ScheduleTopic    `json:"schedule,omitempty"`
 }
 
 // Health is the health topic (slice E5): what needs the owner, each

@@ -417,7 +417,9 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         value: { text: `${n(c.frames!.fps)} a second`, held: false, then: false },
         lines: [
           { label: 'The most it takes', value: c.frames!.max > 0 ? `${n(c.frames!.max)} frames a second` : 'Not set in the config' },
-          { label: 'Replaced before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
+          // The engine counts late frames for the house, not by controller (review 1, S5): said, not stood in for.
+          { label: 'Late frames this hour', value: 'Not measured for one controller' },
+          { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
         ],
         controller: c,
       }));

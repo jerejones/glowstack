@@ -146,6 +146,11 @@ test('each detail: rows, order, figure, key, last row', () => {
 
   const f = detail('frames', HEALTH, SITE, NOW);
   assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second'], ['shed-high', '20 a second']]);
+  assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value]), [
+    ['The most it takes', '40 frames a second'],
+    ['Late frames this hour', 'Not measured for one controller'],
+    ['Replaced by a newer one before sending', '3 since Glowstack started'],
+  ], 'review 1, S5: the asked figure is said not measured, never stood in for');
 
   const p = detail('power', HEALTH, SITE, NOW);
   assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');

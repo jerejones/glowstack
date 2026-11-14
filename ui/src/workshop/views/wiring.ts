@@ -21,7 +21,7 @@
 //
 // Nothing here changes the lights: a pick in a view chooses what to show.
 
-import type { Health as WireHealth, HouseLook, Site } from '../../api/types.gen.ts';
+import type { HouseLook, Site } from '../../api/types.gen.ts';
 import type { Ink } from '../../house/frame.ts';
 import { percent } from '../../app/tonight.ts';
 import type { ControllerHealth, Health, State } from '../health.ts';
@@ -187,16 +187,56 @@ export interface CardLine {
   more?: string;
 }
 
+/** What the card reads of a strip's calibration (the calibration topic's progress by strip, E6). */
+export interface Corners {
+  run: string;
+  group: string;
+  measured: number;
+  total: number;
+}
+
+/** cornersLine is the card's Corners: measured of how many, a straight strip's none, or not known before the topic arrives. */
+export function cornersLine(strip: Pick<SiteStrip, 'id'>, progress: readonly Corners[] | null): CardLine {
+  if (!progress) return { label: 'Corners', value: 'Not known yet' };
+  const p = progress.find((x) => x.run === strip.id);
+  if (!p || p.group === 'straight' || p.total === 0) return { label: 'Corners', value: 'None: it is straight' };
+  return { label: 'Corners', value: `${n(p.measured)} of ${n(p.total)} measured` };
+}
+
+/**
+ * powerLines are the card's Power: the engine estimates current by output,
+ * not by strip, so a strip's own figure is given only where its outputs
+ * feed it alone; otherwise "Not measured for one strip", with what its
+ * output draws said as the output's (review 1, S5: never an unlike figure
+ * under the asked name). A controller that does not answer has no figure
+ * now.
+ */
+export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined): CardLine[] {
+  if (!fed) return [{ label: 'Power', value: 'No output yet' }];
+  if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'No figures: the config files do not say what a light draws' }];
+  const outs = fed.outputs.map((o) => ({ o, d: ctl.power!.outputs?.find((x) => x.output === o.output) }));
+  const amps = (ma: number) => `${(Math.round(ma / 100) / 10).toLocaleString('en-US')} A`;
+  // Alone: each of its outputs carries this strip's lights and no others'.
+  const alone = fed.outputs.every((o) => {
+    const out = fed.controller.outputs?.find((x) => x.output === o.output);
+    return out && out.start === o.from && out.start + out.count - 1 === o.to;
+  });
+  const outWords = outs.filter((x) => x.d).map((x) => `${amps(x.d!.drawn_ma)} on output ${x.o.output}`).join(', ');
+  if (alone && outs.every((x) => x.d)) return [{ label: 'Power', value: amps(outs.reduce((a, x) => a + x.d!.drawn_ma, 0)), more: 'Its outputs feed it alone.' }];
+  return [{ label: 'Power', value: 'Not measured for one strip', ...(outWords ? { more: `Its output, which feeds other strips too: ${outWords}.` } : {}) }];
+}
+
 /**
  * card is a strip's technical card: Fed by first (the line that answers
- * Wiring, with where its data comes in), then Place, Lights and Showing
- * now. A strip no controller feeds reads "No controller yet". Every light
- * number says what it counts from.
+ * Wiring, with where its data comes in), then Place, Lights, Corners,
+ * Power and Showing now (the design's six). A strip no controller feeds
+ * reads "No controller yet". Every light number says what it counts from.
  */
-export function card(site: Site, strip: number, looks: readonly HouseLook[], health: WireHealth | Health | null): CardLine[] {
+export function card(site: Site, strip: number, looks: readonly HouseLook[], health: Health | null, progress: readonly Corners[] | null = null): CardLine[] {
   const s = site.strips?.[strip];
   if (!s) return [];
   const fed = fedBy(site, strip);
+  const ctl = fed ? health?.controllers.find((c) => c.id === fed.controller.id) : undefined;
   const lines: CardLine[] = [];
   if (!fed) {
     lines.push({ label: 'Fed by', value: 'No controller yet', more: 'No output yet' });
@@ -208,15 +248,12 @@ export function card(site: Site, strip: number, looks: readonly HouseLook[], hea
       value: `${fed.controller.name}${outs ? `, ${outs}` : ''}`,
       more: `The controller’s lights ${n(fed.from)} to ${n(fed.to)} (its own numbers, from 0). Data comes in at ${atIn} (the strip’s numbers, from 1).`,
     });
-    const ctl = (health?.controllers ?? []).find((c) => c.id === fed.controller.id) as ControllerHealth | undefined;
-    if (ctl?.power?.known && fed.outputs.length > 0) {
-      const amps = fed.outputs.map((o) => ctl.power!.outputs?.find((x) => x.output === o.output)).filter(Boolean);
-      if (amps.length > 0) lines.push({ label: 'Its output now', value: amps.map((a) => `${(Math.round(a!.drawn_ma / 100) / 10).toLocaleString('en-US')} A on output ${a!.output}`).join(', ') });
-    }
   }
   lines.push({ label: 'Place', value: placeOf(site, strip) });
   lines.push({ label: 'Lights', value: `${n(s.lights)} · ${CONDITION[s.condition]}` });
-  lines.push(showingNowLine(s, looks, fed ? ((health?.controllers ?? []) as readonly { id: string; light_unknown?: boolean }[]).find((c) => c.id === fed.controller.id) : undefined));
+  lines.push(cornersLine(s, progress));
+  lines.push(...powerLines(fed, ctl));
+  lines.push(showingNowLine(s, looks, ctl));
   return lines;
 }
 

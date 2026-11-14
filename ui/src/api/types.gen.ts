@@ -64,6 +64,7 @@ export interface StateMessage {
 
 export interface WorkshopTopics {
   health?: Health;
+  calibration?: CalibrationTopic;
   schedule?: ScheduleTopic;
 }
 

@@ -103,7 +103,7 @@ function StripRow({ site, strip, open, onToggle, lines }: { site: Site; strip: n
 }
 
 export function PhoneWiring({ query }: { query: { controller?: string; strip?: string } }) {
-  const { site, health, now: clock, looks, controllers, colors } = useWiring();
+  const { site, health, now: clock, looks, controllers, colors, progress } = useWiring();
   const [side, setSide] = useState<'front' | 'back'>('front');
   const [stage, setStage] = useState<StageAPI | null>(null);
   // What is open: a controller (or the unassigned row, ''), and a strip inside it. The address opens them first.
@@ -188,7 +188,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
                 <ul className={styles.rows}>
                   {c.strips.length === 0 && <li className={cx(text.b, styles.none)}>It feeds no strip yet.</li>}
                   {c.strips.map((k) => (
-                    <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health)}
+                    <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health, progress)}
                       onToggle={() => setOpen({ controller: c.id, strip: now.strip === k ? null : k })} />
                   ))}
                 </ul>
@@ -209,7 +209,7 @@ export function PhoneWiring({ query }: { query: { controller?: string; strip?: s
             {now.controller === '' && (
               <ul className={styles.rows}>
                 {unassigned.map((k) => (
-                  <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health)}
+                  <StripRow key={k} site={site} strip={k} open={now.strip === k} lines={card(site, k, looks, health, progress)}
                     onToggle={() => setOpen({ controller: '', strip: now.strip === k ? null : k })} />
                 ))}
               </ul>

@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site } from '../../api/types.gen.ts';
-import type { Health } from '../health.ts';
-import { badgeOf, card, controllersOf, dataIn, fedBy, inks, sentTo, showingNowLine, stripName, unassignedOf } from './wiring.ts';
+import type { ControllerHealth, Health } from '../health.ts';
+import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, sentTo, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 
 const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
   ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
@@ -79,12 +79,12 @@ test('strips that share a name are numbered in the house\'s order', () => {
 test('the technical card: Fed by first, its numbers labeled; a strip with no controller says so', () => {
   const looks = [{ name: 'Red comet', brightness: 0.8, place: { spans: [[0, 10]] } }, { name: 'Warm white', brightness: 1, place: { spans: [[5, 950]] } }] as unknown as HouseLook[];
   const c = card(SITE, 0, looks, null);
-  assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Showing now']);
+  assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Corners', 'Power', 'Showing now'], 'the design\'s six, Fed by first');
   assert.equal(c[0]!.value, 'Shed low, output 1 and output 2');
   assert.equal(c[0]!.more, 'The controller’s lights 0 to 899 (its own numbers, from 0). Data comes in at its light 1 (the strip’s numbers, from 1).');
   assert.equal(c[1]!.value, 'Porch rail · Porch');
   assert.equal(c[2]!.value, '900 · working');
-  assert.equal(c[3]!.value, 'Red comet, at 80%, and 1 more under it');
+  assert.equal(c.at(-1)!.value, 'Red comet, at 80%, and 1 more under it');
   assert.equal(sentTo(looks, { first: 1000, last: 1100 }), null);
   assert.match(card(SITE, 1, looks, null)[0]!.more!, /its light 300, the end its numbers end at/);
   const none = card(SITE, 4, looks, null);
@@ -119,4 +119,24 @@ test('"Showing now" under each strip: what is sent, said as shown only where tha
   // Through the card, for a strip whose controller's light state is unknown.
   const h = { controllers: [{ id: 'shed-low', light_unknown: true }] } as unknown as Health;
   assert.equal(card(SITE, 0, looks, h).at(-1)!.value, 'Light state unknown');
+});
+
+test('Corners from calibration: measured of how many, none on a straight strip, not known before the topic (review 1, S5)', () => {
+  const progress = [{ run: 'shed-eave', group: 'left', measured: 2, total: 5 }, { run: 'hoop-a', group: 'straight', measured: 0, total: 0 }];
+  assert.equal(cornersLine({ id: 'shed-eave' }, progress).value, '2 of 5 measured');
+  assert.equal(cornersLine({ id: 'hoop-a' }, progress).value, 'None: it is straight');
+  assert.equal(cornersLine({ id: 'shed-eave' }, null).value, 'Not known yet');
+  assert.equal(card(SITE, 0, [], null, progress)[3]!.value, '2 of 5 measured');
+});
+
+test('Power: a strip\'s own figure only where its outputs feed it alone; otherwise not measured, the output said as the output\'s', () => {
+  const ctl = (outs: [number, number][]) => ({ id: 'x', power: { known: true, outputs: outs.map(([output, drawn_ma]) => ({ output, drawn_ma, max_ma: 0, held: false })) } }) as unknown as ControllerHealth;
+  // Shed eave fills outputs 1 and part of 2 (others' lights on output 2): not its own.
+  const shared = powerLines(fedBy(SITE, 0), ctl([[1, 3000], [2, 1200]]));
+  assert.deepEqual(shared.map((l) => [l.value, l.more]), [['Not measured for one strip', 'Its output, which feeds other strips too: 3 A on output 1, 1.2 A on output 2.']]);
+  // A strip that is the whole of its one output: that output's current is its own.
+  const alone = { ...SITE, controllers: [{ ...SITE.controllers![0]!, outputs: [{ output: 1, start: 0, count: 900 }, { output: 2, start: 900, count: 300 }] }, ...SITE.controllers!.slice(1)] } as unknown as Site;
+  assert.deepEqual(powerLines(fedBy(alone, 1), ctl([[2, 2400]]))[0]!.value, '2.4 A');
+  assert.equal(powerLines(null, undefined)[0]!.value, 'No output yet');
+  assert.equal(powerLines(fedBy(SITE, 0), { id: 'x', power: null, light_unknown: true } as unknown as ControllerHealth)[0]!.value, 'No figure now: its controller is not answering');
 });

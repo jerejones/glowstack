@@ -4,11 +4,11 @@
 
 // What a Wiring screen reads: the site, the health topic (what each
 // controller is doing), the looks on the house (a strip's "Showing now"),
-// the controllers in the list's order, and their colors as the renderer
+// the controllers in the list's order, each strip's corners (calibration), and their colors as the renderer
 // takes them (read from the tokens, decision F1b.2).
 
 import { useMemo } from 'react';
-import { useTopic } from '../../api/useTopic.ts';
+import { useTopic, useWorkshopTopic } from '../../api/useTopic.ts';
 import { useSite } from '../../app/useSite.ts';
 import { parseColor } from '../../styles/color.ts';
 import { useHealth } from '../useHealth.ts';
@@ -29,5 +29,7 @@ export function useWiring() {
   const looks = useTopic('house')?.looks ?? [];
   const controllers = useMemo(() => (site ? controllersOf(site, health) : []), [site, health]);
   const colors = useMemo(() => wireColors(), []);
-  return { site, health, now, looks, controllers, colors };
+  // A strip's corners, for its card (the calibration topic, watched while a view is open).
+  const progress = useWorkshopTopic('calibration')?.session.strips ?? null;
+  return { site, health, now, looks, controllers, colors, progress };
 }
