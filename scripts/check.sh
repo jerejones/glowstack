@@ -40,7 +40,10 @@
 #   PLAYWRIGHT=… node ui/e2e/sweep/cli.mjs http://127.0.0.1:PORT --routes looks,look/*
 #
 # Its last line says what it skipped and, separately, what is not
-# installed. Nothing should be skipped in a review run:
+# installed. Its first words are "check.sh: passed" only for the whole
+# check; with a step skipped they are "check.sh: passed WITHOUT" what it
+# left out ("the end-to-end tests", "the python-wled tests", "the
+# compatibility test"). Nothing should be skipped in a review run:
 #
 #   PLAYWRIGHT   path to the Playwright package, for the end-to-end tests
 #                (e.g. /usr/local/lib/node_modules/@playwright/cli/node_modules/playwright)
@@ -57,6 +60,8 @@ set -Eeuo pipefail
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 skipped=()
+# What a skip leaves out, as the last line's first words say it (passed WITHOUT …).
+without=()
 missing=()
 notes=()
 e2e=''
@@ -109,12 +114,13 @@ first_load() {
 }
 run 'front end: first-load size and chunks' first_load
 run 'go vet' go vet ./...
-have_pywled || skipped+=('python-wled (no python with python-wled; see the top of this script)')
+have_pywled || { skipped+=('python-wled (no python with python-wled; see the top of this script)'); without+=('the python-wled tests'); }
 # internal/compat's OldTag.
 if git rev-parse --quiet --verify refs/tags/v1-ui-final >/dev/null; then
   export GLOWSTACK_REQUIRE_COMPAT=1
 else
   skipped+=('compatibility test (no v1-ui-final tag; git fetch --tags)')
+  without+=('the compatibility test')
 fi
 # internal/compat builds both binaries in a subprocess, so Go's test cache
 # can't see a change to the code it tests: it always runs uncached.
@@ -127,6 +133,7 @@ fi
 
 if [[ -z ${PLAYWRIGHT:-} ]]; then
   skipped+=('end-to-end tests (PLAYWRIGHT is not set)')
+  without+=('the end-to-end tests')
 else
   if ! node -e 'process.exit(require("fs").existsSync(require(process.env.PLAYWRIGHT).webkit.executablePath()) ? 0 : 1)'; then
     missing+=('WebKit (Playwright has none, so the WebKit smoke test did not run)')
@@ -147,4 +154,8 @@ join() {
   for x in "$@"; do out+="; $x"; done
   echo "$out"
 }
-echo "check.sh: passed. ${e2e:+${e2e^}. }${notes:+$(join "${notes[@]}"). }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."
+# "passed" alone is the whole check (the end-to-end selector's files unchanged since they passed are part of
+# it); a step skipped makes it "passed WITHOUT" what it left out, in the first words (WP7 review 7, N2).
+verdict=passed
+((${#without[@]})) && verdict="passed WITHOUT $(join "${without[@]}" | sed 's/; / and /g')"
+echo "check.sh: ${verdict}. ${e2e:+${e2e^}. }${notes:+$(join "${notes[@]}"). }Skipped: $(join "${skipped[@]}"). Not installed: $(join "${missing[@]}")."
