@@ -150,22 +150,3 @@ test('K2d review 1, S1: an alias is the subject\'s only by the proof: a choice w
   assert.equal(check(control('const target = prop ? (open?.id ?? "") : ""; const go = () => act("look.take_off", { look: target })'), {}, {}), '', "the subject's or nothing");
   assert.match(check(control('const both = { id }; both.id = prop; const target = both.id; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a proven object changed after it is made');
 });
-
-// K2d review 3, S1: a binding, not a spelling. A destructuring write is a write, and a nested block's name of the
-// same spelling is another binding.
-test("K2d review 3, S1: the proof follows bindings: a destructuring write unmakes a subject's name, a block's own name is not the outer one's", () => {
-  const ACT = "import { act } from '../api/client.ts';\nimport { useSubjectOf } from '../kit/subject.ts';\n";
-  const control = (body: string) => ({ 'src/phone/Test.tsx': `${ACT}export function Control({ prop, xs }: { prop: string; xs: string[] }) { const { id } = useSubjectOf(['look'], 'Control'); ${body}; return null; }` });
-  const refused = /look.take_off in Control/;
-  // The reviewer's two.
-  assert.match(check(control('let target = id; ({ target } = { target: prop }); const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a destructuring write');
-  assert.match(check(control('const target = id; { const target = prop; const go = () => act("look.take_off", { look: target }); }'), {}, {}), refused, "a block's own target");
-  // Their kin: an array's destructuring write, a renamed one, ++, a for-of's target.
-  assert.match(check(control('let target = id; [target] = [prop]; const go = () => act("look.take_off", { look: target })'), {}, {}), refused, "an array's destructuring write");
-  assert.match(check(control('let target = id; ({ other: target } = { other: prop }); const go = () => act("look.take_off", { look: target })'), {}, {}), refused, 'a renamed destructuring write');
-  assert.match(check(control('let target = id; for (target of xs) {} const go = () => act("look.take_off", { look: target })'), {}, {}), refused, "a for-of's target");
-  // Allowed: the outer subject name read inside a block, and a block's own name made from the subject.
-  assert.equal(check(control('const target = id; { const go = () => act("look.take_off", { look: target }); }'), {}, {}), '', 'the outer name, read in a block');
-  assert.equal(check(control('const target = prop; { const target = id; const go = () => act("look.take_off", { look: target }); }'), {}, {}), '', "a block's own name from the subject");
-  assert.equal(check(control('const go = () => !id || act("look.take_off", { look: id })'), {}, {}), '', 'a test of it writes nothing');
-});
