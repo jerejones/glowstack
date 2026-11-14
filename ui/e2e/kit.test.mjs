@@ -1859,6 +1859,7 @@ describe('the controls kit', () => {
       const more1 = bands.getByRole('group', { name: 'Width of band 1', exact: true }).getByRole('button', { name: /^One more/ });
       await more1.scrollIntoViewIfNeeded();
       const held1 = await more1.elementHandle();
+      await more1.focus(); // the keyboard on the stepper held (K2b, item 6's read below)
       const box1 = await more1.boundingBox();
       const reorder = await paused(page, async () => {
         await page.mouse.move(box1.x + box1.width / 2, box1.y + box1.height / 2);
@@ -1874,6 +1875,8 @@ describe('the controls kit', () => {
       assert.ok(reorder.before >= 2, `the hold stepped band 1 first: ${JSON.stringify(reorder.after)}`);
       assert.equal(reorder.after.length, reorder.before, `nothing after the other hand's reorder: ${JSON.stringify(reorder.after)}`);
       assert.equal(await held1.evaluate((e) => e.isConnected), false, "the held stepper is gone: the editor remounted on the other hand's list");
+      // K2b, item 6: the keyboard was on the held stepper the remount took: it lands on the list's heading.
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-list-heading') ?? false), true, "focus lands on the remounted list's heading");
       assert.match(await bands.getByRole('button', { expanded: true }).first().innerText().catch(() => ''), /Blue|^$/, "the other hand's list is shown");
 
       // K2 review 1, M3 (band-drag-removal.json): band 1's right edge held and dragged, the first band removed from

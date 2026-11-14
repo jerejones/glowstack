@@ -1787,6 +1787,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((i) => window.glowstack.send('tryon.drop', { item: i }), ia);
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
       await page.waitForFunction((el) => !el.isConnected, fieldEl);
+      // K2b, item 6: the keyboard was in the field the remount took; it lands on the sheet's heading, not on the page.
+      await page.waitForFunction(() => document.activeElement?.matches('h1, h2, [data-heading]'));
       await page.getByRole('button', { name: 'Until then' }).click();
       // The page's own request after what came before it: the end of a read of what the page sent.
       const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
