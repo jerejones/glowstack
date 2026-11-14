@@ -23,11 +23,13 @@ type ControllerHealth struct {
 	Mismatches []string  `json:"mismatches,omitempty"`
 	Err        string    `json:"error,omitempty"` // current HTTP check error
 
-	Frames        uint64    `json:"frames"`
-	Packets       uint64    `json:"packets"`
-	Bytes         uint64    `json:"bytes"`
-	Coalesced     uint64    `json:"coalesced"`
-	Late          uint64    `json:"late"`
+	Frames    uint64 `json:"frames"`
+	Packets   uint64 `json:"packets"`
+	Bytes     uint64 `json:"bytes"`
+	Coalesced uint64 `json:"coalesced"`
+	// Late is read by the UI API's health topic (WP16) and left out of this
+	// snapshot's JSON, which /api/v1/status prints as the old binary did.
+	Late          uint64    `json:"-"`
 	LastSendError string    `json:"last_send_error,omitempty"`
 	ErrorAt       time.Time `json:"last_send_error_at,omitzero"`
 }
