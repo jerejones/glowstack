@@ -18,7 +18,7 @@ import { keyFor, whereOf, type Action, type Context, type FocusFacts, type Key, 
 import { studio } from './state.ts';
 
 /** What the screen does for each action the table can name; 'native' and the hold are the dispatcher's own. */
-export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, () => void>;
+export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, (e: KeyboardEvent) => void>;
 
 /** factsOf reads what the dispatcher needs to know about the focused element. */
 export function factsOf(el: Element | null): FocusFacts | null {
@@ -30,8 +30,10 @@ export function factsOf(el: Element | null): FocusFacts | null {
     role: el.getAttribute('role'),
     contentEditable: h.isContentEditable,
     house: el.tagName === 'CANVAS' && el.closest('[data-house]') !== null,
-    // An open menu, popover or dialog: the innermost thing, which has its own keys.
-    inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
+    // An open menu, popover or dialog: the innermost thing, which has its own keys. The command bar's panel is
+    // one too: its list and its button keep their keys, and Escape there closes the bar (D4).
+    inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover], [data-command-panel]') !== null,
+    bar: el.closest('[data-command-bar]') !== null,
   };
 }
 
@@ -48,6 +50,9 @@ function keyOf(e: KeyboardEvent): Key | null {
   if ((e.key === 'z' || e.key === 'Z') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlZ';
   if (e.key === 'Escape') return 'Escape';
   if (e.key === ' ' && !ctrl && !e.altKey) return 'Space';
+  if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';
+  if (e.key === 'Delete' && !ctrl && !e.altKey && !e.shiftKey) return 'Delete';
+  if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && !e.shiftKey) return 'Arrow';
   return null;
 }
 
@@ -69,7 +74,7 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       e.stopPropagation();
       if (a === 'holdStart') studio.setHolding(true);
       else if (a === 'holdEnd') studio.setHolding(false);
-      else act.current[a]();
+      else act.current[a](e);
     };
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;

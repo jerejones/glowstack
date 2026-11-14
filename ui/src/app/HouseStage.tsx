@@ -53,6 +53,7 @@ type Renderer = { kind: 'pending' } | { kind: 'ready'; house: House } | { kind: 
 interface Ready {
   prepared: Prepared;
   scene: SceneInput['kind'];
+  geometry: Geometry;
 }
 
 const FPS = 20;
@@ -141,6 +142,26 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
 export interface StageAPI {
   /** The strip and light at a point in the window, or null. */
   pickAt(clientX: number, clientY: number): Picked | null;
+  /** Where each strip drawn is on the canvas now (its middle light), for walking the strips from the keyboard (D5). */
+  stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
+}
+
+/** middlesOf is each strip's middle light with a known position, in the geometry's order. */
+export function middlesOf(g: Geometry): { strip: number; at: [number, number, number] }[] {
+  const lights = new Map<number, number[]>();
+  for (let i = 0; i < g.count; i++) {
+    const s = g.strip[i] as number;
+    if (s === 0xffff || Number.isNaN(g.positions[i * 3] as number)) continue;
+    let l = lights.get(s);
+    if (!l) lights.set(s, (l = []));
+    l.push(i);
+  }
+  const out: { strip: number; at: [number, number, number] }[] = [];
+  for (const [strip, l] of lights) {
+    const i = l[Math.floor(l.length / 2)] as number;
+    out.push({ strip, at: [g.positions[i * 3] as number, g.positions[i * 3 + 1] as number, g.positions[i * 3 + 2] as number] });
+  }
+  return out.sort((a, b) => a.strip - b.strip);
 }
 
 /**
@@ -162,6 +183,8 @@ export interface HouseStageProps {
   keyLine?: boolean;
   /** The studio's (WP8): a place lit as the pointer is over it elsewhere (the stack's column), or null. */
   highlight?: string | null;
+  /** What the keys on the picture do, for its spoken name, where a screen gives them other meanings (the studio's walk, D5). */
+  keysLabel?: string | undefined;
   /** Told the strip under the pointer, or null. */
   onHoverStrip?: (strip: number | null) => void;
   /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
@@ -178,9 +201,11 @@ export interface HouseStageProps {
   keyStart?: ReactNode;
 }
 
-export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
+  // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
+  const middles = useRef<{ strip: number; at: [number, number, number] }[]>([]);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
@@ -221,6 +246,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
         if (!h) throw new Error('No renderer to show it in.');
         h.commit(r.prepared);
         sceneKind.current = r.scene;
+        middles.current = middlesOf(r.geometry);
       },
       release: (r) => houseRef.current?.release(r.prepared),
     },
@@ -302,6 +328,16 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
         pickAt: (x, y) => {
           const r = canvas.getBoundingClientRect();
           return h.pick(x - r.left, y - r.top);
+        },
+        stripPoints: () => {
+          const m = middles.current;
+          const pts = h.project(m.map((x) => x.at));
+          const out: { strip: number; x: number; y: number }[] = [];
+          pts.forEach((p, i) => {
+            if (p.visible) out.push({ strip: (m[i] as (typeof m)[number]).strip, x: p.x, y: p.y });
+          });
+          // Read at the key it answers, for that step.
+          return { points: out, middle: { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 } };
         },
       });
       offs.push(() => readyRef.current?.(null));
@@ -389,8 +425,9 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       if (site.scene.kind === 'none') return { kind: 'none', site };
       const [bytes, scene] = await Promise.all([loadGeometry(site), sceneInput(site)]);
       const { parseGeometry } = await import('../house/geometry.ts');
-      const prepared = await h.prepare(parseGeometry(bytes), scene, siteInfo(site));
-      return { kind: 'prepared', site, gen: site.gen, prepared: { prepared, scene: scene.kind } };
+      const geometry = parseGeometry(bytes);
+      const prepared = await h.prepare(geometry, scene, siteInfo(site));
+      return { kind: 'prepared', site, gen: site.gen, prepared: { prepared, scene: scene.kind, geometry } };
     } catch (err) {
       // A reload while loading (409): the load the reload started shows the site.
       if (err instanceof GenChanged) return { kind: 'stale' };
@@ -456,7 +493,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
-  const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', WORDS.houseKeys].filter(Boolean).join(' ');
+  const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>

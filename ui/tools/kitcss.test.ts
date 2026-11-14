@@ -171,6 +171,7 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
     'src/kit/Sheet.module.css .title:focus': 'the sheet\'s title takes focus as it opens; it is not a control',
     'src/app/Screens.module.css .heading:focus': 'a screen\'s heading takes focus when the screen changes; it is not a control',
     'src/studio/DesktopShell.module.css .main:focus': 'the skip link\'s fallback target; the heading inside shows focus',
+    'src/studio/CommandBar.module.css .input': 'the command bar\'s field around it draws the warm ring (.field:focus-within)',
   };
   const none: string[] = [];
   for (const [f] of sheets) {

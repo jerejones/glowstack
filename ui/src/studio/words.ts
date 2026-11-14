@@ -59,4 +59,26 @@ export const WORDS = {
   raiseSets: 'Raising sets:',
   /** The key on the house while trying on. */
   shownAsItWillLook: 'Not wired yet, shown as it will look',
+  /** The command bar (D4). */
+  barLabel: 'Type what you want',
+  barHint: 'Type what you want: porch white for 10 min',
+  ctrlK: 'Ctrl K',
+  esc: 'Esc',
+  barPanel: 'The command bar',
+  barReads: 'The bar reads',
+  barEmpty: 'A look, a place, a time and a level, in any order. Or start with “take off”, “dim” or “undo”: “dim house to 40%”.',
+  barList: 'Names that fit',
+  startingWith: (kind: 'Looks' | 'Places', typed: string, n: number) => `${kind} starting with “${typed}” · ${n}`,
+  completes: 'completes',
+  barUnconfirmed: "We couldn't confirm that went through. The house and the stack show what is on now.",
+  choose: 'choose',
+  withTryOn: (names: string) => `With ${names}, which you are trying on: Enter puts them all on.`,
+  quickLine: 'A quick light, on top of everything',
+  aGroup: 'A group',
+  aZone: 'A zone',
+  lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
+  /** Walking the strips on the house (D5). */
+  walkOn: (strip: string, place: string) => `On ${strip} (${place}) · Enter chooses · Esc stops`,
+  walkStart: 'Arrow keys walk the strips',
+  houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Shift and an arrow move the picture, plus and minus zoom, 0 puts it back.',
 } as const;

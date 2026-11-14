@@ -22,8 +22,15 @@
 //   - The panel's look: the chosen row's (/look/{id}), its edit if one is
 //     waiting; otherwise the newest look being tried on.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { discardTryOn, startTryOn } from './actions.ts';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { discardTryOn, runCommand, startTryOn } from './actions.ts';
+import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, sendOf, type Item } from './bar.ts';
+import { BarSlot } from './barSlot.ts';
+import { BarField, BarPanel, closeBar, focusBar } from './CommandBar.tsx';
+import { directionOf, step, wider } from './walk.ts';
+import { useUndo } from '../api/client.ts';
+import { overLine } from '../app/tryon.ts';
 import { changing, untouched } from './tryEdit.ts';
 import { dropEdit } from './useTryEdit.ts';
 import { useMine } from '../api/mine.ts';
@@ -81,6 +88,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [startError, setStartError] = useState<string | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const dimmers = useTopic('dimmers');
+  const undo = useUndo();
+  const slot = useContext(BarSlot);
+  const [barBusy, setBarBusy] = useState(false);
+  const [barError, setBarError] = useState<string | null>(null);
   const stage = useRef<StageAPI | null>(null);
   const putOnRef = useRef<HTMLButtonElement>(null);
   const wantPutOn = useRef(false);
@@ -161,7 +173,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // Put on's one rule (keys.ts, putOnReady): its key, its button and its Enter cap ask the same facts. A press
   // while it cannot be pressed does nothing, now or later (review 1, M1); if its cap was showing, the panel says so.
   const canPutOn = waiting && lights.live && lock === null && put.kind !== 'putting' && put.kind !== 'checking';
-  const context = { waiting, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null };
+  // On the house, the keyboard on a strip (D5); a place chosen (Looks for it).
+  const walking = st.walk !== null && st.where === 'house';
+  const context = { waiting, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null, walking, place: forPlace !== null };
   const [notDone, setNotDone] = useState(false);
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
@@ -192,7 +206,91 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
 
 
+  // The command bar (D4): the names it reads, what it reads now, and what its button says and does.
+  const names = useMemo(
+    () => (site && library ? namesOf(site, library.looks ?? [], (house?.looks ?? []).map((l) => ({ id: l.id, name: l.name, spans: l.place.spans })), forPlace) : null),
+    [site, library, house, forPlace],
+  );
+  const bar = st.bar;
+  const cmd = useMemo(() => (names ? barModel(bar, names) : null), [bar, names]);
+  const reading = cmd && 'reading' in cmd.result ? cmd.result.reading : null;
+  const barAct = reading?.act ?? actOf(bar.text);
+  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : 'Undo';
+  const barWhy = !cmd
+    ? null
+    : cmd.result.kind === 'invalid'
+      ? cmd.result.line
+      : cmd.result.kind === 'incomplete' || cmd.result.kind === 'ambiguous'
+        ? cmd.result.ask
+        : barAct === 'undo' && !undo.step
+          ? WORDS.nothingToUndo
+          : barAct === 'put' && reading?.look && !reading.look.quick && (lock !== null || put.kind === 'putting' || put.kind === 'checking')
+            ? (lock ?? WORDS.waitForIt)
+            : null;
+  const barNotes: string[] = [];
+  if (reading?.act === 'put' && reading.place) {
+    barNotes.push(overLine(onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans }))).map((name) => ({ id: '', name, place: '' })), reading.place.name));
+    if (waiting && reading.look && !reading.look.quick) barNotes.push(WORDS.withTryOn(items.map((l) => l.name).join(', ')));
+  }
+  const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
+  useEffect(() => setBarError(null), [bar.text]);
+  const runBar = () => {
+    if (!cmd || cmd.result.kind !== 'resolved' || barWhy !== null || barBusy || !lights.live) return;
+    const send = sendOf(cmd.result.reading, new Date());
+    if (send.name === 'tryon') forget();
+    setBarBusy(true);
+    setBarError(null);
+    void runCommand(send, waiting).then((out) => {
+      setBarBusy(false);
+      if (out === 'none' || out.kind === 'done') closeBar(true);
+      else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
+      else if (out.kind === 'unconfirmed') setBarError(WORDS.barUnconfirmed);
+      else setBarError(WORDS.restartedPending);
+    });
+  };
+  const thumbOf = (id: string) => library?.looks?.find((l) => l.id === id)?.thumb ?? null;
+  const placeLine = (id: string) => {
+    const p = names?.places.find((x) => x.id === id);
+    if (!p) return '';
+    const n = WORDS.lightsN(p.lights ?? 0);
+    return p.kind === 'group' ? `${WORDS.aGroup} · ${n}` : p.kind === 'zone' ? `${WORDS.aZone} · ${n}` : n;
+  };
+  const lookLine = (item: Item) => {
+    if (item.kind === 'on') {
+      const l = house?.looks?.find((x) => x.id === item.id);
+      return l ? l.place.name : '';
+    }
+    if (item.id.startsWith('quick:')) return WORDS.quickLine;
+    return library?.looks?.find((l) => l.id === item.id)?.line ?? '';
+  };
+  const thumbFor = (id: string) => thumbOf(house?.looks?.find((l) => l.id === id)?.look ?? id);
+
+  // Walking the strips (D5): the walk ends when the keyboard leaves the house.
+  useEffect(() => {
+    if (st.where !== 'house' && st.walk !== null) studio.setWalk(null);
+  }, [st.where, st.walk]);
+  const walkStrip = st.walk !== null ? (site?.strips?.[st.walk] ?? null) : null;
+  const ladderOf = (place: string) => {
+    const own = walkStrip?.ladder;
+    if (own?.some((r) => r.place === place)) return own;
+    return site?.strips?.find((x) => x.ladder?.some((r) => r.place === place))?.ladder ?? [];
+  };
+  const choosePlace = (place: string | null) => navigate(place ? pathTo('looks', {}, { for: place }) : '', { replace: true });
+
   useKeys(context, {
+    openBar: () => focusBar(),
+    walk: (e) => {
+      const dir = directionOf(e.key);
+      const at = stage.current?.stripPoints();
+      if (!dir || !at) return;
+      studio.setWalk(step(studio.get().walk, dir, at.points, at.middle));
+    },
+    choose: () => {
+      const rung = walkStrip?.ladder?.[0];
+      if (rung) choosePlace(rung.place);
+    },
+    widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
+    endWalk: () => studio.setWalk(null),
     putOn: () => {
       if (shown) putOn(shown, false);
     },
@@ -239,10 +337,30 @@ export default function Studio({ match, title }: { match: Match; title: string }
     <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen ? 'settings' : 'looks'}>
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
-        {!panelOpen && (
+        {bar.open && cmd ? (
           <div className={styles.left}>
-            <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
+            <BarPanel
+              bar={bar}
+              model={cmd}
+              words={barWords}
+              why={barWhy}
+              warm={barAct === 'put'}
+              busy={barBusy}
+              error={barError}
+              notes={barNotes}
+              dark={barDark}
+              thumb={thumbFor}
+              placeLine={placeLine}
+              lookLine={lookLine}
+              onPress={runBar}
+            />
           </div>
+        ) : (
+          !panelOpen && (
+            <div className={styles.left}>
+              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
+            </div>
+          )
         )}
         <div className={styles.houseArea} data-try-frame={waiting || undefined} onDrop={onDrop} onDragOver={onDragOver}>
           {waiting && (
@@ -258,8 +376,20 @@ export default function Studio({ match, title }: { match: Match; title: string }
             keyBelow={waiting}
             keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}
             onFrame={waiting ? undefined : (rgb, ranges, s) => setLit(litWords(litCount(rgb, ranges, s, strips?.strips)))}
-            keyExtra={!waiting && lit ? <span className={cx(text.m, styles.count)} data-lit-count>{lit}</span> : null}
-            highlight={highlight}
+            keyExtra={
+              walkStrip ? (
+                <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
+                  {WORDS.walkOn(walkStrip.name, site.places?.find((p) => p.id === walkStrip.ladder?.[0]?.place)?.name ?? walkStrip.name)}
+                </span>
+              ) : !waiting && lit ? (
+                <span className={cx(text.m, styles.count)} data-lit-count>
+                  {lit}
+                </span>
+              ) : null
+            }
+            highlight={walkStrip?.place ?? highlight}
+            chosen={bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
+            keysLabel={WORDS.houseKeysDesk}
             onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
             onReady={(api) => {
               stage.current = api;
@@ -274,11 +404,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
           )}
         </div>
         {panelOpen && subject && site && (
-          <div className={styles.right}>
+          // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
+          <div className={styles.right} hidden={bar.open}>
             <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
           </div>
         )}
       </div>
+      {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {model && (
         <Stack model={model} chosen={chosenID} hot={hot} onHot={onHot} onChoose={onChoose} />
       )}
