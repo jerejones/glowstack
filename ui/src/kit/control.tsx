@@ -24,6 +24,7 @@ import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
 import { createGestures, inert, listenTo, reasonOff, type Gesture, type Seen } from './gestures.ts';
 import { createShown, type Shown } from './shown.ts';
+import { listenHeld } from './heldKey.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
 
@@ -104,6 +105,9 @@ let presses: Presses | null = null;
 function listen() {
   if (listening || typeof document === 'undefined') return;
   listening = true;
+  // A held key belongs to what it went down on, on every shell (heldKey.ts, listenHeld): first, so a repeat that may
+  // not act is stopped before the guard's own listeners, a control or the browser's default see it.
+  listenHeld(document, () => document.activeElement);
   listenTo(gestures, { doc: document, win: window }, (t) => t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range'));
   const owner = createPresses({ doc: document, win: window });
   presses = owner;

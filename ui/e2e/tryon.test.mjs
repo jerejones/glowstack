@@ -1932,6 +1932,71 @@ describe('the try-on', { concurrency: 16 }, () => {
   // control it disables says its reason: the top bar's Leave, the raise and Put on included, which sit outside the
   // sentences' block (they share its line, ShareReason). The page is held in that window by the harness (the start's
   // answer held, its clock stopped, live), and each control the lock disables is read for its description.
+  // K2c, after K2b review 1, M2: on the phone (no dispatcher), a key held on one dimmer and the keyboard moved to another
+  // without its key-up: the repeat sends nothing, for the second or the first; and A to B to A before the repeat: nothing.
+  // The rule is the kit's, at the document, before the native range steps (kit/heldKey.ts, listenHeld). Read from what
+  // the page sent (dimmer.set), each fresh press's own send answered first.
+  k2.test('K2c, M2: a held key on the phone ends with a focus change: on another dimmer, and after A to B to A, nothing is sent', { skip }, async () => {
+    const url = k2.gs.url;
+    const { ctx, page } = await phone();
+    try {
+      const posts = [];
+      page.on('request', (r) => {
+        if (r.method() === 'POST' && r.url().endsWith('/do/dimmer.set')) posts.push(JSON.parse(r.postData()));
+      });
+      await goto(page, `${url}/v2/dimmers`);
+      await live(page);
+      const sliders = page.getByRole('slider', { name: / dimmer$/ });
+      await within(page, 'the dimmers drawn', sliders.nth(2).waitFor());
+      const names = (await sliders.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).filter((n) => n !== 'Whole house dimmer');
+      const a = page.getByRole('slider', { name: names[0], exact: true });
+      const b = page.getByRole('slider', { name: names[1], exact: true });
+      const mark = async (tag) => {
+        const seen = page.waitForRequest((r) => r.url().endsWith(`/api/ui/v1/site?${tag}`));
+        await page.evaluate((t) => fetch(`/api/ui/v1/site?${t}`), tag);
+        await within(page, `the page's own mark (${tag}) after what came before it`, seen);
+      };
+      /** A fresh ArrowLeft on el, its send answered: the held sequence begins there. */
+      const fresh = async (el) => {
+        await el.focus();
+        const sent = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/dimmer.set'));
+        await page.keyboard.down('ArrowLeft');
+        await within(page, "the fresh press's dimmer.set answered", sent);
+      };
+
+      // Another control: held on A, the keyboard to B, the repeat.
+      await fresh(a);
+      const bWas = await b.inputValue();
+      let at = posts.length;
+      await b.focus();
+      await page.keyboard.down('ArrowLeft'); // held: a repeat
+      await page.keyboard.up('ArrowLeft');
+      await mark('k2c-held-b');
+      assert.deepEqual(posts.slice(at), [], `the repeat on another dimmer sent nothing: ${JSON.stringify(posts.slice(at))}`);
+      assert.equal(await b.inputValue(), bWas, 'and did not step it');
+
+      // A to B to A before the repeat.
+      await fresh(a);
+      const aWas = await a.inputValue();
+      at = posts.length;
+      await b.focus();
+      await a.focus();
+      await page.keyboard.down('ArrowLeft'); // held: a repeat, back on A
+      await page.keyboard.up('ArrowLeft');
+      await mark('k2c-held-aba');
+      assert.deepEqual(posts.slice(at), [], `the repeat after A, B, A sent nothing: ${JSON.stringify(posts.slice(at))}`);
+      assert.equal(await a.inputValue(), aWas, 'and did not step A');
+
+      // A fresh press still steps and sends.
+      at = posts.length;
+      await fresh(a);
+      await page.keyboard.up('ArrowLeft');
+      assert.equal(posts.slice(at).length, 1, 'a fresh press sends');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   k2.test('K2b: every control the try-on lock disables says the lock\'s reason while a link\'s start is unanswered', { skip }, async () => {
     const url = k2.gs.url;
     execFileSync(glowctlBin(), ['--server', url, 'bri', '0'], { stdio: ['ignore', 'ignore', 'inherit'] }); // a dark house: the raise is drawn
