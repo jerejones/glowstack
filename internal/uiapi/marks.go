@@ -302,7 +302,7 @@ func (m *marks) reloadedThings(t touch, prefix string) {
 // order's, a mark's or a travel's (values.go): one kept in the data
 // folder, which a reload reads again.
 func isPlacesThing(f string) bool {
-	for _, p := range []string{"name:", "group:", "order:", "mark:", "travel:"} {
+	for _, p := range []string{"name:", "also:", "group:", "order:", "mark:", "travel:"} {
 		if strings.HasPrefix(f, p) {
 			return true
 		}

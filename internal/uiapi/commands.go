@@ -116,6 +116,7 @@ func init() {
 		"looks.favorite":      {args: func() any { return &LooksFavorite{} }, run: looksFavorite, kept: true},
 		"looks.restore":       {args: func() any { return &LookID{} }, run: looksRestore, kept: true},
 		"place.rename":        {args: func() any { return &PlaceRename{} }, run: placeRename, kept: true, places: true},
+		"place.also":          {args: func() any { return &PlaceAlso{} }, run: placeAlso, kept: true, places: true},
 		"place.move":          {args: func() any { return &PlaceMove{} }, run: placeMove, kept: true, places: true},
 		"place.group":         {args: func() any { return &PlaceGroupSet{} }, run: placeGroup, kept: true, places: true},
 		"place.ungroup":       {args: func() any { return &PlaceUngroup{} }, run: placeUngroup, kept: true, places: true},

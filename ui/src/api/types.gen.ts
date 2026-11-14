@@ -212,21 +212,31 @@ export interface Why {
 export interface PlaceRename {
   place: string;
   name: string;
+  expect?: string;
+}
+
+export interface PlaceAlso {
+  place: string;
+  also: string[] | null;
+  expect?: string[];
 }
 
 export interface PlaceMove {
   place: string;
   before: string;
+  expect?: string[];
 }
 
 export interface PlaceGroupSet {
   place?: string;
   name: string;
   places: string[] | null;
+  expect?: ShownGroup;
 }
 
 export interface PlaceUngroup {
   place: string;
+  expect?: ShownGroup;
 }
 
 export interface ControllerMarkOff {
@@ -354,6 +364,7 @@ export interface ScheduleRemove {
 
 export interface ScheduleLocate {
   location: SiteLocation | null;
+  expect?: ShownLocation;
 }
 
 export interface ScheduleCheck {
@@ -374,6 +385,7 @@ export interface ScheduleNight {
   to: string;
   sunset: string | null;
   runs: TimedRun[] | null;
+  automation: AutomationChange[] | null;
 }
 
 export interface Light {
@@ -748,6 +760,7 @@ export interface ScheduleTopic {
   location: SiteLocation | null;
   location_from: 'here' | 'config' | '';
   time_zone: string;
+  time_zone_from: 'site' | 'server' | 'server_offset';
   problem: ErrorDetail | null;
   timed: TimedLook[] | null;
   night: ScheduleNight;
@@ -803,6 +816,11 @@ export interface WhyStep {
   fix: WhyFix | null;
 }
 
+export interface ShownGroup {
+  name: string;
+  places: string[] | null;
+}
+
 export interface TravelPiece {
   strip: number;
   from: Point;
@@ -831,6 +849,10 @@ export interface SiteLocation {
   time_zone?: string;
 }
 
+export interface ShownLocation {
+  location: SiteLocation | null;
+}
+
 export interface TimedRun {
   timed: string;
   date: string;
@@ -846,6 +868,15 @@ export interface TimedSkip {
   from: string;
   to: string;
   why: string;
+}
+
+export interface AutomationChange {
+  at: string;
+  what: 'put_on' | 'change' | 'take_off' | 'take_off_all' | 'put_back' | 'dimmer';
+  text: string;
+  looks: string[] | null;
+  zone?: string;
+  level: number | null;
 }
 
 export interface FrameWatch {

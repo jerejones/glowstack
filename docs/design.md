@@ -2779,6 +2779,24 @@ its strips' data comes in. A strip's card says what feeds it, its output,
 the controller's own light numbers (from 0) and where its data comes in
 in the strip's own numbers (from 1). Nothing in a view changes the lights.
 
+### Places and Schedule
+
+Places (slice W6a) is where the owner names the places, orders them (the
+order of the studio's columns, the list of places and the views) and makes
+groups, at a desk: a tree beside the house drawn in each zone's color.
+Which strips make a place, and its zone, are set in the config files; the
+page says so and has no control for it. Every change is one step for Undo
+and shows on every screen at once; none changes the lights.
+
+Schedule (slice W7) draws one day, noon to noon, with sunset: each timed
+look a bar in its own light, and a last row of what the home-automation
+system did that day, read from the record. A timed look is added, changed,
+switched off or removed in the panel; nothing there changes what is on
+now, and a timed look that starts by itself reaches the house at its time
+through the same path a person's press takes. With no location the page
+offers to set where the house is. On the phone both are listed in the
+Workshop as done at a desk.
+
 ## Runtime components
 
 ```text

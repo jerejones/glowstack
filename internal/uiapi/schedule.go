@@ -974,6 +974,17 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
+	if c.Expect != nil {
+		var here *SiteLocation
+		if w := x.u.published().site.Where; w != nil {
+			here = &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
+		}
+		shown := c.Expect.Location
+		if (here == nil) != (shown == nil) || (here != nil && *here != *shown) {
+			return CommandReply{}, &ErrorDetail{Code: "changed", Text: "Where the house is was changed on another screen since this screen showed it, so nothing was changed.",
+				Fix: "Look at it again, and save again if you still want it."}
+		}
+	}
 	var next *schedule.Location
 	if c.Location != nil {
 		next = &schedule.Location{Latitude: c.Location.Latitude, Longitude: c.Location.Longitude, TimeZone: c.Location.TimeZone}
@@ -1125,7 +1136,8 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 	v := u.published()
 	doc, loadErr, site, from := v.doc, v.err, v.site, v.from
 	now := u.app.Clock.Now()
-	out := ScheduleTopic{LocationFrom: from, TimeZone: site.Zone.String(), Timed: []TimedLook{}}
+	zone, zoneFrom := serverZoneName(site.Zone, u.app.Clock.Now())
+	out := ScheduleTopic{LocationFrom: from, TimeZone: zone, TimeZoneFrom: zoneFrom, Timed: []TimedLook{}}
 	if w := site.Where; w != nil {
 		out.Location = &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
 	}
@@ -1220,6 +1232,7 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 		}
 		out.Runs = append(out.Runs, r)
 	}
+	out.Automation = automationIn(entries, n.From, n.To, now)
 	var oldest time.Time
 	if len(entries) > 0 {
 		oldest = entries[0].At
@@ -1234,6 +1247,31 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 				out.Runs = append(out.Runs, tr)
 			}
 		}
+	}
+	return out
+}
+
+// automationIn is what the home-automation system did from from to to,
+// before now, as the history recorded it (slice W7; the plan's R4): each
+// change to the house's looks or a dimmer made through a WLED device, in
+// the order recorded, edits included. Nothing here is worked out from
+// what was planned or from the house as it is now.
+func automationIn(entries []journal.Entry, from, to, now time.Time) []AutomationChange {
+	out := []AutomationChange{}
+	for _, e := range entries {
+		if e.By.Kind != journal.KindAutomation || e.At.Before(from) || !e.At.Before(to) || e.At.After(now) {
+			continue
+		}
+		switch e.What {
+		case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack, journal.Dimmer:
+		default:
+			continue
+		}
+		c := AutomationChange{At: e.At, What: string(e.What), Text: e.Text, Looks: e.Looks, Level: e.Level} // Looks null when the record has none
+		if e.What == journal.Dimmer && len(e.IDs) > 0 {
+			c.Zone = e.IDs[0]
+		}
+		out = append(out, c)
 	}
 	return out
 }
