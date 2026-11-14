@@ -184,8 +184,12 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     p.timers.clear();
     const c = p.claim;
     if (!c) return;
-    // The settings first: each retires what it has not sent, and tells the sender before it draws.
-    for (const b of c.bound) b.lapse(how);
+    // Every setting it fed first, each retiring what it has not sent; then, once all of them have, their
+    // subscribers are told (a press feeding two settings, Eyes up's: none is told while another still holds a
+    // value); then the control.
+    const tells: (() => void)[] = [];
+    for (const b of c.bound) b.lapse(how, (t) => tells.push(t));
+    for (const t of tells) t();
     c.spec.ended?.(how);
   };
 

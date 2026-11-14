@@ -579,3 +579,18 @@ test('review 6, S3: the link lost ends every press at the store\'s change, befor
   await r.settle();
   assert.deepEqual(r.fired, [10], 'the waiting step is retired; the subscriber\'s value reaches nothing');
 });
+
+test("review 6, S2: a press feeding two settings ends both before either is told (the review's boundary.ts)", async () => {
+  const r = rig();
+  const sent: [string, unknown, unknown][] = [];
+  const a = createSetting<number>(() => ({ send: (v, p) => p !== 'claim' && sent.push(['a', v, p]) }));
+  const b = createSetting<number>(() => ({ send: (v, p) => p !== 'claim' && sent.push(['b', v, p]) }));
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s, e) => [s, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }, { do: 'give', to: 1, value: e.x + 1, end: false }] : []] };
+  r.downOnly(1, 0);
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [a, b] }));
+  r.move(1, 10);
+  const seen: unknown[] = [];
+  a.subscribe(() => seen.push({ bActive: b.active, bShown: b.shown(-1), sent: sent.map((x) => `${x[0]} ${x[2]}`) }));
+  r.cancel(1);
+  assert.deepEqual(seen, [{ bActive: false, bShown: -1, sent: ['a false', 'b false', 'a cancel', 'b cancel'] }], "from A's subscriber, B is already idle and its cancel already sent");
+});

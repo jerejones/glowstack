@@ -70,8 +70,12 @@ export interface Binding<T> {
   readonly gen: number;
   /** A value of the press: a step (false) or its end (true). */
   give(v: T, end: boolean): void;
-  /** The press ended: released (what it ended is sent already), or abandoned (what it holds is retired). Ends the binding. */
-  lapse(how: 'release' | 'abandon'): void;
+  /**
+   * The press ended: released (what it ended is sent already), or abandoned (what it holds is retired). Ends
+   * the binding. later, when given, takes the telling of the subscribers, so a press feeding several settings
+   * ends them all before any is told (press.ts's finish); without it they are told at once.
+   */
+  lapse(how: 'release' | 'abandon', later?: (tell: () => void) => void): void;
 }
 
 /** The key press.ts reaches a setting's feed by. Only press.ts imports it (tools/pointers.ts). */
@@ -134,14 +138,14 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
    * abandon ends what is held: the send is told first ('cancel', as the gesture's own, while it still holds
    * its key), then the binding ends, then the subscribers are told.
    */
-  const abandon = () => {
+  const abandon = (later: (tell: () => void) => void = (t) => t()) => {
     const was = h;
     const send = gesture ?? ((v: T, p: Phase) => opts().send?.(v, p));
     set(IDLE);
     if (was.active) send(was.local as T, 'cancel');
     bound = null;
     gesture = null;
-    tell();
+    later(tell);
   };
   const self: Setting<T> = {
     get active() {
@@ -208,15 +212,15 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
             }
             tell();
           },
-          lapse(how) {
+          lapse(how, later = (t) => t()) {
             if (!live()) return;
             if (how === 'release' && !h.active) {
               bound = null;
               gesture = null;
-              tell();
+              later(tell);
               return;
             }
-            abandon(); // abandoned, or released with a value still held and never ended: nothing of it is committed
+            abandon(later); // abandoned, or released with a value still held and never ended: nothing of it is committed
           },
         };
       },
