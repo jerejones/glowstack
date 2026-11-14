@@ -14,6 +14,10 @@
   color: var(--t1);
 }
 
+.wide {
+  max-width: min(420px, calc(100vw - 32px));
+}
+
 .menuTitle {
   padding: 5px var(--space-10) 7px;
   font-family: var(--text);
@@ -83,6 +87,33 @@
   z-index: 1;
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
+}
+
+/* The anchored menu's actions are buttons (AnchoredMenu): the same states, by the platform's own. */
+.anchored {
+  display: flex;
+  flex-direction: column;
+}
+
+button.item {
+  width: 100%;
+  text-align: left;
+  color: var(--t1);
+  cursor: pointer;
+}
+
+button.item:hover,
+button.item:focus-visible {
+  background: var(--s3);
+}
+
+button.item:active {
+  background: var(--s1);
+}
+
+button.item:disabled {
+  color: var(--dis-text);
+  cursor: default;
 }
 
 .item[data-pressed] {

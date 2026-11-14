@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Other hands, as the screens read them (phone/others.ts says the rule):
+// Other hands, as the screens read them (app/others.ts says the rule):
 // every change by someone else is kept for a minute; useMark gives a card
 // or a dimmer's row its newest mark, which pulses it once and tags it
 // until the minute is up. While a control on the screen is being dragged
@@ -11,7 +11,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { store } from '../api/store.ts';
-import { useTouching } from '../app/touching.ts';
+import { useTouching } from './touching.ts';
 import { held, live, marks, tagOf, TAG_MS, type Mark } from './others.ts';
 
 let kept: Mark[] = [];

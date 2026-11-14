@@ -41,6 +41,8 @@ export function factsOf(el: Element | null): FocusFacts | null {
     bar: el.closest('[data-command-bar]') !== null,
     // The command bar's panel has its own row (review 1, M4): Escape there closes the bar, Ctrl K goes to its field.
     barPanel: el.closest('[data-command-panel]') !== null,
+    // The stack's stops (D3a): a place's or zone's name, a look's row (chosen or not), a handle of the chosen bar.
+    stack: el.closest('[data-stack-names]') ? 'names' : el.hasAttribute('data-handle') ? 'handle' : el.hasAttribute('data-row') && el.closest('[data-stack]') ? (el.getAttribute('aria-current') === 'true' ? 'chosenRow' : 'row') : undefined,
   };
 }
 
@@ -60,7 +62,10 @@ export function keyOf(e: KeyboardEvent): Key | null {
   if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';
   if (e.key === 'Delete' && !ctrl && !e.altKey && !e.shiftKey) return 'Delete';
   if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && !e.shiftKey) return 'Arrow';
+  if (e.key.startsWith('Arrow') && !ctrl && !e.altKey && e.shiftKey) return 'ShiftArrow';
   if (e.key.startsWith('Arrow') && ctrl && !e.altKey && !e.shiftKey) return 'CtrlArrow';
+  // The menu key, or Shift F10 (D3a).
+  if ((e.key === 'ContextMenu' && !ctrl && !e.altKey) || (e.key === 'F10' && e.shiftKey && !ctrl && !e.altKey)) return 'Menu';
   return null;
 }
 

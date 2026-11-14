@@ -25,7 +25,7 @@ import { Icon } from './Icon.tsx';
 import type { RangeProps } from './Slider.tsx';
 import { useRangeInput } from './rangeInput.ts';
 import { demoAttrs, Reasoned, useGated } from './control.tsx';
-import { fraction, spokenPercent } from './range.ts';
+import { fraction, shiftStep, spokenPercent } from './range.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './BrightnessStrip.module.css';
 import { cx } from '../styles/cx.ts';
@@ -81,6 +81,13 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
         data-track="strip"
         style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
         onChange={(e) => onInput(Number(e.currentTarget.value))}
+        // Shift and an arrow: a tenth (D3a's desk keys; review 1, S2), a completed step as the input's own arrows are.
+        onKeyDown={(e) => {
+          const next = shiftStep(e, value, min, max);
+          if (next === null) return;
+          e.preventDefault();
+          if (next !== value) onInput(next);
+        }}
         {...(describedBy ? { 'aria-describedby': describedBy } : {})}
         {...(dragging ? { 'data-dragging': '' } : {})}
         {...demoAttrs(demo)}
