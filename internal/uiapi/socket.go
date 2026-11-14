@@ -175,7 +175,7 @@ func (u *ui) socket(w http.ResponseWriter, r *http.Request) {
 	}
 	c.sess = s
 	defer func() {
-		u.tries.want(s, c, false)
+		u.tries.want(s, c, false, "")
 		u.sessions.detach(s, c)
 		if hook := u.hooks.detached.Load(); hook != nil {
 			(*hook)(s.id)
@@ -364,6 +364,7 @@ func (c *conn) keepAlive(ctx context.Context, cancel context.CancelFunc, t clock
 type subscription struct {
 	fps     float64
 	show    string
+	of      string // the show a rehearsal feed draws
 	areas   []string
 	gen     uint64
 	ranges  []frames.Range
@@ -539,8 +540,13 @@ func (c *conn) subscribe(sub *subscription, fw *FrameWatch) {
 	*sub = subscription{show: "house"}
 	if fw != nil {
 		sub.fps = min(max(fw.FPS, 0), frameFPS)
-		if fw.Show == "mine" {
+		switch fw.Show {
+		case "mine":
 			sub.show = "mine"
+		case "rehearsal":
+			if fw.Of != "" {
+				sub.show, sub.of = "rehearsal", fw.Of
+			}
 		}
 		sub.areas = slices.Clone(fw.Areas)
 	}
@@ -549,15 +555,19 @@ func (c *conn) subscribe(sub *subscription, fw *FrameWatch) {
 	}
 	c.resubscribe(sub)
 	c.ui.feed.wantChange(old, sub.fps)
-	c.ui.tries.want(c.sess, c, sub.show == "mine" && sub.fps > 0)
+	c.ui.tries.want(c.sess, c, sub.show != "house" && sub.fps > 0, sub.of)
 }
 
 // streams are the frame streams the socket is sent, the first that has a
-// frame: its screen's own while that is drawn (show "mine"), else the
-// house's.
+// frame: for "mine", its screen's own while that is drawn, else the
+// house's; for a rehearsal feed, that feed's alone, never the house's
+// (decision 32).
 func (c *conn) streams(sub *subscription) []string {
-	if sub.show == "mine" {
+	switch sub.show {
+	case "mine":
 		return []string{tryStream(c.sess), streamHouse}
+	case "rehearsal":
+		return []string{rehearsalStream(c.sess, sub.of)}
 	}
 	return []string{streamHouse}
 }
@@ -574,7 +584,7 @@ func (c *conn) resubscribe(sub *subscription) {
 
 // watching is the answer to a watch.
 func (c *conn) watching(topics []string, sub *subscription) WatchingMessage {
-	w := WatchingMessage{Type: "watching", Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show,
+	w := WatchingMessage{Type: "watching", Gen: sub.gen, Topics: topics, FPS: sub.fps, Show: sub.show, Of: sub.of,
 		Count: frames.Count(sub.ranges), Ranges: make([][2]int32, 0, len(sub.ranges)), Unknown: sub.unknown}
 	if w.Show == "" {
 		w.Show = "house"

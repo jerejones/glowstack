@@ -71,17 +71,20 @@ func (r refusedAt) Error() string { return r.detail.Text }
 // showName is how a show is called.
 func showName(s config.Show) string { return cmpOr(s.Name, names.Humanize(s.ID)) }
 
-// setShow makes show id's entry show (nil: none), at the deadline or not
-// at all, and records its inverse. The inverse is what the write itself
-// replaced, read under the write's lock and handed back to Commit, which
-// builds the undo item from it alone and registers it there (WP19 review
-// 2, M2): nothing read before the lock goes into it. check, if set, says
-// whether the change may be made, judged on the config as the write
-// finds it.
-func (x *run) setShow(id, name string, create bool, show *config.Show, check func(*config.Config) *ErrorDetail, what journal.What, text string) (string, *ErrorDetail) {
-	var checked func(*config.Config) error
+// setShow makes the change c to the shows' entries (one show's, and
+// c.More's), at the deadline or not at all, and records its inverse: one
+// item for each show, named by names in order, in one step. The inverse
+// is what the write itself replaced, read under the write's lock and
+// handed back to Commit, which builds the undo items from it alone and
+// registers them there (WP19 review 2, M2): nothing read before the lock
+// goes into it. check, if set, says whether the change may be made,
+// judged on the config as the write finds it; also, if set, is told the
+// entries the write left, at the same point, for what the command
+// changes beside the library (a save's drafts). It returns the ids
+// written (a new show's as the write chose it).
+func (x *run) setShow(c app.ShowChange, names []string, check func(*config.Config) *ErrorDetail, also func(now []app.SavedShowEntry)) ([]string, *ErrorDetail) {
 	if check != nil {
-		checked = func(cur *config.Config) error {
+		c.Check = func(cur *config.Config) error {
 			if bad := check(cur); bad != nil {
 				return refusedAt{bad}
 			}
@@ -89,21 +92,26 @@ func (x *run) setShow(id, name string, create bool, show *config.Show, check fun
 		}
 	}
 	n := len(x.undo)
-	written := id
-	told, err := x.held.SetSavedShow(x.by, app.ShowChange{ID: id, Create: create, Show: show, What: what, Text: text,
-		Guard: x.guard, Check: checked,
-		Commit: func(was, now app.SavedShowEntry) {
-			written = now.ID // a new show's id, as the write chose it
-			x.undo = append(x.undo, undoItem{show: &showItem{id: now.ID, name: name, before: entryFrom(was), after: entryFrom(now)}})
-			x.register()
-		}})
+	var written []string
+	c.Guard = x.guard
+	c.Commit = func(was, now []app.SavedShowEntry) {
+		for i := range now {
+			written = append(written, now[i].ID)
+			x.undo = append(x.undo, undoItem{show: &showItem{id: now[i].ID, name: names[i], before: entryFrom(was[i]), after: entryFrom(now[i])}})
+		}
+		if also != nil {
+			also(now)
+		}
+		x.register()
+	}
+	told, err := x.held.SetSavedShow(x.by, c)
 	if err != nil {
 		x.undo = x.undo[:n]
 		var r refusedAt
 		if errors.As(err, &r) {
-			return "", r.detail
+			return nil, r.detail
 		}
-		return "", showRefusal(err)
+		return nil, showRefusal(err)
 	}
 	if hook := x.u.hooks.afterShowWrite.Load(); hook != nil {
 		(*hook)()
@@ -157,73 +165,186 @@ func showBase(name string) string {
 	return base
 }
 
-// showSave is show.save: the screen's draft kept in the library.
+// showSave is show.save: every show in the named show's closure, as
+// this session has it, that this session has changed, kept in one write
+// and one step of undo, or none (decision 32). It names each as the
+// screen showed it, and is refused "changed" as a whole, keeping nothing
+// and leaving every draft as it was, if the set, a draft, or the
+// library's show moved: the library's versions are judged under the
+// write's lock. A save is a checkpoint: each draft stays, its base now
+// the version saved, so it reads as not changed, and the editor's undo
+// list stays; the seq is each show's mark. Saved as new (Name), the named
+// show's draft goes to the new id, and the old key's changes are gone.
 func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*ShowSave)
 	u := x.u
-	d := x.s.draftOf()
-	st := d.load()
-	if st == nil {
-		return CommandReply{}, &errNoDraft
+	if c.Show == "" {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which show to save (show): the one the editor was opened for."}
 	}
-	if c.Expect == "" {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which version of the show this is for (expect), as the screen showed it."}
-	}
-	if c.Expect != draftVersion(st) {
-		return CommandReply{}, &errDraftChanged
-	}
-	if len(st.spec.Cues) == 0 {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A show needs a cue before it can be kept."}
-	}
+	ed := x.s.editingOf()
 	cfg := u.app.Current().Config
-	spec := cloneShow(st.spec)
-	id, create := st.from, false
-	if name := strings.TrimSpace(c.Name); name != "" {
-		if len([]rune(name)) > maxLookName {
-			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A show's name is at most %d characters.", maxLookName)}
+	lib := showsByID(cfg.ShowsInEffect())
+	all := overlay(cfg, ed)
+	root := effectID(c.Show)
+	if _, ok := all[root]; !ok {
+		if c.Show == newShow {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A new show needs a cue before it can be kept."}
 		}
-		// A new show: the write chooses its id from the name, under its
-		// lock, and never replaces one (WP19 review 3, M1).
-		spec.Name, id, create = name, showBase(name), true
-	} else if id == "" {
+		return CommandReply{}, noShow(c.Show)
+	}
+	name := strings.TrimSpace(c.Name)
+	create := name != ""
+	switch {
+	case len([]rune(name)) > maxLookName:
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: fmt.Sprintf("A show's name is at most %d characters.", maxLookName)}
+	case c.Show == newShow && !create:
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A new show needs a name to be kept."}
 	}
-	spec.ID = id
-	var kept []LookRef
-	if !create {
-		kept = u.showKept(id)
+	// What it keeps: the closure's shows with changes here, the named one
+	// first; and that one too, when it is kept as a new show.
+	var keys []string
+	for _, sh := range effects.ShowClosure(all, root) {
+		key := sh.ID
+		if key == draftID {
+			key = newShow
+		}
+		if st := ed.drafts[key]; (st != nil && unsaved(lib, st)) || (key == c.Show && create) {
+			keys = append(keys, key)
+		}
 	}
-	text := fmt.Sprintf("%s saved %s", x.by.Name(), showName(spec))
-	// The original's hash, for a config show changed here for the first
-	// time, is worked out by the write, under its lock.
-	id, bad := x.setShow(id, showName(spec), create, &spec, nil, journal.SaveShow, text)
+	slices.SortStableFunc(keys, func(a, b string) int {
+		switch {
+		case a == c.Show:
+			return -1
+		case b == c.Show:
+			return 1
+		}
+		return 0
+	})
+	// As the screen showed them.
+	shown := map[string]ShowSaveShown{}
+	for _, e := range c.Expect {
+		if _, twice := shown[e.Show]; twice || e.Show == "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Name each show the save keeps once (expect), as the screen showed it."}
+		}
+		shown[e.Show] = e
+	}
+	if len(shown) != len(keys) {
+		return CommandReply{}, &errShowsSaveChanged
+	}
+	specs := make([]config.Show, len(keys))
+	names := make([]string, len(keys))
+	for i, key := range keys {
+		e, ok := shown[key]
+		st := ed.drafts[key]
+		var version string
+		if st != nil {
+			version, specs[i] = draftVersion(st), cloneShow(st.spec)
+		} else {
+			version, specs[i] = revision(lib, key), cloneShow(lib[key])
+		}
+		if !ok || e.Version != version {
+			return CommandReply{}, &errShowsSaveChanged
+		}
+		if len(specs[i].Cues) == 0 {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: showName(withID(specs[i], key)) + " needs a cue before it can be kept."}
+		}
+		names[i] = showName(withID(specs[i], key))
+	}
+	if len(keys) == 0 {
+		// Nothing to write, and the save's mark all the same: a change of
+		// the show pressed before it is skipped (decision 32, item 3;
+		// WP19b review 1, M5).
+		x.mark(showMark(c.Show))
+		return CommandReply{IDs: []string{}, Look: c.Show, Item: c.Show, Skipped: true, Text: "There are no changes to save"}, nil
+	}
+	change := app.ShowChange{What: journal.SaveShow}
+	var kept []LookRef
+	for i, key := range keys {
+		e := app.ShowEdit{ID: key, Show: &specs[i]}
+		if key == c.Show && create {
+			// A new show: the write chooses its id from the name, under its
+			// lock, and never replaces one (WP19 review 3, M1).
+			specs[i].Name, names[i] = name, name
+			e.ID, e.Create = showBase(name), true
+		} else {
+			kept = append(kept, u.showKept(key)...)
+		}
+		specs[i].ID = e.ID
+		if i == 0 {
+			change.ID, change.Show, change.Create = e.ID, e.Show, e.Create
+		} else {
+			change.More = append(change.More, e)
+		}
+	}
+	change.Text = fmt.Sprintf("%s saved %s", x.by.Name(), joinAnd(names))
+	// The library's versions, judged under the write's lock: a save by
+	// anyone else since the screen showed them refuses the whole save.
+	check := func(cur *config.Config) *ErrorDetail {
+		now := showsByID(cur.ShowsInEffect())
+		for _, key := range keys {
+			if shown[key].Saved != revision(now, key) {
+				return &errShowsSaveChanged
+			}
+		}
+		return nil
+	}
+	s := x.s
+	// The drafts, checkpointed at the write's marking point: each now its
+	// show as saved, a new show's moved to its new id.
+	checkpoint := func(now []app.SavedShowEntry) {
+		lib := showsByID(u.app.Current().Config.ShowsInEffect())
+		next := ed.with("", nil, nil)
+		next.steps = slices.Clone(ed.steps)
+		x.mark(showMark(c.Show)) // the named show, written or not
+		for i, key := range keys {
+			id := now[i].ID
+			x.mark(showMark(key))
+			st := ed.drafts[key]
+			if st == nil {
+				continue
+			}
+			saved := *st
+			saved.key, saved.version, saved.base, saved.source = id, draftSerials.Add(1), revision(lib, id), "saved"
+			saved.spec = cloneShow(specs[i])
+			saved.spec.ID = id
+			if _, ok := u.app.Current().Config.ConfigShow(id); ok {
+				saved.source = "config"
+			}
+			delete(next.drafts, key)
+			next.drafts[id] = &saved
+			if id != key {
+				for j := range next.steps {
+					if next.steps[j].show == key {
+						next.steps[j].show = id
+					}
+				}
+				if r := s.rehearsal.Load(); r != nil && r.show == key {
+					s.rehearsal.Store(r.moved(id))
+				}
+			}
+		}
+		s.edit.Store(next)
+	}
+	ids, bad := x.setShow(change, names, check, checkpoint)
 	if bad != nil {
 		return CommandReply{}, bad
 	}
-	// The draft is now that show's, as saved. Nothing after the write can
-	// fail the command: this is a store of a value made here.
-	all := showsByID(u.app.Current().Config.ShowsInEffect())
-	saved := *st
-	saved.from, saved.spec.ID, saved.opened = id, id, effects.ShowVersion(all, id)
-	saved.source = "saved"
-	if _, ok := cfg.ConfigShow(id); ok {
-		saved.source = "config"
+	text := change.Text
+	// Look (and Item) is the named show's id, written or not, its new id
+	// when kept as a new show; IDs are the shows written (WP19b review 2,
+	// S1).
+	named := c.Show
+	if create {
+		named = ids[0] // written first
 	}
-	saved.layer.Effect = id
-	if saved.layer.Show != nil {
-		cp := *saved.layer.Show
-		cp.Effect = id
-		saved.layer.Show = &cp
-	}
-	if st.spec.ID != id {
-		// Drawn under its new id from the next change; until then the
-		// copy it draws is the same show.
-		saved.layer = st.layer
-	}
-	saved.version = draftSerials.Add(1)
-	d.state.Store(&saved)
-	return CommandReply{IDs: []string{id}, Look: id, Kept: kept, Text: text + keptText(kept)}, nil
+	return CommandReply{IDs: ids, Look: named, Item: named, Kept: kept, Text: text + keptText(kept)}, nil
 }
+
+// errShowsSaveChanged refuses a save whose shows are not as the screen showed
+// them (decision 19): nothing is kept, and every draft stays as it was.
+var errShowsSaveChanged = ErrorDetail{Code: "changed", Text: "The shows changed since this screen showed them, so nothing was saved.",
+	Fix: "Look at them again, and press again if you still want to save."}
 
 // showLib is show id as the library has it, or a refusal.
 func (x *run) showLib(id string) (*config.Config, config.Show, *ErrorDetail) {
@@ -273,7 +394,7 @@ func showRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.showKept(c.Show)
 	text := fmt.Sprintf("%s restored the original %s", x.by.Name(), original)
-	if _, bad := x.setShow(c.Show, name, false, nil, check, journal.SaveShow, text); bad != nil {
+	if _, bad := x.setShow(app.ShowChange{ID: c.Show, What: journal.SaveShow, Text: text}, []string{name}, check, nil); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil
@@ -301,7 +422,7 @@ func showDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	kept := x.u.showKept(c.Show)
 	text := fmt.Sprintf("%s deleted %s", x.by.Name(), name)
-	if _, bad := x.setShow(c.Show, name, false, nil, check, journal.DeleteShow, text); bad != nil {
+	if _, bad := x.setShow(app.ShowChange{ID: c.Show, What: journal.DeleteShow, Text: text}, []string{name}, check, nil); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{c.Show}, Look: c.Show, Kept: kept, Text: text + keptText(kept)}, nil
@@ -328,6 +449,27 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 	if cp == nil || cp.Version != c.Expect {
 		return CommandReply{}, &errShowChanged
 	}
+	if x.s != nil {
+		// Never a show whose closure, as this screen has it, has changes
+		// not kept here: what would go on is not what the screen shows.
+		ed, lib := x.s.editingOf(), showsByID(cfg.ShowsInEffect())
+		var changed []string
+		for _, inner := range effects.ShowClosure(overlay(cfg, ed), c.Show) {
+			if st := ed.drafts[inner.ID]; st != nil && unsaved(lib, st) {
+				changed = append(changed, showName(withID(st.spec, inner.ID)))
+			}
+		}
+		if len(changed) > 0 {
+			return CommandReply{}, &ErrorDetail{Code: "unsaved", Text: joinAnd(changed) + " " + map[bool]string{true: "has", false: "have"}[len(changed) == 1] +
+				" changes not kept on this screen, so nothing was put on.", Fix: "Save the changes first, or throw them away."}
+		}
+		// And what this screen draws for it is the version named: never a
+		// version it doesn't rehearse (ShowView.Drawn).
+		if effects.ShowVersion(overlay(cfg, ed), c.Show) != c.Expect {
+			return CommandReply{}, &ErrorDetail{Code: "unsaved", Text: "This screen draws " + showName(s) + " differently from the version named, so nothing was put on.",
+				Fix: "Look at it again, and press again if you still want it."}
+		}
+	}
 	if def, ok := u.app.Effects.Get(c.Show); !ok || def.Version != cp.Version {
 		return CommandReply{}, &ErrorDetail{Code: "unplayable", Text: showName(s) + " can't be played as it is.", Fix: "Open it and look at what it says."}
 	}
@@ -351,7 +493,6 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // back as it was. It asks first when anyone else has changed the show
 // since (its item's mark), and never compares.
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
-	it := step.items[0].show
 	undone := x.by.Name() + " undid: " + lowerFirst(text)
 	if hook := x.u.hooks.beforeShowUndoWrite.Load(); hook != nil {
 		(*hook)()
@@ -373,11 +514,21 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 		return nil
 	}
 	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
-	// The entry exactly as it was before the step (Exact), and no new
-	// item: the step is consumed (x.after).
-	told, err := x.held.SetSavedShow(x.by, app.ShowChange{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig,
-		What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check,
-		Commit: func(app.SavedShowEntry, app.SavedShowEntry) { x.register() }})
+	// Each entry exactly as it was before the step (Exact), in one write,
+	// and no new item: the step is consumed (x.after).
+	change := app.ShowChange{What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check,
+		Commit: func([]app.SavedShowEntry, []app.SavedShowEntry) { x.register() }}
+	var ids []string
+	for i, item := range step.items {
+		it := item.show
+		ids = append(ids, it.id)
+		if i == 0 {
+			change.ID, change.Show, change.Exact, change.Original = it.id, it.before.show, true, it.before.orig
+			continue
+		}
+		change.More = append(change.More, app.ShowEdit{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig})
+	}
+	told, err := x.held.SetSavedShow(x.by, change)
 	switch {
 	case ask != nil:
 		x.after = nil
@@ -390,7 +541,7 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
 	}
 	x.told = told
-	return CommandReply{IDs: []string{it.id}, Text: undone}, nil
+	return CommandReply{IDs: ids, Text: undone}, nil
 }
 
 // errAsked is an undo's Check refusing: it asks first.

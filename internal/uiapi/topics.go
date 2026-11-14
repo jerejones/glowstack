@@ -38,6 +38,10 @@ const (
 	topicHealth   = "health"
 	// topicMine is private: each screen is sent its own (mine.go).
 	topicMine = "mine"
+	// topicShows is the saved shows with their cues and acts, sent only to
+	// a screen that asks for it (the show editor, decision 32): never to
+	// the phone, whose watch doesn't name it.
+	topicShows = "shows"
 )
 
 // allTopics are the topics every screen shares.
@@ -46,11 +50,11 @@ var allTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, top
 // knownTopics are every topic: allTopics, which a socket watches unless it
 // says otherwise, and the Workshop's (calibration, health, decision E5.1,
 // and the schedule), which it watches only when it asks.
-var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth, topicSchedule)
+var knownTopics = append(slices.Clone(allTopics), topicCalibration, topicHealth, topicSchedule, topicShows)
 
 // eventTopics are the topics an event can change: all but power, which
 // only a power sample changes (decision E3b.2).
-var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth}
+var eventTopics = []string{topicServer, topicHouse, topicStrips, topicDimmers, topicLooks, topicPresence, topicHealth, topicShows}
 
 // watchable are the topics a screen can watch: the shared ones and its
 // own. A new socket watches them all.
@@ -85,6 +89,8 @@ func (u *ui) buildTopic(name string) any {
 		return u.calibration()
 	case topicSchedule:
 		return u.scheduleTopic()
+	case topicShows:
+		return u.showsTopic()
 	}
 	return nil
 }

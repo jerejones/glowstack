@@ -19,16 +19,22 @@ import (
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
-// A try-on's own frames (decision F5b.2 in docs/architecture.md). A
-// screen that watches with show "mine" while it has a try-on gets frames
-// drawn for it alone: the house's live looks with its try-on applied,
-// without the dimmers, flagged as its own. Each is drawn by a goroutine
-// of its own, with its own engine and compositor, so the house's frame
-// loop never waits for one. At most maxTryFeeds are drawn at once; a
-// screen past that is told (Mine.TryOn.TooMany) and gets the house's
-// frames until a place is free, in the order the screens asked. A
-// screen with no try-on, or no socket, or not watching "mine", costs no
-// drawing at all.
+// A screen's own frames (decision F5b.2 in docs/architecture.md;
+// decision 32). A screen that watches with show "mine" while it has a
+// try-on gets frames drawn for it alone: the house's live looks with its
+// try-on applied, without the dimmers, flagged as its own; never a draft
+// or a rehearsal. A screen that watches with show "rehearsal" and a show
+// (of) gets that show as this session has it, alone, flagged as its own:
+// on its rehearsal's clock when its rehearsal is of that show, else
+// paused at 0:00, so the first picture needs no command. Each is drawn by
+// a goroutine of its own, with its own engine and compositor, so the
+// house's frame loop never waits for one, into a stream named by the
+// session and what it draws: a frame of one subject never reaches a
+// socket watching another. At most maxTryFeeds are drawn at once; a
+// screen past that is told (TryOn.TooMany, RehearsalState.TooMany) and
+// gets, for "mine", the house's frames, and for a rehearsal nothing,
+// until a place is free, in the order the screens asked. A screen with no
+// try-on and no rehearsal feed, or no socket, costs no drawing at all.
 
 // maxTryFeeds is how many try-ons are drawn at once.
 const maxTryFeeds = 8
@@ -58,6 +64,7 @@ type tryFeeds struct {
 
 type tryWant struct {
 	c     *conn
+	of    string // the show a rehearsal feed draws; "" for "mine"
 	since time.Time
 	n     uint64 // order of asking, for ties
 }
@@ -67,22 +74,42 @@ func newTryFeeds(u *ui) *tryFeeds {
 		waiting: map[*session]bool{}, ctx: context.Background()}
 }
 
-// stream is the frame stream of a screen's own frames.
+// tryStream is the frame stream of a screen's try-on.
 func tryStream(s *session) string { return "mine/" + s.screen }
 
-// want records whether socket c of session s watches its own frames.
-func (f *tryFeeds) want(s *session, c *conn, on bool) {
+// rehearsalStream is the frame stream of a screen's rehearsal feed of
+// show of.
+func rehearsalStream(s *session, of string) string { return "rehearsal/" + s.screen + "/" + of }
+
+// stream is the stream d publishes.
+func (d *tryDraw) stream() string {
+	if d.of != "" {
+		return rehearsalStream(d.s, d.of)
+	}
+	return tryStream(d.s)
+}
+
+// want records whether socket c of session s watches its own frames: its
+// try-on ("mine", of "") or its rehearsal feed of show of.
+func (f *tryFeeds) want(s *session, c *conn, on bool, of string) {
 	f.mu.Lock()
 	w, had := f.wants[s]
 	switch {
-	case on && (!had || w.c != c):
+	case on && (!had || w.c != c || w.of != of):
 		f.order++
-		f.wants[s] = tryWant{c: c, since: time.Now(), n: f.order}
+		f.wants[s] = tryWant{c: c, of: of, since: time.Now(), n: f.order}
 	case !on && had && w.c == c:
 		delete(f.wants, s)
 	}
 	f.mu.Unlock()
 	f.assign()
+}
+
+// wantOf is the show session s watches a rehearsal feed of, "" for none.
+func (f *tryFeeds) wantOf(s *session) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.wants[s].of
 }
 
 // assign gives places to the screens that want their own frames and have
@@ -93,15 +120,17 @@ func (f *tryFeeds) assign() {
 	f.mu.Lock()
 	var told []*session
 	var want []*session
-	for s := range f.wants {
-		if s.try.Load().has() || s.draftOf().load() != nil {
+	for s, w := range f.wants {
+		// A rehearsal feed is drawn whatever the session has: its show at
+		// 0:00 needs no command.
+		if w.of != "" || s.try.Load().has() {
 			want = append(want, s)
 		}
 	}
 	slices.SortFunc(want, func(a, b *session) int { return int(f.wants[a].n) - int(f.wants[b].n) })
 	keep := map[*session]bool{}
 	for _, s := range want {
-		if _, on := f.drawing[s]; on {
+		if d, on := f.drawing[s]; on && d.of == f.wants[s].of {
 			keep[s] = true
 		}
 	}
@@ -112,17 +141,17 @@ func (f *tryFeeds) assign() {
 		keep[s] = true
 	}
 	for s, d := range f.drawing {
-		if !keep[s] {
+		if !keep[s] || d.of != f.wants[s].of {
 			d.stop()
 			delete(f.drawing, s)
-			f.u.feed.frames.Drop(tryStream(s))
+			f.u.feed.frames.Drop(d.stream())
 			told = append(told, s)
 		}
 	}
 	for s := range keep {
 		if _, on := f.drawing[s]; !on {
 			ctx, stop := context.WithCancel(f.ctx)
-			d := newTryDraw(f.u, s)
+			d := newTryDraw(f.u, s, f.wants[s].of)
 			d.stop = stop
 			f.drawing[s] = d
 			go d.run(ctx)
@@ -152,6 +181,11 @@ func (f *tryFeeds) assign() {
 		f.u.hub.poke()
 	}
 }
+
+// tooManyRehearsals is what a screen past the limit is told for a
+// rehearsal feed.
+var tooManyRehearsals = "Glowstack is already drawing " + strconv.Itoa(maxTryFeeds) +
+	" screens' own pictures, the most it draws at once, so this rehearsal isn't drawn. It is drawn as soon as one of them stops."
 
 // tooMany reports whether s wants its own frames and has no place.
 func (f *tryFeeds) tooMany(s *session) bool {
@@ -187,19 +221,24 @@ func (f *tryFeeds) publish(d *tryDraw, fr *frames.Frame) bool {
 	if f.drawing[d.s] != d {
 		return false
 	}
-	f.u.feed.frames.Publish(tryStream(d.s), fr)
+	f.u.feed.frames.Publish(d.stream(), fr)
 	return true
 }
 
-// tryDraw draws one screen's try-on.
+// tryDraw draws one screen's own frames: its try-on, or its rehearsal
+// feed of show of.
 type tryDraw struct {
 	u    *ui
 	s    *session
+	of   string
 	stop context.CancelFunc
-	gen  uint64
-	eng  *engine.Engine
-	comp *render.Compositor
-	buf  *render.Buffer
+	// still is the rehearsal of show of drawn while the session's
+	// rehearsal is of another show (or none): at 0:00, paused.
+	still *rehearsal
+	gen   uint64
+	eng   *engine.Engine
+	comp  *render.Compositor
+	buf   *render.Buffer
 
 	active []stack.Active
 	layers []*render.Layer
@@ -207,7 +246,7 @@ type tryDraw struct {
 	prev   time.Time
 }
 
-func newTryDraw(u *ui, s *session) *tryDraw { return &tryDraw{u: u, s: s} }
+func newTryDraw(u *ui, s *session, of string) *tryDraw { return &tryDraw{u: u, s: s, of: of} }
 
 // run draws at the screens' frame rate until ctx is done. A frame that
 // takes longer than the period makes the next one later, never queued.
@@ -235,14 +274,29 @@ func (d *tryDraw) run(ctx context.Context) {
 	}
 }
 
-// frame draws the screen's own frame now: its rehearsal while it has a
-// draft show open (slice E9a), else its try-on; nil when it has neither
-// any more.
+// frame draws the screen's own frame now: its rehearsal feed's show, or
+// its try-on; nil when there is nothing to draw (a show that can't be
+// drawn, no try-on any more): never the house's frames in a rehearsal's
+// place.
 func (d *tryDraw) frame() *frames.Frame {
-	t := d.s.try.Load()
-	show := d.s.draftOf()
-	if t == nil && show == nil {
+	var t *tryOn
+	var r *rehearsal
+	if d.of != "" {
+		if r = d.s.rehearsal.Load(); r == nil || r.show != d.of {
+			if d.still == nil {
+				d.still = d.u.newRehearsal(d.s, d.of)
+			}
+			r = d.still
+		}
+	} else if t = d.s.try.Load(); t == nil {
 		return nil
+	}
+	var show stack.Layer
+	if r != nil {
+		var ok bool
+		if show, _, ok, _ = d.u.built(d.s, r); !ok {
+			return nil
+		}
 	}
 	v := d.u.app.Current()
 	if d.eng == nil || d.gen != v.Gen {
@@ -254,11 +308,11 @@ func (d *tryDraw) frame() *frames.Frame {
 		d.buf = render.NewBuffer(len(v.Layout.Pixels))
 	}
 	var now time.Time
-	if show != nil {
-		// The rehearsal: the draft by itself, on its own clock. Nothing on
+	if r != nil {
+		// The rehearsal: the show by itself, on its own clock. Nothing on
 		// the house is drawn, and the house's looks keep their own time.
-		now = show.clock.Now()
-		d.active = d.u.rehearsalActive(show, d.active[:0])
+		now = r.clock.Now()
+		d.active = append(d.active[:0], stack.Active{Layer: show, Fade: 1})
 	} else {
 		now = t.clock.Now()
 		var ok bool
@@ -277,8 +331,8 @@ func (d *tryDraw) frame() *frames.Frame {
 	d.comp.Render(f, d.layers, d.buf)
 	fr := frames.Capture(f, app.View{Config: v.Config, Layout: v.Layout, Mappings: v.Mappings, Palettes: v.Palettes, Engine: d.eng, Gen: v.Gen},
 		d.buf, d.comp, true)
-	if show != nil {
-		fr.Paused = show.clock.Paused()
+	if r != nil {
+		fr.Paused = r.clock.Paused()
 	}
 	return fr
 }
