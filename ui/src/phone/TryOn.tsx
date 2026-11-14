@@ -401,6 +401,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const tryon = useShownTryOn() ?? null;
   const looks = tryon?.looks ?? [];
   const lock = useLock();
+  const site = useSite();
   // The lock's one line (drawn under the sentences): the top bar's Leave, the raise and Put on are described by it too,
   // while it holds (K2b, item 8: they sit outside the sentences' block).
   const lockLine = useId();
@@ -479,7 +480,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
       <div className={cx(styles.frame, looks.length >= 3 && styles.pinned)} data-held={held || undefined}>
         <div className={styles.label}>{held ? <p className={cx(text.m, styles.nowLabel)}>{WORDS.whatsOnNow}</p> : <ContextLine cool />}</div>
         {tryon.too_many && <p className={cx(text.m, styles.tooMany)}>{tryon.too_many}</p>}
-        <HouseStage shell="phone" show={held ? 'house' : 'mine'} className={cx(styles.house)} />
+        {/* Where the sentences put their looks, marked on the picture (outlined, the rest quieter), following them as a
+            place changes; none when one is the whole house (FX1b, P6). */}
+        <HouseStage shell="phone" show={held ? 'house' : 'mine'} className={cx(styles.house)} chosen={held ? null : sentencePlaces(looks, site?.everything)} />
         <div className={styles.holdRow}>
           <HoldButton onHold={setHeld} />
         </div>
@@ -587,6 +590,12 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
       </ShareReason>
     </div>
   );
+}
+
+/** sentencePlaces are the lights the sentences go on, as spans, or null when one goes on the whole house. */
+function sentencePlaces(looks: readonly TryOnLook[], everything: string | undefined): [number, number][] | null {
+  if (looks.length === 0 || looks.some((l) => (l.place.targets ?? []).length === 0 || (l.place.targets ?? []).some((t) => t.id === everything))) return null;
+  return looks.flatMap((l) => (l.place.spans ?? []).map(([a, b]) => [a, b] as [number, number]));
 }
 
 /** The most looks one try-on holds (the server's limit). */

@@ -341,11 +341,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       transparent: true, depthWrite: false, blending: AdditiveBlending,
       ...(behind ? { depthFunc: GreaterDepth } : {}),
     });
-  const haloMaterial = (bit: number, strength: number) =>
+  const haloMaterial = (bit: number, strength: number, ring = 0) =>
     new ShaderMaterial({
       vertexShader: S.DOTS_VERTEX.replace('gl_PointSize = uSize * 3.0;', 'gl_PointSize = uSize * 5.0;'),
       fragmentShader: S.HALO_FRAGMENT,
-      uniforms: { uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: bit }, uColor: { value: T.real.rgb }, uStrength: { value: strength } },
+      uniforms: { uSize, uStride, uTryOn, uAnyChosen, uGray, uMarkBit: { value: bit }, uColor: { value: T.real.rgb }, uStrength: { value: strength }, uRing: { value: ring } },
       transparent: true, depthWrite: false, depthTest: false, blending: NormalBlending,
     });
   const dashMaterial = (faint: number, behind: boolean) =>
@@ -381,7 +381,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   const lightGeo = new BufferGeometry();
   const dots = new Points(lightGeo, dotsMaterial(1, false));
   const dotsBehind = new Points(lightGeo, dotsMaterial(BEHIND, true));
-  const chosenHalo = new Points(lightGeo, haloMaterial(CHOSEN, 0.2));
+  // The chosen place: a ring around each of its lights, by form, not a warm glow (FX1b, P10).
+  const chosenHalo = new Points(lightGeo, haloMaterial(CHOSEN, 0.75, 1));
   const hoverHalo = new Points(lightGeo, haloMaterial(HIGHLIGHT, 0.12));
   const dashGeo = new BufferGeometry();
   const dashes = new LineSegments(dashGeo, dashMaterial(1, false));
