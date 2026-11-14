@@ -2139,36 +2139,32 @@ Numbered by slice, so slices built side by side never collide.
 
 - **WP5.11. A control shows the server's value, except during its own
   gesture; the gesture's end, by any route, clears everything it held**
-  (reviews 2 and 3). `kit/gesture.ts` owns a control's gesture, pure and
-  unit-tested route by route; `kit/heldValue.ts` is its rule of what is
-  shown; `kit/useHeldValue.ts` is the hook every setting control takes it
-  through, and only connects the routes the page gives: the rows of the
-  generated screen (slider, length, speed, angle, brightness), Seed,
-  Color, a band's color, Bands and See-through. With `send` it sends each
-  step (not for a release-only setting) and the end. Every route ends in
-  one function, `finish`: release (after the end is sent), cancel, and a
-  lapse (a pointer let go anywhere without the control ending it, its
-  capture lost or a release outside; the window blurring; the control
-  turning inert, the link closed; unmount), heard by `watchEnds`: a
-  pointer let go a turn after the control's own handlers, a pointer the
-  system cancelled and the window blurring at once (P6.2). It clears the
-  local value and, unless the gesture ended by being sent, tells the
-  sender `'cancel'`: `api/sender.ts`, the one sender (P6.2), then forgets its memory of what the gesture last sent and
-  retires every step of it not yet sent: the one its pacer holds back and
-  the one waiting behind the command in flight (`newest`'s `retire`; an
-  end the person let go of, pushed back by later steps, waits again in
-  its place). Leaving the screen retires the same way; a command already
-  sent is not undone, and abandoning sends nothing (review 4, M1). A
-  pointer's gesture cancelled
-  sends nothing more, even an end it delivers late; the next pointer or
-  key down starts a new one. A typed field's (Seed's) next change is
+  (reviews 2 and 3; since decision 29, P6.3). A control's value is its
+  setting's (`kit/setting.ts`, made by `kit/useSetting.ts`):
+  `kit/heldValue.ts` is its rule of what is shown, the server's value
+  except while a gesture holds one of its own. The screen gives each
+  control its setting in place of a change, an end and a cancel: the rows
+  of the generated screen (slider, length, speed, angle, brightness), Seed,
+  Color, a band's color, Bands and See-through. A press the control claims
+  feeds it (P6.3); with `send` it sends each step (not for a release-only
+  setting) and the end. A press's one ending lapses it: unless its end was
+  sent, it clears the local value and tells the sender `'cancel'` before
+  anything is drawn: `api/sender.ts`, the one sender (P6.2), then forgets
+  its memory of what the gesture last sent and retires every step of it
+  not yet sent: the one its pacer holds back and the one waiting behind
+  the command in flight (`newest`'s `retire`; an end the person let go of,
+  pushed back by later steps, waits again in its place). Leaving the
+  screen retires the same way; a command already sent is not undone, and
+  abandoning sends nothing (review 4, M1). A setting has one live binding:
+  a press bound to it is the only one that feeds it, and once ended it is
+  inert. A key's step, a typed value applied and a choice are completed
+  changes (`complete`); a typed field (Seed) holds its own typed value,
+  abandoned by the window's blur and the lost link, and its next change is
   taken at once, typed, pasted or dictated. A refusal arrives after its
-  gesture has ended, so there is nothing left to clear. Controls that
-  hold no value of their own (a choice, a switch, a palette row, a
-  travel) need no hook: they show the server's value and a press is a
-  gesture of one step. `usePointerDrag` drops a gesture whose pointer
-  capture is lost, and measures a drag from where the pointer went down.
-  What only a browser shows of it is read on `/kit` (`kit.test.mjs`,
+  gesture has ended, so there is nothing left to clear. Controls that hold
+  no value of their own (a choice, a switch, a palette row, a travel) need
+  no setting: they show the server's value and a press is one completed
+  step. What only a browser shows of it is read on `/kit` (`kit.test.mjs`,
   `settingKinds`: Seed, and a release-only row ended by a lost capture and
   by the link) and, wired to the house, in `tryon.test.mjs`'s settings
   case.
@@ -2796,7 +2792,7 @@ Numbered by slice, so slices built side by side never collide.
   sender's (P6.2): steps paced, at most one change in flight with the
   newest waiting (plan 3.2, "Order"), each pressed at its own moment, an
   end let go of always sent, and the gesture's endings delivered by its
-  owner (`useHeldValue`). One drag is one undo group; a key's step is its
+  press (P6.3) to its setting. One drag is one undo group; a key's step is its
   own. A refusal or no answer drops the local value once nothing is left
   to send, and says why under the control. A drag cut short (the link
   lost, a system cancel, the window blurred, the card gone) ends at once:
@@ -3064,62 +3060,106 @@ Numbered by slice, so slices built side by side never collide.
   takes. The column takes the middle, up to the mockup's 420 px, and less
   only where the screen has not the room (S3).
 - **P6.2. One owner and one queue for every gesture that changes the
-  house** (decision 27; WP6 review 3). A control reports move, end and
-  cancel to the gesture's owner (`kit/gesture.ts` through
-  `kit/useHeldValue.ts`) and nothing else; the owner gives the one sender
-  (`api/sender.ts`, `createSender` over `newest`, which only it makes) a
-  step, the end or `'cancel'`, whatever command it carries: `look.change`
-  from a look's settings screens, Adjust and Eyes up (`useLookEdit`), and
-  `look.change`, `dimmer.set` and `tryon.change` from Tonight's cards and
-  dimmers and the try-on's brightness (`useLive`). Every ending but a
-  release reaches the sender in the same task as its event: a system
-  cancel (the range's rule, the pointer-drag rule's cancel, which the
-  dial, the wheel and the bands hand on as `onChangeCancel`), a
-  `pointercancel` or a window blur heard by `watchEnds`, the link lost
-  or the control inert (Undo's question), the control gone. Only a
-  pointer's release waits a turn for the control's own end handler. A
-  stepper's press-and-repeat stops on the same endings and needs a fresh
-  press to go on (`pressRepeat.ts`, the blur through `watchEnds`); its
-  ticks are completed steps, ends, as a held arrow key's repeats are
-  (decision 27's addendum, item 2), so one already made is sent. Tonight's
-  swipe to take a look off is a release-only gesture under the same owner
-  (review 4, R4-M1): an abandoned swipe is void and a later lift does
-  nothing; its take-off, and the menu's, go through a sender of their own,
-  one queue per look. The sender's comment holds the specification, every
-  ending by every state of the queue, one unit case a cell
-  (`sender.test.ts`). The source check holds the path (`tools/senders.ts`,
-  run by `tools/style.ts` over every script at once; review 4, R4-M3): the
-  transport (`act`, `press`, `pressAct`, `send`, `newest`) is imported by
-  name from its own module and only called by that name; nothing calls a
-  send function except inside `createSender`'s or `useLive`'s arguments,
-  or as a completed action listed in `COMPLETED_ACTIONS` by file, command
-  and function, which no gesture's handler may reach (followed through
-  names, imports and props across files); `newest` is made only by the
-  sender; and a component whose props take an end (read through local and
-  imported types, or rejected) takes `onChangeCancel` and passes it to the
-  child that takes it, or calls it.
-- **P6.3. A pointer is the guard's from its pointerdown** (decision 27's
-  addendum; WP7 review 3, M2; WP8 review 3, M1; WP7 review 4). Before any
-  value, while a range's touch is undecided, a drag is in its slack or a
-  swipe is not yet 12 px left, the candidate's owner is the guard's
-  pointer gesture (`kit/gestures.ts`), which begins at the document's
-  pointerdown and sends nothing. A window blur voids every pointer gesture
-  still pressed, and a system cancel voids its own, in the same task; the
-  control inert or the link lost voids its permits. `listenTo` is the one
-  wiring of the page's events (`kit/control.tsx`, and the unit probe
-  `kit/pointerProbe.ts`). Every adapter that keeps a pointer asks
-  `useGated`'s `holds(pointerId)` on each pointer event, in a pure function
-  beside its rule (`rangeEvent`, `dragEvent`, `createSwipeTouch`, Eyes up's
-  grip), and forgets one the guard no longer holds as a cancel of it. An
-  adapter keeps its pointer's identity: a second pointer's down is no
-  gesture while the first is held, and its move, lift or cancel neither
-  ends nor completes the first; the value owner (`kit/gesture.ts`) ends a
-  gesture only on its own pointer's lift or cancel. The unit table of
-  endings at the stage "down, nothing recognized yet" is
-  `kit/candidates.test.ts`. The source check (`tools/pointers.ts`, in the
-  style rules) lists every pointerdown handler in `src/` with who owns its
-  candidate: an adapter's function asks `holds`, a view's file sends
-  nothing, and an unlisted handler or a stale listing fails.
+  house** (decision 27; WP6 review 3; since decision 29, P6.3). A pointer
+  is a press, and a control's values reach the house only through its
+  setting, which the press feeds and ends (P6.3); the setting gives the
+  one sender (`api/sender.ts`, `createSender` over `newest`, which only it
+  makes) a step, the end or `'cancel'`, whatever command it carries:
+  `look.change` from a look's settings screens, Adjust and Eyes up
+  (`useLookEdit`), and `look.change`, `dimmer.set` and `tryon.change` from
+  Tonight's cards and dimmers and the try-on's brightness (`useLive`).
+  Every ending but a release reaches the sender in the same task as its
+  event, by the press's one ending: a system cancel, the window blurred,
+  the link lost or the control inert (Undo's question), the control gone,
+  the same pointer down again. A pointer's release gives the adapter its
+  last word first, in the same listener. A stepper's press-and-repeat
+  stops on the same endings and needs a fresh press to go on
+  (`pressRepeat.ts`; its timer is the press's); its ticks are completed
+  steps, ends, as a held arrow key's repeats are (decision 27's addendum,
+  item 2), so one already made is sent. Tonight's swipe to take a look off
+  is a release-only setting fed by its press: an abandoned swipe is void
+  and a later lift does nothing; its take-off, and the menu's, go through
+  a sender of their own, one queue per look. The sender's comment holds
+  the specification, every ending by every state of the queue, one unit
+  case a cell (`sender.test.ts`). The source check holds the path
+  (`tools/senders.ts`, run by `tools/style.ts` over every script at once;
+  review 4, R4-M3): the transport (`act`, `press`, `pressAct`, `send`,
+  `newest`) is imported by name from its own module and only called by
+  that name; nothing calls a send function except inside `createSender`'s
+  or `useLive`'s arguments, or as a completed action listed in
+  `COMPLETED_ACTIONS` by file, command and function, which no gesture's
+  handler may reach (followed through names, imports and props across
+  files; a gesture's handlers are a setting's hooks, a claim and
+  press-and-repeat); `newest` is made only by the sender; and a component
+  whose props take an end (read through local and imported types, or
+  rejected) takes `onChangeCancel` and passes it to the child that takes
+  it, or calls it.
+- **P6.3. One press per pointer owns the candidate, the value and the
+  queue's ending** (decision 29; WP7 reviews 3 to 5, WP8 review 3). The
+  owner is `kit/press.ts`, outside React, installed with the guard before
+  any control takes input; its contract is the comment at its top.
+  - A **press** is one pointer from its pointerdown to its end, made by the
+    document's capture pointerdown, one per pointer id, with a generation
+    no other press shares, its down point, its last point, whether it is
+    over, its claim and its timers. Nothing else in the kit stores a
+    pointer id. A pointerdown with the same id ends the old press
+    (abandoned) and starts a new one from its own point.
+  - A control's element keeps one pointer handler, `onPointerDown` (Eyes
+    up's surface and a stepper's buttons: the capture form), which
+    **claims** the press (`useGated`'s `claim`) for its adapter and the
+    settings it feeds. The owner refuses a claim on a press that is over
+    or claimed already (the innermost control claims first: a card's
+    strip before its swipe; Eyes up claims in the capture phase, before
+    its arrows), on a control with no permit (the guard's, `gestures.ts`),
+    on a control that already has a live press (a second pointer takes
+    nothing from the first), or when the adapter says the pointer is not
+    its gesture. Each setting is **bound** at the claim, before any value;
+    a setting has one live binding, and an ended binding is inert.
+  - **Delivery**: the owner's document capture listeners for move, up,
+    cancel and lost capture look the press up and call its adapter, a pure
+    reducer whose state is the press's (`rangeAdapter` over `rangeStep`,
+    `dragAdapter` over `arbiter.ts`'s `step` for the wheel, the dial and
+    the bands, `swipeAdapter`, `eyesAdapter`, `holdAdapter`). Controls
+    have no move, up, cancel or lost-capture handler; the range and the
+    drags pass on their passive `touchmove`, which carries no pointer id.
+    The owner carries out the adapter's effects (a value for a setting,
+    capture, focus, prevent, what the control draws, give up), checking
+    after each that the press still lives. An up reaches the adapter as
+    inside (on the claimed element or the owner's capture) or not: a drag
+    let go off its control before it began is no tap.
+  - **The one ending**, `finish(press, how)`, idempotent: on the pointer's
+    own release the adapter first gets the up; then the press is over, its
+    timers stop, and every setting it fed is lapsed (what it holds unsent
+    retired, the sender told before anything is drawn), and last the
+    control is told. It is called for the pointer's own up, its cancel, the
+    loss of the owner's capture while it lives, a mouse move with no button
+    down, a same-id pointerdown, the window's blur (every press, and every
+    typed value held), the link lost (from the connection's store, as it
+    changes: every press and every value held), and the claimant inert or
+    unmounted (`useGated`, at commit; the cases below).
+  - Inert from a render: a control's own `disabled`, `busy` or
+    `readOnly`, Undo's question on Eyes up, a stepper's limit, a setting's
+    `inert`. React sees them at commit; `useGated` and `useSetting` end the
+    press, and lapse the setting, in a layout effect, before the control
+    can be used again, and the guard has already voided the press's permit
+    for any report. The link is the one inertness with a source outside
+    React, and it ends presses there.
+  - Tests: the owner's table (`kit/press.test.ts`) on plain EventTargets,
+    a recording adapter and the real sender with its answers held: every
+    stage (down unclaimed; claimed, nothing recognized; values given with
+    one in flight and one waiting, held by the pacer or by the queue) by
+    every ending, a second pointer and the same id, an ending from inside
+    an effect, an old binding, a lost capture, a timer, typing; each cell
+    asserts what the adapter heard afterwards, what the setting shows, and
+    what fires once every answer is given. Each reducer's own suite
+    (`rangeGesture.test.ts`, `arbiter.test.ts`, `swipe.test.ts`,
+    `eyesup.test.ts`, `pressRepeat.test.ts`), and the setting's
+    (`setting.test.ts`). The source check (`tools/pointers.ts`, in the style
+    rules) holds the structure by absence: a pointer's later events and the
+    window's blur are heard only in the owner's files and in listed views
+    that import nothing that sends (the house's orbit); every other
+    pointerdown handler claims; the adapter a claim names comes from a
+    module with no React, nothing that sends, no listener and no timer.
 - **P6.1. The first load** is watched, not a limit (decision 23). The
   squeezes this package once made for the old 200 kB number (the
   fallback screens and the icon family split off, setting titles in
