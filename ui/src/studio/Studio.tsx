@@ -161,6 +161,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const outline = whyQuery ? outlineOf(claim.kind === 'ok' ? claim.why : null, site?.strips) : [];
   const placeCols = useMemo(() => (model && lookup && forPlace ? columnsOf(forPlace, model.cols, lookup) : []), [model, lookup, forPlace]);
   const [rowError, setRowError] = useState<string | null>(null);
+  // What else a take-off did that the person is told (tookOff.ts's note): kept until another row is chosen.
+  const [rowNote, setRowNote] = useState<string | null>(null);
+  useEffect(() => setRowNote(null), [chosenID]);
 
   // What the panel has open is in the address (subRoute.ts; review 1, S3): a link, a reload or Back opens or
   // closes it, and opening or closing one in the panel moves the address. Each way is a no-op when they agree.
@@ -426,8 +429,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // the address still names the look it took off (this is the latest render's, acts below). The press itself is the
   // row menu's, under the row's subject (Stack.tsx), or Delete's (here, the screen's key, below).
   const tookOff = (look: string, place: string | null, out: Outcome) => {
-    const does = afterTakeOff(look, place, out, { chosen: chosenID, menuOpen: studio.get().menu !== null }, WORDS.barUnconfirmed);
+    const name = house?.looks?.find((l) => l.id === look)?.name ?? look;
+    const does = afterTakeOff(look, place, out, { chosen: chosenID, menuOpen: studio.get().menu !== null }, WORDS.barUnconfirmed, { look: name, place: (id) => lookup?.name(id) ?? id });
     if (does.line !== undefined) setRowError(does.line);
+    setRowNote(does.note ?? null);
     if (does.letGo) {
         // Off the house: the row is let go, and the keyboard goes to the stack's names.
         navigate(home(studio.get().place), { replace: true });
@@ -681,6 +686,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
             <div className={styles.startError}>
               <Notice tone="bad" live>
                 {startError ?? seed.error ?? rowError ?? WORDS.lookGone}
+              </Notice>
+            </div>
+          )}
+          {rowNote && !(startError || seed.error || gone || rowError) && (
+            <div className={styles.startError} data-row-note>
+              <Notice tone="cool" live>
+                {rowNote}
               </Notice>
             </div>
           )}

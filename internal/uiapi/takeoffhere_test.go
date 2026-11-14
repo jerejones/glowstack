@@ -45,7 +45,9 @@ func TestTakeOffHereKeepsTheEditLessThatPlace(t *testing.T) {
 	sc.do("tryon.change", "", colored(b, "#0000ff")).must(t)
 	other.do("tryon.change", "", map[string]any{"edit": a, "place": map[string]any{"targets": []string{"everything"}, "except": []string{}}}).must(t)
 
-	sc.do("look.take_off", "", map[string]any{"look": a, "place": "yard"}).must(t)
+	if sc.do("look.take_off", "", map[string]any{"look": a, "place": "yard"}).must(t).Dropped {
+		t.Fatalf("an edit kept less the place is not let go of")
+	}
 	if got := r.layer(a).Except; !slices.Equal(got, []string{"yard"}) {
 		t.Fatalf("the house look's except: %v", got)
 	}
@@ -66,7 +68,10 @@ func TestTakeOffHereKeepsTheEditLessThatPlace(t *testing.T) {
 	// on everything but the shed (review 1, M2), and the screen's other edits wait on.
 	c := r.push("everything", "#ffffff")
 	sc.do("tryon.change", "", map[string]any{"edit": c, "settings": map[string]any{"brightness": 0.13}, "place": map[string]any{"targets": []string{"shed"}, "except": []string{}}}).must(t)
-	sc.do("look.take_off", "", map[string]any{"look": c, "place": "shed"}).must(t)
+	out := sc.do("look.take_off", "", map[string]any{"look": c, "place": "shed"}).must(t)
+	if !out.Dropped {
+		t.Fatalf("the reply says the change waiting was let go of (review 2, S1): %+v", out)
+	}
 	var edits []string
 	for _, it := range u.sessions.get(sc.session.Session).try.Load().load().items {
 		edits = append(edits, it.edit)
