@@ -52,6 +52,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, guard } = useGated(gate);
+  const action = report('action', onAction);
   return (
     <Guarded guard={guard}>
     <MenuTrigger>
@@ -59,7 +60,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
       <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
-          <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => report(onAction)(String(k))}>
+          <AriaMenu className={cx(styles.menu)} aria-label={label} {...m.menu} onAction={(k) => action(String(k))}>
             {m.items.map(({ action: a, line }) => (
               <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label}>
                 {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}

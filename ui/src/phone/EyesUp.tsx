@@ -165,13 +165,14 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
     if (what === 'up' || what === 'down') hb.complete(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))));
     else if (rate && shownRate !== null) hr.complete(stepRate(rate, shownRate, what === 'right' ? 1 : -1));
   };
+  const stepped = gate.report('step', step);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!own(e)) return;
     const k = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[e.key as 'ArrowUp'];
     dragged.current = false;
     if (!k || (e.target as Element).closest('button')) return;
     e.preventDefault();
-    gate.report(() => step(k))();
+    stepped(k);
   };
 
   // The column shows the look's hues at full value: the level is the column's height and the number,
@@ -289,7 +290,7 @@ function Arrow({ icon, label, onPress, below = false, bare = false }: { icon: Ic
         className={cx(text.h, styles.arrow, bare && styles.bare)}
         isDisabled={g.isDisabled}
         aria-label={label}
-        onPress={g.report(onPress)}
+        onPress={g.report('press', onPress)}
       >
         {!below && <Icon name={icon} size={26} />}
         {!bare && <span aria-hidden="true">{label}</span>}
@@ -304,7 +305,7 @@ function Retry({ onPress }: { onPress: () => void }) {
   const g = useGated({});
   return (
     <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={g.report(onPress)}>
+      <AriaButton className={cx(text.b, styles.button, styles.retry)} onPress={g.report('press', onPress)}>
         {SAY.tryAgain}
       </AriaButton>
     </Guarded>
@@ -316,7 +317,7 @@ function Done({ onPress }: { onPress: () => void }) {
   const g = useGated({});
   return (
     <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report(onPress)}>
+      <AriaButton className={cx(text.b, styles.button, styles.done)} onPress={g.report('press', onPress)}>
         {SAY.done}
       </AriaButton>
     </Guarded>

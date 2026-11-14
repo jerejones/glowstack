@@ -154,7 +154,7 @@ function PlaceButton({ look }: { look: HouseLook }) {
   const g = useGated({});
   return (
     <Guarded guard={g.guard}>
-      <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report(() => navigate(pathTo('look-place', { look: look.id })))}>
+      <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report('place', () => navigate(pathTo('look-place', { look: look.id })))}>
         {SAY.on(look.place.name)}
       </AriaButton>
     </Guarded>

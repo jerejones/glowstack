@@ -26,7 +26,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { livePage, paused, ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch, goto } from './harness.mjs';
+import { livePage, paused, ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch, goto, within } from './harness.mjs';
 import { THRESHOLDS, focusState } from './sweep/inspect.mjs';
 import { moreOf } from '../src/kit/chipRow.ts';
 import { sections } from '../src/kit/settings.ts';
@@ -1805,6 +1805,31 @@ describe('the controls kit', () => {
   // inert never acts…", "inert: disabled for a reason, busy or read-only"). The permit's age check
   // dropped, and busy not counted as inert, were each red here and there.
   // M5, M6, M9 and M11 (a press begun disabled or cut while held, by any path, a typed number's
+  // K2c, after K2b review 1, M1 (its aborted-render fixture, kept on /kit): under StrictMode and Suspense, a transition
+  // renders the controls again and then suspends in a later part, so React abandons that render and keeps the old one
+  // shown. A fresh press on what is shown runs what is shown: the real NumberEditor's Apply (whose report was made at
+  // its submit, before K2c) and a Button. A render's record is seen only from its commit (kit/shown.ts).
+  test('K2c, M1: a render React abandons leaves what is shown pressable: Apply and a button run what is shown', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const part = page.locator('[data-k2c-abandoned]');
+      await part.scrollIntoViewIfNeeded();
+      const ran = () => page.evaluate(() => window.__k2cRan ?? []);
+      await part.getByRole('button', { name: 'Apply', exact: true }).click();
+      await part.getByRole('button', { name: 'Press once', exact: true }).click();
+      assert.deepEqual(await ran(), ['apply 10 0', 'button 0'], 'before the transition');
+      await page.evaluate(() => window.__k2cSuspend());
+      await within(page, 'the transition rendered (and React set it aside)', page.waitForFunction(() => (window.__k2cRendered ?? []).includes(1)));
+      assert.ok(await part.getByRole('button', { name: 'Apply', exact: true }).isVisible(), 'the old render is still shown');
+      await part.getByRole('button', { name: 'Apply', exact: true }).click();
+      await part.getByRole('button', { name: 'Press once', exact: true }).click();
+      await within(page, 'both presses on what is shown recorded', page.waitForFunction(() => (window.__k2cRan ?? []).length >= 4));
+      assert.deepEqual(await ran(), ['apply 10 0', 'button 0', 'apply 10 0', 'button 0'], 'after the abandoned render: each press ran, with the render shown');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("decision 31: another subject is another instance; a held stepper ends with its band, and the next band's stepper is a new one", { skip }, async () => {
     const { ctx, page, seen } = await open();
     try {

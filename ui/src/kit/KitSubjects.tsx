@@ -6,12 +6,16 @@
 // kit.test.mjs: a subject boundary whose id changes (its children are a
 // new instance, the old one's elements gone), and the bands list whose
 // membership changes under a held stepper (review 8's harness: the hold
-// ends with its band, and the next band's stepper is a new instance).
+// ends with its band, and the next band's stepper is a new instance); and a
+// render React abandons (K2c, after K2b review 1, M1): what is shown stays
+// what a press runs.
 
-import { useEffect, useState } from 'react';
+import { startTransition, StrictMode, Suspense, useEffect, useState } from 'react';
 import { Bands } from './Bands.tsx';
 import type { Band } from './bands.ts';
+import { Waiting } from '../app/Shape.tsx';
 import { Button } from './Button.tsx';
+import { NumberEditor } from './Settings.tsx';
 import { Section } from './KitParts.tsx';
 import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
@@ -79,6 +83,53 @@ function BandsHarness() {
   );
 }
 
+/** A promise that never settles: what a part that waits forever throws (Suspense). */
+const forever = new Promise<never>(() => {});
+
+/** A later part of the same boundary: it waits for ever once the transition asks for it. */
+function WaitsForever({ asked }: { asked: number }) {
+  if (asked > 0) throw forever;
+  return null;
+}
+
+/** Records each render it is given, committed or not (window.__k2cRendered). */
+function Renders({ asked }: { asked: number }) {
+  ((window as unknown as { __k2cRendered?: number[] }).__k2cRendered ??= []).push(asked);
+  return null;
+}
+
+/**
+ * K2b review 1, M1's case: under StrictMode and Suspense, a transition renders the controls again and then suspends
+ * in a later part, so React abandons that render and keeps the old one shown. A fresh press on what is shown runs
+ * what is shown: the real NumberEditor's Apply and a Button, each recorded with the render it belongs to
+ * (window.__k2cRan). window.__k2cSuspend() starts the transition.
+ */
+function AbandonedRender() {
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const w = window as unknown as { __k2cSuspend?: () => void };
+    w.__k2cSuspend = () => startTransition(() => setAsked(1));
+    return () => {
+      delete w.__k2cSuspend;
+    };
+  }, []);
+  const ran = (what: string) => ((window as unknown as { __k2cRan?: string[] }).__k2cRan ??= []).push(what);
+  return (
+    <StrictMode>
+      <div data-k2c-abandoned>
+        <Suspense fallback={<Waiting />}>
+          <Renders asked={asked} />
+          <Button size="md" tone="gray" onPress={() => ran(`button ${asked}`)}>
+            Press once
+          </Button>
+          <NumberEditor label="Amount" initial="10" decimal={false} autoFocus={false} read={(t) => ({ value: Number(t) })} onApply={(n) => ran(`apply ${n} ${asked}`)} onCancel={() => ran('cancel')} />
+          <WaitsForever asked={asked} />
+        </Suspense>
+      </div>
+    </StrictMode>
+  );
+}
+
 export function SubjectKinds() {
   const [which, setWhich] = useState('a');
   return (
@@ -92,6 +143,7 @@ export function SubjectKinds() {
         </Button>
       </div>
       <BandsHarness />
+      <AbandonedRender />
     </Section>
   );
 }
