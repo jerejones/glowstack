@@ -1157,6 +1157,30 @@ describe('the try-on', { concurrency: 16 }, () => {
       const both = await page.evaluate(([a, b]) => [a, b].map((x) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === x && !l.gone)?.brightness), [rowA.id, rowB.id]);
       assert.deepEqual(both.map((b) => Math.round(b * 100)), [wasA > 10 ? wasA - 1 : wasA + 1, wasB > 10 ? wasB - 1 : wasB + 1], 'both edits, each with its own value');
       await page.locator('[data-put-on] [data-cap="enter"]').waitFor(); // every change answered
+      // Review 5, M1: while Discard (tryon.clear) is unanswered this screen's changes are held (app/lock.ts, ending): the
+      // panel's range is disabled with its words; answered, it is enabled, and a change makes a fresh edit. Discard's
+      // answer is held (harness.mjs: the server has it as pressed).
+      const discarding = await commandAnswer(page, 'tryon.clear', { hold: true });
+      const whileHeld = await paused(page, async () => {
+        await blur();
+        await page.keyboard.press('Escape');
+        await discarding.arrived;
+        await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === true);
+        const read = await page.evaluate(() => {
+          const r = document.querySelector('[data-panel="settings"] input[type=range]');
+          return (r.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+        });
+        await discarding.release();
+        return read;
+      }, { live: true });
+      assert.match(whileHeld, /Wait until what you discarded or replaced is gone\./, 'the range says why it waits');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      const freshRange = page.locator('[data-panel="settings"] input[type=range]').first();
+      await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === false);
+      await freshRange.focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), rowB.id);
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
       await blur();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);

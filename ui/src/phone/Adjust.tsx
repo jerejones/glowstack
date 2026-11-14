@@ -28,6 +28,7 @@ import { act } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import type { HouseLook, Setting } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
+import { ending, lockedFor } from '../app/lock.ts';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -176,7 +177,14 @@ function AdjustMenu({ look }: { look: HouseLook }) {
             setError(null);
             // The look as it is now becomes this screen's try-on, an edit of the look on the house:
             // what changes there stays on this phone until Put on (WP1's tryon.start with edit).
-            void act('tryon.start', { edit: look.id }).outcome.then((out) => {
+            // A replacing start: this screen's try-on changes wait for its answer (app/lock.ts, ending); while an end
+            // is unanswered it waits itself.
+            const why = lockedFor();
+            if (why) {
+              setError(why);
+              return;
+            }
+            void ending(act('tryon.start', { edit: look.id }).outcome).then((out) => {
               if (out.kind === 'done') navigate(pathTo('try'));
               else setError(outcomeWords(out));
             });

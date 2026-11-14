@@ -13,7 +13,7 @@ import { useLights } from './LightsGate.tsx';
 import { navigate } from './router.ts';
 import { pathTo } from './routes.ts';
 import { clearEdits } from './edits.ts';
-import { changeTryOn } from './lock.ts';
+import { changeTryOn, ending, lockedFor } from './lock.ts';
 import { forget } from './putting.ts';
 import { WORDS } from './tryWords.ts';
 
@@ -31,7 +31,8 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
   const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
   const wants = Boolean(query.look || query.pattern);
   useEffect(() => {
-    if (done.current === key || !wants || mine === undefined || !lights.live) return;
+    // While an end is unanswered (lock.ts) the link's start waits: it is tried again as the state moves on.
+    if (done.current === key || !wants || mine === undefined || !lights.live || lockedFor()) return;
     done.current = key;
     const item = mine.tryon?.looks?.[0];
     const what = query.look ? { look: query.look } : { pattern: query.pattern ?? '' };
@@ -46,7 +47,8 @@ export function useSeed(query: Record<string, string>): { error: string | null; 
     setState({ error: null, starting: true });
     forget();
     clearEdits();
-    void act('tryon.start', { ...what, ...place }).outcome.then((out) => {
+    // A replacing start: changes wait for its answer (lock.ts, ending).
+    void ending(act('tryon.start', { ...what, ...place }).outcome).then((out) => {
       setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false });
       if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
     });

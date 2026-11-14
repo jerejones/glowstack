@@ -276,3 +276,58 @@ func TestD28ThePhonesFormsAreUnchanged(t *testing.T) {
 		t.Error("the house changed before Put on")
 	}
 }
+
+// Review 5 of WP8, M1: the other crossing, forced. An end pressed, then a change pressed, the change delivered first:
+// the server orders by arrival here, so the end, arriving after, wins (clear empties the try-on; drop takes the edit
+// out; a replacing start replaces it), and an older Put on is refused changed (decision 19). One screen never
+// produces this: while an end of its own is unanswered its changes are held (ui/src/app/lock.ts, ending; its table
+// is lock.test.ts), so for that pair press order is arrival order. These say what the server does if it is forced.
+func TestD28AnEndPressedBeforeAChangeArrivingAfterIt(t *testing.T) {
+	t.Parallel()
+	t.Run("a clear", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		clear, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.clear", clear, nil).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("the clear, arriving after, did not win: %v", got)
+		}
+	})
+	t.Run("a drop", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		drop, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.drop", drop, map[string]any{"item": "e" + a}).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("the drop, arriving after, did not win: %v", got)
+		}
+	})
+	t.Run("a replacing start", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		start, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.start", start, map[string]any{"look": "warm-white"}).must(t)
+		if got := tried(sc, u); len(got) != 1 || got["e"+a] != "" {
+			t.Fatalf("the start, arriving after, did not replace: %v", got)
+		}
+	})
+	t.Run("a Put on", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.watchMine("mine")
+		made := sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		m := sc.mineAt(made.V, "the edit", func(m *Mine) bool { return m.TryOn != nil })
+		put, change := sc.req(""), sc.req("")
+		r.send("tryon.change", change, colored(a, "#00ffff")).must(t)
+		r.send("tryon.put_on", put, map[string]any{"expect": m.TryOn.Version}).refused(t, "changed")
+		if got := tried(sc, u); got["e"+a] != "#00ffff settings/color" {
+			t.Fatalf("the change was lost: %v", got)
+		}
+	})
+}

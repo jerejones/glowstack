@@ -33,6 +33,7 @@ export const WORDS = {
   putOnOnly: 'Put on, and take everything else off',
   putOnOnlySays: 'Undo puts everything back.',
   waitForIt: 'Wait for the house to answer.',
+  waitForEnd: 'Wait until what you discarded or replaced is gone.',
   waitForChange: 'Wait for your last change to reach Glowstack.',
   notChanged: (why: string) => `That wasn't changed. ${why}`,
   editUnconfirmed: "We couldn't confirm that change. The sentence shows what Glowstack has said; Put on puts on only what it shows.",
