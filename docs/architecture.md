@@ -3452,9 +3452,11 @@ Numbered by slice, so slices built side by side never collide.
   | `/kit` | `demo`: the page; `demo-part`: the remount demo |
   | Bands' rows, ListEditor's parts, a band's color editor | a key, not a subject: `gen:length:index` (`memberKey`) |
 
-  Screens with no destination of their own that take an id (a place, a
-  light, the place pickers, the time sheets, Why) are keyed by it all the
-  same. Not under a subject, and listed with why: the command bar's one
+  Screens with no destination of their own that take an id (the place
+  pickers, the time sheets, Why) are keyed by it all the same. A place's
+  and a light's screen are not: a tap on the house there chooses another
+  place on the same screen, its picture kept (P5), and their presses are
+  completed, each naming the place it shows. Not under a subject, and listed with why: the command bar's one
   slot (`createBarTry`, a fixed key, decision 30) and Tonight's take-offs
   (`useTakeOff`, completed presses each naming its look). Held by the
   throw (a screen without its boundary fails on its first render, in the

@@ -1685,10 +1685,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
       const [ia, ib] = await page.evaluate(() => window.glowstack.mine().tryon.looks.map((l) => l.item));
       const ids = { look: [la, lb], place: places, pixel: [String(strips[0].first), String(strips[1].first)], strip: [strips[0].id, strips[1].id], item: [ia, ib] };
-      // The phone's routes with an id, but those it does not build (a placeholder, no control) and the desk's jobs.
-      const NOT_BUILT = new Set(['health', 'view']);
+      // The phone's routes with an id, but those it does not build (a placeholder, no control), the desk's jobs, and
+      // a place's and a light's screen: they own no destination (their presses are completed, each naming the place
+      // it shows), and a tap on the house there chooses another place on the same screen, its picture kept (WP4's
+      // P5, house.test.mjs; decision 31 keeps the house's drawing out of what remounts).
+      const NOT_BUILT = new Set(['health', 'view', 'place', 'light']);
       const walked = ROUTES.filter((r) => r.phone && r.phone !== 'deskJob' && !r.bare && !NOT_BUILT.has(r.name) && (Object.keys(r.params ?? {}).length > 0 || (r.query ?? []).includes('item')));
-      assert.ok(walked.length >= 12, `routes walked: ${walked.map((r) => r.name)}`);
+      assert.ok(walked.length >= 11, `routes walked: ${walked.map((r) => r.name)}`);
       const pathFor = (r, which) => {
         let p = r.path;
         for (const [name] of Object.entries(r.params ?? {})) p = p.replace(`:${name}`, ids[name === 'look' ? 'look' : name][which]);
@@ -1756,12 +1759,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       page.on('request', onPost);
       await goto(page, `${url}/v2/look/${la}`);
       await live(page);
+      await page.locator('main input[type=range]').first().waitFor();
       const strip = (type, at, id) => page.evaluate(([type, at, id]) => {
-        const input = document.querySelector('main [role="slider"]');
+        const input = document.querySelector('main input[type=range]');
         const r = input.getBoundingClientRect();
         input.parentElement.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'mouse', isPrimary: id === 7, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 }));
       }, [type, at, id]);
       const first = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      first.catch(() => {}); // awaited below; a failure before then is the one reported
       await strip('pointerdown', 0.4, 7);
       await strip('pointermove', 0.45, 7);
       await (await first).finished();
@@ -1775,6 +1780,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await strip('pointerup', 0.2, 7);
       posts.phase = 'fresh';
       const fresh = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      fresh.catch(() => {});
+      await page.locator('main input[type=range]').first().waitFor();
       await strip('pointerdown', 0.8, 8);
       await strip('pointerup', 0.8, 8);
       await (await fresh).finished();

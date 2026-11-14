@@ -129,8 +129,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const pixel = m.route.name === 'light' ? Number(m.params.pixel) : null;
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              {/* Another place or light is another screen (decision 31): its presses are completed, keyed all the same. */}
-              {pixel !== null ? <PlaceScreen key={loc.path} pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen key={loc.path} place={m.params.place ?? ''} strip={m.query.strip} />}
+              {/* Not keyed by its place (decision 31 keeps the house's drawing out of what remounts): a tap on the house
+                  here chooses another place on the same screen, its picture kept (WP4's P5). It owns no destination: its
+                  presses are completed, each naming the place it shows. */}
+              {pixel !== null ? <PlaceScreen pixel={Number.isInteger(pixel) && pixel >= 0 ? pixel : -1} /> : <PlaceScreen place={m.params.place ?? ''} strip={m.query.strip} />}
             </Suspense>
           );
           break;
