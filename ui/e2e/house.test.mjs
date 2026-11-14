@@ -620,6 +620,18 @@ describe('the house', { concurrency: 1 }, () => {
       l = await layout(0);
       assert.equal(l.dark, true, 'none: "The house is dark"');
       assert.equal(l.wide, false, 'none: no sideways scroll');
+      // With nothing on, Tonight fits one screen: the favorites' row and See all looks end above the tab bar, and See
+      // all looks is the one link to the looks (FX1b, P9, P22), as laid out at this width.
+      const empty = await page.evaluate(() => {
+        const bar = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight;
+        const all = [...document.querySelectorAll('main a')].filter((a) => /See all looks/.test(a.textContent ?? ''));
+        const tiles = document.querySelector('[data-tiles]')?.getBoundingClientRect();
+        return { bar, all: all.length, allBottom: all[0]?.getBoundingClientRect().bottom ?? null, tiles: tiles ? tiles.bottom : null, width: innerWidth };
+      });
+      if (empty.width <= 430) {
+        assert.equal(empty.all, 1, 'one See all looks');
+        assert.ok(empty.allBottom !== null && empty.allBottom <= empty.bar, `See all looks ends above the tab bar (${empty.allBottom} of ${empty.bar})`);
+      }
       glowctl(quiet.url, 'push', '--id', 'e2e-one', 'porch', 'hearth-glow', 'for=10m');
       l = await layout(1);
       assert.match(l.text, /Hearth glow on Porch\s*(9|10|11) min left/, 'a look on for ten minutes says so');

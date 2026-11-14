@@ -430,3 +430,58 @@ func TestALookPartlyOnStripsThatCannotLight(t *testing.T) {
 		}
 	}
 }
+
+// TestOneControllerReadsOneWay holds FX1b's P12 and P31 on the large site:
+// one controller that answers reads "answering" through a look, a place
+// and a strip, and is never listed as not checked beside controllers that
+// are; a controller not checked says what that means and that there is
+// nothing to do.
+func TestOneControllerReadsOneWay(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#ffffff"}}); err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	g := u.gens.get(a)
+	k := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionWorking && s.Controller >= 0 })
+	ci := site.Strips[k].Controller
+	ctl := site.Controllers[ci].Name
+	yes := true
+	read := func(lights []int32) WhyStep {
+		h := u.pathNow(g)
+		h.practice = false
+		h.strips = slices.Clone(h.strips)
+		for i := range h.strips {
+			h.strips[i].Answers, h.strips[i].Sending = nil, true
+			if site.Strips[i].Controller == ci {
+				h.strips[i].Answers = &yes
+			}
+		}
+		res := h.walk(pathInput{lights: lights, at: make([]uint8, len(lights))}, false)
+		return h.steps(res, lights, h.lit(lookPath{lights: lights}), WhyStep{Step: "look", Status: "fine"}, "", "", -1, lights)[3]
+	}
+	span := func(first, last int32) []int32 {
+		var out []int32
+		for p := first; p <= last; p++ {
+			out = append(out, p)
+		}
+		return out
+	}
+	everything := span(0, int32(site.Lights-1))
+	strip := span(site.Strips[k].First, site.Strips[k].Last)
+	for name, lights := range map[string][]int32{"a look on everything": everything, "its strip": strip} {
+		c := read(lights)
+		if !strings.Contains(c.Text, ctl) || !strings.Contains(c.Text, "answering") {
+			t.Errorf("%s: %q does not say %s is answering", name, c.Text, ctl)
+		}
+		if i := strings.Index(c.Text, ": not checked yet"); i >= 0 && strings.Contains(c.Text[:i], ctl+",") || strings.Contains(c.Text, ctl+": not checked") || strings.Contains(c.Text, "and "+ctl+": not checked") {
+			t.Errorf("%s: %q lists %s as not checked", name, c.Text, ctl)
+		}
+	}
+	if c := read(everything); c.Status != "not_checked" || !strings.Contains(c.Text, "nothing to do") {
+		t.Errorf("controllers not checked: %s %q", c.Status, c.Text)
+	}
+}
