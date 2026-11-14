@@ -93,7 +93,8 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
   if (name === 'schedule') {
     return (
       <Suspense fallback={<Shape kind="workshop" />}>
-        <DeskSchedule title={title} />
+        {/* One instance per day asked for: a link to another day is a fresh page (decision 31). */}
+        <DeskSchedule key={match.query.date ?? ''} title={title} date={match.query.date ?? null} />
       </Suspense>
     );
   }
