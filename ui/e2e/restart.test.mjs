@@ -212,7 +212,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await skipLink.evaluate((a) => a === document.activeElement), true, 'the skip link is the first Tab stop');
     assert.ok((await skipLink.boundingBox()).y >= 0, 'and it is on screen while it has the keyboard');
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Health', 'Enter puts the keyboard on the screen (its heading: the Workshop opens on Health, W4)');
     const last = page.getByRole('link', { name: 'The house' });
     assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
     const lb = await last.boundingBox();

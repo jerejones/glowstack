@@ -50,9 +50,10 @@
   flex: none;
   display: inline-grid;
   place-items: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 var(--space-4);
+  /* In em, so the numeral's text box (its font's full height) stays inside the colored edge at 130% text. */
+  min-width: 1.85em;
+  height: 1.85em;
+  padding: 0 0.3em;
   border: 2px solid var(--wire); /* not text: the badge's edge, in its controller's color */
   border-radius: var(--radius-6);
   background: var(--bg);
