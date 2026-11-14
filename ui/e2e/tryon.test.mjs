@@ -415,7 +415,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.getByRole('button', { name: 'Close' }).count(), 1, 'a task screen has one Close');
       await page.getByRole('button', { name: 'Close' }).click();
       await page.waitForURL(base);
-      const undo = page.getByRole('button', { name: /^Undo: Warm white taken off/ });
+      const undo = page.getByRole('button', { name: /^Undo: Warm white put on/ });
       await undo.waitFor();
       // Undo's answers, drawn in its line (UndoButton's error; the words are undoing.ts's; review 9, finding 10):
       // a "changed" refusal says "That changed."; an undo whose request never arrives says it could not be

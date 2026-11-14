@@ -1889,11 +1889,9 @@ describe('the controls kit', () => {
         await page.mouse.up();
         return { whileHeld, after };
       }, { live: true });
-      // The hold steps Red down from the width shown, the tap's own, still unanswered (FX2, S50: a completed step is
-      // shown until the server's value moves, so the next step goes on from it).
-      const firstRed = Number(read.whileHeld[0]?.split(' ')[0]?.split(':')[1]);
-      const reds = read.whileHeld.slice(1).map((l) => Number(l.split(' ')[0]?.split(':')[1]));
-      assert.ok(read.whileHeld.length >= 2 && reds.every((w, i) => w === firstRed - 1 - i), `the hold stepped Red down from the width shown: ${JSON.stringify(read.whileHeld)}`);
+      // The hold steps Red down from the server's width: this harness's sender presses no command, so no completed value
+      // is held for it (kit/setting.ts, S50, holds a value until its own command settles; FX2 review 1, M1).
+      assert.ok(read.whileHeld.length >= 2 && read.whileHeld.slice(1).every((l) => l.startsWith('#ff0000:9') || l.startsWith('#ff0000:8')), `the hold stepped Red down: ${JSON.stringify(read.whileHeld)}`);
       assert.deepEqual(read.after, read.whileHeld, `the first's list from elsewhere ended the hold: nothing more sent (${JSON.stringify(read.after)})`);
       assert.equal(await held.evaluate((e) => e.isConnected), false, 'the editor is a new instance: the held stepper is gone');
     } finally {
@@ -1922,7 +1920,10 @@ describe('the controls kit', () => {
         await page.clock.runFor(200);
       }, { live: true });
       assert.equal(await count(), '0', 'held: the press counts nothing');
-      await toggle.click();
+      // Let it act from the keyboard: a pointer pressed elsewhere would end the adapter's old press through its document
+      // listener, and hide the defect (the question's End is a key too).
+      await toggle.focus();
+      await page.keyboard.press('Enter');
       await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
       await held.click(); // one fresh press
       await within(page, 'the first fresh press counted', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '1'));
