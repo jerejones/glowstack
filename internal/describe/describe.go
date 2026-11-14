@@ -412,6 +412,10 @@ type hue struct {
 	word, tag string
 }
 
+// ColorName names one color as a line does: its hue ("blue"), or white,
+// warm white or dark.
+func ColorName(c color.Color) string { return nameColor(c).word }
+
 // nameColor names one color: its hue, or white, warm white or dark. It
 // is judged as the color was written (sRGB), as a person sees it.
 func nameColor(c color.Color) hue {

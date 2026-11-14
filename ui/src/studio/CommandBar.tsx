@@ -252,7 +252,7 @@ export interface BarPanelProps {
   dark: readonly RaisedDimmer[];
   /** Each look's picture, by id. */
   thumb: (id: string) => string | null;
-  /** Each place's line in the list ("A group · 1,612 lights"). */
+  /** Each place's line in the list ("A group · 2,345 lights"). */
   placeLine: (id: string) => string;
   /** What shows on each place now: its row's dots (a look's picture, or hatched when it is not wired yet). */
   placeDots: (id: string) => { picture: ThumbOf | null; hatched: boolean };

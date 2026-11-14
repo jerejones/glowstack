@@ -21,7 +21,7 @@ import (
 // TestTypesGenerated fails when ui/src/api/types.gen.ts is not what tsgen
 // writes for the current types.go.
 func TestTypesGenerated(t *testing.T) {
-	want, err := Generate(uiapi.Wire)
+	want, err := File()
 	if err != nil {
 		t.Fatal(err)
 	}

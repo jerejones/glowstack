@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,7 +26,8 @@ func (u *ui) held() int {
 	u.sessions.mu.Lock()
 	defer u.sessions.mu.Unlock()
 	for _, s := range u.sessions.byID {
-		for _, st := range s.steps {
+		// Its undo list's and its redo list's (decision 33): both hold marks.
+		for _, st := range append(slices.Clone(s.steps), s.redos...) {
 			n += len(st.items)
 		}
 	}
