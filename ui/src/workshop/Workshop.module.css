@@ -212,7 +212,7 @@ a.tile[data-focus-visible] {
 
 .part {
   width: var(--share);
-  border-right: 2px solid var(--s1); /* not text: the gap between two conditions */
+  margin-right: 2px; /* the gap between two conditions */
 }
 
 .working {

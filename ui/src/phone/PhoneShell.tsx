@@ -55,6 +55,7 @@ const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotL
 // The Workshop (W1, W2a): its own chunk, loaded when its tab is first opened.
 const Workshop = later(() => import('../workshop/Workshop.tsx').then((m) => m.Workshop), NotLoaded);
 const HealthDetail = later(() => import('../workshop/HealthDetail.tsx').then((m) => m.HealthDetail), NotLoaded);
+const PhoneWiring = later(() => import('../workshop/views/PhoneWiring.tsx').then((m) => m.PhoneWiring), NotLoaded);
 const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
 // A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
@@ -138,6 +139,14 @@ export function PhoneShell({ loc }: { loc: Location }) {
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
               <HealthDetail key={m.params.tile} tile={tileOf(m.params.tile ?? '') ?? 'controllers'} row={m.query.row} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'view' && m.params.view === 'wiring') {
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <PhoneWiring key={loc.search} query={m.query} />
             </Suspense>
           );
           break;

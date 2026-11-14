@@ -113,3 +113,9 @@ export function thinning(pitchPx: number, minPx: number): number {
   while (s * pitchPx < minPx && s < 1024) s *= 2;
   return s;
 }
+
+/** behind is a pose from the other side: the same eye turned half round its target about the vertical (a view's back yard, W2a). */
+export function behind(p: Pose): Pose {
+  const [tx, ty] = p.to;
+  return { from: [2 * tx - p.from[0], 2 * ty - p.from[1], p.from[2]], to: p.to, fov: p.fov };
+}

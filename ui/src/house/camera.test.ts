@@ -68,3 +68,8 @@ test('dots are thinned in powers of two until they are far enough apart, and nev
   assert.equal(thinning(0.3, 4), 16);
   assert.equal(thinning(0, 4), 1);
 });
+
+test('the other side is the same eye turned half round its target', async () => {
+  const { behind } = await import('./camera.ts');
+  assert.deepEqual(behind({ from: [1, -10, 5], to: [1, 2, 0], fov: 35 }), { from: [1, 14, 5], to: [1, 2, 0], fov: 35 });
+});

@@ -39,7 +39,7 @@
 // Beside the table's rows: /?tools=off and /device?tools=off (the hidden
 // owner tools, decision O1), and one unknown path (the not-found screen).
 
-import { ROUTES, VIEWS, fill, type Route } from '../src/app/routes.ts';
+import { ROUTES, TILE_NAMES, VIEWS, fill, type Route } from '../src/app/routes.ts';
 
 /** What the lister reads from a running instance, every name already filled in (normalize). */
 export interface Sources {
@@ -83,10 +83,11 @@ function paramValues(route: Route, name: string, src: Sources): string[] {
   if (kind === 'place') return [need(longest(src.places), 'place').id];
   if (kind === 'strip') return [need(longest(src.strips), 'strip').id];
   if (kind === 'view') return [...VIEWS];
+  // Health's four details are one screen with four lists (W1): each is listed, since each draws its own rows.
+  if (kind === 'tile') return Object.keys(TILE_NAMES);
   if (kind === 'id') {
     if (name === 'look') return [longest(src.looks)?.id ?? NO_LOOK];
     if (name === 'show') return [src.shows[0]?.id ?? NO_SHOW];
-    if (name === 'tile') return ['power'];
     if (name === 'pixel') return [String(src.light ?? 0)];
   }
   throw new Error(`routes: no source for :${name} (${kind ?? 'no kind'}) in route "${route.name}"; add one to ui/tools/routes.ts`);

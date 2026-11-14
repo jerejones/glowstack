@@ -1,0 +1,97 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { HouseLook, Site } from '../../api/types.gen.ts';
+import type { Health } from '../health.ts';
+import { badgeOf, card, controllersOf, dataIn, fedBy, inks, showingNow, stateWords, stripName, unassignedOf } from './wiring.ts';
+
+const strip = (id: string, name: string, controller: number, first: number, last: number, extra: Record<string, unknown> = {}) =>
+  ({ id, name, controller, first, last, lights: last - first + 1, condition: 'working', zone: 'porch', place: `run:${id}`,
+    ladder: [{ place: `run:${id}`, name, strip: true }, { place: 'porch-rail', name: 'Porch rail' }, { place: 'porch', name: 'Porch', zone: 'porch' }, { place: 'everything', name: 'Everything', everything: true }], ...extra });
+
+const SITE = {
+  zones: [{ id: 'porch', name: 'Porch', place: 'porch' }],
+  controllers: [
+    { id: 'shed-low', name: 'Shed low', first: 0, lights: 1200, strips: [0, 1], at: { x: 1, y: 2, z: 3 }, outputs: [{ output: 1, start: 0, count: 720 }, { output: 2, start: 720, count: 480 }] },
+    { id: 'porch', name: 'Porch', first: 1200, lights: 300, strips: [2, 3], at: null, outputs: [{ output: 1, start: 0, count: 300 }] },
+    { id: 'unassigned-1', name: 'Unassigned 1', unassigned: true, first: 1500, lights: 100, strips: [4], at: null, outputs: [] },
+    { id: 'hoops', name: 'Hoops', first: 1600, lights: 10, strips: [], at: null, outputs: [] },
+  ],
+  strips: [
+    strip('shed-eave', 'Shed eave', 0, 0, 899), // across outputs 1 and 2
+    strip('shed-ridge', 'Shed ridge', 0, 900, 1199, { reversed: true }),
+    strip('hoop-a', 'Hoop', 1, 1200, 1249),
+    strip('hoop-b', 'Hoop', 1, 1250, 1499, { condition: 'not_wired' }),
+    strip('fence-x', 'Fence x', 2, 1500, 1599, { condition: 'not_wired' }),
+  ],
+} as unknown as Site;
+
+const health = (states: Record<string, string>): Health =>
+  ({ controllers: Object.entries(states).map(([id, state]) => ({ id, state, working: 2, power: null })), needs: [], strips: [], unassigned: { strips: [], lights: 0 }, frames: { fps: 0, target: 0, late: 0, late_hour: 0, hour: [] } }) as unknown as Health;
+
+test('controllers are numbered in the config\'s order, stand-ins left out, and listed lighting first, then idle, then off', () => {
+  const before = controllersOf(SITE, null);
+  assert.deepEqual(before.map((c) => [c.id, c.number, c.color]), [['shed-low', 1, 1], ['porch', 2, 2], ['hoops', 3, 3]]);
+  const after = controllersOf(SITE, health({ 'shed-low': 'powered_off', porch: 'lighting', hoops: 'idle' }));
+  assert.deepEqual(after.map((c) => c.id), ['porch', 'hoops', 'shed-low']);
+  assert.deepEqual(after.map((c) => c.number), [2, 3, 1], 'a controller keeps its number whatever its place in the list');
+  assert.deepEqual(before[0]!.at, [1, 2, 3]);
+  assert.deepEqual(unassignedOf(SITE), [4]);
+});
+
+test('ten colors, then they repeat and the number tells two apart', () => {
+  const many = { controllers: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, name: `C ${i}`, first: 0, strips: [], at: null })), strips: [] } as unknown as Site;
+  assert.deepEqual(controllersOf(many, null).map((c) => c.color), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2]);
+});
+
+test("what a controller is doing, and its mark's shape (not its color)", () => {
+  const h = health({ porch: 'lighting', hoops: 'idle', 'shed-low': 'not_answering' });
+  const [porch, shed, hoops] = controllersOf(SITE, h);
+  assert.equal(stateWords(porch!, h), 'Lighting 2 strips');
+  assert.equal(stateWords(hoops!, h), 'Answering, idle');
+  assert.equal(stateWords(shed!, h), 'Not answering');
+  assert.deepEqual(['lighting', 'idle', 'powered_off', 'not_answering', null].map((s) => badgeOf(s as never)), ['filled', 'outline', 'dashed', 'dashed', 'dashed']);
+});
+
+test('each strip in its controller\'s ink; a chosen controller\'s at full strength and the rest stepped down; a strip with no controller has none', () => {
+  const cs = controllersOf(SITE, null);
+  const colors = [[10, 20, 30], [40, 50, 60], [70, 80, 90]] as const;
+  assert.deepEqual(inks(SITE, cs, colors, null), [
+    { rgb: [10, 20, 30], dim: false }, { rgb: [10, 20, 30], dim: false }, { rgb: [40, 50, 60], dim: false }, { rgb: [40, 50, 60], dim: false }, null,
+  ]);
+  assert.deepEqual(inks(SITE, cs, colors, 'porch').map((i) => i?.dim ?? null), [true, true, false, false, null]);
+});
+
+test('what feeds a strip: its controller, its outputs, the controller\'s own numbers from 0', () => {
+  assert.deepEqual(
+    (({ from, to, outputs }) => ({ from, to, outputs }))(fedBy(SITE, 0)!),
+    { from: 0, to: 899, outputs: [{ output: 1, from: 0, to: 719 }, { output: 2, from: 720, to: 899 }] },
+  );
+  assert.deepEqual(fedBy(SITE, 3)!.outputs, [{ output: 1, from: 50, to: 299 }]);
+  assert.equal(fedBy(SITE, 4), null);
+  assert.equal(dataIn(SITE.strips![1]!), 900);
+});
+
+test('strips that share a name are numbered in the house\'s order', () => {
+  assert.equal(stripName(SITE, 2), 'Hoop 1');
+  assert.equal(stripName(SITE, 3), 'Hoop 2');
+  assert.equal(stripName(SITE, 0), 'Shed eave');
+});
+
+test('the technical card: Fed by first, its numbers labeled; a strip with no controller says so', () => {
+  const looks = [{ name: 'Red comet', brightness: 0.8, place: { spans: [[0, 10]] } }, { name: 'Warm white', brightness: 1, place: { spans: [[5, 950]] } }] as unknown as HouseLook[];
+  const c = card(SITE, 0, looks, null);
+  assert.deepEqual(c.map((l) => l.label), ['Fed by', 'Place', 'Lights', 'Showing now']);
+  assert.equal(c[0]!.value, 'Shed low, output 1 and output 2');
+  assert.equal(c[0]!.more, 'The controller’s lights 0 to 899 (its own numbers, from 0). Data comes in at its light 1 (the strip’s numbers, from 1).');
+  assert.equal(c[1]!.value, 'Porch rail · Porch');
+  assert.equal(c[2]!.value, '900 · working');
+  assert.equal(c[3]!.value, 'Red comet, at 80%, and 1 more under it');
+  assert.match(card(SITE, 1, looks, null)[0]!.more!, /its light 300, the end its numbers end at/);
+  assert.equal(showingNow(looks, { first: 1000, last: 1100 }), 'Nothing');
+  const none = card(SITE, 4, looks, null);
+  assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It cannot light yet']);
+});

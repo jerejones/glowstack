@@ -267,3 +267,12 @@
   flex: none;
   color: var(--t2);
 }
+
+/* A view's overlay (W2a): marks and words over the picture, placed by the camera. It takes no pointer, so a
+ * tap goes to the house underneath. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
