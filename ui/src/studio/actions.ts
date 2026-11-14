@@ -59,3 +59,16 @@ export function runCommand(send: Send): Promise<Outcome | 'none'> {
       return Promise.resolve('none');
   }
 }
+
+/**
+ * dropBarLook takes the command bar's look out of this screen's try-on, and only it: the remove of a look the bar
+ * left behind (a "none" lost, a reload; WP10 review 2, S1). One completed press, tryon.drop of the bar's item, held
+ * like the other ends (app/lock.ts, ending), and not sent while one is unanswered.
+ */
+export function dropBarLook(): void {
+  if (lockedFor()) return;
+  void ending(act('tryon.drop', { item: BAR_ITEM }).outcome);
+}
+
+/** BAR_ITEM is the command bar's look in a try-on (decision 30; the server's barKey). */
+export const BAR_ITEM = 'b';

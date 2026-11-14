@@ -60,6 +60,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'app/useSeed.ts tryon.start useSeed': 'a start from the route: the try-on the link names, once, as the screen opens',
   'app/UndoButton.tsx undo go': 'a press: Undo undoes the step it names (decision 19)',
   'studio/actions.ts tryon.start startTryOn': 'a press, or a drop: a look in Looks pressed (or its Enter), or dropped on the house at a place, starts a try-on',
+  'studio/actions.ts tryon.drop dropBarLook': "a press: the remove of the command bar's look left behind (a lost none, a reload), that item alone, held as an end (WP10 review 2, S1)",
   'studio/useBarTry.ts tryon.bar dropBarTry': "a close of the command bar (Escape, a click outside, the studio going): one completed none, sent at once; the bar's unsent steps are cancelled in the same task (decision 30)",
   'studio/actions.ts look.take_off runCommand': "the command bar's Enter on Take off, shown in full before it",
   'studio/actions.ts dimmer.set runCommand': "the command bar's Enter on Dim, shown in full before it",

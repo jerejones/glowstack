@@ -1423,6 +1423,32 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => !/\/look\//.test(location.pathname));
       }
 
+      // Review 2, S1: a look the bar left behind (its none never reached the server) has its own remove; a row's edit
+      // waiting beside it stays.
+      {
+        await blur();
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('hearth glow on porch');
+        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
+        const lostNone = await commandAnswer(page, 'tryon.bar', { unsent: true });
+        await page.keyboard.press('Escape');
+        await lostNone.arrived;
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
+        await page.waitForFunction((id) => { const l = window.glowstack.mine()?.tryon?.looks ?? []; return l.some((x) => x.bar) && l.some((x) => x.edit === id); }, second.id);
+        const remove = page.locator('[data-panel="settings"] [data-bar-leftover] button');
+        await remove.waitFor();
+        assert.match(await remove.innerText(), /^Remove Hearth glow, from the command bar$/);
+        const dropped = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/do/tryon.drop'));
+        await remove.click();
+        assert.equal(JSON.parse((await dropped).postData() ?? '{}').item, 'b', 'the bar\'s look, by its item');
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
+        assert.ok((await mine())?.tryon?.looks?.some((l) => l.edit === second.id), 'the row\'s edit stays');
+        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      }
+
       // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
       // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.
       const dimsBefore = sent.filter((c) => c === 'dimmer.set').length;
