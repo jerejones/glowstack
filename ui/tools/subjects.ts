@@ -34,13 +34,18 @@
 //       A plain element with no handler and no component inside (a band's
 //       span drawn on the strip) holds nothing, and may.
 //
+// What holds besides (K2b, item 5): each destination property a command's
+// argument object writes (DESTINATIONS, by command) must itself come from
+// the subject, not only some argument; and a name reassigned anywhere in
+// its function is not a subject's, whatever it began as.
+//
 // What it cannot check: that an id given to a boundary is the right one
 // (SUBJECTS's listing, read by a person, is for that); a destination reached
-// through a function the rule does not follow (a helper given the id, an
-// object built elsewhere and passed whole), or a name derived from the
-// subject that is then rebound to something else; that a call it accepts
-// sends only the subject's id (an argument that uses the subject's id and
-// another destination besides is accepted).
+// through a function it does not follow (a helper given the id, a value
+// computed by a call); a destination carried by a spread of an object built
+// elsewhere (a spread is accepted when the call uses the subject at all); a
+// destination of a command not in DESTINATIONS (only its use of the subject
+// somewhere is asked).
 
 import { field, idText, isFunction, keyName, list, str, SyntaxKind, textOf, unwrap, type Node, type Tree } from './ast.ts';
 
@@ -83,6 +88,59 @@ export const SUBJECTS: Record<string, string> = {
 };
 
 const ID_PARAMS = /^(id|item|look|zone|edit|named|subject|target)$/;
+
+/**
+ * The properties of a command's arguments that name a destination (K2b, item 5): each must come from the subject
+ * when it is written; a property that sets a value (a look's new place) is not one.
+ */
+const DESTINATIONS: Record<string, readonly string[]> = {
+  quick_light: ['place'],
+  'look.take_off': ['look', 'place'],
+  'look.change': ['look'],
+  'tryon.change': ['item', 'edit'],
+  'tryon.start': ['edit'],
+  'looks.save': ['look', 'item', 'replace'],
+  'looks.favorite': ['look'],
+  'looks.duplicate': ['look'],
+  'looks.rename': ['look'],
+  'looks.delete': ['look'],
+  'looks.restore': ['look'],
+  'controller.mark_off': ['controller'],
+  'dimmer.set': ['zone'],
+  changeTryOn: ['item'],
+  addTryOn: ['edit'],
+};
+
+/** The object literals an argument is (through a choice between two). */
+function objectsOf(e: Node | undefined): Node[] {
+  const x = unwrap(e);
+  if (!x) return [];
+  if (x.kind === K.ObjectLiteralExpression) return [x];
+  if (x.kind === K.ConditionalExpression) return [...objectsOf(field(x, 'whenTrue')), ...objectsOf(field(x, 'whenFalse'))];
+  return [];
+}
+
+/** Whether a command call names every destination it writes from the subject (names), and some destination at all. */
+function destinationsFromSubject(t: Tree, call: Node, command: string, names: ReadonlySet<string>): boolean {
+  if (!uses(t, call, names)) return false;
+  const keys = DESTINATIONS[command];
+  if (!keys) return true;
+  for (const o of list(call, 'arguments').flatMap((a) => objectsOf(a))) {
+    for (const p of list(o, 'properties')) {
+      const key = p.kind === K.ShorthandPropertyAssignment ? idText(field(p, 'name')) : keyName(field(p, 'name'));
+      if (!key || !keys.includes(key)) continue;
+      const value = p.kind === K.ShorthandPropertyAssignment ? field(p, 'name') : field(p, 'initializer');
+      if (!value || !usesValue(t, value, names)) return false;
+    }
+  }
+  return true;
+}
+
+/** uses, for a property's value: a shorthand's name is a use. */
+function usesValue(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
+  if (e.kind === K.Identifier && e.parent?.kind === K.ShorthandPropertyAssignment) return names.has(idText(e) ?? '');
+  return uses(t, e, names);
+}
 
 /** The calls that send a command, read by (5). */
 const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropTryOn', 'addTryOn']);
@@ -157,7 +215,7 @@ function subjectNames(t: Tree, fn: Node): Set<string> {
     const third = press && isFunction(unwrap(press)) ? list(unwrap(press)!, 'parameters')[2] : undefined;
     if (third) for (const b of bindingNames(field(third, 'name'))) names.add(b);
   }
-  // Derived: a name whose initializer uses one.
+  // Derived: a name whose initializer uses one (a name ever reassigned is no subject's: see below).
   for (let grew = true; grew; ) {
     grew = false;
     for (const n of all) {
@@ -166,6 +224,14 @@ function subjectNames(t: Tree, fn: Node): Set<string> {
       if (!init || !uses(t, init, names)) continue;
       for (const b of bindingNames(field(n, 'name'))) if (!names.has(b)) (names.add(b), (grew = true));
     }
+  }
+  // A name reassigned anywhere in the function (x = …, x += …) is not a subject's, whatever it began as (K2b, item 5).
+  for (const n of all) {
+    if (n.kind !== K.BinaryExpression) continue;
+    const op = field(n, 'operatorToken')?.kind ?? 0;
+    if (op < K.FirstAssignment || op > K.LastAssignment) continue;
+    const left = unwrap(field(n, 'left'));
+    if (left?.kind === K.Identifier) names.delete(idText(left) ?? '');
   }
   return names;
 }
@@ -230,7 +296,7 @@ export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<
         const o = outermost(n);
         const key = `${t.file} ${command} ${o?.name ?? '?'}`;
         if (commands[key] !== undefined) usedCommands.add(key);
-        else if (!o || !uses(t, n, subjectNames(t, o.fn))) at(t, n, `${command} in ${o?.name ?? 'a function this rule cannot name'}: a command names its destination from its subject (useSubjectOf; decision 31's addendum, item 1), or is listed in COMMANDS (tools/subjects.ts) with why it names nothing that can change under it`);
+        else if (!o || !destinationsFromSubject(t, n, command, subjectNames(t, o.fn))) at(t, n, `${command} in ${o?.name ?? 'a function this rule cannot name'}: a command names its destination from its subject (useSubjectOf; decision 31's addendum, item 1), or is listed in COMMANDS (tools/subjects.ts) with why it names nothing that can change under it`);
       }
       // (3) a <Subject> site
       if ((n.kind === K.JsxOpeningElement || n.kind === K.JsxSelfClosingElement) && idText(field(n, 'tagName')) === 'Subject' && t.file !== 'src/kit/subject.ts') {
