@@ -47,7 +47,7 @@ import type { Reading } from '../kit/seeThrough.ts';
 import { clock } from '../words.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
-import { changing } from './tryEdit.ts';
+import { changing, footOf } from './tryEdit.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
@@ -109,8 +109,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
   const perMeter = look.pitch ? 1 / look.pitch : null;
   const isEdit = subject.kind === 'house' || Boolean(subject.item.edit);
-  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts).
+  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
+  // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
   const waiting = changing(tryon?.looks).length > 0;
+  const foot = footOf(tryon?.looks, edits.pending);
   const where = placeLine(look.place, { places: site.places });
   const underneath = (() => {
     const list = house?.looks ?? [];
@@ -309,8 +311,16 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       </div>
 
       <div className={styles.foot}>
-        {!waiting ? (
+        {foot.triedFirst ? (
           <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+        ) : !foot.putOn ? (
+          <div className={styles.buttons}>
+            <span className={styles.discard}>
+              <Button tone="quiet" size="md" reasonElsewhere onPress={discardTryOn}>
+                {WORDS.discard}
+              </Button>
+            </span>
+          </div>
         ) : (
           <>
             {put.kind === 'checking' && (
