@@ -260,6 +260,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/phone/EyesUp.module.css .surface: none', // Eyes up: the whole window is the dimmer, a drag either way, never a scroll (WP6)
     'src/phone/Tonight.module.css .swipe: pan-y', // a card's sideways swipe takes it off; up and down scroll the page
     'src/phone/TryOn.module.css .hold: none', // held to see the house without the try-on: a hold, not a scroll
+    'src/studio/Stack.module.css .handle: pan-y', // a bar's end in the stack (D3a): dragged sideways; up and down scroll the rows
   ]);
   // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above
   const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx') && read(f).includes('gripProps'));

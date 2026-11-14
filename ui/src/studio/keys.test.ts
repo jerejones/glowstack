@@ -36,7 +36,7 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -120,11 +120,37 @@ test('rule 4: Space held shows what is on now only from the house or no control,
   assert.equal(keyFor('Escape', 'none', { ...waiting, holding: true }), 'holdEnd');
 });
 
-test('rule 5: no cell of this table takes a look off; Delete is the focused control\'s or nothing', () => {
+test('rule 5: Delete takes a look off only from its own chosen row; anywhere else it is the focused control\'s or nothing', () => {
   every((k, w, _c, a) => {
-    assert.ok(!['takeOff', 'delete'].includes(a));
-    if (k === 'Delete') assert.equal(a, 'native', `Delete on ${w}`);
+    if (a === 'takeOff') assert.ok(k === 'Delete' && w === 'chosenRow', `${k} on ${w} takes a look off`);
+    if (k === 'Delete') assert.equal(a, w === 'chosenRow' ? 'takeOff' : 'native', `Delete on ${w}`);
   });
+  // The cases D3a's entry names: Delete in the command bar and in a settings field, with a row chosen, take nothing off.
+  for (const c of contexts()) {
+    assert.equal(keyFor('Delete', 'bar', { ...c, chosen: true }), 'native');
+    assert.equal(keyFor('Delete', 'text', { ...c, chosen: true }), 'native');
+    assert.equal(keyFor('Delete', 'row', { ...c, chosen: true }), 'native', 'Up or Down to another row: Delete there does nothing');
+  }
+});
+
+test('D3a: the stack\'s stops: the arrows move along it, the menu key opens a row\'s menu, a name chooses as a button', () => {
+  for (const c of contexts()) {
+    for (const w of ['names', 'row', 'chosenRow'] as const) assert.equal(keyFor('Arrow', w, c), 'stackArrow', w);
+    assert.equal(keyFor('Arrow', 'handle', c), 'native', 'a handle\'s arrows move its end');
+    for (const w of ['row', 'chosenRow', 'handle'] as const) assert.equal(keyFor('Menu', w, c), 'rowMenu', w);
+    assert.equal(keyFor('Menu', 'names', c), 'native', 'on a place name the menu key does nothing');
+    for (const w of ['names', 'row', 'chosenRow'] as const) {
+      assert.equal(keyFor('Enter', w, c), 'native', 'Enter chooses (the stop\'s own press)');
+      assert.equal(keyFor('Space', w, c), 'native', 'rule 2 and rule 4: Space presses it, and holds nothing');
+    }
+    for (const w of WHERES) if (!['row', 'chosenRow', 'handle'].includes(w)) assert.equal(keyFor('Menu', w, c), 'native', w);
+  }
+  const ready = { waiting: true, canPutOn: true, sub: false, chosen: true, holding: false, pending: false, walking: false, place: false };
+  assert.equal(keyFor('Enter', 'handle', ready), 'putOn', 'after a handle is moved, Enter puts it on');
+  assert.equal(keyFor('Escape', 'chosenRow', { ...ready, waiting: false, canPutOn: false }), 'unchoose');
+  assert.equal(whereOf({ tag: 'button', stack: 'chosenRow' }), 'chosenRow');
+  assert.equal(whereOf({ tag: 'div', role: 'slider', stack: 'handle' }), 'handle');
+  assert.equal(whereOf({ tag: 'button', stack: 'row', inMenu: true }), 'menu');
 });
 
 test('review 1, M4: on a button in the bar\'s panel, Escape closes the bar, Ctrl K goes to its field, Enter and Space press the button', () => {
@@ -154,7 +180,7 @@ test('D5: on the house the arrows walk the strips, Enter chooses the one the key
   const quiet: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
   for (const c of contexts()) {
     assert.equal(keyFor('Arrow', 'house', c), 'walk');
-    for (const w of WHERES) if (w !== 'house') assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
+    for (const w of WHERES) if (!['house', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
     if (c.walking) assert.equal(keyFor('Enter', 'house', c), 'choose', 'Enter on a strip chooses, with or without something waiting');
   }
   assert.equal(keyFor('Enter', 'house', { ...quiet, waiting: true, canPutOn: true }), 'putOn', 'on the house with no strip, Enter has no other job');
@@ -182,7 +208,7 @@ test('rule 6: Escape never changes the house and closes the innermost thing firs
 test('rule 6: Undo follows where the keyboard is, and leaves what is waiting alone', () => {
   for (const c of contexts()) {
     assert.equal(keyFor('CtrlZ', 'text', c), 'native', 'a field takes back typing');
-    for (const w of ['button', 'value', 'house', 'none'] as const) assert.equal(keyFor('CtrlZ', w, c), 'undo');
+    for (const w of ['button', 'value', 'house', 'names', 'row', 'chosenRow', 'handle', 'none'] as const) assert.equal(keyFor('CtrlZ', w, c), 'undo');
   }
 });
 

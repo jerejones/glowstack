@@ -44,6 +44,12 @@ export const WORDS = {
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
   dimmersLevel: (level: string) => `Dimmers · ${level}`,
+  /** Working a row (D3a). */
+  leftEnd: (name: string) => `Left end of ${name}`,
+  rightEnd: (name: string) => `Right end of ${name}`,
+  menuFor: (name: string) => `Menu for ${name}`,
+  dimmersTitle: 'Dimmers',
+  tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,
   backToSettings: 'Back to the settings',

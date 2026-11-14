@@ -19,13 +19,40 @@
 //
 // Hovering a column lights that place on the house and marks which look
 // shows there; hovering a strip on the house marks its column here.
-// Clicking a look's row chooses it: its settings open in the panel.
+// Clicking a look's row, or its bar, chooses it: its settings open in the
+// panel.
+//
+// Working a row (D3a, d-stack-menu): a click on a place's or a zone's
+// name chooses that place, and the column takes a band from its name to
+// the result row. The chosen row grows a third line with its brightness
+// strip and its menu button, and its bar's two ends get handles (barEnd.ts,
+// row.ts); a right-click on its bar chooses the row and that place and
+// opens the menu. While a handle is dragged the cells it adds carry the
+// cool outline, those it takes away are empty cool outlines, and a cool
+// note under it says the place line as it will read. Someone else's
+// change pulses its row once and tags it for a minute (app/useOthers.ts).
+//
+// The stack is one Tab stop for the keyboard: the place names, at the
+// chosen place or else the first, Left and Right along them, Down to the
+// rows and Up back (useKeys.ts's table, the doers in Studio.tsx). The
+// chosen row's strip, menu button and handles are its own stops.
 //
 // The cells are pictures beside words: each row's button says the look,
 // its brightness and its place; the cells are hidden from assistive
 // technology.
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import type { Values } from '../api/sender.ts';
+import { tagText } from '../app/others.ts';
+import { useMark } from '../app/useOthers.ts';
+import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { AnchoredMenu } from '../kit/Overlays.tsx';
+import { SettingTarget, SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
+import { endAdapter, type EndView } from './barEnd.ts';
+import type { Lookup, PlaceSet } from './placeSet.ts';
+import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
 import { loadSprite, restColors, thumbKey, type RGB, type ThumbOf } from '../api/thumbs.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { percent } from '../app/tonight.ts';
@@ -35,7 +62,7 @@ import { Ribbon } from '../kit/Ribbon.tsx';
 import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
-import type { Cell, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
+import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { nextZoneStart, pillCounts } from './stack.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
@@ -133,13 +160,14 @@ export interface NameTip {
 
 /**
  * FitName is a place's name over its column: whole when it fits in two
- * lines, else cut to what does, with "…" (never inside a word). A cut name
- * is a stop of the keyboard: assistive technology reads it whole, and on
- * focus or under the pointer the stack shows it whole above it (tip;
- * review 1, S1). It is cut here, not by an overflow, so nothing is hidden
- * under its box (standing difference 3: two lines, then cut).
+ * lines, else cut to what does, with "…" (never inside a word). Its column's
+ * name is a button (the stack's names, D3a), which assistive technology
+ * reads whole; a cut name shows whole above it on focus or under the
+ * pointer (tip; WP8 review 1, S1). It is cut here, not by an overflow, so
+ * nothing is hidden under its box (standing difference 3: two lines, then
+ * cut).
  */
-function FitName({ name, tipId, onTip }: { name: string; tipId: string; onTip: (t: NameTip | null) => void }) {
+function FitName({ name, onTip }: { name: string; onTip: (t: NameTip | null) => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState(name);
   useLayoutEffect(() => {
@@ -181,24 +209,122 @@ function FitName({ name, tipId, onTip }: { name: string; tipId: string; onTip: (
     const r = e.currentTarget.getBoundingClientRect();
     onTip({ name, x: r.left + r.width / 2, y: r.top });
   };
-  // One element whether cut or whole, so what measures it (the observer above) keeps it.
+  // One element whether cut or whole, so what measures it (the observer above) keeps it. Its button says the name whole.
   return (
+    <span ref={ref} className={cx(text.m, styles.colWords, cut && styles.cut)} aria-hidden="true" {...(cut ? { 'data-cut': name, onPointerEnter: show, onPointerLeave: () => onTip(null) } : {})}>
+      {shown}
+    </span>
+  );
+}
+
+/** showTip is a cut name's tip while its button has the keyboard (FitName's cut span inside it). */
+function showTip(el: HTMLElement, onTip: (t: NameTip | null) => void) {
+  const cut = el.querySelector<HTMLElement>('[data-cut]');
+  if (!cut) return;
+  const r = cut.getBoundingClientRect();
+  onTip({ name: cut.dataset.cut ?? '', x: r.left + r.width / 2, y: r.top });
+}
+
+/** What the chosen row is worked with (Studio.tsx gives it): its bar, its place, its sends and its menu. */
+export interface RowWork {
+  rowKey: string;
+  name: string;
+  percent: number;
+  /** The bar as drawn (an edit waiting, the edit's), by column, and its place set. */
+  on: readonly boolean[];
+  set: PlaceSet;
+  look: Lookup;
+  /** What its settings change: another ends a gesture begun on this one (kit/useSetting.ts). */
+  identity: unknown;
+  /** Why it cannot be changed now (a Put on or an end unanswered), or null. */
+  disabled: string | null;
+  /** The settings panel's one sender (useTryEdit.ts): its brightness and its place go there, tried on first. */
+  send: (values: Values, phase: Phase) => void;
+  placeLine: (set: PlaceSet) => string;
+  /** The open menu (row.ts's), where it is anchored, or null. */
+  menu: { menu: RowMenu; at: 'cell' | 'button' | 'row'; place: string | null } | null;
+  onMenu: () => void;
+  onMenuAction: (item: MenuItem) => void;
+  onMenuClose: () => void;
+}
+
+/** A drag of a handle under way: which end and where it rests now. */
+interface Drag {
+  end: End;
+  at: number;
+}
+
+/**
+ * Handle is one end of the chosen row's bar: a stop of the keyboard (Left
+ * and Right move it a column, each a change tried on at once) and a press
+ * (barEnd.ts's adapter) whose release tries the change on. Its setting
+ * goes to the house only on release, through the panel's sender.
+ */
+function Handle({ end, work, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+  const start = startOf(work.on, end);
+  const list = stops(work.on, end);
+  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => work.send({ place: v }, phase), release: true, identity: work.identity });
+  const g = useGated({ changesLights: true, disabled: work.disabled });
+  const ref = useRef<HTMLSpanElement>(null);
+  const [view, setView] = useState<EndView | null>(null);
+  // What the stack draws of the drag (the cells it adds and takes, the note) follows what the handle draws: drawing, not a
+  // report of a change (the change goes through the setting).
+  const shownAt = view?.dragging ? view.at : null;
+  useEffect(() => draw(shownAt === null ? null : { end, at: shownAt }, ref.current), [shownAt]);
+  if (start === null) return null;
+  const at = view?.at ?? start;
+  const setAt = (a: number) => endSet(work.set, cols, work.on, end, a, work.look);
+  const key = (e: KeyboardEvent<HTMLSpanElement>) => {
+    const dir = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (!dir || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const next = stepEnd(list, start, dir);
+    const set = next === null ? null : setAt(next);
+    if (set && !g.inert) g.report(() => setting.complete(set))();
+  };
+  const name = end === 'left' ? WORDS.leftEnd(work.name) : WORDS.rightEnd(work.name);
+  return (
+    <Guarded guard={g.guard}>
     <span
       ref={ref}
-      className={cx(text.m, styles.colWords, cut && styles.cut)}
-      {...(cut
-        ? { tabIndex: 0, 'aria-describedby': tipId, 'data-cut': name, onFocus: show, onBlur: () => onTip(null), onPointerEnter: show, onPointerLeave: () => onTip(null) }
-        : {})}
-    >
-      {cut ? (
-        <>
-          <span aria-hidden="true">{shown}</span>
-          <span className={styles.hide}>{name}</span>
-        </>
-      ) : (
-        shown
-      )}
-    </span>
+      role="slider"
+      tabIndex={g.inert ? -1 : 0}
+      aria-label={name}
+      aria-valuemin={0}
+      aria-valuemax={cols.length - 1}
+      aria-valuenow={at}
+      aria-valuetext={cols[at]?.name ?? ''}
+      aria-disabled={g.inert || undefined}
+      className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
+      style={vars({ '--gc': String(gridCol(at)) })}
+      data-handle={end}
+      onFocus={() => reveal(at)}
+      onKeyDown={key}
+      onPointerDown={(e) =>
+        g.claim(e, {
+          adapter: endAdapter,
+          ctx: { end, start, stops: list, colAt, setAt },
+          settings: [setting],
+          // The keyboard goes to the handle, so Left and Right go on from where the pointer left it, and Enter puts on.
+          focus: () => ref.current?.focus({ preventScroll: true }),
+          view: (v) => setView(v as EndView),
+          ended: () => setView(null),
+        })
+      }
+    />
+    </Guarded>
+  );
+}
+
+/** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button. */
+function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  return (
+    <div className={styles.tools} data-row-tools>
+      <SettingValue server={work.percent} send={(v: number, phase: Phase) => work.send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} identity={work.identity}>
+        {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
+      </SettingValue>
+      <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
+    </div>
   );
 }
 
@@ -210,9 +336,29 @@ export interface StackProps {
   /** The column under the pointer, here or on the house. */
   hot: number | null;
   onHot: (col: number | null, place: string | null) => void;
+  /** The chosen place (a column's place, a zone's or a group's), the columns it takes its band over, and choosing one. */
+  place: string | null;
+  placeCols: readonly number[];
+  onPlace: (place: string) => void;
+  /** A right-click on a row's bar at a column: that row and that place are chosen, and its menu opens. */
+  onBarMenu: (row: Row, col: number) => void;
+  /** The chosen row's working parts, or null. */
+  work: RowWork | null;
+  /** The Dimmers button, at the end of the stack's title (d-studio): it opens the popover. */
+  dimmersButton: (label: string) => ReactNode;
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }: StackProps) {
+/** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
+function useRowMark(id: string | null) {
+  const mark = useMark('look', id ?? '');
+  return id ? mark : { tag: null, pulse: false };
+}
+
+function RowTag({ id, children }: { id: string | null; children: (m: { tag: string | null; pulse: boolean }) => ReactNode }) {
+  return <>{children(useRowMark(id))}</>;
+}
+
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const dimmers = useTopic('dimmers');
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
@@ -310,6 +456,65 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
     };
   }, [scrollTo, rows.length]);
 
+  // The column under a point across the stack (a handle's drag): the nearest by its middle, in the windows' scroll.
+  const colAt = useCallback(
+    (x: number) => {
+      const win = frame.current?.querySelector<HTMLElement>('[data-win]');
+      if (!win || lefts.length === 0) return null;
+      const rel = x - win.getBoundingClientRect().left + at.current;
+      let best = 0;
+      lefts.forEach((l, i) => {
+        if (Math.abs(l + COL / 2 - rel) < Math.abs((lefts[best] ?? 0) + COL / 2 - rel)) best = i;
+      });
+      return best;
+    },
+    [lefts],
+  );
+  // A column the keyboard reaches (a name, a handle) or the chosen place comes into the columns' window.
+  const reveal = useCallback(
+    (ci: number) => {
+      const win = frame.current?.querySelector<HTMLElement>('[data-win]');
+      const l = lefts[ci];
+      if (!win || l === undefined) return;
+      if (l < at.current) scrollTo(l - 8);
+      else if (l + COL > at.current + win.clientWidth) scrollTo(l + COL - win.clientWidth + 8);
+    },
+    [lefts, scrollTo],
+  );
+  const firstPlaceCol = placeCols[0];
+  useEffect(() => {
+    if (firstPlaceCol !== undefined) reveal(firstPlaceCol);
+  }, [firstPlaceCol, reveal]);
+  // A handle's drag under way, and its note: the place line as it will read, under the handle.
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [note, setNote] = useState<NameTip | null>(null);
+  const drawDrag = useCallback(
+    (d: Drag | null, el: HTMLElement | null) => {
+      setDrag(d);
+      if (!d || !el || !work) return setNote(null);
+      const start = startOf(work.on, d.end);
+      const set = d.at === start ? work.set : endSet(work.set, cols, work.on, d.end, d.at, work.look);
+      const r = el.getBoundingClientRect();
+      setNote(set ? { name: work.placeLine(set), x: r.left + r.width / 2, y: r.bottom } : null);
+    },
+    [work, cols],
+  );
+  // The roving stop of the names: the chosen place's, else the first (a zone's name, or the first column's).
+  const chosenZone = zones.find((z) => z.place === place);
+  const chosenCol = cols.find((c) => c.place === place);
+  const stop = chosenZone ? `z:${chosenZone.id}` : chosenCol ? chosenCol.key : zones[0] ? `z:${zones[0].id}` : (cols[0]?.key ?? null);
+  // The open menu's anchor: the cell right-clicked, the menu button, or the chosen row (the menu key). Found after
+  // the chosen row is drawn: a menu opened with the choice of its row waits a render for it.
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const cellAnchor = useRef<Element | null>(null);
+  const menuAnchor = useRef<Element | null>(null);
+  const rowEl = work ? frame.current?.querySelector(`[data-row="${CSS.escape(work.rowKey)}"]`) ?? null : null;
+  menuAnchor.current = !work?.menu ? null : work.menu.at === 'cell' && cellAnchor.current?.isConnected ? cellAnchor.current : work.menu.at === 'button' ? (menuButton.current ?? rowEl) : rowEl;
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    if (work?.menu && !menuAnchor.current) redraw((n) => n + 1);
+  });
+
   const move = (side: 'before' | 'after') => {
     const f = frame.current;
     const win = f?.querySelector<HTMLElement>('[data-win]');
@@ -386,10 +591,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
             ))}
           </ul>
         )}
-        <p className={cx(text.m, styles.dimmers)}>
-          <Icon name="sun" size={18} />
-          {WORDS.dimmersLevel(percent(dimmers?.house.level ?? 1))}
-        </p>
+        {dimmersButton(WORDS.dimmersLevel(percent(dimmers?.house.level ?? 1)))}
       </header>
       <div
         ref={frame}
@@ -409,15 +611,35 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
             )}
           </div>
           <div className={styles.win} data-win data-stack-scroller>
-            <div className={cx(styles.cols, styles.head)}>
+            {/* The stack's one Tab stop: the zones' and places' names, in their order, the arrows along them (D3a). */}
+            <div className={cx(styles.cols, styles.head)} data-stack-names role="group" aria-label={WORDS.columnsOf}>
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
-                  <span className={styles.zoneName}>{z.name}</span>
+                  <button type="button" className={cx(text.cap, styles.zoneName, place === z.place && styles.chosenName)} tabIndex={stop === `z:${z.id}` ? 0 : -1} data-stop={z.from * 2} data-place={z.place} aria-current={place === z.place || undefined} onFocus={() => reveal(z.from)} onClick={() => onPlace(z.place)}>
+                    {z.name}
+                  </button>
                 </div>
               ))}
               {cols.map((c, ci) => (
-                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)}>
-                  <FitName name={c.name} tipId={tipId} onTip={setTip} />
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)}>
+                  <button
+                    type="button"
+                    className={styles.nameButton}
+                    tabIndex={stop === c.key ? 0 : -1}
+                    data-stop={ci * 2 + 1}
+                    data-place={c.place}
+                    aria-label={c.name}
+                    aria-current={place === c.place || undefined}
+                    {...(tip ? { 'aria-describedby': tipId } : {})}
+                    onClick={() => onPlace(c.place)}
+                    onFocus={(e) => {
+                      reveal(ci);
+                      showTip(e.currentTarget, setTip);
+                    }}
+                    onBlur={() => setTip(null)}
+                  >
+                    <FitName name={c.name} onTip={setTip} />
+                  </button>
                 </div>
               ))}
             </div>
@@ -442,35 +664,82 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
                 ) : null;
               section = r.section;
               const tried = r.section === 'try' || r.edit !== null;
+              const isChosen = chosen !== null && chosen === r.id;
+              const w = isChosen && work && work.rowKey === r.key ? work : null;
+              // While a handle is dragged: the bar with that end moved, against the bar as it was.
+              const preview = w && drag ? moved(w.on, drag.end, drag.at) : null;
+              const bar = r.cells.map((c) => c.mark !== 'empty' && c.mark !== 'gap');
+              const first = bar.indexOf(true);
+              const last = bar.lastIndexOf(true);
+              const colors = colorOfRow.get(r.key) ?? [WARM];
               return [
                 head,
-                <div key={r.key} className={styles.line} data-row-line={r.key}>
-                  <div className={styles.names} data-row-name={r.key}>
-                    <StackRow
-                      name={r.name}
-                      percent={r.percent}
-                      place={r.until ? `${r.place} · ${r.until}` : r.place}
-                      sheer={r.sheer}
-                      editing={r.edit !== null}
-                      chosen={chosen !== null && chosen === r.id}
-                      label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
-                      rowKey={r.key}
-                      onPress={() => onChoose(r)}
-                      onHover={(on) => hoverRow(on ? r : null)}
-                    />
-                  </div>
-                  <div className={styles.pill} />
-                  <div className={styles.win} data-win aria-hidden="true">
-                    <div className={styles.cols}>
-                      {r.cells.map((cell, ci) => (
-                        <div key={ci} className={cx(styles.slot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-cell={`${r.key}:${cols[ci]?.place}`}>
-                          <CellPic cell={cell} colors={colorOfRow.get(r.key) ?? [WARM]} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                <RowTag key={r.key} id={r.section === 'house' ? r.id : null}>
+                  {(m) => (
+                    <div className={cx(styles.line, isChosen && styles.chosenLine, m.pulse && styles.pulse)} data-row-line={r.key} data-pulse={m.pulse || undefined}>
+                      <div className={styles.names} data-row-name={r.key}>
+                        <div className={styles.rowWords}>
+                          <StackRow
+                            name={r.name}
+                            percent={r.percent}
+                            place={r.until ? `${r.place} · ${r.until}` : r.place}
+                            sheer={r.sheer}
+                            editing={r.edit !== null}
+                            chosen={isChosen}
+                            label={WORDS.rowSays(r.name, r.percent, r.place, r.sheer)}
+                            rowKey={r.key}
+                            tag={m.tag ? tagText({ label: m.tag }) : null}
+                            arrowStop
+                            onPress={() => onChoose(r)}
+                            onHover={(on) => hoverRow(on ? r : null)}
+                          />
+                          {w && <ChosenTools work={w} buttonRef={menuButton} />}
                         </div>
-                      ))}
+                      </div>
+                      <div className={styles.pill} />
+                      <div className={styles.win} data-win {...(w ? {} : { 'aria-hidden': 'true' as const })}>
+                        <div className={styles.cols}>
+                          {r.cells.map((cell, ci) => {
+                            const added = preview !== null && w !== null && preview[ci] && !w.on[ci];
+                            const removed = preview !== null && w !== null && !preview[ci] && w.on[ci];
+                            const inBar = first >= 0 && ci >= first && ci <= last;
+                            return (
+                              <div
+                                key={ci}
+                                className={cx(styles.slot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)}
+                                style={vars({ '--gc': String(gridCol(ci)) })}
+                                aria-hidden="true"
+                                onPointerEnter={() => hover(ci)}
+                                onClick={() => r.section === 'house' && onChoose(r)}
+                                onContextMenu={(e: ReactMouseEvent<HTMLDivElement>) => {
+                                  // A cell outside the bar has no menu (the browser's own opens).
+                                  if (r.section !== 'house' || !inBar) return;
+                                  e.preventDefault();
+                                  cellAnchor.current = e.currentTarget;
+                                  onBarMenu(r, ci);
+                                }}
+                                data-cell={`${r.key}:${cols[ci]?.place}`}
+                                data-change={added ? 'adds' : removed ? 'takes' : undefined}
+                              >
+                                {added ? (
+                                  <span className={cx(styles.cell, styles.tryCell)} data-mark="adds">
+                                    <Ribbon colors={colors} round={false} fill height={r.sheer ? 12 : 24} />
+                                  </span>
+                                ) : removed ? (
+                                  <span className={styles.takes} data-mark="takes" />
+                                ) : (
+                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                                )}
+                              </div>
+                            );
+                          })}
+                          {w && (['left', 'right'] as const).map((end) => <Handle key={end} end={end} work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />)}
+                        </div>
+                      </div>
+                      <div className={styles.pill} />
                     </div>
-                  </div>
-                  <div className={styles.pill} />
-                </div>,
+                  )}
+                </RowTag>,
               ];
             })}
           </div>
@@ -483,7 +752,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
           <div className={styles.win} data-win aria-hidden="true">
             <div className={styles.cols}>
               {result.map((cell, ci) => (
-                <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
+                <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
                   <ResultPic cell={cell} colors={cell.row ? (colorOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM]} />
                 </div>
               ))}
@@ -496,6 +765,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot }
         {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
         {edges.below && <div className={styles.below} aria-hidden="true" />}
       </div>
+      {note && (
+        <div className={cx(text.m, styles.endNote)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">
+          {note.name}
+        </div>
+      )}
+      {work?.menu && menuAnchor.current && (
+        <AnchoredMenu
+          anchor={menuAnchor}
+          label={WORDS.menuFor(work.name)}
+          title={work.menu.menu.title}
+          actions={work.menu.menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))}
+          changesLights
+          onAction={(id) => {
+            const item = work.menu?.menu.items.find((i) => i.id === id);
+            if (item) work.onMenuAction(item);
+          }}
+          onClose={work.onMenuClose}
+        />
+      )}
       {tip && (
         <div role="tooltip" id={tipId} className={cx(text.m, styles.tip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-name-tip>
           {tip.name}

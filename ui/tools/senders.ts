@@ -63,6 +63,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'studio/actions.ts tryon.start startTryOn': 'a press, or a drop: a look in Looks pressed (or its Enter), or dropped on the house at a place, starts a try-on',
   'studio/actions.ts tryon.drop dropBarLook': "a press: the remove of the command bar's look left behind (a lost none, a reload), that item alone, held as an end (WP10 review 2, S1)",
   'studio/useBarTry.ts tryon.bar dropBarTry': "a close of the command bar (Escape, a click outside, the studio going): one completed none, sent at once; the bar's unsent steps are cancelled in the same task (decision 30)",
+  'studio/actions.ts look.take_off takeOff': "a press: Delete on a look's own chosen row, or its menu's Take off, Take off here or Take off on a zone (D3a)",
   'studio/actions.ts look.take_off runCommand': "the command bar's Enter on Take off, shown in full before it",
   'studio/actions.ts dimmer.set runCommand': "the command bar's Enter on Dim, shown in full before it",
   'studio/useTryEdit.ts tryon.change changeEdit': "a press: a place or a time chosen in the settings panel's list",

@@ -24,7 +24,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { discardTryOn, runCommand, startTryOn } from './actions.ts';
+import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
@@ -43,7 +43,7 @@ import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { leave, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
-import { hrefFor, navigate } from '../app/router.ts';
+import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -61,7 +61,12 @@ import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
 import { passOn, useKeys } from './useKeys.ts';
-import type { Subject } from './useTryEdit.ts';
+import { subjectKey as settingsKey, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
+import { lookupOf, setOf, whereOf } from './placeSet.ts';
+import { barOf, columnsOf, placeStep, rowMenu, type MenuItem } from './row.ts';
+import { placeLine as lineOf } from '../app/placeLine.ts';
+import { DimmersPopover } from './DimmersPopover.tsx';
+import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
@@ -124,13 +129,26 @@ export default function Studio({ match, title }: { match: Match; title: string }
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
   }
   const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
-  const forPlace = match.route.name === 'looks' ? (match.query.for ?? null) : null;
+  // The chosen place is the studio's own (D3a, state.ts): /looks?for= chooses it, /looks alone lets it go.
+  const forPlace = st.place;
+  const routeFor = match.route.name === 'looks' ? (match.query.for ?? null) : undefined;
+  useEffect(() => {
+    if (routeFor !== undefined && routeFor !== studio.get().place) studio.setPlace(routeFor);
+  }, [routeFor]);
   const forName = forPlace ? (site?.places?.find((p) => p.id === forPlace)?.name ?? site?.strips?.find((x) => x.place === forPlace)?.name ?? forPlace) : null;
 
   const model = useMemo(
     () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
     [site, house, strips, shown, now],
   );
+  // The panel's lines and its controls' one path, made here: the chosen row's strip and handles in the stack send on
+  // the same queue as the panel's controls (decision 27), tried on first.
+  const lines = useLines();
+  const sendEdit = useEditSender(subject, lines.line);
+  const tryEdit = useTryEdit(subject, lines.line);
+  const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
+  const placeCols = useMemo(() => (model && lookup && forPlace ? columnsOf(forPlace, model.cols, lookup) : []), [model, lookup, forPlace]);
+  const [rowError, setRowError] = useState<string | null>(null);
 
   // What the panel has open is in the address (subRoute.ts; review 1, S3): a link, a reload or Back opens or
   // closes it, and opening or closing one in the panel moves the address. Each way is a no-op when they agree.
@@ -348,7 +366,102 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (own?.some((r) => r.place === place)) return own;
     return site?.strips?.find((x) => x.ladder?.some((r) => r.place === place))?.ladder ?? [];
   };
-  const choosePlace = (place: string | null) => navigate(place ? pathTo('looks', {}, { for: place }) : '', { replace: true });
+  // Where the studio goes when nothing is chosen but the place: /looks?for= keeps it in the address.
+  const home = (place: string | null) => (place ? pathTo('looks', {}, { for: place }) : '');
+  const choosePlace = (place: string | null) => {
+    studio.setPlace(place);
+    // With a row chosen the address is the row's; without, it follows the place.
+    if (!chosenID) navigate(home(place), { replace: true });
+  };
+
+  // Working the chosen row (D3a): its bar, its place, its menu (row.ts), and what its menu's items and Delete do.
+  const chosenRow = chosenID && model ? (model.rows.find((r) => r.id === chosenID && r.section === 'house') ?? null) : null;
+  const rowButton = () => (chosenRow ? document.querySelector<HTMLElement>(`[data-stack] [data-row="${CSS.escape(chosenRow.key)}"]`) : null);
+  const menuNow = st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
+    ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: { rows: model.rows }, site })
+    : null;
+  // The menu closes when the link is lost (an inert menu reports nothing, so it could not close itself).
+  useEffect(() => {
+    if (!lights.live && studio.get().menu) studio.setMenu(null);
+  }, [lights.live]);
+  const closeMenu = () => {
+    studio.setMenu(null);
+    // The keyboard goes back to the row it was about, never to the page.
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body) rowButton()?.focus();
+    });
+  };
+  const takeOffChosen = (place: string | null) => {
+    if (!chosen || !lights.live) return;
+    setRowError(null);
+    const id = chosen.id;
+    void takeOff(id, place).then((out) => {
+      if (out.kind === 'refused') setRowError(out.fix ? `${out.text} ${out.fix}` : out.text);
+      else if (out.kind !== 'done') setRowError(WORDS.barUnconfirmed);
+      else if (!place && studio.get().menu === null) {
+        // Off the house: the row is let go, and the keyboard goes to the stack's names.
+        navigate(home(studio.get().place), { replace: true });
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus());
+      }
+    });
+  };
+  const runMenu = (item: MenuItem) => {
+    closeMenu();
+    if (item.id === 'takeOff') takeOffChosen(null);
+    else if ((item.id === 'takeOffHere' || item.id === 'takeOffOn') && item.place) takeOffChosen(item.place);
+    else if (item.id === 'putBack' && item.set) tryEdit.change({ place: item.set }, 'place');
+  };
+  const work: RowWork | null =
+    chosenRow && lookup && site
+      ? {
+          rowKey: chosenRow.key,
+          name: chosenRow.name,
+          percent: chosenRow.percent,
+          on: barOf(chosenRow),
+          set: setOf(chosenRow.where),
+          look: lookup,
+          identity: settingsKey(subject),
+          disabled: lock,
+          send: sendEdit,
+          placeLine: (set) => lineOf(whereOf(set, lookup), { places: site.places, joiner: 'commas' }),
+          menu: menuNow && st.menu ? { menu: menuNow, at: st.menu.at, place: forPlace } : null,
+          onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
+          onMenuAction: runMenu,
+          onMenuClose: closeMenu,
+        }
+      : null;
+  const onBarMenu = (r: { id: string | null }, col: number) => {
+    const p = model?.cols[col]?.place;
+    if (!r.id || !p) return;
+    studio.setPlace(p);
+    studio.setMenu({ at: 'cell', row: r.id });
+    if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
+  };
+  // The stack's keys (keys.ts's stack rows): the names' arrows, the rows', the chosen row's Left and Right.
+  const stackArrow = (e: KeyboardEvent) => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return;
+    const stops = [...document.querySelectorAll<HTMLElement>('[data-stack-names] [data-stop]')].sort((a, b) => Number(a.dataset.stop) - Number(b.dataset.stop));
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-stack] [data-row]')];
+    if (el.closest('[data-stack-names]')) {
+      const i = stops.indexOf(el);
+      if (e.key === 'ArrowLeft') stops[Math.max(0, i - 1)]?.focus();
+      else if (e.key === 'ArrowRight') stops[Math.min(stops.length - 1, i + 1)]?.focus();
+      else if (e.key === 'ArrowDown') rows[0]?.focus();
+      return;
+    }
+    const i = rows.indexOf(el);
+    if (i < 0) return;
+    if (e.key === 'ArrowUp') (i === 0 ? (stops.find((x) => x.tabIndex === 0) ?? stops[0]) : rows[i - 1])?.focus();
+    else if (e.key === 'ArrowDown') rows[i + 1]?.focus();
+    else if (el.getAttribute('aria-current') === 'true' && chosenRow && model) {
+      // In the chosen row Left and Right move the chosen place along its bar's places and gaps.
+      const col = placeStep(barOf(chosenRow), placeCols, e.key === 'ArrowLeft' ? -1 : 1);
+      const p = col === null ? null : (model.cols[col]?.place ?? null);
+      if (p) studio.setPlace(p);
+    }
+  };
 
   useKeys(context, {
     openBar: () => focusBar(),
@@ -381,7 +494,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
     undo: () => void pressUndo(),
     discard: discardTryOn,
     closeSub: () => studio.open(null),
-    unchoose: () => navigate(''),
+    unchoose: () => navigate(home(forPlace)),
+    stackArrow,
+    takeOff: () => takeOffChosen(null),
+    rowMenu: () => {
+      const el = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-row]');
+      const r = el ? model?.rows.find((x) => x.key === el.dataset.row) : chosenRow;
+      if (!r?.id || r.section !== 'house') return;
+      studio.setMenu({ at: 'row', row: r.id });
+      if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
+    },
   });
 
   const onDrop = (e: DragEvent) => {
@@ -479,10 +601,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
               stage.current = api;
             }}
           />
-          {(startError || seed.error || gone) && (
+          {(startError || seed.error || gone || rowError) && (
             <div className={styles.startError}>
               <Notice tone="bad" live>
-                {startError ?? seed.error ?? WORDS.lookGone}
+                {startError ?? seed.error ?? rowError ?? WORDS.lookGone}
               </Notice>
             </div>
           )}
@@ -490,13 +612,25 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
+            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} lines={lines} set={sendEdit} />
           </div>
         )}
       </div>
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
       {model && (
-        <Stack model={model} chosen={chosenID} hot={hot} onHot={onHot} onChoose={onChoose} />
+        <Stack
+          model={model}
+          chosen={chosenID}
+          hot={hot}
+          onHot={onHot}
+          onChoose={onChoose}
+          place={forPlace}
+          placeCols={placeCols}
+          onPlace={choosePlace}
+          onBarMenu={onBarMenu}
+          work={work}
+          dimmersButton={(label) => <DimmersPopover label={label} open={match.route.name === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(forPlace))} />}
+        />
       )}
     </div>
   );

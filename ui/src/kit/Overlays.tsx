@@ -22,7 +22,7 @@
 // Each draws its content inside the gate (GateRegion), so it takes the
 // stale treatment like the screen it opened over.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   Dialog,
   Heading,
@@ -73,6 +73,39 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', ...gat
         </GateRegion>
       </Popover>
     </MenuTrigger>
+    </Guarded>
+  );
+}
+
+/**
+ * AnchoredMenu is the same menu opened where something else says (the
+ * stack's row menu, D3a: a right-click on a bar, the row's menu button,
+ * the menu key): at its anchor, open until an action, Escape or a press
+ * outside closes it (onClose), the keyboard on its first item. It is no
+ * wider than 420 px, and its second lines wrap. Its opener closes it when
+ * it goes inert (the link lost): an inert menu reports nothing.
+ */
+export function AnchoredMenu({ label, title, actions, onAction, onClose, anchor, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; onClose: () => void; anchor: RefObject<Element | null> }) {
+  const m = menuOf(actions);
+  const { report, guard } = useGated(gate);
+  return (
+    <Guarded guard={guard}>
+      <Popover triggerRef={anchor} isOpen onOpenChange={(open) => !open && report(onClose)()} className={cx(styles.popover, styles.wide)} placement="bottom start" offset={6} shouldFlip data-row-menu-open>
+        <GateRegion>
+          {title && <p className={cx(styles.menuTitle)}>{title}</p>}
+          <AriaMenu className={cx(styles.menu)} aria-label={label} autoFocus="first" {...m.menu} onAction={(k) => report(onAction)(String(k))} onClose={report(onClose)}>
+            {m.items.map(({ action: a, line }) => (
+              <MenuItem key={a.id} id={a.id} className={cx(styles.item)} textValue={a.label} data-action={a.id}>
+                {a.icon && <Icon name={a.icon} size={18} className={cx(styles.itemIcon)} />}
+                <span className={cx(styles.itemWords)}>
+                  <span className={cx(styles.itemName)}>{a.label}</span>
+                  {line && <span className={cx(styles.itemSays)}>{line}</span>}
+                </span>
+              </MenuItem>
+            ))}
+          </AriaMenu>
+        </GateRegion>
+      </Popover>
     </Guarded>
   );
 }

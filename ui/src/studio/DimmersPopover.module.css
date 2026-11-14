@@ -1,0 +1,27 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Dimmers at a desk (D3b): the stack's button, and its popover of p-dimmers' strips. */
+.button {
+  flex: none;
+}
+
+.popover {
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 96px));
+  overflow-y: auto;
+  border-radius: var(--radius-14);
+  background: var(--s1);
+  border: 1px solid var(--line2); /* not text: the popover's edge */
+}
+
+.dialog {
+  padding-top: var(--space-16);
+}
+
+.title {
+  margin: 0;
+  padding: 0 var(--space-20) var(--space-8);
+  color: var(--t1);
+}

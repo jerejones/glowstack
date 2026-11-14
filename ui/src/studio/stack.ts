@@ -57,6 +57,8 @@ export interface Col {
 
 export interface ZoneHead {
   id: string;
+  /** The zone's own place: what choosing the zone's name chooses. */
+  place: string;
   name: string;
   /** The columns it spans. */
   from: number;
@@ -83,6 +85,8 @@ export interface Row {
   percent: number;
   /** Where it is, the stack's way (commas). */
   place: string;
+  /** Where it is, as the server gives it (the edit's while one waits): what working the row changes (row.ts). */
+  where: Where;
   /** "· 9 min left", when it takes itself off. */
   until: string | null;
   sheer: boolean;
@@ -133,7 +137,7 @@ export function columnsOf(site: Pick<Site, 'columns' | 'zones' | 'strips'>, stri
   for (const z of site.zones ?? []) {
     const list = z.columns ?? [];
     if (list.length === 0) continue;
-    zones.push({ id: z.id, name: z.name, from: cols.length, span: list.length });
+    zones.push({ id: z.id, place: z.place, name: z.name, from: cols.length, span: list.length });
     list.forEach((c, i) => {
       const at = index.get(c.place) ?? -1;
       seen.add(c.place);
@@ -305,6 +309,7 @@ export function model(i: Inputs): Model {
       picture: b.picture,
       percent: b.percent,
       place: placeLine(b.where, { places: i.site.places, joiner: 'commas' }),
+      where: b.where,
       until: b.until,
       sheer: b.sheer,
       section: b.section,
