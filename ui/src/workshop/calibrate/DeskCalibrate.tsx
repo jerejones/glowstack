@@ -1,0 +1,215 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Calibrate at a desk (W8; d-calibrate): the phone's session on a larger
+// screen. The locator large, progress by strip under it, and at the right
+// a panel with the walk's parts in the phone's order. Nothing opens over
+// the house: "Can't see it" puts its answers in the panel, a strip's end
+// and a gap use the panel, wall photo mode puts its controls there.
+//
+// It needs no phone: it arrives idle, with the warm Start, and a session
+// can be done here alone, with the keys of the key table's Calibrate row
+// (studio/keys.ts: on the locator, the arrows move the mark one light).
+// One session: a corner confirmed on the phone moves this page on at once,
+// and the reverse. Two Undos, told apart in words: the panel's line is the
+// session's last step, whoever made it; the top bar's is this screen's own
+// last change to the house.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Heading } from '../../app/Screens.tsx';
+import { navigate } from '../../app/router.ts';
+import { useSite } from '../../app/useSite.ts';
+import type { Match } from '../../app/routes.ts';
+import { Button } from '../../kit/Button.tsx';
+import { Icon } from '../../kit/Icon.tsx';
+import { useConnection } from '../../api/useTopic.ts';
+import { Subject } from '../../kit/subject.ts';
+import { pointKey, targetOf, type From } from './acts.ts';
+import { askedOf, othersOn, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { StartButton } from './Calibrate.tsx';
+import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
+import { useSessionActs } from './acts.ts';
+import { useCal, useNow } from './useCal.ts';
+import { SideList } from '../WorkshopPage.tsx';
+import desk from './DeskCalibrate.module.css';
+import styles from './Calibrate.module.css';
+import text from '../../styles/type.module.css';
+import { cx } from '../../styles/cx.ts';
+
+/** The panel's foot while lighting: wall photo mode and "Stop calibrating" (the phone's X). */
+function PanelFoot({ s }: { s: Session }) {
+  const acts = useSessionActs();
+  const stop = useOutcome();
+  const photo = useOutcome();
+  const site = useSite();
+  const run = s.strip?.run ?? s.target?.run ?? '';
+  const zone = site?.strips?.find((x) => x.id === run)?.zone ?? '';
+  return (
+    <div className={desk.foot}>
+      {!s.photo && (
+        <Button tone="quiet" size="md" changesLights disabled={!run ? 'Wall photo mode starts on the strip being measured.' : null} busy={photo.busy} error={photo.error} onPress={() => photo.run(acts.photo('strip', run, zone))}>
+          Wall photo mode
+        </Button>
+      )}
+      <Button tone="quiet" size="md" changesLights busy={stop.busy} error={stop.error} data-stop onPress={() => stop.run(acts.stop())}>
+        {SAY.stop}
+      </Button>
+    </div>
+  );
+}
+
+/** The panel at the right: the start screen while idle; else the point, its answers, a gap, an end or wall photo mode. */
+function Panel({ s, practice, problem, query, now, onLight }: { s: Session; practice: boolean; problem: boolean; query: Readonly<Record<string, string>>; now: number; onLight: (light: number) => void }) {
+  const site = useSite();
+  const screen = screenOf(s);
+  if (screen === 'idle' || screen === 'finished') {
+    const aim = startAim(s, site, askedOf(query));
+    return (
+      <aside className={desk.panel} aria-label="Calibrate" data-panel="idle">
+        <div className={desk.panelBody}>
+          <p className={cx(text.cap, desk.kicker)}>Not lit</p>
+          <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
+          <DoneLine s={s} now={now} shell="desktop" />
+          <p className={cx(text.b, styles.stand)} data-idle-line>
+            <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span>{leftLine(s)}.</span>
+          </p>
+          {aim.target ? (
+            <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
+              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="desktop" from={aim.from} rev={s.rev} />
+            </Subject>
+          ) : (
+            <p className={cx(text.h, styles.finished)} data-finished>
+              {leftLine(s)}
+            </p>
+          )}
+          <p className={cx(text.m, styles.says)}>Opening this page lights nothing, and neither does a click in the list. Start lights the real house; the light goes off with Stop calibrating, or by itself 10 minutes after the last touch on any screen. Closing this page leaves it as it is.</p>
+        </div>
+      </aside>
+    );
+  }
+  const h = header(s, site);
+  const back = (s.origin ?? 'walk') as From;
+  return (
+    <aside className={desk.panel} aria-label="Calibrate" data-panel={screen}>
+      <Subject kind="cal" id={pointKey(s.target, back)}>
+        <div className={desk.panelBody}>
+          <p className={cx(text.cap, desk.kicker)}>{screen === 'photo' ? 'Wall photo' : h.sub.includes('again') ? 'Measuring again' : 'Measuring'}</p>
+          <h2 className={cx(text.d2, desk.panelTitle)}>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
+          {screen !== 'photo' && <Watcher s={s} />}
+          <DoneLine s={s} now={now} shell="desktop" />
+          {screen === 'photo' ? (
+            <Photo s={s} site={site} shell="desktop" onOff={() => {}} />
+          ) : problem && screen === 'corner' ? (
+            <>
+              <h3 className={cx(text.h, styles.instruction)}>Can’t see the white light?</h3>
+              <Answers s={s} shell="desktop" onDone={() => navigate('workshop/calibrate', { replace: true })} />
+              <Button tone="quiet" size="md" icon="left" onPress={() => navigate('workshop/calibrate', { replace: true })}>
+                Back to the corner
+              </Button>
+            </>
+          ) : screen === 'gap' && s.gap ? (
+            <GapControls key={`${s.gap.length}`} s={s} shell="desktop" />
+          ) : mark(s) ? (
+            <PointControls s={s} practice={practice} shell="desktop" onLight={onLight} problems={<Problems s={s} shell="desktop" onCantSee={() => navigate('workshop/calibrate/problem')} />} />
+          ) : null}
+        </div>
+      </Subject>
+      <PanelFoot s={s} />
+    </aside>
+  );
+}
+
+/** Where to stand, written for whoever is watching. */
+function Watcher({ s }: { s: Session }) {
+  const site = useSite();
+  const t = s.target;
+  if (!t) return null;
+  const name = s.strip?.name ?? '';
+  const c = s.strip?.corners?.find((x) => x.node === t.node);
+  const line = t.kind === 'gap' ? 'Whoever is watching stands where they can see the gap.' : `Whoever is watching stands where they can see ${name}.`;
+  const rest = t.kind === 'anchor' && c ? (c.source === 'measured' ? ` It was measured at light ${c.light.toLocaleString('en-US')}.` : ` It is estimated at light ${c.light.toLocaleString('en-US')}.`) : '';
+  return (
+    <p className={cx(text.m, styles.stand)}>
+      <strong className={styles.standLead}>{line}</strong>
+      {rest}
+      {site ? '' : ''}
+    </p>
+  );
+}
+
+export default function DeskCalibrate({ title, match }: { title: string; match: Match }) {
+  const { s, practice } = useCal();
+  const site = useSite();
+  const now = useNow(!!s?.stops_at);
+  // Who else is on it (W8): the other screens whose press changed the session in the last ten minutes (N2).
+  const chip = othersOn(s?.screens, useConnection().screen);
+  const [light, setLight] = useState<number | null>(null);
+  // A strip clicked on the picture opens its corners in the list under it (W8; review 1, S4): it sends nothing.
+  const [picked, setPicked] = useState<string | null>(match.route.name === 'calibrate-strips' ? (match.query.strip ?? null) : null);
+  const onLight = useCallback((n: number) => setLight(n), []);
+  const lastTarget = useRef<string>('');
+  const key = s ? pointKey(s.target) : '';
+  useEffect(() => {
+    if (lastTarget.current !== key) setLight(null);
+    lastTarget.current = key;
+  }, [key]);
+  return (
+    <div className={desk.frame}>
+      <SideList current="calibrate" />
+      <div className={desk.page}>
+        <header className={desk.top}>
+          <div>
+            <p className={cx(text.cap, desk.kicker)}>Workshop</p>
+            <Heading className={cx(text.d2, desk.title)}>{title}</Heading>
+          </div>
+          <p className={cx(text.b, desk.lead)}>Move the mark onto the real corner while someone watches the house.</p>
+          {chip && (
+            <p className={cx(text.m, desk.chip)} data-others aria-label={`${chip}, pressed in this session in the last ten minutes`}>
+              <Icon name="screens" size={18} />
+              {chip}
+            </p>
+          )}
+        </header>
+        {!s ? (
+          <p className={cx(text.b, styles.says)}>Reading the session…</p>
+        ) : (
+          <div className={desk.grid}>
+            <div className={desk.left}>
+              <div className={desk.locatorBox}>
+                <Locator s={s.lighting ? s : startView(s, site, match.query)} practice={practice} site={site} shell="desktop" light={s.lighting ? (light ?? mark(s)?.light ?? null) : null} onStrip={setPicked} />
+              </div>
+              <section className={desk.progressBox} aria-label={SAY.progress}>
+                <Progress
+                  key={picked ?? ''}
+                  opened={picked}
+                  s={s}
+                  site={site}
+                  practice={practice}
+                  shell="desktop"
+                  onPoint={(k, lighting) => {
+                    if (lighting) return;
+                    const p = targetOf(k);
+                    if (!p) return;
+                    const t = p.target;
+                    navigate(pathFor({ strip: t.run, corner: t.node, end: t.kind === 'end', gap: t.kind === 'gap' ? `${t.from}~${t.to}` : undefined, from: 'progress' }), { replace: true });
+                  }}
+                />
+                <p className={cx(text.m, styles.says)}>
+                  {progressCount(s)} corners measured · {counts(s).waitingStrips} strips wait for wiring. Click a strip for its corners, to measure any of them again.
+                </p>
+              </section>
+            </div>
+            <Panel s={s} practice={practice} problem={match.route.name === 'calibrate-problem'} query={match.query} now={now} onLight={onLight} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The locator while idle shows the strip the start button is aimed at. */
+function startView(s: Session, site: ReturnType<typeof useSite>, query: Readonly<Record<string, string>>): Session {
+  const aim = startAim(s, site, askedOf(query));
+  return aim.target ? { ...s, target: aim.target } : s;
+}

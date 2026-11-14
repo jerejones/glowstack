@@ -93,6 +93,12 @@
   --wire-9: #7ba2ff;
   --wire-10: #cc82bc;
 
+  /* Calibrate's ruler as the strip shows it (E6's own light): red toward light 1, green toward the strip's end, a
+     gap's two lights green and pink, a light recorded as out a hollow amber ring. Marks, never text. */
+  --ruler-red: #ff3b30;
+  --ruler-green: #34e05a;
+  --ruler-pink: #ff4fd8;
+
   /* the house as the renderer draws it (ui/src/house): the building recedes, the lights are the only color */
   --house-top: #252731; /* a surface facing up, a roof (sampled from p-tonight.png) */
   --house-side: #1a1b20; /* a wall */
@@ -204,6 +210,12 @@
   --type-eyes-line: 6.25rem; /* 100 px */
   --type-eyespct-size: 2.75rem; /* 44 px */
   --type-eyespct-line: 2.75rem; /* 44 px */
+  /* The second named exception (W3a, as P6b's): Calibrate's pad, read with one thumb in the dark. The one-light
+     buttons' numeral and the ten-light buttons' numeral. Nothing else uses them. */
+  --type-pad-size: 2.125rem; /* 34 px */
+  --type-pad-line: 2.5rem; /* 40 px */
+  --type-pad10-size: 1.25rem; /* 20 px */
+  --type-pad10-line: 1.5rem; /* 24 px */
 
   /* spacing, in px: the scale, with nothing in between. Named by size. */
   --space-2: 2px;
@@ -222,6 +234,7 @@
 
   /* control sizes */
   --hit-phone: 44px; /* the least a thumb must hit */
+  --hit-cal: 56px; /* the least a thumb must hit on Calibrate, held outdoors at night (W3a): every button there */
   --hit-desk: 24px; /* the least a pointer must hit */
   --phone-column: 480px; /* the phone shell's widest column */
 

@@ -6,6 +6,8 @@ bin/
 # Front-end dependencies and build output.
 node_modules/
 dist/
+# TypeScript's incremental build record (tsc -b): a build file, never source.
+*.tsbuildinfo
 
 # Site config and runtime data. They are mounted at run time and belong to a
 # real installation, so they never go into this repo (see AGENTS.md).

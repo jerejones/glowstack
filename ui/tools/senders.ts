@@ -111,6 +111,23 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'show/send.ts show.save save': "a press: Save (every changed show of the opened show's closure, each as shown) or Save as a new show; keeps them in Looks and changes no light",
   'show/send.ts rehearse transport': "a press of the transport: play, pause, step by act, loop, speed; this screen's rehearsal only",
   'show/send.ts show.put_on putOn': "a press: Put the show on the house, the editor's one warm button, naming the saved show's version shown (decision 19)",
+  'workshop/calibrate/acts.ts cal.start start': "a press: Calibrate's warm Start, the one press that lights anything (the ruler on the point shown), naming the session idle as shown (decision 19)",
+  'workshop/calibrate/acts.ts cal.confirm confirm': "a press: It's on the corner, or It's the last light, saves the light the mark was shown on, naming the point shown",
+  'workshop/calibrate/acts.ts cal.confirm confirmGap': "a press: That's the gap saves the length on the screen (changed there by its own buttons, which send nothing), naming the gap shown",
+  'workshop/calibrate/acts.ts cal.skip skip': "a press: Skip, Something is in the way, an end's No change, a gap's Skip: records nothing, naming the point shown",
+  'workshop/calibrate/acts.ts cal.out out': "a press: That light is out, or That light works after all, names the light shown",
+  'workshop/calibrate/acts.ts cal.dark dark': "a press: The whole strip is dark: records nothing; the walk leaves the strip, naming the point shown",
+  'workshop/calibrate/acts.ts cal.aim endsEarly': "a press: Strip ends early: the ruler moves to the strip's far end, opened from the corner shown",
+  'workshop/calibrate/acts.ts cal.restore restore': "a press: Use the config's figure again, for the point shown (a step Calibrate's Undo takes back)",
+  'workshop/calibrate/acts.ts cal.back back': "a press: inside Measure all again, Back takes back the last corner held, not saved yet",
+  'workshop/calibrate/acts.ts cal.aim aim': "a press: a point tapped in progress by strip while Calibrate lights moves the ruler there (idle, a tap is an address and sends nothing)",
+  'workshop/calibrate/acts.ts cal.pass pass': "a press: Measure all N again aims the session at the strip's first corner; it lights nothing that was not lit",
+  'workshop/calibrate/acts.ts cal.stop stop': "a press: the X while Calibrate lights, or Stop calibrating: nothing is lit; nothing measured is lost",
+  'workshop/calibrate/acts.ts cal.keep keep': "a press: Keep going, in Calibrate's last minute",
+  'workshop/calibrate/acts.ts cal.undo undo': "a press: Calibrate's Undo takes back the session's last step, naming the step shown (decision 19)",
+  'workshop/calibrate/acts.ts cal.photo photo': "a press: Wall photo mode (from the menu or the desk's panel), or its Light up scope: lights blocks while Calibrate lights",
+  'workshop/calibrate/LightsOut.tsx cal.restore works': "a press: That light works after all, in the Strips detail, takes back the record of the light its row names (a step Calibrate's Undo takes back), naming the revision shown; it lights nothing",
+  'workshop/calibrate/acts.ts cal.photo photoOff': "a press: Turn the blocks off: the strips get back what they wore",
 };
 
 /**

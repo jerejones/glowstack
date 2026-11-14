@@ -1,0 +1,785 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Calibrate (W3a, W3b, W8): one thumb in the dark on the phone, the same
+ * session's parts at a desk. On the phone every button is 56 px or more
+ * (--hit-cal), at every text size; when room is short the locator gives
+ * way first, down to 104 px, then the second sentence of the stand line. */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: var(--space-12) var(--space-16) var(--space-16);
+  gap: var(--space-10);
+}
+
+/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px), then this scrolls
+   inside itself; nothing else in it shrinks. */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.scroll > :not(.locator) {
+  flex-shrink: 0;
+}
+
+/* What is pressed, at the foot: never scrolled with the rest and never covered (review 2, S1). */
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  max-height: 72dvh;
+  overflow-y: auto;
+}
+
+.foot:empty {
+  display: none;
+}
+
+.listScreen {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-12) var(--space-16) var(--space-32);
+  gap: var(--space-12);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: var(--hit-cal) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-10);
+}
+
+.long .headWords {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.long .progressBtn {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.headError {
+  grid-column: 1 / -1;
+}
+
+.x {
+  width: var(--hit-cal);
+  height: var(--hit-cal);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.headWords {
+  min-width: 0;
+  text-align: center;
+}
+
+.title {
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  color: var(--t2);
+}
+
+.progressBtn {
+  min-height: var(--hit-cal);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-14) 0 var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.ring2 {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--s3);
+  stroke-width: 3;
+}
+
+.ringFill {
+  fill: none;
+  stroke: var(--real);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+/* The locator: the house, giving way first when room is short. */
+.locator {
+  position: relative;
+  /* Basis 0: it takes only the room the rest leaves, up to 260 px, and never less than 104. */
+  flex: 1 1 0;
+  min-height: 104px;
+  max-height: 260px;
+  border-radius: var(--radius-20);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+
+.locator > section {
+  /* The picture is drawn to the box the locator has (it fills it: review 1, S1), however far it gave way. */
+  position: absolute;
+  inset: 0;
+}
+
+.deskLocator {
+  flex: 1 1 auto;
+  height: 100%;
+  max-height: none;
+  min-height: 320px;
+}
+
+.onPicture {
+  position: absolute;
+  top: var(--space-10);
+  left: var(--space-10);
+  right: var(--space-10);
+  pointer-events: none;
+}
+
+.marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.check circle {
+  fill: var(--t1);
+}
+
+.check path {
+  fill: none;
+  stroke: var(--on-chosen);
+  stroke-width: 2;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--t1);
+  stroke-width: 2.5;
+}
+
+.deadRing {
+  stroke: var(--warn);
+}
+
+.warm {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--on-picture);
+  border: 1px solid var(--line2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  max-width: 100%;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: var(--real);
+  box-shadow: 0 0 8px var(--real-glow);
+  flex: none;
+}
+
+.cool .dot {
+  background: var(--screen);
+  box-shadow: none;
+}
+
+.cool {
+  color: var(--screen);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.stand {
+  color: var(--t2);
+}
+
+.standLead {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+/* When room is short, the stand line's second sentence goes after the locator has given way. */
+@media (max-height: 700px) {
+  .standRest {
+    display: none;
+  }
+}
+
+.instruction {
+  color: var(--t1);
+}
+
+.says {
+  color: var(--t2);
+}
+
+.sheetSub {
+  color: var(--t2);
+  margin-bottom: var(--space-12);
+}
+
+.finished {
+  color: var(--t1);
+}
+
+.label {
+  color: var(--t2);
+  margin-top: var(--space-8);
+}
+
+.error {
+  color: var(--bad);
+}
+
+/* The ruler as the strip shows it. */
+.ruler {
+  background: var(--trough);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  padding: var(--space-12) var(--space-16) var(--space-10);
+}
+
+.rulerDots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+}
+
+.rdot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  flex: none;
+}
+
+.before {
+  background: var(--ruler-red);
+}
+
+.after {
+  background: var(--ruler-green);
+}
+
+.rmark {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+  border: 2px solid var(--t1);
+  flex: none;
+}
+
+.rdead {
+  background: transparent; /* not text: a light recorded as out is drawn hollow */
+  border-color: var(--warn);
+}
+
+.rdash {
+  width: 10px;
+  height: 2px;
+  background: var(--edge);
+  flex: none;
+}
+
+.rulerSays {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+  color: var(--t2);
+}
+
+.rulerSays > span:last-child {
+  text-align: right;
+}
+
+/* The pad. */
+.padGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.padRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-10);
+}
+
+.hold {
+  display: contents;
+}
+
+.pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--hit-cal);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-20);
+  color: var(--t1);
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color var(--dur-step), transform var(--dur-step);
+}
+
+.padBig {
+  background: var(--s3);
+  min-height: 84px;
+}
+
+.padTen {
+  background: var(--bg);
+  border: 1px solid var(--edge);
+}
+
+.padDesk {
+  min-height: var(--h-btn-md);
+}
+
+.padBig.padDesk {
+  min-height: 72px;
+}
+
+.pad[data-hovered] {
+  background: var(--s4);
+}
+
+.pad[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.pad[data-disabled] {
+  background: var(--dis-fill);
+  border-color: var(--dis-edge);
+}
+
+.padTop {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.padNum {
+  font-size: var(--type-pad-size);
+  line-height: var(--type-pad-line);
+  font-weight: var(--weight-semibold);
+}
+
+.padTenNum {
+  font-size: var(--type-pad10-size);
+  line-height: var(--type-pad10-line);
+  font-weight: var(--weight-semibold);
+}
+
+.padUnit,
+.padWords {
+  color: var(--t2);
+  text-align: center;
+}
+
+.padReason {
+  color: var(--t2);
+}
+
+.tick {
+  display: none;
+}
+
+.main {
+  margin-top: var(--space-4);
+}
+
+/* Every button on Calibrate's phone screens is 56 px or more. */
+.big {
+  min-height: var(--hit-cal);
+}
+
+.problems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.problems > * {
+  flex: 1 1 auto;
+}
+
+/* The three share the line by their words, with real padding (each still 56 px tall); at large text they wrap. */
+.problems button {
+  padding-inline: var(--space-12);
+}
+
+.deskProblems > * {
+  flex: 0 1 auto;
+}
+
+.others {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+/* The line that says what was just done, with its Undo. */
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-20);
+}
+
+.deskDone {
+  border-radius: var(--radius-14);
+}
+
+.done > :not(.doneText) {
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.doneText {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--t1);
+}
+
+.stops {
+  border-color: var(--warn-line);
+}
+
+/* "Can't see it": three answers. */
+.answers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.answerList,
+.rows,
+.tiles,
+.straight {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheetBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: 0 var(--space-20) var(--space-24);
+}
+
+.answerList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.answer {
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: var(--radius-20);
+  padding-block: var(--space-12);
+}
+
+.answerWords {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.answerSays {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}
+
+.foot {
+  color: var(--t2);
+}
+
+/* A gap. */
+.gapNumber {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-6);
+  background: var(--trough);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  padding: var(--space-8);
+}
+
+.gapFigure {
+  min-height: var(--hit-cal);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: center;
+}
+
+.gapOther {
+  min-height: var(--hit-cal);
+  border-radius: var(--radius-14);
+  color: var(--t2);
+  text-align: center;
+  padding: 0 var(--space-8);
+}
+
+/* Wall photo mode. */
+.photoList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.photoRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  color: var(--t2);
+}
+
+.photoRow dd {
+  color: var(--t1);
+  text-align: right;
+}
+
+/* Progress by strip. */
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.progressHead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+
+.progressTitle {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.progressSub {
+  color: var(--t2);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.stripItem {
+  border-bottom: 1px solid var(--line);
+}
+
+.stripHead,
+.gapRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  width: 100%;
+  min-height: var(--hit-cal);
+  padding: var(--space-8) var(--space-4);
+  text-align: left;
+  color: var(--t1);
+}
+
+.stripOpen {
+  background: var(--s1);
+}
+
+.stripWords {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stripName {
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.stripSub,
+.measure {
+  color: var(--t2);
+}
+
+.stripCount {
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.pips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  max-width: 40%;
+}
+
+.pip {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--ok);
+}
+
+.pipOn {
+  background: var(--ok);
+}
+
+.stripBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-4) var(--space-4) var(--space-16);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-8);
+}
+
+.tile {
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: var(--radius-14);
+}
+
+.tileWords {
+  display: flex;
+  flex-direction: column;
+}
+
+.tileSub {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}
+
+.passBtn {
+  margin-top: var(--space-4);
+}
+
+.straight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 0 var(--space-4) var(--space-12);
+}
+
+.straightRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+/* At a desk (d-calibrate): the locator large, progress under it, the panel at the right. */
+.deskProgress .stripHead,
+.deskProgress .gapRow,
+.deskProgress .big {
+  min-height: var(--h-btn-md);
+}
+
+.toolsLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-cal);
+  color: var(--t1);
+  text-decoration: underline;
+}
+
+/* Every button on the phone's Calibrate screens is 56 px or more, the kit's own nested in them too (review 1, S1):
+   wall photo mode's scope (a choice of a few) and a typed gap's Apply and Cancel. */
+.screen :global([role='radiogroup']) button,
+.screen :global([role='group']) button,
+.screen form button {
+  min-height: var(--hit-cal);
+}
+
+/* The Strips detail's lights recorded as out (N2). */
+.outs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-16) var(--space-24);
+}
+
+.outRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.outWords {
+  color: var(--t1);
+}

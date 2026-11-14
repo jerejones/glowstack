@@ -5235,6 +5235,113 @@ node test); the screens draw them.
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
 
+### Calibrate on the phone and at a desk (WP17: W3a, W3b, W8)
+
+The one tool that lights the house on purpose. `ui/src/workshop/calibrate/`:
+`cal.ts` is pure (every sentence and figure the screens show, tested as a
+table in `cal.test.ts`), `acts.ts` is every press and what it sends,
+`Parts.tsx` the parts both shells share, `Calibrate.tsx` the phone's task
+screen, its two sheets (Can't see it, the menu) and progress by strip,
+`DeskCalibrate.tsx` the desk's page. Routes: `workshop/calibrate` (with
+`?strip=&corner=|end=1|gap=from~to&from=`, an address that aims the start
+button and sends nothing), `workshop/calibrate/strips`,
+`workshop/calibrate/problem`, `workshop/calibrate/menu`.
+
+- **WP17.1. Every way in is idle; Start is the one press that lights.**
+  Opening any Calibrate route, a link (the Workshop's row, a strip card's
+  "Calibrate it"), a reload, a second screen or the desk beside the phone
+  sends no command. The start screen's warm button, "Start · lights the
+  real house" (or "Start at {strip}, corner {n} · …"), sends `cal.start`
+  naming the point it shows and that it showed the session idle.
+- **WP17.2. How the light ends** (the orchestrator's correction of the
+  launch, after review 1; the design's "It stops by itself"). In three
+  ways only: the X, or Stop calibrating at a desk, at once; ten minutes
+  after the last touch on any screen of the session, by the server's clock
+  (in the last minute the screens say "Calibrate stops in N s" with Keep
+  going); and a server restart (the overlays are not persisted). A closed
+  tab, a reload or a lost link ends nothing: the session goes on, and the
+  next screen to arrive finds it lighting and says so in its warm line.
+  Ending the light never waits on a disk or on another call (WP17.9).
+- **WP17.3. A press names what its screen showed** (decision 19). Every
+  `cal.*` command takes `expect` (`calibrate.Expect`): the point (as
+  `point`, the screen's subject id, read by `calibrate.PointOf`, or as
+  `target`), the light the mark was on (a confirm), the step Undo showed
+  (`undo_step`, a step's id), idle (Start) or lighting (a list tap), the
+  wall photo scope (its brightness). When it no longer holds, the press is
+  refused `changed` and does nothing. So two screens pressing at once are
+  ordered by the server, each sees the other's step in the topic, and a
+  corner is never confirmed twice nor a mark saved where nobody saw it.
+- **WP17.4. One point per instance** (decision 31). The walk's controls sit
+  under `<Subject kind="cal" id={pointKey(target, origin)}>`: when the walk
+  moves on (here or from another screen), the pad's held press and its
+  queued moves end with the old instance. What follows an answer (a sheet
+  closing on it) still happens when the answer moved the walk on.
+- **WP17.5. The pad is a gesture through the one sender** (decision 27):
+  each tick of the four buttons (and, at a desk, each arrow on the picture)
+  is a completed step, `cal.set {light}` (absolute, so the newest wins),
+  sent by `useLive` under the point's subject. "It's on the corner" waits
+  while a move is unanswered and names the light shown.
+- **WP17.6. anchors.yaml is a kept file** (decisions 16, 25; K1's carried
+  item). `app.Held.KeepAnchors` loads and solves the config with the new
+  file in place (a file that would not load is never written), replaces
+  the file only if it is still the bytes the published config was read
+  from (`config.AnchorsRead`), asks the deadline just before the rename,
+  then publishes the prepared config. The session's lock (`Manager.mu`) is
+  let go for this disk work; calls are serialized by `Manager.calls`, so
+  the tick (lease, flash, layers), a screen's read and the frame loop never
+  wait on a save; a read meanwhile sees the session as before the call,
+  with `writing` set. The calibration's own scratch-folder check (and its
+  read of `presets.saved.yaml` outside the gate) is gone.
+- **WP17.7. Keys at a desk** come from the key table's `calibrate` row
+  (`studio/keys.ts`): on Calibrate's picture, while it lights, the arrows
+  move the mark one light; Ctrl and an arrow turn the picture; every other
+  key is the focused control's (Enter and Space press the button focused;
+  Escape changes nothing; Ctrl Z is the screen's own Undo, never the
+  session's). A held arrow repeats on the point it went down on only.
+- **WP17.8. Sizes.** Every button on the phone's Calibrate screens is at
+  least `--hit-cal` (56 px), at every text size; the sheets' down arrow too
+  (`Sheet big`). The pad's numerals are the second named type exception
+  (`--type-pad-*`, 34 and 20 px). The locator takes only the room the rest
+  leaves, from 260 px down to 104; at large text the main button holds to
+  the window's foot.
+
+- **WP17.9. Ending the light never waits on a disk** (review 1, M3). Stop,
+  the old API's End and the lease's expiry take only the session's memory
+  lock (`mu`), never the call lock a save holds, and raise a lighting
+  generation (`litGen`). A call whose save was on the disk when it moved
+  keeps a saved measurement but ends as the stop left the session: on
+  success it is idle (no ruler, no flash), on a refusal it goes back to the
+  stopped session, never to the lit one it began on.
+- **WP17.10. The session's revision** (review 1, M4). `State.Rev` goes up
+  with every call that changes what a screen shows (but Keep going), with
+  the light ending and with a reload. Every press that changes a
+  measurement or the walk names the rev its screen showed (`expect.rev`):
+  confirm (with the light), That's the gap, Skip and No change, That light
+  is out or works, The whole strip is dark, the config's figure again, Back,
+  Measure all again. Two screens pressing on the same view, the second is
+  refused `changed` with no write, no step and no flash, whether the target
+  stayed the same (a corner from progress, a gap) or came back. The others:
+  Start names the point and that the screen showed it idle; Strip ends
+  early and a list tap while lit name the point and that it lit; the pad
+  names the point; Undo the step; a photo scope that it lit, its brightness
+  the scope; Stop, Keep going and Turn the blocks off name nothing, since
+  each means "now, whatever is shown" and does nothing when there is
+  nothing to stop, renew or turn off.
+
+What each command lights, and what puts the house back:
+
+| Command | Press | Lights | Back as before |
+|---|---|---|---|
+| `cal.start` | the warm Start | the ruler on the point's strip (outside the dimmers) | Stop, the lease, a restart |
+| `cal.set` | the pad, the arrows at a desk | moves the ruler's mark | as above |
+| `cal.confirm` | It's on the corner / It's the last light / That's the gap | a 0.4 s flash at the saved light, then the next point's ruler | as above |
+| `cal.skip`, `cal.dark` | Skip, Something is in the way, No change, The whole strip is dark | the next point's ruler (or none) | as above |
+| `cal.out` | That light is out / works after all | nothing new (the mark becomes a dark spot) | as above |
+| `cal.aim` | Strip ends early; a list tap while lit | moves the ruler (only while lit) | as above |
+| `cal.restore`, `cal.undo`, `cal.back`, `cal.pass` | the config's figure again; Undo; Back; Measure all again | nothing new | as above |
+| `cal.photo` | Wall photo mode, its scope, its brightness | blocks of 100 on the strip, zone or Everything | Turn the blocks off, Stop, the lease, a restart |
+| `cal.stop`, `cal.keep` | the X / Stop calibrating; Keep going | nothing | Stop is the putting back |
+
 ### The Workshop: Places and Schedule (WP18: W6a, W7)
 
 Two desk pages (lazy, beside the Workshop's side list); on the phone the
