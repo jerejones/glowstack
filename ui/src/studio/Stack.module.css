@@ -96,7 +96,7 @@
   align-items: center;
   justify-content: center;
   background: var(--trough);
-  outline: 1px solid var(--idle);
+  outline: 1px solid var(--edge);
   outline-offset: -1px;
   color: var(--t2);
 }
@@ -528,7 +528,7 @@
 .dimmed {
   align-items: center;
   justify-content: center;
-  outline: 1px solid var(--idle);
+  outline: 1px solid var(--edge);
   outline-offset: -1px;
   color: var(--t2);
 }
