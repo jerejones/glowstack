@@ -35,7 +35,10 @@ type Cue struct {
 	Reverse bool        // flip the cue's u
 	Blend   string      // onto the cues below; default over
 	Opacity float64     // 0–1
-	Params  map[string]any
+	// Brightness scales the cue's own light before it is blended (WP20b), as a layer's brightness scales its
+	// layer's; nil is 1, so a cue made without it is drawn as before.
+	Brightness *float64
+	Params     map[string]any
 }
 
 // ShowSpec is a show's timing.
@@ -114,6 +117,13 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		if c.Opacity < 0 || c.Opacity > 1 {
 			return nil, fmt.Errorf("show %q: cue %s: opacity %v is outside 0–1", id, c.Name, c.Opacity)
 		}
+		bright := 1.0
+		if c.Brightness != nil {
+			bright = *c.Brightness
+		}
+		if bright < 0 || bright > 1 {
+			return nil, fmt.Errorf("show %q: cue %s: brightness %v is outside 0–1", id, c.Name, bright)
+		}
 		if c.At < 0 || c.For < 0 || c.FadeIn < 0 || c.FadeOut < 0 {
 			return nil, fmt.Errorf("show %q: cue %s: times can't be negative", id, c.Name)
 		}
@@ -146,6 +156,12 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 			render.Param{Name: c.Name + ".fade_out", Type: render.TDuration, Default: dur(c.FadeOut)},
 			render.Param{Name: c.Name + ".reverse", Type: render.TBool, Default: c.Reverse, Doc: "flip " + c.Name + "'s direction"},
 		)
+		// A cue with a brightness of its own has it as a parameter of the show's; one without has none, and is drawn
+		// full (WP20b): so a show written before brightness lists the parameters it always did (the old interface's
+		// /api/v1/effects answers as before).
+		if c.Brightness != nil {
+			d.Params = append(d.Params, render.Param{Name: c.Name + ".brightness", Type: render.TFraction, Default: bright, Doc: "how bright " + c.Name + "'s own light is"})
+		}
 		for _, q := range c.Effect.Params {
 			if v, ok := c.Params[q.Name]; ok {
 				q.Default = v
@@ -236,6 +252,11 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		for _, c := range cues {
 			s.fx = append(s.fx, c.Effect.New())
 		}
+		// The cues' own brightness, made with the show and only for a show that has any (WP20b): a show with none
+		// has no such cache and does nothing more per frame than it did.
+		if slices.ContainsFunc(cues, func(c Cue) bool { return c.Brightness != nil }) {
+			s.bri = make([]float32, len(cues))
+		}
 		return s
 	}
 	return d, nil
@@ -262,6 +283,7 @@ type show struct {
 	timing []cueTiming
 	blend  []string
 	op     []float32
+	bri    []float32 // each cue's own brightness; nil when no cue has one (made in New, never grown in Render)
 	rev    []bool
 
 	acc, pc []color.Color
@@ -291,6 +313,14 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 			s.blend = append(s.blend, v.Enum(c.Name+".blend"))
 			s.op = append(s.op, float32(v.Fraction(c.Name+".opacity")))
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
+		}
+		if s.bri != nil {
+			for k, c := range s.cues {
+				s.bri[k] = 1
+				if c.Brightness != nil {
+					s.bri[k] = float32(v.Fraction(c.Name + ".brightness"))
+				}
+			}
 		}
 	}
 	t, length, lap := showClock(v, s.timing, ctx.LayerT)
@@ -339,8 +369,15 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		pc := s.pc[:len(g.pix)]
 		clear(pc)
 		s.fx[k].Render(&child, pc)
+		bri := float32(1)
+		if s.bri != nil {
+			bri = s.bri[k]
+		}
 		for j, i := range g.src {
 			col := pc[j]
+			if bri != 1 {
+				col = col.Scale(bri) // the cue's own brightness, as the compositor scales a layer's
+			}
 			if g.gain != nil {
 				col.A *= g.gain[j]
 			}
@@ -627,7 +664,7 @@ func buildShow(get func(string) (*render.Def, bool), s *config.Show) (*render.De
 			errs = append(errs, config.Errorf(c.Pos, "show %s: no effect %q", s.ID, c.Effect))
 			continue
 		}
-		cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Params: c.Params}
+		cue := Cue{Name: c.Name, Effect: def, Mapping: c.Mapping, Target: c.Target, Reverse: c.Reverse, Blend: c.Blend, Opacity: 1, Brightness: c.Brightness, Params: c.Params}
 		if c.Opacity != nil {
 			cue.Opacity = *c.Opacity
 		}

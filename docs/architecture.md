@@ -3281,6 +3281,16 @@ Numbered by slice, so slices built side by side never collide.
   reaching out evenly around a cue drawn narrower, and a row's lanes are
   laid out by those reaches (S2). The trail is measured again on the
   window's resize and a change of the text's size (S1).
+- **WP20b. A cue's own brightness** (`config.ShowCue.Brightness`,
+  `effects/show.go`): each cue's light is scaled by it before the blend,
+  as the compositor scales a layer's; the show declares
+  `<cue>.brightness` only for a cue that has one, so a show written
+  before lists the parameters it always did (the old interface's
+  `/api/v1/effects` is unchanged). `show.cue.change` carries it (1 is
+  written as none), the view says it, and the cue panel's strip sends it
+  through the cue's own sender (`useCueBrightnessSender`). Its cost on the
+  thirty-act rehearsal frame: none with no brightness set, about 4% with
+  every cue dimmed (`BenchmarkRehearsalFrameDimmed`).
 - **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
   `place`): a row and a place can be chosen together (the design's "A row
   and a place can be chosen together"), so they no longer share
@@ -6082,21 +6092,37 @@ map and `/api/v1/` unchanged.
   cannot see, and what backs it. **A full run
   (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
   the selection delays a failure until then; it does not let one through.
-  **A file that stops working is ended** (`lanes`' watchdog; WP20 review 2,
-  M3 and M4): progress is a completed operation, never output (a test
-  taken up or finished, through the reporter; a checkpoint a test wrote,
-  `ui/e2e/progress.mjs`: each bounded wait met, through the harness's
-  `within`, each page loaded, through `goto`, each screen the sweep
-  measured). A file with none for `STALL_MS` (five minutes) is ended and
-  fails, naming the tests in flight and the last checkpoint; each run
-  prints each file's longest gap between operations against it. Every
-  process of a file carries its lane's token in its environment, so one
-  detached or reparented is still found (`/proc` on Linux): ending a file
-  is SIGTERM, then SIGKILL after `GRACE_MS`, awaited, and the lane takes
-  its next file only once none is alive. A browser case's every wait is
-  bounded and names what it waited for (`within`; a process's exit,
-  `ended`; `paused`'s retries, `PAUSE_TRIES`): the watchdog is the last
-  line, not the cure.
+  **The watchdog is a ceiling on a wedged run, not a judge of
+  correctness** (`lanes`; WP20 review 2, M3 and M4; review 3, M2). It
+  counts advancement, never output: a test taken up or finished, through
+  the reporter, and an operation finished (`ui/e2e/progress.mjs`: each
+  bounded wait met, through the harness's `within`; each page loaded,
+  through `goto`; each screen the sweep measured), each name from each
+  place once, so a loop waiting on what is already true renews nothing. A
+  file with no advancement for `STALL_MS` (five minutes) is ended, and its
+  result is **stalled**, a word of its own beside passed and failed (the
+  runner's line and `check.sh`'s say STALLED), naming the tests in
+  flight, the operation then active and the last one finished; a stall is
+  diagnosed like a failure and never run again blind. An operation with no
+  checkpoint inside it (one `page.evaluate`, a screenshot's capture or
+  comparison, a synchronous subprocess) cannot be told from a hang before
+  the ceiling: divisible work reports its pieces, and the waits a case
+  makes through `within` have their own bound that names them, so the
+  ceiling is rarely what fires. Not every wait is so bounded: a single
+  `page.evaluate`, a screenshot's capture, and a synchronous subprocess
+  inside a case rely on the ceiling; and the runner's own builds before
+  the lanes (`twin`, the Go programs) come before any watchdog exists,
+  so a hung build there is not under it at all. Each run prints each file's longest gap between
+  advancements. Every process of a file carries its lane's token in its
+  environment (`/proc` on Linux), so one detached or reparented is still
+  found, and a signal goes only to a process that carries it when it is
+  sent (a pid reused since is left alone). Two limits stand: the gap
+  between that read and the `kill()` itself (Node has no pidfd), and a
+  descendant started with a replaced environment, which does not carry
+  the token and so is neither waited for nor ended as the file's. Each file has one cleanup, awaited by its
+  lane whether or not its test runner closes: if anything of it is still
+  alive after SIGKILL, no further file starts, nothing is recorded, and
+  the run says the slot is **NOT CLEAN**, naming the survivors.
   Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or
