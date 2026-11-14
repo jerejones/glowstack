@@ -1274,6 +1274,45 @@ test('a lane whose file left anything alive takes no further file, and says the 
   }
 });
 
+test('on NOT CLEAN the runner process itself reports and exits, with its survivors still alive (review 4, M2)', { timeout: 60_000 }, async (t) => {
+  const repo = join(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(tmpdir(), 'select-outer-'));
+  let survivors = [];
+  try {
+    const stuck = relative(repo, join(dir, 'stuck.test.mjs'));
+    writeFileSync(join(dir, 'stuck.test.mjs'), "import { test } from 'node:test';\ntest('waits', async () => { setInterval(() => {}, 1000); await new Promise(() => {}); });");
+    // The outer process: a lane whose file's processes answer no signal (a runner that never closes), reported as
+    // main reports it, with its exit code set and nothing more to do: it must end by itself.
+    writeFileSync(join(dir, 'driver.mjs'), `import { lanes, PROCESS_IO, uncleanWords } from ${JSON.stringify(join(import.meta.dirname, 'run.mjs'))};
+const deaf = { ...PROCESS_IO, kill: () => {} };
+const r = await lanes([${JSON.stringify(stuck)}], 1, () => ({ PATH: process.env.PATH, HOME: process.env.HOME }), ${JSON.stringify(join(dir, 'r.jsonl'))}, () => {}, { io: deaf, stall: 500, grace: 100, closeMs: 200 });
+if (r.unclean) {
+  console.log(uncleanWords(r.unclean, r.unstarted));
+  process.exitCode = 4;
+}
+`);
+    const outer = spawn(process.execPath, [join(dir, 'driver.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let said = '';
+    outer.stdout.on('data', (c) => (said += c));
+    outer.stderr.on('data', (c) => (said += c));
+    const named = () => /NOT CLEAN: .* \(pids ([\d, ]+)\)/.exec(said)?.[1].split(', ').map(Number) ?? [];
+    // Should it never exit (the failure this test is for), the test's own timeout ends it, and what it named, by pid.
+    t.signal.addEventListener('abort', () => {
+      for (const pid of [outer.pid, ...named()]) try { process.kill(pid, 'SIGKILL'); } catch {}
+    });
+    const code = await new Promise((ok) => outer.on('exit', ok));
+    survivors = named();
+    assert.equal(code, 4, `the runner exited 4 by itself: ${said}`);
+    assert.ok(survivors.length >= 1, `its survivors named: ${said}`);
+    let alive = 0;
+    for (const pid of survivors) try { process.kill(pid, 0); alive++; } catch {}
+    assert.equal(alive, survivors.length, 'and they were alive when it exited: nothing implied they died');
+  } finally {
+    for (const pid of survivors) try { process.kill(pid, 'SIGKILL'); } catch {} // the survivors, by the pids the run named, only after it exited
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a signal goes only to a process that carries the file\'s token when it is sent (review 3, S2)', { timeout: 30_000 }, async () => {
   const sleeper = (env) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { PATH: process.env.PATH, ...env }, stdio: 'ignore' });
   const token = `test.${process.pid}.${Date.now()}`;

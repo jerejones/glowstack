@@ -624,6 +624,11 @@ export function account(lines, files, { launched = null, full = false, chosen = 
   return { passed, problems, stalled };
 }
 
+/** uncleanWords says a slot left unclean (review 3, M3): the file, its survivors' pids, the files not started. */
+export function uncleanWords(unclean, unstarted) {
+  return `end-to-end: NOT CLEAN: ${short(unclean.file)} left ${unclean.alive.length} process(es) alive after SIGKILL (pids ${unclean.alive.join(', ')}); the machine's end-to-end slot is not clean; ${unstarted.length} file(s) not started (${unstarted.map(short).join(', ') || 'none'}); nothing recorded`;
+}
+
 /**
  * stallWords says a stall (WP20 review 3, M2: the ruling). The watchdog is a last-resort ceiling on a wedged run,
  * not a judge of correctness: a file it ends is stalled, a result of its own beside passed and failed, diagnosed as
@@ -744,6 +749,13 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
       unclosed = ran === null;
     }
     const left = await end(token, unclosed ? child.pid : null, grace, io);
+    if (unclosed) {
+      // Its runner never closed (review 4, M2): this process lets go of its handle and its pipes, so the run can
+      // report and exit; that says nothing of whether it died, and what is alive is named below.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
+    }
     if (stalled) chunks.push(Buffer.from(`\nlanes: ${f} stalled: ${stallWords(stalled)}\n`));
     if (unclosed) chunks.push(Buffer.from(`lanes: ${f}: its test runner (pid ${child.pid}) did not close within ${closeMs / 1000} s of its processes being ended\n`));
     if (left.ended && !left.alive.length) chunks.push(Buffer.from(`lanes: ${f} left ${left.ended} process(es) behind; ended them\n`));
@@ -1131,7 +1143,7 @@ async function main() {
     if (unclean) {
       // A file's processes outlived its cleanup (review 3, M3): nothing more ran, nothing is recorded, and the slot
       // is said not to be clean. A bound may end the waiting; it cannot certify that a process died.
-      done(`end-to-end: NOT CLEAN: ${short(unclean.file)} left ${unclean.alive.length} process(es) alive after SIGKILL (pids ${unclean.alive.join(', ')}); the machine's end-to-end slot is not clean; ${unstarted.length} file(s) not started (${unstarted.map(short).join(', ') || 'none'}); nothing recorded`);
+      done(uncleanWords(unclean, unstarted));
       process.exitCode = 4;
       return;
     }
