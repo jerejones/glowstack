@@ -24,10 +24,13 @@
 // Three kinds of change reach it:
 //
 //   a press's     bound at the claim (bind), given values (give), lapsed
-//                 by the press's one ending. One live binding at a time:
-//                 a second press cannot bind it while one is live, and a
-//                 binding that has ended is inert (its gives and lapses do
-//                 nothing), so an old press cannot end a newer one's value
+//                 by the press's one ending. One live binding at a time,
+//                 on the setting and, through its claim, on the sender's
+//                 key behind it (api/sender.ts: one gesture per key,
+//                 whatever settings feed it); a binding that has ended is
+//                 inert (its gives and lapses do nothing, and the sender
+//                 takes nothing of it), so an old press cannot end a newer
+//                 one's value
 //   typed         a typed field's: each valid value a step (type), ended
 //                 by leaving the field (typed(true)) or abandoned
 //                 (typed('cancel')); the window's blur and the lost link

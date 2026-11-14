@@ -3113,8 +3113,19 @@ Numbered by slice, so slices built side by side never collide.
     its arrows), on a control with no permit (the guard's, `gestures.ts`),
     on a control that already has a live press (a second pointer takes
     nothing from the first), or when the adapter says the pointer is not
-    its gesture. Each setting is **bound** at the claim, before any value;
-    a setting has one live binding, and an ended binding is inert.
+    its gesture. Each setting is **bound** at the claim, before any value.
+    The binding is held where the queue is: the setting asks the sender
+    behind it for its key (a `'claim'`, sent down its own send, which every
+    consumer passes on as it is; `api/sender.ts`'s Lease), and **one
+    gesture holds a sender's key at a time**, whatever settings feed it: a
+    second finger on another field of the same list value (ListEditor's
+    fields each write the list whole) is refused and does nothing until the
+    first gesture ends (review 6, M1). An ended or refused binding gives
+    nothing and retires nothing, on the setting or at the sender. A
+    completed change (a key's step, a typed value, a stepper's tick) takes
+    no binding: it goes as an end whatever holds its key, and an end
+    survives that gesture's cancel. The claim also holds the guard's
+    **permit** itself, a function, asked whenever the press acts.
   - **Delivery**: the owner's document capture listeners for move, up,
     cancel and lost capture look the press up and call its adapter, a pure
     reducer whose state is the press's (`rangeAdapter` over `rangeStep`,
@@ -3124,32 +3135,51 @@ Numbered by slice, so slices built side by side never collide.
     drags pass on their passive `touchmove`, which carries no pointer id.
     The owner carries out the adapter's effects (a value for a setting,
     capture, focus, prevent, what the control draws, give up), checking
-    after each that the press still lives. An up reaches the adapter as
+    after each that the press still lives: not over, and its permit
+    holding. The same test stops its timers, and, through its settings'
+    Leases, the sender's handing on of a paced step and the queue's firing
+    of a waiting one; a delivery that finds the permit void ends the press
+    there. An up reaches the adapter as
     inside (on the claimed element or the owner's capture) or not: a drag
     let go off its control before it began is no tap.
   - **The one ending**, `finish(press, how)`, idempotent: on the pointer's
     own release the adapter first gets the up; then the press is over, its
-    timers stop, and every setting it fed is lapsed (what it holds unsent
-    retired, the sender told before anything is drawn), and last the
-    control is told. It is called for the pointer's own up, its cancel, the
-    loss of the owner's capture while it lives, a mouse move with no button
-    down, a same-id pointerdown, the window's blur (every press, and every
-    typed value held), the link lost (from the connection's store, as it
-    changes: every press and every value held), and the claimant inert or
-    unmounted (`useGated`, at commit; the cases below).
-  - Inert from a render: a control's own `disabled`, `busy` or
-    `readOnly`, Undo's question on Eyes up, a stepper's limit, a setting's
-    `inert`. React sees them at commit; `useGated` and `useSetting` end the
-    press, and lapse the setting, in a layout effect, before the control
-    can be used again, and the guard has already voided the press's permit
-    for any report. The link is the one inertness with a source outside
-    React, and it ends presses there.
+    timers stop, its adapter's state is dropped, and every setting it fed
+    is lapsed (what it holds unsent retired, the sender told), and only
+    once all have lapsed are their subscribers told (review 6, S2); last
+    the control is told. An ended press keeps its claim as a tombstone
+    until the next pointerdown sweeps it away, so that `over` is the one
+    gate on its delivery. It is called for the pointer's own up, its
+    cancel, the loss of the owner's capture while it lives, a mouse move
+    with no button down, a same-id pointerdown, the window's blur (every
+    press, and every typed value held), the link lost, a delivery that
+    finds the permit void, and the claimant inert or unmounted.
+  - **What holds at the source, and what at commit** (review 6, S3):
+    - The link lost: at its source. The store's own transition calls the
+      kit's ending (`store.onLinkDown`, one slot) when its status leaves
+      open, before it tells any subscriber.
+    - Inert from a render (a control's own `disabled`, `busy` or
+      `readOnly`, Undo's question on Eyes up, a stepper's limit): at the
+      render. The guard voids the press's permit there (`draw`), and from
+      then on nothing of the press is delivered, carried out, timed or sent
+      (a waiting or paced step included), whenever React commits; its next
+      delivery ends it. At commit, `useGated` ends the press in a layout
+      effect: the tidy-up.
+    - A setting's own `inert` (`useSetting`'s; a row's, `useLive`'s) is seen
+      at commit, in a layout effect: it lapses what the setting holds. Every
+      such `inert` in the app comes with the same `disabled` on the control
+      that feeds the setting, so its press has already stopped at the
+      render.
+    - Unmount: at commit, in a layout effect's cleanup (the control is
+      gone; nothing of it can be delivered before).
   - Tests: the owner's table (`kit/press.test.ts`) on plain EventTargets,
     a recording adapter and the real sender with its answers held: every
     stage (down unclaimed; claimed, nothing recognized; values given with
     one in flight and one waiting, held by the pacer or by the queue) by
     every ending, a second pointer and the same id, an ending from inside
-    an effect, an old binding, a lost capture, a timer, typing; each cell
+    an effect, an old binding, two settings on one sender key, a permit
+    voided before commit, the link's change before its subscribers, two
+    settings on one press, a lost capture, a timer, typing; each cell
     asserts what the adapter heard afterwards, what the setting shows, and
     what fires once every answer is given. Each reducer's own suite
     (`rangeGesture.test.ts`, `arbiter.test.ts`, `swipe.test.ts`,
@@ -3159,7 +3189,12 @@ Numbered by slice, so slices built side by side never collide.
     window's blur are heard only in the owner's files and in listed views
     that import nothing that sends (the house's orbit); every other
     pointerdown handler claims; the adapter a claim names comes from a
-    module with no React, nothing that sends, no listener and no timer.
+    module with no React, nothing that sends, no listener and no timer;
+    and what it cannot read fails (an event named by an expression, an
+    `on…` property assigned, a computed handler name, a handler set as an
+    attribute; review 6, M2). Every guard of the owner and the setting is
+    held by a cell of its own: planted out alone, each fails one (the
+    report lists them).
 - **P6.1. The first load** is watched, not a limit (decision 23). The
   squeezes this package once made for the old 200 kB number (the
   fallback screens and the icon family split off, setting titles in

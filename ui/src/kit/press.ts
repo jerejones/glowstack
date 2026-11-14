@@ -21,10 +21,15 @@
 // gestures.ts), on a control that already has a live claim, or when the
 // adapter says the pointer is not its gesture. Each setting is BOUND at the
 // claim, before any value: ending the press reaches the setting, and the
-// sender behind it, whether or not a value has been given. A setting has
-// one live binding at a time (setting.ts), so a second press cannot feed it
-// while the first lives, and a binding that has ended is inert: an old
-// press cannot end a newer one's value on the same setting.
+// sender behind it, whether or not a value has been given. The binding is
+// held where the queue is: the setting asks the sender behind it for its
+// key ('claim', api/sender.ts), and one gesture holds a sender's key at a
+// time, whatever settings feed it; a claim whose key another live gesture
+// holds is refused. A binding that has ended is inert: an old press can
+// neither give nor retire anything of a newer one's, on the same setting or
+// the same key. The claim holds the guard's PERMIT itself (a function, not
+// a boolean taken once): a render that makes the claimant inert voids it
+// there.
 //
 // DELIVERY: the owner's listeners look the press up and call its adapter,
 // a pure reducer from (state, event) to (state, effects), whose state lives
@@ -32,14 +37,20 @@
 // The owner carries out the effects: a value given to a setting, the
 // pointer captured, the default prevented, focus, what the control draws,
 // or the gesture abandoned. After each effect, which can run application
-// code, it checks that the press is still live before the next.
+// code, it checks that the press is still live before the next. Live means
+// not over and its permit holding: delivery, each effect, its timers and
+// (through its settings' Leases) the sender's handing on and firing of its
+// steps all ask it, and a delivery that finds the permit void ends the
+// press there.
 //
 // The ONE ENDING is finish(press, how), idempotent. On the pointer's own
 // release the adapter is given the up first (its last word, which may end
-// the value); then, for every ending, the press is marked over and leaves
-// the map, its timers stop, its claim is dropped, and every setting it fed
-// is lapsed (a value never ended is retired: the sender is told 'cancel'
-// before anything is drawn), and last the control is told. It is called for:
+// the value); then, for every ending, the press is marked over, its timers
+// stop, its adapter's state is dropped (its claim stays as a tombstone, so
+// over is the one gate, until the next pointerdown sweeps it away), every
+// setting it fed is lapsed (a value never ended is retired: the sender is
+// told 'cancel'), and only once all have, their subscribers are told; last
+// the control is told. It is called for:
 //
 //   the pointer's own pointerup           release
 //   its pointercancel                     abandon
@@ -49,9 +60,14 @@
 //   the window's blur                     abandon, every press; and every
 //                                         setting holding a typed value
 //   the link lost                         abandon, every press; and every
-//                                         setting holding a value (from the
-//                                         connection's store, as it changes)
-//   the claimant inert or unmounted       abandon (useGated, at commit)
+//                                         setting holding a value: the
+//                                         store's own transition calls it,
+//                                         before any subscriber is told
+//   the claimant's permit void            abandon, at its next delivery
+//                                         (and nothing of it acts before)
+//   the claimant inert or unmounted       abandon (useGated, at commit:
+//                                         the tidy-up; the permit holds it
+//                                         from the render on)
 //
 // Correctness never waits on a passive effect, a timer or a later pointer
 // event. Keys and typed fields have no press: a key's step is a completed
