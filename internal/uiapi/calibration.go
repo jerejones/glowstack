@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/journal"
 )
 
 // Calibration (slice E6): the cal.* commands drive the one calibration
@@ -34,7 +35,11 @@ func (u *ui) calibration() CalibrationTopic {
 func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibrate.State, error)) command {
 	return command{args: args, direct: func(x *run, a any) (CommandReply, *ErrorDetail) {
 		x.noUndo = true
-		op := x.u.cal.As(calibrate.Call{By: x.by, Check: x.guard, Practice: x.u.practice})
+		var expect *calibrate.Expect
+		if e, ok := a.(interface{ expected() *calibrate.Expect }); ok {
+			expect = e.expected()
+		}
+		op := x.u.cal.As(calibrate.Call{By: x.by, Check: x.guard, Practice: x.u.practice, Expect: expect})
 		before := x.u.cal.DoneSeq()
 		st, err := fn(op, x, a)
 		if err != nil {
@@ -85,7 +90,36 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func none() any { return &struct{}{} }
+func at() any { return &CalAt{} }
+
+// expected is what a cal.* command's screen showed, for the session to
+// check (calibrate.Expect).
+func (c *CalAim) expected() *calibrate.Expect     { return c.Expect }
+func (c *CalStart) expected() *calibrate.Expect   { return c.Expect }
+func (c *CalNudge) expected() *calibrate.Expect   { return c.Expect }
+func (c *CalSet) expected() *calibrate.Expect     { return c.Expect }
+func (c *CalSide) expected() *calibrate.Expect    { return c.Expect }
+func (c *CalConfirm) expected() *calibrate.Expect { return c.Expect }
+func (c *CalOut) expected() *calibrate.Expect     { return c.Expect }
+func (c *CalRestore) expected() *calibrate.Expect { return c.Expect }
+func (c *CalPass) expected() *calibrate.Expect    { return c.Expect }
+func (c *CalPhoto) expected() *calibrate.Expect   { return c.Expect }
+func (c *CalAt) expected() *calibrate.Expect      { return c.Expect }
+
+// calScreenLeft is one screen no longer showing Calibrate; when it was the
+// last, the session stops lighting, on a goroutine of its own, since a
+// call may be waiting for a save on a disk and a socket never waits on one.
+func (u *ui) calScreenLeft() {
+	if u.hub.calScreens.Add(-1) == 0 {
+		go u.calLeft()
+	}
+}
+
+// calLeft is the last screen showing Calibrate gone (WatchMessage.Calibrating):
+// the session stops lighting, by the server's doing.
+func (u *ui) calLeft() {
+	_, _ = u.cal.As(calibrate.Call{By: journal.Calibration}).Left()
+}
 
 // calCommands are the cal.* commands, added to the table.
 func calCommands() map[string]command {
@@ -97,8 +131,8 @@ func calCommands() map[string]command {
 		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			return op.Start(a.(*CalStart).Target)
 		}),
-		"cal.stop": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
-		"cal.keep": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),
+		"cal.stop": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
+		"cal.keep": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),
 		"cal.nudge": calCommand(func() any { return &CalNudge{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			c := a.(*CalNudge)
 			side := -1
@@ -117,19 +151,19 @@ func calCommands() map[string]command {
 			c := a.(*CalConfirm)
 			return op.Confirm(calibrate.ConfirmOptions{Length: c.Length, Between: c.Between})
 		}),
-		"cal.skip": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Skip() }),
+		"cal.skip": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Skip() }),
 		"cal.out": calCommand(func() any { return &CalOut{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			return op.Out(a.(*CalOut).Works)
 		}),
-		"cal.dark": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Dark() }),
+		"cal.dark": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Dark() }),
 		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			return op.Forget(a.(*CalRestore).Target)
 		}),
 		"cal.pass": calCommand(func() any { return &CalPass{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			return op.Pass(a.(*CalPass).Run)
 		}),
-		"cal.back": calCommand(none, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Back() }),
-		"cal.undo": calCommand(none, func(op calibrate.Op, x *run, _ any) (calibrate.State, error) {
+		"cal.back": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Back() }),
+		"cal.undo": calCommand(at, func(op calibrate.Op, x *run, _ any) (calibrate.State, error) {
 			return op.Undo(calibrate.UndoOptions{Confirm: x.confirm})
 		}),
 		"cal.photo": calCommand(func() any { return &CalPhoto{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {

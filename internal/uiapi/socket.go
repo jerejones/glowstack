@@ -383,9 +383,15 @@ func (c *conn) write(ctx context.Context) error {
 	st := sent{topics: map[string]uint64{}, sess: c.sess}
 	// Whether this socket watches health, for the hub's reread (E5.1).
 	watchesHealth := false
+	// Whether its screen shows Calibrate (WatchMessage.Calibrating): it
+	// holds a lighting session until it leaves, or the socket ends.
+	calibrating := false
 	defer func() {
 		if watchesHealth {
 			u.hub.healthWatchers.Add(-1)
+		}
+		if calibrating {
+			u.calScreenLeft()
 		}
 	}()
 	send := func(typ websocket.MessageType, b []byte) error {
@@ -441,6 +447,13 @@ func (c *conn) write(ctx context.Context) error {
 					}
 				}
 			}
+			switch {
+			case w.Calibrating && !calibrating:
+				u.hub.calScreens.Add(1)
+			case !w.Calibrating && calibrating:
+				u.calScreenLeft()
+			}
+			calibrating = w.Calibrating
 			c.subscribe(&sub, w.Frames)
 			pace.Resend()
 			last = nil

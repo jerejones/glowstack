@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -90,7 +89,14 @@ type Manager struct {
 	// flash's end and the keep ticker run on them.
 	timers clock.Timers
 
+	// calls is held by a call for its whole run (Op.run), so calls come
+	// one at a time; mu is held for memory work only. A call that writes
+	// anchors.yaml lets go of mu for the disk (change), so the tick (Keep),
+	// a screen's read (State) and the frame loop never wait on a disk
+	// (decision 25; K1's review, N1). writing is set meanwhile.
+	calls    sync.Mutex
 	mu       sync.Mutex
+	writing  bool
 	lighting bool
 	target   *Target
 	plan     *plan
@@ -120,6 +126,7 @@ type Manager struct {
 	flash  *flashSpec
 	walk   walkState
 	steps  []*step
+	stepN  uint64 // the newest step's id; ids only go up
 	done   *Done
 	doneN  uint64
 	cache  cache
@@ -190,9 +197,69 @@ type Call struct {
 	By       journal.By
 	Check    func() error
 	Practice bool
+	// Expect is what the screen showed at the press (decision 19): when it
+	// no longer holds, the call is refused "changed" and does nothing.
+	Expect *Expect
 	// legacy marks the old API: a confirm stays on its target unless it
 	// asks for the next.
 	legacy bool
+}
+
+// Expect is what a screen showed when the person pressed (the build's
+// decision 19): a call that names it is refused "changed", with nothing
+// done, when the session has moved on since. So two screens pressing at
+// once are ordered by the server, each sees the other's step, and nothing
+// is confirmed twice or moved for the wrong point. Every field is
+// optional; the old API names none.
+type Expect struct {
+	// Target is the point shown; the session must still be on it.
+	Target *Target `json:"target,omitempty"`
+	// Light is the light the mark was shown on (from 1); 0: not asked.
+	Light int `json:"light,omitempty"`
+	// Step is the step Undo was shown to take back (State.UndoStep).
+	Step uint64 `json:"step,omitempty"`
+	// Idle: the screen showed the session idle (the warm Start).
+	Idle bool `json:"idle,omitempty"`
+	// Lighting: the screen showed the session lighting (a move of the
+	// ruler from the list).
+	Lighting bool `json:"lighting,omitempty"`
+}
+
+// expected refuses a call whose screen showed something the session no
+// longer is.
+func (m *Manager) expected(e *Expect) error {
+	if e == nil {
+		return nil
+	}
+	moved := func(now string) error {
+		return refused("changed", "Calibrate moved on before this press arrived (%s); nothing was done", now)
+	}
+	if e.Idle && m.lighting {
+		return moved("it is lighting now")
+	}
+	if e.Lighting && !m.lighting {
+		return moved("it is idle now")
+	}
+	if e.Target != nil {
+		if m.target == nil || !sameTarget(*e.Target, *m.target) {
+			return moved("it is on " + m.targetLabel() + " now")
+		}
+	}
+	if e.Light > 0 {
+		if m.plan == nil || m.side >= len(m.plan.cursors) || m.plan.cursors[m.side].Light != e.Light {
+			now := "the mark is elsewhere now"
+			if m.plan != nil && m.side < len(m.plan.cursors) {
+				now = "the mark is on light " + lightText(m.plan.cursors[m.side].Light) + " now"
+			}
+			return moved(now)
+		}
+	}
+	if e.Step != 0 {
+		if s := m.lastStep(); s == nil || s.id != e.Step {
+			return moved("its last step is another now")
+		}
+	}
+	return nil
 }
 
 // Op is the session as one caller uses it.
@@ -235,6 +302,8 @@ func (o Op) doFree(fn func() error) (State, error) { return o.run(false, fn) }
 //     and the screens told.
 func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	m := o.m
+	m.calls.Lock()
+	defer m.calls.Unlock()
 	m.mu.Lock()
 	// What happened before this call, by another writer (a reload
 	// re-resolving the target), is not the call's: the session first
@@ -252,7 +321,8 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		}
 	}()
 	m.wide = o.c.legacy
-	if guarded && !o.c.legacy && forbidden(m.target) {
+	err = m.expected(o.c.Expect)
+	if err == nil && guarded && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
 	}
 	if err == nil {
@@ -350,6 +420,7 @@ func forbidden(t *Target) bool {
 
 // session is what a call can change, to put back when it is refused.
 type session struct {
+	stepN                  uint64
 	lighting, wide         bool
 	target, previous, back *Target
 	plan                   *plan
@@ -368,7 +439,7 @@ type session struct {
 }
 
 func (m *Manager) save() session {
-	s := session{lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
+	s := session{stepN: m.stepN, lighting: m.lighting, wide: m.wide, target: m.target, previous: m.previous, back: m.back,
 		side: m.side, message: m.message, origin: m.origin, checks: slices.Clone(m.checks), touched: m.touched,
 		photo: m.photo, flash: m.flash, walk: m.walk.clone(), steps: slices.Clone(m.steps), done: m.done, doneN: m.doneN,
 		view: m.view}
@@ -388,7 +459,7 @@ func (m *Manager) save() session {
 }
 
 func (m *Manager) restore(s session) {
-	m.lighting, m.wide, m.target, m.previous, m.back = s.lighting, s.wide, s.target, s.previous, s.back
+	m.stepN, m.lighting, m.wide, m.target, m.previous, m.back = s.stepN, s.lighting, s.wide, s.target, s.previous, s.back
 	m.plan, m.side, m.message, m.origin, m.checks, m.touched = s.plan, s.side, s.message, s.origin, s.checks, s.touched
 	m.pass, m.photo, m.flash, m.walk, m.steps, m.done, m.doneN = s.pass, s.photo, s.flash, s.walk, s.steps, s.done, s.doneN
 	// The generation goes back with the plan resolved against it; a
@@ -514,6 +585,12 @@ type State struct {
 	// take back now ("" for nothing).
 	Done *Done  `json:"done,omitempty"`
 	Undo string `json:"undo,omitempty"`
+	// UndoStep names the step Undo would take back now (0 for none), for a
+	// screen's cal.undo to name what it showed (Expect.Step).
+	UndoStep uint64 `json:"undo_step,omitempty"`
+	// Writing is set while a call is saving to anchors.yaml: the session
+	// shown is as it was before that call, until the save is done.
+	Writing bool `json:"writing,omitempty"`
 
 	// Changed is the call's own report, in the state it answers with,
 	// that it changed the calibration's state (decision E6.12). It is not
@@ -626,8 +703,9 @@ func (m *Manager) state() State {
 		st.Done = &d
 	}
 	if s := m.lastStep(); s != nil {
-		st.Undo = s.undoText
+		st.Undo, st.UndoStep = s.undoText, s.id
 	}
+	st.Writing = m.writing
 	return st
 }
 
@@ -753,6 +831,31 @@ func (o Op) Stop() (State, error) {
 			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
 		}
 		m.message = "stopped; nothing is lit"
+		return nil
+	})
+}
+
+// Left is the session's last screen gone: the screen API's own stop, when
+// no screen shows Calibrate any more (it left the page, its tab closed or
+// reloaded, its link was lost). What was lit goes off, as with Stop, by the
+// server's doing; nothing measured is lost. A session that is idle is left
+// as it is.
+func (o Op) Left() (State, error) {
+	m := o.m
+	return o.doFree(func() error {
+		if !m.lighting {
+			return nil
+		}
+		if err := o.check(); err != nil {
+			return err
+		}
+		m.idle()
+		m.endPass()
+		if forbidden(m.target) {
+			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
+		}
+		m.message = "stopped: no screen is showing Calibrate; nothing is lit"
+		m.setDone(o, "Calibrate stopped when its last screen left it; nothing measured was lost", false)
 		return nil
 	})
 }
@@ -1215,6 +1318,8 @@ func (o Op) Forget(t *Target) (State, error) {
 // below shows again, and the target is let go.
 func (o Op) End() State {
 	m := o.m
+	m.calls.Lock()
+	defer m.calls.Unlock()
 	m.mu.Lock()
 	m.idle()
 	m.removeLayers()
@@ -1234,7 +1339,9 @@ func (m *Manager) Keep() error {
 	m.mu.Lock()
 	m.refresh()
 	tell := false
-	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
+	// A call saving to anchors.yaml is a touch on its way (a press): the
+	// lease does not end under it. Its flash still ends on time.
+	if m.lighting && !m.writing && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++
@@ -1439,11 +1546,21 @@ func (m *Manager) removeLayers() {
 	}
 }
 
-// change applies fn to anchors.yaml's measurements, checks the result
-// loads and solves (in a scratch copy of the data folder), writes it
-// atomically and reloads the config. If the new file wouldn't load, nothing
-// is written and the config errors are returned. check, when set, is asked
-// once everything is checked, just before the write.
+// change applies fn to anchors.yaml's measurements and writes the file
+// as a kept file (decisions 16 and 25): with the data gate held, the
+// config is loaded and solved with the new file in its place, so a file
+// that wouldn't load is never written (its errors are returned); guard
+// (the command's deadline) is asked just before the rename; the file is
+// replaced only if it is still what the published config was read from,
+// so a hand edit a reload has read is in the measurements fn starts from,
+// and one no reload has read is never written over (the call is refused
+// and the file left alone); the new config is then published.
+//
+// The disk work is done with the session's lock (mu) let go, under the
+// call's own (calls): the tick, a screen's read and the frame loop never
+// wait on it (K1's review, N1). Nothing of the session has been changed
+// by the call yet when it gets here, so a reader meanwhile sees the
+// session as it was before the call (with State.Writing set).
 func (m *Manager) change(fn func(*measurements) error, guard func() error) error {
 	v := m.app.Current()
 	if v.Config.DataDir == "" {
@@ -1454,25 +1571,51 @@ func (m *Manager) change(fn func(*measurements) error, guard func() error) error
 		return err
 	}
 	data := ms.format(v.Layout)
-	lay, err := check(v.Config.Dir, v.Config.DataDir, data)
+	m.writing = true
+	m.mu.Unlock()
+	lay, err := m.write(v, data, guard)
+	m.mu.Lock()
+	m.writing = false
 	if err != nil {
 		return err
 	}
-	if guard != nil {
-		if err := guard(); err != nil {
-			return err
-		}
-	}
 	m.checks = newDensity(v.Layout, lay)
-	if _, err := m.app.WriteDataConfig(config.AnchorsFileName, data); err != nil {
-		return configErr(err)
-	}
 	m.wrote = true
 	// The next refresh resolves the target again on the new layout,
 	// keeping a cursor that was moved where it is.
 	m.reloaded.Store(true)
 	return nil
 }
+
+// write is change's disk work, with the data gate held and the session's
+// lock not held: it returns the layout the write published.
+func (m *Manager) write(v app.View, data []byte, guard func() error) (*layout.Layout, error) {
+	h, unlock := m.app.LockData()
+	defer unlock()
+	if hook := writeHook.Load(); hook != nil {
+		(*hook)()
+	}
+	if now := m.app.Current(); now.Gen != v.Gen {
+		// Another reload was published after the call read the config:
+		// the measurements were worked out from the one before it.
+		return nil, refused("changed", "the config was reloaded while this was being saved; nothing was written. Press again")
+	}
+	_, after, err := h.KeepAnchors(journal.Reload, v.Config.AnchorsRead, data, guard)
+	switch {
+	case errors.Is(err, app.ErrKeptChanged):
+		return nil, refused("file_changed", "%s was changed by hand since Glowstack last read it, so nothing was written over it. Reload the config to read it, then press again", config.AnchorsFileName)
+	case err != nil:
+		return nil, configErr(err)
+	}
+	if after != nil {
+		h.Later(func() { m.app.Log.Warn("calibration saved "+config.AnchorsFileName+", but it may not survive a power cut", "err", after) })
+	}
+	return m.app.Current().Layout, nil
+}
+
+// writeHook, when set, is called by write with the data gate held and the
+// session's lock let go (tests: hold a save at the disk).
+var writeHook atomic.Pointer[func()]
 
 // newDensity lists the density warnings in after that weren't in before.
 func newDensity(before, after *layout.Layout) []string {
@@ -1485,38 +1628,6 @@ func newDensity(before, after *layout.Layout) []string {
 		}
 	}
 	return out
-}
-
-// check loads the config with anchors.yaml replaced by data, without
-// touching the real data folder, and returns the solved layout.
-func check(configDir, dataDir string, data []byte) (*layout.Layout, error) {
-	tmp, err := os.MkdirTemp("", "glowstack-calibrate-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp)
-	if saved, err := os.ReadFile(filepath.Join(dataDir, config.SavedPresetsFileName)); err == nil {
-		if err := os.WriteFile(filepath.Join(tmp, config.SavedPresetsFileName), saved, 0o644); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("checking %s: %w", config.SavedPresetsFileName, err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, config.AnchorsFileName), data, 0o644); err != nil {
-		return nil, err
-	}
-	cfg, err := config.Load(configDir, tmp)
-	if err != nil {
-		return nil, configErr(err)
-	}
-	lay, err := layout.Build(cfg)
-	if err != nil {
-		return nil, configErr(err)
-	}
-	if _, err := layout.SolveMappings(lay, cfg); err != nil {
-		return nil, configErr(err)
-	}
-	return lay, nil
 }
 
 // configErr reports config errors as a 422 that names what's wrong. The

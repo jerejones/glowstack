@@ -1,0 +1,203 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package calibrate
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/config"
+)
+
+// What two screens see (WP17): each press names what its screen showed
+// (Expect), and the server orders them. The second of two presses made on
+// the same view is refused "changed" and does nothing, so a corner is
+// never confirmed twice, a mark is never saved where the person did not
+// see it, Undo never takes back a step its screen did not show, and a
+// Start from a screen that showed the session idle never moves a session
+// another screen has lit.
+func TestASecondScreensPressOnAnOldViewDoesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	phone, desk := f.m.As(screenA), f.m.As(screenB)
+
+	// Both show the session idle, aimed at the shed's middle corner.
+	st := f.ok(phone.Aim(eaveMid, AimOptions{}))
+	shown := *st.Target
+	idle := Call{By: screenB.By, Expect: &Expect{Idle: true, Target: &shown}}
+	st = f.ok(f.m.As(Call{By: screenA.By, Expect: &Expect{Idle: true, Target: &shown}}).Start(&shown))
+	if !st.Lighting {
+		t.Fatal("the phone's Start lit nothing")
+	}
+	// The desk pressed Start on its idle view: refused, the session as the phone left it.
+	if _, err := f.m.As(idle).Start(&gate); !isCode(err, "changed") {
+		t.Fatalf("the desk's Start on an idle view that is lighting now: %v, want changed", err)
+	}
+	if st := f.m.State(); st.Target == nil || !sameTarget(*st.Target, shown) {
+		t.Fatalf("the desk's refused Start moved the ruler to %v", st.Target)
+	}
+
+	// Both show light n; the phone confirms it, the desk's confirm of the same corner arrives second.
+	n := f.m.State().Cursors[0].Light
+	saw := Call{By: screenB.By, Expect: &Expect{Target: &shown, Light: n}}
+	f.ok(f.m.As(Call{By: screenA.By, Expect: &Expect{Target: &shown, Light: n}}).Confirm(ConfirmOptions{}))
+	file := f.file()
+	if _, err := f.m.As(saw).Confirm(ConfirmOptions{}); !isCode(err, "changed") {
+		t.Fatalf("the desk's confirm of a corner already confirmed: %v, want changed", err)
+	}
+	if f.file() != file || len(f.m.State().Progress) == 0 || f.m.State().UndoStep != 1 {
+		t.Fatalf("the second confirm wrote or stepped: undo step %d", f.m.State().UndoStep)
+	}
+
+	// A mark moved by another screen since: a confirm naming the old light is refused.
+	st = f.m.State()
+	if st.Target == nil {
+		t.Fatal("the walk ended after one corner")
+	}
+	next, at := *st.Target, st.Cursors[st.Side].Light
+	f.ok(desk.Nudge(-1, 1))
+	if _, err := f.m.As(Call{By: screenA.By, Expect: &Expect{Target: &next, Light: at}}).Confirm(ConfirmOptions{}); !isCode(err, "changed") {
+		t.Fatalf("a confirm of light %d after the mark moved: %v, want changed", at, err)
+	}
+
+	// Undo names the step it showed: after another step, the old name is refused.
+	step := f.m.State().UndoStep
+	f.ok(desk.Skip())
+	if _, err := f.m.As(Call{By: screenA.By, Expect: &Expect{Step: step}}).Undo(UndoOptions{}); !isCode(err, "changed") {
+		t.Fatalf("Undo of step %d after a newer one: %v, want changed", step, err)
+	}
+	newest := f.m.State().UndoStep
+	if newest == step {
+		t.Fatal("the skip made no step")
+	}
+	f.ok(f.m.As(Call{By: screenA.By, Expect: &Expect{Step: newest}}).Undo(UndoOptions{}))
+}
+
+// A save holds no lock the session's readers or its tick take (K1's
+// review, N1; decision 25): with the write held at the disk, a screen's
+// read and the tick both return, and say a save is on its way; the save
+// then completes. The planted defect (change keeping the session's lock)
+// fails at the read.
+func TestASaveHoldsNothingTheSessionsReadersWaitFor(t *testing.T) {
+	f := newFixture(t, exampleDir+"/data", nil)
+	op := f.m.As(screenA)
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	f.ok(op.Start(nil))
+	at, release := make(chan struct{}), make(chan struct{})
+	hook := func() {
+		close(at)
+		<-release
+	}
+	writeHook.Store(&hook)
+	t.Cleanup(func() { writeHook.Store(nil) })
+	saved := make(chan error, 1)
+	go func() {
+		_, err := op.Confirm(ConfirmOptions{})
+		saved <- err
+	}()
+	<-at // the save is at the disk, with the data gate held
+	writeHook.Store(nil)
+	read := make(chan State, 1)
+	go func() {
+		_ = f.m.Keep()
+		read <- f.m.State()
+	}()
+	select {
+	case st := <-read:
+		if !st.Writing || !st.Lighting || st.Target == nil || !sameTarget(*st.Target, eaveMid) {
+			t.Errorf("read during the save: writing %v, lighting %v, target %v; want the session as before the call, writing", st.Writing, st.Lighting, st.Target)
+		}
+	case <-time.After(10 * time.Second): // names a hang; nothing waits on it when the code is right
+		close(release)
+		t.Fatal("the session's read waited for a save held at the disk")
+	}
+	close(release)
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if st := f.m.State(); st.Writing || st.UndoStep == 0 {
+		t.Fatalf("after the save: writing %v, undo step %d", st.Writing, st.UndoStep)
+	}
+}
+
+// A hand edit of anchors.yaml that a reload has read is kept by the next
+// save (the save starts from the config the reload published); one that no
+// reload has read is never written over: the save is refused and the
+// file left as the hand left it (decision 16).
+func TestAHandEditIsNeverWrittenOver(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	op := f.m.As(screenA)
+	path := filepath.Join(f.data, config.AnchorsFileName)
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	f.ok(op.Start(nil))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	if !strings.Contains(f.file(), "shed-eave-mid") {
+		t.Fatalf("the corner was not saved:\n%s", f.file())
+	}
+
+	// shed-sw moved by hand, read by a reload: the next save keeps it.
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "offset: 186,") {
+		t.Fatalf("the example's shed-sw is not at 186:\n%s", b)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), "offset: 186,", "offset: 190,", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(op.Undo(UndoOptions{}))
+	if got := f.file(); strings.Contains(got, "shed-eave-mid") || !strings.Contains(got, "offset: 190,") {
+		t.Fatalf("Undo after a hand edit read by a reload: want the corner gone and shed-sw at 190:\n%s", got)
+	}
+
+	// A hand edit no reload has read: refused, and the file is the hand's.
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	f.ok(op.Start(nil))
+	hand := []byte("schema: 1\n# the owner's own, not read yet\n")
+	if err := os.WriteFile(path, hand, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op.Confirm(ConfirmOptions{}); !isCode(err, "file_changed") {
+		t.Fatalf("a save over a hand edit no reload read: %v, want file_changed", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(hand) {
+		t.Fatalf("the hand edit was written over:\n%s", got)
+	}
+}
+
+// The last screen leaving stops a session that lights (Left), and leaves
+// one that is idle as it is; nothing measured is lost.
+func TestTheLastScreenLeavingStopsTheLight(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	f.atZero()
+	op := f.m.As(screenA)
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	f.ok(op.Start(nil))
+	f.frame()
+	if f.dark() {
+		t.Fatal("started, yet nothing lit")
+	}
+	st := f.ok(f.m.As(Call{By: screenB.By}).Left())
+	f.frame()
+	if st.Lighting || !f.dark() || st.Done == nil || !strings.Contains(st.Done.Text, "last screen left") {
+		t.Fatalf("after the last screen left: lighting %v, dark %v, line %v", st.Lighting, f.dark(), st.Done)
+	}
+	if st.Target == nil || !sameTarget(*st.Target, eaveMid) {
+		t.Fatalf("the target was not kept: %v", st.Target)
+	}
+	before := f.whole()
+	if st, err := f.m.As(screenB).Left(); err != nil || st.Changed {
+		t.Fatalf("Left on an idle session: changed %v, %v", st.Changed, err)
+	}
+	if f.whole() != before {
+		t.Fatal("Left on an idle session changed it")
+	}
+}

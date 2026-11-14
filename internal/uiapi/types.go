@@ -84,6 +84,7 @@ var Wire = []any{
 	CalRestore{},
 	CalPass{},
 	CalPhoto{},
+	CalAt{},
 	ShowSet{},
 	ShowCueAdd{},
 	ShowCueChange{},
@@ -2003,6 +2004,12 @@ type WatchMessage struct {
 	Topics []string `json:"topics"`
 	// Frames replace the frame subscription; null sends no frames.
 	Frames *FrameWatch `json:"frames"`
+	// Calibrating says the screen shows Calibrate now (WP17): while a
+	// session lights, the screens showing Calibrate hold it, and when the
+	// last of them leaves it (or its socket ends: a closed tab, a reload, a
+	// lost link) the server stops it, so the house is back as it was
+	// before Start by the server's doing, with nothing sent by the client.
+	Calibrating bool `json:"calibrating,omitempty"`
 }
 
 // FrameWatch asks for frames.
@@ -2209,12 +2216,18 @@ type CalAim struct {
 	Target calibrate.Target `json:"target"`
 	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
 	IfIdle bool             `json:"if_idle,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalStart is cal.start, the one command that turns the house's lights on for calibration: at
 // Target, or where the session is aimed, or at the walk's next step.
 type CalStart struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalNudge is cal.nudge: move the mark By lights along the strip
@@ -2222,16 +2235,25 @@ type CalStart struct {
 type CalNudge struct {
 	By   int  `json:"by"`
 	Side *int `json:"side,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalSet is cal.set: put the mark on light Light of its strip, from 1.
 type CalSet struct {
 	Light int `json:"light"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalSide is cal.side: which of a target's marks moves.
 type CalSide struct {
 	Side int `json:"side"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalConfirm is cal.confirm: "It's on the corner", "It's the last light",
@@ -2240,23 +2262,44 @@ type CalSide struct {
 type CalConfirm struct {
 	Length  string `json:"length,omitempty"`
 	Between string `json:"between,omitempty" ts:"'points' | 'lights'"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalOut is cal.out: "That light is out", or with Works "That light works
 // after all".
 type CalOut struct {
 	Works bool `json:"works,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalRestore is cal.restore: use the config's figure again for Target
 // (the session's target when left out), as a step Undo takes back.
 type CalRestore struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalPass is cal.pass: "Measure all again" on a strip.
 type CalPass struct {
 	Run string `json:"run"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
+}
+
+// CalAt is the argument of the cal.* commands that take nothing else
+// (cal.stop, cal.keep, cal.skip, cal.dark, cal.back, cal.undo): what the
+// screen showed at the press, when it names it.
+type CalAt struct {
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalPhoto is cal.photo: wall photo mode on, its scope or brightness
@@ -2267,6 +2310,9 @@ type CalPhoto struct {
 	Zone   string   `json:"zone,omitempty"`
 	Bright *float64 `json:"bright,omitempty"`
 	Off    bool     `json:"off,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // The schedule (slice E8): looks that start themselves. A timed look is

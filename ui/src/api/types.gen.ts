@@ -390,6 +390,7 @@ export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
   frames: FrameWatch | null;
+  calibrating?: boolean;
 }
 
 export interface AckMessage {
@@ -406,40 +407,49 @@ export interface CalAim {
   target: Target;
   from?: 'walk' | 'corner' | 'progress';
   if_idle?: boolean;
+  expect?: Expect;
 }
 
 export interface CalStart {
   target?: Target;
+  expect?: Expect;
 }
 
 export interface CalNudge {
   by: number;
   side?: number;
+  expect?: Expect;
 }
 
 export interface CalSet {
   light: number;
+  expect?: Expect;
 }
 
 export interface CalSide {
   side: number;
+  expect?: Expect;
 }
 
 export interface CalConfirm {
   length?: string;
   between?: 'points' | 'lights';
+  expect?: Expect;
 }
 
 export interface CalOut {
   works?: boolean;
+  expect?: Expect;
 }
 
 export interface CalRestore {
   target?: Target;
+  expect?: Expect;
 }
 
 export interface CalPass {
   run: string;
+  expect?: Expect;
 }
 
 export interface CalPhoto {
@@ -448,6 +458,11 @@ export interface CalPhoto {
   zone?: string;
   bright?: number;
   off?: boolean;
+  expect?: Expect;
+}
+
+export interface CalAt {
+  expect?: Expect;
 }
 
 export interface ShowSet {
@@ -872,6 +887,8 @@ export interface State {
   photo?: PhotoState;
   done?: Done;
   undo?: string;
+  undo_step?: number;
+  writing?: boolean;
 }
 
 export interface Target {
@@ -883,6 +900,14 @@ export interface Target {
   to?: string;
   controller?: string;
   indices?: number[];
+}
+
+export interface Expect {
+  target?: Target;
+  light?: number;
+  step?: number;
+  idle?: boolean;
+  lighting?: boolean;
 }
 
 export interface ShowSaveShown {
