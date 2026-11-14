@@ -24,6 +24,7 @@ import { useState } from 'react';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { DARK } from '../kit/ledColor.ts';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
+import { memberKey } from '../kit/members.ts';
 import { Bands } from '../kit/Bands.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
@@ -77,7 +78,9 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         body = (
-          <SettingValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+          // A band is a position in one shape of the list (decision 31, kit/members.ts): another length is another
+          // editor, so a change of membership from another screen ends what this one held.
+          <SettingValue key={memberKey(0, bands.length, bandAt)} server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
             {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
           </SettingValue>
         );

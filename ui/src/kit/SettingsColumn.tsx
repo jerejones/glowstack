@@ -23,6 +23,7 @@
 
 import { useRef, useState } from 'react';
 import { useSetting, type Phase } from './useSetting.ts';
+import { useKeepFocus, useMembers } from './members.ts';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
@@ -326,10 +327,15 @@ export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...ga
   const fields = row.setting.fields ?? [];
   const items = raw.map((e) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {}));
   const write = (next: Record<string, unknown>[], end: Phase = true) => onSet({ [row.key]: next }, end);
+  // Its parts by the list's shape (decision 31, members.ts): Remove and Add end every press before they send, and
+  // remount the parts; a part's own changes keep it.
+  const members = useMembers(items.length);
+  const list = useRef<HTMLDivElement | null>(null);
+  useKeepFocus(list, members.shape, () => [...(list.current?.querySelectorAll<HTMLElement>('button') ?? [])].at(-1));
   return (
-    <div className={styles.list}>
+    <div className={styles.list} ref={list}>
       {items.map((item, i) => (
-        <div key={i} className={styles.item}>
+        <div key={members.key(items.length, i)} className={styles.item}>
           <SettingsColumn
             sections={[{ title: `${row.label}: ${i + 1} of ${items.length}`, prefix: '', rows: sections('', fields, []).flatMap((x) => x.rows) }]}
             values={item}
@@ -340,12 +346,12 @@ export function ListEditor({ row, raw, palettes, travels, onSet, perMeter, ...ga
             onSet={(v, end) => write(items.map((it, j) => (j === i ? { ...it, ...v } : it)), end)}
             {...gate}
           />
-          <Button size="md" tone="quiet" disabled={items.length <= 1 ? `${row.label} needs one` : (gate.disabled ?? null)} changesLights={gate.changesLights} onPress={() => write(items.filter((_, j) => j !== i))}>
+          <Button size="md" tone="quiet" disabled={items.length <= 1 ? `${row.label} needs one` : (gate.disabled ?? null)} changesLights={gate.changesLights} onPress={members.membership(() => write(items.filter((_, j) => j !== i)))}>
             Remove this one
           </Button>
         </div>
       ))}
-      <AddRow onPress={() => write([...items, { ...(items[items.length - 1] ?? {}) }])} {...gate}>
+      <AddRow onPress={members.membership(() => write([...items, { ...(items[items.length - 1] ?? {}) }]))} {...gate}>
         Add one more
       </AddRow>
     </div>
