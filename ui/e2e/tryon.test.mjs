@@ -2560,6 +2560,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const placeWhy = page.locator('[data-panel="looks"] [data-place-why]');
       await within(page, "the chosen shed's line", placeWhy.waitFor());
       assert.match(await placeWhy.innerText(), /strips? (is|are) dark.* Why\?$/, 'how many are dark, measured');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go
+      await page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]'));
       await choose('busy-09');
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();

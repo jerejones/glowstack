@@ -430,6 +430,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           </div>
         ) : (
           <>
+            {/* Everything above the buttons: what Put on is doing, the 0% line, what it sends. It takes what it needs, up
+                to part of the panel, and scrolls inside itself only past that, so the buttons and the settings above
+                both keep their room at every width and text size (S13). */}
+            <div className={styles.footMore} data-foot-more>
             {put.kind === 'checking' && (
               <Notice tone="bad" live>
                 <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
@@ -496,6 +500,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 {WORDS.tryAnother}
               </Button>
             )}
+            </div>
             <div className={styles.buttons}>
               <span className={styles.discard}>
                 <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>

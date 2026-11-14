@@ -127,6 +127,9 @@
 }
 
 .whyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--t1);
   font-weight: var(--weight-semibold);
   text-decoration: underline;

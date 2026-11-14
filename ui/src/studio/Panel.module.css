@@ -11,6 +11,7 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
+  container-type: size; /* the foot's upper part is held to a share of its height (.footMore) */
   border: 1px solid var(--line);
   border-radius: var(--radius-20);
   background: var(--panel);
@@ -70,7 +71,8 @@
 
 .scroll {
   flex: 1 1 auto;
-  min-height: 0; /* the foot (the buttons, the amber line's consequence and raise) is never pushed out of the panel */
+  /* The settings keep a floor: never squeezed to a row (S13). The foot's upper part gives way first (.footMore). */
+  min-height: min(140px, 30%);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -146,6 +148,18 @@
   gap: var(--space-10);
   padding: var(--space-12) var(--space-14) var(--space-14);
   border-top: 1px solid var(--line); /* not text: the buttons' hairline */
+}
+
+/* The foot's part above the buttons: as tall as it needs, up to half the panel, then it scrolls inside itself. */
+.footMore {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50cqh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .foot .line {
