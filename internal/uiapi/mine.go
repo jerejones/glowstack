@@ -27,7 +27,10 @@ type undoView struct {
 	// redo and redoStep are what its Redo would put back, and the entry's
 	// id (decision 33).
 	redo, redoStep *string
-	looks          []undoLook
+	// labels are the newest step's and redo entry's label and full form
+	// (E-words, rule 1).
+	undoLabel, undoFull, redoLabel, redoFull *string
+	looks                                    []undoLook
 }
 
 // undoLook is a look the newest step changed, as the step left it, and
@@ -46,6 +49,8 @@ func (u *ui) publishUndo(s *session) {
 	v := &undoView{}
 	v.text, v.step = u.stepsText(s.steps)
 	v.redo, v.redoStep = u.redoText(s.redos)
+	v.undoLabel, v.undoFull = u.labelsOf(s.steps, sideDone)
+	v.redoLabel, v.redoFull = u.labelsOf(s.redos, sideToRedo)
 	if step := s.lastStep(); step != nil {
 		for _, it := range step.items {
 			if it.dimmer == nil && it.after != nil && it.mark != nil {
@@ -67,6 +72,7 @@ func (u *ui) mine(s *session) Mine {
 	if v := s.undo.Load(); v != nil {
 		m.Undo, m.UndoStep = v.text, v.step
 		m.Redo, m.RedoStep = v.redo, v.redoStep
+		m.UndoLabel, m.UndoFull, m.RedoLabel, m.RedoFull = v.undoLabel, v.undoFull, v.redoLabel, v.redoFull
 		m.Conflict = u.conflict(v, house)
 	}
 	m.Editing = u.editingTopic(s)
