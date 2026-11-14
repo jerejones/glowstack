@@ -329,3 +329,33 @@ func TestBarAPutOnPressedBeforeAReplacementIsRefused(t *testing.T) {
 		t.Fatal("the start's look went on")
 	}
 }
+
+// WP8 review 5's crossing the marks do not cover, for the bar: a Discard pressed, then a key typed while it is
+// unanswered, the Discard arriving after the set. The older clear removes the newer set's look; the slot then holds
+// nothing written by the newest press, so the screen's gate (studio/barTry.ts, barGate) keeps Enter disabled, and
+// nothing unseen can go on: a Put on names the version shown. Chosen over locking the bar behind the clear.
+func TestBarAnOlderClearArrivingAfterANewerSetRemovesItAndNothingCanGoOn(t *testing.T) {
+	t.Parallel()
+	r, u, sc, _, _ := d28(t)
+	sc.watchMine("mine")
+	clear, set := sc.req(""), sc.req("")
+	made := r.send("tryon.bar", set, barLook("warm-white", "porch")).must(t)
+	m := sc.mineAt(made.V, "the bar's look", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 && m.TryOn.Looks[0].Seq == set.Seq })
+	r.send("tryon.clear", clear, nil).must(t)
+	if what, _, _ := barItem(sc, u); what != "" {
+		t.Fatalf("the older clear left %q", what)
+	}
+	after := sc.mineAt(0, "the clear", func(m *Mine) bool { return m.TryOn == nil || len(m.TryOn.Looks) == 0 })
+	if after.TryOn != nil {
+		for _, l := range after.TryOn.Looks {
+			if l.Bar && l.Seq == set.Seq {
+				t.Fatal("the slot still says it was written by the newest press")
+			}
+		}
+	}
+	house := r.a.Stack.Version()
+	r.send("tryon.put_on", sc.req(""), map[string]any{"expect": m.TryOn.Version}).refused(t, "changed")
+	if r.a.Stack.Version() != house {
+		t.Fatal("something went on")
+	}
+}
