@@ -84,7 +84,7 @@ function ControllerRow({ c, open, onToggle, health, now }: { c: ControllerHealth
         {open && (
           <div id={id} className={styles.rowBody}>
             <Lines lines={controllerLines(c, site, now)} stripLinks={(i) => wiringFor({ strip: site?.strips?.[c.strips[i] ?? -1]?.id ?? '' })} moreTo={wiringFor({ controller: c.id })} />
-            {(c.can_mark || c.expected) && <MarkSwitch controller={c} />}
+            {(c.can_mark || c.expected) && <MarkSwitch key={c.id} controller={c} />}
             <Link to={wiringFor({ controller: c.id })} className={cx(text.m, styles.seeIt)}>
               <Icon name="view" size={18} />
               See it in the Wiring view

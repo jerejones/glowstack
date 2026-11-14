@@ -84,19 +84,22 @@ function read(): DeviceSettings {
   }
 }
 
-let current: DeviceSettings = typeof window === 'undefined' ? { ...DEFAULTS } : read();
+// Read at first use, not at import: main.tsx keeps ?tools= from the address (keepTools) after the
+// modules are loaded and before anything reads the settings, so the address's setting holds at once.
+let read0: DeviceSettings | null = null;
 const listeners = new Set<() => void>();
+const now = (): DeviceSettings => (read0 ??= typeof window === 'undefined' ? { ...DEFAULTS } : read());
 
 /** device is this device's settings now. */
 export function device(): DeviceSettings {
-  return current;
+  return now();
 }
 
 /** setDevice changes some of this device's settings and keeps them. */
 export function setDevice(change: Partial<DeviceSettings>): void {
-  current = { ...current, ...change };
+  read0 = { ...now(), ...change };
   try {
-    storage()?.setItem(KEY, JSON.stringify(current));
+    storage()?.setItem(KEY, JSON.stringify(read0));
   } catch {
     // Kept for this visit only.
   }
@@ -110,7 +113,7 @@ export function useDevice(): DeviceSettings {
       listeners.add(fn);
       const other = (e: StorageEvent) => {
         if (e.key !== KEY) return;
-        current = read();
+        read0 = read();
         fn();
       };
       window.addEventListener('storage', other);
@@ -119,7 +122,7 @@ export function useDevice(): DeviceSettings {
         window.removeEventListener('storage', other);
       };
     },
-    () => current,
+    now,
   );
 }
 

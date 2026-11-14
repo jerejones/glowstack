@@ -177,7 +177,9 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // unless the test measures frames (house, GL): a server rendering the large
   // site's looks at its configured 40 costs eight times the CPU, and so does
   // every page drawing the house from that stream.
-  const { bin, fakes = false, fps = TEST_FPS } = opts;
+  // stopped: controllers whose fakes are never started (the Workshop's job O1: a controller that does not
+  // answer from Glowstack's first check, so no test waits for the minute between checks).
+  const { bin, fakes = false, fps = TEST_FPS, stopped = [] } = opts;
   const tmp = mkdtempSync(join(tmpdir(), 'glowstack-e2e-'));
   // opts.data reuses a data folder (a restart: it is kept by kill); opts.addr
   // listens there (the same port again) instead of on a free one.
@@ -192,7 +194,11 @@ export async function startGlowstack(site = SITE, opts = {}) {
   if (fakes) {
     base = await freeBlock(64);
     const flagsFile = join(site, 'fake', 'fakewled.flags');
-    const flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
+    let flags = existsSync(flagsFile) ? readFileSync(flagsFile, 'utf8').trim().split(/\s+/).filter(Boolean) : [];
+    if (stopped.length > 0) {
+      const skip = flags.filter((f) => f.startsWith('--skip=')).flatMap((f) => f.slice(7).split(','));
+      flags = [...flags.filter((f) => !f.startsWith('--skip=') && !f.startsWith('--stoppable=')), `--skip=${[...skip, ...stopped].join(',')}`];
+    }
     fakeFlags = flags;
     fake = spawn(fakeBinary(), ['--from-config', join(site, 'config'), '--base-port', String(base), '--stats', '0', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
     fake.stderr.on('data', (chunk) => (fakeLog += chunk));

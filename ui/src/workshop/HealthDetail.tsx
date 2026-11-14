@@ -116,7 +116,7 @@ function RowView({ row, open, onToggle, site }: { row: Row; open: boolean; onTog
       {open && (
         <div id={id} className={styles.rowBody}>
           <Lines lines={row.lines} stripLinks={stripLinks} moreTo={c ? wiringFor({ controller: c.id }) : undefined} />
-          {c && (c.can_mark || c.expected) && <MarkSwitch controller={c} />}
+          {c && (c.can_mark || c.expected) && <MarkSwitch key={c.id} controller={c} />}
           {c && (
             <Link to={wiringFor({ controller: c.id })} className={cx(text.b, styles.seeIt)}>
               <Icon name="view" size={18} />
