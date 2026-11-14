@@ -656,3 +656,12 @@
   overflow-wrap: anywhere;
 }
 
+
+/* The dimmers that lower a card's look, beside its own number, with the Dimmers' mark (FX1b, P35). */
+.lowered {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-4) 0 0;
+  color: var(--t1);
+}
