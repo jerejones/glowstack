@@ -1523,9 +1523,10 @@ export const ADJUSTERS: Record<string, string> = {
  * read by capability, not by a call's spelling. The three capabilities are kit/adjustment.ts's createAdjustment and
  * noteCommand, and kit/useAdjustment.ts's useAdjustment. Each may be imported only where it belongs: createAdjustment
  * in useAdjustment.ts, useAdjustment in ADJUSTERS, noteCommand in api/commands.ts. That covers an import under any name
- * (an alias), a namespace import of their module (`import * as`), and a re-export of them (`export … from`, `export
- * *`). Where one is imported it is only called, never handed on (passed, stored, returned or exported). Their own
- * modules may declare them.
+ * (an alias), a namespace import of their module (`import * as`), a re-export of them (`export … from`, `export
+ * *`), and a dynamic import() of their modules, which no file needs (K2e review 2, M3r: `const { createAdjustment } =
+ * await import(…)` passed). Where one is imported it is only called, never handed on (passed, stored, returned or
+ * exported). Their own modules may declare them.
  *
  * What it does not hold: that a stepped value forwards the identity it is given. A control calls step() and hands its
  * meta to its setting or its onChange; that the consumer sends it as the command's group (api/live.ts does, and the
@@ -1593,6 +1594,18 @@ export function adjustmentProblems(trees: ReadonlyMap<string, Tree>, adjusters: 
           if (!called) at(n, `${imported}: handed on (passed, stored, returned or exported): an adjustment's capability is only called where it is imported (decision 36)`);
         }
       }
+    }
+    // A dynamic import() of their modules, whatever is taken from it (destructured, by property, kept whole).
+    for (const n of t.all) {
+      if (n.kind !== K.CallExpression || unwrap(field(n, 'expression'))?.kind !== K.ImportKeyword) continue;
+      const arg = list(n, 'arguments')[0];
+      const spec = arg ? str(arg) : null;
+      if (spec === null || spec === undefined) {
+        at(n, 'import() with a module named by an expression: this rule cannot read whether it takes an adjustment; name it as a literal (decision 36)');
+        continue;
+      }
+      const mod = resolveFrom(t.file, spec);
+      if (HOMES[mod] !== undefined) at(n, `import() of ${HOMES[mod]}: an adjustment's capabilities are imported statically, only where they belong (decision 36)`);
     }
   }
   for (const f of Object.keys(adjusters)) if (!used.has(f)) out.push(`tools/style.ts: ADJUSTERS lists ${f}, which imports no useAdjustment: take it out`);

@@ -1065,3 +1065,15 @@ test('an adjustment is made only by the kit stepped-value code: by any name, a n
   // A listing whose file imports none is stale.
   assert.match(read([['src/kit/Other.tsx', 'export const x = 1;']]), /ADJUSTERS lists src\/kit\/Dial.tsx, which imports no useAdjustment/);
 });
+
+// K2e review 2, M3r: a dynamic import() of the adjustment's modules, whatever is taken from it, is refused outside them.
+test('an adjustment capability taken by a dynamic import() is refused, destructured, by property or kept whole', async () => {
+  const { adjustmentProblems } = await import('./style.ts');
+  const { parseTrees } = await import('./ast.ts');
+  const read = (src: string) => adjustmentProblems(new Map(parseTrees([['src/kit/Dial.tsx', "import { useAdjustment } from './useAdjustment.ts';\nexport function Dial() { useAdjustment([]); return null; }"], ['src/phone/Card.tsx', src]]).map((t) => [t.file, t])), { 'src/kit/Dial.tsx': 'keys' }).join('\n');
+  // The reviewer's probe.
+  assert.match(read("export async function outside() {\n  const { createAdjustment } = await import('../kit/adjustment.ts');\n  return createAdjustment(() => 'outside');\n}"), /Card.tsx:2: import\(\) of adjustment.ts/);
+  assert.match(read("export async function f() { return (await import('../kit/useAdjustment.ts')).useAdjustment; }"), /Card.tsx:1: import\(\) of useAdjustment.ts/);
+  assert.match(read("export async function f(m: string) { return import(m); }"), /Card.tsx:1: import\(\) with a module named by an expression/);
+  assert.equal(read("export async function f() { return import('../app/other.ts'); }"), '', 'another module, by a literal');
+});
