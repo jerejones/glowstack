@@ -1038,7 +1038,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
       assert.deepEqual(items, ['Rename', 'Give it other names', 'Add to Way in', 'New group with this']);
       assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
-      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      // Chosen by the keys (K2f: a kit Menu's line acts on Enter's own down; React Aria's own click on it is refused).
+      await page.getByRole('menuitem', { name: 'Rename' }).focus();
+      await page.keyboard.press('Enter');
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
       await row.getByRole('button', { name: 'Save' }).click();
       await within(studio.page, 'the other screen’s column renamed', col.filter({ hasText: 'Hayloft eave' }).waitFor());
