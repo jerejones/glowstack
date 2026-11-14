@@ -106,7 +106,10 @@ type session struct {
 	// anyone without a lock.
 	edit      atomic.Pointer[editing]
 	rehearsal atomic.Pointer[rehearsal]
-	views     atomic.Pointer[editView] // the mine topic's editing, as last built
+	// paths are its moved paths on the Travel paths page (travel_draft.go),
+	// changed the same way.
+	paths atomic.Pointer[pathDrafts]
+	views atomic.Pointer[editView] // the mine topic's editing, as last built
 	// state, life and stale are markMu's (marks.go): live, dropped or
 	// gone; how many times it was evicted; and whether it came back since
 	// its last command, whose undo then starts again.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
 )
@@ -43,24 +44,29 @@ type healthModel struct {
 
 	mu sync.Mutex
 	// From the last sample.
-	at       time.Time
-	sent     map[string]uint64  // DDP frames sent, by controller
-	fps      map[string]float64 // frames a second over the last sample
-	last     map[string]*LastFigures
-	seen     map[string]time.Time // the check the last figures were taken at
-	since    map[string]time.Time // when its state began
-	state    map[string]string
-	late     uint64 // the ticker's count at the last sample
-	minutes  []MinuteFrames
-	minute   time.Time // start of the minute being counted
-	minLate  uint64
-	minFPS   float64
-	minCount int
+	at    time.Time
+	sent  map[string]uint64  // DDP frames sent, by controller
+	fps   map[string]float64 // frames a second over the last sample
+	last  map[string]*LastFigures
+	seen  map[string]time.Time // the check the last figures were taken at
+	since map[string]time.Time // when its state began
+	state map[string]string
+	late  uint64 // the ticker's count at the last sample
+	// Late frames by controller (WP16): the sender's count at the last
+	// sample, this minute's, and the hour's finished minutes.
+	ctlLate    map[string]uint64
+	ctlMinute  map[string]uint64
+	ctlMinutes map[string][]uint64
+	minutes    []MinuteFrames
+	minute     time.Time // start of the minute being counted
+	minLate    uint64
+	minFPS     float64
+	minCount   int
 }
 
 func newHealthModel(a *app.App) *healthModel {
 	m := &healthModel{a: a, now: a.Clock.Now, sent: map[string]uint64{},
-		fps: map[string]float64{}, last: map[string]*LastFigures{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
+		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlMinute: map[string]uint64{}, ctlMinutes: map[string][]uint64{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
 	return m
 }
 
@@ -81,18 +87,52 @@ func powerOf(a *app.App) map[string]*ControllerDraw {
 		return nil
 	}
 	r := pr.Power()
+	// Each strip's estimate is made on a frame asked for it (WP16): ask for the next, read when health is read again.
+	if sr, ok := a.Stage().(output.StripRequester); ok {
+		sr.RequestStrips()
+	}
+	cfg := a.Current().Config
 	out := map[string]*ControllerDraw{}
 	for _, c := range r.Controllers {
 		out[c.Controller] = &ControllerDraw{Known: c.Known, DrawnMA: roundMA(c.DrawnMA), MaxMA: c.MaxMA,
-			Held: c.MaxMA > 0 && c.Need < atLimit, Outputs: []OutputDraw{}}
+			Held: c.MaxMA > 0 && c.Need < atLimit, Outputs: []OutputDraw{}, Strips: []StripDraw{}}
 	}
 	for _, o := range r.Outputs {
 		if d := out[o.Controller]; d != nil {
 			d.Outputs = append(d.Outputs, OutputDraw{Output: o.Output, DrawnMA: roundMA(o.DrawnMA), MaxMA: o.MaxMA,
-				Held: o.MaxMA > 0 && o.Need < atLimit})
+				Held: o.MaxMA > 0 && o.Need < atLimit, FullMA: fullOn(cfg, o.Controller, o.Output)})
+		}
+	}
+	// Each strip's share, by the same estimate (WP16), in the site's order of strips (the layout's runs).
+	for k, s := range r.Strips {
+		if d := out[s.Controller]; d != nil {
+			d.Strips = append(d.Strips, StripDraw{Strip: k, DrawnMA: roundMA(s.DrawnMA)})
 		}
 	}
 	return out
+}
+
+// fullOn is what output n of controller id draws with every light fully
+// on, by the config's figures for a light (each channel at full, white
+// only on a light that has it), with its idle current: one of the three
+// figures the Power view's scale takes its top from (W5b, S7). 0 when the
+// config does not say what a light draws.
+func fullOn(cfg *config.Config, id string, n int) float64 {
+	c, ok := cfg.Controller(id)
+	if !ok || !c.Power.KnowsCurrent() {
+		return 0
+	}
+	ma := c.Power.LedMA
+	light := ma.R + ma.G + ma.B
+	if c.Channels == "rgbw" {
+		light += ma.W
+	}
+	for _, o := range c.Outputs {
+		if o.Number == n {
+			return float64(o.Count) * (light + ma.Idle)
+		}
+	}
+	return 0
 }
 
 // roundMA is a current to the 10 mA, the precision figures are read at,
@@ -116,6 +156,10 @@ func (m *healthModel) sample() {
 			m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
 		}
 		m.sent[id] = h.Frames
+		if prev, ok := m.ctlLate[id]; ok && h.Late >= prev {
+			m.ctlMinute[id] += h.Late - prev
+		}
+		m.ctlLate[id] = h.Late
 		// The last good figures are taken when a check has just answered,
 		// and carry that check's time: between checks Glowstack does not
 		// know that it still answers (S1).
@@ -135,6 +179,14 @@ func (m *healthModel) sample() {
 	}
 	if now.Sub(m.minute) >= time.Minute {
 		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate})
+		for id, n := range m.ctlMinute {
+			mins := append(m.ctlMinutes[id], n)
+			if len(mins) > healthHour {
+				mins = slices.Clone(mins[len(mins)-healthHour:])
+			}
+			m.ctlMinutes[id] = mins
+		}
+		clear(m.ctlMinute)
 		if len(m.minutes) > healthHour {
 			m.minutes = slices.Clone(m.minutes[len(m.minutes)-healthHour:])
 		}
@@ -214,7 +266,10 @@ func (u *ui) healthTopic() Health {
 				if cc, ok := cfg.Controller(c.ID); ok {
 					max = cc.MaxFPS
 				}
-				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced}
+				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late, LateHour: m.ctlMinute[c.ID]}
+				for _, n := range m.ctlMinutes[c.ID] {
+					ch.Frames.LateHour += n
+				}
 			}
 		} else {
 			ch.Last = m.last[c.ID]

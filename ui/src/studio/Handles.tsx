@@ -71,6 +71,10 @@ export interface HandlesProps {
   speed: string | null;
   /** The site generation shown: a path solved in another is not drawn (review 4, S2). */
   gen: number;
+  /** Whether a roofline's path is drawn as its cue (the studio's); Travel paths draws the Travel view's picture in its place (W6b). */
+  cue?: boolean;
+  /** Whether the handle's words are written beside it (the studio's); Travel paths says them in its key and panel (W6b). */
+  labels?: boolean;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -90,7 +94,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true }: HandlesProps) {
   useMoves(stage);
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge. It goes with the lens, this render's
@@ -101,7 +105,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProp
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} />}
     </SettingValue>
   );
 }
@@ -116,11 +120,13 @@ interface DrawnProps {
   disabled: string | null;
   speed: string | null;
   gen: number;
+  cue: boolean;
+  labels: boolean;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -139,7 +145,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
       const start = model.start;
       return (
         <>
-          <RooflinePath def={h.value} lens={lens} gen={gen} />
+          {cue && <RooflinePath def={h.value} lens={lens} gen={gen} />}
           <Grip
             h={h}
             at={start?.at ?? null}
@@ -158,7 +164,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               return id ? withOrigin(h.value, id) : null;
             }}
           />
-          {start?.at && <Label at={start.at} lens={lens} words={label} />}
+          {start?.at && <Label show={labels} at={start.at} lens={lens} words={label} />}
         </>
       );
     }
@@ -203,7 +209,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               }}
             />
           )}
-          <Label at={model.upright ? a.label : mid} lens={lens} words={said} />
+          <Label show={labels} at={model.upright ? a.label : mid} lens={lens} words={said} />
         </>
       );
     }
@@ -233,7 +239,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               return c ? withCenter(h.value, c) : null;
             }}
           />
-          {center?.at && <Label at={center.at} lens={lens} words={label} />}
+          {center?.at && <Label show={labels} at={center.at} lens={lens} words={label} />}
         </>
       );
     }
@@ -307,9 +313,9 @@ function placed(at: Vec | null, lens: Sized): { x: string; y: string; shown: boo
 /** How far below the picture's top a label's point must be: the label stands above it (18 px and its own height). */
 const LABEL_TOP = 64;
 
-function Label({ at, lens, words }: { at: Vec; lens: Sized; words: string }) {
+function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
-  if (!p.shown || parseFloat(p.y) < LABEL_TOP) return null;
+  if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   return (
     <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
       {words}

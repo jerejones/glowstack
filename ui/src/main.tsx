@@ -119,6 +119,8 @@ Object.defineProperty(window, 'glowstack', {
     shows: () => store.getSnapshot().topics.shows ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
+    /** The looks on the house with their names and the travels they move along (WP16's Travel paths read). */
+    travelsOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => ({ name: l.name, travels: l.travels ?? [] })),
     /** The same, by the name another branch gives it. */
     looks: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     send: <N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions) => {
