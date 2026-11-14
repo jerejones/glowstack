@@ -103,6 +103,12 @@
   font-weight: var(--weight-semibold);
 }
 
+/* How the travel moves, under its token (FX2b, SB19). */
+.travelMotion {
+  margin: var(--space-4) 0 var(--space-8);
+  color: var(--t2);
+}
+
 /* Travels a press away, under Brightness (FX2b, SB8). */
 .toTravels {
   display: flex;

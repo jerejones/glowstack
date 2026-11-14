@@ -33,6 +33,11 @@
   white-space: nowrap;
 }
 
+.waitingCount {
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
 .explain {
   flex: 1 1 220px;
   margin: 0;
@@ -449,6 +454,27 @@
 .tools > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+/* The row's menu button and its tip (FX2b, SB26): the tip under it, one line, over what is below. */
+.tipped {
+  position: relative;
+  display: inline-flex;
+}
+
+.menuTip {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-8);
+  background: var(--s3);
+  border: 1px solid var(--line2); /* not text: the tip's edge */
+  color: var(--t1);
+  width: max-content;
+  max-width: 220px; /* inside the names' column: a long name wraps */
+  pointer-events: none;
 }
 
 /* The chosen row's handles, together: drawn again as one on another hand's place (Stack.tsx's Handles). */

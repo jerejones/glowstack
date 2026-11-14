@@ -35,7 +35,8 @@ import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
 import { TRAVEL_ICON } from '../phone/adjust.ts';
 import { deskTiles } from './deskTiles.ts';
-import { travelSays } from './travelSays.ts';
+import { motionLine, travelSays } from './travelSays.ts';
+import { motionOf } from '../kit/travels.ts';
 import { Handles } from './Handles.tsx';
 import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf, type Spans } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -139,6 +140,12 @@ export function PanelTravel({ site, lookName, speed, values, effective, tried, s
           <span data-travel-name>{says.name}</span>
         </Token>
       </div>
+      {/* How the travel moves, beside its token and not only in the list (FX2b, SB19): the list's own words. */}
+      {def && (
+        <p className={cx(text.m, styles.line, styles.travelMotion)} data-travel-motion>
+          {motionLine(kind, motionOf(kind, def as Record<string, unknown>, humanize), t.moved)}
+        </p>
+      )}
       <TravelTiles
         value={icon}
         missing={tiles.filter((x) => !x.travel).map((x) => x.icon)}

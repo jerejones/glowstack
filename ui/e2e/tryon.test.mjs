@@ -4725,6 +4725,40 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // FX2b, SB33: after a look is taken off, no row is left partly under the place names: three looks on, the top one
+  // chosen and taken off by its menu, the next row's box inside the rows' window. At 1440x900 and 1024x768 at 130% text.
+  d1.test('FX2b SB33: a look taken off leaves the next row whole in the rows\' window', { skip }, async () => {
+    for (const [w, h, size] of [[1440, 900, null], [1024, 768, '130%']]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await live(page);
+        if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+        await within(page, 'the stack', page.locator('[data-stack] [data-row]').first().waitFor());
+        // Three looks on: the newest three kept (the stack's top), on the first pass; the second has two.
+        const keep = (await layers()).slice(0, 3).map((l) => l.id);
+        for (const l of (await layers()).filter((x) => !keep.includes(x.id))) await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), l.id);
+        await within(page, 'three looks or fewer', page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length <= 3));
+        const top = await page.locator('[data-stack] [data-row]').first().getAttribute('data-row');
+        await page.locator(`[data-stack] [data-row="${top}"]`).click();
+        await within(page, `${top}'s menu button`, page.locator(`[data-row-line="${top}"] [data-row-tools] button[aria-label^="Menu for"]`).waitFor());
+        await page.locator(`[data-row-line="${top}"] [data-row-tools] button[aria-label^="Menu for"]`).click();
+        await page.locator('[data-row-menu-open] [data-action^="takeOff:"]').click();
+        await within(page, `${top} gone from the stack`, page.waitForFunction((k) => !document.querySelector(`[data-stack] [data-row="${k}"]`), top));
+        const next = await page.locator('[data-stack] [data-row]').first().getAttribute('data-row');
+        await within(page, `the next row (${next}) whole in the rows' window at ${w}`, page.waitForFunction((k) => {
+          const b = document.querySelector('[data-stack-rows]').getBoundingClientRect();
+          const first = [...document.querySelectorAll('[data-stack-rows] [data-row-line]')].find((r) => r.getBoundingClientRect().bottom > b.top + 1);
+          const n = document.querySelector(`[data-row-line="${k}"]`)?.getBoundingClientRect();
+          return !!n && n.top >= b.top - 1 && (!first || first.getBoundingClientRect().top >= b.top - 1);
+        }, next));
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // WP20, the show editor on the engine of decision 32 (one desk page on the d1 server: the large site, busy). The
   // rendered reads of its rules, each unit-tested in ui/src/show (timeline, drags, playhead, closure, trail, around)
   // and studio/keys.test.ts: arriving sends nothing and both pictures draw the show's rehearsal; the thirty-act show

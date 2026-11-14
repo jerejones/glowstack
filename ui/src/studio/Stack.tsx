@@ -72,7 +72,7 @@ import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cellForm, colorsOfOwn, cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cellForm, colorsOfOwn, cutName, mostOf, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -429,6 +429,7 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const send = useEditSender(line);
   const brightnessThings = useValueThings('brightness');
+  const [tip, setTip] = useState(false);
   return (
     <div className={styles.tools} data-row-tools>
       {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
@@ -439,7 +440,15 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
       </SettingValue>
         )}
       </Reasoned>
-      <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
+      {/* The dots stay; their name is a tip under the pointer and on keyboard focus (FX2b, SB26), gone when either leaves. */}
+      <span className={styles.tipped} onPointerEnter={() => setTip(true)} onPointerLeave={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}>
+        <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
+        {tip && (
+          <span role="tooltip" className={cx(text.m, styles.menuTip)} data-menu-tip>
+            {WORDS.menuFor(work.name)}
+          </span>
+        )}
+      </span>
     </div>
   );
 }
@@ -888,6 +897,22 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     };
     needRef.current();
   });
+  // A row gone (taken off, FX2b SB33): the rows' window shows the nearest remaining row whole, at its start, so none is
+  // left partly under the place names. Only when the rows that are there change, never on a scroll of the person's.
+  const rowKeys = rows.map((r) => r.key).join('\u0000');
+  const keysWere = useRef(rowKeys);
+  useLayoutEffect(() => {
+    const gone = keysWere.current.split('\u0000').some((k) => k !== '' && !rowKeys.split('\u0000').includes(k));
+    keysWere.current = rowKeys;
+    const b = body.current;
+    if (!gone || !b || b.scrollTop <= 0) return;
+    const top = b.getBoundingClientRect().top;
+    const cut = [...b.querySelectorAll<HTMLElement>('[data-row-line], [data-section]')].find((l) => {
+      const r = l.getBoundingClientRect();
+      return r.top < top - 1 && r.bottom > top + 1;
+    });
+    if (cut) b.scrollTop += cut.getBoundingClientRect().top - top;
+  }, [rowKeys]);
   // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
   useEffect(() => bring(chosen), [chosen, rows.length > 0]);
   useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
@@ -900,10 +925,12 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return n - 1;
   };
   const tops = rows.filter((r) => r.section === 'try');
-  const title = trying ? WORDS.theStack(rows.filter((r) => r.section === 'try' || r.edit !== null).length) : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
+  const onHouse = rows.filter((r) => r.section === 'house').length;
+  const title = trying ? WORDS.theStack : WORDS.onTheHouse;
+  const waitingCount = trying ? WORDS.waitingCount(rows.filter((r) => r.section === 'try' || r.edit !== null).length) : null;
   // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
   const [onNames, setOnNames] = useState(false);
-  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
+  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.onHouseLine(onHouse, mostOf(rows.filter((r) => r.section === 'house'), result));
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -918,8 +945,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   return (
     <section className={styles.stack} aria-labelledby="stack-title" data-stack data-trying={trying || undefined}>
       <header ref={titleRef} className={styles.title} data-wrap-key={wrapKey || undefined}>
-        <h2 id="stack-title" className={cx(text.cap, styles.heading)}>
+        {/* At the size of the Looks panel's heading (SB23): what is on the house is not the quietest text on the screen. */}
+        <h2 id="stack-title" className={cx(text.d2, styles.heading)}>
           {title}
+          {/* While something waits, how many changes, in the cool color (SB4). */}
+          {waitingCount && <span className={cx(text.m, styles.waitingCount)}> · {waitingCount}</span>}
         </h2>
         <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
           {line}

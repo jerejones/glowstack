@@ -66,7 +66,13 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
     const d = dialog.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (!open && d.open) {
+      d.close();
+      // The keyboard back on the button that opened it (FX2b, SB32), however it closed: Escape, its Close, a click
+      // outside, the address. The dialog gives it back itself when it can; where it cannot (nothing had it), here.
+      const a = document.activeElement;
+      if (!a || a === document.body || d.contains(a)) button.current?.focus({ preventScroll: true });
+    }
   }, [open]);
   // Enter closes it, as Escape does: a strip has no Enter of its own, and nothing here puts on what is waiting.
   const key = (e: KeyboardEvent) => {
@@ -108,6 +114,10 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
                 <h2 id="dimmers-title" className={cx(text.h, styles.title)}>
                   {WORDS.dimmersTitle}
                 </h2>
+                {/* Said once, by its title (FX2b, SB41): a dimmer acts as it is moved; nothing here waits for Put on. */}
+                <p className={cx(text.m, styles.now)} data-dimmers-now>
+                  {WORDS.dimmersNow}
+                </p>
                 {/* Its own close, as every other panel has (S24). */}
                 <IconButton icon="x" label={WORDS.close} onPress={onClose} />
               </div>

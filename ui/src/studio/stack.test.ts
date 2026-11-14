@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { HouseLook, Site, TryOn, TryOnLook } from '../api/types.gen.ts';
-import { cellForm, cellsOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
+import { cellForm, cellsOf, mostOf, columnOfStrip, columnsOf, minutesLeft, model, nextZoneStart, pillCounts, placeFor, seenThrough, sheerOf } from './stack.ts';
 
 // A small fictional site: two zones (shed, porch), five strips, one place
 // (gate) across both zones, one strip in no zone, and one strip not wired.
@@ -261,4 +261,11 @@ test('FX2b, SB28: a covered cell and a dimmed one are told by their form: covere
     ['lit', 0, { faded: false, dotted: false, level: 0 }],
   ];
   for (const [mark, pct, want] of rows) assert.deepEqual(cellForm(mark, pct), want, `${mark} at ${pct}%`);
+});
+
+test('FX2b, SB23: the look that shows on most of the house, by the result row; the newer on a tie; none when nothing shows', () => {
+  const rows = [{ key: 'b', name: 'Newer' }, { key: 'a', name: 'Older' }];
+  assert.equal(mostOf(rows, [{ row: 'a' }, { row: 'a' }, { row: 'b' }]), 'Older');
+  assert.equal(mostOf(rows, [{ row: 'a' }, { row: 'b' }, { row: null }]), 'Newer', 'a tie: the newer');
+  assert.equal(mostOf(rows, [{ row: null }]), null);
 });

@@ -28,10 +28,14 @@ export const WORDS = {
   discardWhy: 'Drop what is tried on here. Nothing on the house changes.',
   /** The stack. */
   onTheHouseCount: (n: number) => `On the house · ${n} ${n === 1 ? 'look' : 'looks'}`,
+  /** The stack's title and its line (FX2b, SB23): what is on, how many, and which shows on most of the house. */
+  onTheHouse: 'On the house',
+  onHouseLine: (n: number, most: string | null) => `${n} ${n === 1 ? 'look' : 'looks'} on${most ? ` · ${most} shows on most of the house` : ''}. Newest on top; each column is one place.`,
   namesKeys: '← → along the places · Enter chooses one · ↓ to the looks’ rows, then ↑ ↓ between them',
   stackLine: 'Newest on top. Each column is one place. A place shows the top look that covers it.',
   /** The stack's title while something waits (FX2b, SB4): how many changes wait on this screen only. */
-  theStack: (n: number) => `The stack · ${n} ${n === 1 ? 'change' : 'changes'} on this screen only`,
+  theStack: 'The stack',
+  waitingCount: (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} on this screen only`,
   /** The stack's heading while trying on (S9; stack.ts tryLine): the place, and what is on there now, by name. */
   tryLine: {
     overAll: (name: string) => `${name} will go on top of everything and cover it.`,
@@ -52,6 +56,8 @@ export const WORDS = {
   waitingWord: 'Waiting',
   /** The row under Brightness that brings the panel's Travels into view (SB8). */
   toTravels: 'Travels: aim it on the house',
+  /** Under the Dimmers popover's title (SB41). */
+  dimmersNow: 'They change the house as you move them',
   labelToTravels: (said: string) => `${said}: its Travels`,
   keyNotWired: 'Not wired yet, stays dark',
   keyDimmed: 'Dimmed to 0%, dark',

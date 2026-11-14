@@ -585,3 +585,19 @@ export function onWords(on: readonly Pick<HouseLook, 'showing' | 'hidden_by'>[],
   const under = on.flatMap((l) => l.hidden_by ?? []).map((x) => x.name);
   return w.hidden([...new Set(under)].join(' and '));
 }
+
+/**
+ * mostOf is the look that shows on the most places of the house (FX2b, SB23): by the result row's columns, the row
+ * shown in most of them; null when nothing shows. A tie goes to the newer look (higher in the stack).
+ */
+export function mostOf(rows: readonly Pick<Row, 'key' | 'name'>[], result: readonly Pick<ResultCell, 'row'>[]): string | null {
+  const n = new Map<string, number>();
+  for (const c of result) if (c.row !== null) n.set(c.row, (n.get(c.row) ?? 0) + 1);
+  let best: string | null = null;
+  let most = 0;
+  for (const r of rows) {
+    const k = n.get(r.key) ?? 0;
+    if (k > most) [best, most] = [r.name, k];
+  }
+  return best;
+}

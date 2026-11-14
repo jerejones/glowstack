@@ -203,7 +203,9 @@ const SAY = {
   under: (name: string) => `Under it on the house here: ${name}.`,
   noneUnder: 'No other look on the house is under it here.',
   waiting: (items: readonly { name: string; edit: boolean }[]) => `Waiting on this screen here, not on the house: ${items.map((w) => (w.edit ? `a change to ${w.name}` : w.name)).join(', ')}.`,
-  from: (where: string) => `From ${where}`,
+  from: (where: string) => `From ${where}. The house changes now.`,
+  /** A take-off acts at once, not tried first (FX2b, SB20): its second line says so. */
+  now: 'The house changes now.',
   putBackSays: 'Tried on this screen first: Enter puts it on the house.',
   about: (look: string, place: string) => `${look} on ${place}`,
   onePlace: 'Take off on one place…',
@@ -253,7 +255,7 @@ export function rowMenu(a: {
       const here = a.look.spans(c.place);
       if (!here || !meets(lights, here) || within(lights, here)) return;
       const left = without(a.house, c.place, a.look);
-      if (left) out.push({ id: 'takeOffHere', label: onePlaceLabel('takeOff', a.look.name(c.place)), says: SAY.stays(line(left)), place: c.place });
+      if (left) out.push({ id: 'takeOffHere', label: onePlaceLabel('takeOff', a.look.name(c.place)), says: `${SAY.stays(line(left))} ${SAY.now}`, place: c.place });
     });
     return out;
   };
@@ -280,11 +282,11 @@ export function rowMenu(a: {
   const column = a.cols.some((c) => c.place === p);
   if (column) {
     const here = onHere(a.around, a.id, ps);
-    const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : [])].join(' ');
+    const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : []), SAY.now].join(' ');
     return { title, items: [{ id: 'takeOffHere', label: onePlaceLabel('takeOff', a.look.name(p)), says, place: p }, takeOff, why] };
   }
   // A zone or a group it is partly on: it is taken off every place of it, and its line names where it stays.
-  return { title, items: [{ id: 'takeOffOn', label: onePlaceLabel('takeOff', a.look.name(p)), says: SAY.stays(line(left)), place: p }, takeOff, why] };
+  return { title, items: [{ id: 'takeOffOn', label: onePlaceLabel('takeOff', a.look.name(p)), says: `${SAY.stays(line(left))} ${SAY.now}`, place: p }, takeOff, why] };
 }
 
 export { setOf };
