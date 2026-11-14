@@ -83,10 +83,11 @@ export function PaletteList({ label, palettes, value, favorites, onChange, onFav
             disallowEmptySelection
             selectedKeys={chosen ? [chosen] : []}
             isDisabled={isDisabled}
-            onSelectionChange={(keys: Set<Key>) => {
+            // Reported in the render: a choice runs the handler shown when it went down (atDown.ts).
+            onSelectionChange={report((keys: Set<Key>) => {
               const [k] = keys;
-              if (k !== undefined && k !== OWN) report(onChange)(String(k));
-            }}
+              if (k !== undefined && k !== OWN) onChange?.(String(k));
+            })}
             {...defined({ 'aria-describedby': describedBy })}
           >
             {list.map((p) => (

@@ -861,31 +861,27 @@ test('Escape with a pointer down on nothing (no claim), or no pointer at all: no
   r.presses.stop();
 });
 
-// Escape (WP20 review 1, M3): "Escape undoes one thing, the innermost first: a drag in progress". The one rule both
-// desk dispatchers ask first (escapePress): a live claimed press ends abandoned through the owner, and its later
-// events and its release reach nothing.
-test('Escape, values given: the press ends; the adapter hears nothing after, and the release sends nothing', async () => {
+test("K2b, item 3: Escape at the document, a press live: the owner ends it and consumes the key; no press: the key goes on", async () => {
   const r = rig();
-  assert.ok(r.down(1, 0, 'mouse'));
-  r.move(1, 25, 1, 'mouse');
-  r.advance(40);
-  r.move(1, 75, 1, 'mouse'); // a step waiting behind 25
-  const heard = r.calls.length;
-  assert.equal(escapePress(), true, 'Escape ended a drag');
-  r.move(1, 90, 1, 'mouse');
-  r.up(1, 90);
-  assert.equal(r.calls.length, heard, 'the adapter hears nothing after Escape');
-  await r.settle();
-  assert.deepEqual(r.fired, [25], 'neither the waiting step nor the release fires');
-  assert.equal(escapePress(), false, 'a second Escape finds no press: it goes on to the next thing');
-  r.presses.stop();
-});
-
-test('Escape with a pointer down on nothing (no claim), or no pointer at all: nothing is ended, and Escape goes on', () => {
-  const r = rig();
-  assert.equal(escapePress(), false);
   r.downOnly(1, 0, 'mouse');
-  assert.equal(escapePress(), false, 'an unclaimed press is not a gesture');
-  assert.ok(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }), 'and it can still be claimed');
-  r.presses.stop();
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s, e) => (r.calls.push(e), [s, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []]) };
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [r.setting] }));
+  r.move(1, 10, 1, 'mouse'); // fires
+  const beyond: string[] = [];
+  r.doc.addEventListener('keydown', () => beyond.push('heard'), { capture: true }); // registered after the owner's
+  const esc = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+  r.doc.dispatchEvent(esc);
+  assert.equal(esc.defaultPrevented, true, 'consumed');
+  assert.deepEqual(beyond, [], 'nothing after the owner heard that Escape');
+  const heard = r.calls.length;
+  r.move(1, 30, 1, 'mouse');
+  r.up(1, 30);
+  assert.equal(r.calls.length, heard, 'the press ended: its adapter hears nothing more');
+  await r.settle();
+  assert.deepEqual(r.fired, [10], 'nothing after the Escape');
+  // No press live: the next Escape goes on to whatever is next (a sheet, a dialog).
+  const next = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+  r.doc.dispatchEvent(next);
+  assert.equal(next.defaultPrevented, false);
+  assert.deepEqual(beyond, ['heard']);
 });

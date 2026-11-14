@@ -22,7 +22,8 @@ import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
-import { createGestures, inert, listenTo, reasonOff, type Seen } from './gestures.ts';
+import { createGestures, inert, listenTo, reasonOff, type Gesture, type Seen } from './gestures.ts';
+import { createAtDown, type AtDown } from './atDown.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
 
@@ -58,6 +59,7 @@ export { inert };
  */
 export interface GuardProps {
   onPointerDownCapture: (e: { target: EventTarget }) => void;
+  onKeyDownCapture: (e: { repeat: boolean }) => void;
   onPointerUpCapture: () => void;
   onPointerCancelCapture: () => void;
   onClickCapture: (e: { nativeEvent: MouseEvent; currentTarget: EventTarget; preventDefault: () => void; stopPropagation: () => void }) => void;
@@ -156,11 +158,23 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const seen = useRef<Seen | null>(null);
   if (!seen.current) seen.current = gestures.seen(off);
   gestures.draw(seen.current, off);
+  // A completed press runs what it went down on (atDown.ts): this render's handlers are recorded as report gives
+  // them, kept at a press's down, and chosen at its release.
+  const atDown = useRef<AtDown<Gesture> | null>(null);
+  atDown.current ??= createAtDown<Gesture>();
+  const at = atDown.current;
+  at.render();
+  useLayoutEffect(() => at.commit());
   const guard = useMemo<GuardProps>(() => ({
     'data-guard': '',
     onPointerDownCapture: (e) => {
       const part = e.target instanceof Element ? e.target.closest(PART) : null;
       gestures.downOn(seen.current as Seen, !!part && looksUnavailable(part));
+      if (gestures.current) at.down(gestures.current);
+    },
+    // A key's first down on the control: what its press will run is the handler shown now.
+    onKeyDownCapture: (e) => {
+      if (!e.repeat && gestures.current) at.down(gestures.current);
     },
     onPointerUpCapture: () => gestures.upOn(seen.current as Seen),
     onPointerCancelCapture: () => gestures.cancelOn(seen.current as Seen),
@@ -180,8 +194,14 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
       e.stopPropagation();
     },
   }), []);
-  const report = useCallback<Report>((fn) => (...a) => {
-    if (gestures.judge(gestures.current, seen.current as Seen)) fn?.(...a);
+  const report = useCallback<Report>((fn) => {
+    const k = at.slot(fn);
+    return (...a) => {
+      const g = gestures.current;
+      if (!gestures.judge(g, seen.current as Seen)) return;
+      // The handler this press went down on, never a later render's; refused when its slot holds another.
+      at.choose(g, k, fn)?.(...a);
+    };
   }, []);
   // The control's press ends when the control goes inert or away. A prop that makes it inert (disabled,
   // busy, a question open) is a render's: the guard voids the press's permit in that render (draw), and the
@@ -236,6 +256,15 @@ export function Guarded({ guard, children }: { guard: GuardProps; children: Reac
  */
 const SharedReason = createContext<string | undefined>(undefined);
 
+/**
+ * ShareReason gives the controls inside it the reason line id (one drawn elsewhere on the screen, by Reasoned's
+ * lineId), so a control disabled for that reason and saying so elsewhere (reasonElsewhere) is described by it: the
+ * try-on's top bar and foot, under the line the sentences draw for the lock (K2b, item 8).
+ */
+export function ShareReason({ id, children }: { id: string | undefined; children: ReactNode }) {
+  return <SharedReason.Provider value={id}>{children}</SharedReason.Provider>;
+}
+
 /** useSharedReason is the id of the reason line drawn for the group around a control, if any. */
 export function useSharedReason(): string | undefined {
   return useContext(SharedReason);
@@ -255,6 +284,7 @@ export function Reasoned({
   disabled,
   guard,
   className,
+  lineId,
   children,
 }: {
   reason: string | null;
@@ -266,9 +296,12 @@ export function Reasoned({
   /** The control's guard (useGated), on this element. */
   guard?: GuardProps | undefined;
   className?: string | undefined;
+  /** The id its line is drawn with, when controls elsewhere share it (ShareReason). */
+  lineId?: string | undefined;
   children: (describedBy: string | undefined) => ReactNode;
 }) {
-  const id = useId();
+  const own = useId();
+  const id = lineId ?? own;
   const shared = useSharedReason();
   const line = error || reason;
   return (

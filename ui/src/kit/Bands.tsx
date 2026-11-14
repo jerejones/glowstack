@@ -304,7 +304,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
   return (
     <Guarded guard={guard}>
     <div className={styles.rows} ref={list}>
-      <h3 className={cx(text.cap, styles.count)}>
+      <h3 className={cx(text.cap, styles.count)} tabIndex={-1} data-list-heading>
         {n} {n === 1 ? noun : `${noun}s`}, left to right
       </h3>
       {bands.map((b, i) => {
