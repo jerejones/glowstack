@@ -79,6 +79,20 @@
   --hatch-line: rgba(140, 154, 190, 0.8); /* and its dashed outline */
   --hue-wheel: conic-gradient(#ff2a1f, #ffe14f, #3ddc5a, #19d8e6, #2a55ff, #ff4fd8, #ff2a1f); /* every hue around: the swatch that opens the wheel */
 
+  /* The controllers' colors in the Wiring view (W2a), by a controller's number. At least 8 apart in OKLab ×100
+   * in normal, protan, deutan and tritan vision (workshop/views/colors.test.ts); never a controller's only
+   * sign: its number is on its badge, row, card and key. Used by nothing but the views. */
+  --wire-1: #36d5e0;
+  --wire-2: #f13067;
+  --wire-3: #c4f538;
+  --wire-4: #8668fe;
+  --wire-5: #f38729;
+  --wire-6: #9df4f8;
+  --wire-7: #d531c7;
+  --wire-8: #a6cea0;
+  --wire-9: #7ba2ff;
+  --wire-10: #cc82bc;
+
   /* the house as the renderer draws it (ui/src/house): the building recedes, the lights are the only color */
   --house-top: #252731; /* a surface facing up, a roof (sampled from p-tonight.png) */
   --house-side: #1a1b20; /* a wall */

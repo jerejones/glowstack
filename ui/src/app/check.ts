@@ -10,7 +10,7 @@
 // routes.ts names. Looks, shows and health tiles live in topics the socket
 // brings (slice F3b), so their screens check them when they are built.
 
-import { viewName, type Match, type Param } from './routes.ts';
+import { tileOf, TILE_NAMES, viewName, type Match, type Param } from './routes.ts';
 
 /** The part of the site document a check reads. */
 export interface Named {
@@ -38,6 +38,10 @@ export function check(m: Match, site: Named | null): Check {
       const view = viewName(id);
       if (!view) return { ok: false, param: kind, id };
       names[key] = view;
+    } else if (kind === 'tile') {
+      const tile = tileOf(id);
+      if (!tile) return { ok: false, param: kind, id };
+      names[key] = TILE_NAMES[tile];
     } else if (kind === 'place' && site) {
       // A look's place set can name a strip as well as a place, so a strip's id is a place too, and so is its own place id (run:…).
       const found = site.places?.find((p) => p.id === id) ?? site.strips?.find((s) => s.id === id || s.place === id);

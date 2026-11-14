@@ -18,10 +18,11 @@ import { chooseShell } from '../../src/app/shell.ts';
  * of places, a place, one light, the light path for a look or a strip,
  * and a look's list of places, and the dimmers' sheet; and WP6's: a look's own screen (Adjust), its
  * Stays on sheet and Eyes up; and WP7's: Manage looks, This phone, the
- * dashboard card, and a try-on's settings. A link to any other path leads
+ * dashboard card, and a try-on's settings; and WP15's: the Workshop, a
+ * tile of Health, and the Wiring view. A link to any other path leads
  * to a screen not built yet. Grow it as screens are built.
  */
-export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?)$/;
+export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?|workshop|workshop\/health\/(controllers|frames|power|strips)|workshop\/views\/wiring)$/;
 
 /**
  * /kit is the controls kit, not a screen: its heading is its own ("Every

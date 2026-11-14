@@ -389,6 +389,37 @@ func TestSiteLargeConditionsAndScene(t *testing.T) {
 	}
 }
 
+// TestSiteControllerOutputs: each controller lists its outputs as ranges of
+// its own indices, in WLED's order, end to end over its lights (W2a: what
+// the Wiring view says feeds a strip).
+func TestSiteControllerOutputs(t *testing.T) {
+	t.Parallel()
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	for _, c := range s.Controllers {
+		if c.Unassigned {
+			continue
+		}
+		if len(c.Outputs) == 0 {
+			t.Errorf("%s lists no outputs", c.ID)
+			continue
+		}
+		next := 0
+		for i, o := range c.Outputs {
+			if o.Output != i+1 || o.Start != next || o.Count <= 0 {
+				t.Errorf("%s output %d is %+v, want number %d from %d", c.ID, i, o, i+1, next)
+			}
+			next = o.Start + o.Count
+		}
+		if next != c.Lights {
+			t.Errorf("%s: outputs end at %d, its lights are %d", c.ID, next, c.Lights)
+		}
+	}
+	// shed-low's second output is 480 lights from index 720 (controllers.yaml).
+	if o := s.Controllers[0].Outputs[1]; s.Controllers[0].ID != "shed-low" || o != (ControllerOutput{Output: 2, Start: 720, Count: 480}) {
+		t.Errorf("shed-low output 2 is %+v", o)
+	}
+}
+
 func TestCondition(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{"": "working", "working": "working", "inop": "not_wired",

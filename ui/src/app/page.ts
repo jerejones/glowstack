@@ -107,6 +107,7 @@ export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): M
   else if (page.param === 'place') [title, line] = [WORDS.noPlace, WORDS.noPlaceWhy(page.id)];
   else if (page.param === 'strip') [title, line] = [WORDS.noStrip, WORDS.noStripWhy(page.id)];
   else if (page.param === 'view') [title, line] = [WORDS.noView, WORDS.noViewWhy(page.id)];
+  else if (page.param === 'tile') [title, line] = [WORDS.noTile, WORDS.noTileWhy(page.id)];
   return { title, line, to: '', action: WORDS.goTo(shell) };
 }
 
