@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, calibrateIt, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, calibrateIt, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 
@@ -147,4 +147,16 @@ test('a point’s key is its subject: read back whole', () => {
   const t = { kind: 'gap', from: 'gate-w', to: 'gate-e' };
   assert.deepEqual(targetOf(pointKey(t, 'progress')), { target: t, from: 'progress' });
   assert.equal(targetOf(pointKey(null)), null);
+});
+
+test('where to stand says how far the next point is: the leg from the point shown, not the one after it (review 1, S3)', () => {
+  const t1 = { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' };
+  const t2 = { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' };
+  const leg = (meters: number) => ({ meters, dx: 0, dy: 0, dz: 0 });
+  const s = session({
+    lighting: true, target: t1, origin: 'walk', strip: { name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as NonNullable<Session['strip']>,
+    walk: [{ target: t1, kind: 'corner', name: 'Corner 1', next: leg(11.08) }, { target: t2, kind: 'corner', name: 'Corner 2', next: leg(0.97) }],
+  });
+  assert.equal(standLine(s, site)?.rest, 'It was measured at light 120. The next point is 36 ft 4 in away.');
+  assert.equal(standLine({ ...s, walk: [s.walk![0]!] }, site)?.rest, 'It was measured at light 120.', 'the last point: no next');
 });

@@ -295,9 +295,11 @@ export function standLine(s: Session, site: Site | null): { lead: string; rest: 
     return { lead: `Light ${n(m?.light ?? 0)}.`, rest: `The config says the last one is ${n(cfg)}.` };
   }
   const c = corner(s);
-  const next = s.walk?.[1]?.next ?? s.walk?.[0]?.next;
+  // Each step's `next` is the leg from that step to the one after it: the walk's first step is the point shown.
+  const here = s.walk?.[0];
+  const next = here && sameTarget(here.target, t) && s.walk!.length > 1 ? here.next : undefined;
   const known = !c ? '' : c.source === 'measured' ? `It was measured at light ${n(c.light)}.` : `It is estimated at light ${n(c.light)}, from the config.`;
-  const far = next && s.origin === 'walk' && s.walk?.[0] && sameTarget(s.walk[0].target, t) ? ` The next point is ${feet(next.meters)} away.` : '';
+  const far = next && s.origin === 'walk' ? ` The next point is ${feet(next.meters)} away.` : '';
   return { lead: `Stand where you can see ${name}.`, rest: `${known}${far}` };
 }
 

@@ -725,3 +725,19 @@
 .deskProgress .big {
   min-height: var(--h-btn-md);
 }
+
+.toolsLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-cal);
+  color: var(--t1);
+  text-decoration: underline;
+}
+
+/* Every button on the phone's Calibrate screens is 56 px or more, the kit's own nested in them too (review 1, S1):
+   wall photo mode's scope (a choice of a few) and a typed gap's Apply and Cancel. */
+.screen :global([role='radiogroup']) button,
+.screen :global([role='group']) button,
+.screen form button {
+  min-height: var(--hit-cal);
+}

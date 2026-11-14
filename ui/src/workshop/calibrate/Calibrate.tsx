@@ -21,6 +21,8 @@
 import { useEffect, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
+import { useDevice } from '../../app/device.ts';
+import { Link } from '../../app/Link.tsx';
 import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { useSite } from '../../app/useSite.ts';
@@ -190,7 +192,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
 }
 
 /** Wall photo mode (p-calibrate-wall): the house lit in blocks, its scope, its brightness and its strips. */
-function PhotoScreen({ s, site, practice }: { s: Session; site: Site | null; practice: boolean }) {
+function PhotoScreen({ s, site, practice, now }: { s: Session; site: Site | null; practice: boolean; now: number }) {
   const acts = useSessionActs();
   const off = useOutcome();
   return (
@@ -204,6 +206,8 @@ function PhotoScreen({ s, site, practice }: { s: Session; site: Site | null; pra
           <p className={cx(text.b, styles.sub)}>Blocks of 100 lights</p>
         </div>
       </header>
+      {/* The last minute's line and Keep going, as on every Calibrate screen (review 1, S6): the time is the server's. */}
+      <DoneLine s={s} now={now} shell="phone" noBack />
       <Locator s={s} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <Photo s={s} site={site} shell="phone" onOff={() => {}} />
@@ -213,7 +217,7 @@ function PhotoScreen({ s, site, practice }: { s: Session; site: Site | null; pra
 }
 
 /** Calibrate (workshop/calibrate): the start screen while idle, else the point the session is on, or wall photo mode. */
-export function CalibrateScreen({ query }: { query: Readonly<Record<string, string>> }) {
+function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string>> }) {
   const { s, practice } = useCal();
   const site = useSite();
   const lit = !!s && (s.lighting || !!s.photo);
@@ -221,13 +225,13 @@ export function CalibrateScreen({ query }: { query: Readonly<Record<string, stri
   const now = useNow(!!s?.stops_at);
   if (!s) return <Shape kind="picture" />;
   const screen = screenOf(s);
-  if (screen === 'photo') return <PhotoScreen s={s} site={site} practice={practice} />;
+  if (screen === 'photo') return <PhotoScreen s={s} site={site} practice={practice} now={now} />;
   if (screen === 'idle' || screen === 'finished') return <StartScreen s={s} site={site} practice={practice} query={query} now={now} />;
   return <PointScreen s={s} site={site} practice={practice} now={now} />;
 }
 
 /** Progress by strip (p-calibrate-runs): a task screen over Calibrate. */
-export function CalibrateStrips() {
+function CalibrateStripsInner() {
   const { s, practice } = useCal();
   const site = useSite();
   if (!s) return <Shape kind="list" />;
@@ -262,7 +266,7 @@ export function CalibrateStrips() {
 }
 
 /** "Can't see it" (p-calibrate-problem): a sheet of three answers over the corner; tapping one does it, and the sheet closes on its answer. */
-export function CalibrateProblem({ close }: { close: () => void }) {
+function CalibrateProblemInner({ close }: { close: () => void }) {
   const { s } = useCal();
   const site = useSite();
   if (!s) return <Shape kind="list" />;
@@ -283,7 +287,7 @@ export function CalibrateProblem({ close }: { close: () => void }) {
 }
 
 /** Calibrate's menu: progress by strip, and wall photo mode (which lights blocks: only while Calibrate lights). */
-export function CalibrateMenu({ close }: { close: () => void }) {
+function CalibrateMenuInner({ close }: { close: () => void }) {
   const { s, practice } = useCal();
   const site = useSite();
   const acts = useSessionActs();
@@ -316,4 +320,41 @@ export function CalibrateMenu({ close }: { close: () => void }) {
       </Button>
     </div>
   );
+}
+
+/**
+ * Owner tools are off on this phone (review 1, S5): a household phone does not reach Calibrate, by its tab or by its
+ * address. Nothing under it mounts: no topic is watched and no control can send. This phone's settings bring the tools
+ * back, deliberately.
+ */
+function ToolsOff({ sheet = false }: { sheet?: boolean }) {
+  return (
+    <div className={cx(sheet ? styles.sheetBody : styles.listScreen)} data-calibrate="tools-off">
+      {!sheet && <Heading className={cx(text.d2, styles.title)}>{SAY.title}</Heading>}
+      <p className={cx(text.b, styles.says)}>Owner tools are off on this phone, so Calibrate is not here. To use it, turn on owner tools in This phone’s settings.</p>
+      <Link to="device" className={cx(text.b, styles.toolsLink)}>
+        This phone
+      </Link>
+    </div>
+  );
+}
+
+/** Calibrate (workshop/calibrate), when owner tools are on here. */
+export function CalibrateScreen(props: { query: Readonly<Record<string, string>> }) {
+  return useDevice().tools ? <CalibrateScreenInner {...props} /> : <ToolsOff />;
+}
+
+/** Progress by strip, when owner tools are on here. */
+export function CalibrateStrips() {
+  return useDevice().tools ? <CalibrateStripsInner /> : <ToolsOff />;
+}
+
+/** Can't see it, when owner tools are on here. */
+export function CalibrateProblem(props: { close: () => void }) {
+  return useDevice().tools ? <CalibrateProblemInner {...props} /> : <ToolsOff sheet />;
+}
+
+/** The menu, when owner tools are on here. */
+export function CalibrateMenu(props: { close: () => void }) {
+  return useDevice().tools ? <CalibrateMenuInner {...props} /> : <ToolsOff sheet />;
 }

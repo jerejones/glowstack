@@ -141,6 +141,8 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
   const site = useSite();
   const now = useNow(!!s?.stops_at);
   const [light, setLight] = useState<number | null>(null);
+  // A strip clicked on the picture opens its corners in the list under it (W8; review 1, S4): it sends nothing.
+  const [picked, setPicked] = useState<string | null>(null);
   const onLight = useCallback((n: number) => setLight(n), []);
   const lastTarget = useRef<string>('');
   const key = s ? pointKey(s.target) : '';
@@ -165,10 +167,12 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
           <div className={desk.grid}>
             <div className={desk.left}>
               <div className={desk.locatorBox}>
-                <Locator s={s.lighting ? s : startView(s, site, match.query)} practice={practice} site={site} shell="desktop" light={s.lighting ? (light ?? mark(s)?.light ?? null) : null} />
+                <Locator s={s.lighting ? s : startView(s, site, match.query)} practice={practice} site={site} shell="desktop" light={s.lighting ? (light ?? mark(s)?.light ?? null) : null} onStrip={setPicked} />
               </div>
               <section className={desk.progressBox} aria-label={SAY.progress}>
                 <Progress
+                  key={picked ?? ''}
+                  opened={picked}
                   s={s}
                   site={site}
                   practice={practice}

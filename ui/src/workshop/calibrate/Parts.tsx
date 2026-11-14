@@ -23,6 +23,7 @@ import { Guarded, Reasoned, useGated } from '../../kit/control.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
+import { navigate } from '../../app/router.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import {
@@ -35,6 +36,18 @@ import { cx } from '../../styles/cx.ts';
 import { vars } from '../../styles/vars.ts';
 
 export type Shell = 'phone' | 'desktop';
+
+/**
+ * backFrom is what the phone does once a press on a point is done (review 1, S2): a point opened from progress by
+ * strip (a corner measured again, a strip's end, a gap) returns to the list, where the line says what was saved; the
+ * walk's own points stay on the walk (the server moves it on). At a desk the list is beside the panel: nothing to do.
+ */
+function backFrom(s: Session, shell: Shell): (out: Outcome) => void {
+  const from = s.origin;
+  return (out) => {
+    if (out.kind === 'done' && shell === 'phone' && from === 'progress') navigate('workshop/calibrate/strips');
+  };
+}
 
 /** useOutcome keeps a press's answer: busy while it is unanswered, and the line to show when it was not done. */
 export function useOutcome(): { busy: boolean; error: string | null; run: (sent: Sent, then?: (out: Outcome) => void) => void } {
@@ -100,7 +113,8 @@ function spansOf(s: Session, site: Site | null): [number, number][] | null {
  * a ring on the mark. It gives way first when room is short (down to
  * 104 px on the phone).
  */
-export function Locator({ s, practice, site, shell, light }: { s: Session; practice: boolean; site: Site | null; shell: Shell; light: number | null }) {
+/** onStrip: a click (or tap) on a strip of the picture, through the house's own press (app/HouseCanvas.tsx): its id. */
+export function Locator({ s, practice, site, shell, light, onStrip }: { s: Session; practice: boolean; site: Site | null; shell: Shell; light: number | null; onStrip?: ((run: string) => void) | undefined }) {
   const run = s.target?.run ?? s.strip?.run;
   const st = site?.strips?.find((x) => x.id === run);
   const corners = (s.strip?.corners ?? []).filter((c) => c.source === 'measured' && c.node !== s.target?.node);
@@ -113,7 +127,12 @@ export function Locator({ s, practice, site, shell, light }: { s: Session; pract
         keysLabel={shell === 'desktop' && s.lighting ? 'While Calibrate lights, Left and Right move the mark one light on the real house; Control and an arrow turn the picture' : undefined}
         show="house"
         keyLine={false}
+        fill
         chosen={spansOf(s, site)}
+        onPick={onStrip ? (e) => {
+          const st = e.strip !== null ? site?.strips?.[e.strip] : undefined;
+          if (st && !e.hold) onStrip(st.id);
+        } : undefined}
         onReady={(api) => setPos(api ? { position: (p) => api.position(p) as [number, number, number] | null } : null)}
         overlay={(project) => {
           if (!st || !pos) return null;
@@ -275,7 +294,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         error={error}
         onPress={() => {
           tick();
-          run(acts.confirm(shown, s.rev));
+          run(acts.confirm(shown, s.rev), backFrom(s, shell));
         }}
       >
         {end ? SAY.confirmEnd : practice ? SAY.confirmPractice : SAY.confirm}
@@ -287,7 +306,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
             {ends.line}
           </p>
           <div className={cx(styles.others)}>
-            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev))}>
+            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(s, shell))}>
               {ends.noChange}
             </Button>
             {ends.config && (
@@ -319,7 +338,7 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
       <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={ends.busy} error={ends.error} disabled={inPass ? 'Finish or stop measuring all again first.' : null} onPress={() => ends.run(acts.endsEarly(end))}>
         {SAY.endsEarly}
       </Button>
-      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev))}>
+      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev), backFrom(s, shell))}>
         {SAY.skip}
       </Button>
     </div>
@@ -369,7 +388,8 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
 }
 
 /** The line that says what was just done, with its Undo (the session's last step, whoever made it), and the last minute's line. */
-export function DoneLine({ s, now, shell }: { s: Session; now: number; shell: Shell }) {
+/** noBack: the line is drawn outside a point's subject (wall photo mode), so a pass's Back is not offered there. */
+export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: number; shell: Shell; noBack?: boolean }) {
   const acts = useSessionActs();
   const d = doneLine(s);
   const undo = useOutcome();
@@ -382,7 +402,7 @@ export function DoneLine({ s, now, shell }: { s: Session; now: number; shell: Sh
       {d && (
         <div className={cx(styles.done, shell === 'desktop' && styles.deskDone)} data-done>
           <p className={cx(text.b, styles.doneText)}>{d.text}</p>
-          {d.back && s.target ? (
+          {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
             <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy} error={undo.error} onPress={() => undo.run(acts.undo(d.step!))}>
@@ -483,13 +503,13 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         </div>
       </div>
 <div className={cx(shell === 'phone' && styles.sticky)}>
-      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev))}>
+      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(s, shell))}>
         {SAY.confirmGap}
       </Button>
       </div>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
       <div className={cx(styles.others)}>
-        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev))}>
+        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev), backFrom(s, shell))}>
           {says.skip}
         </Button>
         {says.restore && (
@@ -616,10 +636,11 @@ function PhotoBright({ bright }: { bright: number }) {
 }
 
 /** Progress by strip: the counts, then what is left to do today, what is measured and what waits for wiring; one row open at a time. */
-export function Progress({ s, site, practice, shell, onPoint }: { s: Session; site: Site | null; practice: boolean; shell: Shell; onPoint: (key: string, lighting: boolean) => void }) {
+/** opened: a strip to open first (one chosen on the desk's picture); the list is keyed by it. */
+export function Progress({ s, site, practice, shell, onPoint, opened }: { s: Session; site: Site | null; practice: boolean; shell: Shell; onPoint: (key: string, lighting: boolean) => void; opened?: string | null | undefined }) {
   const rows = progressRows(s);
   const head = progressHead(s);
-  const [open, setOpen] = useState<string | null>(() => (s.target?.run && s.target.kind !== 'gap' ? s.target.run : null));
+  const [open, setOpen] = useState<string | null>(() => opened ?? (s.target?.run && s.target.kind !== 'gap' ? s.target.run : null));
   const gapRow = (g: GapProgress) => (
     <li key={`${g.target.from}~${g.target.to}`}>
       <Subject kind="cal" id={pointKey(g.target, 'progress')}>
@@ -805,7 +826,7 @@ function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: n
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
-    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.pass(rev))}>
+    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.pass(rev), (o) => o.kind === 'done' && shell === 'phone' && navigate('workshop/calibrate'))}>
       Measure all {total} again
     </Button>
   );
