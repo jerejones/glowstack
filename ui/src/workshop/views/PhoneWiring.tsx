@@ -64,7 +64,7 @@ export function WiringLegend({ unassigned, states }: { unassigned: boolean; stat
       {unassigned && (
         <li>
           <span className={styles.hair} aria-hidden="true" />
-          Not assigned to a controller yet
+          {WIRING.unassigned}
         </li>
       )}
       {STATE_ORDER.filter((s) => states.includes(s)).map((s) => (

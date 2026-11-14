@@ -28,7 +28,7 @@ import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
-import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, type ControllerHealth, type Health, type Tile } from './health.ts';
+import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, type ControllerHealth, type Health, type Tile } from './health.ts';
 import { DetailList, Lines, wiringFor } from './HealthDetail.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
@@ -180,11 +180,10 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
           )}
           <StateKey states={STATE_ORDER.filter((st) => health.controllers.some((c) => c.state === st))} className={styles.key} />
           {health.unassigned.strips.length > 0 && (
-            <Link to={wiringFor({})} className={cx(styles.unassigned)}>
+            // The phone's words and its way: the Strips detail on "Not wired yet" (FX3a, WS50).
+            <Link to={rowFor('strips', 'not_wired')} className={cx(styles.unassigned)}>
               <Icon name="stripgap" size={18} />
-              <span className={cx(text.b, styles.name)}>
-                {health.unassigned.strips.length} {health.unassigned.strips.length === 1 ? 'strip isn’t' : 'strips aren’t'} assigned to a controller yet
-              </span>
+              <span className={cx(text.b, styles.name)}>{noController(health.unassigned.strips.length)}</span>
               <span className={cx(text.m)}>{health.unassigned.lights.toLocaleString('en-US')} lights</span>
               <Icon name="right" size={18} className={styles.chevron} />
             </Link>

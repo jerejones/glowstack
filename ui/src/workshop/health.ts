@@ -239,6 +239,11 @@ export function setupLine(h: Health): { text: string; to: string } | null {
   return { text: `Still to set up: ${parts.join(' · ')}`, to: notWired > 0 ? rowFor('strips', 'not_wired') : rowFor('power', null) };
 }
 
+/** noController is the design's words for the strips no controller feeds, where controllers are the subject (Health, both devices; FX3a, WS50). */
+export function noController(strips: number): string {
+  return `${plural(strips, 'strip has', 'strips have')} no controller yet`;
+}
+
 export function needCard(need: Need, h: Health, site: Site | null, now: number): NeedCard {
   const c = h.controllers.find((x) => x.id === need.controller);
   let detail = '';
@@ -463,7 +468,7 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const last = h.controllers.length === 0
         ? { text: 'No controllers yet. They are set in the config files.', to: null }
         : u > 0
-          ? { text: `${plural(u, 'strip has', 'strips have')} no controller yet`, to: rowFor('strips', 'not_wired') }
+          ? { text: noController(u), to: rowFor('strips', 'not_wired') }
           : null;
       return { tile, figure: `${t.lighting} of ${t.of}`, word: 'lighting', key: STATE_ORDER.filter((s) => t.marks.includes(s)), rows, last };
     }
