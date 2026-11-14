@@ -338,13 +338,20 @@ export function corner(s: Session): CornerInfo | null {
 }
 
 /** The header: the strip (or gap), and which point of how many. */
-export function header(s: Session, site: Site | null): { title: string; sub: string } {
+/**
+ * header is the phone's header (and the desk panel's title): the strip and which corner, or the gap. short, on the
+ * phone, gives a gap the short title its row in progress by strip has ("Gap 1 of 2"): its long name is in the line
+ * that says where to stand, and the header's copy of it is what gives way first (FX3b review 1, S1; WS62).
+ */
+export function header(s: Session, site: Site | null, short = false): { title: string; sub: string } {
   const t = s.target;
   if (!t) return { title: SAY.title, sub: '' };
   if (t.kind === 'gap') {
     const gaps = (s.gaps ?? []).filter((g) => g.lights);
     const i = gaps.findIndex((g) => g.target.from === t.from && g.target.to === t.to);
-    return { title: s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'A gap', sub: i >= 0 ? `Gap ${i + 1} of ${gaps.length}` : '' };
+    const count = i >= 0 ? `Gap ${n(i + 1)} of ${n(gaps.length)}` : 'A gap';
+    if (short) return { title: count, sub: '' };
+    return { title: s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'A gap', sub: i >= 0 ? count : '' };
   }
   const title = s.strip?.name ?? stripName(site, t.run);
   if (t.kind === 'end') return { title, sub: 'Where the strip ends' };

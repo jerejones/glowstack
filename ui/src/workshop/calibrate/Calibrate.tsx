@@ -48,7 +48,7 @@ function ProgressButton({ s }: { s: Session }) {
 function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: string; sub?: string }) {
   const acts = useSessionActs();
   const stop = useOutcome();
-  const h = header(s, site);
+  const h = header(s, site, true);
   const lit = s.lighting || !!s.photo;
   return (
     <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long)}>

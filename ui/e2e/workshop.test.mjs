@@ -788,40 +788,56 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(under, [], `every Calibrate button is 56 px or more (${what})`);
     };
     /**
-     * fits reads a Calibrate step in its fullest state at 390x844, at 100% and 130% text, the page at its top (FX3b,
-     * WS9, WS6): the value the buttons change (value, a selector) is inside the screen and is what a tap at its center
-     * hits; the instruction and the ruler's key are not cut; and every button shown can be hit at its center (none is
-     * under another). The sweep reads each route as it loads, and a step with a line above it is not a state it
-     * reaches; its one server is shared by every route it reads at once, so a session lit for one read would change
-     * what every other Calibrate route shows. So the fullest states are read here, in the case that reaches them.
+     * fits reads a Calibrate step in its fullest state at 390x844, at 100% and 130% text (FX3b, WS9, WS6; review 1,
+     * S1, S3). With the page at its top, the step's first value (values[0]) is inside the screen and is what a tap at
+     * its center hits; the instruction and the ruler's key are not cut. The decision's block (every value, the pad's
+     * buttons and the confirm) fits in one window's height, and scrolled to it, each is hit at its center. Every other
+     * button is hit at its center once scrolled into view: none is skipped for being off the screen. The sweep reads
+     * each route as it loads, and a step with a line above it is not a state it reaches; its one server is shared by
+     * every route it reads at once, so a session lit for one read would change what every other Calibrate route shows.
+     * So the fullest states are read here, in the case that reaches them.
      */
-    const fits = async (page, what, value) => {
+    const fits = async (page, what, values) => {
       for (const size of ['', '130%']) {
         const at = size || '100%';
         await page.evaluate((f) => { document.documentElement.style.fontSize = f; window.scrollTo(0, 0); }, size);
-        const bad = await page.evaluate((sel) => {
+        const bad = await page.evaluate(async (sels) => {
           const out = [];
+          const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
           const hits = (e) => {
             const b = e.getBoundingClientRect();
             const p = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
             return p === e || e.contains(p);
           };
-          const v = document.querySelector(sel);
-          if (!v) return [`no ${sel}`];
-          const b = v.getBoundingClientRect();
-          if (b.top < 0 || b.bottom > innerHeight) out.push(`${sel} is outside the screen (${Math.round(b.top)} to ${Math.round(b.bottom)} of ${innerHeight})`);
-          else if (!hits(v)) out.push(`${sel} is under something at its center`);
+          const name = (e) => (e.getAttribute('aria-label') ?? e.innerText ?? '').trim().slice(0, 30);
+          const first = document.querySelector(sels[0]);
+          if (!first) return [`no ${sels[0]}`];
+          const b = first.getBoundingClientRect();
+          if (b.top < 0 || b.bottom > innerHeight) out.push(`${sels[0]} is outside the screen at the page's top (${Math.round(b.top)} to ${Math.round(b.bottom)} of ${innerHeight})`);
+          else if (!hits(first)) out.push(`${sels[0]} is under something at its center`);
           for (const e of document.querySelectorAll('[data-instruction], [data-ruler] p')) {
             if (e.scrollHeight > e.clientHeight + 1) out.push(`${e.textContent.slice(0, 40)} is cut`);
           }
+          // The decision's block: the values, the pad's buttons and the confirm.
+          const block = [...sels.map((q) => document.querySelector(q)).filter(Boolean), ...document.querySelectorAll('[aria-label="Move the mark"] button, [aria-label="Change the length"] button')];
+          const main = [...document.querySelectorAll('[data-calibrate] button')].find((e) => /^(It’s on the corner|It’s the last light|That’s the gap|Try again)/.test(e.innerText.trim()));
+          if (main) block.push(main);
+          for (const q of sels) if (!document.querySelector(q)) out.push(`no ${q}`);
+          const top = Math.min(...block.map((e) => e.getBoundingClientRect().top + scrollY));
+          const bottom = Math.max(...block.map((e) => e.getBoundingClientRect().bottom + scrollY));
+          if (bottom - top > innerHeight) out.push(`the decision's block is ${Math.round(bottom - top)} px, taller than the window's ${innerHeight}`);
+          window.scrollTo(0, Math.max(0, bottom - innerHeight));
+          await frame();
+          for (const e of block) if (!hits(e)) out.push(`${name(e)} (the decision's block) is not hit at its center when scrolled to it`);
           for (const e of document.querySelectorAll('[data-calibrate] button')) {
-            const r = e.getBoundingClientRect();
-            if (r.height === 0 || r.bottom <= 0 || r.top >= innerHeight) continue;
-            if (r.top < 0 || r.bottom > innerHeight) continue; // part-way down the page: its own scroll shows it whole
-            if (!hits(e)) out.push(`${(e.getAttribute('aria-label') ?? e.innerText).slice(0, 30)} is under another`);
+            if (e.getBoundingClientRect().height === 0) continue;
+            e.scrollIntoView({ block: 'center' });
+            await frame();
+            if (!hits(e)) out.push(`${name(e)} is under another, even scrolled into view`);
           }
+          window.scrollTo(0, 0);
           return out;
-        }, value);
+        }, values);
         assert.deepEqual(bad, [], `${what} at 390x844, ${at} text`);
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
@@ -959,7 +975,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         m = st.cursors[0];
         await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
         // A corner with the line of a step above it: the ruler, its key and the mark's light in view with the pad.
-        await fits(phone.page, 'a corner after a step', '[data-ruler]');
+        await fits(phone.page, 'a corner after a step', ['[data-ruler]', '[data-instruction]']);
         await within(phone.page, 'the mark\'s light under the ruler', phone.page.locator('[data-mark-line]', { hasText: /^Light \d/ }).waitFor());
 
         // The reverse: the desk confirms, the phone shows the desk's step.
@@ -1042,7 +1058,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await gapRow.click();
         await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
         await within(phone.page, 'the gap step with a line above it', phone.page.locator('[data-done]').waitFor());
-        await fits(phone.page, 'a gap after a step', '[data-gap-number]');
+        await fits(phone.page, 'a gap after a step', ['[data-gap-number]', '[data-gap-unit]']);
         const setBefore = (await cal()).gap?.length;
         assert.ok(typeof setBefore === 'number', 'the session names the gap\'s length');
         // Each of the four says which way and how far (WS39).
@@ -1169,6 +1185,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
           await within(phone.page, 'the header saying the strip goes on', phone.page.getByText(/then this strip’s next/).first().waitFor());
           await within(phone.page, 'the list one press away', phone.page.getByRole('button', { name: 'Back to the list' }).waitFor());
+          await fits(phone.page, 'a corner along its strip, after a step', ['[data-ruler]', '[data-instruction]']);
           await onCorner.click();
           await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
           // While lit, the header's X says Stop in a word (WS13); stopping is one press from progress by strip (WS12).
