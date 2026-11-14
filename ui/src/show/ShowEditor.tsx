@@ -36,7 +36,7 @@ import { useMine } from '../api/mine.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useLink } from '../api/connection.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
-import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
+import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -61,7 +61,7 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { baseOf, editsUnsettled, undoShow, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
+import { baseOf, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
@@ -69,6 +69,7 @@ import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zoomStep, type RowDef } from './timeline.ts';
 import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
+import { doneElsewhere, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -203,28 +204,68 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   );
 }
 
-/** The editor's Undo, in the top bar where the house's stands everywhere else: its one list, across every show (decision 32). */
-function ShowUndo({ editing, reason }: { editing: ShowEditing | null; reason: string | null }) {
-  const [busy, setBusy] = useState(false);
-  const what = editing?.undo ?? null;
-  // Nothing to undo: no button, as the house's Undo has none (a disabled control must say why, and there is no why).
-  if (!what || !editing) return null;
+/**
+ * The editor's Undo and Redo, in the top bar where the house's stands everywhere else (FX4, T2 and T34; decision 35):
+ * the server's offer for the show the editor was opened for (root), never the list's newest step, so an editor opened
+ * for one show offers nothing of an unrelated one, and never falls through to the house's list. Its words say which
+ * show a step changes whenever that is not the show in view (show/undo.ts). A press sends the step offered when it
+ * went down (the kit runs the handler committed at the down). An undo or redo that changed a show other than the one
+ * in view is said here, announced, with a way to open it, until this screen's next change.
+ */
+function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers: ShowEditOffers | null; root: string; rootName: string; inView: string; reason: string | null; nameOf: (show: string) => string }) {
+  const [busy, setBusy] = useState<UndoKind | null>(null);
+  // What a press said, and how many edits this screen had sent then: the next one ends it (it stays until the next
+  // change, FX4 T2), the press's own included in the count it keeps.
+  const [elsewhere, setElsewhere] = useState<{ text: string; show: string; at: number } | null>(null);
+  const [refusal, setRefusal] = useState<{ text: string; at: number } | null>(null);
+  const sentNow = useEditsSent();
+  const press = (kind: UndoKind, step: string | null) => {
+    if (!step) return;
+    setBusy(kind);
+    setRefusal(null);
+    const p = kind === 'undo' ? undoStep(root, step) : redoStep(root, step);
+    const at = sentNow + 1; // the press's own edit
+    void p.then((o) => {
+      setBusy(null);
+      if (o.kind === 'done') setElsewhere(o.reply.item && o.reply.item !== inView ? { text: doneElsewhere(kind, o.reply.text, nameOf(o.reply.item)), show: o.reply.item, at } : null);
+      else setRefusal(o.kind === 'refused' ? { text: o.fix ? `${o.text} ${o.fix}` : o.text, at } : null);
+    });
+  };
+  const controls = (['undo', 'redo'] as const).map((kind) => ({ kind, c: undoControl(kind, offers?.[kind], inView, rootName, nameOf) }));
   return (
-    <span className={styles.undo} title={what ? W.undoWhat(what) : undefined}>
-      <Button
-        tone="quiet"
-        size="sm"
-        icon="undo"
-        busy={busy}
-        disabled={reason}
-        onPress={() => {
-          if (!editing) return;
-          setBusy(true);
-          void undoShow(editing.version).then(() => setBusy(false));
-        }}
-      >
-        {what ? W.undoWhat(what) : W.nothingToUndo}
-      </Button>
+    <span className={styles.undo} data-editor-undo>
+      {controls.map(({ kind, c }) => (
+        <span key={kind} className={cx(styles.undoOne, kind === 'redo' && styles.redo)} title={c.spoken}>
+          <Button
+            tone="quiet"
+            size="sm"
+            icon="undo"
+            label={c.spoken}
+            busy={busy === kind}
+            disabled={reason ?? c.why}
+            reasonElsewhere={kind === 'redo' && !c.open}
+            onPress={() => press(kind, c.step)}
+          >
+            {c.words}
+          </Button>
+          {c.open && (
+            <Button tone="quiet" size="sm" onPress={() => navigate(showPath(c.open!.show))}>
+              {c.open.words}
+            </Button>
+          )}
+        </span>
+      ))}
+      {((elsewhere && elsewhere.at >= sentNow) || (refusal && refusal.at >= sentNow)) && (
+        <span className={cx(text.m, styles.undoSaid)} role="status" data-undo-said>
+          {elsewhere && elsewhere.at >= sentNow ? elsewhere.text : refusal?.text}
+          {elsewhere && elsewhere.at >= sentNow && (
+            <>
+              {' · '}
+              <Link to={showPath(elsewhere.show)}>{UNDO_WORDS.openIt}</Link>
+            </>
+          )}
+        </span>
+      )}
     </span>
   );
 }
@@ -432,6 +473,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const editorRef = useRef<HTMLDivElement>(null);
   // Ctrl S (Cmd S) presses the foot's Save (FX4, T21), from anywhere in the editor.
   const saveKey = useRef<(() => void) | null>(null);
+  // Its Redo key presses the offered redo of the show the editor was opened for (FX4, T34), as this render has it.
+  const redoKey = useRef<(() => void) | null>(null);
   const shownRef = useRef({ changed, root });
   useLayoutEffect(() => {
     shownRef.current = { changed, root };
@@ -453,6 +496,12 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       });
     },
   };
+  useLayoutEffect(() => {
+    redoKey.current = () => {
+      const c = undoControl('redo', editing?.offers?.[rootId]?.redo, draft.show, names(rootId), names);
+      if (reason === null && c.step) void redoStep(rootId, c.step);
+    };
+  });
   const gate: PutOnGate = root ? putOnGate(root, closureOf) : { ok: false, why: { kind: 'gone', show: names(rootId) } };
   // The show directly around, as this screen draws it, and the step that opened this one from it.
   const outerStep = steps.at(-1) ?? null;
@@ -478,7 +527,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         if (reason === null && !draft.problem) void presses.transport({ play: !playing });
       },
       undo: () => {
-        if (reason === null && editing?.undo) void undoShow(editing.version);
+        // Ctrl Z: the step offered for the show the editor was opened for, as this render has it (decision 35).
+        const c = undoControl('undo', editing?.offers?.[rootId]?.undo, draft.show, names(rootId), names);
+        if (reason === null && c.step) void undoStep(rootId, c.step);
       },
       unchoose: () => setChosen(null),
       backOut,
@@ -497,6 +548,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       open: () => chosenCue && open(chosenCue),
     },
     saveKey,
+    redoKey,
   );
 
   const status = draft.unsaved ? W.notSaved : draft.source === 'new' ? null : W.saved;
@@ -511,7 +563,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
       <Heading className={styles.hide}>{title}</Heading>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
-      {slots.undo && createPortal(<ShowUndo editing={editing} reason={reason} />, slots.undo)}
+      {slots.undo && createPortal(<EditorUndo offers={editing?.offers?.[rootId] ?? null} root={rootId} rootName={names(rootId)} inView={draft.show} reason={reason} nameOf={names} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
           <p className={cx(text.m, styles.coolLabel)}>
@@ -590,7 +642,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                   <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
                 </Subject>
               ) : (
-                <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} />
+                <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} />
               )}
               <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
             </div>

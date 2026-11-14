@@ -365,7 +365,7 @@ export interface SaveProps {
 }
 
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
-export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
+export function ShowPanel({ draft, reason, save, discard, savedName = null }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome>; savedName?: string | null }) {
   const [asNew, setAsNew] = useState('');
   const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
@@ -405,6 +405,13 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
         <p className={cx(text.m, styles.status)} data-saved={!draft.unsaved || undefined}>
           {status}
         </p>
+        {/* A saved show whose copy here differs from its save (an undo stepped it back, FX4 T2): what it is, and what
+            Throw away returns it to. */}
+        {savedName && draft.draft && draft.unsaved && (
+          <p className={cx(text.m, styles.status)} data-saved-as>
+            {W.savedAs(savedName)}
+          </p>
+        )}
       </div>
       <div className={styles.scroll}>
         <div className={styles.block}>
@@ -464,7 +471,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
           {/* Only when there are changes to throw away (T26). */}
           {draft.draft && draft.unsaved && (
             <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void discard()}>
-              {W.discard(draft.name)}
+              {W.discard(savedName ?? draft.name)}
             </Button>
           )}
         </div>

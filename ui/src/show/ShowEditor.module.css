@@ -353,3 +353,20 @@
   top: 0;
   visibility: hidden;
 }
+
+/* The editor's Undo and Redo (FX4, T2 and T34), side by side; Redo's arrow is Undo's, mirrored. */
+.undoOne {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.redo svg {
+  transform: scaleX(-1);
+}
+
+.undoSaid {
+  color: var(--t1);
+  white-space: nowrap;
+}

@@ -60,6 +60,8 @@ export const SHOW_WORDS = {
   /** Save's button is a command (FX4, T38): "Save Harvest", "Save Harvest and Ember". */
   saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
+  /** A saved show with changes here, its own saved name and what throwing them away returns it to (FX4, T2). */
+  savedAs: (name: string) => `Saved as ${name}. Throwing the changes away puts it back as saved.`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
   copies: "This screen's copies of shows",

@@ -43,7 +43,7 @@ function keyOf(e: KeyboardEvent): Key | null {
 }
 
 /** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
-export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: RefObject<(() => void) | null> | null = null): void {
+export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: RefObject<(() => void) | null> | null = null, redo: RefObject<(() => void) | null> | null = null): void {
   const ctx = useRef(context);
   useLayoutEffect(() => {
     ctx.current = context;
@@ -65,6 +65,14 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: 
         e.preventDefault();
         e.stopPropagation();
         save?.current?.();
+        return;
+      }
+      // Its Redo (FX4, T34): Ctrl Shift Z, or Ctrl Y, the step offered to put back, as the committed render has it.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ((e.shiftKey && (e.key === 'z' || e.key === 'Z')) || (!e.shiftKey && (e.key === 'y' || e.key === 'Y')))) {
+        if (!redo?.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        redo.current();
         return;
       }
       const key = keyOf(e);

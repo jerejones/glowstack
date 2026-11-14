@@ -16,8 +16,9 @@
 //                  draft, and is refused `changed` if the library moved).
 //                  A cue's drag sends its end only (one step of the undo);
 //                  a key's step and a panel's field are one change each.
-//   show.undo      the editor's Undo (Ctrl Z there): its one list, across
-//                  every show, naming the list's version shown.
+//   show.undo      the editor's Undo (Ctrl Z there) and show.redo, its Redo:
+//                  the step the server offers for the show the editor was
+//                  opened for (decision 35), named with that show.
 //   show.discard   "Throw away the changes" of the show in view: an end of
 //                  private work, held as one (app/lock.ts, ending()),
 //                  naming the view's version; a step of the editor's undo.
@@ -123,8 +124,23 @@ function editsMoved(): void {
   unsettledNow = now;
   for (const fn of unsettledListeners) fn();
 }
+/** How many edits this screen has sent: a line said after one (an undo elsewhere) goes with the next. */
+let sentCount = 0;
+const sentListeners = new Set<() => void>();
+/** useEditsSent is that count, as a render reads it. */
+export function useEditsSent(): number {
+  return useSyncExternalStore(
+    (fn) => {
+      sentListeners.add(fn);
+      return () => sentListeners.delete(fn);
+    },
+    () => sentCount,
+  );
+}
 /** edit counts a sent edit until its answer comes, whatever it is. */
 function edit(p: Promise<Outcome>): Promise<Outcome> {
+  sentCount++;
+  for (const fn of sentListeners) fn();
   unanswered++;
   editsMoved();
   return p.finally(() => {
@@ -299,11 +315,22 @@ export function useRootPresses() {
   );
 }
 
-/** undoShow is the editor's Undo: the newest step of its one list, across every show, naming the list's version shown. */
-export function undoShow(expect: string): Promise<Outcome> {
+/**
+ * undoStep is the editor's Undo (and its Ctrl Z) on decision 35: the step the server offers for the show the editor
+ * was opened for (within), named by its id, as the offer was when the press went down. The server undoes exactly
+ * that step or refuses (changed, contains, too_many).
+ */
+export function undoStep(within: string, step: string): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // an undo can put back or take out cues and acts
-  return edit(act('show.undo', { expect }).outcome).then(heard);
+  return edit(act('show.undo', { within, step }).outcome).then(heard);
+}
+
+/** redoStep is the editor's Redo (FX4, T34): the step the server offers to put back for within, by its id. */
+export function redoStep(within: string, step: string): Promise<Outcome> {
+  if (locked()) return NOTHING;
+  abandonEverywhere();
+  return edit(act('show.redo', { within, step }).outcome).then(heard);
 }
 
 // ---- the drags: the one sender, a hook per subject ----

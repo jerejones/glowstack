@@ -4418,7 +4418,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A show as this screen draws it: its changes here, else the library's view.
       const view = (show) => page.evaluate((s) => window.glowstack.mine()?.editing?.shows?.find((v) => v.show === s) ?? window.glowstack.shows()?.shows?.find((v) => v.show === s) ?? null, show);
       const editing = () => page.evaluate(() => window.glowstack.mine()?.editing ?? null);
-      const changedFrom = (v) => page.waitForFunction((was) => (window.glowstack.mine()?.editing?.version ?? '') !== was, v);
+      // What this screen's drafts are now (each show's version): what a change, an undo or a redo moves (decision 35;
+      // the list's own version is the engine's no longer).
+      const versions = () => page.evaluate(() => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])));
+      const changedFrom = (v) => page.waitForFunction((was) => JSON.stringify((window.glowstack.mine()?.editing?.shows ?? []).map((x) => [x.show, x.version])) !== was, v);
       const rehearsal = () => page.evaluate(() => window.glowstack.mine()?.rehearsal ?? null);
 
       // Arriving: nothing is sent, the show is drawn from the library's view, and both pictures draw its rehearsal.
@@ -4504,14 +4507,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal((await view('almanac')).cues.find((c) => c.key === key).at, Math.round((was.at + 80 / pps) * 10) / 10, 'moved by what was dragged');
       // Its keys, on the cue: Right moves it a second; Ctrl Z is the editor's undo; Delete takes it out.
       from = sent.length;
-      let v = (await editing()).version;
+      let v = await versions();
       await page.locator(`[data-show-part=cue][data-cue="${key}"]`).focus();
       await page.keyboard.press('ArrowRight');
       await changedFrom(v);
-      v = (await editing()).version;
+      v = await versions();
       await page.keyboard.press('Control+z');
       await changedFrom(v);
-      v = (await editing()).version;
+      v = await versions();
       await page.locator(`[data-show-part=cue][data-cue="${key}"]`).focus();
       await page.keyboard.press('Delete');
       await changedFrom(v);
@@ -4548,7 +4551,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
         // A command that went would be named by now: the next press is answered after it, in order.
         await page.locator('[data-show-part=cue]').first().focus();
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.press('ArrowRight');
         await changedFrom(v);
         assert.deepEqual(names(from), ['show.cue.change'], 'Escape ended the drag: only the key that came after was sent');
@@ -4561,14 +4564,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const kb = await bb.getAttribute('data-cue');
         const bAt = (await view('almanac')).cues.find((x) => x.key === kb).at;
         await a.focus();
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.down('ArrowRight');
         await changedFrom(v);
         await bb.focus();
         await page.keyboard.down('ArrowRight'); // a repeat: the key is held
         await page.keyboard.down('ArrowRight');
         await page.keyboard.up('ArrowRight');
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.press('ArrowRight');
         await changedFrom(v);
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press on A and the fresh press on B; no repeat');
@@ -4579,14 +4582,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         const ka = await a.getAttribute('data-cue');
         const aAt = (await view('almanac')).cues.find((x) => x.key === ka).at;
         await a.focus();
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.down('ArrowRight');
         await changedFrom(v);
         await bb.focus();
         await a.focus();
         await page.keyboard.down('ArrowRight'); // a repeat, back on A
         await page.keyboard.up('ArrowRight');
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.press('ArrowRight');
         await changedFrom(v);
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press and the fresh one; no repeat after the keyboard came back');
@@ -4601,14 +4604,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         await c0.click();
         const strip = page.locator('[data-cue-brightness] input[type=range]');
         await strip.waitFor();
-        v = (await editing()).version;
+        v = await versions();
         await strip.focus();
         await page.keyboard.press('Shift+ArrowLeft');
         await changedFrom(v);
         assert.deepEqual(names(from), ['show.cue.change'], 'one change');
         assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.brightness], [k0, 0.9], 'of that cue, its brightness');
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 0.9);
-        v = (await editing()).version;
+        v = await versions();
         await page.keyboard.press('Control+z');
         await changedFrom(v);
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 1, 'undone on the one list');
@@ -4651,7 +4654,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const was = (await view('almanac')).cues.find((c) => c.key === k1);
         const want = Math.round(was.for > 0 ? was.for : was.end - was.at) + 2;
         from = sent.length;
-        v = (await editing()).version;
+        v = await versions();
         await lasts.fill(String(want));
         await page.keyboard.press('Tab');
         await within(page, 'Tab applied it', changedFrom(v));
@@ -4660,7 +4663,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal((await view('almanac')).cues.find((c) => c.key === k1).for, want, 'the cue has it');
         assert.equal((await view('almanac')).unsaved, true, 'and the show is changed, not saved');
         from = sent.length;
-        v = (await editing()).version;
+        v = await versions();
         await c1.click();
         await lasts.fill(String(want + 1));
         await c2.click();
@@ -4734,7 +4737,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const outerCue = page.locator('[data-show-part=cue][data-show-cue]').first();
       const outerKey = await outerCue.getAttribute('data-cue');
       const innerId = (await view('night-market')).cues.find((c) => c.key === outerKey).pattern;
-      v = (await editing())?.version ?? '';
+      v = await versions();
       await outerCue.focus();
       await page.keyboard.press('ArrowRight'); // the outer show changed: its copy
       await changedFrom(v);
@@ -4742,7 +4745,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await page.locator('[data-cue-brightness]').count(), 1, 'a show\'s cue has its brightness too (WP20b)');
       // Its block made ten seconds shorter than the show inside (its end handle, Shift for ten seconds), so the show
       // around moves on before the show inside ends (review 2, S5).
-      v = (await editing()).version;
+      v = await versions();
       await page.locator('[data-show-part=handle][data-edge=end]').focus();
       await page.keyboard.press('Shift+ArrowLeft');
       await changedFrom(v);
@@ -4776,7 +4779,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A cue of the inner show that starts after 0:00, so a step back moves it.
       const innerKey = (await view(innerId)).cues.find((c) => c.at >= 1).key;
       const innerCue = page.locator(`[data-show-part=cue][data-cue="${innerKey}"]`);
-      v = (await editing()).version;
+      v = await versions();
       await innerCue.focus();
       await page.keyboard.press('ArrowLeft'); // the inner show changed: its own copy
       await changedFrom(v);
@@ -4784,16 +4787,28 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual([sent.at(-2).body.show, sent.at(-1).body.show], ['night-market', innerId]);
       // One undo list, across both shows: the inner change, then the outer, with the keyboard inside.
       from = sent.length;
-      v = (await editing()).version;
+      v = await versions();
       await page.keyboard.press('Control+z');
       await changedFrom(v);
-      assert.equal((await editing()).undo_show, 'night-market', 'the next step back is the outer show\'s');
-      v = (await editing()).version;
-      await page.keyboard.press('Control+z');
+      assert.equal((await editing()).offers['night-market'].undo.show, 'night-market', 'the next step back offered, for the show opened, is the outer show\'s');
+      // FX4, T2: inside the show, that step of the show around says which show it changes, and pressing it says so
+      // once done, with a way to open it; the view does not change.
+      const undoBtn = page.locator('[data-editor-undo] button').first();
+      await within(page, 'the Undo naming the show around', page.waitForFunction(() => /^In Night market: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+      assert.match(await undoBtn.getAttribute('aria-label'), /^Undo in Night market, not the show in view: /, 'its spoken name in full');
+      const inInner = (await view(innerId)).version;
+      const here = page.url();
+      v = await versions();
+      await undoBtn.click();
       await changedFrom(v);
+      await within(page, 'the line saying it was undone in the show around', page.locator('[data-undo-said]', { hasText: /^Undone in Night market: .* · Open it$/ }).waitFor({ timeout: 0 }));
+      assert.equal(page.url(), here, 'the view did not change');
+      assert.equal((await view(innerId)).version, inInner, 'nor the show in view');
       assert.deepEqual(names(from), ['show.undo', 'show.undo']);
+      const { within: w, step, expect } = sent.at(-1).body;
+      assert.deepEqual([w, /^step-/.test(step), expect], ['night-market', true, undefined], 'naming the show opened and the offered step, never the old expect');
       // Changed again, inside and out; Put on waits for Save, which keeps both in one write.
-      v = (await editing()).version;
+      v = await versions();
       await innerCue.focus();
       await page.keyboard.press('ArrowLeft');
       await changedFrom(v);
@@ -4803,7 +4818,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const clear = (at) => within(page, `the trail measured again at ${at}: its current name in its bar, clear of Undo`, page.waitForFunction(() => {
         const t = document.querySelector('nav [aria-current=page]')?.getBoundingClientRect();
         const nav = document.querySelector('nav [aria-current=page]')?.closest('nav')?.getBoundingClientRect();
-        const undo = [...document.querySelectorAll('header button')].find((b) => /^Undo/.test(b.textContent ?? ''))?.getBoundingClientRect();
+        const undo = document.querySelector('[data-editor-undo]')?.getBoundingClientRect();
         return !!t && !!nav && !!undo && t.right <= nav.right + 0.5 && (t.right <= undo.left + 0.5 || t.left >= undo.right - 0.5);
       }, null, { timeout: 0 }));
       await clear('1440 px');
@@ -5014,6 +5029,76 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Open New in the show editor' }).click();
       await page.waitForURL(/\/shows\/new$/);
       await opensNew('opened from Looks');
+
+      // FX4, T2 (decision 35): an editor offers only steps of the show it was opened for or of a show inside it. A
+      // ("New") changed and saved; B, a show this session has no step of: its Undo is disabled, naming B, and Ctrl Z
+      // sends nothing; B changed: its own step offered; A opened again: A's step offered again.
+      {
+        const undoBtn = page.locator('[data-editor-undo] button').first();
+        // A sure change of a show: its own speed, in its panel (a cue may already reach the end, so a nudge can do nothing).
+        const nudge = async (show) => {
+          const v0 = await versions();
+          const speeds = page.locator('[data-panel=show]').getByRole('radio');
+          await within(page, `${show}'s panel`, speeds.first().waitFor({ timeout: 0 }));
+          const options = await speeds.evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label') ?? e.textContent, e.getAttribute('aria-checked') === 'true' || e.checked]));
+          const pick = options.findLastIndex(([label, on]) => /×$/.test(label ?? '') && !on);
+          await speeds.nth(pick).click();
+          await within(page, `${show} changed`, changedFrom(v0));
+        };
+        await nudge('A');
+        await within(page, 'A\'s Save', page.locator('[data-save] button').waitFor({ timeout: 0 }));
+        await page.locator('[data-save] button').click();
+        await within(page, 'A saved', page.waitForFunction(() => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => x.show === 'new' && x.unsaved), null, { timeout: 0 }));
+        // B: the new show, which this session has no step of (the earlier new shows were saved as shows of their own).
+        await goto(page, `${gs.url}/v2/shows/%3Anew`);
+        await within(page, 'B drawn', page.waitForSelector('[data-show-editor][data-show=":new"]', { timeout: 0 }));
+        assert.ok(await undoBtn.isDisabled(), 'B\'s Undo offers nothing of A');
+        assert.equal(await undoBtn.getAttribute('aria-label'), 'Nothing to undo in New show', 'and says so of B');
+        from = sent.length;
+        await page.keyboard.press('Control+z');
+        await page.evaluate(() => 0);
+        assert.deepEqual(names(from).filter((n) => n.startsWith('show.')), [], 'Ctrl Z sends nothing');
+        const vb = await versions();
+        await within(page, 'B\'s Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        await page.locator('[data-panel=looks] [data-look]').first().locator('button, [role=button]').first().press('Enter');
+        await within(page, 'B changed', changedFrom(vb));
+        await within(page, 'B\'s own step offered', page.waitForFunction(() => /^Undo: /.test(document.querySelector('[data-editor-undo] button')?.textContent ?? '') && !document.querySelector('[data-editor-undo] button')?.disabled, null, { timeout: 0 }));
+        await goto(page, `${gs.url}/v2/shows/new`);
+        await within(page, 'A drawn', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
+        await within(page, 'A\'s step offered again', page.waitForFunction(() => /^Undo: .*from before its last save$/.test(document.querySelector('[data-editor-undo] button')?.textContent ?? ''), null, { timeout: 0 }));
+
+        // The loop: in A, B added as a cue and taken out again; in B, A added (B now holds A). Back in A, putting B back
+        // would put B inside itself: offered, disabled, with the server's reason and a way to open B.
+        const looks = async () => {
+          if (!(await page.locator('[data-panel=looks]').count())) await page.getByRole('button', { name: 'Looks', exact: true }).click();
+          await within(page, 'the editor\'s Looks', page.locator('[data-panel=looks] [data-look]').first().waitFor({ timeout: 0 }));
+        };
+        const addShow = async (id) => {
+          await looks();
+          const v0 = await versions();
+          await page.locator(`[data-panel=looks] [data-look="${id}"] [data-try] button, [data-panel=looks] [data-look="${id}"] [data-try] [role=button]`).first().press('Enter');
+          await within(page, `${id} added as a cue`, changedFrom(v0));
+        };
+        const b = { show: 'lantern-trial', name: 'Lantern trial' }; // a saved show of this case's own, for the loop
+        const cuesOf = async (show) => (await view(show)).cues.filter((c) => c.pattern === b.show).map((c) => c.key);
+        await addShow(b.show);
+        const [held] = await cuesOf('new');
+        let v0 = await versions();
+        await page.locator(`[data-show-part=cue][data-cue="${held}"]`).focus();
+        await page.keyboard.press('Delete');
+        await within(page, 'B taken out of A', changedFrom(v0));
+        await goto(page, `${gs.url}/v2/shows/${b.show}`);
+        await within(page, 'B drawn again', page.waitForSelector(`[data-show-editor][data-show="${b.show}"] [data-cue-box]`, { timeout: 0 }));
+        await addShow('new');
+        await goto(page, `${gs.url}/v2/shows/new`);
+        await within(page, 'A drawn again', page.waitForSelector('[data-show-editor][data-show="new"] [data-cue-box]', { timeout: 0 }));
+        await within(page, 'the refused step offered, disabled', page.waitForFunction(() => document.querySelector('[data-editor-undo] button')?.disabled === true && /inside itself/.test(document.querySelector('[data-editor-undo]')?.textContent ?? '') || /inside itself/.test(document.querySelector('[data-editor-undo] [title]')?.getAttribute('title') ?? '') || /inside itself/.test(document.body.textContent ?? ''), null, { timeout: 0 }));
+        assert.ok(await undoBtn.isDisabled(), 'the loop is refused before it is pressed');
+        const openB = page.locator('[data-editor-undo]').getByRole('button', { name: `Open ${b.name}` });
+        assert.equal(await openB.count(), 1, 'and a way to open the show its reason names');
+        await openB.click();
+        await within(page, 'B opened from the refusal', page.waitForSelector(`[data-show-editor][data-show="${b.show}"]`, { timeout: 0 }));
+      }
     } finally {
       await ctx.close();
     }
