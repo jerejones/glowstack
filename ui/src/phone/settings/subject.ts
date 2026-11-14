@@ -7,26 +7,23 @@
 // own screen), two contexts:
 //
 //   a look that is on   warm: each change goes to the house as it is made
-//                       (look.change, one undo step for the visit), at
-//                       look/{id}/more and look/{id}/setting
+//                       (look.change, one undo step for the visit;
+//                       useLookEdit.ts), at look/{id}/more and
+//                       look/{id}/setting
 //   a try-on's look     cool: each change goes to this screen's try-on only
-//                       (tryon.change), nothing reaches the house until Put
-//                       on, at try/more?item= and try/setting?item=
+//                       (tryon.change; useTryScreen.ts), nothing reaches the
+//                       house until Put on, at try/more?item= and
+//                       try/setting?item=
+//
+// Each hook names its own command where it presses it (decision 27's
+// source rule: a command is never chosen by a value); this says where the
+// screens are.
 //
 // Pure, so node --test runs it (subject.test.ts).
 
 import { pathTo } from '../../app/routes.ts';
-import type { Values } from './lookSender.ts';
 
 export type Subject = { kind: 'look'; id: string } | { kind: 'try'; item: string };
-
-/** The command a change of settings is, in a subject's context. */
-export type Change = { name: 'look.change'; args: { look: string; settings: Values } } | { name: 'tryon.change'; args: { item: string; settings: Values } };
-
-/** changeOf is the command that sets values on the subject: the house's look, or the try-on's item, and nothing else. */
-export function changeOf(s: Subject, settings: Values): Change {
-  return s.kind === 'look' ? { name: 'look.change', args: { look: s.id, settings } } : { name: 'tryon.change', args: { item: s.item, settings } };
-}
 
 /** Where a subject's screens are: More settings, a setting's own screen (a band's color with band), and where More settings closes to. */
 export interface Places {

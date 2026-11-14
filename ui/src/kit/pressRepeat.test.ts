@@ -48,8 +48,13 @@ function button() {
   const clock = fakeClock();
   let permits = 0;
   const steps: number[] = [];
-  const m = createPressRepeat<number>((p) => steps.push(p), () => ++permits, clock);
-  return { m, clock, steps };
+  // The endings from outside the button (the window blurred), as the owner's watchEnds delivers them.
+  let abandon: (() => void) | null = null;
+  const m = createPressRepeat<number>((p) => steps.push(p), () => ++permits, clock, (fn) => {
+    abandon = fn;
+    return () => void (abandon = null);
+  });
+  return { m, clock, steps, blur: () => abandon?.(), listening: () => abandon !== null };
 }
 
 test('the design\'s figures: a hold is claimed at 450 ms, and repeats every 80 ms', () => {
@@ -155,4 +160,56 @@ test('every step carries the permit of the press it belongs to, taken when that 
   m.pressEnd();
   m.press();
   assert.deepEqual(steps, [1, 1, 2], 'the hold\'s steps are press 1\'s, the tap press 2\'s');
+});
+
+// WP6 review 3, R3-M3: a press and its hold are a gesture, and stop on every ending the owner knows.
+test('a hold established with the mouse stops when the window blurs, and steps nothing more until a fresh press', () => {
+  const { m, clock, steps, blur, listening } = button();
+  m.pressStart('mouse'); // steps at once
+  clock.run(HOLD_MS + REPEAT_MS); // the hold is claimed and repeats
+  const before = steps.length;
+  assert.ok(before >= 2);
+  blur();
+  clock.run(10 * REPEAT_MS);
+  assert.equal(steps.length, before, 'no step after the blur');
+  assert.equal(clock.pending, 0);
+  assert.equal(listening(), false, 'nothing left listening');
+  m.pressEnd(); // React Aria's press end, late
+  m.press();
+  assert.equal(steps.length, before, 'nor from the press ending late');
+  m.pressStart('mouse');
+  assert.equal(steps.length, before + 1, 'a fresh press steps again');
+});
+
+test('a finger down but not yet holding: the window blurs before the hold; neither the hold nor the lift steps', () => {
+  const { m, clock, steps, blur } = button();
+  m.pressStart('touch');
+  clock.run(HOLD_MS / 2);
+  blur();
+  clock.run(HOLD_MS * 2);
+  m.pressEnd();
+  m.press(); // the tap's press, after the blur
+  assert.deepEqual(steps, []);
+});
+
+test('the control made inert (the link lost, Undo\'s question) mid-hold stops it, and the press\'s permit is void', () => {
+  const { m, clock, steps } = button();
+  m.pressStart('mouse');
+  clock.run(HOLD_MS);
+  const before = steps.length;
+  m.disabled();
+  clock.run(10 * REPEAT_MS);
+  m.press();
+  assert.equal(steps.length, before);
+  assert.equal(m.permit, null);
+});
+
+test('an ordinary hold still repeats until its own press end, and stops listening then', () => {
+  const { m, clock, steps, listening } = button();
+  m.pressStart('mouse');
+  assert.equal(listening(), true);
+  clock.run(HOLD_MS + 3 * REPEAT_MS);
+  m.pressEnd();
+  assert.equal(listening(), false);
+  assert.equal(steps.length, 5, 'the press, the hold, three repeats');
 });

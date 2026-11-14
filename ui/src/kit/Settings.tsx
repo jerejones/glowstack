@@ -36,6 +36,7 @@ import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
 import { useHeldValue } from './useHeldValue.ts';
+import { watchEnds } from './gesture.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
 import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
@@ -170,7 +171,14 @@ function usePressRepeat(step: (report: Report) => void, disabled: boolean, take:
   const latest = useRef(step);
   latest.current = step;
   const machine = useRef<PressRepeat<Report> | null>(null);
-  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) });
+  machine.current ??= createPressRepeat<Report>(
+    (r) => latest.current(r),
+    take,
+    { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
+    // The owner's endings from outside the button (gesture.ts): the window blurred, at once. The
+    // press's own pointer endings are React Aria's press end.
+    (abandon) => watchEnds({ doc: document, win: window, later: (fn) => setTimeout(fn, 0), pointer: false }, abandon),
+  );
   const m = machine.current;
   useEffect(() => () => m.disabled(), [m]);
   useEffect(() => {

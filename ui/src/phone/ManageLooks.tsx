@@ -353,7 +353,8 @@ function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restore'; loo
   const go = () => {
     setBusy(true);
     setError(null);
-    void act(kind === 'delete' ? 'looks.delete' : 'looks.restore', { look: look.id }).outcome.then((out) => {
+    const sent = kind === 'delete' ? act('looks.delete', { look: look.id }) : act('looks.restore', { look: look.id });
+    void sent.outcome.then((out) => {
       setBusy(false);
       const why = said(out);
       if (why) setError(why);

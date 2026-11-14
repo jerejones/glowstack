@@ -8,22 +8,22 @@
 //   - One undo step per visit: every change made on the look's settings
 //     screens, from the first until the screen leaves them, shares one
 //     group (plan 3.2, "Undo groups"; visit.ts).
-//   - One command in flight per setting, the newest waiting (commands.ts's
-//     newest); pacing, ends, abandoned gestures and leaving are
-//     lookSender.ts's, tested there.
+//   - It sends through the one sender (api/sender.ts, decision 27): one
+//     command in flight per setting, the newest waiting; pacing, ends,
+//     abandoned gestures and leaving are the sender's, tested there.
 //   - It holds no copy of the house's values: `values` is the house's. A
 //     control shows its own gesture's value only while that gesture is in
 //     progress (kit/gesture.ts). A refused or unconfirmed change leaves a
 //     line saying why at the control that made it.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { newest, type Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/commands.ts';
 import type { Phase } from '../../kit/gesture.ts';
 import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
-import { createLookSender, type LookSender, type Values } from './lookSender.ts';
+import { createSender, type Sender, type Values } from '../../api/sender.ts';
 
 
 export interface LookEdit {
@@ -48,9 +48,9 @@ export function useLookEdit(id: string): LookEdit {
   // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
   const group = useMemo(() => visitGroup(id), [id]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const sender = useRef<LookSender | null>(null);
+  const sender = useRef<Sender | null>(null);
 
-  // Leaving: the steps of a gesture not yet sent are retired; an end let go of still goes (lookSender.ts).
+  // Leaving: the steps of a gesture not yet sent are retired; an end let go of still goes (api/sender.ts).
   useEffect(() => () => sender.current?.leave(), []);
 
   const done = (key: string, out: Outcome) => {
@@ -65,12 +65,7 @@ export function useLookEdit(id: string): LookEdit {
 
   const set = (values: Values, phase: Phase) => {
     if (!look && phase !== 'cancel') return;
-    sender.current ??= createLookSender((key) =>
-      newest(
-        (vals: Values) => press('look.change', { look: id, settings: vals }, { group }),
-        (_vals, out) => done(key, out),
-      ),
-    );
+    sender.current ??= createSender((vals) => press('look.change', { look: id, settings: vals }, { group }), { outcome: (key, _vals, out) => done(key, out) });
     sender.current.set(values, phase);
   };
 

@@ -35,13 +35,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
 import { Reasoned } from '../kit/control.tsx';
-import { newest, type Pressed } from '../api/commands.ts';
 import { useLink } from '../api/connection.ts';
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { restColors } from '../api/thumbs.ts';
 import type { LookRef, TryOnLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
+import { useLive } from '../app/useLive.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import { closeTo, navigate } from '../app/router.ts';
@@ -228,53 +228,34 @@ function PartLine({ error }: { error: string | null }) {
   );
 }
 
-/** useBrightness is the brightness strip's value and its sender: the person's value while unsettled, the server's after. */
-function useBrightness(look: TryOnLook | null): { value: number; set: (v: number) => void } {
-  const item = look?.item;
-  const [local, setLocal] = useState<number | null>(null);
-  const last = useRef<number | null>(null);
-  const sender = useRef<((v: number) => void) | null>(null);
-  useEffect(() => {
-    sender.current = item
-      ? newest(
-          (v: number): Pressed => {
-            const p = pressAct('tryon.change', { item, settings: { brightness: v / 100 } });
-            return {
-              id: p.id,
-              // The next value waits until this one is resolved, a lost answer by the state.
-              fire: () => {
-                const s = p.fire();
-                return { id: s.id, outcome: track(partOf('bright', item), s.outcome) };
-              },
-            };
-          },
-          (v) => {
-            // The newest value settled, done or not: the strip shows the server's value again.
-            if (v === last.current) {
-              last.current = null;
-              setLocal(null);
-            }
-          },
-        )
-      : null;
-    setLocal(null);
-    last.current = null;
-  }, [item]);
-  return {
-    value: local ?? Math.round((look?.brightness ?? 1) * 100),
-    set: (v) => {
-      // The common path: anything else unresolved about the try-on, and nothing is sent.
-      const why = lockedFor();
-      if (why) {
-        if (item) refuse(partOf('bright', item), WORDS.notChanged(why));
-        return;
-      }
-      forget();
-      last.current = v;
-      setLocal(v);
-      sender.current?.(v);
+/**
+ * useBrightness is the brightness strip's value and its gesture, on the one path (app/useLive.ts,
+ * decision 27): the person's value while unsettled, the server's after. A change while the try-on
+ * is locked (a Put on unanswered) is not sent, and the line says why.
+ */
+function useBrightness(look: TryOnLook | null, locked: boolean) {
+  const item = look?.item ?? '';
+  return useLive(
+    Math.round((look?.brightness ?? 1) * 100),
+    (v) => {
+      const p = pressAct('tryon.change', { item, settings: { brightness: v / 100 } });
+      // Its answer is the sentence's part line (edits.ts), a lost answer by the state; Put on and Save wait for it.
+      return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(partOf('bright', item), s.outcome) }; } };
     },
-  };
+    {
+      inert: locked || !item,
+      // The common path: anything else unresolved about the try-on, and nothing is sent.
+      allow: () => {
+        const why = lockedFor();
+        if (why) {
+          refuse(partOf('bright', item), WORDS.notChanged(why));
+          return false;
+        }
+        forget();
+        return true;
+      },
+    },
+  );
 }
 
 /**
@@ -290,7 +271,7 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
   const said = useEdits(); // this sentence's parts: their changes, and the answers that were not done
   const lock = useLock();
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
-  const bright = useBrightness(look);
+  const bright = useBrightness(look, lock !== null);
   const [saving, setSaving] = useState<'new' | 'replace' | null>(null);
   const item = look.item;
   const where = placeLine(look.place, { places: site?.places ?? null });
@@ -354,7 +335,7 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sAt}</span>
           <span className={styles.strip} data-part="bright" data-value={bright.value}>
-            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={lock} reasonElsewhere onChange={bright.set} />
+            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={lock} reasonElsewhere onChange={bright.set} onChangeEnd={bright.end} onChangeCancel={bright.cancel} />
           </span>
           <PartLine error={said.error(partOf('bright', item))} />
         </div>

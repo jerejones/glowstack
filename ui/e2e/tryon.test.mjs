@@ -806,7 +806,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   });
 
   // WP5's settings screens of a look that is on, on a phone, once: the screens wire what unit tests hold
-  // (kit/gesture.ts, phone/settings/lookSender.ts and visit.ts, kit/settings.ts, kit/seeThrough.ts) and
+  // (kit/gesture.ts, api/sender.ts, phone/settings/visit.ts, kit/settings.ts, kit/seeThrough.ts) and
   // what /kit's reads show of each control (kit.test.mjs, settingKinds), to the house: the site document
   // refused and Try again (review 1, S2); the house's value shown, a key's step sent, a change from
   // elsewhere shown, a refusal said at its control with the house's value (review 2, R1); Color's swatch on
@@ -881,7 +881,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.unroute('**/do/look.change');
       // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
       // step's reply is held; the pacer hands the next to the queue; the window blurs. The strip shows
-      // the house's value, and when the held reply comes nothing more is sent (lookSender.test.ts holds
+      // the house's value, and when the held reply comes nothing more is sent (sender.test.ts holds
       // the rule, with the real queue; this is the screen wiring it).
       const posts = [];
       const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);
@@ -901,7 +901,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.move(b.x + b.width * 0.75, y, { steps: 3 });
         await page.clock.runFor(100); // the pacer hands the last step on: it waits behind the first
         await page.evaluate(() => dispatchEvent(new Event('blur')));
-        await page.clock.runFor(1); // the blur is judged a turn later: the gesture lapses
+        await page.clock.runFor(1); // the blur ends the gesture at once (decision 27); the clock moved on anyway
         await until(async () => /^40 percent/.test(await says()), "the abandoned drag shows the house's value");
         await page.mouse.up();
         assert.equal(posts.length, 1, 'only the first step was sent');
@@ -1117,6 +1117,151 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(cancelled, [], 'a cancelled touch sends nothing, on Adjust or on Eyes up');
       assert.equal((await layer(sparkle)).params.decay, '2 s', 'the house keeps its decay');
 
+      // One owner and one queue (decision 27; review 3). Each read holds the first command's reply, makes a
+      // second value wait behind it, ends the gesture another way, then answers: nothing more is sent. The
+      // page records each command as its fetch is called, so a send is seen in the task that makes it, and
+      // counts each reply handled with a MessageChannel tick, which the paused clock does not hold, so every
+      // promise of the reply has run when it counts.
+      await page.addInitScript(() => {
+        const rec = (window.__sent = { posts: [], answered: 0 });
+        const f = window.fetch;
+        window.fetch = (u, o) => {
+          if (/\/do\//.test(String(u))) rec.posts.push(String(u).replace(/.*\/do\//, '') + ' ' + o?.body);
+          return f(u, o);
+        };
+        const json = Response.prototype.json;
+        Response.prototype.json = function () {
+          const r = json.call(this);
+          if (/\/do\//.test(this.url)) void r.finally(() => { const c = new MessageChannel(); c.port1.onmessage = () => rec.answered++; c.port2.postMessage(0); });
+          return r;
+        };
+      });
+      const sent = () => page.evaluate(() => window.__sent.posts.filter((b) => b.startsWith('look.change ')).map((b) => JSON.parse(b.slice(12)).settings));
+      const answeredCount = () => page.evaluate(() => window.__sent.answered);
+      /** hold holds the next look.change's reply until release() answers it, as the server answered. */
+      const hold = async () => {
+        let release;
+        let ok;
+        const got = new Promise((r) => (ok = r));
+        await page.route('**/do/look.change', async (r) => {
+          const response = await r.fetch();
+          release = () => r.fulfill({ response });
+          ok();
+        }, { times: 1 });
+        return {
+          got,
+          answer: async () => {
+            const was = await answeredCount();
+            await release();
+            await until(async () => (await answeredCount()) > was, 'the held reply handled');
+          },
+        };
+      };
+
+      // The wheel (R3-M1): a mouse drag, a second color waiting, then a system cancel; the reply comes before
+      // anything else can run. The owner hears the cancel in its own task: the waiting color is never sent.
+      const { id: hue } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+      await goto(page, `${gs.url}/v2/look/${hue}/setting?name=color`);
+      const wheel = page.getByRole('slider', { name: 'Color wheel' });
+      await wheel.waitFor();
+      await wheel.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const disc = await wheel.locator('..').boundingBox();
+      const wy = disc.y + disc.height / 2;
+      await paused(page, async () => {
+        const first = await hold();
+        await page.mouse.move(disc.x + disc.width * 0.2, wy);
+        await page.mouse.down();
+        for (const f of [0.3, 0.4, 0.5]) await page.mouse.move(disc.x + disc.width * f, wy);
+        await first.got;
+        await page.clock.runFor(40);
+        await page.mouse.move(disc.x + disc.width * 0.75, wy);
+        await page.clock.runFor(40); // the pacer hands the second color on: it waits behind the first
+        assert.equal((await sent()).length, 1, 'one color sent, the next waiting');
+        await wheel.locator('..').dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse', bubbles: true });
+        await first.answer();
+        assert.equal((await sent()).length, 1, 'the wheel: the color waiting when the system cancelled is never sent');
+        await page.mouse.up();
+      }, { live: true });
+
+      // Leaving Tonight mid-drag (R3-M2): a card's brightness dragged by a finger that stays down, the first
+      // step in flight and the next waiting; a link to another screen (a card's arrow, to Adjust). Nothing is
+      // sent on the next screen.
+      await goto(page, `${gs.url}/v2/`);
+      const card = page.getByRole('slider', { name: /^Brightness of/ }).first();
+      await card.waitFor();
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const cb = await card.boundingBox();
+      const cdp = await ctx.newCDPSession(page);
+      const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      const cy = cb.y + cb.height / 2;
+      await paused(page, async () => {
+        const first = await hold();
+        await finger('touchStart', cb.x + cb.width * 0.2, cy);
+        for (const f of [0.25, 0.3, 0.35]) await finger('touchMove', cb.x + cb.width * f, cy);
+        await first.got;
+        await page.clock.runFor(40);
+        await finger('touchMove', cb.x + cb.width * 0.7, cy);
+        await page.clock.runFor(40);
+        assert.equal((await sent()).length, 1, 'one step sent, the next waiting');
+        await page.locator('a[href*="/v2/look/"]').first().click({ force: true });
+        await page.waitForURL(/\/v2\/look\/[^/]+$/);
+        await first.answer();
+        assert.equal((await sent()).length, 1, 'Tonight left: the step waiting is never sent on the next screen');
+        await finger('touchCancel');
+      }, { live: true });
+      await cdp.detach();
+      await page.getByRole('button', { name: /^Eyes up:/ }).waitFor();
+
+      // Tonight's swipe abandoned (review 4, R4-M1; the review's own probe): a real touch on a card's title
+      // goes left past the take-off threshold and stays down; the window blurs; the finger lifts. The swipe
+      // was void at the blur: nothing is sent, and the look stays on.
+      const { id: swiped } = await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } });
+      await goto(page, `${gs.url}/v2/`);
+      const swipeCard = page.locator(`li[data-look="${swiped}"]`);
+      await swipeCard.waitFor();
+      await swipeCard.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const title = await swipeCard.getByText('Solid', { exact: true }).first().boundingBox();
+      const sb = await swipeCard.boundingBox();
+      const sy = title.y + title.height / 2;
+      const firstOwn = await swipeCard.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left)), sy);
+      const sx = Math.min(sb.x + sb.width - 90, firstOwn - 16);
+      const swipeCdp = await ctx.newCDPSession(page);
+      const swipeTouch = (type, x) => swipeCdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: sy, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      const takeOffs = () => page.evaluate(() => window.__sent.posts.filter((b) => b.startsWith('look.take_off ')).length);
+      await swipeTouch('touchStart', sx);
+      for (let i = 1; i <= 8; i++) await swipeTouch('touchMove', sx + (sb.x + 30 - sx) * (i / 8));
+      assert.equal(await swipeCard.locator('[data-swiping]').count(), 1, 'the card is drawn aside: the swipe is under way');
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await swipeTouch('touchEnd');
+      await swipeCdp.detach();
+      assert.equal(await takeOffs(), 0, 'a swipe abandoned by the blur takes nothing off at its lift');
+      assert.ok((await layers()).some((l) => l.id === swiped), 'the look stays on');
+
+      // A stepper held through a window blur (R3-M3), on the paused clock: the first step taken and answered,
+      // the window blurs, the hold's time passes: no further step.
+      const { id: striped } = await api('POST', '/api/v1/layers', { effect: 'bands', target: 'porch', params: { bands: [{ color: '#ff0000', width: '20 px' }, { color: '#00ff00', width: '20 px' }] } });
+      await goto(page, `${gs.url}/v2/look/${striped}/setting?name=bands`);
+      await page.getByRole('button', { name: /Red/ }).first().click();
+      const more = page.getByRole('button', { name: /One more/ }).first();
+      await more.waitFor();
+      await more.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await live(page);
+      const mb = await more.boundingBox();
+      await paused(page, async () => {
+        const was = await answeredCount();
+        await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+        await page.mouse.down(); // a mouse steps at once
+        await until(async () => (await answeredCount()) > was, 'the first step answered');
+        const before = (await sent()).length;
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await page.clock.runFor(451); // past the hold's 450 ms
+        assert.equal((await sent()).length, before, 'no step after the window blurred');
+        await page.mouse.up();
+      }, { live: true });
+
       // The site document refused (S2), a look not on, and "Try it on this screen first".
       await page.route('**/api/ui/v1/site*', (r) => r.fulfill({ status: 503, body: 'down' }));
       await goto(page, `${gs.url}/v2/look/${eyes}`);
@@ -1127,13 +1272,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.unroute('**/api/ui/v1/site*');
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByText('Right is forward').waitFor();
-      // The page's own fetch of the site document (Adjust asks for it whether or not the look is on) is
-      // answered before the next full load, which would otherwise cut it off.
-      const siteRead = page.waitForResponse((r) => /\/api\/ui\/v1\/site(\?|$)/.test(r.url()));
       await goto(page, `${gs.url}/v2/look/no-such-look/time`);
       await page.locator('main h1', { hasText: 'That look is no longer on' }).waitFor();
       assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over a look not on');
-      await (await siteRead).finished();
       await goto(page, `${gs.url}/v2/look/${solid}`);
       await onAdjust(solid);
       await page.getByRole('button', { name: /^More for/ }).click();

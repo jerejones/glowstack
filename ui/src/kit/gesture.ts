@@ -18,8 +18,9 @@
 //            finished with the gesture (finish(true))
 //   cancel   the caller abandons it
 //   lapse    the gesture ended without the control ending it: a pointer
-//            let go anywhere (its capture lost, released outside), the
-//            window blurred, the link closed or the control went inert,
+//            let go anywhere (its capture lost, released outside; judged
+//            a turn later), a pointer the system cancelled or the window
+//            blurred (at once), the link closed or the control went inert,
 //            the control unmounted
 //
 // cancel and lapse send the gesture's value once with 'cancel': the
@@ -122,21 +123,31 @@ export interface EndSources {
 
 /**
  * watchEnds hears, while a gesture is in progress, the routes that end it
- * without the control: a pointer let go anywhere, and the window blurred.
- * Each is judged a turn later, after the control's own handlers have run,
- * so an ordinary release has already ended the gesture and lapse finds
- * nothing to do. It returns the way to stop listening.
+ * without the control (decision 27):
+ *
+ *   - a pointer let go anywhere (pointerup) is judged a turn later, after
+ *     the control's own handlers have run, so an ordinary release has
+ *     already ended the gesture, and its end is sent, and lapse finds
+ *     nothing to do;
+ *   - a pointer the system cancelled (pointercancel) and the window
+ *     blurred end it at once, in the same task as the event: nothing the
+ *     gesture left waiting can be sent after it, whatever answer arrives
+ *     next (WP6 review 3, R3-M1). A cancel is never an end, so there is
+ *     no end handler to wait for.
+ *
+ * It returns the way to stop listening.
  */
 export function watchEnds(s: EndSources, lapse: () => void): () => void {
   const late = () => s.later(lapse);
+  const now = () => lapse();
   if (s.pointer) {
     s.doc.addEventListener('pointerup', late, true);
-    s.doc.addEventListener('pointercancel', late, true);
+    s.doc.addEventListener('pointercancel', now, true);
   }
-  s.win.addEventListener('blur', late);
+  s.win.addEventListener('blur', now);
   return () => {
     s.doc.removeEventListener('pointerup', late, true);
-    s.doc.removeEventListener('pointercancel', late, true);
-    s.win.removeEventListener('blur', late);
+    s.doc.removeEventListener('pointercancel', now, true);
+    s.win.removeEventListener('blur', now);
   };
 }

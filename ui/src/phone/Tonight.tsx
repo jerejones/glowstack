@@ -21,7 +21,9 @@
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { later } from './later.ts';
 import { useLink } from '../api/connection.ts';
-import { act, useUndo } from '../api/client.ts';
+import { pressAct, useUndo } from '../api/client.ts';
+import { createSender, type Sender } from '../api/sender.ts';
+import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
@@ -35,6 +37,7 @@ import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
+import { useHeldValue } from '../kit/useHeldValue.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
@@ -118,6 +121,20 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
   const [dx, setDx] = useState(0);
   const at = useRef<Swipe>(null);
   const { inert, report, guard } = useGated({ changesLights: true });
+  // The swipe is a gesture under the one owner (decision 27; WP6 review 4, R4-M1), release-only: it
+  // shows the card drawn aside and sends nothing until the finger lifts past the threshold. Every
+  // other ending (a system cancel, the window blurred, the link lost or the card inert, the card
+  // gone) reaches it at once through the owner, which drops the swipe; a later lift does nothing.
+  const swipe = useHeldValue<boolean>(false, {
+    release: true,
+    inert,
+    send: (away, phase) => {
+      if (phase === 'cancel') {
+        at.current = null;
+        setDx(0);
+      } else if (phase && away) report(onAway)();
+    },
+  });
   // Inert while a swipe is under way: it is over, and nothing comes of it.
   useEffect(() => {
     at.current = swipeInert(at.current, inert);
@@ -137,17 +154,22 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
           const m = move(at.current, e.pointerId, e.clientX, e.clientY);
           at.current = m.swipe;
           if (m.began) e.currentTarget.setPointerCapture(e.pointerId);
-          if (m.swipe?.on) setDx(m.dx);
+          if (m.swipe?.on) {
+            setDx(m.dx);
+            swipe.move(false); // the gesture is under way: nothing is sent yet
+          }
         }}
         onPointerUp={(e: PointerEvent<HTMLElement>) => {
           const away = lift(at.current, e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
           at.current = null;
           setDx(0);
-          if (away) report(onAway)();
+          // Only a swipe still under way ends: one the owner dropped is over, and its lift does nothing.
+          if (swipe.active) swipe.end(away);
         }}
         onPointerCancel={() => {
           at.current = null;
           setDx(0);
+          swipe.cancel();
         }}
       >
         {dx < 0 && (
@@ -421,6 +443,23 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
       n.delete(id);
       return n;
     });
+  // Each look's take-off goes through the one sender (decision 27), in a queue of its own (its key is
+  // the look's id): the swipe's, at the end of its gesture, and the menu's or the line's button, a
+  // completed press, alike. Its answer is settled as act's is.
+  const started = useRef(new Map<string, number>());
+  const settle = (id: string, out: Outcome) => {
+    const at = started.current.get(id) ?? Date.now();
+    started.current.delete(id);
+    if (out.kind === 'done') {
+      setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
+      return;
+    }
+    drop(id);
+    const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
+    setErrors((m) => new Map(m).set(id, words));
+  };
+  const sender = useRef<Sender | null>(null);
+  sender.current ??= createSender((v, id) => pressAct('look.take_off', { look: id }), { outcome: (id, _v, out) => settle(id, out) });
   const takeOff = (id: string) => {
     // Built from the card pressed: its look, and nothing read later.
     const all = looksRef.current ?? [];
@@ -433,17 +472,8 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
       return n;
     });
     setLeaving((m) => new Map(m).set(id, { look, index }));
-    const at = Date.now();
-    const sent = act('look.take_off', { look: id });
-    void sent.outcome.then((out) => {
-      if (out.kind === 'done') {
-        setTimeout(() => drop(id), Math.max(0, collapseMs() - (Date.now() - at)));
-        return;
-      }
-      drop(id);
-      const words = out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'unconfirmed' ? WORDS.takeOffUnconfirmed : RESTARTED_PENDING;
-      setErrors((m) => new Map(m).set(id, words));
-    });
+    started.current.set(id, Date.now());
+    sender.current?.set({ [id]: true }, true);
   };
   return { leaving, errors, takeOff };
 }

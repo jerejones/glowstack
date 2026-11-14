@@ -259,7 +259,7 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>The large strip, and a dimmer’s</h3>
         <p className={text.m}>Adjust’s strip is 44 px tall with the number large. A dimmer has no look behind it, so its strip is warm white. The bolt says the power supply is holding the lights back.</p>
-        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={heard(setBig)} onChangeEnd={heard((v) => setEnded(`Let go at ${v}%.`))} />
+        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={heard(setBig)} onChangeEnd={heard((v) => setEnded(`Let go at ${v}%.`))} onChangeCancel={heard(() => setEnded('Taken by the system: nothing set.'))} />
         <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={heard(setDimmer)} />
         <p className={text.m} aria-live="polite">
           {ended ?? 'Each strip reports every movement as it is dragged, and once more when it is let go.'}
@@ -768,6 +768,8 @@ function Sheets() {
                 setMoved((n) => n + 1);
               })}
               onChangeEnd={heard(() => setLetGo((n) => n + 1))}
+              // /kit keeps no value of its own: an abandoned drag has nothing to drop.
+              onChangeCancel={heard(() => undefined)}
             />
             <BrightnessStrip
               label="Brightness of Hearth glow, in the sheet"
@@ -780,6 +782,8 @@ function Sheets() {
                 setMoved((n) => n + 1);
               })}
               onChangeEnd={heard(() => setLetGo((n) => n + 1))}
+              // /kit keeps no value of its own: an abandoned drag has nothing to drop.
+              onChangeCancel={heard(() => undefined)}
             />
             <Stepper
               label="Band width, in the sheet"

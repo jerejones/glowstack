@@ -218,7 +218,7 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
   return (
     <div className={styles.stack}>
       <p className={cx(text.h, styles.name)}>{row.label}</p>
-      <Dial label={row.label} value={gesture.value} zero={zero} onChange={gesture.move} onChangeEnd={gesture.end} {...g} />
+      <Dial label={row.label} value={gesture.value} zero={zero} onChange={gesture.move} onChangeEnd={gesture.end} onChangeCancel={gesture.cancel} {...g} />
     </div>
   );
 }

@@ -4,13 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeOf, placesOf } from './subject.ts';
-
-test('a change goes to the house for a look that is on, to the try-on for a try-on\'s look, and nowhere else', () => {
-  const v = { color: '#00ff00' };
-  assert.deepEqual(changeOf({ kind: 'look', id: 'busy-01' }, v), { name: 'look.change', args: { look: 'busy-01', settings: v } });
-  assert.deepEqual(changeOf({ kind: 'try', item: 'n3' }, v), { name: 'tryon.change', args: { item: 'n3', settings: v } });
-});
+import { placesOf } from './subject.ts';
 
 test('each context has its own screens, and a band its own color screen', () => {
   const look = placesOf({ kind: 'look', id: 'busy-01' });

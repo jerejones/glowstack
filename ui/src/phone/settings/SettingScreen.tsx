@@ -87,7 +87,7 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
     case 'color': {
       body = (
         <HeldValue server={v.kind === 'text' ? v.value : DARK} send={set}>
-          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
+          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
         </HeldValue>
       );
       break;
@@ -102,7 +102,7 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
       if (bandAt !== null && bands[bandAt]) {
         body = (
           <HeldValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
-            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} {...common} />}
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
           </HeldValue>
         );
         break;
@@ -115,6 +115,7 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
               widths={widths}
               perMeter={perMeter}
               onChange={(b, end) => (end ? h.end(b) : h.move(b))}
+              onChangeCancel={h.cancel}
               onRecolor={(i) => navigate(at.setting(name, i))}
               {...common}
             />
@@ -168,6 +169,7 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
                 opacity={h.value.opacity}
                 reading={d.reading(prefix)}
                 onChange={(w, end) => (end ? h.end(w) : h.move(w))}
+                onChangeCancel={h.cancel}
                 {...common}
               />
             )}

@@ -359,10 +359,13 @@ func TestALateCalibrationCommandChangesNothing(t *testing.T) {
 	u := r.uiOf()
 	file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
 	sc := r.screen("")
+	// The session on the test's clock from the start: the flash a confirm sets would otherwise end by
+	// itself, on the real clock, part way through the loop below on a loaded machine (the layer turned
+	// from flash to ruler with no command), and the loop asks only what a late command changes.
+	r.cal().SetClock(clock.NewManual(time.Now()))
 	sc.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
 	sc.do("cal.confirm", "", nil).must(t) // a step to undo
 	sc.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
-	r.cal().SetClock(clock.NewManual(time.Now()))
 	state := func() string {
 		b, _ := json.Marshal(r.cal().State())
 		f, _ := os.ReadFile(file)

@@ -5,16 +5,18 @@
 // What a try-on's settings screens read (WP7 review 1, N1): the same as a
 // look that is on (useLookScreen.ts), for one sentence of this screen's
 // try-on. Its values are the try-on's (mine), and a change goes to the
-// try-on alone, with tryon.change (subject.ts): nothing reaches the house
-// until Put on. Sending is the same sender as a look that is on
-// (lookSender.ts: paced, one in flight, the newest waiting, ends and
-// abandoned gestures); each change is tracked with the sentence's others
+// try-on alone, with tryon.change: nothing reaches the house until Put on.
+// It sends through the one sender (api/sender.ts, decision 27: paced, one in
+// flight per setting, the newest waiting, ends, abandoned gestures and
+// leaving), as a look that is on does (useLookEdit.ts); each change is
+// tracked with the sentence's others
 // (edits.ts), so Put on waits while one is unanswered and names the
 // version that holds it (decision 19), and none is sent while Put on is.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { newest, type Outcome } from '../../api/commands.ts';
+import type { Outcome } from '../../api/commands.ts';
 import { pressAct } from '../../api/client.ts';
+import { createSender, type Sender, type Values } from '../../api/sender.ts';
 import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
 import type { Phase } from '../../kit/gesture.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
@@ -22,8 +24,6 @@ import { lockedFor } from '../lock.ts';
 import { forget, useShownTryOn } from '../putting.ts';
 import { refuse, track } from '../edits.ts';
 import { WORDS } from '../tryWords.ts';
-import { createLookSender, type LookSender, type Values } from './lookSender.ts';
-import { changeOf } from './subject.ts';
 import { useSiteDoc } from './useLookScreen.ts';
 
 /** A try-on's look as its settings screens read it. */
@@ -64,7 +64,7 @@ export function useTryScreen(named: string | undefined): TryScreen {
   const item = tried?.item ?? named ?? '';
   const { site, siteFailed, retry } = useSiteDoc();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const sender = useRef<LookSender | null>(null);
+  const sender = useRef<Sender | null>(null);
   useEffect(() => () => sender.current?.leave(), []);
 
   const done = (key: string, out: Outcome) =>
@@ -78,28 +78,22 @@ export function useTryScreen(named: string | undefined): TryScreen {
 
   const set = (values: Values, phase: Phase) => {
     if (!tried && phase !== 'cancel') return;
-    // Put on is unanswered: the sentence holds still, and nothing is sent (lock.ts).
-    const why = lockedFor();
-    if (why && phase !== 'cancel') {
+    // Put on is unanswered: the sentence holds still. The gesture is abandoned ('cancel'): nothing of it is sent,
+    // and a step already waiting is retired (lock.ts).
+    const why = phase === 'cancel' ? null : lockedFor();
+    if (why) {
       refuse(settingsPart(item), WORDS.notChanged(why));
       setErrors((e) => ({ ...e, [Object.keys(values).sort().join('+')]: WORDS.notChanged(why) }));
-      return;
-    }
-    forget();
-    sender.current ??= createLookSender((key) =>
-      newest(
-        (vals: Values) => {
-          const c = changeOf({ kind: 'try', item }, vals);
-          const p = pressAct(c.name, c.args);
-          return { id: p.id, fire: () => {
-            const s = p.fire();
-            return { id: s.id, outcome: track(settingsPart(item), s.outcome) };
-          } };
-        },
-        (_vals, out) => done(key, out),
-      ),
+    } else if (phase !== 'cancel') forget();
+    sender.current ??= createSender(
+      (vals) => {
+        // To this screen's try-on alone; its answer is tracked with the sentence's others, so Put on and Save wait.
+        const p = pressAct('tryon.change', { item, settings: vals });
+        return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(settingsPart(item), s.outcome) }; } };
+      },
+      { outcome: (key, _vals, out) => done(key, out) },
     );
-    sender.current.set(values, phase);
+    sender.current.set(values, why ? 'cancel' : phase);
   };
 
   const look: TriedLook | null | undefined = tried === undefined ? undefined : tried && !tried.gone ? { name: tried.name, pattern: tried.pattern, main: null, spans: tried.place.spans ?? [] } : null;

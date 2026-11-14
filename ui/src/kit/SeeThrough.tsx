@@ -26,11 +26,13 @@ export interface SeeThroughProps extends Gated {
   reading: Reading;
   /** A choice is one change (end true); the slider changes as it moves and ends once. */
   onChange?: (w: Written, end: boolean) => void;
+  /** The slider's drag abandoned: the gesture's owner drops what it held, and nothing is sent. */
+  onChangeCancel?: (() => void) | undefined;
   label?: string;
   demo?: { id: string; state: Demo } | undefined;
 }
 
-export function SeeThrough({ blend, opacity, reading, onChange, label = 'See-through', demo, ...gate }: SeeThroughProps) {
+export function SeeThrough({ blend, opacity, reading, onChange, onChangeCancel, label = 'See-through', demo, ...gate }: SeeThroughProps) {
   const [chosen, setChosen] = useState<Row>(() => rowOf(blend, opacity, reading));
   // The row is the person's while the house agrees with it; when the house
   // has another blend (another screen, or this choice refused) it is the
@@ -65,6 +67,7 @@ export function SeeThrough({ blend, opacity, reading, onChange, label = 'See-thr
           max={100}
           onChange={(v) => onChange?.(amount(row, v / 100), false)}
           onChangeEnd={(v) => onChange?.(amount(row, v / 100), true)}
+          onChangeCancel={onChangeCancel}
           {...gate}
         />
       )}

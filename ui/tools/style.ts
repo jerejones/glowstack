@@ -66,6 +66,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
+import { COMPLETED_ACTIONS, senderProblems } from './senders.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
 import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
@@ -445,6 +446,7 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
   'src/kit/Overlays.tsx:armAfter': "a question's confirm waits this long before it can be pressed (WP6, Eyes up): time to read it and a stray touch's end, not motion drawn",
   'src/kit/useHeldValue.ts:0': "a pointer let go is judged after the control's own handlers have run (the next task): an order of events, not motion drawn",
+  'src/kit/Settings.tsx:0': "the owner's watchEnds for a stepper's press: only the window's blur is heard, at once; the later is never used (pointer: false), an order of events, not motion drawn",
 };
 
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
@@ -1057,6 +1059,9 @@ export function sourceProblems(file: string, t: Tree): string[] {
 export const STAYS_LIVE: Record<string, string> = {
   'NumberEditor.onCancel': 'Cancel stays usable while the editor waits (data-stays-live): it leaves the editor and changes nothing',
   'Seed.onCancel': "tells the sender a typed seed's gesture ended unsent: it sends nothing, and must reach the sender after the link closes (WP5 review 3, M2)",
+  'Dial.onChangeCancel': "tells the value's owner a turn of the dial the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the dial has just gone inert (WP6 review 3, R3-M1)",
+  'Wheel.onChangeCancel': "tells the value's owner a drag of the wheel the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the wheel has just gone inert (WP6 review 3, R3-M1)",
+  'BandsStrip.onChangeCancel': "tells the value's owner a drag of a band or a handle the system took was abandoned: it sends nothing, and must reach the owner in the same task even when the strip has just gone inert (WP6 review 3, R3-M1)",
   'Length.onChangeCancel': "tells the value's owner a drag the system took was abandoned: it sends nothing, and must reach the owner even when the control has just gone inert (WP6 review 2, M1)",
   'BandRows.onOpen': "a band row's header (data-stays-live) opens or closes the row: it changes no light",
   'PaletteList.onFavorite': 'a palette\'s star (data-stays-live) is kept on the device: it changes no light',
@@ -1459,11 +1464,18 @@ function main(ui: string): number {
   const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
   const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
   for (const [f, text] of texts) {
-    if (!f.endsWith('.css')) { problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f))); continue; }
+    if (!f.endsWith('.css')) {
+      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)));
+      continue;
+    }
     problems.push(...grammarProblems(f, text));
     // a sheet css.ts cannot read is not read further: its readers would throw
     if (!parseCss(text).problems.length) problems.push(...cssProblems(f, text, tokens, fromTS), ...motionProblems(f, text));
   }
+  // The one path for a gesture's values (senders.ts), over every script at once; COMPLETED_ACTIONS stays true.
+  const sends = senderProblems(trees);
+  problems.push(...sends.problems);
+  for (const k of Object.keys(COMPLETED_ACTIONS)) if (!sends.used.has(k)) problems.push(`tools/senders.ts: COMPLETED_ACTIONS lists '${k}', which no call in src/ is: take it out`);
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
   try {
