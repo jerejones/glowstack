@@ -632,7 +632,10 @@ function sweepProblems(notes, { full, chosen, traced }) {
   const missing = (want, have) => want.filter((r) => !have.includes(r));
   if (!listed.length) out.push('the server listed no route');
   if (missing(routes, measured).length) out.push(`measured no screen of ${missing(routes, measured).join(', ')}`);
-  if (traced && missing(routes, traced).length) out.push(`no traced page was on ${missing(routes, traced).join(', ')}`);
+  // A traced page is the page loaded: a listed route's fragment (#now=, the Schedule's fixed now that the sweep
+  // gives its page; WP18b) is not in its address.
+  const loaded = (r) => r.split('#')[0];
+  if (traced && missing(routes.map(loaded), traced).length) out.push(`no traced page was on ${routes.filter((r) => !traced.includes(loaded(r))).join(', ')}`);
   if (full && missing(listed, routes).length) out.push(`a full run swept ${routes.length} of the ${listed.length} routes listed (not ${missing(listed, routes).join(', ')})`);
   if (chosen && (missing(chosen, routes).length || missing(routes, chosen).length)) out.push(`swept ${routes.join(', ')}, not the routes chosen (${chosen.join(', ')})`);
   return out;
