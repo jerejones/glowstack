@@ -16,6 +16,7 @@
 //   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
 //   house.looks()  house.key()  house.colorAt(pixel)  house.moved
 //   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
+//   house.setLightInk(rgb)  (W5a: a view's answer light by light, over the strips' inks)
 //
 // The API is frozen once F4b lands: a later slice that needs more adds a
 // method and changes none (docs/architecture.md, F4b.1).
@@ -189,6 +190,14 @@ export interface House {
    * is kept for when the mode turns to view.
    */
   setInk(inks: readonly (Ink | null)[] | null): void;
+  /**
+   * setLightInk gives a view's answer light by light (W5a: a distance, a
+   * stretch, a current): 3 bytes a light, in global-id order, over the
+   * strips' inks; a light at 0, 0, 0 has no answer and is drawn as one.
+   * A strip that is not wired keeps its dashed line in its strip's ink.
+   * null goes back to the strips' inks. Kept, as setInk's, outside view mode.
+   */
+  setLightInk(rgb: Uint8Array | null): void;
   /** setSide starts the view from the site's camera (front) or from the other side of the house (back), and resets to it (W2a). */
   setSide(side: 'front' | 'back'): void;
   setChosen(place: string | null): void;
@@ -290,6 +299,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let stripStates: readonly StripStateIn[] | null = null;
   let mode: Mode = 'live';
   let inks: readonly (Ink | null)[] | null = null;
+  let lightInk: Uint8Array | null = null;
   let side: 'front' | 'back' = 'front';
   let link: LinkState = 'live';
   let reduced = options.reducedMotion ?? false;
@@ -1034,7 +1044,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   /** paintInk draws the view's answer in place of a frame: every light in its strip's ink. */
   function paintInk() {
     if (!geo || mode !== 'view') return;
-    inkColors(colors, geo.strip, inks ?? []);
+    if (lightInk && lightInk.length === geo.count * 3) colors.set(lightInk);
+    else inkColors(colors, geo.strip, inks ?? []);
     const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
     attr.clearUpdateRanges();
     attr.needsUpdate = true;
@@ -1178,6 +1189,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       inks = next;
       if (mode !== 'view') return;
       rebuildStrips();
+      paintInk();
+    },
+    setLightInk(next) {
+      lightInk = next;
+      if (mode !== 'view') return;
       paintInk();
     },
     setChosen(place) {

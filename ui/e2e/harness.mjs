@@ -553,12 +553,13 @@ export async function planBlobs(ctx) {
  * pathAborted says whether an error from watch is the abort of a roofline
  * path's request: the studio's handles end the request for a definition a
  * newer one superseded, or for a generation a reload ended (review 4, N1;
- * Handles.tsx, RooflinePath), so an abort of GET travels/path is the
- * page's own doing. Only the abort: the endpoint's error answers are
+ * Handles.tsx, RooflinePath), and a view's path request one another path
+ * or a reload overtook (WP16, workshop/views/usePathView.ts), so an abort
+ * of GET travels/path or views/travel is the page's own doing. Only the abort: the endpoint's error answers are
  * recorded as any other (http 4xx and 5xx lines).
  */
 export function pathAborted(e) {
-  return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/travels\/path\?\S* net::ERR_ABORTED$/.test(e);
+  return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/(?:travels\/path|views\/travel)\?\S* net::ERR_ABORTED$/.test(e);
 }
 
 /** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */

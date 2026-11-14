@@ -56,6 +56,7 @@ export const SENDER_HOOKS: Record<string, string> = {
   'src/phone/settings/useLookEdit.ts useLookEdit': 'a look on the house, from its settings screens (Adjust, Eyes up, More settings, a setting): look.change',
   'src/phone/settings/useTryScreen.ts useTryScreen': "a try-on's sentence, from its settings screens: tryon.change {item}",
   'src/studio/useTryEdit.ts useEditSender': "the studio's panel: tryon.change {edit} for a look on the house and its edit, {item} for a new look",
+  'src/workshop/paths/usePathSender.ts usePathSender': "Travel paths' chosen path: travel.draft {travel}, this screen's moved path (WP16)",
 };
 
 /** createSender's callers that are not sender hooks: the factory a hook calls, and the exceptions, each with why. */
@@ -83,6 +84,8 @@ export const SUBJECTS: Record<string, string> = {
   'src/phone/Place.tsx look r.id': "a look shown on a place: its Take off here (inside the place's subject)",
   'src/workshop/HealthDetail.tsx controller c.id': "the phone's Health detail: the row's controller (its Expected to be off switch)",
   'src/workshop/DeskHealth.tsx controller c.id': "the desk's Health, its open row: the row's controller (its Expected to be off switch)",
+  'src/workshop/paths/TravelPaths.tsx travel t.id': "a row of Travel paths' list: its path (its menu's Move up, Move down, Rename and Duplicate)",
+  'src/workshop/paths/TravelPaths.tsx travel path.id': "Travel paths' chosen path: the one the address names, or the first (resolved before the boundary): its handle, its panel and their presses",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };
@@ -106,6 +109,14 @@ const DESTINATIONS: Record<string, readonly string[]> = {
   'looks.delete': ['look'],
   'looks.restore': ['look'],
   'controller.mark_off': ['controller'],
+  'travel.draft': ['travel'],
+  'travel.save': ['travel', 'ends'],
+  'travel.discard': ['travel'],
+  'travel.rename': ['travel'],
+  'travel.duplicate': ['travel'],
+  'travel.move': ['travel'],
+  'travel.delete': ['travel', 'ends'],
+  'travel.restore': ['travel', 'ends'],
   'dimmer.set': ['zone'],
   changeTryOn: ['item'],
   addTryOn: ['edit'],

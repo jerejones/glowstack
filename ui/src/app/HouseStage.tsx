@@ -188,6 +188,8 @@ export interface HouseStageProps {
   show?: 'mine' | 'house' | 'view';
   /** A view's answer: each strip's ink by its index in the site, null for none. */
   ink?: readonly (Ink | null)[] | null | undefined;
+  /** A view's answer light by light (W5a), over the strips' inks: 3 bytes a light, 0, 0, 0 for none; null for none. */
+  lightInk?: Uint8Array | null | undefined;
   /** Which side the picture starts from: the site's camera, or the other side of the house (a view's back yard). */
   side?: 'front' | 'back' | undefined;
   /** Drawn over the picture, again whenever the camera moves: given where points of the house are on the canvas now. */
@@ -225,7 +227,7 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, onOverlay }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
@@ -557,6 +559,9 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   useEffect(() => {
     houseRef.current?.setInk(ink ?? null);
   }, [ink, renderer, view]);
+  useEffect(() => {
+    houseRef.current?.setLightInk(lightInk);
+  }, [lightInk, renderer, view]);
   useEffect(() => {
     houseRef.current?.setSide(side);
   }, [side, renderer, view]);

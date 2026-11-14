@@ -20,6 +20,8 @@ import { setDevice } from '../app/device.ts';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
+import { VIEWS } from '../app/routes.ts';
+import { lastView } from './views/remember.ts';
 import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -39,7 +41,7 @@ export const SAY = {
   now: 'Right now',
   tools: 'Tools',
   views: 'Views',
-  viewsSays: 'Wiring: which controller feeds each strip, on the house',
+  viewsSays: 'Wiring, travel, stretch, measured, places and power, on the house',
   thisPhone: 'This phone',
   hide: 'Hide owner tools on this phone',
   hideSays: 'Only this phone. Tonight and Looks stay; This phone, at the foot of Tonight, brings the Workshop back.',
@@ -232,7 +234,7 @@ export function Workshop() {
       )}
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.tools}</h2>
-        <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to="workshop/views/wiring" />
+        <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to={`workshop/views/${lastView(VIEWS)}`} />
       </section>
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.thisPhone}</h2>

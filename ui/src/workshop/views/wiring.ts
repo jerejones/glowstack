@@ -202,26 +202,43 @@ export function cornersLine(strip: Pick<SiteStrip, 'id'>, progress: readonly Cor
 }
 
 /**
- * powerLines are the card's Power: the engine estimates current by output,
- * not by strip, so a strip's own figure is given only where its outputs
- * feed it alone; otherwise "Not measured for one strip", with what its
- * output draws said as the output's (review 1, S5: never an unlike figure
- * under the asked name). A controller that does not answer has no figure
- * now.
+ * powerLines are the card's Power. The engine estimates current by output
+ * and, since WP16, by strip: each strip's figure is the same estimate as
+ * its output's, worked out from what its own lights show, so it is said as
+ * an estimate. Where the engine gives no strip figure (an older server),
+ * a strip whose outputs feed it alone takes theirs, and otherwise it reads
+ * "Not measured for one strip" with its output's figure said as the
+ * output's (review 1, S5: never an unlike figure under the asked name). A
+ * controller that does not answer has no figure now.
  */
-export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined): CardLine[] {
+export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined, strip?: number): CardLine[] {
   if (!fed) return [{ label: 'Power', value: 'No output yet' }];
   if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'No figures: the config files do not say what a light draws' }];
   const outs = fed.outputs.map((o) => ({ o, d: ctl.power!.outputs?.find((x) => x.output === o.output) }));
-  const amps = (ma: number) => `${(Math.round(ma / 100) / 10).toLocaleString('en-US')} A`;
+  const amps = (ma: number) => `${(Math.round(ma / 100) / 10).toFixed(1)} A`;
+  const outWords = outs.filter((x) => x.d).map((x) => `${amps(x.d!.drawn_ma)} on output ${x.o.output}`).join(', ');
+  const own = strip === undefined ? undefined : ctl.power.strips?.find((x) => x.strip === strip);
+  if (own) {
+    const share = outs.length > 1 ? ` Its outputs: ${outWords}.` : '';
+    return [{ label: 'Power', value: `${amps(own.drawn_ma)} now`, more: `Estimated from what its lights show, as its output's figure is.${share}` }];
+  }
   // Alone: each of its outputs carries this strip's lights and no others'.
   const alone = fed.outputs.every((o) => {
     const out = fed.controller.outputs?.find((x) => x.output === o.output);
     return out && out.start === o.from && out.start + out.count - 1 === o.to;
   });
-  const outWords = outs.filter((x) => x.d).map((x) => `${amps(x.d!.drawn_ma)} on output ${x.o.output}`).join(', ');
   if (alone && outs.every((x) => x.d)) return [{ label: 'Power', value: amps(outs.reduce((a, x) => a + x.d!.drawn_ma, 0)), more: 'Its outputs feed it alone.' }];
   return [{ label: 'Power', value: 'Not measured for one strip', ...(outWords ? { more: `Its output, which feeds other strips too: ${outWords}.` } : {}) }];
+}
+
+/** How a view leads the card (the design): the line that answers it first, on its plate, or a line of its own before the six. */
+export interface CardLead {
+  /** The one of the six lines that answers the view: moved first. */
+  move?: 'Fed by' | 'Place' | 'Corners' | 'Power';
+  /** A line of the view's own, put first (Travel and Stretch). */
+  add?: CardLine;
+  /** A second line of detail for the moved line. */
+  more?: string;
 }
 
 /**
@@ -230,7 +247,7 @@ export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined): 
  * Power and Showing now (the design's six). A strip no controller feeds
  * reads "No controller yet". Every light number says what it counts from.
  */
-export function card(site: Site, strip: number, claim: Claim, health: Health | null, progress: readonly Corners[] | null = null): CardLine[] {
+export function card(site: Site, strip: number, claim: Claim, health: Health | null, progress: readonly Corners[] | null = null, lead: CardLead = { move: 'Fed by' }): CardLine[] {
   const s = site.strips?.[strip];
   if (!s) return [];
   const fed = fedBy(site, strip);
@@ -250,8 +267,17 @@ export function card(site: Site, strip: number, claim: Claim, health: Health | n
   lines.push({ label: 'Place', value: placeOf(site, strip) });
   lines.push({ label: 'Lights', value: `${n(s.lights)} · ${CONDITION[s.condition]}` });
   lines.push(cornersLine(s, progress));
-  lines.push(...powerLines(fed, ctl));
+  lines.push(...powerLines(fed, ctl, strip));
   lines.push(showingNowLine(s, claim, ctl));
+  // The view's line first (Fed by is first already).
+  if (lead.move && lead.move !== 'Fed by') {
+    const i = lines.findIndex((l) => l.label === lead.move);
+    if (i > 0) {
+      const [l] = lines.splice(i, 1);
+      lines.unshift(lead.more ? { ...l!, more: lead.more } : l!);
+    }
+  }
+  if (lead.add) lines.unshift(lead.add);
   return lines;
 }
 

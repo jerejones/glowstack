@@ -1,0 +1,314 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Travel and Stretch views (slices W5a, W5b): "how does this path
+// flow, and which way?" and "where is a pattern stretched or squeezed on
+// this path?". Every figure is the server's (GET /views/travel, the
+// engine's distance and stretch at each light, PathView); this module only
+// says them and paints them. Pure, so node --test runs it (path.test.ts).
+//
+// Distances along a path are meters with one decimal ("18.2 m"; the start,
+// exactly 0, is "0 m"), by one function, pathMeters, everywhere a view
+// writes one. A stretch is "×" and two figures ("×0.34", "×2.8"); above
+// ×20 it is "over ×20".
+
+import type { PathView, Site, Travel } from '../../api/types.gen.ts';
+
+export type RGB = readonly [number, number, number];
+
+/** A light not on the path, in PathView's levels and steps. */
+export const OFF = 255;
+/** The lighter end of the scale in PathView's levels. */
+export const TOP = 250;
+
+/** decode reads PathView's base64 bytes. */
+export function decode(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** pathMeters is a distance along a path: one decimal, "0 m" for the start. */
+export function pathMeters(m: number): string {
+  if (Math.abs(m) < 0.05) return '0 m';
+  return `${(Math.round(m * 10) / 10).toFixed(1)} m`;
+}
+
+/** times is a stretch: two figures, "over ×20" above ×20. */
+export function times(x: number): string {
+  if (x > 20) return 'over ×20';
+  const v = x >= 10 ? Math.round(x) : Number(x.toPrecision(2));
+  return `×${v}`;
+}
+
+/** stretchRange is a strip's stretch in words: "×0.34 to ×2.8", or one figure. */
+export function stretchRange(r: readonly [number, number]): string {
+  const a = times(r[0]);
+  const b = times(r[1]);
+  return a === b ? a : `${a} to ${b}`;
+}
+
+/** rangeWords is where a strip lies on a path: "18.2 to 23.9 m", and a second range across a lap's start ("47.0 to 50.0 m and 0 to 2.6 m"). */
+export function rangeWords(ranges: readonly (readonly [number, number])[]): string {
+  const one = ([a, b]: readonly [number, number]) => {
+    const lo = pathMeters(a).replace(' m', '');
+    const hi = pathMeters(b);
+    return lo === hi.replace(' m', '') ? hi : `${lo} to ${hi}`;
+  };
+  return ranges.map(one).join(' and ');
+}
+
+/** ramp blends three colors evenly, from the first (t 0) through the second to the third (t 1): the less-to-more scale. */
+export function ramp(t: number, stops: readonly [RGB, RGB, RGB]): RGB {
+  const x = Math.max(0, Math.min(1, t)) * 2;
+  const [a, b] = x <= 1 ? [stops[0], stops[1]] : [stops[1], stops[2]];
+  const k = x <= 1 ? x : x - 1;
+  return [Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k)];
+}
+
+/** The five stretch steps, squeezed to stretched, and their words. */
+export const STEP_WORDS: readonly string[] = ['Squeezed, under ×0.5', 'Squeezed, ×0.5 to ×0.8', 'Even, ×0.8 to ×1.25', 'Stretched, ×1.25 to ×2', 'Stretched, over ×2'];
+
+/** How far apart a step's marks are along a strip, in meters: each 1.6 times the one before, so how much is the spacing. */
+export const STEP_SPACING: readonly number[] = [0.12, 0.19, 0.31, 0.49, 0.79];
+
+/** stepColor is a stretch step's color: green squeezed, gray even, pink stretched (the step's spacing says how much). */
+export function stepColor(step: number, sq: RGB, ev: RGB, st: RGB): RGB {
+  return step < 2 ? sq : step === 2 ? ev : st;
+}
+
+/**
+ * paintLevels paints each light by its place on the less-to-more scale,
+ * 3 bytes a light; a light not on the path is 0, 0, 0 (no answer).
+ */
+export function paintLevels(levels: Uint8Array, stops: readonly [RGB, RGB, RGB]): Uint8Array {
+  const out = new Uint8Array(levels.length * 3);
+  const table: RGB[] = [];
+  for (let v = 0; v <= TOP; v++) table.push(ramp(v / TOP, stops));
+  for (let i = 0; i < levels.length; i++) {
+    const v = levels[i]!;
+    if (v === OFF) continue;
+    const c = table[Math.min(v, TOP)]!;
+    out[i * 3] = c[0];
+    out[i * 3 + 1] = c[1];
+    out[i * 3 + 2] = c[2];
+  }
+  return out;
+}
+
+/**
+ * paintSteps paints the Stretch view: a mark every STEP_SPACING[step]
+ * meters along each strip, in its step's color; between marks a light has
+ * no answer. positions are 3 floats a light (meters), strip each light's
+ * strip (0xffff for none).
+ */
+export function paintSteps(steps: Uint8Array, strip: Uint16Array, positions: Float32Array, colors: readonly [RGB, RGB, RGB]): Uint8Array {
+  const out = new Uint8Array(steps.length * 3);
+  let along = 0;
+  let next = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i]!;
+    if (s === OFF) continue;
+    const same = i > 0 && strip[i] === strip[i - 1] && steps[i - 1] !== OFF;
+    if (!same) {
+      along = 0;
+      next = 0;
+    } else {
+      const dx = positions[i * 3]! - positions[(i - 1) * 3]!;
+      const dy = positions[i * 3 + 1]! - positions[(i - 1) * 3 + 1]!;
+      const dz = positions[i * 3 + 2]! - positions[(i - 1) * 3 + 2]!;
+      const d = Math.hypot(dx, dy, dz);
+      along += Number.isFinite(d) ? d : 0;
+    }
+    if (along + 1e-9 < next) continue;
+    next = along + STEP_SPACING[s]!;
+    const c = stepColor(s, colors[0], colors[1], colors[2]);
+    out[i * 3] = c[0];
+    out[i * 3 + 1] = c[1];
+    out[i * 3 + 2] = c[2];
+  }
+  return out;
+}
+
+/** The ×1 sentence's subject: how a path travels, for the words the panel and the key use. */
+export type PathKind = PathView['kind'];
+
+/** HOW is how each kind of path travels, in the words of the Travel paths list. */
+export const HOW: Readonly<Record<PathKind, string>> = {
+  flow: 'Along the roofline',
+  route: 'Along a drawn route',
+  angular: 'Around the house',
+  radial: 'Out from a point',
+  axis: 'Across the property',
+};
+
+/** scaleWords is the key's line for the scale, in that path's words (the design's three forms). */
+export function scaleWords(pv: Pick<PathView, 'kind' | 'laps' | 'lap' | 'from' | 'to'>): string {
+  if (pv.to <= pv.from) return `Every light at ${pathMeters(pv.from)}: the path reaches them all at once`;
+  if (pv.laps) return `Distance along the path, from 0 m (darker) to one lap, ${pathMeters(pv.lap)} (lighter)`;
+  if (pv.kind === 'axis') return `Distance along the path, from the nearest light, ${pathMeters(pv.from)} (darker), to the farthest, ${pathMeters(pv.to)} (lighter)`;
+  if (pv.kind === 'radial') return `Distance from the point, from ${pathMeters(pv.from)} (darker) to the farthest light, ${pathMeters(pv.to)} (lighter)`;
+  return `Distance along the path, from ${pathMeters(pv.from)} (darker) to its end, ${pathMeters(pv.to)} (lighter)`;
+}
+
+/** A word written on the house at a point (meters), and what it marks. */
+export interface Mark {
+  kind: 'start' | 'end' | 'join' | 'gap' | 'lap';
+  at: { x: number; y: number; z: number };
+  text: string;
+}
+
+/**
+ * marks are the words Travel writes on the house (the design's table):
+ * the start, the end, the farthest or the nearest and farthest, a lap's
+ * length, each join's distance, a gap's length when it is 1 m or more.
+ */
+export function marks(pv: PathView): Mark[] {
+  const out: Mark[] = [];
+  const at = (p: { x: number; y: number; z: number } | null | undefined) => p ?? null;
+  const start = at(pv.start);
+  switch (pv.kind) {
+    case 'flow':
+      if (start) out.push({ kind: 'start', at: start, text: 'Start · 0 m' });
+      if (pv.far?.at) out.push({ kind: 'end', at: pv.far.at, text: `End · ${pathMeters(pv.far.distance)}` });
+      for (const j of pv.joins ?? []) out.push({ kind: 'join', at: j.at, text: pathMeters(j.distance) });
+      for (const g of pv.gaps ?? []) {
+        if (g.length >= 1) out.push({ kind: 'gap', at: { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2, z: (g.from.z + g.to.z) / 2 }, text: `Gap · ${pathMeters(g.length)} gap` });
+      }
+      break;
+    case 'route':
+      if (start) out.push({ kind: 'start', at: start, text: pv.laps ? `Start · one lap, ${pathMeters(pv.lap)}` : 'Start · 0 m' });
+      if (!pv.laps && pv.end?.at) out.push({ kind: 'end', at: pv.end.at, text: `End · ${pathMeters(pv.end.distance)}` });
+      break;
+    case 'angular': {
+      const line = pv.lap_line;
+      if (line && line.length === 2) out.push({ kind: 'lap', at: line[1]!, text: `One lap, ${pathMeters(pv.lap)}` });
+      break;
+    }
+    case 'radial':
+      if (pv.far?.at) out.push({ kind: 'end', at: pv.far.at, text: `Farthest · ${pathMeters(pv.far.distance)}` });
+      break;
+    case 'axis':
+      if (pv.near?.at) out.push({ kind: 'start', at: pv.near.at, text: `Nearest · ${pathMeters(pv.near.distance)}` });
+      if (pv.far?.at && pv.far.light !== pv.near?.light) out.push({ kind: 'end', at: pv.far.at, text: `Farthest · ${pathMeters(pv.far.distance)}` });
+      break;
+  }
+  return out;
+}
+
+/** A label placed on the screen: its box, and the distance along the path it writes (for which to keep). */
+export interface Placed {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its order from the start: the one nearer the start is kept where two would touch. */
+  order: number;
+}
+
+/** keepApart is which labels are kept: in order from the start, each that touches none kept before it (the design: the one nearer the start is kept). */
+export function keepApart(boxes: readonly Placed[], gap = 4): boolean[] {
+  const idx = boxes.map((_, i) => i).sort((a, b) => boxes[a]!.order - boxes[b]!.order || a - b);
+  const keep = boxes.map(() => false);
+  const kept: Placed[] = [];
+  for (const i of idx) {
+    const b = boxes[i]!;
+    const touches = kept.some((k) => b.x < k.x + k.w + gap && k.x < b.x + b.w + gap && b.y < k.y + k.h + gap && k.y < b.y + b.h + gap);
+    if (!touches) {
+      keep[i] = true;
+      kept.push(b);
+    }
+  }
+  return keep;
+}
+
+/** runsWords is how a strip's data runs against the path, in the design's words. */
+export function runsWords(r: string): string {
+  switch (r) {
+    case 'with':
+      return 'With the path';
+    case 'against':
+      return 'Against the path';
+    case 'both':
+      return 'Both ways';
+    default:
+      return 'Lit together';
+  }
+}
+
+/** A row of the Travel or Stretch list: a strip on the path, its value. */
+export interface PathRow {
+  strip: number;
+  value: string;
+  ranges: readonly (readonly [number, number])[];
+  stretch: readonly [number, number];
+  runs: string;
+}
+
+/** travelRows are the strips on the path in the order it reaches them, each with where it lies ("18.2 to 23.9 m"). */
+export function travelRows(pv: PathView): PathRow[] {
+  return (pv.strips ?? []).map((s) => {
+    const ranges = (s.ranges ?? []) as [number, number][];
+    return { strip: s.strip, value: rangeWords(ranges), ranges, stretch: s.stretch as [number, number], runs: s.runs };
+  });
+}
+
+/** fromOne is how far a stretch range reaches from ×1, either way. */
+function fromOne(r: readonly [number, number]): number {
+  return Math.max(Math.abs(Math.log(r[0])), Math.abs(Math.log(r[1])));
+}
+
+/** stretchRows are the strips on the path, furthest from ×1 first, each with its range ("×0.34 to ×2.8"); the house's order breaks a tie. */
+export function stretchRows(pv: PathView): PathRow[] {
+  return travelRows(pv)
+    .map((r) => ({ ...r, value: stretchRange(r.stretch) }))
+    .sort((a, b) => fromOne(b.stretch) - fromOne(a.stretch) || a.strip - b.strip);
+}
+
+/** mostStretched and mostSqueezed are up to five strips reaching furthest into the stretched and the squeezed steps. */
+export function mostStretched(pv: PathView, n = 5): PathRow[] {
+  return travelRows(pv).filter((r) => r.stretch[1] > 1.25).sort((a, b) => b.stretch[1] - a.stretch[1] || a.strip - b.strip).slice(0, n).map((r) => ({ ...r, value: stretchRange(r.stretch) }));
+}
+export function mostSqueezed(pv: PathView, n = 5): PathRow[] {
+  return travelRows(pv).filter((r) => r.stretch[0] < 0.8).sort((a, b) => a.stretch[0] - b.stretch[0] || a.strip - b.strip).slice(0, n).map((r) => ({ ...r, value: stretchRange(r.stretch) }));
+}
+
+/**
+ * oneIs is what ×1 is on this path, in one sentence (W5a, S5): across the
+ * property, out from a point and around the house the distance is
+ * measured the way the pattern travels, not along the strip; a path that
+ * is ×1 everywhere says so, and says Travel marks what is lit together.
+ */
+export function oneIs(pv: PathView): string {
+  const base = 'At ×1, one meter of the pattern is one meter on the house.';
+  const how = pv.kind === 'axis' || pv.kind === 'radial' || pv.kind === 'angular' ? ' Measured the way the pattern travels, not along the strip.' : '';
+  let lap = '';
+  if (pv.kind === 'angular') lap = ` One turn of this path is ${pathMeters(pv.lap)} of pattern, so it is even ${pathMeters(pv.lap / (2 * Math.PI))} from the middle.`;
+  if (pv.kind === 'route' && pv.laps) lap = ` One lap of this route is ${pathMeters(pv.lap)} of pattern.`;
+  const even = pv.even ? ' Nothing on this path is stretched or squeezed. Strips a pattern reaches all at once are marked in Travel.' : '';
+  return base + how + lap + even;
+}
+
+/** stepMeters are the meters of strip in each step, for the bar and its rows ("2 m"). */
+export function stepMeters(pv: PathView): { step: number; words: string; meters: string; share: number }[] {
+  const total = pv.length || 1;
+  return (pv.meters ?? []).map((m, step) => ({ step, words: STEP_WORDS[step]!, meters: `${Math.round(m)} m`, share: m / total }));
+}
+
+/** cardFirst is the card's first line in Travel or Stretch: where the strip is on the path and how its data runs, or its stretch. */
+export function cardFirst(view: 'travel' | 'stretch', pv: PathView | null, strip: number, travel: Pick<Travel, 'name'> | null): { label: string; value: string; more?: string } {
+  const name = travel?.name ?? 'this path';
+  const row = pv?.strips?.find((s) => s.strip === strip);
+  if (!pv) return { label: view === 'travel' ? 'On the path' : 'Stretch', value: 'Reading the path…' };
+  if (!row) return { label: view === 'travel' ? 'On the path' : 'Stretch', value: 'Not on this path', more: 'A pattern travels along this strip by itself.' };
+  if (view === 'travel') return { label: 'On the path', value: `${rangeWords((row.ranges ?? []) as [number, number][])} along ${name}`, more: `Its data runs ${runsWords(row.runs).toLowerCase()}` };
+  return { label: 'Stretch', value: stretchRange(row.stretch as [number, number]), more: `Of 1 m of pattern, on the path ${name}` };
+}
+
+/** pathOf is the travel a Travel or Stretch view shows: the one asked for, else the one chosen last here, else the first path in the list. */
+export function pathOf(site: Pick<Site, 'travels'>, asked: string | undefined, last: string | null): Travel | null {
+  const paths = (site.travels ?? []).filter((t) => t.path && !t.fallback);
+  return paths.find((t) => t.id === asked) ?? paths.find((t) => t.id === last) ?? paths[0] ?? null;
+}

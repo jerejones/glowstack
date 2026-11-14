@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDiscard, TravelDraft, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -77,6 +77,8 @@ export interface CommandArgs {
   'travel.restore': TravelID;
   'travel.duplicate': TravelDuplicate;
   'travel.move': TravelMove;
+  'travel.draft': TravelDraft;
+  'travel.discard': TravelDiscard;
   /** A note for Glowstack that a controller is expected to be off: it switches nothing and sends nothing (E5.5). */
   'controller.mark_off': ControllerMarkOff;
 }

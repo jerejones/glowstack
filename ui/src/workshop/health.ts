@@ -30,7 +30,7 @@ export type Health = Solid<WireHealth>;
 export type ControllerHealth = Solid<WireController>;
 type Draw = NonNullable<WireController['power']>;
 
-const draw = (d: Draw | null): Solid<Draw> | null => (d ? { ...d, outputs: d.outputs ?? [] } : null);
+const draw = (d: Draw | null): Solid<Draw> | null => (d ? { ...d, outputs: d.outputs ?? [], strips: d.strips ?? [] } : null);
 
 /** solid is the health topic with every list present, the one shape the rest of this file reads. */
 export function solid(h: WireHealth): Health {
@@ -417,8 +417,8 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
         value: { text: `${n(c.frames!.fps)} a second`, held: false, then: false },
         lines: [
           { label: 'The most it takes', value: c.frames!.max > 0 ? `${n(c.frames!.max)} frames a second` : 'Not set in the config' },
-          // The engine counts late frames for the house, not by controller (review 1, S5): said, not stood in for.
-          { label: 'Late frames this hour', value: 'Not measured for one controller' },
+          // The sender's count by controller (WP16): a frame still going out to it when the next was ready.
+          { label: 'Late frames this hour', value: c.frames!.late_hour === 0 ? 'None' : `${n(c.frames!.late_hour)}` },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
         ],
         controller: c,

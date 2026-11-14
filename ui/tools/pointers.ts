@@ -117,6 +117,10 @@ export const KEYS: Record<string, string> = {
  * its reason. A computed key elsewhere, with what may be a function under it, is a problem.
  */
 export const COMPUTED: Record<string, string> = {
+  'src/workshop/views/path.ts': "a view's colors light by light, 3 bytes a light at the light's index, and a lookup table by level: data the renderer draws (WP16)",
+  'src/workshop/views/measured.ts': "the Measured view's ink light by light, 3 bytes a light at the light's index: data (WP16)",
+  'src/workshop/views/power.ts': "the Power view's ink light by light, 3 bytes a light at the light's index: data (WP16)",
+  'src/workshop/views/places.ts': "a name's place in the list of names placed, by its index: data (WP16)",
   'src/app/SettingEditor.tsx': "a setting's value under its own key (row.key, See-through's prefix): what the sender sends, data",
   'src/kit/SettingsColumn.tsx': "a setting's value under its own key (row.key): what the sender sends, data",
   'src/kit/KitSettings.tsx': "/kit's demo of the settings: a value under its setting's key, data the demo page shows",

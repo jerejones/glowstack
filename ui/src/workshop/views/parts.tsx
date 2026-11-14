@@ -1,0 +1,840 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The five views beside Wiring (slices W5a, W5b), as parts the two pages
+// draw: the house's inks (by strip, and light by light), the key, what is
+// written over the house, the desk's panel and the phone's list. Each
+// answers its one question. Nothing here sends anything: a pick in a view
+// chooses what to show. Every figure is the server's (the path's figures,
+// the health topic, the calibration topic, the site document); the rules
+// that say and paint them are pure (path.ts, measured.ts, places.ts,
+// power.ts, list.ts), tested as tables.
+
+import type { ReactNode } from 'react';
+import type { PathView, Site, StripProgress, Travel } from '../../api/types.gen.ts';
+import type { Ink } from '../../house/frame.ts';
+import type { ScreenPoint } from '../../house/house.ts';
+import type { Vec } from '../../house/camera.ts';
+import { cssColor, parseColor } from '../../styles/color.ts';
+import { Icon, type IconName } from '../../kit/Icon.tsx';
+import type { Health } from '../health.ts';
+import type { CardLead } from './wiring.ts';
+import { stripName } from './wiring.ts';
+import {
+  decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleWords, STEP_WORDS, stepMeters,
+  stretchRows, travelRows, type RGB,
+} from './path.ts';
+import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
+import { inNoPlace, placeLabels, zoneColors, zonesOf, type Shape } from './places.ts';
+import { amps, axisMarks, controllerFigure, drawOf, outputRows, powerInk, powerTop, powerTotal, share } from './power.ts';
+import styles from './Parts.module.css';
+import text from '../../styles/type.module.css';
+import { cx } from '../../styles/cx.ts';
+import { vars } from '../../styles/vars.ts';
+
+/** The views, by the name in their path, with their questions (the design's table). */
+export const VIEW_QUESTIONS: Readonly<Record<string, string>> = {
+  wiring: 'Which controller and output feed each strip, and where the controllers are.',
+  travel: 'How a path flows, and which way.',
+  stretch: 'Where a pattern is stretched or squeezed.',
+  measured: 'Which positions are measured, and which are estimated.',
+  places: 'Which place and zone each strip is in.',
+  power: 'How much current each output is drawing.',
+};
+
+/** Each kind of path's pictogram (the studio's travel tiles). */
+export const PATH_ICON: Readonly<Record<string, IconName>> = {
+  flow: 'travel-roofline', axis: 'travel-sweep', radial: 'travel-ripple', angular: 'travel-around', route: 'travel-route',
+};
+
+/** The views' colors as the renderer takes them, read from the tokens (decision F1b.2). */
+export interface ViewColors {
+  seq: readonly [RGB, RGB, RGB];
+  stretch: readonly [RGB, RGB, RGB];
+  zones: readonly RGB[];
+}
+
+export function viewColors(el: Element = document.documentElement): ViewColors {
+  const style = getComputedStyle(el);
+  const rgb = (name: string): RGB => {
+    const c = parseColor(style.getPropertyValue(name));
+    return c ? [c.r, c.g, c.b] : [200, 200, 200];
+  };
+  return {
+    seq: [rgb('--v-seq-1'), rgb('--v-seq-2'), rgb('--v-seq-3')],
+    stretch: [rgb('--v-sq'), rgb('--v-ev'), rgb('--v-st')],
+    zones: Array.from({ length: 8 }, (_, i) => rgb(`--v-z${i + 1}`)),
+  };
+}
+
+/** A row of a view's list on the phone: rows inside rows (list.ts). */
+export interface PhoneRow {
+  id: string;
+  strips: number[];
+  /** A strip's own row: its card opens under it. */
+  strip?: number;
+  name: string;
+  sub?: string;
+  value?: ReactNode;
+  mark?: ReactNode;
+  rows?: PhoneRow[];
+}
+
+/** What the over-the-house layer is given. */
+export interface OverlayArgs {
+  project: (points: readonly Vec[]) => ScreenPoint[];
+  position: ((pixel: number) => Vec | null) | null;
+  box: { w: number; h: number };
+  /** The strip pointed at, whose figures are written beside it where the house does not carry them. */
+  pointed: number | null;
+}
+
+/** A view as the pages draw it. */
+export interface ViewParts {
+  ink: readonly (Ink | null)[] | null;
+  lightInk: Uint8Array | null;
+  key: ReactNode;
+  overlay: ((a: OverlayArgs) => ReactNode) | null;
+  panel: ReactNode;
+  /** The phone's line of total, above the list. */
+  total: string;
+  rows: PhoneRow[];
+  lead: (strip: number) => CardLead;
+  /** Whether a side shows nothing the view is about (said at its foot), from the strips it answers for. */
+  answered: readonly number[];
+}
+
+/** What every view reads. */
+export interface ViewInput {
+  site: Site;
+  health: Health | null;
+  progress: readonly StripProgress[] | null;
+  colors: ViewColors;
+  /** The site's geometry, for painting light by light and for where marks go. */
+  geometry: { count: number; strip: Uint16Array; positions: Float32Array } | null;
+  /** Travel and Stretch: the path shown and its figures. */
+  path: Travel | null;
+  pv: PathView | null;
+  pathError: string | null;
+}
+
+const n = (x: number) => x.toLocaleString('en-US');
+const css = (c: RGB) => cssColor(c[0], c[1], c[2]);
+
+/** stripInks gives each strip one ink (a not-wired strip's dashed line takes it), or null for none. */
+function stripInks(site: Site, of: (k: number) => RGB | null): (Ink | null)[] {
+  return (site.strips ?? []).map((_, k) => {
+    const c = of(k);
+    return c ? { rgb: c, dim: false } : null;
+  });
+}
+
+// ---- marks the key and the house share ----
+
+/** A sample of a mark in the key. */
+export function KeyMark({ kind, color, shape }: { kind: 'ramp' | 'line' | 'hair' | 'dash' | 'arrow' | 'pin' | 'gap' | 'join' | 'dot' | 'ring' | 'bolt' | 'pill' | 'zone'; color?: string; shape?: Shape }) {
+  if (kind === 'zone') return <span className={styles.zoneKey} aria-hidden="true"><ZoneMark color={color ?? ''} shape={shape ?? 'circle'} /><span className={styles.line} style={vars({ '--ink': color ?? '' })} /></span>;
+  if (kind === 'bolt') return <Icon name="bolt" size={14} className={styles.boltKey} />;
+  return <span className={cx(styles.mark, styles[kind])} style={vars({ ...(color ? { '--ink': color } : {}) })} aria-hidden="true" />;
+}
+
+/** The bolt: held back by a power limit, with its spoken name (it is never a figure's only sign: the key names it). */
+export function Bolt({ size }: { size: 14 | 18 }) {
+  return (
+    <span role="img" aria-label="Held back by its power limit" className={styles.bolt}>
+      <Icon name="bolt" size={size} />
+    </span>
+  );
+}
+
+/** A zone's mark: its color in its shape. */
+export function ZoneMark({ color, shape }: { color: string; shape: Shape }) {
+  return <span className={styles.zoneMark} data-shape={shape} style={vars({ '--ink': color })} aria-hidden="true" />;
+}
+
+/** The key: what the view's marks mean, in words, naming only what is on the picture. */
+export function KeyList({ items }: { items: readonly { mark: ReactNode; text: string; id: string }[] }) {
+  return (
+    <ul className={cx(text.m, styles.key)} aria-label="Key">
+      {items.map((i) => (
+        <li key={i.id} data-key={i.id}>
+          {i.mark}
+          {i.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A word written on the house, with its line, in a pill. */
+function Pill({ x, y, children, kind, behind = false }: { x: number; y: number; children: ReactNode; kind?: string; behind?: boolean }) {
+  return (
+    <span className={cx(text.m, styles.pill)} data-mark={kind} data-behind={behind || undefined} style={vars({ '--x': `${x}px`, '--y': `${y}px` })}>
+      {children}
+    </span>
+  );
+}
+
+const PILL_H = 26;
+/** About how wide a pill's words are: their characters at the m style's average width, and the pill's padding. */
+export const pillWidth = (s: string) => Math.round(s.length * 7.4 + 20);
+
+// ---- Travel ----
+
+export function travelParts(input: ViewInput): ViewParts {
+  const { site, pv, path, colors, pathError } = input;
+  const levels = pv ? decode(pv.levels) : null;
+  const strips = site.strips ?? [];
+  const reached = new Set((pv?.strips ?? []).map((s) => s.strip));
+  // A not-wired strip on the path is its dashed line in the color of its middle light.
+  const ink = pv && levels
+    ? stripInks(site, (k) => {
+        if (!reached.has(k)) return null;
+        const s = strips[k]!;
+        const mid = levels[Math.floor((s.first + s.last) / 2)];
+        return mid === undefined || mid === 255 ? colors.seq[1] : ramp(mid / TOP, colors.seq);
+      })
+    : stripInks(site, () => null);
+  const lightInk = levels ? paintLevels(levels, colors.seq) : new Uint8Array(0);
+  const rows = pv ? travelRows(pv) : [];
+  const unreached = pv?.unreached ?? [];
+  const together = (pv?.pieces ?? []).some((p) => !p.arrow);
+  const wiredOff = unreached.some((k) => strips[k]?.condition !== 'not_wired');
+  const dashedOff = unreached.some((k) => strips[k]?.condition === 'not_wired');
+  const key = pv ? (
+    <KeyList items={[
+      { id: 'scale', mark: <KeyMark kind="ramp" />, text: scaleWords(pv) },
+      { id: 'arrow', mark: <KeyMark kind="arrow" />, text: 'The way a pattern travels' },
+      ...(together ? [{ id: 'together', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'No arrow: lit together' }] : []),
+      ...(pv.start ? [{ id: 'pin', mark: <KeyMark kind="pin" />, text: pv.kind === 'angular' ? 'The middle the path goes around, and where a lap starts' : 'Where the path starts' }] : []),
+      ...((pv.gaps ?? []).length ? [{ id: 'gap', mark: <KeyMark kind="gap" />, text: 'A gap the pattern crosses in step, with its length when it is 1 m or more' }] : []),
+      ...((pv.joins ?? []).length ? [{ id: 'join', mark: <KeyMark kind="join" />, text: 'Two strips joined: the same distance on both' }] : []),
+      ...(wiredOff ? [{ id: 'off', mark: <KeyMark kind="hair" />, text: 'Not on this path' }] : []),
+      ...(dashedOff || strips.some((s, k) => s.condition === 'not_wired' && reached.has(k)) ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet' }] : []),
+    ]} />
+  ) : null;
+  const overlay = pv ? (a: OverlayArgs) => <TravelMarks pv={pv} a={a} /> : null;
+  const many = rows.length > 8;
+  const panel = (
+    <section className={styles.panel} aria-label="The path, laid straight">
+      {!path ? (
+        <p className={cx(text.b, styles.empty)}>No saved paths yet. Draw travel on the house in the studio, and save it.</p>
+      ) : pathError ? (
+        <p className={cx(text.b, styles.error)} role="alert">{pathError}</p>
+      ) : !pv ? (
+        <p className={cx(text.m, styles.loading)}>Reading the path…</p>
+      ) : (
+        <>
+          <h2 className={cx(text.cap, styles.panelTitle)}>
+            The path, laid straight · {rows.length === 1 ? '1 strip' : `${n(rows.length)} strips`}, {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}
+            <span className={cx(text.m, styles.panelSays)}>Each strip from where the path reaches it to where it leaves it. Strips that overlap light together.</span>
+          </h2>
+          <LaidStraight pv={pv} site={site} rows={rows} byPlace={many} colors={colors.seq} />
+          {unreached.length > 0 && (
+            <p className={cx(text.m, styles.foot)}>
+              Not on this path: {unreached.length === 1 ? stripName(site, unreached[0]!) : `${n(unreached.length)} strips`}. On a strip a path does not reach, a pattern travels along that strip by itself.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+  const phoneRows: PhoneRow[] = rows.map((r) => ({ id: `s${r.strip}`, strips: [r.strip], strip: r.strip, name: stripName(site, r.strip), value: r.value }));
+  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${n(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
+  return {
+    ink, lightInk: levels ? lightInk : null, key, overlay, panel, rows: phoneRows,
+    total: !path ? 'No saved paths yet.' : pv ? `${HOW[pv.kind]} · ${pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}` : 'Reading the path…',
+    lead: () => ({ move: 'Fed by' }),
+    answered: [...reached],
+  };
+}
+
+/** The panel's bars: one row per strip (or per place, opening to its strips, when the path reaches more than eight), from where the path reaches it to where it leaves it. */
+function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site: Site; rows: ReturnType<typeof travelRows>; byPlace: boolean; colors: readonly [RGB, RGB, RGB] }) {
+  const span = pv.to - pv.from || 1;
+  const pos = (m: number) => `${((m - pv.from) / span) * 100}%`;
+  const ticks = axisTicks(pv.from, pv.to);
+  const at = (m: number) => {
+    const c = ramp((m - pv.from) / span, colors);
+    return cssColor(c[0], c[1], c[2]);
+  };
+  const bar = (r: (typeof rows)[number]) =>
+    r.ranges.map(([a, b], i) => <span key={i} className={styles.bar} style={vars({ '--from': pos(a), '--to': pos(b), '--c1': at(a), '--c2': at(b) })} />);
+  const row = (r: (typeof rows)[number]) => (
+    <li key={r.strip} className={styles.lsRow} data-strip={site.strips?.[r.strip]?.id}>
+      <span className={cx(text.b, styles.lsName)}>{stripName(site, r.strip)}</span>
+      <span className={styles.track}>{bar(r)}</span>
+      <span className={cx(text.m, styles.lsValue)}>{r.value}</span>
+      <span className={cx(text.m, styles.lsRuns)}>{runsWords(r.runs)}</span>
+    </li>
+  );
+  const groups = byPlace ? placeGroups(site, rows) : null;
+  return (
+    <div className={styles.laid}>
+      <div className={cx(text.m, styles.axis)} aria-hidden="true">
+        <span />
+        <span className={styles.ticks}>
+          {ticks.map((t) => (
+            <span key={t} style={vars({ '--at': pos(t) })}>{pathMeters(t).replace(' m', '')}</span>
+          ))}
+          <span style={vars({ '--at': '100%' })}>{pathMeters(pv.to)}</span>
+        </span>
+        <span />
+        <span>Its data runs</span>
+      </div>
+      <ul className={styles.lsRows}>
+        {groups
+          ? groups.map((g) => (
+              <li key={g.name}>
+                <details>
+                  <summary className={cx(text.b, styles.lsPlace)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</summary>
+                  <ul className={styles.lsRows}>{g.rows.map(row)}</ul>
+                </details>
+              </li>
+            ))
+          : rows.map(row)}
+      </ul>
+    </div>
+  );
+}
+
+/** placeGroups gathers a path's rows by their strip's place, in the house's order. */
+function placeGroups(site: Site, rows: ReturnType<typeof travelRows>) {
+  const out: { name: string; rows: typeof rows }[] = [];
+  for (const z of site.zones ?? []) {
+    for (const c of z.columns ?? []) {
+      const own = rows.filter((r) => (c.strips ?? []).includes(r.strip) && !out.some((g) => g.rows.includes(r)));
+      if (own.length) out.push({ name: c.name, rows: own });
+    }
+  }
+  const rest = rows.filter((r) => !out.some((g) => g.rows.includes(r)));
+  if (rest.length) out.push({ name: 'Other strips', rows: rest });
+  return out;
+}
+
+/** axisTicks are round marks along a scale, about every fifth of it. */
+function axisTicks(from: number, to: number): number[] {
+  const span = to - from;
+  if (span <= 0) return [from];
+  const step = [1, 2, 5, 10, 20, 50, 100].find((s) => span / s <= 5) ?? 200;
+  const out: number[] = [];
+  for (let v = Math.ceil(from / step) * step; v < to - step / 2; v += step) out.push(v);
+  return out;
+}
+
+/** What Travel writes on the house: the pin, the arrows, the gaps and joins, the words at the start, the end and each join. */
+function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
+  const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
+  const pieces = pv.pieces ?? [];
+  const ends = a.project(pieces.flatMap((p) => [v(p.from), v(p.to), v(p.mid)]));
+  const ms = marks(pv);
+  const at = a.project(ms.map((m) => v(m.at)));
+  const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: m.kind === 'start' ? -1 : i }));
+  const keep = keepApart(boxes);
+  const start = pv.start ? a.project([v(pv.start)])[0]! : null;
+  const lap = pv.lap_line && pv.lap_line.length === 2 ? a.project(pv.lap_line.map(v)) : null;
+  const gaps = (pv.gaps ?? []).map((g) => a.project([v(g.from), v(g.to)]));
+  const joins = a.project((pv.joins ?? []).map((j) => v(j.at)));
+  return (
+    <>
+      <svg className={styles.marks} aria-hidden="true">
+        {pieces.map((p, i) => {
+          if (!p.arrow) return null;
+          const f = ends[i * 3]!;
+          const t = ends[i * 3 + 1]!;
+          const m = ends[i * 3 + 2]!;
+          // An arrow on a piece 34 px or longer on screen, at its middle, toward the larger distance.
+          if (!m.visible || Math.hypot(t.x - f.x, t.y - f.y) < 34) return null;
+          const deg = (Math.atan2(t.y - f.y, t.x - f.x) * 180) / Math.PI;
+          return <path key={i} d="M -6 -5 L 4 0 L -6 5" transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) rotate(${deg.toFixed(1)})`} className={styles.arrow} data-path-arrow />;
+        })}
+        {gaps.map(([f, t], i) => (f && t && f.visible && t.visible ? <path key={`g${i}`} d={`M ${f.x} ${f.y} Q ${(f.x + t.x) / 2} ${Math.min(f.y, t.y) - 14} ${t.x} ${t.y}`} className={styles.gapBow} data-gap /> : null))}
+        {joins.map((j, i) => (j.visible ? <path key={`j${i}`} d={`M ${j.x} ${j.y - 5} L ${j.x + 5} ${j.y} L ${j.x} ${j.y + 5} L ${j.x - 5} ${j.y} Z`} className={styles.join} data-join /> : null))}
+        {lap && lap[0]!.visible && <line x1={lap[0]!.x} y1={lap[0]!.y} x2={lap[1]!.x} y2={lap[1]!.y} className={styles.lapLine} data-lap-line />}
+        {start?.visible && (
+          <g data-pin>
+            <circle cx={start.x} cy={start.y} r={8} className={styles.pinRing} />
+            <circle cx={start.x} cy={start.y} r={3} className={styles.pinDot} />
+          </g>
+        )}
+      </svg>
+      {ms.map((m, i) => (keep[i] && at[i]!.visible ? <Pill key={i} x={at[i]!.x} y={at[i]!.y - PILL_H / 2 - 10} kind={m.kind}>{m.text}</Pill> : null))}
+    </>
+  );
+}
+
+// ---- Stretch ----
+
+export function stretchParts(input: ViewInput): ViewParts {
+  const { site, pv, path, colors, geometry, pathError } = input;
+  const steps = pv ? decode(pv.steps) : null;
+  const reached = new Set((pv?.strips ?? []).map((s) => s.strip));
+  const strips = site.strips ?? [];
+  const lightInk = steps && geometry && steps.length === geometry.count ? paintSteps(steps, geometry.strip, geometry.positions, colors.stretch) : null;
+  const ink = stripInks(site, (k) => {
+    const r = pv?.strips?.find((s) => s.strip === k);
+    if (!r) return null;
+    const mid = Math.sqrt(r.stretch[0]! * r.stretch[1]!);
+    return mid < 0.8 ? colors.stretch[0] : mid <= 1.25 ? colors.stretch[1] : colors.stretch[2];
+  });
+  const present = new Set<number>();
+  if (steps) for (const s of steps) if (s !== 255) present.add(s);
+  const unreached = pv?.unreached ?? [];
+  const key = pv ? (
+    <KeyList items={[
+      ...[0, 1, 2, 3, 4].filter((s) => present.has(s)).map((s) => ({ id: `step${s}`, mark: <span className={styles.pair} aria-hidden="true"><span className={styles.dots} data-step={s} /><span className={styles.dashes} data-step={s} /></span>, text: STEP_WORDS[s]! })),
+      { id: 'pair', mark: <KeyMark kind="line" />, text: 'Each pair: wired, then not wired yet' },
+      ...(pv.kind === 'angular' && pv.start ? [{ id: 'pin', mark: <KeyMark kind="pin" />, text: 'The middle the path turns around' }] : []),
+      ...(unreached.length ? [{ id: 'off', mark: <KeyMark kind="hair" />, text: 'Not on this path' }] : []),
+    ]} />
+  ) : null;
+  const overlay = pv ? (a: OverlayArgs) => <StretchMarks pv={pv} site={site} a={a} /> : null;
+  const most = pv ? mostStretched(pv) : [];
+  const least = pv ? mostSqueezed(pv) : [];
+  const shares = pv ? stepMeters(pv) : [];
+  const panel = (
+    <section className={styles.panel} aria-label="The path's stretch">
+      {!path ? (
+        <p className={cx(text.b, styles.empty)}>No saved paths yet. Draw travel on the house in the studio, and save it.</p>
+      ) : pathError ? (
+        <p className={cx(text.b, styles.error)} role="alert">{pathError}</p>
+      ) : !pv ? (
+        <p className={cx(text.m, styles.loading)}>Reading the path…</p>
+      ) : (
+        <div className={styles.cards3}>
+          <div className={styles.card}>
+            <h2 className={cx(text.cap, styles.panelTitle)}>The whole path · {Math.round(pv.length)} m of strip</h2>
+            <p className={cx(text.m)}>{oneIs(pv)}</p>
+            <span className={styles.stack} aria-hidden="true">
+              {shares.filter((x) => x.share > 0).map((x) => <span key={x.step} data-step={x.step} style={vars({ '--share': `${x.share * 100}%` })} />)}
+            </span>
+            <ul className={styles.stepRows}>
+              {shares.map((x) => (
+                <li key={x.step} className={cx(text.m)}>
+                  <span className={styles.dots} data-step={x.step} aria-hidden="true" />
+                  <span>{x.words}</span>
+                  <span className={styles.num}>{x.meters}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {pv.even ? (
+            <div className={styles.card}>
+              <p className={cx(text.b)}>Nothing on this path is stretched or squeezed.</p>
+            </div>
+          ) : (
+            <>
+              <StretchList title="Most stretched" rows={most} site={site} step={4} none="No strip is stretched on this path." />
+              <StretchList title="Most squeezed" rows={least} site={site} step={0} none="No strip is squeezed on this path." />
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+  const rows = pv ? stretchRows(pv) : [];
+  const phoneRows: PhoneRow[] = rows.map((r) => ({ id: `s${r.strip}`, strips: [r.strip], strip: r.strip, name: stripName(site, r.strip), value: r.value }));
+  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${n(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
+  return {
+    ink, lightInk, key, overlay, panel, rows: phoneRows,
+    total: !path ? 'No saved paths yet.' : pv ? oneIs(pv).split('. ')[0]! + '.' : 'Reading the path…',
+    lead: () => ({ move: 'Fed by' }),
+    answered: [...reached].filter((k) => strips[k]),
+  };
+}
+
+function StretchList({ title, rows, site, step, none }: { title: string; rows: ReturnType<typeof mostStretched>; site: Site; step: number; none: string }) {
+  return (
+    <div className={styles.card}>
+      <h2 className={cx(text.cap, styles.panelTitle)}>{title}</h2>
+      <ul className={styles.stepRows}>
+        {rows.map((r) => (
+          <li key={r.strip} className={cx(text.m)} data-strip={site.strips?.[r.strip]?.id}>
+            <span className={styles.dashes} data-step={step} aria-hidden="true" />
+            <span className={text.b}>{stripName(site, r.strip)}</span>
+            <span className={styles.num}>{r.value}</span>
+          </li>
+        ))}
+      </ul>
+      {rows.length < 5 && <p className={cx(text.m, styles.foot)}>{rows.length === 0 ? none : `No other strip is ${step === 0 ? 'squeezed' : 'stretched'} on this path.`}</p>}
+    </div>
+  );
+}
+
+/** What Stretch writes: the pin a path turns around, and the pointed strip's two extremes, each where it is. */
+function StretchMarks({ pv, site, a }: { pv: PathView; site: Site; a: OverlayArgs }) {
+  const start = pv.kind === 'angular' && pv.start ? a.project([[pv.start.x, pv.start.y, pv.start.z]])[0]! : null;
+  const r = a.pointed !== null ? pv.strips?.find((s) => s.strip === a.pointed) : undefined;
+  const s = a.pointed !== null ? site.strips?.[a.pointed] : undefined;
+  const ends = r && s && a.position ? [a.position(s.first), a.position(s.last)].filter((p): p is Vec => p !== null) : [];
+  const pts = a.project(ends);
+  return (
+    <>
+      {start?.visible && (
+        <svg className={styles.marks} aria-hidden="true">
+          <g data-pin>
+            <circle cx={start.x} cy={start.y} r={8} className={styles.pinRing} />
+            <circle cx={start.x} cy={start.y} r={3} className={styles.pinDot} />
+          </g>
+        </svg>
+      )}
+      {r && pts.length === 2 && (
+        <>
+          {pts[0]!.visible && <Pill x={pts[0]!.x} y={pts[0]!.y - 22}>{`×${Number(r.stretch[0]!.toPrecision(2))}`}</Pill>}
+          {pts[1]!.visible && r.stretch[1] !== r.stretch[0] && <Pill x={pts[1]!.x} y={pts[1]!.y - 22}>{`×${Number(r.stretch[1]!.toPrecision(2))}`}</Pill>}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---- Measured ----
+
+export function measuredParts(input: ViewInput): ViewParts {
+  const { site, progress, colors, geometry } = input;
+  const strips = site.strips ?? [];
+  const prog = progress ?? [];
+  const corners = cornersOf(site, prog);
+  const counts = measuredCounts(prog);
+  const lightInk = geometry ? measuredInk(site, corners, geometry.count, colors.seq[1]) : null;
+  const ink = stripInks(site, () => null);
+  const withCorners = prog.filter((p) => p.total > 0);
+  const straight = prog.filter((p) => p.total === 0);
+  const anyEst = corners.some((c) => !c.measured);
+  const key = (
+    <KeyList items={[
+      ...(corners.some((c) => c.measured) ? [{ id: 'measured', mark: <KeyMark kind="dot" />, text: 'A measured corner' }] : []),
+      ...(anyEst ? [{ id: 'estimated', mark: <KeyMark kind="ring" />, text: 'An estimated corner, from the plan' }] : []),
+      { id: 'part', mark: <KeyMark kind="line" color={css(colors.seq[1])} />, text: 'Measured: between two measured corners' },
+      ...(anyEst ? [{ id: 'est', mark: <KeyMark kind="hair" />, text: 'Estimated: next to an estimated corner' }] : []),
+      ...(strips.some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Not wired yet, so all of it is estimated' }] : []),
+    ]} />
+  );
+  const overlay = (a: OverlayArgs) => {
+    if (!a.position) return null;
+    const pts = corners.map((c) => a.position!(c.light));
+    const at = a.project(pts.filter((p): p is Vec => p !== null));
+    let j = 0;
+    const s = a.pointed !== null ? prog.find((p) => p.run === strips[a.pointed!]?.id) : undefined;
+    const sp = a.pointed !== null && s && s.total > 0 && a.position ? a.position(strips[a.pointed]!.first) : null;
+    const spAt = sp ? a.project([sp])[0]! : null;
+    return (
+      <>
+        <svg className={styles.marks} aria-hidden="true">
+          {corners.map((c, i) => {
+            if (!pts[i]) return null;
+            const p = at[j++]!;
+            return p.visible ? <circle key={i} cx={p.x} cy={p.y} r={4} className={c.measured ? styles.cornerDot : styles.cornerRing} data-corner={c.measured ? 'measured' : 'estimated'} /> : null;
+          })}
+        </svg>
+        {spAt?.visible && s && <Pill x={spAt.x} y={spAt.y - 22}>{cornerCount(s)}</Pill>}
+      </>
+    );
+  };
+  const panel = (
+    <section className={styles.panel} aria-label="Corners by strip">
+      <h2 className={cx(text.cap, styles.panelTitle)}>
+        {measuredTitle(counts)} · {withCorners.length === 1 ? '1 strip has corners' : `${n(withCorners.length)} strips have corners`}
+      </h2>
+      {withCorners.length === 0 ? (
+        <p className={cx(text.b, styles.empty)}>No strip has a corner: every strip is straight, and sits where the plan puts it, between its two ends.</p>
+      ) : (
+        <ul className={styles.pipGrid}>
+          {withCorners.map((p) => (
+            <li key={p.run} className={cx(text.m)} data-strip={p.run}>
+              <span className={text.b}>{p.name}</span>
+              <span className={styles.pips} aria-hidden="true">{cornerPips(p.corners).map((m, i) => <i key={i} data-measured={m || undefined} />)}</span>
+              <span className={styles.num}>{cornerCount(p)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {straight.length > 0 && <p className={cx(text.m, styles.foot)}>The other {straightLine(straight.length)} have no corner to measure. Each sits where the plan puts it, between its two ends.</p>}
+    </section>
+  );
+  const byRun = new Map(strips.map((s, k) => [s.id, k]));
+  const phoneRows: PhoneRow[] = withCorners.map((p) => {
+    const k = byRun.get(p.run) ?? -1;
+    return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: cornerCount(p), mark: <KeyMark kind={p.measured === p.total ? 'dot' : 'ring'} /> };
+  });
+  if (straight.length) phoneRows.push({ id: 'straight', strips: straight.map((p) => byRun.get(p.run) ?? -1), name: straightLine(straight.length), rows: straight.map((p) => { const k = byRun.get(p.run) ?? -1; return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'No corner' }; }) });
+  return {
+    ink, lightInk, key, overlay, panel, rows: phoneRows,
+    total: progress ? measuredTitle(counts) : 'Reading the corners…',
+    lead: () => ({ move: 'Corners' }),
+    answered: withCorners.map((p) => byRun.get(p.run) ?? -1),
+  };
+}
+
+// ---- Places ----
+
+export function placesParts(input: ViewInput): ViewParts {
+  const { site, colors } = input;
+  const zones = zonesOf(site);
+  const byStrip = zoneColors(site, zones);
+  const ink = stripInks(site, (k) => (byStrip[k] ? colors.zones[byStrip[k]! - 1]! : null));
+  const none = inNoPlace(site, zones);
+  const places = zones.reduce((a, z) => a + z.places.length, 0);
+  const key = (
+    <KeyList items={[
+      ...zones.map((z) => ({ id: `z${z.id}`, mark: <KeyMark kind="zone" color={css(colors.zones[z.color - 1]!)} shape={z.shape} />, text: z.name })),
+      { id: 'pill', mark: <KeyMark kind="pill" />, text: 'A place, named once, with its zone’s mark' },
+      ...((site.strips ?? []).some((s) => s.condition === 'not_wired') ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'Dashes: not wired yet, in its zone’s color' }] : []),
+      ...(none.length ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'In no place' }] : []),
+    ]} />
+  );
+  const overlay = (a: OverlayArgs) => <PlaceNames site={site} zones={zones} colors={colors} a={a} />;
+  const panel = (
+    <section className={styles.panel} aria-label="Places by zone">
+      <ul className={styles.zoneCards}>
+        {zones.map((z) => (
+          <li key={z.id} className={styles.card} data-zone={z.id}>
+            <h2 className={cx(text.h, styles.zoneName)}>
+              <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />
+              {z.name}
+              <span className={cx(text.m, styles.num)}>{z.strips.length === 1 ? '1 strip' : `${n(z.strips.length)} strips`} · {n(z.lights)} lights</span>
+            </h2>
+            <ul className={styles.stepRows}>
+              {z.places.map((p) => (
+                <li key={p.id} className={cx(text.m)}>
+                  <span className={styles.line} style={vars({ '--ink': css(colors.zones[z.color - 1]!) })} aria-hidden="true" />
+                  <span className={text.b}>{p.name}</span>
+                  {p.strips.length > 1 && <span>{n(p.strips.length)} strips</span>}
+                  <span className={styles.num}>{n(p.lights)}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      {none.length > 0 && <p className={cx(text.m, styles.foot)}>In no place: {none.map((k) => stripName(site, k)).join(', ')}.</p>}
+      <p className={cx(text.m, styles.foot)}>Groups are not drawn: a strip is in one place and one zone, and can be in several groups. A strip’s card lists its groups. Names, order and groups are changed on the Places page.</p>
+    </section>
+  );
+  const phoneRows: PhoneRow[] = zones.map((z) => ({
+    id: `z${z.id}`, strips: z.strips, name: z.name, value: `${n(z.lights)} lights`, mark: <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />,
+    rows: z.places.map((p) => (p.strips.length === 1
+      ? { id: `p${p.id}`, strips: p.strips, strip: p.strips[0]!, name: p.name, value: n(p.lights) }
+      : { id: `p${p.id}`, strips: p.strips, name: p.name, sub: `${n(p.strips.length)} strips`, value: n(p.lights), rows: p.strips.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: n(site.strips?.[k]?.lights ?? 0) })) })),
+  }));
+  if (none.length) phoneRows.push({ id: 'none', strips: none, name: 'In no place', rows: none.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: n(site.strips?.[k]?.lights ?? 0) })) });
+  return {
+    ink, lightInk: null, key, overlay, panel, rows: phoneRows,
+    total: places === 1 ? '1 place' : `${n(places)} places`,
+    lead: (k) => {
+      const s = site.strips?.[k];
+      const groups = (site.groups ?? []).filter((g) => (g.places ?? []).some((p) => (s?.ladder ?? []).some((r) => r.place === p)));
+      return { move: 'Place', ...(groups.length ? { more: `In the groups: ${groups.map((g) => g.name).join(', ')}` } : {}) };
+    },
+    answered: (site.strips ?? []).map((_, k) => k).filter((k) => byStrip[k]),
+  };
+}
+
+/** Each place named once, where more of it is on this side; names that would touch go in rows with a line to their place (places.ts). */
+function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<typeof zonesOf>; colors: ViewColors; a: OverlayArgs }) {
+  if (!a.position || a.box.w === 0) return null;
+  const items: { id: string; text: string; color: string; shape: Shape; at: ScreenPoint }[] = [];
+  for (const z of zones) {
+    for (const p of z.places) {
+      // The middle light of the place's middle strip, where it shows.
+      const k = p.strips[Math.floor(p.strips.length / 2)]!;
+      const s = site.strips?.[k];
+      const pos = s ? a.position(Math.floor((s.first + s.last) / 2)) : null;
+      if (!pos) continue;
+      const at = a.project([pos])[0]!;
+      if (!at.visible) continue;
+      items.push({ id: `${z.id}/${p.id}`, text: p.name, color: css(colors.zones[z.color - 1]!), shape: z.shape, at });
+    }
+  }
+  const placed = placeLabels(items.map((i) => ({ id: i.id, w: pillWidth(i.text) + 14, h: PILL_H, anchor: { x: i.at.x, y: i.at.y } })), a.box);
+  return (
+    <>
+      <svg className={styles.marks} aria-hidden="true">
+        {placed.map((p, i) => (p?.line ? <line key={i} x1={p.line.x1} y1={p.line.y1} x2={p.line.x2} y2={p.line.y2} className={styles.nameLine} /> : null))}
+      </svg>
+      {placed.map((p, i) => (p ? (
+        <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px` })}>
+          <ZoneMark color={items[i]!.color} shape={items[i]!.shape} />
+          {items[i]!.text}
+        </span>
+      ) : null))}
+    </>
+  );
+}
+
+// ---- Power ----
+
+export function powerParts(input: ViewInput): ViewParts {
+  const { site, health, colors, geometry } = input;
+  const h = health ?? { controllers: [] };
+  const top = powerTop(h);
+  const lightInk = geometry ? powerInk(site, h, geometry.count, colors.seq) : null;
+  const known = new Set(h.controllers.filter((c) => drawOf(c)).map((c) => c.id));
+  const ink = stripInks(site, (k) => {
+    const s = site.strips?.[k];
+    const c = s ? site.controllers?.[s.controller] : undefined;
+    return c && !c.unassigned && known.has(c.id) ? colors.seq[0] : null;
+  });
+  const lit = h.controllers.filter((c) => drawOf(c));
+  const quiet = h.controllers.filter((c) => !drawOf(c));
+  const notWired = (site.strips ?? []).filter((s) => s.condition === 'not_wired').length;
+  const held = lit.some((c) => drawOf(c)!.power.outputs.some((o) => o.held));
+  const then = lit.some((c) => drawOf(c)!.then);
+  const key = (
+    <KeyList items={[
+      ...(top !== null ? [{ id: 'scale', mark: <KeyMark kind="ramp" />, text: `Current on the output that feeds it, from 0 A (darker) to ${amps(top)} (lighter)` }] : []),
+      ...(top !== null ? [{ id: 'figure', mark: <KeyMark kind="pill" />, text: 'Where an output begins, and what it is drawing' }] : []),
+      ...(held ? [{ id: 'held', mark: <KeyMark kind="bolt" />, text: 'Held back by a power limit' }] : []),
+      ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: its last figures, from before it stopped answering' }] : []),
+      ...(quiet.length || top === null ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'No figures for its controller' }] : []),
+      ...(notWired ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'No output yet: not wired' }] : []),
+    ]} />
+  );
+  const overlay = top === null ? null : (a: OverlayArgs) => <PowerFigures site={site} h={h} a={a} />;
+  const marksAt = top === null ? [] : axisMarks(top);
+  const panel = (
+    <section className={styles.panel} aria-label="Power by controller">
+      <h2 className={cx(text.cap, styles.panelTitle)}>
+        Power now · {powerTotal(h)}
+        <span className={cx(text.m, styles.panelSays)}>Worked out from what each light is showing, not measured at the supply. The circled number is the output on its controller.</span>
+      </h2>
+      {top === null ? (
+        <p className={cx(text.b, styles.empty)}>No figures: the config files do not say what a light draws.</p>
+      ) : (
+        <ul className={styles.powerCards}>
+          {lit.map((c) => {
+            const f = controllerFigure(c)!;
+            const d = drawOf(c)!;
+            return (
+              <li key={c.id} className={styles.card} data-controller={c.id}>
+                <h2 className={cx(text.h, styles.zoneName)}>
+                  {c.name}
+                  <span className={cx(text.h, styles.num)}>{f.held && <Bolt size={18} />}{f.figure}</span>
+                </h2>
+                <p className={cx(text.m, styles.sub)}>{f.then ? `Not answering: its figures from ${new Date(c.last!.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : [c.board, `${d.power.outputs.length} outputs`].filter(Boolean).join(' · ')}</p>
+                <div className={cx(text.m, styles.powerAxis)} aria-hidden="true">
+                  {marksAt.map((m) => <span key={m} style={vars({ '--at': `${(m * 1000 / top) * 100}%` })}>{m}</span>)}
+                </div>
+                <ul className={styles.outRows}>
+                  {outputRows(site, c).map((o) => (
+                    <li key={o.output} className={cx(text.m)} data-output={o.output}>
+                      <span className={styles.outNum}>{o.output}</span>
+                      <span className={styles.outStrips}>{o.strips.map((k) => stripName(site, k)).join(', ') || 'Nothing connected'}</span>
+                      <span className={styles.outTrack}><span className={styles.outBar} style={vars({ '--share': `${share(o.drawn, top) * 100}%` })} /></span>
+                      <span className={styles.num}>{o.held && <Bolt size={14} />}{o.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
+          {(quiet.length > 0 || notWired > 0) && (
+            <li className={styles.card} data-drawing-nothing>
+              <h2 className={cx(text.h)}>No figures</h2>
+              {quiet.map((c) => (
+                <p key={c.id} className={cx(text.m)}>
+                  <span className={text.b}>{c.name}</span>
+                  <br />
+                  {c.power && !c.power.known ? 'No figures: the config files do not say what a light draws.' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before'}
+                </p>
+              ))}
+              {notWired > 0 && (
+                <p className={cx(text.m)}>
+                  <span className={text.b}>{notWired === 1 ? '1 strip' : `${n(notWired)} strips`}</span>
+                  <br />
+                  No output yet: not wired
+                </p>
+              )}
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+  const phoneRows: PhoneRow[] = [];
+  for (const c of lit) {
+    for (const o of outputRows(site, c)) {
+      phoneRows.push({
+        id: `${c.id}/${o.output}`, strips: o.strips, name: `${c.name} · output ${o.output}`, sub: o.strips.map((k) => stripName(site, k)).join(', ') || 'Nothing connected',
+        value: <>{o.held && <Bolt size={14} />}{o.value}</>,
+        ...(o.strips.length === 1 ? { strip: o.strips[0]! } : { rows: o.strips.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k) })) }),
+      });
+    }
+  }
+  const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
+  if (nw.length) phoneRows.push({ id: 'nowire', strips: nw, name: 'No output yet', sub: `${n(nw.length)} strips`, rows: nw.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not wired' })) });
+  return {
+    ink, lightInk, key, overlay, panel, rows: phoneRows,
+    total: powerTotal(h),
+    lead: () => ({ move: 'Power' }),
+    answered: (site.strips ?? []).map((s, k) => (s.condition !== 'not_wired' && known.has(site.controllers?.[s.controller]?.id ?? '') ? k : -1)).filter((k) => k >= 0),
+  };
+}
+
+/** Each output's figure where it begins, a bolt where its limit holds it back, gray where it is behind the house. */
+function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers'>; a: OverlayArgs }) {
+  if (!a.position) return null;
+  const items: { id: string; text: string; held: boolean; at: ScreenPoint }[] = [];
+  for (const c of h.controllers) {
+    const d = drawOf(c);
+    const meta = site.controllers?.find((x) => x.id === c.id);
+    if (!d || !meta) continue;
+    for (const o of meta.outputs ?? []) {
+      const od = d.power.outputs.find((x) => x.output === o.output);
+      const pos = od ? a.position(meta.first + o.start) : null;
+      if (!od || !pos) continue;
+      const at = a.project([pos])[0]!;
+      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: amps(od.drawn_ma), held: od.held, at });
+    }
+  }
+  const boxes = items.map((it, i) => ({ x: it.at.x - pillWidth(it.text) / 2, y: it.at.y - PILL_H - 8, w: pillWidth(it.text) + (it.held ? 18 : 0), h: PILL_H, order: i }));
+  const keep = keepApart(boxes);
+  return (
+    <>
+      <svg className={styles.marks} aria-hidden="true">
+        {items.map((it, i) => <circle key={i} cx={it.at.x} cy={it.at.y} r={3.5} className={styles.outStart} />)}
+      </svg>
+      {items.map((it, i) => (keep[i] ? (
+        <Pill key={it.id} x={it.at.x} y={it.at.y - PILL_H / 2 - 10} kind="output">
+          {it.held && <Bolt size={14} />}
+          {it.text}
+        </Pill>
+      ) : null))}
+    </>
+  );
+}
+
+export interface ViewQuery {
+  controller?: string;
+  strip?: string;
+  path?: string;
+}
+
+/** partsFor builds a view's parts (parts.tsx); Wiring is drawn by its own pieces. */
+export function partsFor(view: string, input: ViewInput): ViewParts | null {
+  switch (view) {
+    case 'travel':
+      return travelParts(input);
+    case 'stretch':
+      return stretchParts(input);
+    case 'measured':
+      return measuredParts(input);
+    case 'places':
+      return placesParts(input);
+    case 'power':
+      return powerParts(input);
+  }
+  return null;
+}
+
+/** queryFor is a view's address with the chosen strip and path kept. */
+export function queryFor(view: string, keep: { strip?: string | undefined; path?: string | undefined; controller?: string | undefined }): string {
+  const q = new URLSearchParams();
+  if (keep.strip) q.set('strip', keep.strip);
+  if (view === 'wiring' && keep.controller) q.set('controller', keep.controller);
+  if ((view === 'travel' || view === 'stretch') && keep.path) q.set('path', keep.path);
+  const s = q.toString();
+  return `workshop/views/${view}${s ? `?${s}` : ''}`;
+}
+

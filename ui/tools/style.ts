@@ -423,6 +423,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/api/site.ts': 'fetches apiURL(base(), …) only',
   'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
   'src/studio/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
+  'src/workshop/views/usePathView.ts': "fetches apiURL(pageAPIBase(document), 'views/travel?…') only: a path's figures for the Travel and Stretch views and Travel paths (WP16)",
   'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
   'src/api/commands.ts': 'fetch is handed in for tests; the URL is apiURL',
   'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",
@@ -462,6 +463,8 @@ export const MOTION_FILE = 'src/styles/motion.ts';
  * once per width, and changes the text size and reduced motion in place).
  */
 export const LAYOUT_READS: Record<string, string> = {
+  'src/workshop/views/DeskViews.tsx': "a view's overlay reads its picture's canvas size when it is drawn, and it is drawn again at every move the renderer reports (HouseStage's overlay, which a ResizeObserver on the canvas drives): where the place names go (WP16)",
+  'src/workshop/paths/TravelPaths.tsx': "the path's overlay reads its picture's canvas size when it is drawn, again at every move the renderer reports (HouseStage's overlay, driven by a ResizeObserver on the canvas) (WP16)",
   'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
   'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
