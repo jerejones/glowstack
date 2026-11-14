@@ -173,8 +173,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const row = page.locator('[data-controller="awning"]');
       await row.locator('button').first().click();
       assert.match(await row.locator('button').first().innerText(), /Not answering for \d+ min|Not answering for less than a minute/);
-      await row.locator('[data-strip] button').first().click();
-      assert.match(await row.locator('[data-strip]').first().innerText(), /Showing now\nLight state unknown\nIts controller is not answering\. Glowstack is sending it /);
+      const ai = site.controllers.findIndex((c) => c.id === 'awning');
+      const working = site.strips.find((x) => x.controller === ai && x.condition === 'working').id;
+      const stripRow = row.locator(`[data-strip="${working}"]`);
+      await stripRow.locator('button').click();
+      assert.match(await stripRow.innerText(), /Showing now\nLight state unknown\nIts controller is not answering\. Glowstack is sending it /);
       // The key names the controllers' states that are on the screen, and no other.
       const keyed = await page.locator('[data-key-state]').evaluateAll((els) => els.map((e) => e.dataset.keyState));
       const shown = await page.locator('[data-controller][data-state]').evaluateAll((els) => [...new Set(els.map((e) => e.dataset.state))]);
@@ -216,7 +219,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Review 1, S1: after a pick, history to another address shows what that address names.
       await page.locator('[data-controller="porch"]').click();
       await page.locator('[data-controller="porch"][aria-pressed="true"]').waitFor();
-      await page.evaluate(() => { history.pushState(null, '', 'wiring?controller=tower-base'); dispatchEvent(new PopStateEvent('popstate')); });
+      await page.evaluate(() => { history.pushState(null, '', 'workshop/views/wiring?controller=tower-base'); dispatchEvent(new PopStateEvent('popstate')); });
       await page.locator('[data-controller="tower-base"][aria-pressed="true"]').waitFor();
       assert.equal(await page.locator('[data-controller][aria-pressed="true"]').count(), 1, 'only the controller the address names');
       // The key wraps and never clips from 1024 px (W2b).
