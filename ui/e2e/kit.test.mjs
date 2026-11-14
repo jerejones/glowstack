@@ -1914,7 +1914,13 @@ describe('the controls kit', () => {
       const held = box.getByRole('button', { name: 'Count it' });
       const toggle = box.getByRole('button', { name: /^(Let it act|Hold it again)$/ });
       assert.equal(await held.isDisabled(), true, 'held');
-      await held.click({ force: true }); // a person's click on the held button
+      // A person's click on the held button, and the adapter's own fallback after it (React Aria's usePress clicks the
+      // target 80 ms after a pointer up it saw no click for), run out on the page's clock while the button is still held:
+      // that is the order in which a disabled press left the adapter marked pressed (R3-B2).
+      await paused(page, async () => {
+        await held.click({ force: true });
+        await page.clock.runFor(200);
+      }, { live: true });
       assert.equal(await count(), '0', 'held: the press counts nothing');
       await toggle.click();
       await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
@@ -1931,8 +1937,11 @@ describe('the controls kit', () => {
       await toggle.focus();
       await page.keyboard.press('Enter');
       await within(page, 'able under the held pointer', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await page.mouse.up();
+      await paused(page, async () => {
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        await page.mouse.up();
+        await page.clock.runFor(200); // the adapter's fallback, run out
+      }, { live: true });
       assert.equal(await count(), '2', 'a press held across the moment it can act counts nothing');
       await held.click();
       await within(page, 'a fresh press after it counts', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '3'));
