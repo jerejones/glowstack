@@ -1830,6 +1830,53 @@ describe('the controls kit', () => {
     }
   });
 
+  // K2c, after K2b review 1, M3 (reviewer-hands.ts, in the integration): the bands list's record of what it sent
+  // (kit/members.ts) begins each interaction on its event (a press claimed inside it) and counts only what left. With
+  // the harness's server holding its echoes (window.__k2Quiet), a tap on One more sends a list that never comes
+  // back; then a hold on One less, live; then the tap's list arrives from elsewhere: another hand's, so the hold ends
+  // with its editor (a new instance) and nothing more is sent. The record of K2b kept the tap's list owed across the
+  // two interactions and took it for its own.
+  test("K2c, M3: two interactions with no answer between; the first's list from elsewhere during the second ends it", { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const bands = page.locator('[data-k2-bands]');
+      await page.getByRole('button', { name: 'Start the bands again' }).click();
+      await within(page, 'the bands as they start', bands.getByText('3 bands, left to right').waitFor());
+      await page.evaluate(() => {
+        window.__k2Bands = [];
+        window.__k2Quiet = true;
+      });
+      const step = (which) => bands.getByRole('group', { name: 'Width of band 1', exact: true }).getByRole('button', { name: which });
+      const sent = () => page.evaluate(() => (window.__k2Bands ?? []).map((list) => list.map((b) => `${b.color}:${b.width}`).join(' ')));
+      // The first interaction: a tap, its list sent, no answer shown.
+      await step(/^One more/).click();
+      await within(page, "the tap's list left", page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const first = await page.evaluate(() => window.__k2Bands[0]);
+      // The second: a hold on One less, live; the first's list from elsewhere while it is held.
+      const less = step(/^One less/);
+      await less.scrollIntoViewIfNeeded();
+      const held = await less.elementHandle();
+      const box = await less.boundingBox();
+      const read = await paused(page, async () => {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.clock.runFor(450 + 80 + 10); // its step, the hold, one repeat
+        const whileHeld = await sent();
+        await page.evaluate((list) => window.__k2Other('set', list), first);
+        await page.clock.runFor(3 * 80 + 10); // three repeats' time, the mouse still down
+        const after = await sent();
+        await page.mouse.up();
+        return { whileHeld, after };
+      }, { live: true });
+      assert.ok(read.whileHeld.length >= 2 && read.whileHeld.slice(1).every((l) => l.startsWith('#ff0000:9') || l.startsWith('#ff0000:8')), `the hold stepped Red down: ${JSON.stringify(read.whileHeld)}`);
+      assert.deepEqual(read.after, read.whileHeld, `the first's list from elsewhere ended the hold: nothing more sent (${JSON.stringify(read.after)})`);
+      assert.equal(await held.evaluate((e) => e.isConnected), false, 'the editor is a new instance: the held stepper is gone');
+    } finally {
+      await page.evaluate(() => (window.__k2Quiet = false)).catch(() => {});
+      await ctx.close();
+    }
+  });
+
   test("decision 31: another subject is another instance; a held stepper ends with its band, and the next band's stepper is a new one", { skip }, async () => {
     const { ctx, page, seen } = await open();
     try {

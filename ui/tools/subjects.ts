@@ -62,6 +62,7 @@ export const SENDER_HOOKS: Record<string, string> = {
 export const SENDER_EXCEPTIONS: Record<string, string> = {
   'src/api/live.ts createLive': 'the factory useLive calls with its subject (useLive is the only caller, held below)',
   'src/studio/useBarTry.ts createBarTry': "the command bar's one slot (decision 30): module level, a fixed key (BAR_KEY), no gesture: the one exception decision 31 lists",
+  'src/kit/KitSubjects.tsx BandsHarness': "/kit's stand-in server for the bands list (kit.test.mjs): its press names no destination and reaches no server; it answers each command at once, in the page (K2c, M3: its sends leave through a real sender, so its list editor sees what left)",
   'src/phone/Tonight.tsx useTakeOff': "Tonight's take-offs: completed presses only (a menu's Take off, a swipe's end under no Lease), each naming its look in its value's key; no gesture streams into it",
 };
 

@@ -74,7 +74,12 @@ test("another screen's place mid-drag ends the drag and gives nothing; the handl
     fire('pointerdown', 150);
     assert.ok(presses.claim(1, {}, () => true, { adapter: endAdapter, ctx, el: handle as unknown as Element, view: (v) => views.push(v), ended: (how) => ends.push(how) }));
     fire('pointermove', 200); // out onto column 3
-    if (mine) hands.sent(handsOf(mine)); // what this interaction sent (a key's step on the same handles)
+    if (mine) {
+      // What this interaction sent (a key's step on the same handles): proposed, and a command carrying it left
+      // (K2c, M3: only what left is its own; onFired tells useWholeList as it does).
+      hands.sent(handsOf(mine));
+      hands.fired(handsOf(mine), new Promise(() => {}));
+    }
     // The row's place from the server: another hand's, while the drag is live, ends every interaction on the handles
     // (useWholeList's rule).
     const live = pressesWithin(handles);

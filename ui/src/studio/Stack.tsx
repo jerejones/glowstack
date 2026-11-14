@@ -349,7 +349,8 @@ function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: rea
   // An arrow key down on a handle: an interaction on the place, as a pointer's press is.
   const arrow = useRef(false);
   const held = useCallback(() => arrow.current, []);
-  const whole = useWholeList(handsOf(work.set), root, held);
+  // What its sender carries is a place set as the server shows it (handsOf), to know its own when it leaves.
+  const whole = useWholeList(handsOf(work.set), root, held, undefined, (v) => handsOf(v as PlaceSet));
   const sent = useRef(whole.sent);
   sent.current = whole.sent;
   const sends = useCallback(

@@ -10,7 +10,9 @@
 // render React abandons (K2c, after K2b review 1, M1): what is shown stays
 // what a press runs.
 
-import { startTransition, StrictMode, Suspense, useEffect, useState } from 'react';
+import { startTransition, StrictMode, Suspense, useEffect, useMemo, useState } from 'react';
+import { createSender } from '../api/sender.ts';
+import type { Outcome } from '../api/commands.ts';
 import { Bands } from './Bands.tsx';
 import type { Band } from './bands.ts';
 import { Waiting } from '../app/Shape.tsx';
@@ -41,16 +43,36 @@ const START: Band[] = [
   { color: led(0, 0, 255), width: 40 },
 ];
 
+/** What a command's answer is here: done at once, as a server would answer. */
+const DONE = { kind: 'done', reply: { v: 0, text: '', ids: [], undo: null, undo_step: null } } as unknown as Outcome;
+let pressedHere = 0;
+
 /**
  * The bands list as a settings screen holds it (SettingEditor): its membership boundary on the list as the server
- * has it (WholeList), outside the held value. Every value it sends is kept (window.__k2Bands) and taken at once, as
- * a server would answer; window.__k2Other(change) is another hand changing the list from elsewhere.
+ * has it (WholeList), outside the held value, and its sends through a real sender (api/sender.ts: paced, one in
+ * flight, each command told to onFired as it leaves). Every list a command carries is kept as it leaves
+ * (window.__k2Bands) and taken at once, as a server would answer, unless window.__k2Quiet holds the server's echo;
+ * window.__k2Other(change, list?) is another hand changing the list from elsewhere.
  */
 function BandsHarness() {
   const [bands, setBands] = useState<Band[]>(START);
+  const sender = useMemo(
+    () =>
+      createSender((values) => ({
+        id: `kit-${++pressedHere}`,
+        fire() {
+          const w = window as unknown as { __k2Bands?: Band[][]; __k2Quiet?: boolean };
+          const v = values.bands as Band[];
+          (w.__k2Bands ??= []).push(v);
+          if (!w.__k2Quiet) setBands(v);
+          return { id: `kit-${pressedHere}`, outcome: Promise.resolve(DONE) };
+        },
+      })),
+    [],
+  );
   useEffect(() => {
-    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first') => void };
-    w.__k2Other = (change) => setBands((b) => (change === 'reverse' ? [...b].reverse() : b.slice(1)));
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[]) => void };
+    w.__k2Other = (change, list) => setBands((b) => (change === 'reverse' ? [...b].reverse() : change === 'set' ? (list ?? b) : b.slice(1)));
     return () => {
       delete w.__k2Other;
     };
@@ -62,11 +84,8 @@ function BandsHarness() {
           <SettingValue
             server={bands}
             send={(v: Band[], phase) => {
-              if (phase !== true && phase !== false) return;
-              whole.sent(v);
-              const w = window as unknown as { __k2Bands?: Band[][] };
-              (w.__k2Bands ??= []).push(v);
-              setBands(v);
+              if (phase === true || phase === false) whole.sent(v);
+              sender.set({ bands: v }, phase);
             }}
           >
             {(h) => {
