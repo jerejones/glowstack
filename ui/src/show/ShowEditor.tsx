@@ -63,7 +63,7 @@ import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
 import { baseOf, editsUnsettled, undoShow, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { Subject } from '../kit/subject.ts';
-import { changedIn, joinNames, putOnGate, saveExpect, saveHeld, type ClosureView } from './closure.ts';
+import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, type RowDef } from './timeline.ts';
@@ -412,9 +412,14 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   };
   // The show the editor was opened for (the root): Save keeps its closure, and Put on puts it on (closure.ts).
   const rootId = opened(steps, draft.show);
-  const root = viewOf(rootId) ?? draft;
+  const names = (sid: string) => viewOf(sid)?.name ?? library?.shows?.find((s) => s.id === sid)?.name ?? sid;
   const closureOf = (show: string): ClosureView | null => viewOf(show);
-  const changed = changedIn(root, closureOf);
+  // A root this screen has no view of is its own state (review 2, S4): never the show in view in its place; Save and
+  // Put on wait, saying what is gone.
+  const openedShow = openedOf(rootId, draft, closureOf);
+  const root = openedShow.gone ? null : openedShow.view;
+  const rootGone = openedShow.gone ? W.rootGone(names(rootId)) : null;
+  const changed = root ? changedIn(root, closureOf) : [];
   // Save never gets ahead of this screen's own work (review 2, M1): while an edit is on its way or a drag is held it
   // waits, saying why; at the press it asks again, and names the closure as last drawn (a ref: the press may have
   // gone down on an earlier render), so what it keeps is what the person sees.
@@ -424,11 +429,12 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   shownRef.current = { changed, root };
   const save = {
     words: changed.length ? W.saves(joinNames(changed.map((v) => v.name))) : null,
-    held: saveHeld({ lock: null, unsettled, pressing: false }, W.waitToSave),
+    held: rootGone ?? saveHeld({ lock: null, unsettled, pressing: false }, W.waitToSave),
+    heldElsewhere: rootGone !== null,
     run: (name?: string): Promise<Outcome> => {
-      const why = saveHeld({ lock: lockedFor(), unsettled: editsUnsettled(), pressing: !!editorRef.current && pressesWithin(editorRef.current) }, W.waitToSave);
-      if (why) return Promise.resolve({ kind: 'refused', code: 'wait', text: why });
       const { changed: now, root: r } = shownRef.current;
+      const why = r === null ? rootGone : saveHeld({ lock: lockedFor(), unsettled: editsUnsettled(), pressing: !!editorRef.current && pressesWithin(editorRef.current) }, W.waitToSave);
+      if (why || r === null) return Promise.resolve({ kind: 'refused', code: 'wait', text: why ?? '' });
       // Save as a new show names the opened show too, changed or not.
       const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
       return rootPresses.save(saveExpect(shown), name).then((o) => {
@@ -438,7 +444,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       });
     },
   };
-  const gate = putOnGate(root, closureOf);
+  const gate: PutOnGate = root ? putOnGate(root, closureOf) : { ok: false, why: { kind: 'gone', show: names(rootId) } };
   // The show directly around, as this screen draws it, and the step that opened this one from it.
   const outerStep = steps.at(-1) ?? null;
   const outerShow = outerStep ? viewOf(outerStep.show) : null;
@@ -470,7 +476,6 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     },
   );
 
-  const names = (sid: string) => viewOf(sid)?.name ?? library?.shows?.find((s) => s.id === sid)?.name ?? sid;
   const status = draft.unsaved ? W.notSaved : draft.source === 'new' ? null : W.saved;
   // Where a change here shows: every show it is in, and Looks (a show is a look).
   const inLooks = library?.looks?.some((l) => l.id === draft.show) ?? false;
@@ -564,7 +569,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               ) : (
                 <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} />
               )}
-              <Foot gate={gate} rootName={root.name} inside={steps.length > 0} live={live} />
+              <Foot gate={gate} rootName={root?.name ?? names(rootId)} inside={steps.length > 0} live={live} />
             </div>
           )}
         </aside>

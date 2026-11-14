@@ -43,6 +43,8 @@ export const SHOW_WORDS = {
   noCues: 'It has no cues yet.',
   putOn: 'Put the show on the house',
   putsOn: (name: string) => `Puts on ${name}, the show you opened.`,
+  /** The show the editor was opened for is not there (review 2, S4): Save and Put on wait. */
+  rootGone: (name: string) => `${name}, the show you opened, is not in the library any more, so there is nothing here to save or put on. Go back to Looks to open a show.`,
   saveFirst: 'Save it first: the house plays the show as saved.',
   saveFirstNamed: (names: string) => `Save ${names} first: the house plays the show as saved.`,
   movedFirst: 'It was saved elsewhere since these pictures drew it. Look at it again before putting it on.',

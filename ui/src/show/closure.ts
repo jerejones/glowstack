@@ -66,7 +66,20 @@ export function saveHeld({ lock, unsettled, pressing }: { lock: string | null; u
 }
 
 export type PutOnGate = { ok: true; show: string; expect: string } | { ok: false; why: PutOnWhy };
-export type PutOnWhy = { kind: 'new' } | { kind: 'unsaved'; names: string[] } | { kind: 'moved' } | { kind: 'problem'; text: string } | { kind: 'unsaved-unknown' };
+export type PutOnWhy = { kind: 'gone'; show: string } | { kind: 'new' } | { kind: 'unsaved'; names: string[] } | { kind: 'moved' } | { kind: 'problem'; text: string } | { kind: 'unsaved-unknown' };
+
+/** Opened is the show the editor was opened for, as this screen has it: its view, or gone (review 2, S4). */
+export type Opened = { gone: false; view: ClosureView } | { gone: true; show: string };
+
+/**
+ * openedOf is the opened show (the root: the outermost of the trail, or the show in view): its view, or gone when
+ * the screen has no view of it (deleted, or a trail naming a show that is not there). Never the show in view in its
+ * place: its closure and saved version are the root's own, so a missing root holds Save and Put on.
+ */
+export function openedOf(root: string, inView: ClosureView, viewOf: (show: string) => ClosureView | null): Opened {
+  const v = root === inView.show ? (viewOf(root) ?? inView) : viewOf(root);
+  return v ? { gone: false, view: v } : { gone: true, show: root };
+}
 
 /**
  * putOnGate is the engine's condition on the root (the show the editor was opened for), with why not: a new show

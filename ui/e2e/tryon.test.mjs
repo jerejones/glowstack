@@ -3721,6 +3721,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
       assert.equal((await layers()).length, before, 'saving changes no light');
 
+      // Review 2, S4: a show opened inside one that is not there is its own state: what is gone is said once, in the
+      // foot, and Put on and Save as wait; nothing is put on or saved for the show in view in its place.
+      from = sent.length;
+      await goto(page, `${gs.url}/v2/shows/${innerId}?in=no-such-show:c1`);
+      await within(page, 'the foot saying the show opened is gone', page.locator('[data-put-show]', { hasText: /no-such-show, the show you opened, is not in the library any more/ }).waitFor({ timeout: 0 }));
+      assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits');
+      assert.ok(await page.getByRole('button', { name: 'Save as a new show' }).isDisabled(), 'Save as waits');
+      assert.equal((await page.locator('[data-show-editor]').innerText()).match(/is not in the library any more/g)?.length, 1, 'said once');
+      assert.deepEqual(names(from), [], 'nothing sent');
+
       // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone; from the studio, by its New show (M6).
       await goto(page, `${gs.url}/v2/`);
       await page.getByRole('button', { name: 'New show', exact: true }).click();

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changedIn, closure, joinNames, putOnGate, saveExpect, saveHeld, type ClosureView } from './closure.ts';
+import { changedIn, closure, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView } from './closure.ts';
 
 const view = (show: string, o: Partial<ClosureView> = {}): ClosureView => ({
   show, name: show[0]?.toUpperCase() + show.slice(1), version: `r-${show}`, draft: false, changed: false, unsaved: false,
@@ -59,4 +59,13 @@ test('Save waits for this screen\'s own work (review 2, M1): an edit unanswered,
   ] as const) {
     assert.equal(saveHeld(at, W), want, name);
   }
+});
+
+test('the opened show, or that it is gone; never the show in view in its place (review 2, S4)', () => {
+  const inner: ClosureView = { show: 'inner', name: 'Inner', version: 'v1', draft: false, changed: false, unsaved: false, source: 'saved', saved: { version: 's1', revision: 1 }, drawn: 's1', problem: null, contains: [], cues: [] } as unknown as ClosureView;
+  const outer = { ...inner, show: 'outer', name: 'Outer' } as ClosureView;
+  const views = (...vs: ClosureView[]) => (id: string) => vs.find((v) => v.show === id) ?? null;
+  assert.deepEqual(openedOf('outer', inner, views(inner, outer)), { gone: false, view: outer }, 'the root\'s own view');
+  assert.deepEqual(openedOf('outer', inner, views(inner)), { gone: true, show: 'outer' }, 'a root with no view is gone, not the show in view');
+  assert.deepEqual(openedOf('inner', inner, views()), { gone: false, view: inner }, 'opened at the top: the show in view');
 });
