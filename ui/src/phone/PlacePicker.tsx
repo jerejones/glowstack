@@ -233,7 +233,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} />
         </div>
       )}
-      <div className={styles.search}>
+      <div className={styles.search} hidden={form === 'try' && mine !== undefined && !look}>
         <TextField label={WORDS.searchPlaces} placeholder={WORDS.searchPlaces} icon="search" value={query} onChange={setQuery} />
       </div>
       {error && (
@@ -244,7 +244,13 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
       {!site || (form === 'try' ? !mine : form === 'look' ? !house : false) ? (
         <Shape kind="list" />
       ) : form === 'try' && !look ? (
-        <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
+        // The try-on's one empty state, with the way to the looks (FX1b, P15).
+        <div className={styles.none}>
+          <p className={cx(text.b)}>{WORDS.nothingTriedOn}</p>
+          <Link to={pathTo('looks')} className={cx(text.b)}>
+            {WORDS.seeAllLooks}
+          </Link>
+        </div>
       ) : form === 'look' && !onHouse ? (
         <div className={styles.none}>
           <p className={cx(text.h)}>{LOOK_GONE}</p>
