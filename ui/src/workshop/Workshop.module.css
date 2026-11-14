@@ -341,3 +341,42 @@ a.tile[data-focus-visible] {
   display: block;
   color: var(--t2);
 }
+
+/* The Workshop's desk pages, listed on the phone (W6a, W7): what each is, that it is done at a desk. Not a link:
+ * the phone has no page for them, so nothing here leads to one that ends nowhere. */
+.deskPages {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deskPage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--h-row);
+  padding: var(--space-6) var(--space-12);
+  color: var(--t2);
+}
+
+.deskWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.deskName {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.deskSays {
+  color: var(--t2);
+}
+
+.deskFoot {
+  margin: var(--space-4) var(--space-12) 0;
+}

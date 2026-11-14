@@ -5,8 +5,8 @@
 // The Workshop's desktop pages (Health, Calibrate, Views, Places, Travel
 // paths, Schedule), loaded only when a desktop opens one (lazy, from the
 // desktop shell). Each has the Workshop's pages at the left. The side
-// list links only to pages that are built (plan 3.4): Health (W4) and
-// Views (W2b, Wiring). The others are later packages'; their routes still
+// list links only to pages that are built (plan 3.4): Health (W4), Views
+// (W2b, Wiring), Places (W6a) and Schedule (W7). The others are later packages'; their routes still
 // answer with the placeholder in a Workshop page's shape, and nothing here
 // links to them.
 
@@ -23,11 +23,15 @@ import { cx } from '../styles/cx.ts';
 
 const DeskHealth = lazy(() => import('./DeskHealth.tsx'));
 const DeskView = lazy(() => import('./views/DeskView.tsx'));
+const DeskPlaces = lazy(() => import('./DeskPlaces.tsx'));
+const DeskSchedule = lazy(() => import('./DeskSchedule.tsx'));
 
 /** The pages that are built, in the Workshop's order. */
 const PAGES: readonly { name: string; to: string; icon: IconName; routes: readonly string[] }[] = [
   { name: 'Health', to: 'workshop', icon: 'pulse', routes: ['workshop', 'health'] },
   { name: 'Views', to: 'workshop/views/wiring', icon: 'view', routes: ['view'] },
+  { name: 'Places', to: 'workshop/places', icon: 'places', routes: ['places'] },
+  { name: 'Schedule', to: 'workshop/schedule', icon: 'cal', routes: ['schedule'] },
 ];
 
 /** The Workshop's pages at the left, the current one marked; Health carries how many things need you. */
@@ -76,6 +80,21 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
       <Suspense fallback={<Shape kind="workshop" />}>
         {/* One subject per instance (decision 31): what the address names; history to another is a fresh page, never a kept pick. */}
         <DeskView key={`${match.query.controller ?? ''}|${match.query.strip ?? ''}`} title={title} query={match.query} />
+      </Suspense>
+    );
+  }
+  if (name === 'places') {
+    return (
+      <Suspense fallback={<Shape kind="workshop" />}>
+        <DeskPlaces title={title} />
+      </Suspense>
+    );
+  }
+  if (name === 'schedule') {
+    return (
+      <Suspense fallback={<Shape kind="workshop" />}>
+        {/* One instance per day asked for: a link to another day is a fresh page (decision 31). */}
+        <DeskSchedule key={match.query.date ?? ''} title={title} date={match.query.date ?? null} />
       </Suspense>
     );
   }

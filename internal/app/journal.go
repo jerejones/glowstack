@@ -66,6 +66,7 @@ func (a *App) recordStack(ev stack.Event) {
 	e := journal.Entry{At: ev.At, By: ev.By, What: ev.What}
 	for _, l := range append(on, off...) {
 		e.IDs = append(e.IDs, l.ID)
+		e.Looks = append(e.Looks, a.LookName(l))
 	}
 	ls := on
 	if len(on) == 0 {
@@ -84,7 +85,8 @@ func (a *App) recordStack(ev stack.Event) {
 }
 
 func (a *App) recordBrightness(ev BrightnessEvent) {
-	e := journal.Entry{At: ev.At, By: ev.By, What: journal.Dimmer}
+	to := ev.To
+	e := journal.Entry{At: ev.At, By: ev.By, What: journal.Dimmer, Level: &to}
 	place := "the whole house"
 	if ev.Zone != "" {
 		e.IDs = []string{ev.Zone}
