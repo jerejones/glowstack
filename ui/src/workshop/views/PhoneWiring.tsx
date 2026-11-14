@@ -23,7 +23,7 @@ import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
-import { Badge } from './Badge.tsx';
+import { Badge, StateSample } from './Badge.tsx';
 import { useClaim } from '../../phone/claim.ts';
 import type { Health } from '../health.ts';
 import { STATE_ORDER, STATE_WORDS, stateLineFor, type State } from '../health.ts';
@@ -70,9 +70,9 @@ export function WiringLegend({ unassigned, states }: { unassigned: boolean; stat
           Not assigned to a controller yet
         </li>
       )}
-      {STATE_ORDER.filter((s) => states.includes(s)).map((s, i) => (
+      {STATE_ORDER.filter((s) => states.includes(s)).map((s) => (
         <li key={s} data-key-state={s}>
-          <Badge number={i + 1} color={i + 1} state={s} />
+          <StateSample state={s} />
           {STATE_WORDS[s]}
         </li>
       ))}

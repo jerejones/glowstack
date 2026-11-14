@@ -19,3 +19,8 @@ export function Badge({ number, color, state, className }: { number: number; col
     </span>
   );
 }
+
+/** StateSample is a state's mark in the key: the badge's shape alone, with no number and no controller's color (review 2, S2). */
+export function StateSample({ state }: { state: State | null }) {
+  return <span className={cx(styles.badge, styles.sample)} data-badge={badgeOf(state)} aria-hidden="true" />;
+}

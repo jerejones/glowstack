@@ -65,6 +65,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A state's sample in the key: no controller's number or color, the quiet gray of a mark. */
+.sample {
+  --wire: var(--idle);
+}
+
 .badge[data-badge='filled'] {
   background: var(--wire);
   color: var(--on-chosen);
