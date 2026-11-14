@@ -474,7 +474,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			return nil, &errNoSession
 		}
 		if fresh {
-			x.s.steps, x.s.redos = nil, nil
+			x.s.steps, x.s.redos, x.s.run = nil, nil, ""
 		}
 		life = l
 	}
@@ -540,6 +540,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	var out CommandReply
 	var said *ErrorDetail
 	var steps, redos []*undoStep
+	var openRun string // the session's open run after the command (rule 2)
 	// The marks the new undo list lets go of and adds, registered at the
 	// commit with the house's locks held, never for a command that is
 	// not committed (S10).
@@ -548,7 +549,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// the session's undo list, changed on a copy, its marks, and the reply.
 	prepare := func() {
 		if x.s != nil {
-			steps, redos = cloneSteps(x.s.steps), cloneSteps(x.s.redos)
+			steps, redos, openRun = cloneSteps(x.s.steps), cloneSteps(x.s.redos), x.s.run
+			if x.after != nil || x.redoAfter != nil {
+				openRun = "" // an undo or a redo ends a run
+			}
 			if x.after != nil {
 				steps = x.after(steps)
 			}
@@ -560,8 +564,17 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				if did == "" {
 					did = didText(x.mine, out.Text)
 				}
-				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo, did)
+				group, control := x.group, ""
+				if group == "" && adjusts[name] {
+					group, control = u.runGroup(steps, openRun, x.undo)
+				}
+				steps = u.addStep(x.mine, x.s, steps, group, x.undo, did)
 				redos = nil // a change of its own: nothing left to redo (decision 33)
+				openRun = ""
+				if control != "" {
+					openRun = steps[len(steps)-1].id
+					x.keepRunLit(steps[len(steps)-1])
+				}
 			}
 			if x.pushUndo != nil {
 				steps = u.pushStep(x.mine, x.s, steps, x.pushUndo)
@@ -636,7 +649,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			// no step of it (its undo starts again when it comes back),
 			// and the command is still done.
 			if lost {
-				steps, redos = nil, nil
+				steps, redos, openRun = nil, nil, ""
 				out.Undo, out.UndoStep, out.Redo, out.RedoStep = nil, nil, nil, nil
 				out.UndoLabel, out.UndoFull, out.RedoLabel, out.RedoFull = nil, nil, nil, nil
 			}
@@ -754,7 +767,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		x.s.steps, x.s.redos = steps, redos
+		x.s.steps, x.s.redos, x.s.run = steps, redos, openRun
 	}
 	if x.savedNote != "" {
 		// Committed all the same: the reply says what is not yet safe.

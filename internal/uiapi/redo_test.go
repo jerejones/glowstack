@@ -234,7 +234,12 @@ func TestTwoUndosTwoRedosAndRedoThenUndo(t *testing.T) {
 	id := r.push("porch", "#ff0000")
 	color := func() any { l, _ := r.a.Stack.Get(id); return l.Params["color"] }
 	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
+	// Another control between, so the two color changes are two steps
+	// (E-words, rule 2: changes of one control in a row are one); its
+	// undo and redo are the middle of the four.
+	sc.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.5}).must(t)
 	sc.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}}).must(t)
+	sc.do("undo", "", nil).must(t)
 	sc.do("undo", "", nil).must(t)
 	sc.do("undo", "", nil).must(t)
 	if color() != "#ff0000" {
@@ -244,6 +249,7 @@ func TestTwoUndosTwoRedosAndRedoThenUndo(t *testing.T) {
 	if color() != "#00ff00" {
 		t.Fatalf("the first redo: %v, want the first change back", color())
 	}
+	sc.redo(nil).must(t) // the dimmer
 	sc.redo(nil).must(t)
 	if color() != "#0000ff" {
 		t.Fatalf("the second redo: %v", color())

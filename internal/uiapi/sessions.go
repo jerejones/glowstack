@@ -87,6 +87,10 @@ type session struct {
 	// each a step whose inverses put it back, until its next change.
 	steps []*undoStep
 	redos []*undoStep
+	// run is the id of its newest step while that step is an open run of
+	// one control (E-words, rule 2), which its next change of that same
+	// control joins; "" for none. It is set and cleared with the lists.
+	run string
 	// undo is a copy of what its undo shows, for its mine topic (mine.go).
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).
