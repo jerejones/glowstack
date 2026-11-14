@@ -459,9 +459,13 @@ export interface Form {
 
 export const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-/** A new timed look's form: "Choose a look" where the look goes. */
-export function newForm(place: string): Form {
-  return { look: '', place, startKind: 'sunset', startAt: '18:00', offset: 0, endKind: 'at', endAt: '23:00', length: 60, days: [...ALL_DAYS], brightness: null };
+/**
+ * A new timed look's form: "Choose a look" where the look goes. Its start is sunset once the house's location is
+ * set, and a time of day while it is not (FX3c, WS16, choice a): the form never opens in a state its own page marks
+ * as a problem ("Waiting: no location").
+ */
+export function newForm(place: string, located = true): Form {
+  return { look: '', place, startKind: located ? 'sunset' : 'at', startAt: '18:00', offset: 0, endKind: 'at', endAt: '23:00', length: 60, days: [...ALL_DAYS], brightness: null };
 }
 
 /** formOf is a timed look's form. */
@@ -620,6 +624,8 @@ export interface FlagOut {
   key: string;
   side: 'right' | 'left';
   row: number;
+  /** A fixed flag moved along its row (WS67): where its left edge goes, px; else it is at its own place. */
+  at?: number;
 }
 
 /** The room kept between two flags, px. */
@@ -635,7 +641,10 @@ export const FLAG_GAP = 6;
 export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
   const placed: { row: number; from: number; to: number }[] = [];
   const out: FlagOut[] = [];
-  const order = flags.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i);
+  // The flags of a line first (Now, Sunset), in their lines' order; a fixed one (the offer to set where the house is,
+  // which belongs to no moment) after them, taking the first room on the first row: so Now keeps its place on the
+  // line beside it and never hangs under it (FX3c, WS67).
+  const order = flags.map((f, i) => ({ f, i })).sort((a, b) => Number(!!a.f.fixed) - Number(!!b.f.fixed) || a.f.x - b.f.x || a.i - b.i);
   const free = (row: number, from: number, to: number) => placed.every((p) => p.row !== row || to + FLAG_GAP <= p.from || from >= p.to + FLAG_GAP);
   for (const { f } of order) {
     const right = { from: f.x - f.lead, to: f.x - f.lead + f.width };
@@ -643,10 +652,12 @@ export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
     const fits = (s: { from: number; to: number }) => s.from >= 0 && s.to <= page;
     let spot: FlagOut | null = null;
     for (let row = 0; !spot; row++) {
-      const tries: ['right' | 'left', { from: number; to: number }][] = f.fixed ? [['right', right]] : [['right', right], ['left', left]];
+      // A fixed one may go along its row: from its own place, then just after each flag already there.
+      const along = f.fixed ? placed.filter((p) => p.row === row).map((p) => ({ from: p.to + FLAG_GAP, to: p.to + FLAG_GAP + f.width })).sort((a, b) => a.from - b.from) : [];
+      const tries: ['right' | 'left', { from: number; to: number }][] = f.fixed ? [['right', right], ...along.map((s): ['right', { from: number; to: number }] => ['right', s])] : [['right', right], ['left', left]];
       for (const [side, s] of tries) {
-        if ((fits(s) || (f.fixed && row === 0)) && free(row, s.from, s.to)) {
-          spot = { key: f.key, side, row };
+        if ((fits(s) || (f.fixed && row === 0 && s === right)) && free(row, s.from, s.to)) {
+          spot = { key: f.key, side, row, ...(s !== right && s !== left ? { at: s.from } : {}) };
           placed.push({ row, ...s });
           break;
         }
@@ -686,4 +697,65 @@ export function pinOf(raw: unknown): Pin | null {
 export function pinnedNow(pin: Pin, night: Pick<ScheduleNight, 'from' | 'sunset'>): number | null {
   const base = pin.from === 'from' ? Date.parse(night.from) : night.sunset ? Date.parse(night.sunset) : NaN;
   return Number.isNaN(base) ? null : base + pin.minutes * MINUTE;
+}
+
+/**
+ * readClock reads a time of day as a person writes it (FX3c, WS65): "6:30 pm", "6pm", "6.30 p.m.", "18:30", "1830",
+ * "6", "noon", "midnight". It gives the time as the server takes it ("18:30"), or null for what is not a time. A bare
+ * hour, or one without am or pm, is the 24-hour clock's.
+ */
+export function readClock(text: string): string | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (t === 'noon') return '12:00';
+  if (t === 'midnight') return '00:00';
+  const m = /^(\d{1,2})(?:[:.h]?(\d{2}))? ?(am|pm|a\.m\.|p\.m\.|a|p)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  if (min > 59) return null;
+  const half = m[3]?.[0];
+  if (half) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (half === 'p' ? 12 : 0);
+  } else if (h > 23) return null;
+  return asClock(h, min);
+}
+
+/** clockWords is a time the server keeps ("18:30") as every time on the page is written ("6:30 pm"). */
+export const clockWords = (at: string): string => clockOf(at);
+
+/**
+ * readPair reads a house's location pasted as one pair (FX3c, WS44), in the common written forms a map gives:
+ * "40.71, -74.01", "40.71 -74.01", "40.71° N, 74.01° W", "N 40.71 W 74.01", "40°42'46\"N 74°0'22\"W". North and east
+ * are positive. It gives {latitude, longitude}, or null for what is not one pair in range. Nothing is looked up.
+ */
+export function readPair(text: string): { latitude: number; longitude: number } | null {
+  const t = text.trim().replace(/[′’']/g, "'").replace(/[″”"]/g, '"').replace(/\s+/g, ' ');
+  if (!t) return null;
+  // One coordinate: degrees, with minutes and seconds or not, and a hemisphere letter, or a sign. A pair whose first
+  // letter comes first ("N 12.5 W 34.25") has its letters before each number; otherwise after.
+  const first = /^[NSEW]/i.test(t);
+  const num = String.raw`(-?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*(?:(\d+(?:\.\d+)?)\s*"\s*)?)?`;
+  const one = first ? String.raw`([NSEW])?\s*${num}()` : String.raw`()${num}\s*([NSEW])?`;
+  const m = new RegExp(`^${one}(?:\\s*[,;]\\s*|\\s+)${one}$`, 'i').exec(t);
+  if (!m) return null;
+  const value = (deg: string, min: string | undefined, sec: string | undefined, before: string | undefined, after: string | undefined) => {
+    const letter = (before || after || undefined)?.toUpperCase();
+    const d = Number(deg);
+    if ((min !== undefined || sec !== undefined || letter) && d < 0 && letter) return null;
+    const mag = Math.abs(d) + Number(min ?? 0) / 60 + Number(sec ?? 0) / 3600;
+    const sign = d < 0 || letter === 'S' || letter === 'W' ? -1 : 1;
+    return { v: sign * mag, letter };
+  };
+  const a = value(m[2]!, m[3], m[4], m[1], m[5]);
+  const b = value(m[7]!, m[8], m[9], m[6], m[10]);
+  if (!a || !b) return null;
+  // Letters say which is which ("E 5, N 52" is fine); without them, latitude comes first.
+  const isLon = (l: string | undefined) => l === 'E' || l === 'W';
+  const [lat, lon] = isLon(a.letter) && !isLon(b.letter) ? [b, a] : [a, b];
+  if (isLon(lat.letter) || (lon.letter && !isLon(lon.letter))) return null;
+  const latitude = Math.round(lat.v * 1e6) / 1e6;
+  const longitude = Math.round(lon.v * 1e6) / 1e6;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
 }

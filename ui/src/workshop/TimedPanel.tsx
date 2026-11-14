@@ -16,7 +16,7 @@
 // timed look open here, its subject (decision 31), and the version shown
 // (decision 19). Nothing here puts light on the house when it is pressed.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -24,7 +24,8 @@ import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, Schedul
 import { Link } from '../app/Link.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { Button, ButtonRow } from '../kit/Button.tsx';
-import { Chip, ChipRow } from '../kit/Chip.tsx';
+import { Chip } from '../kit/Chip.tsx';
+import { Reasoned } from '../kit/control.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Slider } from '../kit/Slider.tsx';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
@@ -33,7 +34,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { useSetting } from '../kit/useSetting.ts';
 import {
   WAITING,
-  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, runWords, saveOf, SCHEDULE, statusOf, wall,
+  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, clockWords, readClock, readPair, runWords, saveOf, SCHEDULE, statusOf, wall,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
 import { failed } from './useMoveSender.ts';
@@ -88,6 +89,29 @@ function Pick({ label, value, onChange, disabled, children }: { label: string; v
   );
 }
 
+/**
+ * ClockField is a time of day as the page writes every time ("6:00 pm"), not the browser's own field (FX3c, WS65): it
+ * takes what is typed in the forms a person writes (readClock), sets the time as soon as the words read as one, and
+ * says back what it understood, or how to write one.
+ */
+function ClockField({ label, value, onSet, disabled }: { label: string; value: string; onSet: (at: string) => void; disabled: string | null }) {
+  // What is being typed, while it is not the time shown; dropped when the time changes elsewhere.
+  const [typed, setTyped] = useState<{ text: string; at: string } | null>(null);
+  const mine = typed && (readClock(typed.text) ?? typed.at) === value ? typed : null;
+  const read = mine ? readClock(mine.text) : null;
+  const change = (text: string) => {
+    const at = readClock(text);
+    setTyped({ text, at: at ?? value });
+    if (at && at !== value) onSet(at);
+  };
+  return (
+    <span className={styles.clockField} data-clock-field={label}>
+      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={mine && !read ? 'Write a time like 6:30 pm' : null} />
+      {mine && read && mine.text.trim() !== clockWords(read) && <span className={cx(text.m, styles.note)} data-clock-reads>{clockWords(read)}</span>}
+    </span>
+  );
+}
+
 /** The check Save is told first (POST schedule/check): problems, when it first runs, the dates it does not. */
 function useCheck(timed: string | null, form: Form): ScheduleCheckReply | null {
   const [got, setGot] = useState<{ key: string; reply: ScheduleCheckReply } | null>(null);
@@ -132,7 +156,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   const off = lights.live ? null : lights.reason;
   const z = zoneOf(topic.time_zone);
   const everything = site.places?.find((p) => p.everything)?.id ?? 'everything';
-  const [fresh] = useState<Form>(() => newForm(everything));
+  const [fresh] = useState<Form>(() => newForm(everything, !!topic.location));
   const state = formAgainst(t, typed && typed.base ? { form: typed.form, base: typed.base } : null);
   // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
   const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
@@ -171,6 +195,17 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
       if (!t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
     });
   };
+  // Discard (FX3c, WS43): what is typed goes; a new timed look, or one removed elsewhere, closes, and nothing changes.
+  const discard = () => {
+    setTyped(null);
+    if (!t || gone) setPanel(null);
+  };
+  // Escape does what Discard does, while Discard is offered and no field has the key's own use (a list open).
+  const escape = (e: KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !(!t || state !== 'shown') || e.target instanceof HTMLSelectElement) return;
+    e.preventDefault();
+    discard();
+  };
   const run = t ? night?.runs?.find((r) => r.timed === t.id) : undefined;
   const located = !!topic.location;
   const status = t && night ? statusOf(t, run, house, night, now, z, located) : null;
@@ -182,7 +217,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   const words = runWords({ start: draftOf(form).start, located, first: check?.first?.start ?? null, skips: check?.skips ?? [], from: `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`, days: 365 }, now, z);
   const noLocation = words.waiting;
   return (
-    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'}>
+    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id} data-checked={check ? 'yes' : 'no'} onKeyDown={escape}>
       <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
       {gone && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-gone>
@@ -214,14 +249,14 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
             <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
           ))}
         </Pick>
-        {!sunset && <TextField label="Start time" type="time" value={form.startAt} onChange={(startAt) => set({ startAt })} disabled={off} />}
+        {!sunset && <ClockField label="Start time" value={form.startAt} onSet={(startAt) => set({ startAt })} disabled={off} />}
         <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
           <option value="at">until a time of day</option>
           {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
             <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
           ))}
         </Pick>
-        {form.endKind === 'at' && <TextField label="Until" type="time" value={form.endAt} onChange={(endAt) => set({ endAt })} disabled={off} />}
+        {form.endKind === 'at' && <ClockField label="Until" value={form.endAt} onSet={(endAt) => set({ endAt })} disabled={off} />}
       </div>
       {moved && t && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
@@ -243,13 +278,18 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
           <span className={cx(text.m, styles.fieldName)}>Days</span>
           <span className={cx(text.m, styles.fieldValue)}>{daysOf(form.days)}</span>
         </div>
-        <ChipRow label="Days" reason={off}>
-          {DAY_CHIPS.map(([d, letter, name]) => (
-            <Chip key={d} label={name} chosen={form.days.includes(d)} disabled={off} reasonElsewhere onChange={(on) => set({ days: on ? [...form.days, d] : form.days.filter((x) => x !== d) })}>
-              {letter}
-            </Chip>
-          ))}
-        </ChipRow>
+        {/* Every day in view (FX3c, WS7): the chips wrap to a second row at the panel's narrowest, never scroll. */}
+        <Reasoned reason={off} block>
+          {(describedBy) => (
+            <div className={styles.days} role="group" aria-label="Days" {...(describedBy ? { 'aria-describedby': describedBy } : {})} data-days>
+              {DAY_CHIPS.map(([d, letter, name]) => (
+                <Chip key={d} label={name} chosen={form.days.includes(d)} disabled={off} reasonElsewhere onChange={(on) => set({ days: on ? [...form.days, d] : form.days.filter((x) => x !== d) })}>
+                  {letter}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </Reasoned>
         {nightNote(draftOf(form)) && <p className={cx(text.m, styles.note)}>{nightNote(draftOf(form))}</p>}
       </div>
       <div className={styles.brightness}>
@@ -301,11 +341,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
               <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={busy ? null : error}>
                 {gone ? 'Keep it as a new timed look' : 'Save'}
               </Button>
-              {(t || gone) && (
-                <Button tone="quiet" size="sm" onPress={() => { setTyped(null); if (gone) setPanel(null); }}>
-                  Discard
-                </Button>
-              )}
+              <Button tone="quiet" size="sm" onPress={discard}>
+                Discard
+              </Button>
             </ButtonRow>
             {!problem && words.waiting && <p className={cx(text.m, styles.note)} data-run-words="waiting">{WAITING}: it starts once the house’s location is set, as sunset is worked out from it.</p>}
             {!problem && check && words.first && <p className={cx(text.m, styles.note)} data-first-runs>{words.first}</p>}
@@ -335,6 +373,16 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
 }
 
 /** Where the house is (schedule.locate): degrees north and east, and its time zone; kept in the data folder. */
+/** A field of the location form, its name in the one field-label style (FX3c, WS69; FX2's, S45). */
+function LocateField({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className={styles.locateField}>
+      <span className={cx(text.m, styles.fieldName)} aria-hidden="true">{name}</span>
+      {children}
+    </div>
+  );
+}
+
 function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -347,6 +395,13 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const setLat = (v: string) => setFields((f) => ({ ...f, lat: v }));
   const setLon = (v: string) => setFields((f) => ({ ...f, lon: v }));
   const setZone = (v: string) => setFields((f) => ({ ...f, zone: v }));
+  // A pair pasted at once: read, it fills the two fields; what is pasted stays to say what was read.
+  const [pasted, setPasted] = useState('');
+  const paste = (v: string) => {
+    setPasted(v);
+    const p = readPair(v);
+    if (p) setFields((f) => ({ ...f, lat: String(p.latitude), lon: String(p.longitude) }));
+  };
   const moved = JSON.stringify(base ?? null) !== JSON.stringify(topic.location ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -367,7 +422,9 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   return (
     <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
       <h2 className={cx(text.cap, styles.panelHead)}>Where the house is</h2>
-      <p className={cx(text.m, styles.note)}>Sunset is worked out from it. It is kept in Glowstack’s data folder and used only here.</p>
+      <p className={cx(text.m, styles.note)}>
+        It is used to work out sunset at the house, on its clock ({zone.trim() || topic.time_zone}). It is kept in Glowstack’s data folder; nothing is sent anywhere.
+      </p>
       {moved && (
         <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
           <p>{topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
@@ -377,9 +434,22 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
           </ButtonRow>
         </div>
       )}
-      <TextField label="Degrees north" showLabel numeric decimal value={lat} onChange={setLat} disabled={off} />
-      <TextField label="Degrees east" showLabel numeric decimal value={lon} onChange={setLon} disabled={off} />
-      <TextField label="Time zone" showLabel value={zone} onChange={setZone} disabled={off} />
+      {/* One paste of both figures, as a map copies them (FX3c, WS44); read here, never looked up. */}
+      <LocateField name="Both, pasted">
+        <TextField label="Both, pasted" value={pasted} onChange={paste} disabled={off} error={pasted.trim() && !readPair(pasted) ? 'Paste two figures, like 12.5, -34.25' : null} />
+      </LocateField>
+      <p className={cx(text.m, styles.note)} data-locate-help>
+        In a map, press and hold the house and copy the two figures it shows. North and east are positive; south and west are negative.
+      </p>
+      <LocateField name="Degrees north">
+        <TextField label="Degrees north" numeric decimal value={lat} onChange={setLat} disabled={off} />
+      </LocateField>
+      <LocateField name="Degrees east">
+        <TextField label="Degrees east" numeric decimal value={lon} onChange={setLon} disabled={off} />
+      </LocateField>
+      <LocateField name="Time zone">
+        <TextField label="Time zone" value={zone} onChange={setZone} disabled={off} />
+      </LocateField>
       <ButtonRow>
         <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
           Save

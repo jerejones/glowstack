@@ -180,7 +180,7 @@ function Flags({ items, page }: { items: readonly FlagItem[]; page: number }) {
         const l = lay.find((x) => x.key === f.key);
         return (
           <span key={f.key} className={cx(text.m, styles.flag, f.className, l?.side === 'left' && styles.flagLeft)}
-            style={vars({ '--at': f.at, '--lead': `${f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
+            style={vars({ '--at': l?.at !== undefined && page > 0 ? l.at / page : f.at, '--lead': `${l?.at !== undefined ? 0 : f.lead}px`, '--row': l?.row ?? 0 })} data-flag={f.key} {...f.data}>
             {f.children}
           </span>
         );

@@ -1186,12 +1186,31 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await facts.innerText(), /^What it is doing\nWaiting: no location/);
       const offer = page.locator('[data-no-location]');
       await within(page, 'the offer to set where the house is', offer.waitFor());
+      // FX3c, WS67: the offer is in the flags' line and Now keeps its place beside it, on the same row (the page's now
+      // is fixed an hour after its noon, near the offer); the Now line runs behind the last row's words, on their
+      // plate: what is drawn at the line's x over "Nothing from …" is the words', never the line.
+      const nowFlag = page.locator('[data-now]');
+      await within(page, 'the Now flag laid out', page.waitForFunction(() => document.querySelector('[data-flag-rows]') !== null));
+      const [offerBox, nowBox] = [await offer.boundingBox(), await nowFlag.boundingBox()];
+      assert.ok(Math.abs(offerBox.y - nowBox.y) < 2, `Now on the offer's row: offer at ${offerBox.y}, Now at ${nowBox.y}`);
+      const crossing = await page.evaluate(() => {
+        const line = document.querySelector('[class*="nowLine"]')?.getBoundingClientRect();
+        const words = [...document.querySelectorAll('[class*="markNone"]')].map((e) => e.getBoundingClientRect()).find((r) => line && r.left <= line.left && r.right >= line.left);
+        if (!line || !words) return null;
+        const at = document.elementFromPoint(line.left + 1, words.top + words.height / 2);
+        return at?.className?.toString() ?? '';
+      });
+      if (crossing !== null) assert.doesNotMatch(crossing, /nowLine/, 'the Now line is behind the words, not through them');
       assert.match(await offer.innerText(), /^Set where the house is, to use sunset\n?Set where the house is$/);
       assert.equal(await page.locator('[data-sunset]').count(), 0, 'no sunset line without a location');
       await offer.getByRole('button', { name: 'Set where the house is' }).click();
       const form = page.locator('[data-locate]');
-      await form.getByLabel('Degrees north').fill('52');
-      await form.getByLabel('Degrees east').fill('5');
+      // FX3c, WS44: the two figures in one paste, as a map copies them; read here, filling both fields.
+      await form.getByLabel('Both, pasted').fill('52.0° N, 5.0° E');
+      assert.equal(await form.getByLabel('Degrees north').inputValue(), '52');
+      assert.equal(await form.getByLabel('Degrees east').inputValue(), '5');
+      assert.match(await form.locator('[data-locate-help]').innerText(), /North and east are positive/);
+      assert.match(await form.innerText(), /nothing is sent anywhere/);
       await form.getByLabel('Time zone').fill('Europe/Amsterdam');
       await form.getByRole('button', { name: 'Save' }).click();
       await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
@@ -1874,4 +1893,66 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3c on the Schedule at a desk (the large site, its location set). WS16: a new timed look opens at sunset here,
+  // where the house is located. WS43: it can be backed out of: Discard from the start, and Escape does the same;
+  // nothing is sent. WS7: its seven day chips are all inside the panel, at 1440 and 1024 px. WS65: its time fields
+  // write a time as the page does and read one as a person types it. Then WS66, the phone: the three desk jobs mark
+  // the Workshop tab.
+  test('FX3c: a new timed look backs out, shows its seven days, and writes times as the page does; desk jobs keep the Workshop tab', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      const saves = [];
+      page.on('request', (r) => r.url().includes('/do/schedule.') && saves.push(r.url()));
+      const fresh = async () => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        return ed;
+      };
+      let ed = await fresh();
+      assert.equal(await ed.getByLabel('Starts').inputValue(), 'sunset:0', 'located: a new one starts at sunset');
+      assert.equal(await ed.getByRole('button', { name: 'Discard' }).count(), 1, 'Discard from the start');
+      for (const width of [1440, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        const panel = await page.locator('aside[aria-label="The timed look"]').boundingBox();
+        const chips = await ed.locator('[data-days] button').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, name: e.getAttribute('aria-label') }; }));
+        assert.equal(chips.length, 7);
+        for (const c of chips) {
+          assert.ok(c.l >= panel.x && c.r <= panel.x + panel.width, `${c.name} inside the panel at ${width} px`);
+          assert.ok(c.w >= 24 && c.h >= 24, `${c.name} 24 px or more`);
+        }
+        assert.equal(await ed.locator('[data-days]').evaluate((e) => e.scrollWidth <= e.clientWidth), true, `no scroller at ${width} px`);
+      }
+      await page.setViewportSize(DESK.viewport);
+      // WS65: a time of day as the page writes it, and read as typed.
+      await ed.getByLabel('Starts').selectOption('at');
+      const start = ed.getByLabel('Start time');
+      assert.equal(await start.inputValue(), '6:00 pm');
+      await start.fill('7.30pm');
+      await within(page, 'what it read, said back', ed.locator('[data-clock-reads]').filter({ hasText: '7:30 pm' }).waitFor());
+      await start.fill('7:75');
+      await within(page, 'how to write one', ed.getByText('Write a time like 6:30 pm').waitFor());
+      // WS43: Discard closes it; Escape does the same; nothing is sent.
+      await ed.getByRole('button', { name: 'Discard' }).click();
+      await within(page, 'discarded', ed.waitFor({ state: 'detached' }));
+      ed = await fresh();
+      await ed.getByRole('button', { name: 'Discard' }).focus(); // not a list, whose Escape is its own
+      await page.keyboard.press('Escape');
+      await within(page, 'Escape discards', ed.waitFor({ state: 'detached' }));
+      assert.deepEqual(saves, [], 'nothing sent');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+    for (const path of ['workshop/places', 'workshop/travel', 'workshop/schedule']) {
+      const phone = await open(PHONE, path);
+      try {
+        await within(phone.page, `${path}: the desk job`, phone.page.getByText('This is done at a desk.').waitFor());
+        assert.equal(await phone.page.locator('a[aria-current]').filter({ hasText: 'Workshop' }).count(), 1, `${path}: the Workshop tab is marked`);
+      } finally {
+        await phone.ctx.close();
+      }
+    }
+  });
 });

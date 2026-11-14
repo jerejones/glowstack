@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
 import {
   addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
-  rowFor, runWords, saveOf, statusOf, timesOf, wall, whenOf,
+  layFlags, rowFor, readClock, readPair, runWords, saveOf, statusOf, clockWords, timesOf, wall, whenOf,
 } from './schedule.ts';
 
 // A made-up site's clock: the large fictional site's zone (52° N, 5° E).
@@ -275,10 +275,11 @@ test('WP18b: the day’s flags never overlap and never leave the page, for any t
   assert.notEqual(same[0]!.row, same[1]!.row);
   // At the day's end, a flag goes to the left of its line.
   assert.equal(layFlags([now(1600)], 1600)[0]!.side, 'left');
-  // The offer to set the location stays at the line's start; Now moves off it.
+  // The offer to set the location takes the room beside Now on the first row; Now keeps its place (FX3c, WS67, which
+  // replaces WP18b's rule that moved Now off the offer).
   const offer = layFlags([{ key: 'offer', x: 0, width: 420, lead: 0, fixed: true }, now(200)], 1600);
-  assert.deepEqual(offer[0], { key: 'offer', side: 'right', row: 0 });
-  assert.notEqual(offer[1]!.row, 0);
+  assert.equal(offer[0]!.row, 0);
+  assert.deepEqual(offer[1], { key: 'now', side: 'right', row: 0 });
 });
 
 test('WP18b: the test seam’s fixed now, read from its words', async () => {
@@ -328,4 +329,47 @@ test('WS42: the list says a timed look tied to sunset waits while no location is
   const t = { id: 't1', on: true, start: { sunset: 0 }, end: { at: '22:00' }, problem: null, next: { start: '2026-11-14T16:41:00+01:00' }, armed: '2026-11-01T12:00:00+01:00' } as unknown as TimedLook;
   assert.equal(statusOf(t, undefined, [], NIGHT, NOW, Z, false).words, 'Waiting: no location');
   assert.notEqual(statusOf(t, undefined, [], NIGHT, NOW, Z, true).words, 'Waiting: no location');
+});
+
+test('WS16: a new timed look starts at a time of day while no location is set, and at sunset once one is', () => {
+  assert.equal(newForm('porch', false).startKind, 'at');
+  assert.equal(newForm('porch', true).startKind, 'sunset');
+});
+
+test('WS65: a time of day is read as a person writes it, and written as every time on the page is', () => {
+  const table: [string, string | null][] = [
+    ['6:30 pm', '18:30'], ['6pm', '18:00'], ['6 PM', '18:00'], ['6.30 p.m.', '18:30'], ['18:30', '18:30'], ['1830', '18:30'],
+    ['630', '06:30'], ['6', '06:00'], ['12 am', '00:00'], ['12:15 pm', '12:15'], ['noon', '12:00'], ['Midnight', '00:00'], [' 9:05am ', '09:05'],
+    ['24:00', null], ['13 pm', null], ['6:60', null], ['six', null], ['', null], ['0 am', null],
+  ];
+  for (const [typed, want] of table) assert.equal(readClock(typed), want, JSON.stringify(typed));
+  assert.equal(clockWords('18:00'), '6:00 pm');
+  assert.equal(clockWords('23:00'), '11:00 pm');
+});
+
+// Invented figures, none a real place's.
+test('WS44: a pair pasted from a map is read in its common forms; nothing else is', () => {
+  const table: [string, { latitude: number; longitude: number } | null][] = [
+    ['12.5, -34.25', { latitude: 12.5, longitude: -34.25 }],
+    ['12.5 -34.25', { latitude: 12.5, longitude: -34.25 }],
+    ['12.5° N, 34.25° W', { latitude: 12.5, longitude: -34.25 }],
+    ['N 12.5 W 34.25', { latitude: 12.5, longitude: -34.25 }],
+    ['34.25W 12.5S', { latitude: -12.5, longitude: -34.25 }],
+    [`12°30'0"N 34°15'0"W`, { latitude: 12.5, longitude: -34.25 }],
+    ['-12.5;56.75', { latitude: -12.5, longitude: 56.75 }],
+    ['95, 10', null], ['10, 190', null], ['12.5', null], ['north', null], ['12.5 N 34.25 N', null], ['', null],
+  ];
+  for (const [typed, want] of table) assert.deepEqual(readPair(typed), want, typed);
+});
+
+test('WS67: with no location, the offer to set it takes the room beside Now on the flags’ line; Now keeps its place', () => {
+  // The offer (fixed, 300 px) at the line's start; Now at 100 px on a 1,000 px page: Now on the first row at its line,
+  // the offer just after it, on the same row.
+  const out = layFlags([{ key: 'offer', x: 0, width: 300, lead: 0, fixed: true }, { key: 'now', x: 100, width: 90, lead: 0 }], 1000);
+  assert.deepEqual(out.find((o) => o.key === 'now'), { key: 'now', side: 'right', row: 0 });
+  const offer = out.find((o) => o.key === 'offer')!;
+  assert.equal(offer.row, 0);
+  assert.ok((offer.at ?? 0) >= 190, `the offer after Now: ${JSON.stringify(offer)}`);
+  // Now far along the line: the offer keeps its own place at the start.
+  assert.deepEqual(layFlags([{ key: 'offer', x: 0, width: 300, lead: 0, fixed: true }, { key: 'now', x: 600, width: 90, lead: 0 }], 1000), [{ key: 'offer', side: 'right', row: 0 }, { key: 'now', side: 'right', row: 0 }]);
 });
