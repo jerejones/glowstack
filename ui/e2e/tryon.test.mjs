@@ -2466,6 +2466,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         return [...seen];
       });
       assert.equal(styles.length, 2, `one heading style and one label style: ${JSON.stringify(styles)}`);
+      // S62 (FX2): the travel tiles place their icons one way, over their words, and the chosen tile's check is inside it.
+      const tiles = await page.evaluate(() => [...document.querySelectorAll('[data-panel="settings"] [data-setting="mapping"] [role="radio"], [data-panel="settings"] [data-setting="mapping"] [aria-pressed]')].map((t) => {
+        const r = t.getBoundingClientRect();
+        const [icon, check] = t.querySelectorAll('svg');
+        const word = t.querySelector('span')?.getBoundingClientRect();
+        const c = check?.getBoundingClientRect();
+        return { over: icon && word ? icon.getBoundingClientRect().bottom <= word.top + 1 : false, inside: c ? c.top >= r.top && c.right <= r.right : true };
+      }));
+      assert.ok(tiles.length >= 6 && tiles.every((t) => t.over && t.inside), `every tile one way, its check inside: ${JSON.stringify(tiles)}`);
       // S31 (FX2): choosing where: zones with their places under them, narrowed by typing.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/place');
       const findPlace = page.locator('[data-place-choice]').getByLabel('Find a place');

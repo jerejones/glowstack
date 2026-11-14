@@ -27,6 +27,10 @@ const SHAPES = {
   ),
   undo: <path d="M8.5 14L4 9.5 8.5 5 M4 9.5h10.5a5.5 5.5 0 0 1 0 11H11" />,
   x: <path d="M18 6L6 18M6 6l12 12" />,
+  /** Rename (FX2, S58): a pencil, never the sliders that mean settings. */
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16z M14 6l4 4" />,
+  /** Delete (FX2, S58): a bin, never the X that closes. */
+  bin: <path d="M4.5 7h15 M9.5 7V4.5h5V7 M6.5 7l1 13h9l1-13 M10 11v5.5M14 11v5.5" />,
   check: <path d="M20 6.5L9.5 17 4 11.5" />,
   right: <path d="M9 18l6-6-6-6" />,
   left: <path d="M15 18l-6-6 6-6" />,
