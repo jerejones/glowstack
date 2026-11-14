@@ -569,8 +569,25 @@ func TestD32NoFrameOfAnOldSubscriptionFollowsTheNewOne(t *testing.T) {
 	clk.Advance(time.Second)
 	<-held
 	sc.watchRehearsal(newShow)
+	// Released, the old drawer tries to publish its frame, and is
+	// refused: wait for that attempt to end, then for a boundary on the
+	// socket, before reading what was sent.
+	refused := make(chan struct{})
+	tried := func(ok bool) {
+		if !ok {
+			select {
+			case <-refused:
+			default:
+				close(refused)
+			}
+		}
+	}
+	u.hooks.published.Store(&tried)
 	close(release)
+	<-refused
+	u.hooks.published.Store(nil)
 	u.hooks.drawn.Store(nil)
+	sc.stamp()
 	clk.Advance(time.Second)
 	sc.c.frameFrom(sc.c.watchFrames[len(sc.c.watchFrames)-1], "the new show, green", func(_ byte, rgb []byte) bool { return green(rgb) })
 	for _, f := range framesAfter(sc.c) {
