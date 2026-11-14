@@ -41,17 +41,17 @@ function clock() {
 }
 
 /** panel: the panel's sender (guarded, over the real sender and newest); every command waits for the test to answer it. */
-function panel(o: { item?: string | null; locked?: string | null } = {}) {
+function panel(o: { locked?: string | null } = {}) {
   const c = clock();
-  const fired: { item: string; settings: Values }[] = [];
+  const fired: { settings: Values }[] = [];
   const answers: ((o: Outcome) => void)[] = [];
   const lines: Record<string, string> = {};
   let sending = 0;
-  const state = { item: o.item === undefined ? 't1' : o.item, locked: o.locked ?? null };
+  const state = { locked: o.locked ?? null };
   const press = (v: Values): Pressed => ({
     id: String(fired.length),
     fire: () => {
-      fired.push({ item: state.item ?? '', settings: v });
+      fired.push({ settings: v });
       return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
     },
   });
@@ -69,10 +69,10 @@ function panel(o: { item?: string | null; locked?: string | null } = {}) {
 
 const sent = (p: ReturnType<typeof panel>) => p.fired.map((f) => f.settings);
 
-test('a key step in a field: its end, once, as tryon.change of the panel\'s item', async () => {
+test('a key step in a field: its end, sent once', async () => {
   const p = panel();
   p.s.set({ speed: 3 }, true); // a number typed and Enter, or an arrow key's step: an end with no step before it
-  assert.deepEqual(p.fired, [{ item: 't1', settings: { speed: 3 } }]);
+  assert.deepEqual(p.fired, [{ settings: { speed: 3 } }]);
   await p.answer();
   p.advance(100);
   assert.deepEqual(sent(p), [{ speed: 3 }], 'nothing more');
