@@ -242,6 +242,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const stripRow = row.locator(`[data-strip="${working}"]`);
       await stripRow.locator('button').click();
       // What the server's light path says for it: unknown, with its reason; nothing said to be sent (review 2, M1).
+      // Read once the path has settled: just after a change to the site (O1's mark, set and cleared, on this server)
+      // it says Checking… because the house changed since it was last measured, and then what it found (K2c part
+      // 1's landing run read it in that moment). The wait is bounded and names what it waited for.
+      await within(page, "awning's strip card settled on what the light path found", stripRow.getByText('Light state unknown').waitFor());
       const words = await stripRow.innerText();
       assert.match(words, /Showing now\nLight state unknown\nWhat it shows is not known: Glowstack can't reach the controller\./);
       assert.doesNotMatch(words, /sending it/);
