@@ -102,7 +102,7 @@
 }
 
 .flags {
-  height: 36px;
+  height: calc(var(--rows, 1) * 32px + 6px);
 }
 
 .hour {
@@ -115,11 +115,13 @@
   white-space: nowrap;
 }
 
+/* A flag of the day's line (WP18b): laid out by layFlags, on its row, to the right of its line (its start --lead
+ * left of it) or to its left. */
 .flag {
   position: absolute;
   z-index: 1;
-  top: 6px;
-  left: calc(var(--at) * 100%);
+  top: calc(6px + var(--row, 0) * 32px);
+  left: calc(var(--at) * 100% - var(--lead, 0px));
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
@@ -130,7 +132,6 @@
 }
 
 .sunsetFlag {
-  transform: translateX(-12px);
   background: var(--s2);
   color: var(--t1);
 }
@@ -141,16 +142,16 @@
 }
 
 .flagLeft {
+  left: calc(var(--at) * 100%);
   transform: translateX(-100%);
 }
 
 .noLocation {
-  position: absolute;
-  inset: 0 auto 0 0;
-  display: flex;
-  align-items: center;
   gap: var(--space-12);
+  padding: 0;
+  background: var(--s1);
   color: var(--t2);
+  font-weight: var(--weight-regular);
 }
 
 .rowWrap {

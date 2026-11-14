@@ -249,18 +249,6 @@ export function nameSpot(bar: Pick<Bar, 'from' | 'to' | 'row' | 'lane'>, others:
   return { spot: 'none', full: false };
 }
 
-/**
- * flagsOf says where the Now flag goes: right of its line, or left of it where it would touch Sunset's flag or run
- * off the page. Widths are in pixels.
- */
-export function nowFlagLeft(now: number, sunset: number | null, page: number, nowWidth: number, sunsetWidth: number): boolean {
-  const x = now * page;
-  if (x + nowWidth > page) return true;
-  if (sunset === null) return false;
-  const s = sunset * page - 12;
-  return x < s + sunsetWidth && x + nowWidth > s;
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
 const clockOf = (at: string) => {
   const [h, m] = at.split(':').map(Number);
@@ -555,3 +543,86 @@ export const SCHEDULE = {
 
 /** pad2 for times typed into a native time field. */
 export const asClock = (h: number, m: number) => `${pad(h)}:${pad(m)}`;
+
+/** A flag on the day's line: its line's place on the page (px), its drawn width (px), and how far its start sits left of its line (px). */
+export interface FlagIn {
+  key: string;
+  x: number;
+  width: number;
+  /** Where its start is, left of its line, drawn to the right: the sun's icon is centered on its line (12). */
+  lead: number;
+  /** It stays where it is (the offer to set the location, at the line's start): only to the right, on the first row. */
+  fixed?: boolean;
+}
+
+export interface FlagOut {
+  key: string;
+  side: 'right' | 'left';
+  row: number;
+}
+
+/** The room kept between two flags, px. */
+export const FLAG_GAP = 6;
+
+/**
+ * layFlags lays the flags of the day's line out so none is drawn over another and none leaves the page (WP18b): in
+ * the order of their lines (a tie in the order given), each takes the first place where it touches nothing laid
+ * out before it: to the right of its line on the first row, then to the left of it (the design: "Where they would
+ * touch, the Now flag goes to the left of its line"), then the same on the next row down, and so on. A fixed one
+ * keeps the first row's right. Pure; the page measures the widths and draws the rows.
+ */
+export function layFlags(flags: readonly FlagIn[], page: number): FlagOut[] {
+  const placed: { row: number; from: number; to: number }[] = [];
+  const out: FlagOut[] = [];
+  const order = flags.map((f, i) => ({ f, i })).sort((a, b) => a.f.x - b.f.x || a.i - b.i);
+  const free = (row: number, from: number, to: number) => placed.every((p) => p.row !== row || to + FLAG_GAP <= p.from || from >= p.to + FLAG_GAP);
+  for (const { f } of order) {
+    const right = { from: f.x - f.lead, to: f.x - f.lead + f.width };
+    const left = { from: f.x - f.width, to: f.x };
+    const fits = (s: { from: number; to: number }) => s.from >= 0 && s.to <= page;
+    let spot: FlagOut | null = null;
+    for (let row = 0; !spot; row++) {
+      const tries: ['right' | 'left', { from: number; to: number }][] = f.fixed ? [['right', right]] : [['right', right], ['left', left]];
+      for (const [side, s] of tries) {
+        if ((fits(s) || (f.fixed && row === 0)) && free(row, s.from, s.to)) {
+          spot = { key: f.key, side, row };
+          placed.push({ row, ...s });
+          break;
+        }
+      }
+      if (!spot && row > flags.length) {
+        // Wider than the page on either side: the side with more room, on a row of its own.
+        const side = f.x > page / 2 ? 'left' : 'right';
+        spot = { key: f.key, side, row: row + 1 };
+        placed.push({ row: row + 1, ...(side === 'left' ? left : right) });
+      }
+    }
+    out.push(spot);
+  }
+  return flags.map((f) => out.find((o) => o.key === f.key)!);
+}
+
+/**
+ * A fixed "now" for the Schedule page, a test seam (WP18b): the end-to-end tests and the sweep set
+ * window.__glowstackNow in the page before it loads, so what the page draws does not depend on when they run.
+ * "from+60" is an hour after the page's noon; "sunset-20" twenty minutes before its sunset. Nothing a deployed page
+ * is sent sets it, and a page with none reads the server's clock.
+ */
+export interface Pin {
+  from: 'from' | 'sunset';
+  minutes: number;
+}
+
+/** pinOf reads the seam's value: "from+60", "sunset", "sunset-20"; anything else is no pin. */
+export function pinOf(raw: unknown): Pin | null {
+  if (typeof raw !== 'string') return null;
+  const m = /^(from|sunset)(?:([+-])(\d+))?$/.exec(raw.trim());
+  if (!m) return null;
+  return { from: m[1] as Pin['from'], minutes: m[3] ? Number(m[3]) * (m[2] === '-' ? -1 : 1) : 0 };
+}
+
+/** pinnedNow is the pin's moment on a night (null with no sunset for a sunset pin). */
+export function pinnedNow(pin: Pin, night: Pick<ScheduleNight, 'from' | 'sunset'>): number | null {
+  const base = pin.from === 'from' ? Date.parse(night.from) : night.sunset ? Date.parse(night.sunset) : NaN;
+  return Number.isNaN(base) ? null : base + pin.minutes * MINUTE;
+}
