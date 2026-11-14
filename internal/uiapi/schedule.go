@@ -1269,10 +1269,7 @@ func automationIn(entries []journal.Entry, from, to, now time.Time) []Automation
 		default:
 			continue
 		}
-		c := AutomationChange{At: e.At, What: string(e.What), Text: e.Text, Looks: e.Looks, Level: e.Level}
-		if c.Looks == nil {
-			c.Looks = []string{}
-		}
+		c := AutomationChange{At: e.At, What: string(e.What), Text: e.Text, Looks: e.Looks, Level: e.Level} // Looks null when the record has none
 		if e.What == journal.Dimmer && len(e.IDs) > 0 {
 			c.Zone = e.IDs[0]
 		}

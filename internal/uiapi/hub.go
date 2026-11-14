@@ -55,6 +55,10 @@ type hub struct {
 	// healthWatchers counts the sockets watching health (E5.1): the reread
 	// reads it only while one does.
 	healthWatchers atomic.Int64
+	// scheduleWatchers counts the sockets watching the schedule (WP18
+	// review 1, S2): it is built only while one does, since it reads the
+	// whole history, and read afresh when one starts to.
+	scheduleWatchers atomic.Int64
 	// published, when set (tests), is told of each new v with the topics
 	// that changed at it, as they now stand. It runs under the hub's lock,
 	// so it must only take note.
@@ -278,6 +282,9 @@ func (h *hub) update() uint64 {
 	for _, t := range knownTopics {
 		if !dirty[t] {
 			continue
+		}
+		if t == topicSchedule && h.scheduleWatchers.Load() == 0 {
+			continue // nobody watches it: built when one starts to (socket.go)
 		}
 		raw, err := json.Marshal(h.build(t))
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -258,5 +259,56 @@ func TestTheScheduleZoneIsNamed(t *testing.T) {
 	_, want := now.In(time.Local).Zone()
 	if _, got := now.In(z).Zone(); got != want && want%3600 == 0 {
 		t.Errorf("%s is %d s from UTC, the server %d", name, got, want)
+	}
+}
+
+// WP18 review 1, S2: the schedule topic reads the whole history, so it is
+// built only while a screen watches it, and built when one starts to.
+// (Plant: the watcher check removed: built with nobody watching.)
+func TestTheScheduleIsBuiltOnlyWhileWatched(t *testing.T) {
+	built := 0
+	h := newHub(func(tp string) any {
+		if tp == topicSchedule {
+			built++
+		}
+		return built
+	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind), Label: b.Name()} })
+	h.record(journal.Entry{Seq: 1, What: journal.Dimmer, By: journal.HomeAutomation})
+	h.update()
+	if built != 0 {
+		t.Fatalf("built %d times with nobody watching", built)
+	}
+	h.scheduleWatchers.Store(1)
+	h.mark(topicSchedule) // as a socket that starts to watch it does
+	h.update()
+	if built != 1 {
+		t.Fatalf("built %d times once watched", built)
+	}
+}
+
+// BenchmarkTheScheduleTopic is the schedule topic's build and encoding on
+// the large site, with an empty history and with a full one of the
+// home-automation system's dimmer changes in tonight (WP18 review 1, S2's
+// instrument): what a watched schedule costs per rebuild.
+func BenchmarkTheScheduleTopic(b *testing.B) {
+	for _, n := range []int{0, journal.MaxEntries} {
+		b.Run(fmt.Sprintf("history-%d", n), func(b *testing.B) {
+			data := b.TempDir()
+			if err := os.CopyFS(data, os.DirFS("../../examples/fictional-large/data")); err != nil {
+				b.Fatal(err)
+			}
+			a, u, _ := powerApp(b, 1, func(o *app.Options) { o.DataDir = data })
+			now, level := a.Clock.Now(), 0.5
+			for i := range n {
+				a.Journal.Record(journal.Entry{At: now.Add(time.Duration(i-n) * time.Second), By: journal.HomeAutomation, What: journal.Dimmer, Level: &level, Text: "Home Assistant set Porch to 50%"})
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, err := json.Marshal(u.scheduleTopic()); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
