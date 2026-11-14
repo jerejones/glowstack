@@ -143,7 +143,14 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await leave(page, () => page.goBack());
     await page.waitForURL((u) => u.pathname.endsWith('/v2/'));
     await undo.waitFor();
-    await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn' && window.glowstack.house().stats().framesApplied > 0, null, { timeout: 30_000 });
+    // A frame applied (framesApplied: written into the colors) is drawn at the next render: wait for a render
+    // after one, as the lost-context read below does, so the screenshot is of a frame drawn with its colors.
+    await page.waitForFunction(() => {
+      const s = window.glowstack.house()?.state === 'drawn' ? window.glowstack.house().stats() : null;
+      if (!s || s.framesApplied === 0) return false;
+      window.__renderedFrom ??= s.renders;
+      return s.renders > window.__renderedFrom;
+    }, null, { timeout: 30_000 });
     const lit = await colored(page);
     assert.ok(lit > 20, `the house is lit in color: ${lit} pixels`);
     await page.evaluate(() => { window.__sameDocument = true; });
