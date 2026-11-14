@@ -21,7 +21,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { choose, ROWS, rowOf, type Row } from '../kit/seeThrough.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { changeAct, changeCue, putShowOn, removeAct, removeCue, saveShow, setShow } from './send.ts';
+import { changeAct, changeCue, putShowOn, refOf, removeAct, removeCue, saveShow, setShow } from './send.ts';
 import { clockText, parseClock } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Panels.module.css';
@@ -84,7 +84,7 @@ export interface CuePanelProps {
 export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
-  const change = (c: Omit<Parameters<typeof changeCue>[0], 'draft' | 'cue'>) => void changeCue({ draft: draft.draft, cue: cue.key, ...c });
+  const change = (c: Parameters<typeof changeCue>[2]) => void changeCue(refOf(draft), cue.key, c);
   const row = rowOf(cue.blend || 'over', cue.opacity || 1, { leavesGaps: null });
   return (
     <>
@@ -142,7 +142,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
               {W.openShow(cue.name)}
             </Button>
           )}
-          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeCue(draft.draft, cue.key).then((o) => o.kind === 'done' && onRemoved())}>
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeCue(refOf(draft), cue.key).then((o) => o.kind === 'done' && onRemoved())}>
             {W.takeOut}
           </Button>
         </div>
@@ -168,19 +168,19 @@ export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowDraft; 
           className={styles.block}
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== act.name) void changeAct(draft.draft, act.key, { name: name.trim() });
+            if (name !== null && name.trim() && name.trim() !== act.name) void changeAct(refOf(draft), act.key, { name: name.trim() });
           }}
         >
           <TextField label={W.actName} showLabel value={name ?? act.name} onChange={setName} disabled={reason} />
         </form>
         <Line name={W.startsAt}>
-          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void changeAct(draft.draft, act.key, { at: t })} />
+          <TimeField label={W.startsAt} value={act.at} disabled={reason} onSet={(t) => void changeAct(refOf(draft), act.key, { at: t })} />
         </Line>
         <Line name={W.lasts}>
-          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void changeAct(draft.draft, act.key, { for: t })} />
+          <TimeField label={W.lasts} value={Math.max(act.end - act.at, 0)} disabled={reason} onSet={(t) => void changeAct(refOf(draft), act.key, { for: t })} />
         </Line>
         <div className={styles.actions}>
-          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeAct(draft.draft, act.key).then((o) => o.kind === 'done' && onRemoved())}>
+          <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void removeAct(refOf(draft), act.key).then((o) => o.kind === 'done' && onRemoved())}>
             {W.takeActOut}
           </Button>
         </div>
@@ -223,7 +223,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
           className={styles.block}
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null && name.trim() && name.trim() !== draft.name) void setShow({ draft: draft.draft, name: name.trim() });
+            if (name !== null && name.trim() && name.trim() !== draft.name) void setShow(refOf(draft), { name: name.trim() });
           }}
         >
           <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
@@ -242,7 +242,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
             equal
             value={end}
             disabled={reason}
-            onChange={(v) => void setShow({ draft: draft.draft, loop: v === 'loop', hold: v === 'hold' })}
+            onChange={(v) => void setShow(refOf(draft), { loop: v === 'loop', hold: v === 'hold' })}
           />
         </div>
         <div className={styles.block}>
@@ -255,7 +255,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
             equal
             value={String(draft.speed)}
             disabled={reason}
-            onChange={(v) => void setShow({ draft: draft.draft, speed: Number(v) })}
+            onChange={(v) => void setShow(refOf(draft), { speed: Number(v) })}
           />
         </div>
         <div className={styles.actions}>

@@ -40,11 +40,34 @@ import { useSyncExternalStore } from 'react';
 import { act, pressAct } from '../api/client.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
-import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSet } from '../api/types.gen.ts';
+import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowDraft, ShowSet } from '../api/types.gen.ts';
 import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
 import { guarded } from '../studio/tryEdit.ts';
+
+// ---- which show a command is about ----
+
+/**
+ * ShowRef is the show a command is about, as the screen has it: its id (the subject every instance is keyed by,
+ * decision 31; "new" for the session's new show) and how today's engine names it on the wire (the draft's life,
+ * WP19). named() is the one place a command names its show: when the engine names shows by id (decision 32, WP19b),
+ * it is the one line that changes.
+ */
+export interface ShowRef {
+  show: string;
+  draft: string;
+}
+
+/** refOf is the ShowRef of the draft the screen shows. */
+export function refOf(d: Pick<ShowDraft, 'draft' | 'show'>): ShowRef {
+  return { show: d.show || 'new', draft: d.draft };
+}
+
+/** named is the field that names a command's show. */
+function named(r: ShowRef): { draft: string } {
+  return { draft: r.draft };
+}
 
 // ---- what the editor says about its last answer ----
 
@@ -100,55 +123,55 @@ export function startNewShow(name: string, replace?: string): Promise<Outcome> {
 }
 
 /** closeShow is "Put the show away": the draft goes, changes not kept and all. */
-export function closeShow(draft: string): Promise<Outcome> {
+export function closeShow(ref: ShowRef): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return ending(act('show.close', { draft }).outcome).then(heard);
+  return ending(act('show.close', named(ref)).outcome).then(heard);
 }
 
 /** addCue is a look dropped on a row (or chosen in Looks): a new cue in the draft. */
-export function addCue(args: ShowCueAdd): Promise<Outcome> {
+export function addCue(ref: ShowRef, args: Omit<ShowCueAdd, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
-  return act('show.cue.add', args).outcome.then(heard);
+  return act('show.cue.add', { ...named(ref), ...args }).outcome.then(heard);
 }
 
 /** removeCue is Delete on a cue, or the panel's "Take it out of the show". */
-export function removeCue(draft: string, cue: string): Promise<Outcome> {
+export function removeCue(ref: ShowRef, cue: string): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere();
-  return act('show.cue.remove', { draft, cue }).outcome.then(heard);
+  return act('show.cue.remove', { ...named(ref), cue }).outcome.then(heard);
 }
 
 /** changeCue is one completed change of a cue: a field of the panel, or a key's step. */
-export function changeCue(args: ShowCueChange): Promise<Outcome> {
+export function changeCue(ref: ShowRef, cue: string, change: Omit<ShowCueChange, 'draft' | 'cue'>): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('show.cue.change', args).outcome.then(heard);
+  return act('show.cue.change', { ...named(ref), cue, ...change }).outcome.then(heard);
 }
 
 /** addAct is "+ Act": a new act at the playhead. */
-export function addAct(args: ShowActAdd): Promise<Outcome> {
+export function addAct(ref: ShowRef, args: Omit<ShowActAdd, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere();
-  return act('show.act.add', args).outcome.then(heard);
+  return act('show.act.add', { ...named(ref), ...args }).outcome.then(heard);
 }
 
 /** changeAct is one completed change of an act: its name, or a key's step. */
-export function changeAct(draft: string, actKey: string, change: { name?: string; at?: number; for?: number }): Promise<Outcome> {
+export function changeAct(ref: ShowRef, actKey: string, change: { name?: string; at?: number; for?: number }): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('show.act.change', { draft, act: actKey, ...change }).outcome.then(heard);
+  return act('show.act.change', { ...named(ref), act: actKey, ...change }).outcome.then(heard);
 }
 
 /** removeAct is the act panel's "Take the act out". */
-export function removeAct(draft: string, actKey: string): Promise<Outcome> {
+export function removeAct(ref: ShowRef, actKey: string): Promise<Outcome> {
   if (locked()) return NOTHING;
   abandonEverywhere();
-  return act('show.act.remove', { draft, act: actKey }).outcome.then(heard);
+  return act('show.act.remove', { ...named(ref), act: actKey }).outcome.then(heard);
 }
 
 /** setShow is one of the show's own settings changed in its panel. */
-export function setShow(args: ShowSet): Promise<Outcome> {
+export function setShow(ref: ShowRef, change: Omit<ShowSet, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('show.set', args).outcome.then(heard);
+  return act('show.set', { ...named(ref), ...change }).outcome.then(heard);
 }
 
 /** undoShow is the editor's Undo: the draft's newest change taken back, naming the version shown. */
@@ -165,9 +188,9 @@ export function saveShow(expect: string, name?: string): Promise<Outcome> {
 }
 
 /** transport is a press of the transport: play, pause, step by act, loop, the rehearsal's speed. */
-export function transport(args: Rehearse): Promise<Outcome> {
+export function transport(ref: ShowRef, change: Omit<Rehearse, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
-  return act('rehearse', args).outcome.then(heard);
+  return act('rehearse', { ...named(ref), ...change }).outcome.then(heard);
 }
 
 /** putShowOn is "Put the show on the house": the saved show, at the version the screen showed. The only press here that reaches the house. */
@@ -186,21 +209,21 @@ function guard(s: Sender): Sender {
 const heardOf = (_k: string, _v: Values, out: Outcome) => void heard(out);
 
 /** cueSender sends a cue's times as a drag's end, for the draft named (each drag of it one show.cue.change). */
-export function cueSender(draft: string, cue: string): Sender {
+export function cueSender(ref: ShowRef, cue: string): Sender {
   return guard(
     createSender(
-      (v: Values): Pressed => pressAct('show.cue.change', { draft, cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number }),
+      (v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number }),
       { outcome: heardOf },
     ),
   );
 }
 
 /** actSender sends an act's times as a drag's end. */
-export function actSender(draft: string, actKey: string): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('show.act.change', { draft, act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf }));
+export function actSender(ref: ShowRef, actKey: string): Sender {
+  return guard(createSender((v: Values): Pressed => pressAct('show.act.change', { ...named(ref), act: actKey, at: v.at as number, for: v.for as number }), { outcome: heardOf }));
 }
 
 /** scrubSender sends the playhead's moments to the rehearsal clock, paced, the newest winning, the end once. */
-export function scrubSender(draft: string): Sender {
-  return guard(createSender((v: Values): Pressed => pressAct('rehearse', { draft, at: v.at as number }), { outcome: heardOf }));
+export function scrubSender(ref: ShowRef): Sender {
+  return guard(createSender((v: Values): Pressed => pressAct('rehearse', { ...named(ref), at: v.at as number }), { outcome: heardOf }));
 }

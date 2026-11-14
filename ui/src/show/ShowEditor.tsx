@@ -57,10 +57,11 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { addAct, addCue, clearShowLine, closeShow, openShow, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
+import { addAct, addCue, clearShowLine, closeShow, openShow, refOf, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
 import { Timeline, type Chosen, type Draft, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
 import { useShowKeys } from './useShowKeys.ts';
+import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
 
@@ -81,10 +82,10 @@ function useServerNow(): () => number {
 }
 
 /** The trail in the top bar: Shows, the shows around this one (folded), and this show's name. */
-function Trail({ around, names, name, status }: { around: readonly string[]; names: (id: string) => string; name: string; status: string | null }) {
-  const outer = around.at(-1);
-  const folded = around.slice(0, -1);
-  const href = (i: number) => pathTo('show', { show: around[i] as string }, i > 0 ? { in: around.slice(0, i).join(',') } : {});
+function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: (id: string) => string; name: string; status: string | null }) {
+  const outer = steps.at(-1)?.show;
+  const folded = steps.slice(0, -1).map((st) => st.show);
+  const href = (i: number) => pathTo('show', { show: steps[i]?.show as string }, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   return (
     <nav className={styles.trail} aria-label={W.showsAround}>
       <span className={cx(text.h, styles.crumb)}>{W.shows}</span>
@@ -99,7 +100,7 @@ function Trail({ around, names, name, status }: { around: readonly string[]; nam
       {outer && (
         <>
           <Icon name="right" size={18} className={styles.sep} />
-          <Link to={href(around.length - 1)} className={cx(text.h, styles.crumb, styles.cut)}>
+          <Link to={href(steps.length - 1)} className={cx(text.h, styles.crumb, styles.cut)}>
             <span title={names(outer)}>{names(outer)}</span>
           </Link>
         </>
@@ -211,7 +212,7 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   const lights = useLights();
   const lock = useLock();
   const id = match.params.show ?? '';
-  const around = useMemo(() => (match.query.in ?? '').split(',').filter(Boolean), [match.query.in]);
+  const steps = useMemo(() => parseTrail(match.query.in), [match.query.in]);
   // The draft, its lists never null (the wire's are always lists; the type allows null).
   const raw = mine?.show ?? null;
   const draft = useMemo<Draft | null>(() => (raw ? { ...raw, cues: raw.cues ?? [], acts: raw.acts ?? [] } : null), [raw]);
@@ -244,10 +245,10 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
       </div>
     );
   }
-  return <Editing key={ours.draft} draft={ours} around={around} title={title} reason={reason} live={lights.live ? null : lights.reason} />;
+  return <Editing key={refOf(ours).show} draft={ours} steps={steps} title={title} reason={reason} live={lights.live ? null : lights.reason} />;
 }
 
-function Editing({ draft, around, title, reason, live }: { draft: Draft; around: readonly string[]; title: string; reason: string | null; live: string | null }) {
+function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: readonly Step[]; title: string; reason: string | null; live: string | null }) {
   const site = useSite();
   const library = useTopic('looks');
   const slots = useContext(EditorSlot);
@@ -258,6 +259,8 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
   const [looksOpen, setLooksOpen] = useState(draft.cues.length === 0);
   const [row, setRow] = useState('everything');
   const keysRef = useRef<TimelineKeys | null>(null);
+  // The show every command of this editor is about (send.ts's ShowRef): its id is the subject everything is keyed by.
+  const ref = useMemo(() => refOf(draft), [draft.draft, draft.show]);
   const now = useServerNow();
 
   const rows: RowDef[] = useMemo(() => (site ? rowsOf(site, W.everything) : []), [site]);
@@ -290,26 +293,26 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
     if (contains(look)) return;
     const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
     const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
-    void addCue({ draft: draft.draft, ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' }).then((o) => {
+    void addCue(ref, { ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' }).then((o) => {
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
   };
   const open = (cue: ShowDraftCue) => {
     if (!draft.show) return;
-    navigate(pathTo('show', { show: cue.pattern }, { in: [...around, draft.show].join(',') }));
+    // Navigation, and nothing sent: the trail carries the cue it was opened from (one show can be used twice).
+    navigate(pathTo('show', { show: cue.pattern }, { in: formatTrail(inside(steps, draft.show, cue.key)) }));
   };
   const backOut = () => {
-    const outer = around.at(-1);
-    if (!outer) return;
-    const rest = around.slice(0, -1);
-    navigate(pathTo('show', { show: outer }, rest.length ? { in: rest.join(',') } : {}));
+    const out = outOf(steps);
+    if (!out) return;
+    navigate(pathTo('show', { show: out.show }, out.steps.length ? { in: formatTrail(out.steps) } : {}));
   };
 
   useShowKeys(
-    () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: around.length > 0 }),
+    () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0 }),
     {
       play: () => {
-        if (reason === null && !draft.problem) void transport({ draft: draft.draft, play: !playing });
+        if (reason === null && !draft.problem) void transport(ref, { play: !playing });
       },
       undo: () => {
         if (reason === null && draft.undo) void undoShow(draft.version);
@@ -318,7 +321,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
       backOut,
       remove: (e) => {
         const key = (e.target as Element | null)?.getAttribute?.('data-cue');
-        if (key && reason === null) void removeCue(draft.draft, key).then((o) => o.kind === 'done' && setChosen(null));
+        if (key && reason === null) void removeCue(ref, key).then((o) => o.kind === 'done' && setChosen(null));
       },
       nudge: (e) => {
         const el = document.activeElement;
@@ -333,7 +336,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
     },
   );
 
-  const outer = around.length ? (library?.shows?.find((s) => s.id === around[0]) ?? null) : null;
+  const outer = steps.length ? (library?.shows?.find((s) => s.id === opened(steps, draft.show)) ?? null) : null;
   const names = (sid: string) => library?.shows?.find((s) => s.id === sid)?.name ?? sid;
   const status = draft.source === 'new' ? W.notSaved : draft.changed ? W.notSaved : W.saved;
   const allZooms = zooms(room, draft.length || 60);
@@ -344,7 +347,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
   return (
     <div className={styles.editor} data-show-editor data-draft={draft.draft} data-version={draft.version}>
       <Heading className={styles.hide}>{title}</Heading>
-      {slots.trail && createPortal(<Trail around={around} names={names} name={draft.name} status={status} />, slots.trail)}
+      {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
       {slots.undo && createPortal(<ShowUndo draft={draft} reason={reason} />, slots.undo)}
       <div className={styles.upper}>
         <div className={styles.houses} data-rehearsal>
@@ -352,7 +355,8 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
             <Icon name="eye" size={18} />
             {W.rehearsing}
           </p>
-          <div className={styles.pair}>
+          {/* The stage is one subject, the show (decision 31): another show is another stage. */}
+          <div className={styles.pair} key={ref.show}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
               <HouseStage shell="desktop" fill show="mine" keyLine={false} label={W.streetLabel} />
@@ -363,11 +367,11 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
             </figure>
           </div>
           <div className={styles.transport} data-transport>
-            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, step: -1 })} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, play: !playing })} />
-            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, step: 1 })} />
+            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} onPress={() => void transport(ref, { step: -1 })} />
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} onPress={() => void transport(ref, { play: !playing })} />
+            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} onPress={() => void transport(ref, { step: 1 })} />
             <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
-            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
+            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} onPress={() => void transport(ref, { loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
               <span data-on={draft.clock.loop || undefined}>{W.loops}</span>
             </Button>
             <Button
@@ -375,7 +379,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
               size="sm"
               disabled={disabledPlay}
               label={`${W.speedName}: ${W.speed(draft.clock.speed)}`}
-              onPress={() => void transport({ draft: draft.draft, speed: speeds[(speeds.indexOf(draft.clock.speed) + 1) % speeds.length] as number })}
+              onPress={() => void transport(ref, { speed: speeds[(speeds.indexOf(draft.clock.speed) + 1) % speeds.length] as number })}
             >
               {W.speed(draft.clock.speed)}
             </Button>
@@ -408,9 +412,9 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
           ) : (
             <div className={styles.settings}>
               {chosenCue && site ? (
-                <CuePanel key={`${draft.draft}/${chosenCue.key}`} draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
+                <CuePanel key={`${ref.show}/${chosenCue.key}`} draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
               ) : chosenAct ? (
-                <ActPanel key={`${draft.draft}/${chosenAct.key}`} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
+                <ActPanel key={`${ref.show}/${chosenAct.key}`} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
               ) : (
                 <ShowPanel draft={draft} reason={reason} />
               )}
@@ -422,7 +426,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
       <section className={styles.lower} aria-label={W.timelineName}>
         <div className={styles.timelineHead}>
           <h2 className={cx(text.cap, styles.timelineTitle)}>{W.timeline}</h2>
-          {around.length > 0 ? (
+          {steps.length > 0 ? (
             <p className={cx(text.m, styles.timelineLine)}>
               <strong>{W.inside(draft.name)}</strong> {W.insideLine(draft.name)}
             </p>
@@ -430,20 +434,20 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
             <p className={cx(text.m, styles.timelineLine)}>{W.timelineLine}</p>
           )}
           <div className={styles.tools}>
-            {around.length > 0 && (
+            {steps.length > 0 && (
               <Button tone="gray" size="sm" icon="left" onPress={backOut}>
                 {W.backOut}
               </Button>
             )}
             <IconButton icon="minus" label={W.zoomOut} reasonElsewhere disabled={zoom <= (allZooms[0] ?? 1) ? W.zoomWhole : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
             <IconButton icon="plus" label={W.zoomIn} reasonElsewhere disabled={zoom >= (allZooms.at(-1) ?? 1) ? W.zoomIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
-            <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void addAct({ draft: draft.draft, name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
+            <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void addAct(ref, { name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>
             <Button tone={looksOpen ? 'cool' : 'gray'} size="sm" icon={looksOpen ? 'sliders' : 'looks'} onPress={() => setLooksOpen((o) => !o)}>
               {looksOpen ? W.hideLooks : W.looks}
             </Button>
-            <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void closeShow(draft.draft).then((o) => o.kind === 'done' && navigate(''))}>
+            <Button tone="quiet" size="sm" icon="x" disabled={reason} onPress={() => void closeShow(ref).then((o) => o.kind === 'done' && navigate(''))}>
               {draft.changed ? W.putAwayUnsaved : W.putAway}
             </Button>
           </div>
