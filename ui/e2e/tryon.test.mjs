@@ -3122,12 +3122,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, { live: true });
       await page.getByRole('status').filter({ hasText: 'This link asks for Signal amber on Porch. You are trying on Meadow crawl, shown below.' }).waitFor();
       assert.match(page.url(), /\/v2\/try\?look=signal-amber&on=porch$/, 'the newer link keeps its address');
-      await page.getByRole('button', { name: 'Keep it as it is' }).click();
+      await page.getByRole('button', { name: 'Try Signal amber with it' }).click();
       await page.waitForURL(/\/v2\/try$/);
+      await sentence('signal-amber').waitFor();
+      // Two sentences tried on: the try-on's own key at 390 px, as laid out (FX1 review 1, S1): no item alone on a line. The rows are keyRows.test.ts's.
+      const keyRows = await page.locator('ul[aria-label="Key"]').evaluate((ul) => {
+        const rows = new Map();
+        for (const li of ul.querySelectorAll('li')) if (li.textContent) rows.set(Math.round(li.getBoundingClientRect().top), (rows.get(Math.round(li.getBoundingClientRect().top)) ?? 0) + 1);
+        return [...rows.values()];
+      });
+      assert.ok(keyRows.length > 0 && keyRows.every((n) => n > 1 || keyRows.length === 1), `the try-on's key at 390 px leaves none alone: ${JSON.stringify(keyRows)}`);
       // A link arriving during Put on: Put on's answer leaves the link's address, and the link starts on the empty try-on.
       await paused(page, async () => {
         const putHeld = await commandAnswer(page, 'tryon.put_on', { hold: true });
-        await page.getByRole('button', { name: /^Put on/ }).first().click();
+        await page.getByRole('button', { name: /^Put (on|\d+ looks on)/ }).first().click();
         await putHeld.arrived;
         await open('try?look=hearth-glow&on=porch');
         await putHeld.release();

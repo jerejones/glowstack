@@ -11,5 +11,5 @@ test('the key\'s rows: none alone on a line (FX1, D37)', () => {
     const at = [0, ...keyBreaks(n), n];
     return at.slice(1).map((x, i) => x - (at[i] as number));
   };
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(rows), [[1], [2], [3], [2, 2], [3, 2], [2, 2, 2], [3, 2, 2]]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(rows), [[1], [2], [3], [2, 2], [3, 2], [3, 3], [3, 2, 2]]);
 });

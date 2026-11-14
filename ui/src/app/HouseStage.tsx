@@ -637,7 +637,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
               {legend}
             </div>
           ) : (
-          <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
+          <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone)} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k, i) => (
               <Fragment key={k}>
                 {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
