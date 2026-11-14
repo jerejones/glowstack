@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, idleLine, whatNext, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -41,12 +41,13 @@ test('the warm Start: what it lights, from the address, else the aim, else the w
   const s = session();
   const cases: [string, Record<string, string>, Session, string, string | null][] = [
     ['the walk’s next', {}, s, 'Start · lights the real house', null],
-    ['a corner the address names', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 · lights the real house', null],
+    ['a corner the address names, measured: again', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 again · lights the real house', null],
     ['a strip alone: its first corner not measured', { strip: 'shed-eave' }, s, 'Start at Shed eave, corner 2 · lights the real house', null],
     ['a strip’s end', { strip: 'shed-eave', end: '1' }, s, 'Start at the end of Shed eave · lights the real house', null],
     ['a gap', { gap: 'gate-w~gate-e' }, s, 'Start at the gap at the gate · lights the real house', null],
     ['a strip that cannot light', { strip: 'fence-w7' }, s, 'Start at Fence w7, corner 2 · lights the real house', 'It has to light before it can be measured.'],
-    ['the point the session is aimed at', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start at Shed eave, corner 1 · lights the real house', null],
+    ['the point the session is aimed at, not measured', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' } }), 'Start at Shed eave, corner 2 · lights the real house', null],
+    ['the session aimed at a corner just measured: the walk\u2019s next', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start · lights the real house', null],
   ];
   for (const [what, q, ss, label, cannot] of cases) {
     const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
@@ -263,4 +264,41 @@ test('the mark\'s light under the ruler: its number and how far from where it st
   // A gap, or no mark: nothing.
   assert.equal(markLine(session({ lighting: true, target: { kind: 'gap', from: 'gate-w', to: 'gate-e' } })), null);
   assert.equal(markLine(session()), null);
+});
+
+test('what the start screen aims at and says, from the session as it is now (FX3b, WS10)', () => {
+  // The fixture's strip: corner 1 measured, corner 2 estimated; one gap estimated; the walk's next is corner 2.
+  const two = { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' };
+  const measuredBoth = [strip('shed-eave', 'Shed eave', { measured: 2, corners: [
+    { node: 'shed-eave-a', number: 1, light: 120, index: 119, source: 'measured' },
+    { node: 'shed-eave-b', number: 2, light: 300, index: 299, source: 'measured' },
+  ] }), strip('fence-w7', 'Fence w7', { group: 'waiting', lights: false })];
+  const onlyGap = [{ target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, kind: 'gap', name: 'The gap at the gate' }];
+  const cases: [string, Session, Record<string, string>, string, string | null, string][] = [
+    // what, session, address, the button, the line above it ("It starts at …"), the idle line's lead
+    ['a first arrival', session(), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
+    ['an arrival for a strip', session(), { strip: 'shed-eave' }, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Calibrate lights nothing yet.'],
+    ['after one confirm (aimed at the next, not measured)', session({ target: two, stopped: { at: '', by: 'Phone', saved: 1 } }), {}, 'Start at Shed eave, corner 2 · lights the real house', 'Shed eave, corner 2', 'Stopped. Nothing is lit.'],
+    ['after the strip\u2019s last, for that strip', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), { strip: 'shed-eave' }, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after a stop, aimed at a corner just measured', session({ strips: measuredBoth, walk: onlyGap, target: two, stopped: { at: '', by: 'Phone', saved: 2 } }), {}, 'Start · lights the real house', 'The gap at the gate', 'Stopped. Nothing is lit.'],
+    ['after the ten minutes', session({ stopped: { at: '', by: 'Calibration', saved: 0, lease: true } }), {}, 'Start · lights the real house', 'Shed eave, corner 2', 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.'],
+    ['only gaps left', session({ strips: measuredBoth, walk: onlyGap }), {}, 'Start · lights the real house', 'The gap at the gate', 'Calibrate lights nothing yet.'],
+  ];
+  for (const [what, ss, q, label, line, lead] of cases) {
+    const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
+    assert.equal(a.label, label, what);
+    assert.equal(a.what, line, what);
+    assert.equal(idleLine(ss).lead, lead, what);
+    // A measured point is never offered without "again".
+    assert.ok(!a.target || a.target.kind !== 'anchor' || !/corner/.test(a.what ?? '') || /again/.test(a.what ?? '') || ss.strips?.find((p) => p.run === a.target!.run)?.corners?.find((c) => c.node === a.target!.node)?.source !== 'measured', what);
+  }
+  // The strip asked for, every corner measured: it says so, and offers its list.
+  const all = startAim(session({ strips: measuredBoth, walk: onlyGap }), site, { strip: 'shed-eave' });
+  assert.equal(all.note, 'Every corner of Shed eave is measured.');
+  assert.equal(all.list, 'shed-eave');
+  // What was kept after a stop.
+  assert.equal(idleLine(session({ stopped: { at: '', by: 'Phone', saved: 2 } })).rest, '2 steps saved while it was lit; nothing measured is lost. 2 corners and 1 gap left to measure.');
+  // Nothing left: no Start; and the start screen and the Workshop's row read one source (WS60).
+  assert.equal(startAim(session({ strips: measuredBoth, walk: [], gaps: [] }), site, {}).target, null);
+  assert.equal(whatNext(session(), site)?.what, 'Shed eave, corner 2');
 });

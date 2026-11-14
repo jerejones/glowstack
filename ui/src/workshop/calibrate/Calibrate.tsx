@@ -23,6 +23,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { useDevice } from '../../app/device.ts';
 import { Link } from '../../app/Link.tsx';
+import type { Outcome } from '../../api/commands.ts';
 import { Heading } from '../../app/Screens.tsx';
 import { Shape } from '../../app/Shape.tsx';
 import { useSite } from '../../app/useSite.ts';
@@ -31,7 +32,7 @@ import { Button } from '../../kit/Button.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
-import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { Answers, DoneLine, Foot, FootSlot, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
@@ -130,18 +131,25 @@ function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode;
  */
 function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
   const aim = startAim(s, site, askedOf(query));
+  const idle = idleLine(s);
   return (
     <Frame kind="idle" head={<Head s={s} site={site} title={SAY.title} sub="" />}>
       <DoneLine s={s} now={now} shell="phone" />
       <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
         <p className={cx(text.b, styles.stand)} data-idle-line>
-          <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span className={styles.standRest}>{leftLine(s)}.</span>
+          <strong className={styles.standLead}>{idle.lead}</strong> <span className={styles.standRest}>{idle.rest}</span>
         </p>
         <Foot shell="phone">
+        {aim.note && aim.list && (
+          <p className={cx(text.b, styles.says)} data-all-measured>
+            {aim.note}{' '}
+            <Link to={`workshop/calibrate/strips?strip=${encodeURIComponent(aim.list)}`}>Its corners, to measure one again</Link>
+          </p>
+        )}
         {aim.target ? (
           <>
-            <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${aim.what}.` : ''}</p>
+            <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${inSentence(aim.what)}.` : ''}</p>
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} rev={s.rev} />
             </Subject>
@@ -165,12 +173,24 @@ function aimed(s: Session, t: Session['target'] | null): Session {
   return t ? { ...s, target: t } : s;
 }
 
+/**
+ * dropCorner, once a Start is done, keeps of the address only the strip it asked for (FX3b, WS10): after a stop, the
+ * start screen works out the strip's first corner not measured again, never the corner it was first opened on.
+ */
+function dropCorner(out: Outcome): void {
+  if (out.kind !== 'done') return;
+  const here = new URLSearchParams(location.search);
+  if (!here.has('corner')) return;
+  const strip = here.get('strip');
+  navigate(strip ? `workshop/calibrate?strip=${encodeURIComponent(strip)}` : 'workshop/calibrate', { replace: true });
+}
+
 /** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
 export function StartButton({ label, cannot, practice, shell, from, rev }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop'; from: From; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
-    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from, rev))}>
+    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start(from, rev), dropCorner)}>
       {practice ? label.replace('lights the real house', 'practice: the real lights are not connected') : label}
     </Button>
   );
@@ -190,7 +210,22 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
           {screen === 'gap' && s.gap ? (
             <GapControls key={`${s.gap.length}`} s={s} shell="phone" />
           ) : mark(s) ? (
-            <PointControls s={s} practice={practice} shell="phone" problems={<Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />} />
+            <PointControls
+              s={s}
+              practice={practice}
+              shell="phone"
+              problems={
+                <>
+                  <Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />
+                  {/* Along a strip from progress by strip, its list is one press away (FX3b, WS5). */}
+                  {s.origin === 'strip' && s.target?.run && (
+                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)} data-to-list>
+                      Back to the list
+                    </Button>
+                  )}
+                </>
+              }
+            />
           ) : null}
         </div>
       </Subject>

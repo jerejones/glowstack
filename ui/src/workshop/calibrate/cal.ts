@@ -131,6 +131,10 @@ export interface StartAim {
   what: string | null;
   /** Why it cannot start there (a strip that cannot light), or null. */
   cannot: string | null;
+  /** A line for a strip asked for whose corners are all measured ("Every corner of … is measured."). */
+  note?: string;
+  /** That strip, for a link to its list in progress by strip. */
+  list?: string;
 }
 
 /** The far end of a strip, as the session's progress says it. */
@@ -138,7 +142,40 @@ function endOf(s: Session, run: string): string {
   return s.strips?.find((p) => p.run === run)?.end.end ?? 'last';
 }
 
-/** startAim is what the warm Start lights: the address's point, else the point the session is aimed at, else the walk's next. */
+/** measuredNow says whether a point is measured now, as the session's progress says. */
+export function measuredNow(s: Session, t: Target): boolean {
+  if (t.kind === 'gap') return s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.source === 'measured';
+  const p = s.strips?.find((x) => x.run === t.run);
+  if (t.kind === 'end') return p?.end.source === 'measured';
+  return p?.corners?.find((c) => c.node === t.node)?.source === 'measured';
+}
+
+/**
+ * whatNext is what is next to do, worked out from the session as the server holds it now (FX3b, WS10, WS60): the point
+ * the session is aimed at, when it is not measured, else the walk's next, the first corner or gap not measured. It is
+ * the one source of "next" for the start screen and the Workshop's Calibrate row; null when nothing is left.
+ */
+export function whatNext(s: Session, site: Site | null): { target: Target; what: string; from: 'walk' | 'corner' | 'progress'; aimed: boolean } | null {
+  const t = s.target;
+  if (t && (t.kind === 'anchor' || t.kind === 'end' || t.kind === 'gap') && !measuredNow(s, t)) {
+    const from = s.origin === 'progress' || s.origin === 'corner' ? s.origin : 'walk';
+    return { target: t, what: pointName(s, site, t), from, aimed: true };
+  }
+  const w = s.walk?.[0];
+  return w ? { target: w.target, what: walkName(w, site), from: 'walk', aimed: false } : null;
+}
+
+/** inSentence writes a name for the middle of a sentence: "The gap from …" becomes "the gap from …". */
+export function inSentence(name: string): string {
+  return name.replace(/^The /, 'the ').replace(/^Gap\b/, 'the gap');
+}
+
+/**
+ * startAim is what the warm Start lights (FX3b, WS10): the address's point when it names one (a gap, a strip's end, a
+ * corner: one measured is offered with the word "again"); a strip the address names, its first corner not measured
+ * (every corner measured: it says so, and offers what is next, with the strip's list); else what is next (whatNext).
+ * A measured point is never offered as the next thing to do without "again".
+ */
 export function startAim(s: Session, site: Site | null, asked: Asked): StartAim {
   const from = asked.from ?? 'walk';
   const strip = (run: string) => s.strips?.find((p) => p.run === run);
@@ -147,25 +184,43 @@ export function startAim(s: Session, site: Site | null, asked: Asked): StartAim 
     const g = s.gaps?.find((x) => x.target.from === a && x.target.to === b);
     if (g) return { target: g.target, from, label: `Start at ${lowerGap(g.name)} · lights the real house`, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
   }
+  let note: string | undefined;
+  let list: string | undefined;
   if (asked.strip) {
     const p = strip(asked.strip);
     const name = stripName(site, asked.strip);
     if (p) {
       const cannot = p.lights ? null : SAY.waitingWiring;
       if (asked.end) return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot };
-      const c = (asked.corner ? p.corners?.find((x) => x.node === asked.corner) : undefined) ?? p.corners?.find((x) => x.source !== 'measured') ?? p.corners?.[0];
-      if (c) return { target: { kind: 'anchor', run: p.run, node: c.node }, from, label: `Start at ${name}, corner ${c.number} · lights the real house`, what: `${name}, corner ${c.number}`, cannot };
-      return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot: cannot ?? null };
+      const named = asked.corner ? p.corners?.find((x) => x.node === asked.corner) : undefined;
+      const c = named ?? p.corners?.find((x) => x.source !== 'measured');
+      if (c) {
+        const again = c.source === 'measured' ? ' again' : '';
+        return { target: { kind: 'anchor', run: p.run, node: c.node }, from, label: `Start at ${name}, corner ${c.number}${again} · lights the real house`, what: `${name}, corner ${c.number}${again}`, cannot };
+      }
+      if ((p.corners?.length ?? 0) > 0) {
+        note = `Every corner of ${name} is measured.`;
+        list = p.run;
+      } else {
+        return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot: cannot ?? null };
+      }
     }
   }
-  const aimed = s.target;
-  if (aimed && (aimed.kind === 'anchor' || aimed.kind === 'end' || aimed.kind === 'gap')) {
-    const what = pointName(s, site, aimed);
-    return { target: aimed, from: (s.origin as StartAim['from'] | undefined) ?? 'walk', label: `Start at ${what.replace(/^The /, 'the ').replace(/^Gap/, 'the gap')} · lights the real house`, what, cannot: null };
-  }
-  const next = s.walk?.[0];
-  if (next) return { target: next.target, from: 'walk', label: SAY.start, what: walkName(next, site), cannot: null };
-  return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null };
+  const next = whatNext(s, site);
+  const extra = { ...(note ? { note } : {}), ...(list ? { list } : {}) };
+  if (!next) return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null, ...extra };
+  if (next.aimed) return { target: next.target, from: next.from, label: `Start at ${inSentence(next.what)} · lights the real house`, what: next.what, cannot: null, ...extra };
+  return { target: next.target, from: 'walk', label: SAY.start, what: next.what, cannot: null, ...extra };
+}
+
+/** idleLine is the start screen's first words (FX3b, WS10): after a stop, that it stopped and what was kept; else that nothing is lit yet. */
+export function idleLine(s: Session): { lead: string; rest: string } {
+  const left = `${leftLine(s)}.`;
+  const st = s.stopped;
+  if (!st) return { lead: SAY.nothingLit, rest: left };
+  const lead = st.lease ? 'Stopped by itself, 10 minutes after the last touch. Nothing is lit.' : 'Stopped. Nothing is lit.';
+  const kept = st.saved > 0 ? `${plural(st.saved, 'step', 'steps')} saved while it was lit; nothing measured is lost.` : 'Nothing measured is lost.';
+  return { lead, rest: `${kept} ${left}` };
 }
 
 function lowerGap(name: string): string {
@@ -229,8 +284,9 @@ export function progressCount(s: Session): string {
 export function workshopLine(s: Session, site: Site | null): string {
   const c = counts(s);
   const head = `${n(c.measured)} of ${n(c.corners)} corners`;
-  const next = s.walk?.find((w) => w.kind === 'corner');
-  if (next) return `${head} · next: ${stripName(site, next.strip ?? next.target.run)}`;
+  // What is next, from the one source the start screen reads (whatNext; FX3b, WS60).
+  const next = whatNext(s, site);
+  if (next) return `${head} · next: ${next.target.kind === 'gap' ? inSentence(next.what) : stripName(site, next.target.run)}`;
   if (c.gapsLeft > 0) return `${head} · ${plural(c.gapsLeft, 'gap', 'gaps')} left`;
   return 'Everything that can light is measured';
 }
@@ -291,7 +347,9 @@ export function header(s: Session, site: Site | null): { title: string; sub: str
   const c = corner(s);
   const total = s.strip?.corners?.length ?? 0;
   if (!c) return { title, sub: '' };
-  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : '';
+  // Which of the two the owner is in (FX3b, WS5): along a strip from progress by strip, or a corner measured again
+  // alone; "again" only for a corner measured before this arrival at it (the walk moves on from one just confirmed).
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : s.origin === 'strip' ? ' · then this strip\u2019s next' : '';
   return { title, sub: `Corner ${c.number} of ${total}${pass}` };
 }
 

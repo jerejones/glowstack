@@ -195,7 +195,7 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
             <svg className={cx(styles.marks)} aria-hidden="true" focusable="false">
               {seen.map((p, i) =>
                 !p.visible ? null : i < corners.length ? (
-                  <g key={i} className={cx(styles.check)} transform={`translate(${p.x} ${p.y})`}>
+                  <g key={i} className={cx(styles.check)} transform={`translate(${p.x} ${p.y})`} data-tick>
                     <circle r={7} />
                     <path d="M-3 0l2 2 4-4" />
                   </g>

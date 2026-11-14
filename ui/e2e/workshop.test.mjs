@@ -1093,6 +1093,46 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.equal((await cal()).lighting, true, 'leaving ends nothing');
         await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
         await until(desk.page, 'Stop calibrating ended the light', async () => !(await cal()).lighting);
+
+        // Job O2 as the council did it (FX3b, WS5 and WS10): from progress by strip, a strip with three corners still
+        // estimated; its first, Start; "It's on the corner" goes on to the strip's next corner (not back to the list),
+        // the header saying so; a second; then Stop. The idle screen says it stopped and what was kept, the Start names
+        // the strip's third corner, and the picture draws a tick for each corner measured; opened again from the
+        // Workshop, the same.
+        {
+          const strips = (await cal()).strips;
+          const s3 = strips.find((p) => p.lights && (p.corners ?? []).filter((c) => c.source !== 'measured').length >= 3);
+          assert.ok(s3, 'the large site has a strip with three corners estimated');
+          const est = s3.corners.filter((c) => c.source !== 'measured');
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(s3.run)}`);
+          await within(phone.page, 'the strip\'s corners in progress by strip', phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().waitFor());
+          await phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().click();
+          const start2 = phone.page.locator('[data-start]');
+          await within(phone.page, 'the start screen on the strip\'s first corner', start2.filter({ hasText: `corner ${est[0].number}` }).waitFor());
+          await start2.click();
+          await within(phone.page, 'the first corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          const onCorner = phone.page.getByRole('button', { name: /^It’s on the corner/ });
+          await onCorner.click();
+          await until(phone.page, 'the walk gone on along the strip', async () => { const c = await cal(); return c.target?.node === est[1].node && c.origin === 'strip'; });
+          await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
+          assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
+          await within(phone.page, 'the header saying the strip goes on', phone.page.getByText(/then this strip’s next/).first().waitFor());
+          await within(phone.page, 'the list one press away', phone.page.locator('[data-to-list]').waitFor());
+          await onCorner.click();
+          await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
+          await phone.page.getByRole('button', { name: 'Stop calibrating' }).first().click();
+          await until(phone.page, 'stopped', async () => !(await cal()).lighting);
+          const idleRead = async (where) => {
+            await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
+            await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.locator('[data-start]').filter({ hasText: `corner ${est[2].number} ` }).waitFor());
+            const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
+            await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
+          };
+          await idleRead('after the stop');
+          await goto(phone.page, `${gs.url}/v2/workshop`);
+          await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
+          await idleRead('opened again from the Workshop');
+        }
         assert.deepEqual(desk.errors, []);
       } finally {
         await desk.ctx.close();

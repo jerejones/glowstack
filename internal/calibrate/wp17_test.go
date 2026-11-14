@@ -593,3 +593,89 @@ func TestTheLightsRecordedOutSayHowManyMoreThereAre(t *testing.T) {
 		t.Fatalf("one taken back: %d listed, %d more said; want 20 and 4", len(p.Out), p.OutMore)
 	}
 }
+
+// The idle session says how its light last ended (FX3b, WS10): never lit,
+// nothing; started, two corners confirmed and stopped, by that screen with
+// two saved; an idle Stop changes nothing of it; started again, nothing
+// while it lights, and none saved yet; the ten minutes run out, by
+// Calibration, by itself.
+func TestTheIdleSessionSaysHowItsLightLastEnded(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	if st := f.m.State(); st.Stopped != nil {
+		t.Fatalf("never lit: %+v", st.Stopped)
+	}
+	op := f.m.As(screenA)
+	f.ok(op.Start(nil))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	if st := f.m.State(); st.Stopped != nil {
+		t.Fatalf("while it lights: %+v", st.Stopped)
+	}
+	f.ok(f.m.As(screenB).Stop())
+	st := f.m.State()
+	if st.Stopped == nil || st.Stopped.Saved != 2 || st.Stopped.By != screenB.By.Name() || st.Stopped.Lease {
+		t.Fatalf("stopped after two confirms: %+v", st.Stopped)
+	}
+	f.ok(op.Stop())
+	if again := f.m.State().Stopped; again == nil || *again != *st.Stopped {
+		t.Fatalf("an idle Stop changed how it ended: %+v", again)
+	}
+	f.ok(op.Start(nil))
+	if st := f.m.State(); st.Stopped != nil {
+		t.Fatalf("started again: %+v", st.Stopped)
+	}
+	f.clock.Advance(Lease + time.Second)
+	if err := f.m.Keep(); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.m.State(); st.Stopped == nil || !st.Stopped.Lease || st.Stopped.Saved != 0 {
+		t.Fatalf("the ten minutes: %+v", st.Stopped)
+	}
+}
+
+// A corner still estimated, confirmed from progress by strip, goes on to
+// its strip's next corner not measured, past one that is measured; a Skip
+// on the strip's last brings the list back, on the strip. A corner measured
+// again from progress is measured alone: the list is back at once (FX3b,
+// WS5). The example's eave strip: corner 1 and 3 estimated, 2 measured.
+func TestACornerFromProgressGoesOnAlongItsStrip(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "", nil) // the config's measurements only
+	var run StripProgress
+	for _, p := range f.m.State().Strips {
+		if p.Run == eaveMid.Run {
+			run = p
+		}
+	}
+	var left, done []CornerInfo
+	for _, c := range run.Corners {
+		if c.Source == "measured" {
+			done = append(done, c)
+		} else {
+			left = append(left, c)
+		}
+	}
+	if len(left) < 2 || len(done) < 1 || done[0].Number < left[0].Number || done[0].Number > left[1].Number {
+		t.Fatalf("the example's strip is not as this test expects: %+v", run.Corners)
+	}
+	op := f.m.As(screenA)
+	first := Target{Kind: KindAnchor, Run: run.Run, Node: left[0].Node}
+	f.ok(op.StartFrom(&first, "progress"))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	st := f.m.State()
+	if st.Target == nil || st.Target.Node != left[1].Node || st.Origin != "strip" {
+		t.Fatalf("after the first estimated corner: %v (%s), want %s along the strip, past the measured one", st.Target, st.Origin, left[1].Node)
+	}
+	f.ok(op.Skip())
+	st = f.m.State()
+	if st.Origin != "progress" || st.Target == nil || st.Target.Run != run.Run {
+		t.Fatalf("after a Skip on the strip's last: %v (%s), want the list back, on the strip", st.Target, st.Origin)
+	}
+	again := Target{Kind: KindAnchor, Run: run.Run, Node: done[0].Node}
+	f.ok(op.Aim(again, AimOptions{From: "progress"}))
+	f.ok(op.Confirm(ConfirmOptions{}))
+	if st := f.m.State(); st.Origin != "progress" || st.Target == nil || st.Target.Node != done[0].Node {
+		t.Fatalf("a corner measured again: %v (%s), want it alone, the list back", st.Target, st.Origin)
+	}
+}

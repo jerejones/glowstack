@@ -140,6 +140,9 @@ func (m *Manager) push(o Op, s *step) {
 	if len(m.steps) > maxSteps {
 		m.steps = slices.Delete(m.steps, 0, len(m.steps)-maxSteps)
 	}
+	if s.saved {
+		m.saved++ // what the idle screen says was kept (State.Stopped)
+	}
 	m.setDone(o, s.text, s.saved)
 }
 
