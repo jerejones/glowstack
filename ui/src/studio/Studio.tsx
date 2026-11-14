@@ -595,7 +595,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       studio.setWalk(step(studio.get().walk, dir, at.points, at.middle));
     },
     choose: () => {
-      const rung = walkStrip?.ladder?.[0];
+      // The nearest named place that holds the strip, as a click on it chooses (S39): never the strip's own id.
+      const rung = walkStrip?.ladder?.find((r) => !r.strip) ?? walkStrip?.ladder?.[0];
       if (rung) choosePlace(rung.place);
     },
     widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
@@ -730,7 +731,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             keyExtra={
               walkStrip ? (
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
-                  {WORDS.walkOn(walkStrip.name)}
+                  {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name)}
                 </span>
               ) : !waiting && lit ? (
                 <span className={cx(text.m, styles.count)} data-lit-count>
@@ -739,7 +740,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
               ) : null
             }
             highlight={walkStrip?.place ?? highlight}
-            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
+            // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
+            chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
             // A click on a strip chooses its place, as a click on the place's name over its column does; pressed and held,
             // that light's card (D3a, "pointing at a light for its card"), as the phone's press and hold opens its screen.

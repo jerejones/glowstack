@@ -108,7 +108,8 @@ export const WORDS = {
   aZone: 'A zone',
   lightsN: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'light' : 'lights'}`,
   /** Walking the strips on the house (D5). */
-  walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
+  /** Walking the strips (S39): a strip is read by the nearest named place that holds it, never its own file name. */
+  walkOn: (place: string) => `On a strip of ${place} · Enter chooses ${place} · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
   /** A show's row in Looks, and the footer's New show (WP20). */
   editShow: (show: string) => `Open ${show} in the show editor`,

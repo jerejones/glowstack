@@ -62,8 +62,9 @@
 @media (min-width: 1280px) {
   .house[data-fill]:not([data-key-below]) .keyline {
     position: absolute;
-    top: 0;
-    right: 0;
+    /* Inside the picture's focus ring (drawn 3 px in, 2 px wide), so the key never notches it (FX2, S63, S69). */
+    top: calc(var(--focus-offset) + var(--focus-width) + 1px);
+    right: calc(var(--focus-offset) + var(--focus-width) + 1px);
     grid-template-columns: auto auto auto;
     justify-content: end;
     padding: var(--space-4) var(--space-8);

@@ -1687,15 +1687,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('ArrowRight');
       const walked = page.locator('[data-walk]');
       await walked.waitFor();
-      const stripName = /^On (.*) · Enter chooses it/.exec(await walked.innerText())?.[1];
-      const walkedStrip = site.strips.find((x) => x.name === stripName);
-      assert.ok(walkedStrip, `the walk names a strip of the site: ${stripName}`);
+      // S39 (FX2): a strip is read by the nearest named place that holds it, and Enter chooses that place: never the
+      // strip's own name or id (the site's strips are named by their files).
+      const placeName = /^On a strip of (.*) · Enter chooses /.exec(await walked.innerText())?.[1];
+      const named = (x) => x.ladder.findIndex((r) => !r.strip);
+      const walkedStrip = site.strips.find((x) => x.ladder[named(x)]?.name === placeName);
+      assert.ok(walkedStrip, `the walk names a place that holds a strip: ${placeName}`);
+      assert.ok(!site.strips.some((x) => x.name === placeName && x.ladder[named(x)]?.name !== placeName), `not a strip's own name: ${placeName}`);
+      const k = named(walkedStrip);
       await page.keyboard.press('Enter');
-      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[0].place);
-      await page.locator('#looks-title').getByText(`Looks for ${walkedStrip.name}`).waitFor();
+      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k].place);
+      await page.locator('#looks-title').getByText(`Looks for ${placeName}`).waitFor();
       await page.keyboard.press('Escape');
-      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[1].place);
-      for (let i = 2; i < walkedStrip.ladder.length; i++) await page.keyboard.press('Escape');
+      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[k + 1].place);
+      for (let i = k + 2; i < walkedStrip.ladder.length; i++) await page.keyboard.press('Escape');
       await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder.at(-1).place);
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !location.search.includes('for='));
