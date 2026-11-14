@@ -1104,6 +1104,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Enter');
       // Put on: the house has it (the panel, still open on the row, starts a fresh edit that sets nothing).
       await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on');
+      // and the page has the state after it (its Undo): Ctrl Z presses what the screen shows.
+      await page.waitForFunction(() => window.glowstack.mine()?.undo);
       const after = await layers();
       assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
       assert.notEqual(after[1].params?.brightness, stack[1].params?.brightness, 'its brightness changed');

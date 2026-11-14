@@ -48,9 +48,9 @@ async function startEdit(look: string): Promise<void> {
   const open = (store.getSnapshot().topics.mine?.tryon?.looks?.length ?? 0) > 0;
   const out = open ? await act('tryon.add', { edit: look }).outcome : await act('tryon.start', { edit: look }).outcome;
   if (out.kind === 'done') {
-    // The state as of the answer says which item it is.
-    await whenCurrent(since);
-    dispatch(look, { kind: 'state', item: editOf(look) });
+    // Which item it is: the state shows it, at once or soon; or, the state current as of the answer (whenCurrent)
+    // shows none (it went meanwhile: put on, dropped, cleared). Whichever comes first.
+    dispatch(look, { kind: 'state', item: await shown(look, since) });
   } else if (out.kind === 'refused') dispatch(look, { kind: 'startRefused', text: said(out) });
   else if (out.kind === 'restarted') dispatch(look, { kind: 'startRefused', text: 'Glowstack restarted before it answered. Try again.' });
   else dispatch(look, { kind: 'startUnknown' });
@@ -67,6 +67,26 @@ async function dropEdit(look: string, item: string): Promise<void> {
   // Not sent (not live), or its answer lost: the state will say whether it is still there.
   if (out.kind === 'unconfirmed' || (out.kind === 'refused' && out.code === 'not_live')) dispatch(look, { kind: 'dropUnknown' });
   else dispatch(look, { kind: 'dropDone' });
+}
+
+/** shown resolves with look's edit as soon as the state shows it, or with what the state says once current as of since. */
+function shown(look: string, since: number): Promise<string | null> {
+  return new Promise((ok) => {
+    let done = false;
+    const finish = (item: string | null) => {
+      if (done) return;
+      done = true;
+      off();
+      ok(item);
+    };
+    const off = store.subscribe(() => {
+      const item = editOf(look);
+      if (item) finish(item);
+    });
+    const now = editOf(look);
+    if (now) finish(now);
+    void whenCurrent(since).then(() => finish(editOf(look)));
+  });
 }
 
 async function reconcile(look: string): Promise<void> {
