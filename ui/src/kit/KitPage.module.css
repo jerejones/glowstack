@@ -213,3 +213,38 @@
   font-size: var(--type-d2-size);
   line-height: var(--type-d2-line);
 }
+
+/* Travel handles (KitHandles.tsx): each state in a box of its own. */
+.handleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handleCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  max-width: 180px;
+  color: var(--t2);
+}
+
+/* A handle's picture takes no touch and no pointer: it is a picture of a state, not a grip. */
+.handleBox > span,
+.handleBox > svg {
+  touch-action: auto;
+  pointer-events: none;
+}
+
+.handleBox {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-12);
+  background: var(--s2);
+}

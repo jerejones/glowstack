@@ -26,7 +26,7 @@ import { SETTINGS, judgeContrast } from './sweep.mjs';
  * tile of Health, and the Wiring view; and WP18's: Places and Schedule at a desk. A link to any other path leads
  * to a screen not built yet. Grow it as screens are built.
  */
-export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/place|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?|workshop|workshop\/health\/(controllers|frames|power|strips)|workshop\/views\/wiring|workshop\/(places|schedule))$/;
+export const BUILT = /^(|looks|looks\/manage|dimmers|try|try\/(more|setting)|device|card|places|(place|light|why\/look|why\/place|why\/strip)\/[^/]+|look\/[^/]+(\/(place|time|eyes-up))?|workshop|workshop\/health\/(controllers|frames|power|strips)|workshop\/views\/(wiring|travel|stretch|measured|places|power)|workshop\/(places|travel|schedule)|workshop\/calibrate(\/(strips|problem|menu))?)$/;
 
 /**
  * /kit is the controls kit, not a screen: its heading is its own ("Every

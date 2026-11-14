@@ -162,6 +162,11 @@ func (o *Outputs) Sends(id string) bool {
 // Run runs the health monitor until ctx is done. It suits app.Service.
 func (o *Outputs) Run(ctx context.Context) error { return o.monitor.Run(ctx) }
 
+// CheckNow asks for a round of the controllers' health checks at once
+// (health.Monitor.CheckNow): the test servers' seam, never offered to
+// the network.
+func (o *Outputs) CheckNow() <-chan struct{} { return o.monitor.CheckNow() }
+
 // Controller is one controller's health and traffic, as the control API
 // reports it.
 type Controller = output.ControllerHealth
@@ -177,7 +182,7 @@ func (o *Outputs) Report() map[string]Controller {
 	out := make(map[string]Controller, len(stats))
 	for _, s := range stats {
 		out[s.ID] = Controller{Sending: true, Frames: s.Frames, Packets: s.Packets, Bytes: s.Bytes,
-			Errors: s.Errors, Coalesced: s.Coalesced, LastError: s.LastError, LastSendError: s.LastError, ErrorAt: s.ErrorAt}
+			Errors: s.Errors, Coalesced: s.Coalesced, Late: s.Late, LastError: s.LastError, LastSendError: s.LastError, ErrorAt: s.ErrorAt}
 	}
 	for _, h := range o.monitor.Status() {
 		c, ok := out[h.ID]

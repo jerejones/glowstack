@@ -38,6 +38,7 @@ import styles from './DeskHealth.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
+import { LightsOut } from './calibrate/LightsOut.tsx';
 
 const pct = (a: number, b: number) => `${b > 0 ? Math.min(100, Math.round((a / b) * 1000) / 10) : 0}%`;
 
@@ -116,6 +117,8 @@ function DeskTile({ title, tile, row, health, now }: { title: string; tile: Tile
       <div className={styles.tileList}>
         <DetailList d={d} site={site} row={row} />
       </div>
+      {/* The lights Calibrate recorded as out, each with "That light works after all", as on the phone (review 5, S4). */}
+      {tile === 'strips' && <LightsOut shell="desktop" />}
     </div>
   );
 }

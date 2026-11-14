@@ -112,6 +112,9 @@ var Wire = []any{
 	TravelDuplicate{},
 	TravelMove{},
 	TravelPath{},
+	PathView{},
+	TravelDraft{},
+	TravelDiscard{},
 	TryOnLookSet{},
 	TryOnChange{},
 	TryOnItem{},
@@ -143,6 +146,7 @@ var Wire = []any{
 	CalRestore{},
 	CalPass{},
 	CalPhoto{},
+	CalAt{},
 	ShowSet{},
 	ShowCueAdd{},
 	ShowCueChange{},
@@ -530,6 +534,146 @@ type TravelPath struct {
 	Gaps   []TravelGap   `json:"gaps"`
 	// Gen is the site generation the path was solved and drawn in (Site.Gen).
 	Gen uint64 `json:"gen"`
+}
+
+// PathView is GET /views/travel (and /views/stretch, the same document):
+// what the Travel and Stretch views draw for one path (slices W5a, W5b),
+// a saved travel (?path=) or a definition not saved (?def=, the Travel
+// paths page's moved path). Every figure is the engine's (the solved
+// mapping's distance and stretch at each light, Mapping.U and Stretch):
+// the view draws them and works out nothing about the path again.
+//
+// Levels and Steps are one byte per light, in global-id order, base64:
+// Levels is the light's place on the less-to-more scale, 0 (From, the
+// darker end) to 250 (To, the lighter end), and Steps its stretch step,
+// 0 (squeezed, under ×0.5) to 4 (stretched, over ×2); 255 in either is a
+// light not on this path (a hairline). A strip the engine lists as
+// unreached is 255 throughout, whatever distance it carries.
+type PathView struct {
+	Gen uint64 `json:"gen"`
+	// Travel is the saved travel shown, or "" for a definition.
+	Travel string `json:"travel"`
+	// Kind is how it travels.
+	Kind string `json:"kind" ts:"'flow' | 'axis' | 'radial' | 'route' | 'angular'"`
+	// Laps is set on a path that laps (a closed route, around the house):
+	// a light's distance is taken within one lap, Lap meters.
+	Laps bool    `json:"laps"`
+	Lap  float64 `json:"lap"`
+	// From and To are the scale's ends, in meters (W5a, S3): from 0 along
+	// the roofline and out from a point (from its smallest where that is
+	// below 0), from the nearest light across the property, 0 to the
+	// route's length on an open route, 0 to one lap on a path that laps.
+	// Equal ends: every light takes the first color.
+	From   float64 `json:"from"`
+	To     float64 `json:"to"`
+	Levels string  `json:"levels"`
+	Steps  string  `json:"steps"`
+	// Strips are the strips on the path, in the order the path reaches
+	// them; Unreached the strips not on it (hairlines), in the house's.
+	Strips    []PathStrip `json:"strips"`
+	Unreached []int       `json:"unreached"`
+	// Pieces are the straight parts of the strips on the path, each cut
+	// where the distance turns or a lap starts over (W5a, S1).
+	Pieces []PathPiece `json:"pieces"`
+	// Start is where the path starts: a flow's origin, a route's first
+	// point, the middle around the house or out from a point; nil across
+	// the property, which has no pin.
+	Start *Point `json:"start"`
+	// LapLine is, around the house, the line from the middle to the
+	// farthest light's radius along where a lap starts.
+	LapLine []Point `json:"lap_line,omitempty"`
+	// Direction is the way a path across the property points.
+	Direction *Point `json:"direction,omitempty"`
+	// Near and Far are the lights at the smallest and the largest
+	// distance as the scale takes it (within one lap on a path that
+	// laps); a tie goes to the earliest light in the house's order (S11).
+	Near *TravelLight `json:"near"`
+	Far  *TravelLight `json:"far"`
+	// End is an open route's last point, at the route's length.
+	End *TravelLight `json:"end,omitempty"`
+	// Gaps the pattern crosses in step, and Joins where two strips meet
+	// at the same distance: a path along the roofline only.
+	Gaps  []TravelGap `json:"gaps"`
+	Joins []PathJoin  `json:"joins"`
+	// Meters are the meters of strip on the path in each stretch step
+	// (squeezed under ×0.5 … stretched over ×2), and Length their sum.
+	Meters [5]float64 `json:"meters"`
+	Length float64    `json:"length"`
+	// Even is set when every light on the path is at ×1.
+	Even bool `json:"even"`
+}
+
+// PathStrip is one strip on a path.
+type PathStrip struct {
+	Strip int `json:"strip"`
+	// Ranges are its lights' distances as the scale takes them, smallest
+	// to largest: one range, or two on a path that laps where the strip
+	// lies across where a lap starts (the higher first: "47.0 to 50.0 m
+	// and 0 to 2.6 m", S10).
+	Ranges [][2]float64 `json:"ranges"`
+	// Stretch is its lights' smallest and largest stretch.
+	Stretch [2]float64 `json:"stretch"`
+	// Runs is how its data runs against the path: "with" (the way the
+	// pattern travels), "against", "both", or "together" where the path
+	// reaches all of it at about once.
+	Runs string `json:"runs" ts:"'with' | 'against' | 'both' | 'together'"`
+}
+
+// PathPiece is a straight part of a strip on a path, from its end the
+// pattern reaches first (From) to the other (To), with its middle light's
+// position. Arrow is set where the distance changes along it by a tenth
+// of its length or more (meters of pattern against meters of strip);
+// without, the pattern reaches all of it at about once ("lit together").
+type PathPiece struct {
+	Strip int   `json:"strip"`
+	From  Point `json:"from"`
+	To    Point `json:"to"`
+	Mid   Point `json:"mid"`
+	Arrow bool  `json:"arrow"`
+}
+
+// PathJoin is a point where two strips of a path along the roofline meet,
+// both at the same distance there.
+type PathJoin struct {
+	At       Point   `json:"at"`
+	Distance float64 `json:"distance"`
+}
+
+// TravelDraft is travel.draft: this screen's moved path, set whole (the
+// Travel paths page). The first change of a travel makes this screen's
+// draft of it, kept on the server, private to the screen; nothing opens
+// or closes one (decisions 28 and 32). It changes no look and no file.
+type TravelDraft struct {
+	Travel string         `json:"travel"`
+	Def    map[string]any `json:"def"`
+	// Version is the saved version the screen showed when the move was
+	// made (decision 19). The first move makes the draft from it, and is
+	// refused "changed" when the path was saved since: a draft never
+	// takes a version its screen did not see (WP16 review 1, M1). A move
+	// of a draft already made keeps the draft's own.
+	Version string `json:"version,omitempty"`
+}
+
+// TravelDiscard is travel.discard: this screen's moved path thrown away.
+// It records its seq as the travel's mark, also when there is no draft,
+// so a change pressed before it and arriving after it makes nothing.
+type TravelDiscard struct {
+	Travel string `json:"travel"`
+}
+
+// PathDraft is one of this screen's moved paths, in its mine topic.
+type PathDraft struct {
+	Travel string `json:"travel"`
+	// Name is the travel's name at the last move: a path deleted on
+	// another screen since is still named where its draft is offered.
+	Name string         `json:"name"`
+	Def  map[string]any `json:"def"`
+	// Base is the saved version the first change moved: when the travel
+	// is saved elsewhere since, it differs from the site's ("Changed on
+	// another screen").
+	Base string `json:"base"`
+	// Seq is the screen's press that set it last.
+	Seq uint64 `json:"seq"`
 }
 
 // TravelPiece is a part of a strip between two nodes the path reaches,
@@ -927,6 +1071,17 @@ type ControllerDraw struct {
 	MaxMA   float64      `json:"max_ma"`
 	Held    bool         `json:"held"`
 	Outputs []OutputDraw `json:"outputs"`
+	// Strips are each of its strips' estimates (WP16): the same estimate
+	// as an output's, worked out from what that strip's own lights show,
+	// with their idle current. An estimate, never a reading at the supply.
+	Strips []StripDraw `json:"strips"`
+}
+
+// StripDraw is one strip's estimated current: Strip is its index in
+// Site.Strips.
+type StripDraw struct {
+	Strip   int     `json:"strip"`
+	DrawnMA float64 `json:"drawn_ma"`
 }
 
 // OutputDraw is one output's estimated current.
@@ -935,6 +1090,10 @@ type OutputDraw struct {
 	DrawnMA float64 `json:"drawn_ma"`
 	MaxMA   float64 `json:"max_ma"`
 	Held    bool    `json:"held"`
+	// FullMA is what it would draw with every light fully on, by the
+	// config's figures (W5b, S7: one of the three figures Power's scale
+	// takes its top from); 0 when the config does not say.
+	FullMA float64 `json:"full_ma"`
 }
 
 // ControllerFrames is what a controller is sent.
@@ -946,6 +1105,10 @@ type ControllerFrames struct {
 	// Dropped are frames replaced by a newer one before they were sent,
 	// since the start.
 	Dropped uint64 `json:"dropped"`
+	// Late are frames still being sent to it when the next was ready
+	// (WP16), since the start, and in the last hour.
+	Late     uint64 `json:"late"`
+	LateHour uint64 `json:"late_hour"`
 }
 
 // LastFigures are a controller's figures from when it last answered: At
@@ -1833,6 +1996,10 @@ type TravelSave struct {
 	// (TryOn.Version, decision 19): a screen must name it, and Save is
 	// refused "changed" when a change of the try-on landed after it.
 	Expect string `json:"expect,omitempty"`
+	// Ends is the travel whose moved path on this screen (travel.draft)
+	// the save ends: saved under its id, or as a new path ("Save as a new
+	// path"). Its seq is then that travel's mark, as travel.discard's.
+	Ends string `json:"ends,omitempty"`
 }
 
 // TravelRename is travel.rename: the travel takes Name, 1 to 40
@@ -1850,6 +2017,9 @@ type TravelRename struct {
 type TravelID struct {
 	Travel  string `json:"travel"`
 	Version string `json:"version,omitempty"`
+	// Ends, when set (to Travel), ends this screen's moved path of it, as
+	// TravelSave's does.
+	Ends string `json:"ends,omitempty"`
 }
 
 // TravelDuplicate is travel.duplicate: a new travel made here with the
@@ -2056,6 +2226,9 @@ type Mine struct {
 	// Editing is this screen's show drafts and the editor's undo list;
 	// left out when it has neither (decision 32).
 	Editing *ShowEditing `json:"editing,omitempty"`
+	// Paths are this screen's moved paths (travel.draft), by travel, in
+	// the order they were first moved; left out when it has none.
+	Paths []PathDraft `json:"paths,omitempty"`
 	// Rehearsal is this screen's rehearsal; left out when it has none and
 	// its rehearsal feed, if it watches one, is drawn.
 	Rehearsal *RehearsalState `json:"rehearsal,omitempty"`
@@ -2407,14 +2580,33 @@ type CalibrationTopic struct {
 // "progress"); IfIdle leaves a session that is lighting as it is.
 type CalAim struct {
 	Target calibrate.Target `json:"target"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+	// End, with Point, aims at that point's strip's End ("first" or
+	// "last"): "Strip ends early" from the corner shown.
+	End string `json:"end,omitempty"`
 	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
 	IfIdle bool             `json:"if_idle,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalStart is cal.start, the one command that turns the house's lights on for calibration: at
 // Target, or where the session is aimed, or at the walk's next step.
 type CalStart struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+
+	// From is where the screen opened Target from (as CalAim's), so the
+	// session returns there afterwards.
+	From string `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalNudge is cal.nudge: move the mark By lights along the strip
@@ -2422,16 +2614,25 @@ type CalStart struct {
 type CalNudge struct {
 	By   int  `json:"by"`
 	Side *int `json:"side,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalSet is cal.set: put the mark on light Light of its strip, from 1.
 type CalSet struct {
 	Light int `json:"light"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalSide is cal.side: which of a target's marks moves.
 type CalSide struct {
 	Side int `json:"side"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalConfirm is cal.confirm: "It's on the corner", "It's the last light",
@@ -2440,23 +2641,54 @@ type CalSide struct {
 type CalConfirm struct {
 	Length  string `json:"length,omitempty"`
 	Between string `json:"between,omitempty" ts:"'points' | 'lights'"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalOut is cal.out: "That light is out", or with Works "That light works
 // after all".
 type CalOut struct {
 	Works bool `json:"works,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalRestore is cal.restore: use the config's figure again for Target
 // (the session's target when left out), as a step Undo takes back.
 type CalRestore struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Out is a light recorded as out, "controller:index", in place of
+	// Target: "That light works after all" outside the walk (the Strips
+	// detail), its subject's id.
+	Out string `json:"out,omitempty"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalPass is cal.pass: "Measure all again" on a strip.
 type CalPass struct {
-	Run string `json:"run"`
+	Run string `json:"run,omitempty"`
+	// Point, in place of Run: the point's strip.
+	Point string `json:"point,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
+}
+
+// CalAt is the argument of the cal.* commands that take nothing else
+// (cal.stop, cal.keep, cal.skip, cal.dark, cal.back, cal.undo): what the
+// screen showed at the press, when it names it.
+type CalAt struct {
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // CalPhoto is cal.photo: wall photo mode on, its scope or brightness
@@ -2467,6 +2699,9 @@ type CalPhoto struct {
 	Zone   string   `json:"zone,omitempty"`
 	Bright *float64 `json:"bright,omitempty"`
 	Off    bool     `json:"off,omitempty"`
+	// Expect is what the screen showed at the press (decision 19): when
+	// the session has moved on since, the command is refused "changed".
+	Expect *calibrate.Expect `json:"expect,omitempty"`
 }
 
 // The schedule (slice E8): looks that start themselves. A timed look is

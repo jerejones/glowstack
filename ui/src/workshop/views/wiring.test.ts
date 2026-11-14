@@ -147,10 +147,18 @@ test('Power: a strip\'s own figure only where its outputs feed it alone; otherwi
   const ctl = (outs: [number, number][]) => ({ id: 'x', power: { known: true, outputs: outs.map(([output, drawn_ma]) => ({ output, drawn_ma, max_ma: 0, held: false })) } }) as unknown as ControllerHealth;
   // Shed eave fills outputs 1 and part of 2 (others' lights on output 2): not its own.
   const shared = powerLines(fedBy(SITE, 0), ctl([[1, 3000], [2, 1200]]));
-  assert.deepEqual(shared.map((l) => [l.value, l.more]), [['Not measured for one strip', 'Its output, which feeds other strips too: 3 A on output 1, 1.2 A on output 2.']]);
+  assert.deepEqual(shared.map((l) => [l.value, l.more]), [['Not measured for one strip', 'Its output, which feeds other strips too: 3.0 A on output 1, 1.2 A on output 2.']]);
   // A strip that is the whole of its one output: that output's current is its own.
   const alone = { ...SITE, controllers: [{ ...SITE.controllers![0]!, outputs: [{ output: 1, start: 0, count: 900 }, { output: 2, start: 900, count: 300 }] }, ...SITE.controllers!.slice(1)] } as unknown as Site;
   assert.deepEqual(powerLines(fedBy(alone, 1), ctl([[2, 2400]]))[0]!.value, '2.4 A');
   assert.equal(powerLines(null, undefined)[0]!.value, 'No output yet');
   assert.equal(powerLines(fedBy(SITE, 0), { id: 'x', power: null, light_unknown: true } as unknown as ControllerHealth)[0]!.value, 'No figure now: its controller is not answering');
+});
+
+test("Power (WP16): the engine's own estimate for the strip, said as an estimate, with its outputs' figures where it has two", () => {
+  const ctl = { id: 'x', power: { known: true, outputs: [{ output: 1, drawn_ma: 3000, max_ma: 0, held: false }, { output: 2, drawn_ma: 1200, max_ma: 0, held: false }], strips: [{ strip: 0, drawn_ma: 3400 }] } } as unknown as ControllerHealth;
+  const [line] = powerLines(fedBy(SITE, 0), ctl, 0);
+  assert.deepEqual([line!.value, line!.more], ['3.4 A now', "Estimated from what its lights show, as its output's figure is. Its outputs: 3.0 A on output 1, 1.2 A on output 2."]);
+  // No figure for that strip from the engine: as before, the output's said as the output's.
+  assert.equal(powerLines(fedBy(SITE, 0), ctl, 5)[0]!.value, 'Not measured for one strip');
 });

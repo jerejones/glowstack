@@ -25,6 +25,7 @@ import { Icon } from '../kit/Icon.tsx';
 import type { Site } from '../api/types.gen.ts';
 import { detail, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
 import { MarkSwitch } from './MarkSwitch.tsx';
+import { LightsOut } from './calibrate/LightsOut.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
 import styles from './Health.module.css';
@@ -186,6 +187,8 @@ export function HealthDetail({ tile, row }: { tile: Tile; row: string | undefine
         )}
       </header>
       {!d ? <Shape kind="list" /> : <DetailList key={tile} d={d} site={site} row={row} />}
+      {/* The lights Calibrate recorded as out, each with "That light works after all" (WP17, N2). */}
+      {tile === 'strips' && <LightsOut shell="phone" />}
     </div>
   );
 }

@@ -84,6 +84,18 @@ export function poseFor(cam: SiteCamera | null, box: Box, aspect: number): Pose 
 }
 
 /**
+ * framePose frames a box from the direction the site's camera looks along (its direction, or from its from toward its
+ * to), with its field of view; with no camera, from the default direction. Calibrate's locator frames the strip being
+ * measured with it (WP17, N2; review 5, S3): the house as the site's camera shows it, nearer.
+ */
+export function framePose(cam: SiteCamera | null, box: Box, aspect: number): Pose {
+  const from = vec(cam?.from);
+  const to = vec(cam?.to);
+  const along = vec(cam?.direction) ?? (from && to ? ([from[0] - to[0], from[1] - to[1], from[2] - to[2]] as Vec) : null);
+  return poseFor({ fov: cam?.fov ?? 0, direction: along && along.some((x) => x !== 0) ? along : undefined }, box, aspect);
+}
+
+/**
  * planView is the flat plan's view: the box's x and y on the screen (y
  * down, as the drawing is), with FILL of it used. It gives the center and
  * the height of the view in meters.
