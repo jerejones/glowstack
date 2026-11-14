@@ -839,6 +839,31 @@ func TestUndoPutsATimedLookBackInItsPlace(t *testing.T) {
 	}
 }
 
+// FX3c review 1, M3: looked at from inside the summer it skips, the year
+// ahead holds two stretches, the rest of this summer and the start of the
+// next, each its own, in order, each with the reason alone.
+func TestScheduleCheckInTheSummerItSkips(t *testing.T) {
+	z := siteZone(t)
+	s := newSchedRig(t, time.Date(2026, 6, 15, 12, 0, 0, 0, z), docOf(&fictionalSite), rigOptions{})
+	var out ScheduleCheckReply
+	draft := TimedLookDraft{Look: "aurora-drift", Place: "porch", Start: TimedStart{Sunset: new(int)}, End: TimedEnd{At: "20:00"}, Days: []string{"sat"}}
+	if code := s.do("POST", s.url+APIPath+"schedule/check", ScheduleCheck{Draft: draft}, &out); code != 200 {
+		t.Fatal(code)
+	}
+	if len(out.Skips) != 2 {
+		t.Fatalf("two stretches: %+v", out.Skips)
+	}
+	this, next := out.Skips[0], out.Skips[1]
+	for _, k := range out.Skips {
+		if k.Why != "sunset is not before 8:00 pm" || k.From > k.To || k.From < "2026-06-15" || k.To > "2027-06-14" {
+			t.Fatalf("a stretch: %+v", k)
+		}
+	}
+	if !(this.From < "2026-06-22" && this.To > "2026-08-01" && this.To < "2026-10-31" && next.From > "2027-03-01" && next.From < next.To) {
+		t.Fatalf("this summer's rest, then next summer's start: %+v", out.Skips)
+	}
+}
+
 // What Save is told first: the draft's problems, when it first runs, and
 // the stretches of the year it does not; and another night's runs.
 func TestScheduleCheck(t *testing.T) {

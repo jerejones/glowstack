@@ -1229,12 +1229,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await e.getByRole('textbox', { name: 'Until' }).fill('20:00');
       });
       await within(page, 'its first run', summer.locator('[data-first-runs]').waitFor());
-      const range = await summer.locator('[data-run-words="skips"]').innerText();
-      const m = /^From (\w{3}) (\d+)(?:, (\d{4}))? to (\w{3}) (\d+)(?:, (\d{4}))? sunset is not before 8:00 pm, so it does not run then\.$/.exec(range);
-      assert.ok(m, `the range in the clock's words: ${range}`);
+      // Every stretch the check returned (review 1, M3: from inside the summer it skips, the year ahead holds two),
+      // each in the clock's words, its first date not after its last, inside the year ahead, in order. A date with
+      // no year written is in the year of the day looked from (the page's); a later year is always written. The
+      // server's own clock decides which stretches there are, and that is held on fixed clocks in Go
+      // (TestScheduleCheck, TestScheduleCheckInTheSummerItSkips) and as a table (schedule.test.ts); this read holds
+      // what is true on any date.
+      const said = await summer.locator('[data-run-words="skips"]').innerText();
+      const looked = Number((await page.locator('[data-page]').getAttribute('data-page')).slice(0, 4));
       const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const day = (mo, d, y) => (Number(y ?? 0) * 12 + MONTH.indexOf(mo)) * 32 + Number(d);
-      assert.ok(day(m[1], m[2], m[3]) <= day(m[4], m[5], m[6]), `its first date is not after its last: ${range}`);
+      const dayOf = (mo, d, y) => Date.UTC(y ? Number(y) : looked, MONTH.indexOf(mo), Number(d));
+      const stretches = said.split(/(?<=then\.) /);
+      assert.ok(stretches.length >= 1, said);
+      let last = -Infinity;
+      for (const one of stretches) {
+        const m = /^(?:From (\w{3}) (\d+)(?:, (\d{4}))? to (\w{3}) (\d+)(?:, (\d{4}))?|On (\w{3}) (\d+)(?:, (\d{4}))?) sunset is not before 8:00 pm, so it does not run then\.$/.exec(one);
+        assert.ok(m, `a stretch in the clock's words: ${one}`);
+        const from = m[1] ? dayOf(m[1], m[2], m[3]) : dayOf(m[7], m[8], m[9]);
+        const to = m[1] ? dayOf(m[4], m[5], m[6]) : from;
+        assert.ok(from <= to, `its first date is not after its last: ${one}`);
+        assert.ok(from > last, `in order: ${said}`);
+        assert.ok(to - from < 366 * 864e5, `inside the year ahead: ${one}`);
+        last = to;
+      }
       assert.deepEqual(desk.errors, []);
     } finally {
       await desk.ctx.close();

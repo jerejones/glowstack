@@ -311,16 +311,18 @@ test('WS42: when a timed look runs, said one way, never a backward range, nothin
     // A location, and it runs on every day it is set for.
     ['every day', later({}), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
     // It misses a stretch of the year: its dates, first before last.
-    ['a summer missed', later({ skips: [{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'From Apr 27 to Aug 24 sunset is not before 8:00 pm, so it does not run then.' }],
+    ['a summer missed', later({ skips: [{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'From Apr 27, 2027 to Aug 24, 2027 sunset is not before 8:00 pm, so it does not run then.' }],
     // Across a new year: both years.
     ['across a new year', later({ skips: [{ from: '2026-12-20', to: '2027-01-04', why: 'sunset is not before 4:30 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'From Dec 20, 2026 to Jan 4, 2027 sunset is not before 4:30 pm, so it does not run then.' }],
     // The two nights the clocks change.
-    ['the clock changes', later({ start: { at: '02:30' }, first: '2026-11-15T02:30:00+01:00', skips: [{ from: '2027-03-28', to: '2027-03-28', why: 'a clock change makes its start and end the same moment' }, { from: '2027-10-31', to: '2027-10-31', why: 'a clock change makes its start and end the same moment' }] }), { waiting: false, first: 'First runs Sun at 2:30 am', skips: 'On Mar 28 a clock change makes its start and end the same moment, so it does not run then. On Oct 31 a clock change makes its start and end the same moment, so it does not run then.' }],
+    ['the clock changes', later({ start: { at: '02:30' }, first: '2026-11-15T02:30:00+01:00', skips: [{ from: '2027-03-28', to: '2027-03-28', why: 'a clock change makes its start and end the same moment' }, { from: '2027-10-31', to: '2027-10-31', why: 'a clock change makes its start and end the same moment' }] }), { waiting: false, first: 'First runs Sun at 2:30 am', skips: 'On Mar 28, 2027 a clock change makes its start and end the same moment, so it does not run then. On Oct 31, 2027 a clock change makes its start and end the same moment, so it does not run then.' }],
     // Never in the year ahead: its own sentence, no range.
     ['never', later({ first: null, skips: [{ from, to: '2027-11-13', why: 'sunset is not before 3:00 pm' }] }), { waiting: false, first: null, skips: 'It does not run on any of its days in the year ahead: sunset is not before 3:00 pm.' }],
     // A range that ends before it begins, or lies outside the year looked at, is never written.
     ['backward', later({ skips: [{ from, to: '2026-11-13', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
     ['outside the year', later({ skips: [{ from: '2027-12-01', to: '2027-12-03', why: 'sunset is not before 8:00 pm' }] }), { waiting: false, first: 'First runs 4:41 pm', skips: 'It runs on every day it is set for.' }],
+    // Review 1, M3: looked at from inside the summer it skips, the year ahead holds two stretches, each its own.
+    ['inside a summer missed', runWords({ start: sunset, located: true, first: '2026-09-13T19:58:00+02:00', skips: [{ from: '2026-06-15', to: '2026-09-12', why: 'sunset is not before 8:00 pm' }, { from: '2027-03-28', to: '2027-06-14', why: 'sunset is not before 8:00 pm' }], from: '2026-06-15', days: 365 }, at('2026-06-15T13:00:00+02:00'), Z), { waiting: false, first: 'First runs Sun, Sep 13 at 7:58 pm', skips: 'From Jun 15 to Sep 12 sunset is not before 8:00 pm, so it does not run then. From Mar 28, 2027 to Jun 14, 2027 sunset is not before 8:00 pm, so it does not run then.' }],
   ];
   for (const [name, got, want] of table) assert.deepEqual(got, want, name);
 });

@@ -571,7 +571,7 @@ const dayWords = (date: string, year: boolean) => {
  * runWords is every sentence about when a timed look runs (FX3c, WS42), so the panel, the list and Save cannot
  * disagree: with a start tied to sunset and no location, it waits and nothing else is said (no date, no time). A
  * stretch it does not run is written only when it is one: its first date not after its last, within the days the
- * check looked at; a stretch across a new year gives both years. One that runs on every day it is set for, and one
+ * check looked at; a stretch across a new year, or in a later year than the day looked from, gives its years. One that runs on every day it is set for, and one
  * that never runs in the year ahead, each have a sentence of their own.
  */
 export function runWords(f: RunFacts, now: number, zone: Zone): RunWords {
@@ -585,8 +585,9 @@ export function runWords(f: RunFacts, now: number, zone: Zone): RunWords {
   }
   if (real.length === 0) return { waiting: false, first, skips: 'It runs on every day it is set for.' };
   const said = real.map((k) => {
-    const years = k.from.slice(0, 4) !== k.to.slice(0, 4);
-    const span = k.from === k.to ? `On ${dayWords(k.from, false)}` : `From ${dayWords(k.from, years)} to ${dayWords(k.to, years)}`;
+    // Its years when it crosses a new year, or lies in a later year than the day looked from.
+    const years = k.from.slice(0, 4) !== k.to.slice(0, 4) || k.from.slice(0, 4) !== f.from.slice(0, 4);
+    const span = k.from === k.to ? `On ${dayWords(k.from, years)}` : `From ${dayWords(k.from, years)} to ${dayWords(k.to, years)}`;
     return `${span} ${k.why}, so it does not run then.`;
   });
   return { waiting: false, first, skips: said.join(' ') };
