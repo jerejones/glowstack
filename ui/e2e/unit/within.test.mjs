@@ -36,7 +36,7 @@ test("a page that never answers its reading: within fails at its bound and the r
   assert.equal(w.state, 'pending', "just before the reading's bound");
   t.mock.timers.tick(1); // the reading's bound
   await flush();
-  assert.match(w.state, /^rejected: a stalled prerequisite: not within 1 s; the page then: "\(the page did not answer within 0\.5 s\)"$/);
+  assert.match(w.state, /^rejected: a stalled prerequisite: not within 1 s; the page then: "\(the page did not answer within 0\.5 s\)"; its requests unanswered: none$/);
 });
 
 test('a page that answers: within fails with what it showed, at its bound; a page that rejects or throws: with that', async (t) => {
@@ -46,7 +46,7 @@ test('a page that answers: within fails with what it showed, at its bound; a pag
   const throws = watch(within({ evaluate: () => { throw new Error('gone'); } }, 'the seed', never, 1000));
   t.mock.timers.tick(1000);
   await flush();
-  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/v2\/try"\}$/);
+  assert.match(shown.state, /^rejected: the seed: not within 1 s; the page then: \{"at":"\/v2\/try"\}; its requests unanswered: none$/);
   assert.match(rejects.state, /the page could not be read: closed/);
   assert.match(throws.state, /the page could not be read: gone/);
 });

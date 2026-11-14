@@ -49,8 +49,44 @@ export function playwright() {
 }
 
 /** chrome launches Chromium through launch.mjs, in $GLOWSTACK_GL's mode (default gpu). */
-export function chrome(pw, options) {
-  return launch(pw, options);
+export async function chrome(pw, options) {
+  const browser = await launch(pw, options);
+  // Every context's requests are tracked from its first (T-unroute): a wait that fails says which requests of its
+  // page are still unanswered (within), so a page left waiting on something names it.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const ctx = await newContext(...args);
+    trackRequests(ctx);
+    return ctx;
+  };
+  return browser;
+}
+
+/** Each page's requests not yet answered: request -> when it was sent (Date.now()). */
+const unanswered = new WeakMap();
+
+function trackRequests(ctx) {
+  const done = (r) => unanswered.get(r.frame?.()?.page?.() ?? null)?.delete(r);
+  ctx.on('request', (r) => {
+    let page = null;
+    try {
+      page = r.frame().page();
+    } catch {
+      return; // a service worker's request: no page
+    }
+    if (!unanswered.has(page)) unanswered.set(page, new Map());
+    unanswered.get(page).set(r, Date.now());
+  });
+  ctx.on('requestfinished', done);
+  ctx.on('requestfailed', done);
+}
+
+/** outstanding is what a page has asked for and not yet been answered, oldest first: "GET /api/ui/v1/site (21.3 s)". */
+export function outstanding(page) {
+  const now = Date.now();
+  return [...(unanswered.get(page)?.entries() ?? [])]
+    .sort((a, b) => a[1] - b[1])
+    .map(([r, at]) => `${r.method()} ${new URL(r.url()).pathname}${new URL(r.url()).search} (${((now - at) / 1000).toFixed(1)} s)`);
 }
 
 let builtBin;
@@ -927,6 +963,8 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
           page.evaluate(() => ({
             at: location.pathname + location.search,
             ready: typeof window.glowstack?.ready === 'function' ? window.glowstack.ready() : null,
+            // What it still waits for, in its own words (app/ready.ts).
+            notReady: typeof window.glowstack?.notReady === 'function' ? window.glowstack.notReady() : null,
             tryon: window.glowstack?.mine?.()?.tryon ?? null,
             main: (document.querySelector('main')?.innerText ?? document.body.innerText).slice(0, 160),
           })),
@@ -935,7 +973,9 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       const silent = new Promise((ok) => (quiet = setTimeout(() => ok(`(the page did not answer within ${diagnose / 1000} s)`), diagnose)));
       void Promise.race([read, silent]).then((showed) => {
         clearTimeout(quiet);
-        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}`));
+        // The page's requests still unanswered (chrome tracks every context's): what a page that never became ready waits on.
+        const waiting = outstanding(page);
+        no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}; its requests unanswered: ${waiting.length ? waiting.join(', ') : 'none'}`));
       });
     }, ms);
   });
