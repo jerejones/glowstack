@@ -63,6 +63,8 @@ test("decision 31's addendum, item 1: a command a component sends names its dest
   assert.match(check({ 'src/phone/P.tsx': `${ACT}export function P({ place }: { place: string }) { const go = () => act('quick_light', { place, color: 'white' }); return null; }` }, {}, {}), /quick_light in P: a command names its destination from its subject/);
   // From its subject, in a callback inside the component: passes.
   assert.equal(check({ 'src/phone/P.tsx': `${ACT}export function P() { const { id: place } = useSubjectOf(['place'], 'P'); const go = () => act('quick_light', { place, color: 'white' }); return null; }` }, {}, {}), '');
+  // The subject's name as an object's key, another value under it: fails (it names nothing of the subject).
+  assert.match(check({ 'src/phone/P.tsx': `${ACT}export function P({ name }: { name: string }) { const { id: place } = useSubjectOf(['place'], 'P'); const go = () => act('quick_light', { place: name, color: 'white' }); return null; }` }, {}, {}), /quick_light in P/);
   // The subject asked for, a prop used: fails.
   assert.match(check({ 'src/phone/P.tsx': `${ACT}export function P({ other }: { other: string }) { useSubjectOf(['place'], 'P'); const go = () => act('quick_light', { place: other }); return null; }` }, {}, {}), /quick_light in P/);
   // A press given to useLive names the id useLive gives it.

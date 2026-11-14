@@ -177,7 +177,10 @@ function bindingNames(name: Node | undefined): string[] {
 /** Whether an expression uses any of these names (as an identifier). */
 function uses(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
   if (names.size === 0) return false;
-  return [e, ...walk(e)].some((x) => x.kind === K.Identifier && names.has(idText(x) ?? '') && !(x.parent?.kind === K.PropertyAccessExpression && field(x.parent, 'name') === x));
+  // A use names a variable: not a member's name (o.place) nor an object's key ({ place: other }); a shorthand
+  // ({ place }) is a use.
+  const key = (x: Node) => (x.parent?.kind === K.PropertyAccessExpression || x.parent?.kind === K.PropertyAssignment) && field(x.parent, 'name') === x;
+  return [e, ...walk(e)].some((x) => x.kind === K.Identifier && names.has(idText(x) ?? '') && !key(x));
 }
 
 export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<string, string> = SENDER_HOOKS, exceptions: Record<string, string> = SENDER_EXCEPTIONS, subjects: Record<string, string> = SUBJECTS, commands: Record<string, string> = COMMANDS): string[] {
