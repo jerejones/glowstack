@@ -909,6 +909,12 @@ type hooks struct {
 	// a try-on and its putting the pruned one in place: a test holds it
 	// there (E-private review 1, M1).
 	pruning atomic.Pointer[func()]
+	// drawerStarting is told as a drawer's goroutine starts, before it
+	// draws; pacing, when a socket's writer has worked out how long its
+	// next frame waits and is about to arm the timer for it. A test holds
+	// either there (the frame barrier, K2b review 1, N1).
+	drawerStarting atomic.Pointer[func()]
+	pacing         atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]

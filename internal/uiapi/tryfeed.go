@@ -155,6 +155,10 @@ func (f *tryFeeds) assign() {
 			ctx, stop := context.WithCancel(f.ctx)
 			d := newTryDraw(f.u, s, f.wants[s].of)
 			d.stop = stop
+			// Its ticker is armed here, before the watch's answer goes out
+			// (assign runs as the socket takes the watch), so a clock a test
+			// moves after that answer always moves it.
+			d.tick = f.u.timers.Every(time.Second / frameFPS)
 			f.drawing[s] = d
 			go d.run(ctx)
 			told = append(told, s)
@@ -234,6 +238,7 @@ type tryDraw struct {
 	s    *session
 	of   string
 	stop context.CancelFunc
+	tick clock.Every // its frame ticker, armed by assign
 	// still is the rehearsal of show of drawn while the session's
 	// rehearsal is of another show (or none): at 0:00, paused.
 	still *rehearsal
@@ -253,7 +258,13 @@ func newTryDraw(u *ui, s *session, of string) *tryDraw { return &tryDraw{u: u, s
 // run draws at the screens' frame rate until ctx is done. A frame that
 // takes longer than the period makes the next one later, never queued.
 func (d *tryDraw) run(ctx context.Context) {
-	t := d.u.timers.Every(time.Second / frameFPS)
+	if hook := d.u.hooks.drawerStarting.Load(); hook != nil {
+		(*hook)()
+	}
+	t := d.tick
+	if t == nil { // a drawer made outside assign (benchmarks)
+		t = d.u.timers.Every(time.Second / frameFPS)
+	}
 	defer t.Stop()
 	for {
 		if fr := d.frame(); fr != nil {
