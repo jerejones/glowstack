@@ -68,6 +68,7 @@
   border: 1.5px dashed var(--screen-line);
   border-radius: var(--radius-24);
   background: linear-gradient(to bottom, var(--screen-wash), var(--screen-wash-end));
+  overflow-y: auto;
 }
 
 .coolLabel {
@@ -89,7 +90,9 @@
 
 .pair {
   flex: 1 1 auto;
-  min-height: 0;
+  /* Never shorter than its captions and the key below (whose lines wrap at a narrow column and large text): the
+     picture gives way first, and past that the frame scrolls; nothing is drawn over the transport. */
+  min-height: min-content;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-8);
@@ -242,6 +245,11 @@
   min-width: 0;
   color: var(--t2);
   white-space: nowrap;
+}
+
+/* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. */
+.home {
+  flex: none;
 }
 
 .cut {

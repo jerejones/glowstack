@@ -154,7 +154,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
     <nav ref={navRef} className={styles.trail} aria-label={W.showsAround}>
-      <span className={cx(text.h, styles.crumb)}>{W.shows}</span>
+      <span className={cx(text.h, styles.crumb, styles.home)}>{W.shows}</span>
       {folded.length > 0 && (
         <>
           <Icon name="right" size={18} className={styles.sep} />
