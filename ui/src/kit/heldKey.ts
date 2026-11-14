@@ -20,6 +20,11 @@ export interface HeldKeys<S> {
   down(key: string, repeat: boolean, subject: S): boolean;
   /** The key let go: its next keydown is a fresh press. */
   up(key: string): void;
+  /**
+   * The keyboard moved (a focus change, seen as it happens: K2b, item 4): every held sequence is over until its key
+   * is let go, even if the keyboard comes back to where it went down before another repeat.
+   */
+  moved(): void;
 }
 
 export function createHeldKeys<S>(): HeldKeys<S> {
@@ -41,6 +46,9 @@ export function createHeldKeys<S>(): HeldKeys<S> {
     },
     up(key) {
       held.delete(key);
+    },
+    moved() {
+      for (const k of held.keys()) held.set(k, null);
     },
   };
 }

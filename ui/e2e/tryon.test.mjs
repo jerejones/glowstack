@@ -499,7 +499,10 @@ describe('the try-on', { concurrency: 16 }, () => {
               const seen = await d.evaluate(() => {
                 const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
                 const inView = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= panel.top && r.bottom <= panel.bottom && r.bottom <= innerHeight; };
-                const scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                // The panel's scroller: the nearest ancestor of the sentence that scrolls (not its parent: the lock's
+                // reason wraps the sentence, K2b item 8).
+                let scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
                 return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
               });
               assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
@@ -1818,6 +1821,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate((i) => window.glowstack.send('tryon.drop', { item: i }), ia);
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
       await page.waitForFunction((el) => !el.isConnected, fieldEl);
+      // K2b, item 6: the keyboard was in the field the remount took; it lands on the sheet's heading, not on the page.
+      await page.waitForFunction(() => document.activeElement?.matches('h1, h2, [data-heading]'));
       await page.getByRole('button', { name: 'Until then' }).click();
       // The page's own request after what came before it: the end of a read of what the page sent.
       const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
@@ -1826,6 +1831,38 @@ describe('the try-on', { concurrency: 16 }, () => {
       page.off('request', onSent);
       assert.deepEqual(sentTo.filter((x) => x.url === 'quick_light'), [], `the held White sent nothing: ${JSON.stringify(sentTo)}`);
       assert.deepEqual(sentTo.filter((x) => x.url === 'tryon.change' && x.body.lifetime?.at === '23:47'), [], `the time typed for the first sentence went nowhere: ${JSON.stringify(sentTo)}`);
+
+      // K2b, item 1 (review 2, M3: save-library-destination.json): Save the changes to a sentence's library look, a name
+      // typed, Space held on Save, the same sentence's look swapped to another library look by a link, Space let go: the
+      // save names the look it named when pressed (or is refused by its version); the other look is never written.
+      const saves = [];
+      const onSave = (r) => r.method() === 'POST' && r.url().endsWith('/do/looks.save') && saves.push(JSON.parse(r.postData()));
+      page.on('request', onSave);
+      await page.evaluate(async (first) => {
+        await window.glowstack.send('tryon.clear', {});
+        await window.glowstack.send('tryon.start', { look: first });
+      }, library[0].id);
+      await goto(page, `${url}/v2/try`);
+      await live(page);
+      await page.getByRole('button', { name: `More for ${library[0].name}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: new RegExp(`^Save the changes to ${library[0].name}`) }).click();
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft for the first');
+      const save = page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true });
+      await save.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate((to) => {
+        history.pushState(null, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `/v2/try?look=${library[1].id}&swap=1`);
+      await page.waitForFunction((l) => window.glowstack.mine()?.tryon?.looks?.[0]?.look === l, library[1].id);
+      await page.keyboard.up('Space');
+      const saveMark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2b-save'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2b-save'));
+      await saveMark;
+      page.off('request', onSave);
+      assert.deepEqual(saves.filter((x) => x.replace === library[1].id), [], `nothing was saved over the look swapped in: ${JSON.stringify(saves)}`);
+      const after = (await (await fetch(url + '/api/v1/presets')).json()).presets.find((l) => l.id === library[1].id);
+      assert.equal(after?.name, library[1].name, 'the look swapped in keeps its name in Looks');
 
       // Review 8's schedule: a press held on Adjust of one look, the route changed to another by history, the press's
       // move and lift, then a fresh press on the other look's control. Which side of the change a command is on is the
@@ -1844,6 +1881,11 @@ describe('the try-on', { concurrency: 16 }, () => {
             } catch {}
             const old = window.__k2old;
             window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+            window.__k2open = (window.__k2open ?? 0) + 1;
+            const done = () => (window.__k2open -= 1);
+            const sent = real.apply(this, arguments);
+            sent.then(done, done);
+            return sent;
           }
           return real.apply(this, arguments);
         };
@@ -1883,9 +1925,107 @@ describe('the try-on', { concurrency: 16 }, () => {
       const wrong = posts.filter((p) => (p.when === 'fresh' ? p.look !== lb : p.when === 'old gone' ? true : p.look !== la));
       assert.deepEqual(wrong, [], `while the first look was shown its press named it; once its control was gone nothing of it was sent; the fresh press named the other: ${JSON.stringify(posts)}`);
       assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
+
+      // K2b, item 3 (review 2, M4: phone-escape.json): on Adjust, a brightness drag, a native Escape, then the drag's move
+      // and lift: the owner ended the press at the Escape, and nothing more is sent. The down's step fires at once and
+      // the move's waits behind it (held by the pacer, then queued: api/sender.ts's table) and fires when the first is
+      // answered; so the Escape is pressed once the page has sent both and both are answered, and nothing of the drag
+      // is still to come but what the Escape must retire. (Waiting on the first's answer alone let the move's step,
+      // sent from the queue on that same answer, be counted after the Escape: K2b's landing run.)
+      const beforeDrag = (await page.evaluate(() => window.__k2posts)).length;
+      await strip('pointerdown', 0.3, 9);
+      await strip('pointermove', 0.35, 9);
+      await page.waitForFunction((n) => window.__k2posts.length >= n + 2 && window.__k2open === 0, beforeDrag);
+      const atEscape = (await page.evaluate(() => window.__k2posts)).length;
+      await page.keyboard.press('Escape');
+      await strip('pointermove', 0.7, 9);
+      await strip('pointerup', 0.7, 9);
+      const escMark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2b-escape'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2b-escape'));
+      await escMark;
+      assert.deepEqual((await page.evaluate(() => window.__k2posts)).slice(atEscape), [], 'nothing sent after the Escape');
       assert.deepEqual(seen.errors.filter((e) => !/status of 4\d\d|http 4\d\d/.test(e)), [], 'no error on the page');
     } finally {
       await ctx.close();
+    }
+  });
+
+  // K2b, item 8 (E-private's finding): on a phone's try-on opened by a link, from the try-on's arrival on the socket
+  // until the seed's replacing tryon.start is answered, the lock holds (waiting for the end, app/lock.ts). Every
+  // control it disables says its reason: the top bar's Leave, the raise and Put on included, which sit outside the
+  // sentences' block (they share its line, ShareReason). The page is held in that window by the harness (the start's
+  // answer held, its clock stopped, live), and each control the lock disables is read for its description.
+  k2.test('K2b: every control the try-on lock disables says the lock\'s reason while a link\'s start is unanswered', { skip }, async () => {
+    const url = k2.gs.url;
+    execFileSync(glowctlBin(), ['--server', url, 'bri', '0'], { stdio: ['ignore', 'ignore', 'inherit'] }); // a dark house: the raise is drawn
+    const { ctx, page } = await phone();
+    await ctx.clock.install(); // the page's clock, so the window can be held (paused)
+    try {
+      const library = (await (await fetch(url + '/api/v1/presets')).json()).presets;
+      const siteDoc = await (await fetch(url + '/api/ui/v1/site')).json();
+      const place = siteDoc.places?.[0]?.id ?? siteDoc.strips[0].place;
+      await goto(page, `${url}/v2/`);
+      await live(page);
+      const start = await commandAnswer(page, 'tryon.start', { hold: true });
+      const read = await paused(page, async () => {
+        await page.evaluate((to) => {
+          history.pushState(null, '', to);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, `/v2/try?look=${library[0].id}&on=${place}`);
+        await start.arrived;
+        await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
+        await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
+        const out = await page.evaluate(() =>
+          [...document.querySelectorAll('main button, main [role="slider"], main input')]
+            .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
+            .map((e) => ({
+              name: e.getAttribute('aria-label') ?? e.textContent?.trim().slice(0, 40),
+              says: (e.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim(),
+            })),
+        );
+        await start.release();
+        return out;
+      }, { live: true });
+      const names = read.map((r) => r.name);
+      assert.ok(names.some((n) => /^Leave, and drop the try-on/.test(n)), `the Leave is disabled by the lock: ${JSON.stringify(read)}`);
+      assert.ok(names.some((n) => /^Raise/.test(n)), `the raise is disabled by the lock: ${JSON.stringify(read)}`);
+      assert.ok(names.some((n) => /^Put /.test(n)), `Put on is disabled by the lock: ${JSON.stringify(read)}`);
+      const silent = read.filter((r) => !r.says);
+      assert.deepEqual(silent, [], `every control disabled while the start is unanswered says why: ${JSON.stringify(read)}`);
+      for (const r of read.filter((x) => /^(Leave|Raise|Put )/.test(x.name))) assert.match(r.says, /Wait a moment: this screen's try-on is being started or discarded\./, `${r.name} says the lock's reason`);
+
+      // The desk, the same window: the panel's sentence tokens (its place) say it too.
+      const desk = await browser.newContext(VIEWPORTS[1]);
+      await desk.clock.install();
+      const dp = await desk.newPage();
+      try {
+        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+        await goto(dp, `${url}/v2/`);
+        await live(dp);
+        const deskStart = await commandAnswer(dp, 'tryon.start', { hold: true });
+        const deskRead = await paused(dp, async () => {
+          await dp.evaluate((to) => {
+            history.pushState(null, '', to);
+            dispatchEvent(new PopStateEvent('popstate'));
+          }, `/v2/try?look=${library[0].id}&on=${place}`);
+          await deskStart.arrived;
+          await dp.locator('[data-panel="settings"] [data-part="place"]').waitFor();
+          const out = await dp.evaluate(() =>
+            [...document.querySelectorAll('[data-panel="settings"] button, [data-panel="settings"] [role="slider"], [data-panel="settings"] input')]
+              .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
+              .map((e) => ({ name: e.getAttribute('aria-label') ?? e.textContent?.trim().slice(0, 40), says: (e.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim() })),
+          );
+          await deskStart.release();
+          return out;
+        }, { live: true });
+        assert.deepEqual(deskRead.filter((r) => !r.says), [], `at a desk, every control the lock disables says why: ${JSON.stringify(deskRead)}`);
+        assert.ok(deskRead.length > 0, `the panel's controls are disabled by the lock: ${JSON.stringify(deskRead)}`);
+      } finally {
+        await desk.close();
+      }
+    } finally {
+      await ctx.close();
+      execFileSync(glowctlBin(), ['--server', url, 'bri', '1'], { stdio: ['ignore', 'ignore', 'inherit'] });
     }
   });
 
