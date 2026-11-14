@@ -110,6 +110,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const slot = useContext(BarSlot);
   const [barBusy, setBarBusy] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
+  // Enter pressed on a tie, counted, so the bar says again what to press (S17).
+  const [tieNudge, setTieNudge] = useState(0);
   const stage = useRef<StageAPI | null>(null);
   // The house's overlay and what the picture can be asked, for the panel's travel handles (D6): state, so the panel draws them once there is a picture.
   const [overlay, setOverlay] = useState<HTMLElement | null>(null);
@@ -306,8 +308,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     ? null
     : cmd.result.kind === 'invalid'
       ? cmd.result.line
-      : cmd.result.kind === 'incomplete' || cmd.result.kind === 'ambiguous'
-        ? cmd.result.ask
+      : cmd.result.kind === 'ambiguous'
+        ? WORDS.tieWhy(cmd.items[cmd.hi]?.name ?? null)
+        : cmd.result.kind === 'incomplete'
+          ? cmd.result.ask
         : barAct === 'undo' && !undo.step
           ? WORDS.nothingToUndo
           : barAct === 'put' && !gate.ok
@@ -339,6 +343,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
     }
   }, [put.kind]);
   const runBar = () => {
+    // Enter on a tie does nothing, and says so (S17): the line above the button is said again, and the highlighted
+    // row shows it is the one Tab takes. Decision 30 keeps Enter from completing a word.
+    if (cmd?.result.kind === 'ambiguous') {
+      setTieNudge((n) => n + 1);
+      return;
+    }
     if (!cmd || cmd.result.kind !== 'resolved' || !lights.live) return;
     if (barAct === 'put') {
       // The studio's ordinary Put on of the try-on shown, behind the gate: a press before it opens does nothing, and is not kept.
@@ -670,6 +680,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               quiet={barQuiet}
               error={barError}
               notes={barNotes}
+              nudge={tieNudge}
               sends={<Sends tryon={shown} site={site} />}
               dark={barDark}
               thumb={thumbFor}

@@ -136,6 +136,7 @@ export const WORDS = {
   typeATimeFirst: 'Type a length, like 45 min, or an end time, like until 10pm.',
   useTime: (words: string | null) => (words ? `Stay on ${words}` : 'Use this time'),
   addALook: 'Add a look',
+  tieWhy: (name: string | null) => (name ? `Choose one: Tab takes the highlighted ${name}, or ↑ ↓ moves the highlight.` : 'Choose one: Tab takes the highlighted name.'),
   manageLooks: 'Manage looks',
   manageLine: 'Each look’s menu (•••) renames it, duplicates it, makes it a favorite or deletes it.',
   movedByHand: 'Moved by hand',

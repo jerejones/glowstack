@@ -244,6 +244,8 @@ export interface BarPanelProps {
   error: string | null;
   /** Lines under the reading: what it goes on top of, what is waiting with it. */
   notes: readonly string[];
+  /** How many times Enter was pressed on a tie (S17): each says again what to press. */
+  nudge?: number;
   /** What Put on sends (studio/Sends.tsx), shown above the warm button, in the foot that never gives way (S5). */
   sends?: ReactNode;
   /** The dimmers at 0% that keep the reading's place dark (O2). */
@@ -283,7 +285,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, nudge = 0, sends, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -318,6 +320,12 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         <span className={cx(text.m, styles.name)}>{item.name}</span>
         <span className={cx(text.m, styles.sub)}>{item.kind === 'place' ? placeLine(item.id) : lookLine(item)}</span>
       </span>
+      {/* On a tie, the highlighted row is the one Tab takes, and says so (S17). */}
+      {r.kind === 'ambiguous' && i === model.hi && (
+        <kbd className={cx(text.m, styles.kbd, styles.takes)} data-tab-takes>
+          Tab
+        </kbd>
+      )}
     </li>
   );
   const looksN = list?.looks.length ?? 0;
@@ -333,6 +341,13 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         {r.kind === 'ambiguous' && (
           <p className={cx(text.d2, styles.ask)} data-ask>
             {r.ask}
+          </p>
+        )}
+        {/* Enter on a tie: said again to a screen reader; on the screen the button's line says it and the highlighted
+            row carries the Tab it waits for (S17). */}
+        {r.kind === 'ambiguous' && nudge > 0 && (
+          <p key={nudge} className={styles.hide} role="alert" data-tie-nudge>
+            {why}
           </p>
         )}
         {reading && (
@@ -402,7 +417,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         {warm && sends}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (
