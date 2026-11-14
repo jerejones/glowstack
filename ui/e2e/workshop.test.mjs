@@ -436,6 +436,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // A tap on the row puts the halo on that strip alone, and its card leads with where it is on the path.
       await row.click();
       assert.match(await page.locator(`[data-strip="${id}"]`).innerText(), /On the path\n/);
+      // S2: Power keeps a row for a controller with no figures (awning, stopped from the start), with why.
+      await page.locator('[data-view-chip="power"]').click();
+      await within(page, "awning's row on the phone's Power", page.locator('[data-row="awning"]', { hasText: 'Not answering, and no figures from before' }).waitFor());
       assert.deepEqual(errors, []);
     } finally {
       await phone.ctx.close();
@@ -541,8 +544,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       let box = await hold();
       await within(page, "the held move, this screen's", page.locator(`[data-path="${kept.id}"] [data-tag="moved"]`).waitFor());
       await within(b.page, 'B: the path in the list', b.page.locator(`[data-path="${kept.id}"]`).waitFor());
-      // B saves A's move as it now is (a definition other than the saved one, so a write the server lists).
-      const theirs = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, kept.id);
+      // B saves it from another node (a definition other than the saved one, so a write the server lists).
+      const other = (await get('site')).nodes.find((n) => n.id !== kept.def.origin).id;
+      const theirs = { ...kept.def, origin: other };
       const saved = await within(b.page, 'B saves it', b.page.evaluate(([id, v, def]) => window.glowstack.send('travel.save', { travel: id, version: v, def }), [kept.id, kept.version, theirs]));
       assert.equal(saved.kind, 'done', JSON.stringify(saved));
       await within(page, "A: saved on another screen, said", page.locator('[data-changed-elsewhere]').waitFor());
@@ -610,8 +614,6 @@ describe('the Workshop', { concurrency: 1 }, () => {
       for (const r of await rows.allInnerTexts()) assert.match(r, /not answering: its last figure[\s\S]*then, at /, `a phone row: ${r}`);
       const notes = await p.locator('[data-view-note]').allInnerTexts();
       assert.ok(notes.some((n) => /^Not in it: Awning/.test(n)) && notes.includes('Worked out from what each light is showing, not measured at the supply.'), JSON.stringify(notes));
-      // S2: a controller with no figures keeps its rows, with why (the large site's three that never answer).
-      await within(p, "shed-side's row", p.locator('[data-row="shed-side"]', { hasText: 'Not answering, and no figures from before' }).waitFor());
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
