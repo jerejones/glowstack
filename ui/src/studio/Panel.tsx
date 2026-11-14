@@ -20,9 +20,9 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
-import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
+import type { HouseLook, LifetimeSet, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useEdits } from '../app/edits.ts';
 import { useLights } from '../app/LightsGate.tsx';
@@ -57,6 +57,8 @@ import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './us
 import { WORDS } from './words.ts';
 import { PanelTravel } from './PanelTravel.tsx';
 import { Sends } from './Sends.tsx';
+import { typedTime } from './typedTime.ts';
+import { TextField } from '../kit/TextField.tsx';
 import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -95,6 +97,44 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
+/** A length or an end time typed in the bar's forms (typedTime.ts): used with Enter or its button; what is wrong is said once it is asked for. */
+function TypedTime({ disabled, onPick }: { disabled: string | null; onPick: (lifetime: LifetimeSet) => void }) {
+  const [typed, setTyped] = useState('');
+  const [asked, setAsked] = useState(false);
+  const got = typedTime(typed, new Date());
+  const error = asked && got && 'error' in got ? got.error : null;
+  const use = () => {
+    setAsked(true);
+    if (got && 'lifetime' in got) onPick(got.lifetime);
+  };
+  return (
+    <form
+      className={styles.typedTime}
+      data-typed-time
+      onSubmit={(e) => {
+        e.preventDefault();
+        use();
+      }}
+    >
+      <TextField
+        label={WORDS.typeATime}
+        showLabel
+        value={typed}
+        placeholder={WORDS.typeATimeHint}
+        error={error}
+        disabled={disabled}
+        onChange={(v) => {
+          setTyped(v);
+          setAsked(false);
+        }}
+      />
+      <Button tone="gray" size="sm" changesLights disabled={disabled ?? (got && 'lifetime' in got ? null : WORDS.typeATimeFirst)} onPress={use}>
+        {got && 'words' in got ? WORDS.useTime(got.words) : WORDS.useTime(null)}
+      </Button>
+    </form>
+  );
+}
+
 export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
@@ -122,6 +162,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
   const perMeter = look.pitch ? 1 / look.pitch : null;
   const isEdit = subject.kind === 'house' || Boolean(subject.item.edit);
+  // When it takes itself off: a try-on's own; an edit's once its time was changed, else the look's on the house.
+  const houseUntil = subject.kind === 'house' ? subject.look.until : (onHouse?.until ?? null);
+  const life: LifetimeSet | null = subject.kind === 'item' && subject.item.lifetime ? subject.item.lifetime : isEdit && houseUntil ? { until: houseUntil } : null;
   // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
   // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
   const waiting = changing(tryon?.looks).length > 0;
@@ -205,20 +248,23 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       </Sub>
     );
   } else if (sub?.kind === 'time') {
+    // How long it stays: the three choices, and any length or end time typed in the bar's forms (S18, S30). For a look
+    // that is on it is an edit like any other, tried on first (its edit's lifetime, put on with it).
+    const pick = (lifetime: LifetimeSet | null) => {
+      edit.change({ lifetime: (lifetime ?? {}) as { for?: string; until?: string } }, 'time');
+      close();
+    };
     body = (
       <Sub title={WORDS.forHowLong} onBack={close}>
         <ChoiceList
           label={WORDS.forHowLong}
           rows={TIMES.map((t) => ({ id: t.key, name: t.label }))}
-          value={timeKey(subject.kind === 'item' ? subject.item.lifetime : null) ?? ''}
+          value={timeKey(life) ?? ''}
           changesLights
           disabled={controlsWait}
-          onChange={(k) => {
-            const t = TIMES.find((x) => x.key === k);
-            edit.change({ lifetime: (t?.lifetime ?? {}) as { for?: string; until?: string } }, 'time');
-            close();
-          }}
+          onChange={(k) => pick(TIMES.find((x) => x.key === k)?.lifetime ?? null)}
         />
+        <TypedTime disabled={controlsWait} onPick={pick} />
       </Sub>
     );
   } else if (sub?.kind === 'setting' && perMeter !== null) {
@@ -270,14 +316,11 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
             <span data-part="place">{where}</span>
           </Token>
-          {!isEdit && (
-            <>
-              <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
-              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
-                <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
-              </Token>
-            </>
-          )}
+          {/* How long it stays, for a look that is on too (S18): the edit's time once one is chosen, else the house's. */}
+          <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
+          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+            <span data-part="time">{timeWords(life, clock)}</span>
+          </Token>
           {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
         </div>
           )}

@@ -51,7 +51,7 @@ export function sends(looks: readonly TryOnLook[] | null | undefined, w: SendsWo
     head: w.head(list.length),
     rows: list.map((l) => {
       const where = place(l);
-      const t = l.edit ? null : time(l);
+      const t = time(l);
       const words = l.edit ? w.change(l.name, where) : w.put(l.name, where);
       return { item: l.item, words: t ? `${words}${w.time(t)}` : words, bar: l.bar === true };
     }),

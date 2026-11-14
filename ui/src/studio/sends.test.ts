@@ -32,6 +32,7 @@ test('Put on lists everything it sends, each by name with its place (S5, S7)', (
         ],
       },
     ],
+    ['an edit of its time', [look('e7', 'Tide breath', 'Fence', { edit: '7', lifetime: { for: '10m' } })], { head: 'Put on sends this:', rows: [{ item: 'e7', words: 'Change Tide breath on Fence · 10 minutes', bar: false }] }],
   ];
   for (const [name, looks, want] of rows) assert.deepEqual(sends(looks, WORDS.sends, place, time), want, name);
 });

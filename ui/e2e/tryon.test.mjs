@@ -1054,6 +1054,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       const stack = await layers();
       await page.evaluate((id) => window.glowstack.send('tryon.add', { edit: id, settings: { brightness: 0.5 } }), stack[0].id);
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
+      // S6, S18 (FX2): with a try-on waiting, a look's own time address shows that look's panel, its time open, never
+      // the try-on's; a length typed in the bar's forms is that look's edit, and what waits is still listed by Put on.
+      const timed = stack[1].id;
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `look/${encodeURIComponent(timed)}/time`);
+      await within(page, "the look's own panel at its time", page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-typed-time]`).waitFor());
+      await page.getByLabel('Or type a length or an end time').fill('45 min');
+      await page.keyboard.press('Enter');
+      await within(page, "the look's edit carries the typed time", page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && l.lifetime?.for === '45 min'), timed));
+      await within(page, 'the time said in its sentence', page.locator(`[data-panel="settings"][data-subject="${timed}"] [data-part="time"]`, { hasText: '45 minutes' }).waitFor());
+      assert.equal(await page.locator('[data-panel="settings"] [data-sends]').getAttribute('data-sends'), '3', 'the two waiting and the edit, listed by Put on');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'try');
       await blur();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);

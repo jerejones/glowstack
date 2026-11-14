@@ -81,7 +81,8 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 /** The routes that choose a look's row: its settings open in the panel. */
-const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'eyes-up']);
+// A look's own addresses choose its row, so they show its panel and never another look's (S6).
+const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'look-time', 'eyes-up']);
 
 
 export default function Studio({ match, title }: { match: Match; title: string }) {
