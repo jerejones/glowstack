@@ -475,3 +475,33 @@ export function whyLine(l: Pick<HouseLook, 'showing' | 'not_showing'>, w: { notS
   if (ns.step === 'strips' && ns.cause === 'not_wired') return { words: w.notWired, tone: 'plain' };
   return { words: w.notShowing(ns.text), tone: 'warn' };
 }
+
+/**
+ * cutName is a place's name as its column can show it (S12): whole when it fits; else its start and its last word
+ * whole, joined by "…" ("Front d… lane"), so two names that differ only at the end stay apart; else, when even the
+ * last word with a start does not fit, as much of its start as fits, then "…". Never cut inside the last word.
+ * fits says whether a text fits the column's lines.
+ */
+export function cutName(name: string, fits: (text: string) => boolean): string {
+  if (fits(name)) return name;
+  const words = name.trim().split(/\s+/);
+  const last = words.length > 1 ? (words[words.length - 1] as string) : '';
+  const head = last ? name.slice(0, name.length - last.length).trimEnd() : name;
+  const longest = (make: (k: number) => string, max: number): number => {
+    let lo = 0;
+    let hi = max;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (fits(make(mid))) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  if (last) {
+    const withLast = (k: number) => `${head.slice(0, k).trimEnd()}… ${last}`;
+    const k = longest(withLast, head.length - 1);
+    if (k > 0 && fits(withLast(k))) return withLast(k);
+  }
+  const end = (k: number) => `${name.slice(0, k).trimEnd()}…`;
+  return end(longest(end, name.length - 1));
+}

@@ -219,13 +219,14 @@
 
 .buttons {
   display: flex;
+  flex-wrap: wrap; /* Put on takes a row of its own when its words and key cap do not fit beside Discard (130% text) */
   align-items: center;
   gap: var(--space-8);
 }
 
 .main {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .discard {
@@ -331,12 +332,9 @@
   margin-top: var(--space-16);
 }
 
-/* The settings go on below what is in view (S20): a fade over the last line, the width of the panel. */
-.moreFade {
-  flex: none;
-  position: relative;
-  height: 28px;
-  margin-top: -28px;
-  background: linear-gradient(to bottom, var(--bg-clear), var(--panel));
-  pointer-events: none;
+/* The settings go on below what is in view (S20): the foot's edge turns into a firmer line with a shade under it,
+   inside the foot's own top room, so it covers nothing of what scrolls. */
+.foot[data-more] {
+  border-top-color: var(--edge);
+  background: linear-gradient(to bottom, var(--s3), var(--bg-clear) var(--space-12));
 }

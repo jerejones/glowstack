@@ -69,7 +69,7 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -186,9 +186,12 @@ export interface NameTip {
   y: number;
 }
 
+/** How many lines a place's name over its column may take (S12; the design's two left names cut to a few letters). */
+const NAME_LINES = 3;
+
 /**
- * FitName is a place's name over its column: whole when it fits in two
- * lines, else cut to what does, with "…" (never inside a word). Its column's
+ * FitName is a place's name over its column: whole when it fits in three
+ * lines, else cut to what does, keeping its last word (stack.ts cutName). Its column's
  * name is a button (the stack's names, D3a), which assistive technology
  * reads whole; a cut name shows whole above it on focus or under the
  * pointer (tip; WP8 review 1, S1). It is cut here, not by an overflow, so
@@ -207,22 +210,13 @@ function FitName({ name, onTip }: { name: string; onTip: (t: NameTip | null) => 
       probe.classList.add(styles.probe ?? '');
       probe.style.setProperty('--probe-w', `${el.clientWidth}px`);
       el.parentElement?.appendChild(probe);
-      const lines = 2 * (parseFloat(getComputedStyle(el).lineHeight) || 18) + 1;
+      const lines = NAME_LINES * (parseFloat(getComputedStyle(el).lineHeight) || 18) + 1;
       const fits = (t: string) => {
         probe.textContent = t;
         return probe.scrollHeight <= lines && probe.scrollWidth <= probe.clientWidth + 1;
       };
-      let out = name;
-      if (!fits(name)) {
-        let lo = 0;
-        let hi = name.length;
-        while (lo < hi) {
-          const mid = (lo + hi + 1) >> 1;
-          if (fits(name.slice(0, mid).trimEnd() + '…')) lo = mid;
-          else hi = mid - 1;
-        }
-        out = name.slice(0, lo).trimEnd() + '…';
-      }
+      // Three lines, and a cut that keeps the last word, so neighbors differing at the end stay apart (S12).
+      const out = cutName(name, fits);
       probe.remove();
       setShown(out);
     };
@@ -289,7 +283,7 @@ interface Drag {
  * (barEnd.ts's adapter) whose release tries the change on. Its setting
  * goes to the house only on release, through the panel's sender.
  */
-function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal, tip }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
   const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
@@ -317,6 +311,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
     if (set && !g.inert) complete(set);
   };
   const name = end === 'left' ? WORDS.leftEnd(work.name) : WORDS.rightEnd(work.name);
+  const endHelp = `end-help-${end}`;
   return (
     <Guarded guard={g.guard}>
     <span
@@ -329,11 +324,18 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
       aria-valuenow={at}
       aria-valuetext={cols[at]?.name ?? ''}
       aria-disabled={g.inert || undefined}
-      aria-describedby={work.disabled ? lockLine : undefined}
+      aria-describedby={work.disabled ? lockLine : endHelp}
       className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
-      onFocus={() => reveal(at)}
+      // What dragging it does: its title under the pointer, the stack's tip on focus, its description spoken (S28).
+      title={WORDS.dragEnd}
+      onFocus={() => {
+        reveal(at);
+        const r = ref.current?.getBoundingClientRect();
+        if (r) tip({ name: WORDS.dragEnd, x: r.left + r.width / 2, y: r.top });
+      }}
+      onBlur={() => tip(null)}
       onKeyDown={key}
       onPointerDown={(e) =>
         g.claim(e, {
@@ -346,7 +348,13 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
           ended: () => setView(null),
         })
       }
-    />
+    >
+      {/* A grip on the handle, and on hover or focus what dragging it does (S28). */}
+      <span className={styles.grip} aria-hidden="true" />
+      <span className={styles.hideText} id={endHelp}>
+        {WORDS.dragEnd}
+      </span>
+    </span>
     </Guarded>
   );
 }
@@ -363,7 +371,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
  * and the keyboard is put back on the same end (WP9 review 1, M1). The next press starts from the new place. The
  * row stays chosen, and what else waits on this screen is not touched.
  */
-function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
   // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
   // old one's leave() would revoke a drag's lease under it.
   const onLine = work.onLine;
@@ -504,7 +512,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: false, part: '' });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
@@ -566,7 +574,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!f || !win) return;
     const p = pillCounts(lefts, COL, at.current, at.current + win.clientWidth);
     const below = b ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : false;
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below ? e : { ...p, below }));
+    // The columns wholly in the window: a name only partly in it is not shown (S12).
+    const from = at.current;
+    const to = at.current + win.clientWidth;
+    const part = lefts.flatMap((l, i) => (l + COL > from + 0.5 && l < to - 0.5 && (l < from - 0.5 || l + COL > to + 0.5) ? [i] : [])).join(',');
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.part === part ? e : { ...p, below, part }));
   }, [lefts]);
   const scrollTo = useCallback(
     (x: number) => {
@@ -795,7 +807,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 </div>
               ))}
               {cols.map((c, ci) => (
-                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} data-band={placeCols.includes(ci) ? ci : undefined} onPointerEnter={() => hover(ci)}>
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} data-band={placeCols.includes(ci) ? ci : undefined} data-part={edges.part.split(',').includes(String(ci)) || undefined} onPointerEnter={() => hover(ci)}>
                   <button
                     type="button"
                     className={styles.nameButton}
@@ -928,7 +940,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           })}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>
-                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />
+                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} tip={setTip} />
                             </Subject>
                           )}
                         </div>

@@ -208,3 +208,15 @@ test('a row says why its look does not show (S1)', async () => {
   assert.deepEqual(whyLine(ns('strips', 'not_wired'), w), { words: 'Its places are not wired yet', tone: 'plain' });
   assert.equal(whyLine(ns('look', 'covered'), w), null);
 });
+
+// S12: a cut name keeps its last word whole, so neighbors that differ only at the end stay apart.
+test('a cut place name keeps its start and its last word (S12)', async () => {
+  const { cutName } = await import('./stack.ts');
+  const upTo = (n: number) => (t: string) => t.length <= n;
+  assert.equal(cutName('Shed eave', upTo(20)), 'Shed eave', 'whole when it fits');
+  assert.equal(cutName('Gate path east', upTo(12)), 'Gate p… east');
+  assert.equal(cutName('Gate path west', upTo(12)), 'Gate p… west', 'apart from its neighbor');
+  assert.equal(cutName('Far west fence sections past the cart gate', upTo(20)), 'Far west fence… gate');
+  assert.equal(cutName('Courtyard', upTo(6)), 'Court…', 'one word: its start');
+  assert.equal(cutName('Upper extraordinarily', upTo(10)), 'Upper ext…', 'a last word too long for any start: the start alone');
+});

@@ -467,9 +467,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         )}
       </div>
 
-      {/* More below: the settings scroll, and a fade over the last line in view says so (S20). */}
-      {more && <div className={styles.moreFade} aria-hidden="true" data-more-below />}
-      <div className={styles.foot}>
+      {/* More below: the settings scroll, and the foot's edge says so (S20). */}
+      <div className={styles.foot} data-more={more || undefined}>
         {foot.triedFirst ? (
           <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
         ) : !foot.putOn ? (

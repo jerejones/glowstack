@@ -55,6 +55,8 @@ export const WORDS = {
   /** Working a row (D3a). */
   leftEnd: (name: string) => `Left end of ${name}`,
   rightEnd: (name: string) => `Right end of ${name}`,
+  /** What dragging an end does, on its handle (S28). */
+  dragEnd: 'Drag, or ← →, to change where it is',
   menuFor: (name: string) => `Menu for ${name}`,
   dimmersTitle: 'Dimmers',
   /** The light path at a desk (D3b). */
