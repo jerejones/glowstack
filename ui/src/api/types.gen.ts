@@ -955,7 +955,7 @@ export interface State {
   undo?: string;
   undo_step?: number;
   rev: number;
-  screens?: string[];
+  screens?: ScreenOn[];
   writing?: boolean;
 }
 
@@ -1348,6 +1348,11 @@ export interface Done {
   by: string;
   at: string;
   saved: boolean;
+}
+
+export interface ScreenOn {
+  screen: string;
+  label: string;
 }
 
 export interface TravelPoint {
