@@ -193,12 +193,12 @@ export function useShowPresses(base: string) {
       addAct(args: Omit<ShowActAdd, 'show' | 'base'>): Promise<Outcome> {
         if (locked()) return NOTHING;
         abandonEverywhere();
-        return edit(act('show.act.add', { ...on, ...args }).outcome).then(heard);
+        return edit(act('show.act.add', { ...args, ...on }).outcome).then(heard);
       },
       /** One of the show's own settings, in its panel. */
       setShow(change: Omit<ShowSet, 'show' | 'base'>): Promise<Outcome> {
         if (locked()) return NOTHING;
-        return edit(act('show.set', { ...on, ...change }).outcome).then(heard);
+        return edit(act('show.set', { ...change, ...on }).outcome).then(heard);
       },
       /** "Throw away the changes": an end of this session's work on the show, held as one; a step of the undo. */
       discard(expect: string): Promise<Outcome> {

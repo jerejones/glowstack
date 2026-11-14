@@ -1418,6 +1418,23 @@ Numbered by slice, so slices built side by side never collide.
   raises `v`, because the house's order changed. Changes made before the
   hub listened (looks a start drops) are already in the stack and the
   history the first state is read from.
+
+  The order contract, all a screen may rely on: a change's effect is in
+  the message that lists it or an earlier one, never a later one; a
+  write's touch is listed with the value it describes (the update that
+  takes it builds its topics) and may be listed again (a write that lands
+  while a build is under way is listed on both sides of it). The
+  change and its effect are not promised one message: when the house is
+  built before the history records the change (the write's touch woke the
+  hub first, or something else had already marked the house), the effect
+  comes a message ahead and the change's own message carries no house,
+  its bytes unchanged. A test reads what arrived as a screen holds it,
+  message by message, and never waits for one message holding both
+  (`TestAChangeAndItsEffectInEveryOrder` forces each order against a real
+  stack write; `TestStateAheadOfAFrameOnItsWay` reads the socket so; K2d
+  review 3, M2). The one screen that reads changes, the others' marks
+  (`app/useOthers.ts`), keys them by look or dimmer and needs only the
+  effect not to be later.
 - **F3b.3. At most one frame is on its way.** The client acknowledges each
   frame as it arrives (`{"type":"ack"}`), and the server sends the next
   only then; every frame it could not send is dropped and the next is the
@@ -2543,9 +2560,11 @@ Numbered by slice, so slices built side by side never collide.
     were.
   - **No label has a fixed bound.** A palette's name, which the config
     does not bound, can be a setting's value, and the full form adds the
-    look's place line. With names at their limits (a look 60 characters,
-    a place, group or travel 40) and no palette, the longest is two looks
-    put on together, 132 characters. The server never cuts a name to fit.
+    look's place line. Even with names at their limits (a look 60
+    characters, a place, group or travel 40) and no palette there is no
+    stated maximum: one example is two looks put on together, 132
+    characters, and two taken off are 135. The server never cuts a name
+    to fit.
 - **F5a.12c. One adjustment, one step** (decision 36; package E-words).
   The screen says which adjustment a command belongs to, by its `group`,
   as it does for a drag. The server joins by group only. A command with a
@@ -2553,6 +2572,13 @@ Numbered by slice, so slices built side by side never collide.
   decision 18 unchanged: the earliest before, the footprints' union,
   every mark kept). A command with no group is a step of its own, which
   is all the old interfaces send.
+  - **Where a group is kept:** for the house's commands and the places'.
+    The travels' commands are discrete (`run.discrete`, so `travel.move`
+    and the others drop a group), and so are the other commands outside
+    the house (the library's, the schedule's: `do` clears their group).
+    `groupClash` refuses a group that would put a kept file's change and
+    the house's in one step. The server does not judge which kinds of
+    house command may join one group.
   - **No clock, and no rule of the server's own:** what ends an
     adjustment is the screen's to see (decision 36, items 2 to 5). A key
     sent before the news of another hand's write joins the marked step,
