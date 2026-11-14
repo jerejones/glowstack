@@ -30,9 +30,10 @@ export interface HouseFacts {
 
 /** whyNotReady says what the screen still waits for, or null when it is ready. */
 export function whyNotReady(doc: Document, house: HouseFacts | null): string | null {
+  if (doc.fonts && doc.fonts.status !== 'loaded') return 'the fonts are loading';
   const root = doc.getElementById('root');
   if (!root || root.childElementCount === 0) return 'the app has not drawn';
-  if (loading > 0) return `${loading} loading shape${loading === 1 ? '' : 's'} on screen`;
+  if (loading > 0) return `${loading} part${loading === 1 ? '' : 's'} still loading (a loading shape, or a lazy part with no shape)`;
   for (const g of doc.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return 'a gate is not live';
   if (doc.querySelector('[data-house="loading"]')) return 'the house is loading';
   if (doc.querySelector('[data-house="drawn"]')) {

@@ -28,7 +28,7 @@ import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
@@ -440,7 +440,7 @@ export function Tonight() {
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         {undo.text || undo.restarted ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Waiting />}>
             <UndoButton className={styles.undo} />
           </Suspense>
         ) : null}

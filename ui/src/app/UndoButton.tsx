@@ -16,6 +16,7 @@ import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, IDLE, undoCommand, undoLine, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
+import { Waiting } from './Shape.tsx';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
 
@@ -85,7 +86,7 @@ export function UndoButton({ className, size = 'sm' }: { className?: string | un
         {undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
       {ask && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Waiting />}>
           <ConfirmDialog
         open={ask !== null}
         title={WORDS.undoAskTitle}

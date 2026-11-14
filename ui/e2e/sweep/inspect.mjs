@@ -770,11 +770,11 @@ export function inspect({ minTarget, viewport, T }) {
  * stands (plants.mjs, midAnimation).
  */
 export function atRest() {
-  if (document.fonts.status !== 'loaded') return false;
-  // The app says itself when its screen is its route's own, settled (app/ready.ts: its shell arrived, no loading
-  // shape on screen, its gates live, its house drawn or absent): the one signal the sweep and the shots wait for
-  // (review 1, S5). A page without the app's #root (a planted one) is read as below.
+  // The app says itself when its screen is its route's own, settled (app/ready.ts: its fonts, its shell, nothing on
+  // the way still loading, its gates live, its house drawn or absent): the one signal the sweep and the shots wait
+  // for (review 1, S5; review 2, R1). A page without the app's #root (a planted one) is read as below.
   if (document.getElementById('root')) return window.glowstack?.ready?.() === true;
+  if (document.fonts.status !== 'loaded') return false;
   for (const g of document.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return false;
   if (document.querySelector('[data-house="loading"]')) return false;
   if (document.querySelector('[data-house="drawn"]')) {

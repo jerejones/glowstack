@@ -10,7 +10,7 @@
 
 import { Suspense } from 'react';
 import type { HouseStageProps } from '../app/HouseStage.tsx';
-import { HouseLoading } from '../app/Shape.tsx';
+import { HouseLoading, Waiting } from '../app/Shape.tsx';
 import { later } from '../app/later.ts';
 
 // Preloaded once the page is idle (phone/later.ts); a load that fails leaves the gray outline in its place.
@@ -18,7 +18,14 @@ const Stage = later(() => import('../app/HouseStage.tsx').then((m) => m.HouseSta
 
 export function LazyHouse(props: HouseStageProps) {
   return (
-    <Suspense fallback={<HouseLoading desk={props.shell === 'desktop'} />}>
+    <Suspense
+      fallback={
+        <>
+          <Waiting />
+          <HouseLoading desk={props.shell === 'desktop'} />
+        </>
+      }
+    >
       <Stage {...props} />
     </Suspense>
   );

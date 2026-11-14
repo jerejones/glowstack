@@ -204,3 +204,14 @@ export function HouseLoading({ desk = false }: { desk?: boolean }) {
     </div>
   );
 }
+
+/**
+ * Waiting is a Suspense fallback that draws nothing (a sheet's frame, a
+ * dialog, a button that comes a moment later) and still counts as loading
+ * while shown, so the screen is not taken for ready (ready.ts; review 2,
+ * R1). Every Suspense boundary's fallback is a Shape or this.
+ */
+export function Waiting() {
+  useLayoutEffect(() => shapeShown(), []);
+  return null;
+}

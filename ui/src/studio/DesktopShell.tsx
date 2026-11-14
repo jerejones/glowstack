@@ -75,17 +75,16 @@ function Slot({ page }: { page: Page }) {
 function Screen({ page }: { page: Page }) {
   if (page.kind !== 'page') return <NotFound page={page} shell="desktop" />;
   const { route } = page.match;
-  const shape = <Shape kind={route.deskShape} />;
   switch (route.desk) {
     case 'editor':
       return (
-        <Suspense fallback={shape}>
+        <Suspense fallback={<Shape kind={route.deskShape} />}>
           <ShowEditor title={page.heading} />
         </Suspense>
       );
     case 'workshop':
       return (
-        <Suspense fallback={shape}>
+        <Suspense fallback={<Shape kind={route.deskShape} />}>
           <WorkshopPage title={page.heading} />
         </Suspense>
       );

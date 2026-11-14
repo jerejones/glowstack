@@ -19,7 +19,7 @@ import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -121,7 +121,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
             </Suspense>
           );
           sheet = (
-            <Suspense fallback={null}>
+            <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>
                   <TimeRows />
@@ -135,7 +135,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Waiting />}>
             <Sheet title={page.heading} onClose={close}>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>

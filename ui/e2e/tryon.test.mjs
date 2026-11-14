@@ -849,6 +849,36 @@ describe('the try-on', { concurrency: 16 }, () => {
   // the server's are Go's (TestATryOnSaysItsValues, TestPutOnInOrderAndOneUndo). This holds that the studio
   // lays itself out to the window and wires them: what only a browser works out (sizes, focus, a drag's drop on
   // the canvas) and each rule's one rendered read.
+  // Review 2, R1: the one ready signal (app/ready.ts), which the sweep and the shots wait on, waits for the fonts and
+  // for every lazy part on the way to the route's own screen, whatever its fallback draws: a phone's /dimmers with
+  // its fonts and its sheet's chunk held is not ready (though Tonight under it is drawn, live), until both come.
+  d1.test('ready waits for the fonts and for a sheet whose chunk has not come', { skip }, async () => {
+    const ctx = await browser.newContext(VIEWPORTS[0]);
+    try {
+      const page = await ctx.newPage();
+      let fonts, sheet;
+      const fontsHeld = new Promise((ok) => (fonts = ok));
+      const sheetHeld = new Promise((ok) => (sheet = ok));
+      await page.route(/\/assets\/[^/]*\.woff2$/, async (r) => { await fontsHeld; await r.continue(); });
+      await page.route(/\/assets\/Sheet-[^/]*\.js$/, async (r) => { await sheetHeld; await r.continue(); });
+      await goto(page, `${gs.url}/v2/dimmers`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.glowstack && document.fonts.status === 'loading');
+      assert.equal(await page.evaluate(atRest), false, 'fonts loading: not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /fonts/);
+      fonts();
+      // Tonight under the sheet drawn and live, the sheet's chunk still held.
+      await page.waitForFunction(() => document.fonts.status === 'loaded' && document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack.house()?.state === 'drawn');
+      assert.equal(await page.locator('dialog').count(), 0, 'no sheet yet');
+      assert.equal(await page.evaluate(atRest), false, 'the sheet not come: not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /still loading/);
+      sheet();
+      await page.waitForFunction(atRest, null, { polling: 50 });
+      assert.equal(await page.locator('dialog[open]').count(), 1, 'at rest: the sheet is there, open');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   d1.test('the studio at a desk: laid out to the window at 1440 and 1024 px; click a look, Enter, Ctrl Z; an edit in its row; Space held; a field keeps its keys; a look dropped on the house', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {

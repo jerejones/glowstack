@@ -15,7 +15,7 @@ import { hrefFor, navigate, useLocation, type Location } from './router.ts';
 import { match, type Shell } from './routes.ts';
 import { GateRegion, LightsGate } from './LightsGate.tsx';
 import { pageKey, pageTitle, Placeholder, usePage, useScreenChange } from './Screens.tsx';
-import { Shape } from './Shape.tsx';
+import { Shape, Waiting } from './Shape.tsx';
 import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, TOUCH_QUERY, type Device } from './shell.ts';
 import styles from './App.module.css';
 
@@ -99,7 +99,14 @@ export function App() {
   else if (shell === 'phone') body = <PhoneShell loc={loc} />;
   else
     body = (
-      <Suspense fallback={<DesktopLoading />}>
+      <Suspense
+        fallback={
+          <>
+            <Waiting />
+            <DesktopLoading />
+          </>
+        }
+      >
         <DesktopShell loc={loc} />
       </Suspense>
     );
