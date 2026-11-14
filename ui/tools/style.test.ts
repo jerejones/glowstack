@@ -1044,15 +1044,24 @@ test("a render calls only listed reads of the kit's own objects, and a listed re
   assert.equal(render('const on = new Map(); on.claim(); return null;'), '');
 });
 
-// Decision 36 (K2e): only the kit's stepped-value code makes an adjustment identity.
-test('an adjustment is made only by the kit stepped-value code: createAdjustment, useAdjustment and noteCommand where they belong', async () => {
+// Decision 36 (K2e; review 1, M3): only the kit's stepped-value code makes an adjustment identity, read by capability.
+test('an adjustment is made only by the kit stepped-value code: by any name, a namespace, a re-export or a capability handed on', async () => {
   const { adjustmentProblems } = await import('./style.ts');
   const { parseTrees } = await import('./ast.ts');
   const read = (files: [string, string][], adjusters: Record<string, string> = { 'src/kit/Dial.tsx': 'keys' }) => adjustmentProblems(new Map(parseTrees(files).map((t) => [t.file, t])), adjusters).join('\n');
-  const dial: [string, string] = ['src/kit/Dial.tsx', 'export function Dial() { const a = useAdjustment([]); return null; }'];
-  assert.equal(read([dial]), '');
-  assert.match(read([dial, ['src/kit/Chip.tsx', 'export function Chip() { useAdjustment([]); return null; }']]), /Chip.tsx:1: useAdjustment: only the kit's stepped-value code/);
-  assert.match(read([dial, ['src/phone/Card.tsx', "import { createAdjustment } from '../kit/adjustment.ts'; const a = createAdjustment(() => 'x');"]]), /Card.tsx:1: createAdjustment/);
-  assert.match(read([dial, ['src/app/Undo.tsx', "noteCommand('x');"]]), /Undo.tsx:1: noteCommand/);
-  assert.match(read([['src/kit/Other.tsx', 'export const x = 1;']]), /ADJUSTERS lists src\/kit\/Dial.tsx, which calls no useAdjustment/);
+  const dial: [string, string] = ['src/kit/Dial.tsx', "import { useAdjustment } from './useAdjustment.ts';\nexport function Dial() { const a = useAdjustment([]); return null; }"];
+  assert.equal(read([dial]), '', 'a listed control calls it');
+  // The reviewer's two: an alias, and a namespace with a property access.
+  assert.match(read([dial, ['src/phone/Card.tsx', "import { useAdjustment as useVisit } from '../kit/useAdjustment.ts';\nexport function Card() { const a = useVisit([]); return null; }"]]), /Card.tsx:1: useAdjustment: only the kit's stepped-value code/);
+  assert.match(read([dial, ['src/phone/Card.tsx', "import * as adjustment from '../kit/adjustment.ts';\nconst a = adjustment.createAdjustment(() => 'outside');"]]), /Card.tsx:1: import \* from adjustment.ts/);
+  // A capability re-exported, and one handed on where it may be imported.
+  assert.match(read([dial, ['src/kit/index.ts', "export { useAdjustment as useVisit } from './useAdjustment.ts';"]]), /index.ts:1: useAdjustment: re-exported from useAdjustment.ts/);
+  assert.match(read([dial, ['src/kit/index.ts', "export * from './adjustment.ts';"]]), /index.ts:1: export \*: re-exported from adjustment.ts/);
+  assert.match(read([['src/kit/Dial.tsx', "import { useAdjustment } from './useAdjustment.ts';\nexport const take = useAdjustment;\nexport function Dial() { useAdjustment([]); return null; }"]]), /Dial.tsx:2: useAdjustment: handed on/);
+  // The other two capabilities outside their own place; their types are free.
+  assert.match(read([dial, ['src/app/Undo.tsx', "import { noteCommand } from '../kit/adjustment.ts';\nnoteCommand('x');"]]), /Undo.tsx:1: noteCommand/);
+  assert.match(read([dial, ['src/phone/Card.tsx', "import { createAdjustment as make } from '../kit/adjustment.ts';\nconst a = make(() => 'x');"]]), /Card.tsx:1: createAdjustment/);
+  assert.equal(read([dial, ['src/phone/Card.tsx', "import type { StepMeta } from '../kit/useAdjustment.ts';\nimport { type Adjustment, isStepKey } from '../kit/adjustment.ts';\nexport const k = isStepKey;"]]), '', 'types and isStepKey are free');
+  // A listing whose file imports none is stale.
+  assert.match(read([['src/kit/Other.tsx', 'export const x = 1;']]), /ADJUSTERS lists src\/kit\/Dial.tsx, which imports no useAdjustment/);
 });
