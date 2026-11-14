@@ -61,7 +61,7 @@ test('a row names one look only when it shows on all of the place: else on part,
 
 test('a search is flat, with the zone in the second line', () => {
   const rows = placeRows(SITE, null, 'SHED');
-  assert.deepEqual(rows.map((r) => [r.name, r.depth]), [['Shed eave', 0]]);
+  assert.deepEqual(rows.map((r) => [r.name, r.depth]), [['Shed eave', 0], ['Fence', 0]], 'the place by its name, then the zone that holds it (FX1, D19)');
   assert.equal(placeSub(rows[0]!, true), 'Fence · 20 lights');
 });
 
@@ -116,4 +116,17 @@ test('reopened on a chosen strip, the list opens the nearest place that holds it
   assert.equal(parentOfChosen(rows, null), null);
   assert.equal(parentOfChosen([], 'run:a'), null);
   assert.deepEqual(rows.map((r) => r.id), ['everything', 'shed', 'shed-eave', 'tower', 'tower-again'], 'the list is left in its order');
+});
+
+test('a search finds a place by its name, by its other names, and by the places inside it, each said as such (FX1, D19)', () => {
+  const site = {
+    ...(SITE as object),
+    places: (SITE as { places: { id: string }[] }).places.map((p) => (p.id === 'eave' ? { ...p, also: ['Doorstep'] } : p)),
+  } as never;
+  const found = (q: string) => placeRows(site, null, q).map((r) => [r.name, placeSub(r, true)]);
+  assert.deepEqual(found('door'), [
+    ['Shed eave', 'Also called Doorstep · Fence · 20 lights'],
+    ['Fence', 'Has Shed eave · 2 places · 60 lights'],
+  ], 'its other name first, then the zone that holds it; never Everything for holding it');
+  assert.deepEqual(found('loft'), [['Loft eave', 'Fence · Not wired yet · 40 lights'], ['Fence', 'Has Loft eave · 2 places · 60 lights']]);
 });

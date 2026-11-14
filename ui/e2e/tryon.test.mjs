@@ -2704,6 +2704,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       const partLine = page.locator('[data-part-dark]');
       await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
       assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
+      // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
+      await page.getByRole('button', { name: 'Places', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
+      await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
+      await page.goBack();
+      await page.waitForURL(`${gs.url}/v2/`);
       ctl('rm', '--all');
       ctl('bri', '0');
       await goto(page, `${gs.url}/v2/place/porch-rail`);

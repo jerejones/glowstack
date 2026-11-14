@@ -751,3 +751,19 @@ func TestCommonSettingsCarryTheSiteFade(t *testing.T) {
 		}
 	}
 }
+
+// TestAPlaceCarriesItsOtherNames holds FX1's D19: the other names a place
+// is given in places.yaml are in the site document, for a search to find
+// it by; a place given none has none.
+func TestAPlaceCarriesItsOtherNames(t *testing.T) {
+	s := siteOf(t, newSiteApp(t, "fictional-large"))
+	for id, want := range map[string][]string{"porch": {"Doorstep", "Veranda"}, "shed": {"Barn", "Garden shed"}, "porch-rail": nil} {
+		i := slices.IndexFunc(s.Places, func(p Place) bool { return p.ID == id })
+		if i < 0 {
+			t.Fatalf("no place %s", id)
+		}
+		if got := s.Places[i].Also; !slices.Equal(got, want) {
+			t.Errorf("%s: also %v, want %v", id, got, want)
+		}
+	}
+}

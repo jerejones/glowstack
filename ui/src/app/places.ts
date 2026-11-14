@@ -32,6 +32,8 @@ export interface PlaceRow {
    * for nothing. Never one look's name for a place it covers only part of.
    */
   showing: Showing | null;
+  /** In a search, how it was found when not by its own name: "Also called Doorstep", "Has Porch rail" (FX1, D19). */
+  found?: string;
 }
 
 export type Showing =
@@ -125,13 +127,45 @@ export function placeRows(site: Pick<Site, 'places' | 'zones' | 'strips'>, house
   for (const p of places) add(row(p.id, 0));
   const q = query.trim().toLowerCase();
   if (!q) return out;
-  return out.filter((r) => r.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }));
+  return search(out, places, q);
+}
+
+/**
+ * search finds a place by its name, then by any other name it is given
+ * (places.yaml's also), then by the name of a place inside it, each said
+ * as such (FX1, D19): flat, in that order. Everything is never found
+ * only for holding a match: it holds them all.
+ */
+function search(rows: readonly PlaceRow[], places: Site['places'], q: string): PlaceRow[] {
+  const doc = new Map((places ?? []).map((p) => [p.id, p]));
+  const has = (s: string) => s.toLowerCase().includes(q);
+  const inside = (outer: Spans, inner: Spans) => (inner ?? []).length > 0 && (inner ?? []).every(([lo, hi]) => (outer ?? []).some(([a, b]) => a <= lo && hi <= b));
+  const named: PlaceRow[] = [];
+  const also: PlaceRow[] = [];
+  const holds: PlaceRow[] = [];
+  for (const r of rows) {
+    const p = doc.get(r.id);
+    if (has(r.name)) {
+      named.push({ ...r, depth: 0 });
+      continue;
+    }
+    const other = (p?.also ?? []).find(has);
+    if (other) {
+      also.push({ ...r, depth: 0, found: `Also called ${other}` });
+      continue;
+    }
+    if (!p || p.everything) continue;
+    const child = (places ?? []).find((c) => c.id !== p.id && !c.everything && (has(c.name) || (c.also ?? []).some(has)) && inside(p.spans, c.spans) && !inside(c.spans, p.spans));
+    if (child) holds.push({ ...r, depth: 0, found: `Has ${child.name}` });
+  }
+  return [...named, ...also, ...holds];
 }
 
 /** placeSub is a row's second line: "6 places · 2,410 lights", "Not wired yet · 1,180 lights", "Needs repair · 300 lights", "540 lights · Tide breath", "18,640 lights · 3 looks". */
 export function placeSub(r: PlaceRow, flat: boolean): string {
   const lights = `${r.lights.toLocaleString('en-US')} ${r.lights === 1 ? 'light' : 'lights'}`;
   const parts: string[] = [];
+  if (r.found) parts.push(r.found);
   if (flat && r.zone && r.depth === 0 && r.places === 0) parts.push(r.zone);
   if (r.condition) parts.push(CONDITION_WORDS[r.condition]);
   if (r.places > 0) parts.push(`${r.places} places`);

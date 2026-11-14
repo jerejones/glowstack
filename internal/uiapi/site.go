@@ -353,6 +353,7 @@ func (g *placeGraph) places() []Place {
 		if g.given(a.id) != "" && a != g.everything {
 			p.Renamed, p.ConfigName = true, g.configName(a)
 		}
+		p.Also = slices.Clone(g.cfg.Places.Also[a.id])
 		out = append(out, p)
 	}
 	g.sortPlaces(out)

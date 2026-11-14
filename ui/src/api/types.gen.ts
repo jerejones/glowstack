@@ -575,6 +575,7 @@ export interface Place {
   zones: string[] | null;
   renamed?: boolean;
   config_name?: string;
+  also?: string[];
 }
 
 export interface Group {

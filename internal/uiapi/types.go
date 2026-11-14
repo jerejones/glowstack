@@ -213,6 +213,9 @@ type Place struct {
 	// then the name it has without that ("Use the config's name").
 	Renamed    bool   `json:"renamed,omitempty"`
 	ConfigName string `json:"config_name,omitempty"`
+	// Also are other names it is found by in a search (places.yaml's also;
+	// FX1, D19).
+	Also []string `json:"also,omitempty"`
 }
 
 // Group is places used together: a group made in the app, or a place
