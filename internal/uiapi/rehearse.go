@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,13 +50,19 @@ type rehearsal struct {
 	// loop loops the rehearsal, whatever the show's own setting.
 	loop atomic.Bool
 
-	// mu guards what the layer was built from and the layer. It is
-	// rebuilt when the show as the session has it changes (asHad's
-	// version, or the config's generation), with its anchors carried on
-	// from the one before at the rehearsal's time, so a change to the
-	// show, or a save by someone else of a show inside it, doesn't make
-	// anything jump.
-	mu      sync.Mutex
+	// state is what the layer was built from and the layer, a finished
+	// value swapped whole: no reader or writer of it waits for another
+	// (WP19b review 1, S3).
+	state atomic.Pointer[slotState]
+}
+
+// slotState is a rehearsal's layer and what it was built from. It is
+// never changed once made. It is built again when the show as the
+// session has it changes (asHad's version, or the config's generation),
+// with its anchors carried on from the one before at the rehearsal's
+// time, so a change to the show, or a save by someone else of a show
+// inside it, doesn't make anything jump.
+type slotState struct {
 	cfg     *config.Config
 	ed      *editing
 	gen     uint64
@@ -83,56 +90,92 @@ func (u *ui) newRehearsal(s *session, key string) *rehearsal {
 // built is r's layer, looping exactly when the rehearsal loops, whatever
 // the show's own setting (WP19 review 1, R4); its show's top level; and
 // whether it can be drawn (else why not). It is built again here when the
-// show as session s has it changed since.
+// show as session s has it changed since, and put in place unless
+// another has been meanwhile: it takes no lock, so nothing waits on it.
 func (u *ui) built(s *session, r *rehearsal) (stack.Layer, config.Show, bool, string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	v, ed := u.app.Current(), s.editingOf()
-	if r.cfg != v.Config || r.ed != ed || r.gen != v.Gen {
-		r.cfg, r.ed = v.Config, ed
-		cp, bad := u.asHad(v, ed, r.show)
-		switch {
-		case bad != nil:
-			r.ok, r.problem, r.version = false, bad.Text, ""
-		case cp.Version != r.version || v.Gen != r.gen || !r.ok:
-			l := showLayer(cp, u.gens.get(u.app).site.Everything)
-			l.Seed, l.Created, l.Updated = r.seed, r.origin, r.origin
-			l.Revision = draftRevisions.Add(1) // a new one for every show drawn, for the engines' caches
-			if err := v.Engine.Check(&l); err != nil {
-				r.ok, r.problem, r.version = false, "That can't be drawn: "+err.Error()+".", ""
-				break
-			}
-			if r.ok {
-				v.Engine.Reanchor(r.layer, &l, r.clock.Now())
-			} else {
-				l.Phase = nil
-			}
-			r.layer, r.ok, r.problem, r.version = l, true, "", cp.Version
+	st := r.state.Load()
+	if st == nil || st.cfg != v.Config || st.ed != ed || st.gen != v.Gen {
+		if hook := u.hooks.building.Load(); hook != nil {
+			(*hook)()
 		}
-		// Its cues and acts follow the show's document whenever it
-		// changes, also when the layer drawn is kept (an act draws
-		// nothing): the steps go to the acts as they are (WP19b review 1,
-		// M7).
-		r.spec = overlay(v.Config, ed)[effectID(r.show)]
-		r.gen = v.Gen
+		next := u.buildSlot(v, ed, r, st)
+		if !r.state.CompareAndSwap(st, next) {
+			next = r.state.Load()
+		}
+		st = next
 	}
-	l := r.layer
+	l := st.layer
 	p := make(map[string]any, len(l.Params)+1)
 	for k, val := range l.Params {
 		p[k] = val
 	}
 	p["loop"] = r.loop.Load()
 	l.Params = p
-	return l, r.spec, r.ok, r.problem
+	return l, st.spec, st.ok, st.problem
 }
 
-// refreshRehearsal builds session s's rehearsal again now, if the show as
-// it has it changed: at a command's commit, so a change of a speed is
-// anchored at the moment it is made.
-func (u *ui) refreshRehearsal(s *session) {
-	if r := s.rehearsal.Load(); r != nil {
-		u.built(s, r)
+// buildSlot is r's state for show r.show as ed has it on v: was's layer
+// kept when what it draws is the same, else built again and anchored
+// from was's at the rehearsal's time now. Memory work only, with no lock.
+func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *slotState {
+	if was == nil {
+		was = &slotState{}
 	}
+	next := *was
+	next.cfg, next.ed = v.Config, ed
+	cp, bad := u.asHad(v, ed, r.show)
+	switch {
+	case bad != nil:
+		next.ok, next.problem, next.version = false, bad.Text, ""
+	case cp.Version != was.version || v.Gen != was.gen || !was.ok:
+		l := showLayer(cp, u.gens.get(u.app).site.Everything)
+		l.Seed, l.Created, l.Updated = r.seed, r.origin, r.origin
+		l.Revision = draftRevisions.Add(1) // a new one for every show drawn, for the engines' caches
+		if err := v.Engine.Check(&l); err != nil {
+			next.ok, next.problem, next.version = false, "That can't be drawn: "+err.Error()+".", ""
+			break
+		}
+		if was.ok {
+			v.Engine.Reanchor(was.layer, &l, r.clock.Now())
+		} else {
+			l.Phase = nil
+		}
+		next.layer, next.ok, next.problem, next.version = l, true, "", cp.Version
+	}
+	// Its cues and acts follow the show's document whenever it changes,
+	// also when the layer drawn is kept (an act draws nothing): the steps
+	// go to the acts as they are (WP19b review 1, M7).
+	next.spec = overlay(v.Config, ed)[effectID(r.show)]
+	next.gen = v.Gen
+	return &next
+}
+
+// slotFor is session s's rehearsal's next state, if it has one, for the
+// editing ed a command stages: built now, inside the command, so its
+// commit only swaps it in, and anchored at the moment the command is made.
+// renamed carries the anchors of a cue renamed by the command (its old
+// and new names, in show key), since the layer keeps them by the cue's
+// name. nil for no rehearsal.
+func (u *ui) slotFor(s *session, ed *editing, renamed *[3]string) (*rehearsal, *slotState) {
+	r := s.rehearsal.Load()
+	if r == nil {
+		return nil, nil
+	}
+	was := r.state.Load()
+	if was != nil && renamed != nil && renamed[0] == r.show && len(was.layer.Phase) > 0 {
+		c := *was
+		ph := clock.Anchors{}
+		for k, val := range was.layer.Phase {
+			if rest, ok := strings.CutPrefix(k, renamed[1]+"."); ok {
+				k = renamed[2] + "." + rest
+			}
+			ph[k] = val
+		}
+		c.layer.Phase = ph
+		was = &c
+	}
+	return r, u.buildSlot(u.app.Current(), ed, r, was)
 }
 
 // skippedRehearse answers a rehearse pressed before the last one the
@@ -381,9 +424,9 @@ func (u *ui) rehearsalTopic(s *session) *RehearsalState {
 	}
 	out.Show = r.show
 	_, _, _, problem := u.built(s, r)
-	r.mu.Lock()
-	out.Version = r.version
-	r.mu.Unlock()
+	if st := r.state.Load(); st != nil {
+		out.Version = st.version
+	}
 	out.Problem = problem
 	pos := u.rehearsalAt(s, r)
 	if !math.IsInf(pos.length, 1) {
@@ -635,13 +678,15 @@ func (u *ui) cueLight(g *genData, all map[string]config.Show, c config.ShowCue, 
 
 // moved is r as a rehearsal of show to: the same clock, loop and layer,
 // for a new show saved under a new id with its draft (show.save with a
-// name), so the rehearsal goes on where it was.
+// name), so the rehearsal goes on where it was. Its state is built again
+// on its next read, under its new id, anchored from the one it had.
 func (r *rehearsal) moved(to string) *rehearsal {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	m := &rehearsal{show: to, clock: r.clock, origin: r.origin, seed: r.seed,
-		cfg: r.cfg, ed: r.ed, gen: r.gen, version: r.version, layer: r.layer, spec: r.spec, ok: r.ok, problem: r.problem}
+	m := &rehearsal{show: to, clock: r.clock, origin: r.origin, seed: r.seed}
 	m.loop.Store(r.loop.Load())
-	m.cfg = nil // built again on its next read, under its new id
+	if st := r.state.Load(); st != nil {
+		c := *st
+		c.cfg = nil
+		m.state.Store(&c)
+	}
 	return m
 }

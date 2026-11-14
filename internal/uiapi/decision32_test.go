@@ -604,7 +604,7 @@ func TestReviewerNestedSavedVersion(t *testing.T) {
 	b.do("show.set", "", b.of(inner, map[string]any{"speed": 2.0})).must(t)
 	b.do("show.save", "", b.saving(inner, "")).must(t)
 	after := view()
-	r.uiOf().refreshRehearsal(a.sess())
+	r.uiOf().built(a.sess(), a.slot())
 	rehearsed := r.uiOf().rehearsalTopic(a.sess()).Version
 	if after.Saved.Version == before.Saved.Version || after.Drawn != after.Saved.Version || rehearsed != after.Saved.Version {
 		t.Fatalf("after B's save: saved %s, drawn %s, rehearsed %s (before %s)", after.Saved.Version, after.Drawn, rehearsed, before.Saved.Version)
@@ -833,4 +833,40 @@ func TestD32AShowCalledNewIsASavedShow(t *testing.T) {
 	if s, ok := r.a.Current().Config.SavedShow("new"); !ok || s.Speed == nil || *s.Speed != 2 || s.Name != "Config new" {
 		t.Fatalf("the config show new, saved: %+v", s)
 	}
+}
+
+// WP19b review 1, S3, in K1's shape: a show change's commit, which holds
+// the house's locks, never waits on a rehearsal's reader. A drawer is held
+// in the middle of building the rehearsal's layer; a change of the show
+// commits all the same, and the house's frame is drawn meanwhile.
+func TestD32ACommitNeverWaitsOnARehearsalsReader(t *testing.T) {
+	t.Parallel()
+	r, clk, sc := d32(t)
+	sc.do("rehearse", "", map[string]any{"show": "evening", "at": 1.0}).must(t)
+	sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t) // the slot's layer is now built for it
+	u, s := r.uiOf(), sc.sess()
+	inside, release := make(chan struct{}), make(chan struct{})
+	hook := func() { close(inside); <-release }
+	u.hooks.building.Store(&hook)
+	defer close(release)
+	// A reader that finds the layer out of date (another state of the
+	// drafts than the one it was built for) and builds it again.
+	s.edit.Store(s.editingOf().with("", nil, nil))
+	go u.built(s, sc.slot())
+	<-inside
+	u.hooks.building.Store(nil)
+	done := make(chan answer, 1)
+	go func() { done <- sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 3.0})) }()
+	sc.c.until(5*time.Second, "the commit, with a reader building", func() bool {
+		select {
+		case a := <-done:
+			done <- a
+			return true
+		default:
+			return false
+		}
+	})
+	(<-done).must(t)
+	clk.Advance(time.Second)
+	r.frame()
 }

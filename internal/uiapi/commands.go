@@ -207,6 +207,9 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// renamed is a cue a show command renames (its show, old and new
+	// names), for the anchors of the session's rehearsal (show.go).
+	renamed *[3]string
 	// check, if set, is checked at the commit with the deadline, the
 	// house's locks held: a run of a timed look refuses there if the
 	// schedule changed under it (schedule.go).
@@ -814,6 +817,9 @@ type hooks struct {
 	// is published; published, after, whether it was.
 	drawn     atomic.Pointer[func()]
 	published atomic.Pointer[func(ok bool)]
+	// building is told when a reader of a rehearsal (a drawer, a topic)
+	// is building its layer again, before it has its result.
+	building atomic.Pointer[func()]
 	// putBackByPosition brings back R14: each look put back by its
 	// position at the take-off, not by its key.
 	putBackByPosition atomic.Bool

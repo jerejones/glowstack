@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 
 	"github.com/jerejones/glowstack/internal/app"
-	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/render"
@@ -331,12 +330,18 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 }
 
 // stageEditing puts ed in place as the session's editing at the command's
-// commit, and then has the rehearsal draw it.
+// commit, with the session's rehearsal built for it now, so the commit,
+// which holds the house's locks, only swaps finished values in and waits
+// on nothing (WP19b review 1, S3). A change of a speed is anchored at the
+// moment the command is made.
 func (x *run) stageEditing(ed *editing) {
-	s, u := x.s, x.u
+	s := x.s
+	r, next := x.u.slotFor(s, ed, x.renamed)
 	x.h.Also(func() {
 		s.edit.Store(ed)
-		u.refreshRehearsal(s)
+		if r != nil {
+			r.state.Store(next)
+		}
 	})
 }
 
@@ -769,39 +774,15 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	if !changed {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
+	if cue.Name != "" && cue.Name != was {
+		// A rehearsal of the show keeps its anchors by the cue's name:
+		// carried to the new one as it is drawn again.
+		x.renamed = &[3]string{st.key, was, cue.Name}
+	}
 	if bad := x.changeDraft(d, spec, st.cues, st.acts, "Put "+was+" back as it was"); bad != nil {
 		return CommandReply{}, bad
 	}
-	if cue.Name != "" && cue.Name != was {
-		// A rehearsal of the show keeps its anchors by the cue's name:
-		// carried to the new one before it is drawn again.
-		s, key, to := x.s, st.key, cue.Name
-		x.h.Also(func() { x.u.renameAnchors(s, key, was, to) })
-	}
 	return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Changed " + cueWords(*cue)}, nil
-}
-
-// renameAnchors carries the anchors of cue from to its new name, to, in
-// the session's rehearsal of show key: its layer keeps them by the cue's
-// name. Run at the commit, before the rehearsal is drawn again.
-func (u *ui) renameAnchors(s *session, key, from, to string) {
-	r := s.rehearsal.Load()
-	if r == nil || r.show != key {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.layer.Phase) == 0 {
-		return
-	}
-	ph := clock.Anchors{}
-	for k, v := range r.layer.Phase {
-		if rest, ok := strings.CutPrefix(k, from+"."); ok {
-			k = to + "." + rest
-		}
-		ph[k] = v
-	}
-	r.layer.Phase = ph
 }
 
 // showCueMove is show.cue.move: a cue goes under another, or on top.
