@@ -11,8 +11,14 @@
 // question open, the control disabled) or goes away; both are seen at
 // commit, before the control can be used again. A press's endings, the
 // window's blur and the lost link reach it without React (press.ts).
+//
+// Its destination (review 7, M1): a screen whose controls stay on screen
+// while what they change is replaced (the studio's panel, from one look to
+// another) says what they change, by SettingTarget around them or by the
+// identity option. A change of it voids what the setting holds in that
+// render (setting.ts's identify), and its commit retires it (settle).
 
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createSetting, type Setting, type SettingOptions } from './setting.ts';
 
 export type { Phase, Setting } from './setting.ts';
@@ -20,7 +26,12 @@ export type { Phase, Setting } from './setting.ts';
 export interface SettingHookOptions<T> extends SettingOptions<T> {
   /** The screen holds it still now: whatever it holds is abandoned. */
   inert?: boolean | undefined;
+  /** What it changes (a look's id): another ends what it holds. Without it, the nearest SettingTarget's. */
+  identity?: unknown;
 }
+
+/** What the settings under it change (a look's id, the same for a look and its edit): another ends their gestures. */
+export const SettingTarget = createContext<unknown>(undefined);
 
 /** A setting as a screen holds it: the setting, and what it shows now. */
 export type HeldSetting<T> = Setting<T> & { readonly value: T };
@@ -36,8 +47,14 @@ export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): Held
     made.current = { setting, held };
   }
   const { setting, held } = made.current;
+  const target = useContext(SettingTarget);
+  const identity = 'identity' in opts ? opts.identity : target;
+  // In the render: a different destination voids what is held before anything shows it or reaches it.
+  setting.identify(identity);
   useSyncExternalStore(setting.subscribe, () => setting.version, () => setting.version);
   held.value = setting.shown(server);
+  // At its commit: the old destination is told its cancel.
+  useLayoutEffect(() => setting.settle(), [identity, setting]);
   const inert = opts.inert === true;
   useLayoutEffect(() => {
     if (inert) setting.lapse();

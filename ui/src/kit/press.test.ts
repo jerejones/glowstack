@@ -26,7 +26,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPresses, type Adapter, type Effect, type PressEvent } from './press.ts';
-import { createSetting, FEED } from './setting.ts';
+import { createSetting, FEED, type Phase } from './setting.ts';
 import { createSender, under, type Lease } from '../api/sender.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 
@@ -96,6 +96,7 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
   const r = {
     presses,
     setting,
+    sender,
     fired,
     calls,
     token,
@@ -670,4 +671,188 @@ test('a claim one of whose settings is refused unbinds the others it had bound',
   // Another control feeding a free setting and Y (refused: X holds its key).
   assert.equal(l.claimWith(2, {}, [free, l.y]), false);
   assert.notEqual(free[FEED].bind(77), null, 'the free setting was let go: another press can bind it');
+});
+
+/**
+ * twoLooks: the studio's panel as review 7 found it (M1): one control and its setting, drawn for one look and
+ * then for another, each look with its own sender (useEditSender's, keyed by the look), the setting told its
+ * destination as useSetting tells it (identify in the render, settle at commit).
+ */
+function twoLooks() {
+  const c = clock();
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  const presses = createPresses({ doc, win, clock: c.owner });
+  const fired: { look: string; level: number }[] = [];
+  const answers: ((o: Outcome) => void)[] = [];
+  const senderOf = (look: string) =>
+    createSender((v): Pressed => ({ id: look, fire: () => (fired.push({ look, level: v.level as number }), { id: look, outcome: new Promise<Outcome>((ok) => answers.push(ok)) }) }), c.pace);
+  const senders = { a: senderOf('a'), b: senderOf('b') };
+  let shownLook: 'a' | 'b' = 'a';
+  // The latest render's send: what a binding must not follow.
+  // Each render's send closes over that render's sender, as the panel's does.
+  const sendFor = (look: 'a' | 'b') => (v: number, phase: Phase) => senders[look].set({ level: v }, phase);
+  const setting = createSetting<number>(() => ({ send: sendFor(shownLook) }));
+  setting.identify('e:a');
+  const calls: PressEvent[] = [];
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s, e) => (calls.push(e), [s, e.type === 'up' ? [{ do: 'give', value: e.x, end: true }] : e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []]) };
+  const token = {};
+  const fire = (type: string, id: number, x = 0) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: id, pointerType: 'mouse', clientX: x, clientY: 0, buttons: type === 'pointerup' ? 0 : 1, button: 0 }));
+  return {
+    presses,
+    setting,
+    fired,
+    calls,
+    senders,
+    claim: (id: number) => (fire('pointerdown', id), presses.claim(id, token, () => true, { adapter, ctx: null, settings: [setting] })),
+    move: (id: number, x: number) => fire('pointermove', id, x),
+    up: (id: number, x: number) => fire('pointerup', id, x),
+    /** Only the latest render's send moves, with no identity change. */
+    point(look: 'a' | 'b') {
+      shownLook = look;
+    },
+    /** The panel turns to look b: the render (identify), then its commit (settle). */
+    turn(look: 'a' | 'b', commit = true) {
+      shownLook = look;
+      setting.identify(`e:${look}`);
+      if (commit) setting.settle();
+    },
+    advance: c.advance,
+    pending: c.pending,
+    async settle() {
+      for (let i = 0; i < 20; i++) {
+        c.advance(1000);
+        const a = answers.shift();
+        a?.({ kind: 'done' } as Outcome);
+        for (let k = 0; k < 4; k++) await Promise.resolve();
+        if (!a && answers.length === 0) break;
+      }
+    },
+  };
+}
+
+test("review 7, M1: the panel turns to another look during a press: the adapter hears nothing more, nothing reaches the other look's sender, and the other look's setting is idle and claimed afresh", async () => {
+  const t = twoLooks();
+  assert.ok(t.claim(1));
+  t.move(1, 55); // fires to a
+  t.move(1, 50); // within the pacer's gap: held by a's pacer, its timer running
+  t.turn('b', false); // the render that shows b: the setting lets go at once
+  assert.equal(t.setting.active, false, "b shows its own value in that render, not a's held 50");
+  assert.equal(t.setting.shown(30), 30);
+  const heard = t.calls.length;
+  t.move(1, 18); // the first pointer goes on, before the commit
+  t.up(1, 18);
+  t.turn('b'); // the commit: a's sender is told its cancel
+  assert.equal(t.calls.length, heard, 'the adapter heard nothing after the turn: the press ended at its next event');
+  assert.equal(t.pending(), 0, "the commit retired a's held step: its pacer keeps no timer");
+  await t.settle();
+  assert.deepEqual(t.fired, [{ look: 'a', level: 55 }], "only a's first step; nothing of the gesture reached b, and a's held step was retired");
+  // b's setting is idle: a fresh press on the same control claims it, and sends to b.
+  assert.ok(t.claim(2), 'claimed afresh');
+  t.move(2, 22);
+  await t.settle();
+  assert.deepEqual(t.fired.at(-1), { look: 'b', level: 22 });
+});
+
+test("review 7, M1: the same look's edit appearing (the identity unchanged) keeps the press, its held value and its sender", async () => {
+  const t = twoLooks();
+  assert.ok(t.claim(1));
+  t.move(1, 61);
+  t.setting.identify('e:a'); // a re-render for the same look (its edit appeared): nothing changes
+  t.setting.settle();
+  assert.equal(t.setting.active, true, 'the held value stays');
+  t.advance(40);
+  t.move(1, 28);
+  t.up(1, 28);
+  await t.settle();
+  assert.deepEqual(t.fired, [{ look: 'a', level: 61 }, { look: 'a', level: 28 }]);
+});
+
+test("review 7, M1: a binding's destination is fixed at its claim: a later render's send is not the gesture's, even with no identity given", async () => {
+  const t = twoLooks();
+  assert.ok(t.claim(1));
+  t.move(1, 40); // to a
+  t.point('b'); // a render whose send points at b, with no word of a new destination (a consumer that gives none)
+  t.advance(40);
+  t.move(1, 41);
+  t.up(1, 41);
+  await t.settle();
+  assert.deepEqual(t.fired, [{ look: 'a', level: 40 }, { look: 'a', level: 41 }], 'the gesture sends where it claimed');
+});
+
+test('review 7, M1: at the sender, a leased value on a key that lease never claimed is refused; its own claim is the only way in', async () => {
+  const l = list();
+  const lease: Lease = { live: () => true, refused: false };
+  under(lease, () => l.sender.set({ centers: [{ x: 0, y: 5 }] }, false)); // no claim of this key: nothing
+  under(lease, () => l.sender.set({ centers: [{ x: 0, y: 6 }] }, true));
+  await l.settle();
+  assert.deepEqual(l.fired, [], 'nothing fired for a lease that holds no key');
+  under(lease, () => l.sender.set({ centers: [{ x: 0, y: 0 }] }, 'claim'));
+  under(lease, () => l.sender.set({ centers: [{ x: 0, y: 7 }] }, false));
+  await l.settle();
+  assert.deepEqual(l.fired, [{ x: 0, y: 7 }], 'claimed, its values go');
+  // A value with no Lease (a completed change, the command bar's own paced steps) is the caller's: it goes.
+  l.sender.set({ centers: [{ x: 0, y: 8 }] }, false);
+  await l.settle();
+  assert.deepEqual(l.fired.at(-1), { x: 0, y: 8 });
+});
+
+test('review 7, M1: leave() with a lease live revokes it: nothing of that gesture is sent after, and its press ends at its next event', async () => {
+  const r = rig();
+  r.downOnly(1, 0, 'touch');
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s, e) => (r.calls.push(e), [s, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []]) };
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [r.setting] }));
+  r.move(1, 10); // fires
+  r.sender.leave(); // the screen goes, the press still down
+  const heard = r.calls.length;
+  r.advance(40);
+  r.move(1, 20);
+  r.up(1, 20);
+  assert.equal(r.calls.length, heard, 'the press ended at its next event: the adapter heard nothing more');
+  await r.settle();
+  assert.deepEqual(r.fired, [10], 'nothing after leave()');
+});
+
+test('review 7, S1: an ending while the claim is being made (a blur from the claim of the key): the claim fails, nothing stays bound, the setting is claimed afresh', () => {
+  const c = clock();
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  const presses = createPresses({ doc, win, clock: c.owner });
+  const sender = createSender(() => ({ id: '0', fire: () => ({ id: '0', outcome: new Promise<Outcome>(() => {}) }) }), c.pace);
+  let reenter = true;
+  const phases: unknown[] = [];
+  const s = createSetting<number>(() => ({
+    send: (v, phase) => {
+      phases.push(phase);
+      sender.set({ level: v }, phase);
+      if (phase === 'claim' && reenter) {
+        reenter = false;
+        win.dispatchEvent(new Event('blur'));
+      }
+    },
+  }));
+  s.shown(0);
+  const other = createSetting<number>(() => ({ send: (v, phase) => sender.set({ other: v }, phase) }));
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (st) => [st, []] };
+  const fire = (type: string, id: number) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: id, pointerType: 'touch', clientX: 0, buttons: 1 }));
+  fire('pointerdown', 1);
+  assert.equal(presses.claim(1, {}, () => true, { adapter, ctx: null, settings: [other, s] }), false, 'the press ended inside its claim: not claimed');
+  assert.equal(s.active, false);
+  fire('pointerdown', 2);
+  assert.equal(presses.claim(2, {}, () => true, { adapter, ctx: null, settings: [other, s] }), true, 'both settings, the one bound before the blur and the one bound inside it, are free again');
+  presses.stop();
+});
+
+test("review 7, M1: once the panel has turned, another pointer may claim the control while the first is still down, and the first gives way", async () => {
+  const t = twoLooks();
+  assert.ok(t.claim(1));
+  t.move(1, 55);
+  t.turn('b'); // pointer 1 stays down, with no event after
+  assert.ok(t.claim(2), 'the first press, no longer live, does not hold the control');
+  t.move(1, 60); // the first pointer: over
+  t.advance(40);
+  t.move(2, 22);
+  t.up(2, 22);
+  await t.settle();
+  assert.deepEqual(t.fired, [{ look: 'a', level: 55 }, { look: 'b', level: 22 }]);
 });

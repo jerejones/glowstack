@@ -20,7 +20,8 @@ import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
 import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
-import { placesOf, SHOWN_IN_SENTENCE, type Subject } from './subject.ts';
+import { placesOf, SHOWN_IN_SENTENCE, targetOf, type Subject } from './subject.ts';
+import { SettingTarget } from '../../kit/useSetting.ts';
 import { shownOnAdjust } from '../adjust.ts';
 
 export default function MoreSettings({ id }: { id: string }) {
@@ -47,6 +48,7 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
   const secs = sections(d.look.name, d.pattern.settings ?? [], d.site.common_settings ?? [], hide);
   const strip = 'spans' in d.look ? <TryStrip spans={d.look.spans} /> : null;
   return (
+    <SettingTarget value={targetOf(subject)}>
     <Frame title="More settings" look={d.look.name} back={at.back} cool={cool} strip={strip}>
       <SettingsColumn
         sections={secs}
@@ -64,5 +66,6 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
         onOpen={(row) => navigate(at.setting(row.key))}
       />
     </Frame>
+    </SettingTarget>
   );
 }

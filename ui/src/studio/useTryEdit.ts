@@ -92,6 +92,13 @@ function targetOf(subject: Subject | null): Target | null {
 const keyOf = (t: Target | null) => (t === null ? null : 'edit' in t ? 'e:' + t.edit : 'i:' + t.item);
 
 /**
+ * subjectKey is the panel's subject as its controls' settings know it (kit/useSetting.ts's SettingTarget), the
+ * same key its sender is made by: a drag begun on one look ends when the panel turns to another (review 7, M1),
+ * and goes on when the look's own edit appears.
+ */
+export const subjectKey = (subject: Subject | null) => keyOf(targetOf(subject));
+
+/**
  * useEditSender is the panel's controls' one path (decision 27): every
  * setting's change is tryon.change of the panel's item, through the one
  * sender, guarded (tryEdit.ts). A gesture reaches this and nothing else.

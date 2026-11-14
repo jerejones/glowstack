@@ -213,9 +213,11 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  // Live: not over, and its permit still holds. The one test of everything a press does: delivery, each
-  // effect, its timers, and (through its settings' Leases) the sender's firing of its steps.
-  const live = (p: Press) => !p.over && p.permitted();
+  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting whose
+  // destination changed, setting.ts's identify, has let it go: review 7, M1). The one test of everything a
+  // press does: delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of
+  // its steps.
+  const live = (p: Press) => !p.over && p.permitted() && (p.claim?.bound.every((b) => b.live()) ?? true);
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
     for (const f of effects) {
@@ -254,8 +256,9 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
   const deliver = (p: Press, e: PressEvent, dom?: { preventDefault(): void }) => {
     const c = p.claim;
     if (!c || p.over) return;
-    // Its permit void (the claimant went inert in a render React has not committed yet): it ends here.
-    if (!p.permitted()) return finish(p, 'abandon');
+    // Its permit void (the claimant went inert in a render React has not committed yet), or a setting it feeds
+    // let go of it (its destination changed): it ends here, and its adapter hears nothing more.
+    if (!live(p)) return finish(p, 'abandon');
     const [state, effects] = c.adapter.on(c.state, e, c.ctx);
     c.state = state;
     apply(p, effects, dom);
@@ -319,17 +322,21 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       const p = byId.get(pointerId);
       if (!p || p.over || p.claim || !permitted()) return false;
       const held = byToken.get(token);
-      if (held && !held.over) return false; // a second pointer takes nothing from the first
+      if (held && live(held)) return false; // a second pointer takes nothing from the first
+      if (held) finish(held, 'abandon'); // a press no longer live (its settings let go of it) gives way
       const started = spec.adapter.down({ ...p.down, kind: p.kind, button: p.button }, spec.ctx);
       if (!started) return false;
+      // Binding runs application code (each setting's claim of its key, the sender behind it), and an ending
+      // can come from inside it (a blur): after each bind the press is asked again (review 7, S1). Refused, or
+      // ended or without its permit now, everything bound is let go (nothing was given: a release ends each
+      // binding and sends nothing), and the press is not claimed.
       const bound: Binding<unknown>[] = [];
       for (const s of spec.settings ?? []) {
         const b = s[FEED].bind(p.gen, () => live(p));
-        if (!b) {
-          for (const x of bound) x.lapse('release'); // nothing given: ends the bindings and sends nothing
-          return false;
-        }
-        bound.push(b as Binding<unknown>);
+        if (b) bound.push(b as Binding<unknown>);
+        if (b && !p.over && permitted()) continue;
+        for (const x of bound) x.lapse('release');
+        return false;
       }
       p.permitted = permitted;
       p.claim = { token, adapter: spec.adapter as Adapter<unknown, unknown>, ctx: spec.ctx, state: started[0], bound, spec: spec as ClaimSpec<unknown, unknown> };

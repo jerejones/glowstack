@@ -30,7 +30,15 @@
 //     settings feed it (ListEditor's fields each write their list whole).
 //     A Lease that does not hold its key gives it nothing and retires
 //     nothing: an ended or refused gesture cannot cancel a newer one's
-//     steps. A step whose Lease is no longer live (its press over, or its
+//     steps. A claim is the only way to hold a key (WP7 review 7, M1): a
+//     value under a Lease that did not claim this key, here, is refused,
+//     so a gesture that reaches another sender than the one it claimed
+//     gives that sender nothing. A Lease's own cancel ends its hold.
+//     leave() revokes every Lease holding a key here: the screen is gone,
+//     so those gestures are over (their presses end at their next event).
+//     A value with no Lease (a completed change, or a caller that paces
+//     steps of its own with no pointer behind them, the studio's command
+//     bar) is the caller's: it is sent as ever, whoever holds the key. A step whose Lease is no longer live (its press over, or its
 //     permit void) is never sent, held by the pacer or waiting in the
 //     queue; an end is. A completed change (a key's step, a typed value
 //     applied, a stepper's tick) has no Lease: it is sent as an end
@@ -115,11 +123,13 @@ export type Values = Record<string, unknown>;
 
 /**
  * A gesture's binding of a key, as the sender holds it (decision 29, item 5): live while its press lives
- * and has its permit; refused when its claim found the key held by another live Lease.
+ * and has its permit; refused when its claim found the key held by another live Lease; revoked by the
+ * sender when its screen leaves (leave()), after which it is never live again.
  */
 export interface Lease {
   live(): boolean;
   refused: boolean;
+  revoked?: boolean;
 }
 
 /** The Lease of the gesture whose values are being given now (under()), or null: a completed change. */
@@ -197,7 +207,7 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
       const other = !!holder && holder !== lease && holder.live();
       if (phase === 'claim') {
         if (!lease) return;
-        if (other) lease.refused = true;
+        if (other || lease.revoked) lease.refused = true;
         else holders.set(key, lease);
         return;
       }
@@ -211,10 +221,8 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
         if (s) retire(s);
         return;
       }
-      if (lease) {
-        if (other || lease.refused) return;
-        holders.set(key, lease);
-      }
+      // A gesture's value only from the Lease that claimed this key and still holds it.
+      if (lease && (holder !== lease || other || lease.refused || lease.revoked)) return;
       const s = sender(key);
       const json = JSON.stringify(values);
       if (phase) {
@@ -242,6 +250,9 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
     leave() {
       for (const s of senders.values()) retire(s);
       given.clear();
+      // The gestures holding a key here are over: none of them gives this sender anything again.
+      for (const l of holders.values()) l.revoked = true;
+      holders.clear();
     },
     idle: () => [...senders.values()].every((s) => !s.paced.holding() && s.queue.idle()),
   };

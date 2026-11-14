@@ -28,7 +28,8 @@ import { Frame, Gone, TryGone, Waiting } from './Frame.tsx';
 import { TryStrip } from './TryStrip.tsx';
 import { useLookScreen, type LookScreen } from './useLookScreen.ts';
 import { useTryScreen, type TryScreen } from './useTryScreen.ts';
-import { placesOf, type Subject } from './subject.ts';
+import { placesOf, targetOf, type Subject } from './subject.ts';
+import { SettingTarget } from '../../kit/useSetting.ts';
 import styles from './SettingScreen.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -87,6 +88,7 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
   // Color and Bands draw the look themselves, at the top: a sheet never has two strips.
   const strip = 'spans' in d.look && !['color', 'bands', 'colors'].includes(row.kind) ? <TryStrip spans={d.look.spans} /> : null;
   return (
+    <SettingTarget value={targetOf(subject)}>
     <Frame title={title} look={d.look.name} back={back} cool={cool} strip={strip}>
       {body}
       {error && (
@@ -95,5 +97,6 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
         </p>
       )}
     </Frame>
+    </SettingTarget>
   );
 }
