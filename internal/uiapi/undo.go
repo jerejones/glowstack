@@ -953,10 +953,10 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	// (the app runs without it): the undo is refused until the owner
 	// fixes the file. So with a travel and mappings.saved.yaml.
 	if err := x.u.app.Current().Config.PlacesErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return !isTravelKey(it.value.key) }) {
-		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrPlacesUnreadable, err))
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was %s", app.ErrPlacesUnreadable, err, w.done))
 	}
 	if err := x.u.app.Current().Config.TravelsErr; err != nil && slices.ContainsFunc(step.items, func(it undoItem) bool { return isTravelKey(it.value.key) }) {
-		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was taken back", app.ErrTravelsUnreadable, err))
+		return CommandReply{}, notSaved(fmt.Errorf("%w (%v), so nothing was %s", app.ErrTravelsUnreadable, err, w.done))
 	}
 	var ids []string
 	var inv []undoItem // what it replaced: the step that takes it back (decision 33)

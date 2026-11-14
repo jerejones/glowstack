@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/schedule"
 )
 
 // E-redo review 1. A redo says what it will apply, from the inverse it
@@ -218,5 +220,52 @@ func TestARedoOfAPlaceOverAnotherHandSaysWhatItPutsBack(t *testing.T) {
 	a.redo(nil).must(t)
 	if n := r.a.Current().Config.Places.Names["yard"]; n != "Lawn" {
 		t.Fatalf("redo named it %q, want B's Lawn", n)
+	}
+}
+
+// S2: a redo the schedule refuses says Redo. A full schedule less one: A
+// adds a timed look and undoes it; B adds another, filling it; A's redo
+// would leave more than a schedule holds, and is refused as a redo.
+func TestARefusedScheduleRedoSaysRedo(t *testing.T) {
+	t.Parallel()
+	var es []schedule.Entry
+	for i := range schedule.MaxEntries - 1 {
+		es = append(es, timed("e"+string(rune('a'+i/26))+string(rune('a'+i%26)), "aurora-drift", "porch", "18:00", "1 h"))
+	}
+	s := newSchedRig(t, time.Date(2026, 11, 11, 12, 0, 0, 0, siteZone(t)), docOf(&fictionalSite, es...), rigOptions{})
+	a, b := s.screen("A"), s.screen("B")
+	a.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "19:00", "1 h"))}).must(t)
+	a.do("undo", "", nil).must(t)
+	b.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "20:00", "1 h"))}).must(t)
+	rep := a.redo(nil)
+	rep.refused(t, "cannot_redo")
+	if !strings.HasPrefix(rep.err.Text, "Redo would leave a schedule Glowstack can't load (") || !strings.HasSuffix(rep.err.Text, "), so nothing was put back.") {
+		t.Fatalf("refused as %q", rep.err.Text)
+	}
+	if n := len(s.file().Entries); n != schedule.MaxEntries {
+		t.Fatalf("%d timed looks", n)
+	}
+	if a.redoTop() == "" {
+		t.Fatal("a refused redo let go of its entry")
+	}
+}
+
+// A place's redo while places.yaml doesn't load is refused as a redo, with
+// the code an undo has there.
+func TestARefusedPlacesRedoSaysRedo(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	a.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(t)
+	a.do("undo", "", nil).must(t)
+	writeFile(t, r.placesFile(), "names: [\n")
+	r.do("POST", r.url+"/api/v1/reload", nil, nil)
+	if r.a.Current().Config.PlacesErr == nil {
+		t.Fatal("places.yaml still loads")
+	}
+	a.redo(nil).refused(t, "needs_confirm") // the reload marked it
+	rep := a.redo(map[string]any{"confirm": true})
+	rep.refused(t, "places_unreadable")
+	if !strings.Contains(rep.err.Text, "so nothing was put back") || strings.Contains(rep.err.Text, "taken back") {
+		t.Fatalf("refused as %q", rep.err.Text)
 	}
 }

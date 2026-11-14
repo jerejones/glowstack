@@ -1074,9 +1074,10 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		x.unconsume()
 		x.pushUndo, x.pushRedo = nil, nil
 		if bad.Code == errNotValid {
-			return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "Undo would leave a schedule Glowstack can't load (" +
+			// Said as what refused it: Undo, or Redo (E-redo review 1, S2).
+			return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: w.button + " would leave a schedule Glowstack can't load (" +
 				strings.TrimSuffix(strings.TrimPrefix(bad.Text, "That would leave a schedule Glowstack can't load ("), "), so nothing changed.") +
-				"), so nothing was taken back.", Fix: "Change the timed look as you want it instead."}
+				"), so nothing was " + w.done + ".", Fix: "Change the timed look as you want it instead."}
 		}
 		return CommandReply{}, bad
 	}
