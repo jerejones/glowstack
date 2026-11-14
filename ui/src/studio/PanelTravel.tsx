@@ -28,7 +28,8 @@ import { TextField } from '../kit/TextField.tsx';
 import { saveTravelHeld, useEdits } from '../app/edits.ts';
 import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
-import { TRAVEL_ICON, travelTiles } from '../phone/adjust.ts';
+import { TRAVEL_ICON } from '../phone/adjust.ts';
+import { deskTiles } from './deskTiles.ts';
 import { Handles } from './Handles.tsx';
 import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -74,7 +75,7 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
   const def = t.def;
   const kind = def ? kindOf(def) : 'local';
   const icon = TRAVEL_ICON[(kind in TRAVEL_ICON ? kind : 'local') as keyof typeof TRAVEL_ICON];
-  const tiles = travelTiles(travels, t.saved?.id ?? '', site.default_travel);
+  const tiles = deskTiles(travels, t.saved?.id ?? '', site.default_travel);
   const speed = ((v: unknown) => (typeof v === 'number' ? `${v} m/s` : typeof v === 'string' && v ? v : null))(values.speed);
   const geometry = house.stage?.geometry() ?? null;
   const lights = geometry ? { count: geometry.count, positions: geometry.positions, strip: geometry.strip } : null;
@@ -122,6 +123,12 @@ export function PanelTravel({ site, values, effective, item, show, set, version,
           if (pick && pick.id !== t.saved?.id) set({ mapping: pick.id }, true);
         }}
       />
+      {/* A travel with no handle says why (review 3, S2): the plan's own order, the wiring's, each strip by itself. */}
+      {def && !isPath(def) && (
+        <p className={cx(text.m, styles.line, styles.travelNote)} data-travel-no-handle>
+          {WORDS.noHandle(kind)}
+        </p>
+      )}
       {/* A handle's change, or a tile's, refused: said here, with its fix, as the panel's other refusals are (review 3,
           M3); the handle shows the server's travel again, and a later change that is done clears this. */}
       {refused && (

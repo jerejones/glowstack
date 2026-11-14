@@ -273,3 +273,9 @@
 .travelError {
   margin: var(--space-8) 0 0;
 }
+
+/* Why a travel has no handle, under its tiles. */
+.travelNote {
+  margin-top: var(--space-8);
+  padding: 0;
+}
