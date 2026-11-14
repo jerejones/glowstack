@@ -106,8 +106,9 @@ export const LooksPanel = memo(function LooksPanel({
         <h2 id="looks-title" className={cx(text.d2, styles.title)}>
           {forName ? WORDS.looksFor(forName) : WORDS.looks}
         </h2>
-        {head}
       </div>
+      {/* More under the title, on its own line, so the title keeps its room (the show editor's rows: review 1, S4). */}
+      {head && <div className={styles.under}>{head}</div>}
       {library === undefined ? (
         <Shape kind="list" />
       ) : (

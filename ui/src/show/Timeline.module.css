@@ -319,8 +319,8 @@
   z-index: 1;
   top: 61px;
   bottom: 0;
-  left: calc(var(--names) + var(--at, 0px) - 8px);
-  width: 16px;
+  left: calc(var(--names) + var(--at, 0px) - 12px);
+  width: 24px;
   cursor: ew-resize;
   touch-action: none;
 }
@@ -330,7 +330,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 7px;
+  left: 11px;
   width: 2px;
   background: var(--screen);
 }
@@ -350,4 +350,31 @@
 .playhead:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
+}
+
+/* Targets at least 24 px at a desk (review 1, S4): a larger area to point at, the drawing unchanged. */
+.cueButton::before,
+.handle::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+}
+
+.cueTip {
+  position: fixed;
+  z-index: 10;
+  left: var(--tx);
+  top: var(--ty);
+  transform: translate(-50%, calc(-100% - var(--space-6)));
+  max-width: 280px;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  pointer-events: none;
 }

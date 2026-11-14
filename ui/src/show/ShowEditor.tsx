@@ -365,21 +365,28 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill show="mine" keyLine={false} label={W.backLabel} view={site?.cameras?.[1] ?? BACK} />
+              <HouseStage shell="desktop" fill keyBelow show="mine" label={W.backLabel} view={site?.cameras?.[1] ?? BACK} />
             </figure>
           </div>
           <div className={styles.transport} data-transport>
-            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} onPress={() => void transport(ref, { step: -1 })} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} onPress={() => void transport(ref, { play: !playing })} />
-            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} onPress={() => void transport(ref, { step: 1 })} />
+            <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { step: -1 })} />
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { play: !playing })} />
+            <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { step: 1 })} />
             <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
-            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} onPress={() => void transport(ref, { loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
+            {/* The transport's one reason, when it cannot move (no cues yet, the link lost): said once, not under each control. */}
+            {disabledPlay && (
+              <span className={cx(text.m, styles.transportWhy)} data-transport-why>
+                {disabledPlay}
+              </span>
+            )}
+            <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} reasonElsewhere onPress={() => void transport(ref, { loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
               <span data-on={draft.clock.loop || undefined}>{W.loops}</span>
             </Button>
             <Button
               tone="quiet"
               size="sm"
               disabled={disabledPlay}
+              reasonElsewhere
               label={`${W.speedName}: ${W.speed(draft.clock.speed)}`}
               onPress={() => void transport(ref, { speed: speeds[(speeds.indexOf(draft.clock.speed) + 1) % speeds.length] as number })}
             >

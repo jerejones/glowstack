@@ -112,3 +112,8 @@
 .edit {
   flex: none;
 }
+
+.under {
+  flex: none;
+  padding: 0 18px var(--space-10);
+}

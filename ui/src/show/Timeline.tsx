@@ -26,7 +26,7 @@
 // the house (LooksPanel's LOOK_DRAG): dropped, it is a new cue at that
 // moment on that row's place.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowDraft, ShowDraftAct, ShowDraftCue } from '../api/types.gen.ts';
 import type { Sender } from '../api/sender.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
@@ -44,6 +44,13 @@ import styles from './Timeline.module.css';
 
 /** The row names' column, and the band of acts and the ruler, as drawn (Timeline.module.css's). */
 export const NAMES_W = 140;
+
+/** A cut name shown whole above its cue: the name, and where (its cue's center and top on the screen). */
+export interface Tip {
+  name: string;
+  x: number;
+  y: number;
+}
 
 /** A draft whose cues and acts are lists (the wire's always are; its type allows null). */
 export type Draft = ShowDraft & { cues: ShowDraftCue[]; acts: ShowDraftAct[] };
@@ -137,10 +144,16 @@ interface CueProps {
   layer: (dir: 1 | -1) => string | null;
   /** The plate's own measure (useMeasure): what is drawn is what is measured. */
   measure: (s: string) => number;
+  /**
+   * A cut name shown whole above its cue while it has the pointer or the keyboard (the stack's tip; review 1, S4). A
+   * view, not a change: an inert cue's name is still shown.
+   */
+  nameTip: (t: Tip | null) => void;
+  tipId: string;
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer }: CueProps) {
+function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -187,6 +200,12 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
   // drawn now, its width while a drag holds it too.
   const label = setting.active ? fit(plateWords(cue), w - 2 * PLATE_PAD, measure) : box.label;
   const tip = label.cut ? name : undefined;
+  const showTip = (e: { currentTarget: Element }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    nameTip({ name, x: r.left + r.width / 2, y: r.top });
+  };
+  const hideTip = () => nameTip(null);
+  useEffect(() => () => nameTip(null), [nameTip]);
   return (
     <Guarded guard={guard}>
       <div
@@ -205,7 +224,9 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
           aria-pressed={chosen}
           aria-describedby={chosen ? 'show-cue-times' : undefined}
           disabled={isDisabled}
-          title={tip}
+          {...(tip
+            ? { 'aria-describedby': chosen ? `show-cue-times ${tipId}` : tipId, onFocus: showTip, onBlur: hideTip, onPointerEnter: showTip, onPointerLeave: hideTip }
+            : {})}
           onPointerDown={(e) => {
             choose();
             claim(e, { adapter: cueAdapter, ctx: ctx('move'), settings: [setting] });
@@ -255,10 +276,13 @@ interface ActProps {
   reason: string | null;
   register: (key: string, n: ((el: Element, e: KeyboardEvent) => void) | null) => void;
   onChoose: (key: string) => void;
+  /** A cut name shown whole above it (as a cue's). */
+  nameTip: (t: Tip | null) => void;
+  tipId: string;
 }
 
 /** An act, along the top: its name, and, chosen, its two ends to drag. */
-function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoose }: ActProps) {
+function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoose, nameTip, tipId }: ActProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
   // One subject for this instance's life: this act of this show, keyed by both (decision 31).
@@ -291,7 +315,21 @@ function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoos
           aria-label={`${W.actTitle} ${act.name}, ${clockText(act.at)}`}
           aria-pressed={chosen}
           disabled={isDisabled}
-          title={box.label.cut ? act.name : undefined}
+          {...(box.label.cut
+            ? {
+                'aria-describedby': tipId,
+                onFocus: (e: { currentTarget: Element }) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  nameTip({ name: act.name, x: r.left + r.width / 2, y: r.top });
+                },
+                onBlur: () => nameTip(null),
+                onPointerEnter: (e: { currentTarget: Element }) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  nameTip({ name: act.name, x: r.left + r.width / 2, y: r.top });
+                },
+                onPointerLeave: () => nameTip(null),
+              }
+            : {})}
           onPointerDown={(e) => {
             choose();
             claim(e, { adapter: actAdapter, ctx: ctx('move'), settings: [setting] });
@@ -359,6 +397,8 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
   const line = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const measure = useMeasure(probe);
+  const tipId = useId();
+  const [tip, setTip] = useState<Tip | null>(null);
   const [room, setRoom] = useState(800);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -501,7 +541,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               <div className={styles.acts} onClick={unchoose}>
                 {lay.acts.map((b) => {
                   const a = actOf.get(b.key);
-                  return a ? <Act key={`${ref.show}/${b.key}`} act={a} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} /> : null;
+                  return a ? <Act key={`${ref.show}/${b.key}`} act={a} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} nameTip={setTip} tipId={tipId} /> : null;
                 })}
               </div>
               <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
@@ -521,7 +561,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               ))}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
-                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} /> : null;
+                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} /> : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>
@@ -529,6 +569,11 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
           <Playhead lineRef={line} span={lay.span} reason={reason} setting={scrubSetting} ctx={scrubCtx} />
         </div>
       </div>
+      {tip && (
+        <div role="tooltip" id={tipId} className={cx(text.m, styles.cueTip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-cue-tip>
+          {tip.name}
+        </div>
+      )}
       {/* The chosen cue's times, said to assistive technology from its block. */}
       <span id="show-cue-times" className={styles.probe}>
         {chosen?.kind === 'cue' && cueOf.get(chosen.key) ? `${clockText(cueOf.get(chosen.key)!.at, true)} to ${clockText(cueOf.get(chosen.key)!.end, true)}` : ''}
