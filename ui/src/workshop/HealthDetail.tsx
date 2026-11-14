@@ -75,7 +75,13 @@ function Names({ names, more, links, moreTo }: { names: string[]; more: number; 
 export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; stripLinks?: ((i: number) => string) | undefined; moreTo?: string | undefined }) {
   return (
     <dl className={styles.lines}>
-      {lines.map((l) => (
+      {lines.map((l) => (l.help ? (
+        // Help text (WS25): under the line it explains, ordinary weight, left-aligned; its label is for assistive technology.
+        <div key={l.label} className={cx(styles.line, styles.helpLine)} data-help>
+          <dt className={styles.helpLabel}>{l.label}</dt>
+          <dd className={cx(text.m, styles.help)}>{l.value}</dd>
+        </div>
+      ) : (
         <div key={l.label} className={cx(styles.line, l.bar && styles.withBar)}>
           <dt className={cx(text.b, styles.lineLabel)}>{l.label}</dt>
           <dd className={cx(text.b, styles.lineValue, l.quiet && styles.then)}>
@@ -88,7 +94,7 @@ export function Lines({ lines, stripLinks, moreTo }: { lines: readonly Line[]; s
             </span>
           )}
         </div>
-      ))}
+      )))}
     </dl>
   );
 }

@@ -979,12 +979,14 @@ type Health struct {
 type Need struct {
 	// Kind is "not_answering" (a controller with a working strip stopped
 	// answering), "at_limit" (a supply is holding its lights back),
-	// "light_out" (calibration recorded lights as out) or "settings" (a
-	// controller's settings are not what Glowstack needs).
-	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings'"`
+	// "light_out" (calibration recorded lights as out), "settings" (a
+	// controller's settings are not what Glowstack needs) or "late_frames"
+	// (more of a controller's frames over the window were late than the
+	// health model's threshold allows: FX3a, WS2).
+	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings' | 'late_frames'"`
 	// Tile is the detail it opens, with its row open: "controllers",
-	// "power" or "strips".
-	Tile string `json:"tile" ts:"'controllers' | 'power' | 'strips'"`
+	// "power", "strips" or "frames".
+	Tile string `json:"tile" ts:"'controllers' | 'power' | 'strips' | 'frames'"`
 	// Controller is the controller's id, for a controller's card.
 	Controller string `json:"controller,omitempty"`
 	// Strip is the strip's index in Site.Strips, for a light that is out.
@@ -1113,10 +1115,14 @@ type ControllerFrames struct {
 	// Dropped are frames replaced by a newer one before they were sent,
 	// since the start.
 	Dropped uint64 `json:"dropped"`
-	// Late are frames still being sent to it when the next was ready
-	// (WP16), since the start, and in the last hour.
+	// Late are frames whose send outlasted its frame period (ddp.Stats.Late:
+	// it was fed slower than it takes frames), since the start, and in the
+	// window (the hour's finished minutes, up to 60, and the minute under
+	// way). SentHour are the frames sent to it in that window, the share's
+	// whole (FX3a, WS2).
 	Late     uint64 `json:"late"`
 	LateHour uint64 `json:"late_hour"`
+	SentHour uint64 `json:"sent_hour"`
 }
 
 // LastFigures are a controller's figures from when it last answered: At
@@ -1145,10 +1151,13 @@ type HouseFrames struct {
 	// FPS is the measured rate, Target the one asked for.
 	FPS    float64 `json:"fps"`
 	Target float64 `json:"target"`
-	// LateHour are the frames that came late (one or more skipped) in the
-	// last hour; Late since the start.
-	LateHour uint64 `json:"late_hour"`
-	Late     uint64 `json:"late"`
+	// LateHour are the frames the loop skipped (one came late, so the next
+	// was not drawn) in the window; Late since the start. DrawnHour are the
+	// frames it drew in that window, the share's whole (FX3a, WS2). Never
+	// a total of the controllers' late frames.
+	LateHour  uint64 `json:"late_hour"`
+	Late      uint64 `json:"late"`
+	DrawnHour uint64 `json:"drawn_hour"`
 	// Hour is the last hour, a minute a point, oldest first: the tile's
 	// line. A minute Glowstack was not running is not in it.
 	Hour []MinuteFrames `json:"hour"`
@@ -1156,9 +1165,10 @@ type HouseFrames struct {
 
 // MinuteFrames is one minute of the frame loop.
 type MinuteFrames struct {
-	At   time.Time `json:"at"`
-	FPS  float64   `json:"fps"`
-	Late uint64    `json:"late"`
+	At    time.Time `json:"at"`
+	FPS   float64   `json:"fps"`
+	Late  uint64    `json:"late"`
+	Drawn uint64    `json:"drawn"`
 }
 
 // Change is one change someone made: to the house, a dimmer or the
@@ -2593,9 +2603,9 @@ type CalAim struct {
 	Point string `json:"point,omitempty"`
 	// End, with Point, aims at that point's strip's End ("first" or
 	// "last"): "Strip ends early" from the corner shown.
-	End string `json:"end,omitempty"`
-	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
-	IfIdle bool             `json:"if_idle,omitempty"`
+	End    string `json:"end,omitempty"`
+	From   string `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
+	IfIdle bool   `json:"if_idle,omitempty"`
 	// Expect is what the screen showed at the press (decision 19): when
 	// the session has moved on since, the command is refused "changed".
 	Expect *calibrate.Expect `json:"expect,omitempty"`

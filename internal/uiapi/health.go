@@ -57,16 +57,40 @@ type healthModel struct {
 	ctlLate    map[string]uint64
 	ctlMinute  map[string]uint64
 	ctlMinutes map[string][]uint64
-	minutes    []MinuteFrames
-	minute     time.Time // start of the minute being counted
-	minLate    uint64
-	minFPS     float64
-	minCount   int
+	// Frames sent by controller, this minute and the hour's finished
+	// minutes: the late share's whole (FX3a, WS2).
+	ctlSentMinute  map[string]uint64
+	ctlSentMinutes map[string][]uint64
+	// lateNeed is the share of a controller's frames over the window
+	// that, when late, makes a need (FX3a, WS2); lateNeedMin the frames
+	// sent before a share is judged. Parameters, never on a screen.
+	lateNeed    float64
+	lateNeedMin uint64
+	drawn       uint64 // the loop's frame count at the last sample
+	minDrawn    uint64
+	minutes     []MinuteFrames
+	minute      time.Time // start of the minute being counted
+	minLate     uint64
+	minFPS      float64
+	minCount    int
 }
+
+// DefaultLateNeed is the share of a controller's frames over the window
+// that, when late, the Workshop says needs the owner (FX3a, WS2): a
+// fiftieth. On a healthy system the sender now counts none (a send rarely
+// outlasts a controller's frame period: measured on the fictional site at
+// 30 and 40 a second, 1,200 to 4,680 lights, none in ten seconds of each),
+// so a fiftieth is a controller fed persistently slower than it can show.
+const DefaultLateNeed = 0.02
+
+// DefaultLateNeedMin is how many frames must have been sent in the window
+// before its share is judged: about ten seconds at 20 a second.
+const DefaultLateNeedMin = 200
 
 func newHealthModel(a *app.App) *healthModel {
 	m := &healthModel{a: a, now: a.Clock.Now, sent: map[string]uint64{},
-		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlMinute: map[string]uint64{}, ctlMinutes: map[string][]uint64{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{}}
+		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlMinute: map[string]uint64{}, ctlMinutes: map[string][]uint64{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{},
+		ctlSentMinute: map[string]uint64{}, ctlSentMinutes: map[string][]uint64{}, lateNeed: DefaultLateNeed, lateNeedMin: DefaultLateNeedMin}
 	return m
 }
 
@@ -154,8 +178,11 @@ func (m *healthModel) sample() {
 	late := m.a.Ticker.Late()
 	dt := now.Sub(m.at).Seconds()
 	for id, h := range checks {
-		if prev, ok := m.sent[id]; ok && dt > 0 && h.Frames >= prev {
-			m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
+		if prev, ok := m.sent[id]; ok && h.Frames >= prev {
+			if dt > 0 {
+				m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
+			}
+			m.ctlSentMinute[id] += h.Frames - prev
 		}
 		m.sent[id] = h.Frames
 		if prev, ok := m.ctlLate[id]; ok && h.Late >= prev {
@@ -168,21 +195,30 @@ func (m *healthModel) sample() {
 	if !m.at.IsZero() && late >= m.late {
 		m.minLate += late - m.late
 	}
+	if !m.at.IsZero() && stats.Frames >= m.drawn {
+		m.minDrawn += stats.Frames - m.drawn
+	}
+	m.drawn = stats.Frames
 	m.minFPS += stats.FPS
 	m.minCount++
 	if m.minute.IsZero() {
 		m.minute = now.Truncate(time.Minute)
 	}
 	if now.Sub(m.minute) >= time.Minute {
-		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate})
-		for id, n := range m.ctlMinute {
-			mins := append(m.ctlMinutes[id], n)
-			if len(mins) > healthHour {
-				mins = slices.Clone(mins[len(mins)-healthHour:])
+		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate, Drawn: m.minDrawn})
+		keep := func(minute map[string]uint64, minutes map[string][]uint64) {
+			for id, n := range minute {
+				mins := append(minutes[id], n)
+				if len(mins) > healthHour {
+					mins = slices.Clone(mins[len(mins)-healthHour:])
+				}
+				minutes[id] = mins
 			}
-			m.ctlMinutes[id] = mins
+			clear(minute)
 		}
-		clear(m.ctlMinute)
+		keep(m.ctlMinute, m.ctlMinutes)
+		keep(m.ctlSentMinute, m.ctlSentMinutes)
+		m.minDrawn = 0
 		if len(m.minutes) > healthHour {
 			m.minutes = slices.Clone(m.minutes[len(m.minutes)-healthHour:])
 		}
@@ -217,6 +253,13 @@ func (m *healthModel) roundDone() {
 	for id, h := range checks {
 		m.keepLast(id, h, power[id])
 	}
+}
+
+// lateMatters reports whether a controller's late frames over the window
+// are a need: enough sent to judge, and a larger share late than lateNeed
+// (FX3a, WS2). Under m.mu.
+func (m *healthModel) lateMatters(f *ControllerFrames) bool {
+	return f != nil && f.SentHour >= m.lateNeedMin && float64(f.LateHour) > m.lateNeed*float64(f.SentHour)
 }
 
 // litStrips is how many of strips (indexes in the site document) have a
@@ -317,9 +360,12 @@ func (u *ui) healthTopic() Health {
 				if cc, ok := cfg.Controller(c.ID); ok {
 					max = cc.MaxFPS
 				}
-				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late, LateHour: m.ctlMinute[c.ID]}
+				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late, LateHour: m.ctlMinute[c.ID], SentHour: m.ctlSentMinute[c.ID]}
 				for _, n := range m.ctlMinutes[c.ID] {
 					ch.Frames.LateHour += n
+				}
+				for _, n := range m.ctlSentMinutes[c.ID] {
+					ch.Frames.SentHour += n
 				}
 			}
 		} else {
@@ -354,6 +400,12 @@ func (u *ui) healthTopic() Health {
 	}
 	out.Needs = append(out.Needs, lightsOutNeeds(g.view, site)...)
 	for _, ch := range out.Controllers {
+		if m.lateMatters(ch.Frames) {
+			out.Needs = append(out.Needs, Need{Kind: "late_frames", Tile: "frames", Controller: ch.ID,
+				Text: ch.Name + " is sent frames late"})
+		}
+	}
+	for _, ch := range out.Controllers {
 		if len(ch.Problems) > 0 && ch.Answers != nil && *ch.Answers {
 			out.Needs = append(out.Needs, Need{Kind: "settings", Tile: "controllers", Controller: ch.ID,
 				Text: ch.Name + "'s settings need changing"})
@@ -384,9 +436,11 @@ func (u *ui) healthTopic() Health {
 	for _, mf := range m.minutes {
 		if now.Sub(mf.At) <= time.Hour {
 			out.Frames.LateHour += mf.Late
+			out.Frames.DrawnHour += mf.Drawn
 		}
 	}
 	out.Frames.LateHour += m.minLate
+	out.Frames.DrawnHour += m.minDrawn
 	return out
 }
 

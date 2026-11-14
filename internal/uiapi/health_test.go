@@ -782,3 +782,50 @@ func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
 		t.Errorf("shed-side (no working strip): %s", s["shed-side"])
 	}
 }
+
+// FX3a, WS2: late frames are a need when a controller's share over the
+// window passes the model's threshold (DefaultLateNeed, a parameter), and
+// only once enough frames were sent to judge. The window's counts are set
+// on the model; what the sender counts as late is ddp's TestLateFrames.
+func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	// The hub's clock is manual, so no sample adds to the window's counts while the test has set them.
+	r, _ := healthRig(t, data, rigOptions{clock: clock.NewManual(time.Unix(1_790_000_000, 0))})
+	r.waitHealth("checked every started fake", checked)
+	u := r.uiOf()
+	for _, tc := range []struct {
+		name       string
+		late, sent uint64
+		need       bool
+	}{
+		{"a healthy controller counts none", 0, 4000, false},
+		{"at the threshold is not more than it", 80, 4000, false},
+		{"above the threshold is a need", 81, 4000, true},
+		{"too few sent to judge", 50, DefaultLateNeedMin - 1, false},
+	} {
+		u.health.mu.Lock()
+		clear(u.health.ctlMinutes)
+		clear(u.health.ctlSentMinutes)
+		u.health.ctlMinute["porch"], u.health.ctlSentMinute["porch"] = tc.late, tc.sent
+		u.health.mu.Unlock()
+		h := u.healthTopic()
+		var got *Need
+		for i, n := range h.Needs {
+			if n.Kind == "late_frames" {
+				got = &h.Needs[i]
+			}
+		}
+		f := h.controller(t, "porch").Frames
+		if f == nil || f.LateHour != tc.late || f.SentHour != tc.sent {
+			t.Errorf("%s: porch's frames %+v", tc.name, f)
+		}
+		if (got != nil) != tc.need {
+			t.Errorf("%s: need %+v, want one: %v", tc.name, got, tc.need)
+		}
+		if got != nil && (got.Controller != "porch" || got.Tile != "frames") {
+			t.Errorf("%s: the need %+v, want porch's, opening Frames", tc.name, got)
+		}
+	}
+}

@@ -30,6 +30,8 @@
 // the location) and five page loads.
 import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
@@ -664,6 +666,48 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await desk.close();
       await phone.close();
       await own.stop();
+    }
+  });
+
+  // FX3a, WS2: late frames that matter are a need. Its own server, on a copy of the large site whose porch controller
+  // is set to take 100,000 frames a second: no send can keep up, so every frame sent to it is late, at 40 frames a
+  // second (the loop's rate), and the share passes the threshold once enough are sent to judge. Nothing is seamed: the
+  // sender counts what it really does. The phone's Workshop: the headline is not "Nothing needs you.", a card names the
+  // porch, its tap opens Frames on the porch's row, and the tile's late figure is the porch's (the others count none).
+  test('FX3a, WS2: a controller fed slower than it takes frames is a need, its card opens Frames on its row', { skip }, async () => {
+    const site = mkdtempSync(join(tmpdir(), 'glowstack-ws2-'));
+    cpSync(join(ROOT, 'examples/fictional-large'), site, { recursive: true });
+    const ctl = join(site, 'config', 'controllers.yaml');
+    const yaml = readFileSync(ctl, 'utf8');
+    const quick = yaml.replace(/(- id: porch\n(?:.*\n)*?    max_fps: )40/, '$1100000');
+    assert.notEqual(quick, yaml, 'the porch asks for 100,000 frames a second');
+    writeFileSync(ctl, quick);
+    const own = await startGlowstack(site, { fakes: true, fps: 40 });
+    const ctx = await browser.newContext(PHONE);
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${own.url}/v2/workshop`);
+      const card = page.locator('[data-need="late_frames"]');
+      await within(page, "the porch's late-frames card", card.waitFor({ timeout: 0 }), 30_000);
+      assert.equal(await page.getByText('Nothing needs you.').count(), 0, 'the headline is not "Nothing needs you."');
+      assert.match(await card.innerText(), /Porch is sent frames late[\s\S]*late, \d+% of [\d,]+ sent · more than is normal/);
+      // The tile and the row say one figure: the porch is the only controller with late frames.
+      const tileLine = await page.locator('a[aria-label^="Frames:"]').getAttribute('aria-label');
+      await card.click();
+      await within(page, "Frames, on the porch's row", page.waitForURL(/workshop\/health\/frames\?row=porch$/));
+      const row = page.locator('[data-row="porch"]');
+      await within(page, "the porch's row, open", row.locator('[data-help]').waitFor());
+      const late = Number(/(\d[\d,]*) late/.exec(await row.innerText())?.[1].replace(/,/g, ''));
+      const tileLate = Number(/(\d[\d,]*) late/.exec(tileLine ?? '')?.[1].replace(/,/g, ''));
+      assert.ok(late > 0 && tileLate > 0 && Math.abs(late - tileLate) <= 80, `tile ${tileLate}, row ${late}: one figure, read a moment apart at 40 a second`);
+      assert.match(await row.innerText(), /more than is normal/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      await own.stop();
+      rmSync(site, { recursive: true, force: true });
     }
   });
 

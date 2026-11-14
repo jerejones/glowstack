@@ -306,3 +306,24 @@
   min-height: var(--hit-desk);
   min-width: var(--hit-desk);
 }
+
+/* Help text under a line (FX3a, WS25): a sentence or two, ordinary weight, left-aligned, across the row. */
+.helpLine {
+  justify-content: flex-start;
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.helpLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.help {
+  margin: 0;
+  color: var(--t2);
+  text-align: start;
+}

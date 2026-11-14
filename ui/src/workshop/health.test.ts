@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -25,9 +25,9 @@ const awning = ctl('awning', 'Awning', {
 const porch = ctl('porch', 'Porch', {
   strips: [2], working: 1, lit: 1, lights: 2040,
   power: { known: true, drawn_ma: 11000, max_ma: 11000, held: true, outputs: [{ output: 1, drawn_ma: 5500, max_ma: 5500, held: true, full_ma: 0 }, { output: 2, drawn_ma: 5500, max_ma: 8000, held: false, full_ma: 0 }], strips: [] },
-  frames: { fps: 20, max: 40, dropped: 3, late: 5, late_hour: 2 },
+  frames: { fps: 20, max: 40, dropped: 3, late: 5, late_hour: 2, sent_hour: 4000 },
 });
-const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [], strips: [] }, frames: { fps: 20, max: 30, dropped: 0, late: 0, late_hour: 0 } });
+const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [], strips: [] }, frames: { fps: 20, max: 30, dropped: 0, late: 0, late_hour: 0, sent_hour: 3000 } });
 const hoops = ctl('hoops', 'Hoops', { state: 'powered_off', why: 'no_working_strip', answers: false, light_unknown: true, strips: [3], working: 0, notes: ['not_sent'] });
 const tower = ctl('tower-top', 'Tower top', { state: 'powered_off', why: 'expected', answers: false, light_unknown: true, expected: true, can_mark: true, strips: [4], working: 1 });
 
@@ -44,7 +44,7 @@ const HEALTH: Health = {
     { condition: 'not_wired', strips: [3, 5, 6], lights: 1500 },
     { condition: 'repair', strips: [7], lights: 100 },
   ],
-  frames: { fps: 20, target: 20, late_hour: 3, late: 9, hour: [] },
+  frames: { fps: 20, target: 20, late_hour: 3, late: 9, drawn_hour: 6000, hour: [] },
 };
 
 const strip = (id: string, name: string, condition: string) => ({ id, name, condition }) as unknown as NonNullable<Site['strips']>[number];
@@ -80,8 +80,10 @@ test('the four tiles', () => {
   assert.equal(c.of, 5);
   assert.equal(c.line, '1 not answering · 1 lighting · 1 idle · 2 off');
   assert.deepEqual(c.marks, ['not_answering', 'lighting', 'idle', 'powered_off', 'powered_off']);
-  assert.equal(framesTile(HEALTH).line, 'Last hour · 3 late');
-  assert.equal(framesTile({ ...HEALTH, frames: { ...HEALTH.frames, late_hour: 0 } }).line, 'Last hour · none late');
+  // FX3a, WS2: the tile counts the controllers' late frames (porch's 2 of 7,000 sent), never the house's skipped ones.
+  assert.equal(framesTile(HEALTH).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · normal');
+  assert.equal(framesTile({ ...HEALTH, controllers: [] }).line, 'Last hour · none late');
+  assert.equal(framesTile({ ...HEALTH, needs: [...HEALTH.needs, { kind: 'late_frames', tile: 'frames', controller: 'porch', text: 'Porch is sent frames late' }] }).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · more than is normal');
   const p = powerTile(HEALTH);
   assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 11000, 23500, 1, 'One supply at its limit']);
   assert.equal(powerTile({ ...HEALTH, controllers: [hoops] }).line, 'No figures: the config files do not say what a light draws');
@@ -149,13 +151,16 @@ test('each detail: rows, order, figure, key, last row', () => {
   assert.equal(detail('controllers', { ...HEALTH, controllers: [], unassigned: { strips: [], lights: 0 } }, SITE, NOW).last?.text, 'No controllers yet. They are set in the config files.');
 
   const f = detail('frames', HEALTH, SITE, NOW);
-  assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second'], ['shed-high', '20 a second']]);
-  assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value]), [
-    ['The most it takes', '40 frames a second'],
-    ['Late frames, about the last hour', '2'],
-    ['Late means', 'Glowstack was still sending a frame to it when the next was ready. Counted as it sends, not by the controller, over the last 60 whole minutes (fewer since a start) and the minute under way.'],
-    ['Replaced by a newer one before sending', '3 since Glowstack started'],
-  ], 'WP16: the sender counts late frames by controller; review 1, S5 stands for anything not measured');
+  // FX3a, WS2: a row's late figure is read closed; open, its share and word, and what late means as help text.
+  assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second · 2 late'], ['shed-high', '20 a second · none late']]);
+  assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value, !!l.help]), [
+    ['Sent', '20 frames a second, of the 40 it takes at most', false],
+    ['Late, about the last hour', '2 late, under 0.1% of 4,000 sent · normal', false],
+    ['Late means', LATE_MEANS, true],
+    ['Replaced by a newer one before sending', '3 since Glowstack started', false],
+  ]);
+  // WS23: the house's figure is its own, named apart, never a total of the rows.
+  assert.equal(f.last?.text, 'Glowstack draws 20 of 20 frames a second for the whole house · 3 skipped, under 0.1% of 6,000 drawn · normal');
 
   const p = detail('power', HEALTH, SITE, NOW);
   assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');
@@ -198,4 +203,20 @@ test('one line for a controller in every state, the same on Health and in Wiring
     assert.equal(stateLineFor(h, c.id, NOW), want, `${c.id} in Wiring`);
   }
   assert.equal(stateLineFor(null, 'porch', NOW), 'Not known yet');
+});
+
+test('FX3a, WS2: a late count says its share of what was sent and whether it matters; a late-frames need is a card that opens Frames on its row', () => {
+  for (const [late, of, many, want] of [
+    [0, 4000, false, 'None late'],
+    [3, 4000, false, '3 late, under 0.1% of 4,000 sent · normal'],
+    [80, 4000, false, '80 late, 2% of 4,000 sent · normal'],
+    [800, 4000, true, '800 late, 20% of 4,000 sent · more than is normal'],
+  ] as const) assert.equal(lateWords(late, of, many), want, `${late} of ${of}`);
+  assert.equal(lateWords(4, 6000, false, { late: 'skipped', of: 'drawn' }), '4 skipped, under 0.1% of 6,000 drawn · normal');
+  assert.deepEqual([shareWords(0, 0), shareWords(1, 3), shareWords(1, 2000), shareWords(45, 100)], ['0%', '33%', 'under 0.1%', '45%']);
+  const slow = { ...porch, frames: { ...porch.frames!, late_hour: 900, sent_hour: 4000 } };
+  const h = { ...HEALTH, controllers: [slow], needs: [{ kind: 'late_frames' as const, tile: 'frames' as const, controller: 'porch', text: 'Porch is sent frames late' }] };
+  const card = needCard(h.needs[0]!, h, SITE, NOW);
+  assert.deepEqual([card.title, card.detail, card.to], ['Porch is sent frames late', '900 late, 23% of 4,000 sent · more than is normal · about the last hour', 'workshop/health/frames?row=porch']);
+  assert.equal(detail('frames', h, SITE, NOW).rows[0]!.value?.held, true, 'its row is marked as the need');
 });
