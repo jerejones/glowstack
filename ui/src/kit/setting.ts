@@ -212,15 +212,11 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
             }
             tell();
           },
-          lapse(how, later = (t) => t()) {
+          lapse(_how, later = (t) => t()) {
             if (!live()) return;
-            if (how === 'release' && !h.active) {
-              bound = null;
-              gesture = null;
-              later(tell);
-              return;
-            }
-            abandon(later); // abandoned, or released with a value still held and never ended: nothing of it is committed
+            // Abandoned, or released with a value still held and never ended: nothing of it is committed. A
+            // release that ended its value holds nothing: it only ends the binding.
+            abandon(later);
           },
         };
       },

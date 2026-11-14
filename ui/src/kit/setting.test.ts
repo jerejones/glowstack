@@ -115,3 +115,12 @@ test('a part of a setting (the wheel of a color): its values made whole, one bin
   part.complete(4);
   assert.deepEqual(sent, [[20, false], [30, true], [40, true]]);
 });
+
+test("leaving a typed field when no typing is under way ends nothing: a press's binding stays live", () => {
+  const { s, sent } = rig();
+  const b = s[FEED].bind(1)!;
+  s.typed(true);
+  s.typed('cancel');
+  b.give(5, true);
+  assert.deepEqual(sent, [[5, true]], "the press's end still goes");
+});

@@ -53,6 +53,7 @@ function clock() {
         h.fn();
       }
     },
+    pending: () => timers.length,
   };
 }
 
@@ -113,6 +114,7 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
     cancel: (id = 1) => fire('pointercancel', { pointerId: id }),
     blur: () => win.dispatchEvent(new Event('blur')),
     advance: c.advance,
+    pending: c.pending,
     /** answerOne: the oldest held answer given, the clock not moved (the pacer's gap still running). */
     async answerOne() {
       answers.shift()?.({ kind: 'refused', code: 'busy', text: 'held' } as Outcome);
@@ -439,6 +441,7 @@ function list() {
     sender,
     setServer: (v: { x: number; y: number }) => (server = v),
     down: (id: number, token: object, s: typeof x) => (fire('pointerdown', id), presses.claim(id, token, () => true, { adapter, ctx: null, settings: [s] })),
+    claimWith: (id: number, token: object, settings: (typeof x)[]) => (fire('pointerdown', id), presses.claim(id, token, () => true, { adapter, ctx: null, settings })),
     move: (id: number, at: number) => fire('pointermove', id, at),
     up: (id: number, at: number) => fire('pointerup', id, at),
     cancel: (id: number) => fire('pointercancel', id),
@@ -593,4 +596,78 @@ test("review 6, S2: a press feeding two settings ends both before either is told
   a.subscribe(() => seen.push({ bActive: b.active, bShown: b.shown(-1), sent: sent.map((x) => `${x[0]} ${x[2]}`) }));
   r.cancel(1);
   assert.deepEqual(seen, [{ bActive: false, bShown: -1, sent: ['a false', 'b false', 'a cancel', 'b cancel'] }], "from A's subscriber, B is already idle and its cancel already sent");
+});
+
+test("review 6, S1: the owner's own refusal of a second pointer on a control with a live press, with separate settings and with none", () => {
+  const r = rig();
+  const own = createSetting<number>(() => ({}));
+  const other = createSetting<number>(() => ({}));
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s) => [s, []] };
+  r.downOnly(1, 0);
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [own] }));
+  r.downOnly(2, 0);
+  assert.equal(r.presses.claim(2, r.token, () => true, { adapter, ctx: null, settings: [other] }), false, 'a setting of its own does not let a second pointer take the control');
+  r.downOnly(3, 0);
+  assert.equal(r.presses.claim(3, r.token, () => true, { adapter, ctx: null }), false, 'nor does feeding none');
+  assert.equal(other.active || other[FEED].bind(9) === null, false, 'the refused claim bound nothing');
+});
+
+// One cell for each guard another guard would otherwise mask (review 6, S1): each fails with its guard alone
+// planted out (the report lists them).
+
+test('finish is once: a press ended twice tells its control once', () => {
+  const r = rig();
+  let ended = 0;
+  r.downOnly(1, 0);
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null, ended: () => ended++ }));
+  r.blur();
+  r.cancel(1);
+  r.presses.abandonOn(r.token);
+  assert.equal(ended, 1);
+});
+
+test("finish stops the press's timers: none is left waiting on the clock", () => {
+  const r = rig();
+  r.downOnly(1, 0);
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }));
+  const before = r.pending();
+  assert.ok(r.presses.timer(r.token, () => {}, 450) !== null);
+  r.cancel(1);
+  assert.equal(r.pending(), before, 'its timer was cleared, not left to find the press over');
+});
+
+test("a press's timer that comes due while its permit is void, before anything has ended it, does nothing", () => {
+  const r = rig();
+  let permit = true;
+  const ticks: number[] = [];
+  r.downOnly(1, 0);
+  assert.ok(r.presses.claim(1, r.token, () => permit, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }));
+  r.presses.timer(r.token, () => ticks.push(1), 450);
+  permit = false; // an inert render, uncommitted: nothing has called finish
+  r.advance(500);
+  assert.equal(ticks.length, 0);
+});
+
+test('a press that is over cannot be claimed (a handler running after its ending)', () => {
+  const r = rig();
+  r.downOnly(1, 0);
+  r.cancel(1);
+  assert.equal(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }), false);
+});
+
+test("an adapter that says the pointer is not its gesture (a right button, a part that owns its touches): no claim, nothing bound", () => {
+  const r = rig();
+  r.downOnly(1, 0);
+  assert.equal(r.presses.claim(1, r.token, () => true, { adapter: { down: () => null, on: (st) => [st, []] }, ctx: null, settings: [r.setting] }), false);
+  r.downOnly(2, 0);
+  assert.ok(r.down(2, 0, 'touch', {}), 'the setting is free for another press');
+});
+
+test('a claim one of whose settings is refused unbinds the others it had bound', () => {
+  const l = list();
+  assert.ok(l.down(1, l.tx, l.x)); // X holds the centers key
+  const free = createSetting<number>(() => ({}));
+  // Another control feeding a free setting and Y (refused: X holds its key).
+  assert.equal(l.claimWith(2, {}, [free, l.y]), false);
+  assert.notEqual(free[FEED].bind(77), null, 'the free setting was let go: another press can bind it');
 });

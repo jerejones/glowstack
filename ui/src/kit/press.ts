@@ -175,8 +175,9 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
   const byToken = new Map<object, Press>();
   let gens = 0;
 
-  // over is the one gate: an ended press stays where it is found (until the next pointerdown sweeps it
-  // away), and nothing reaches its adapter, its settings or its timers once it is set.
+  // over is the one gate: an ended press stays where it is found, its adapter's state dropped (until the
+  // next pointerdown sweeps it away), and nothing reaches its adapter, its settings or its timers once it
+  // is set.
   const finish = (p: Press, how: How) => {
     if (p.over) return;
     p.over = true;
@@ -184,6 +185,9 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     p.timers.clear();
     const c = p.claim;
     if (!c) return;
+    // Its adapter's state is dropped; its claim stays, a tombstone, so over stays the one gate (until the
+    // next pointerdown sweeps it away).
+    c.state = undefined;
     // Every setting it fed first, each retiring what it has not sent; then, once all of them have, their
     // subscribers are told (a press feeding two settings, Eyes up's: none is told while another still holds a
     // value); then the control.
@@ -193,14 +197,13 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  // Live: not over, the same press, and its permit still holds. The one test of everything a press does:
-  // delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of its steps.
-  const live = (p: Press, gen: number) => !p.over && p.gen === gen && p.permitted();
+  // Live: not over, and its permit still holds. The one test of everything a press does: delivery, each
+  // effect, its timers, and (through its settings' Leases) the sender's firing of its steps.
+  const live = (p: Press) => !p.over && p.permitted();
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
-    const gen = p.gen;
     for (const f of effects) {
-      if (!live(p, gen)) return; // an effect before this one ended the press: nothing more of it
+      if (!live(p)) return; // an effect before this one ended the press: nothing more of it
       const c = p.claim;
       if (!c) return;
       switch (f.do) {
@@ -305,8 +308,7 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
       if (!started) return false;
       const bound: Binding<unknown>[] = [];
       for (const s of spec.settings ?? []) {
-        const gen = p.gen;
-        const b = s[FEED].bind(gen, () => live(p, gen));
+        const b = s[FEED].bind(p.gen, () => live(p));
         if (!b) {
           for (const x of bound) x.lapse('release'); // nothing given: ends the bindings and sends nothing
           return false;
@@ -334,10 +336,9 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     timer(token, fn, ms) {
       const p = byToken.get(token);
       if (!p || p.over) return null;
-      const gen = p.gen;
       const t = clock.setTimeout(() => {
         p.timers.delete(t);
-        if (live(p, gen)) fn();
+        if (live(p)) fn();
       }, ms);
       p.timers.add(t);
       return () => {
