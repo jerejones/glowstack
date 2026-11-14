@@ -688,3 +688,97 @@ func TestRegistrationKeepsTheAnsweredRoundAroundIt(t *testing.T) {
 		})
 	}
 }
+
+// FX3a, WS1: a controller is "lighting" only while Glowstack sends at least
+// one of its lights lit, after the dimmers and the power limit, read from
+// the newest sample of what is sent (the source of a strip's "None of its
+// lights is lit"). Sent frames alone are idle. The large site on its
+// fakes, each case read after a sample of what is sent now.
+func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	r, f := healthRig(t, data)
+	r.waitHealth("checked every started fake", checked)
+	sc := r.screen("Desk")
+	read := func(what string) Health {
+		t.Helper()
+		r.measured(1) // a sample of the house as it is now; never the clock
+		return r.health()
+	}
+	states := func(h Health) map[string]string {
+		out := map[string]string{}
+		for _, c := range h.Controllers {
+			out[c.ID] = c.State
+		}
+		return out
+	}
+	lighting := func(h Health) []string {
+		var out []string
+		for _, c := range h.Controllers {
+			if c.State == "lighting" {
+				out = append(out, c.ID)
+			}
+		}
+		return out
+	}
+
+	// Dark: nothing on the house. Every answering controller is sent frames, and none is lighting.
+	r.clear()
+	h := read("dark")
+	if got := lighting(h); len(got) != 0 {
+		t.Errorf("dark house: lighting %v", got)
+	}
+	porch := h.controller(t, "porch")
+	if porch.State != "idle" || porch.Lit == nil || *porch.Lit != 0 || !porch.Sending {
+		t.Errorf("dark house, porch: state %s, lit %v, sending %v; want idle, 0, sent to", porch.State, porch.Lit, porch.Sending)
+	}
+
+	// One look on the porch's rail: only the porch, with its four rail strips lit.
+	r.push("porch-rail", "#ff0000")
+	h = read("one look on")
+	if got := lighting(h); !slices.Equal(got, []string{"porch"}) {
+		t.Errorf("a look on the porch rail: lighting %v, want [porch]", got)
+	}
+	if p := h.controller(t, "porch"); p.Lit == nil || *p.Lit != 4 {
+		t.Errorf("porch lit strips %v, want 4 (the rail)", p.Lit)
+	}
+
+	// The same look with every zone's dimmer at 0: sent dark, so idle again.
+	for _, z := range r.site().Zones {
+		sc.do("dimmer.set", "", map[string]any{"zone": z.ID, "level": 0.0}).must(t)
+	}
+	if got := lighting(read("dimmed")); len(got) != 0 {
+		t.Errorf("every dimmer at 0: lighting %v", got)
+	}
+	for _, z := range r.site().Zones {
+		sc.do("dimmer.set", "", map[string]any{"zone": z.ID, "level": 1.0}).must(t)
+	}
+
+	// Lit and held at its supply's limit: everything at full white is still lighting where its lights are sent lit.
+	r.clear()
+	r.push("everything", "#ffffff")
+	h = read("everything white")
+	held := 0
+	for _, c := range h.Controllers {
+		if c.Power != nil && c.Power.Held && c.Working > 0 {
+			held++
+		}
+		if c.Power != nil && c.Power.Held && c.Working > 0 && c.State != "lighting" {
+			t.Errorf("%s held at its limit and sent lit: state %s, lit %v, working %d, sending %v, answers %v, power %+v", c.ID, c.State, c.Lit, c.Working, c.Sending, c.Answers, *c.Power)
+		}
+	}
+	if held == 0 {
+		t.Error("everything white held no controller with a working strip at its limit: the case reads nothing")
+	}
+	if got := lighting(h); !slices.Contains(got, "porch") || !slices.Contains(got, "awning") {
+		t.Errorf("everything white: lighting %v", got)
+	}
+
+	// Not answering, and no working strip, keep their states whatever is sent.
+	f.stop("awning")
+	h = r.waitHealth("awning found down", func(h Health) bool { return h.controller(t, "awning").State == "not_answering" })
+	if s := states(h); s["shed-side"] != "powered_off" {
+		t.Errorf("shed-side (no working strip): %s", s["shed-side"])
+	}
+}

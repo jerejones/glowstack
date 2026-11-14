@@ -934,6 +934,18 @@ func (m *Sample) Version() app.HouseVersion {
 // reading of the house at ver is made from (review 7 of WP2, M2; decision
 // 20). Before the first sample after a change there are none, and the
 // answer is not known.
+// LitNow is, light by light, whether the newest sample of w sent it lit:
+// its color after every step, the dimmers and the power limit included,
+// as the output stage sent it (the reading a strip's "None of its lights
+// is lit" rests on). Nil when w has no sample: not known (FX3a, WS1).
+func (w Window) LitNow() []bool {
+	v := w.valid()
+	if len(v) == 0 {
+		return nil
+	}
+	return v[0].litPost
+}
+
 func (w Window) At(ver app.HouseVersion) Window {
 	var out Window
 	for _, m := range w.valid() {

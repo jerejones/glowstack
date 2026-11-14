@@ -13,7 +13,7 @@ const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
 function ctl(id: string, name: string, c: Partial<ControllerHealth>): ControllerHealth {
   return {
     id, name, state: 'lighting', answers: true, sending: true, since: at(60), last_answered: at(0), notes: [], reboots: 0, problems: [],
-    host: '192.0.2.1', lights: 100, strips: [], working: 0, power: null, frames: null, last: null, ...c,
+    host: '192.0.2.1', lights: 100, strips: [], working: 0, lit: null, power: null, frames: null, last: null, ...c,
   };
 }
 
@@ -23,7 +23,7 @@ const awning = ctl('awning', 'Awning', {
   last: { at: at(4), fps: 20, power: { known: true, drawn_ma: 2500, max_ma: 3000, held: false, outputs: [], strips: [] } },
 });
 const porch = ctl('porch', 'Porch', {
-  strips: [2], working: 1, lights: 2040,
+  strips: [2], working: 1, lit: 1, lights: 2040,
   power: { known: true, drawn_ma: 11000, max_ma: 11000, held: true, outputs: [{ output: 1, drawn_ma: 5500, max_ma: 5500, held: true, full_ma: 0 }, { output: 2, drawn_ma: 5500, max_ma: 8000, held: false, full_ma: 0 }], strips: [] },
   frames: { fps: 20, max: 40, dropped: 3, late: 5, late_hour: 2 },
 });
@@ -101,6 +101,10 @@ test("a controller's line says its state, why a powered-off one is quiet, and it
   assert.equal(stateLine(awning, NOW), 'Not answering for 4 min');
   assert.equal(stateLine(porch, NOW), 'Lighting 1 strip');
   assert.equal(stateLine(shedHigh, NOW), 'Answering, idle · no strips connected');
+  // FX3a, WS1: answering and sent nothing lit is idle, in the owner's words; lighting counts the strips lit, not those working.
+  assert.equal(stateLine({ ...porch, state: 'idle', lit: 0 }, NOW), 'Answering, nothing lit');
+  assert.equal(stateLine({ ...porch, state: 'idle', lit: null }, NOW), 'Answering, idle', 'what it is sent not known yet: no claim of dark');
+  assert.equal(stateLine({ ...porch, working: 4, lit: 2 }, NOW), 'Lighting 2 strips');
   assert.equal(stateLine(hoops, NOW), 'Powered off · no strip of its own lights yet');
   assert.equal(stateLine(tower, NOW), 'Powered off · expected');
   assert.equal(stateLine({ ...porch, notes: ['expected_off', 'rebooted'], reboots: 2, expected: true }, NOW), 'Lighting 1 strip · expected to be off · restarted 2 times');

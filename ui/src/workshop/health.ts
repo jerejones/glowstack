@@ -263,11 +263,13 @@ export function stateLine(c: ControllerHealth, now: number): string {
       break;
     }
     case 'lighting': {
-      parts.push(`Lighting ${plural(c.working, 'strip', 'strips')}`);
+      // The strips Glowstack sends a light lit now, never the strips recorded as working (FX3a, WS1).
+      parts.push(`Lighting ${plural(c.lit ?? 0, 'strip', 'strips')}`);
       break;
     }
     case 'idle':
-      parts.push('Answering, idle');
+      // Answering, and sent nothing lit; "idle" alone while what it is sent is not known yet (decision 20).
+      parts.push(c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
       if (c.strips.length === 0) parts.push('no strips connected');
       else if (c.working === 0) parts.push('no strip of its own lights yet');
       break;

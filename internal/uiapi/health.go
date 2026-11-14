@@ -219,6 +219,30 @@ func (m *healthModel) roundDone() {
 	}
 }
 
+// litStrips is how many of strips (indexes in the site document) have a
+// light sent lit in lit, the newest sample's reading; nil when lit is
+// (no sample: not known). A strip not wired yet has no light of its own
+// that can be lit and is not counted (FX3a, WS1).
+func litStrips(site *Site, strips []int, lit []bool) *int {
+	if lit == nil {
+		return nil
+	}
+	n := 0
+	for _, k := range strips {
+		s := site.Strips[k]
+		if s.Condition != ConditionWorking || s.Unassigned {
+			continue
+		}
+		for p := int(s.First); p <= int(s.Last) && p < len(lit); p++ {
+			if p >= 0 && lit[p] {
+				n++
+				break
+			}
+		}
+	}
+	return &n
+}
+
 // healthTopic is the health topic now.
 func (u *ui) healthTopic() Health {
 	m := u.health
@@ -227,6 +251,8 @@ func (u *ui) healthTopic() Health {
 	checks := healthOf(u.app)
 	power := powerOf(u.app)
 	now := m.now()
+	// What Glowstack sends lit now, light by light (FX3a, WS1): the newest sample, the source of every "lit" a screen says.
+	litNow := u.measured.Window(g.view.Gen).LitNow()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -248,6 +274,7 @@ func (u *ui) healthTopic() Health {
 		if cc, ok := cfg.Controller(c.ID); ok {
 			ch.Host = cc.Host
 		}
+		ch.Lit = litStrips(site, c.Strips, litNow)
 		h, checked := checks[c.ID]
 		ch.Sending = checked && h.Sending
 		if checked {
@@ -267,7 +294,7 @@ func (u *ui) healthTopic() Health {
 			ch.State, ch.Why = "powered_off", "expected"
 		case !answers:
 			ch.State = "not_answering"
-		case ch.Sending && ch.Working > 0:
+		case ch.Sending && ch.Lit != nil && *ch.Lit > 0:
 			ch.State = "lighting"
 		default:
 			ch.State = "idle"

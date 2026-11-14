@@ -1205,6 +1205,7 @@ export interface ControllerHealth {
   lights: number;
   strips: number[] | null;
   working: number;
+  lit: number | null;
   power: ControllerDraw | null;
   frames: ControllerFrames | null;
   last: LastFigures | null;

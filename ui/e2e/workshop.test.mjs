@@ -603,6 +603,70 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS1: "lighting" is light Glowstack sends, not frames. Its own server (the house is cleared). With nothing on
+  // the house, and then a look on with every dimmer at 0, the phone's Controllers tile, the desk's tree and the Wiring
+  // view's badges say no controller is lighting; a look on the porch's rail makes the porch alone lighting. The
+  // server's rule is health_test.go's table; this reads that the four screens follow it.
+  test('FX3a, WS1: no controller reads as lighting on a dark house, and a look lights only the controllers it reaches', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const api = async (method, path, body) => {
+      const c = new AbortController();
+      // The body is read inside the bound, before the request is let go.
+      const read = fetch(`${own.url}${path}`, { method, signal: c.signal, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+        .then(async (r) => ({ status: r.status, text: await r.text() }));
+      return within(null, `${method} ${path}`, read, 10_000).finally(() => c.abort());
+    };
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const d = await desk.newPage();
+      const p = await phone.newPage();
+      for (const x of [d, p]) x.on('pageerror', (e) => errors.push(e.message));
+      await api('DELETE', '/api/v1/layers');
+      await goto(d, `${own.url}/v2/workshop`);
+      await goto(p, `${own.url}/v2/workshop`);
+      const tree = d.locator('li[data-controller][data-state]');
+      // Settled when the porch says it is sent nothing lit: a sample of the dark house has reached Health ("idle" alone
+      // is also the state before any sample, so it is not what is waited for).
+      await within(d, 'the desk: the porch answering, nothing lit', d.locator('li[data-controller="porch"]', { hasText: 'Answering, nothing lit' }).waitFor());
+      const lit = async () => (await tree.evaluateAll((els) => els.filter((e) => e.dataset.state === 'lighting').map((e) => e.dataset.controller))).sort();
+      assert.deepEqual(await lit(), [], 'the desk on a dark house');
+      const tile = p.locator('a[aria-label^="Controllers:"]');
+      await within(p, "the phone's Controllers tile, none lighting", p.locator('a[aria-label^="Controllers: 0 of "]').waitFor());
+      assert.equal(await tile.locator('[data-state="lighting"]').count(), 0, 'no glowing mark on the tile');
+      await goto(p, `${own.url}/v2/workshop/views/wiring`);
+      await within(p, "the Wiring view's porch badge, outlined", p.locator('[data-controller="porch"] [data-badge="outline"]').waitFor());
+      assert.equal(await p.locator('[data-badge="filled"]').count(), 0, 'no filled badge on a dark house');
+      // A look on, every dimmer at 0: still dark.
+      const zones = JSON.parse((await api('GET', '/api/ui/v1/site')).text).zones;
+      const dim = async (level) => {
+        for (const z of zones) {
+          const r = await within(d, `dimmer ${z.id} at ${level}`, d.evaluate(([id, l]) => window.glowstack.send('dimmer.set', { zone: id, level: l }), [z.id, level]));
+          assert.equal(r.kind, 'done', JSON.stringify(r));
+        }
+      };
+      await dim(0);
+      await api('POST', '/api/v1/layers', { target: 'porch-rail', effect: 'solid', params: { color: '#ff0000', fade_in: '0 s', fade_out: '0 s' } });
+      await within(d, 'the porch still idle, the look dimmed to nothing', d.locator('li[data-controller="porch"][data-state="idle"]').waitFor());
+      assert.deepEqual(await lit(), [], 'every dimmer at 0');
+      // The dimmers back up: the porch alone is lighting, and says how many strips.
+      await dim(1);
+      await within(d, 'the porch lighting', d.locator('li[data-controller="porch"][data-state="lighting"]').waitFor());
+      assert.deepEqual(await lit(), ['porch'], 'only the controller the look reaches');
+      assert.match(await d.locator('li[data-controller="porch"]').innerText(), /Lighting 4 strips/);
+      await within(p, "the Wiring view's porch badge, filled", p.locator('[data-controller="porch"] [data-badge="filled"]').waitFor());
+      // The list's rows (not the house's badges or the key's sample): the porch's alone is filled.
+      const filled = await p.locator('li[data-controller]').evaluateAll((els) => els.filter((e) => e.querySelector(':scope > button [data-badge="filled"]')).map((e) => e.dataset.controller));
+      assert.deepEqual(filled, ['porch']);
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

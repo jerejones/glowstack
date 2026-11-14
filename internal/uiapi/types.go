@@ -999,14 +999,17 @@ type Need struct {
 type ControllerHealth struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// State is one of four: "lighting" (it answers and frames go to its
-	// working strips), "idle" (it answers and nothing of Glowstack's
-	// lights through it), "powered_off" (it does not answer, and none of
-	// its strips works or it is marked as expected to be off) and
+	// State is one of four: "lighting" (it answers, is sent frames, and
+	// Glowstack sends at least one of its lights lit now: Lit > 0),
+	// "idle" (it answers and none of its lights is sent lit, or that is
+	// not known yet), "powered_off" (it does not answer, and none of its
+	// strips works or it is marked as expected to be off) and
 	// "not_answering" (it does not answer and has a working strip).
-	// Whether it was checked is in Answers; a controller not yet checked,
-	// or not checked because nothing is sent to it, is lighting or idle
-	// by what Glowstack sends it, with Answers null.
+	// Lighting is what Glowstack sends, never a measure of the light on
+	// the house (decision 20; FX3a, WS1). Whether it was checked is in
+	// Answers; a controller not yet checked, or not checked because
+	// nothing is sent to it, is lighting or idle by what Glowstack sends
+	// it, with Answers null.
 	State string `json:"state" ts:"'lighting' | 'idle' | 'powered_off' | 'not_answering'"`
 	// Why says why a powered-off one is quiet: "no_working_strip" or
 	// "expected".
@@ -1048,6 +1051,11 @@ type ControllerHealth struct {
 	// many of them are working.
 	Strips  []int `json:"strips"`
 	Working int   `json:"working"`
+	// Lit is how many of its strips Glowstack sends a light lit now, after
+	// the dimmers and the power limit, from the newest sample of what is
+	// sent (the one source of a strip's "None of its lights is lit");
+	// null while no sample is known (FX3a, WS1).
+	Lit *int `json:"lit"`
 	// Power is its supply against its limit now; null while it is not
 	// answering (Last has the figures then) or nothing is known.
 	Power *ControllerDraw `json:"power"`
