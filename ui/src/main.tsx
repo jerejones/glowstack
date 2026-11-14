@@ -115,6 +115,8 @@ Object.defineProperty(window, 'glowstack', {
     restart: () => restart(),
     /** This screen's private topic as the store holds it (its try-on), read only. */
     mine: () => store.getSnapshot().topics.mine ?? null,
+    /** The library's shows as published (the shows topic, while a screen watches it), read only. */
+    shows: () => store.getSnapshot().topics.shows ?? null,
     /** The ids of the looks on the house, sorted. */
     looksOn: () => (store.getSnapshot().topics.house?.looks ?? []).map((l) => l.id).sort(),
     /** The looks on the house with their names and the travels they move along (WP16's Travel paths read). */

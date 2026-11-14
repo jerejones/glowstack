@@ -3095,6 +3095,93 @@ Numbered by slice, so slices built side by side never collide.
   minus zoom and 0 puts it back; **turning the picture is by pointer only
   there**, since the plain arrows walk.
 
+- **WP20.1. The show editor draws a show with nothing sent** (`show/`,
+  lazy: its own chunk, out of the phone's first load and the studio's;
+  decision 32). `/shows/{id}` (`/shows/:new` is `:new`, the creation slot, disjoint from every saved id, `new` included (show/route.ts); `?in=show:cue,…`
+  is the trail of the shows around one opened from inside them, each
+  with the cue's key, since one show can be used twice) draws the show
+  from this session's changes (`mine.editing.shows`) where there are any,
+  else from the library's view (the `shows` topic, watched while the
+  editor is open), else, for `:new`, the empty show the editor makes
+  itself. **Nothing is sent when the editor opens or closes**: the first
+  change makes the copy, naming the base the screen showed. Both pictures
+  watch the rehearsal feed of the show in view (`watch.frames {show:
+  "rehearsal", of}`; `api/feed.ts`'s `takes`: a rehearsal picture takes
+  only its show's frames), so a copy or a rehearsal left behind changes
+  nobody's picture. Opening a show inside a show is navigation; the row
+  "The show around" (`show/around.ts`) draws the show directly around on
+  its own scale. The editor, its stage, every cue, act and panel is one
+  instance per subject, keyed by the show's id and the part's key
+  (decision 31).
+- **WP20.2. What each control sends** (`show/send.ts`; one function,
+  `named`, names the show of every command). Only "Put the show on the
+  house" (`show.put_on` of the show the editor was opened for, at the
+  saved version shown, decision 19) reaches the house; it is enabled only
+  by the engine's condition on that show (`show/closure.ts`,
+  `putOnGate`: nothing unsaved in it or inside it, a saved version, and
+  what is drawn being that version) and says which shows to save first.
+  Save keeps every show of the opened show's closure with changes of its
+  own, in one write, each named with its version and saved revision as
+  shown; refused `changed` as a whole, it keeps nothing and loses
+  nothing. "Throw away the changes" (`show.discard`) is an end, held by
+  `ending()`, and a step of the editor's one undo list (`show.undo`,
+  across every show). Every change asks the lock first.
+- **WP20.3. The timeline is a pure function** (`show/timeline.ts`) of the
+  show, the site's zones and the zoom: rows (Everything, then each zone;
+  a cue sits in its place's zone's row, else Everything), lanes (a cue
+  takes the first lane of its row whose last cue, drawn at least
+  `MIN_W` wide, ends `GAP` before it), names cut to their cue with "…"
+  and left out below `MIN_CHARS` (tipped whole on hover and focus), the
+  ruler's step. Zoom and scroll are view state and send nothing; nothing
+  listens to the wheel.
+- **WP20.4. Every drag is an adapter of the one press** (`show/drags.ts`,
+  decision 29): a cue's middle, ends and slopes and an act's middle and
+  ends (release-only: one drag is one step of the draft's undo), and the
+  playhead's scrub (paced steps to `rehearse at`, the end once). A blur,
+  a lost link or the handle going ends the press: the scrub's unsent
+  steps are retired, the moments already sent stand (the rehearsal stays
+  where the server took it), and a cue's drag sends nothing. Every cue,
+  act and handle is its own control, keyed by its draft and its id, and
+  makes its own sender (decision 31); a press that adds, takes out or
+  undoes members ends every press first.
+- **WP20.5. One clock** (`show/playhead.ts`): the playhead is the
+  server's rehearsal clock (`at`, `since`, `rate`) carried on with the
+  server's time as this screen estimates it; both pictures draw this
+  screen's own frames, which the server draws by that clock.
+- **WP20.6. The editor's keys** (`studio/keys.ts`, `SHOW_TABLE`, one
+  dispatcher `show/useShowKeys.ts`): Space plays and pauses from the
+  timeline, the playhead, a handle, the house or nothing; Ctrl Z is the
+  editor's undo (`show.undo`), never the house's; Delete takes out a cue
+  only from that cue; the arrows move the cue, handle, act or playhead
+  the keyboard is on (Shift ten seconds, Alt a tenth); Escape lets go,
+  then backs out of a show inside a show; Enter opens a chosen show
+  inside the show; Ctrl Enter does nothing. No key puts anything on.
+  The top bar's Undo is the editor's there (`studio/editorSlot.ts`).
+  A held key's sequence is the kit's rule (`kit/heldKey.ts`,
+  `listenHeld`: over on any focus movement); the dispatcher listens after
+  it on the document's capture and keeps no record of its own.
+- **WP20.7. Save never gets ahead of this screen's own work** (review 2,
+  M1; `show/send.ts`, `useEditsUnsettled`; `show/closure.ts`,
+  `saveHeld`): every edit this screen sends is counted until its answer
+  comes, and every edit sender says whether it is idle. Save and Save as
+  a new show wait while either is so, or while a drag is held in the
+  editor (asked at the press), saying why once; at the press they name
+  the closure as last drawn. Nothing is queued to save later.
+- **WP20.8. A show's address is its id** (review 2, M2;
+  `show/route.ts`, `showPath`): `/shows/{id}` for a saved show and
+  `/shows/:new` for the creation slot, which no saved id can be (an id
+  begins with a letter or a digit), so a show saved as "New" opens as
+  itself. Every link to the editor goes through `showPath`.
+- **WP20.9. The opened show, or that it is gone** (review 2, S4;
+  `closure.ts`, `openedOf`): a root the screen has no view of holds Save
+  and Put on and says so; it is never the show in view in its place.
+  "The show around" is the row the opened cue plays in (`around.ts`,
+  `inRowOf`), and where that block is shorter than the show inside, the
+  inner timeline marks where the show around moves on (`movesOnOf`), the
+  cues after it quiet (S5). A cue's button is at least `HIT_W` (24 px),
+  reaching out evenly around a cue drawn narrower, and a row's lanes are
+  laid out by those reaches (S2). The trail is measured again on the
+  window's resize and a change of the text's size (S1).
 - **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
   `place`): a row and a place can be chosen together (the design's "A row
   and a place can be chosen together"), so they no longer share
@@ -5842,6 +5929,21 @@ map and `/api/v1/` unchanged.
   cannot see, and what backs it. **A full run
   (`GLOWSTACK_E2E_ALL=1`) is made once when a branch lands**, so a gap in
   the selection delays a failure until then; it does not let one through.
+  **A file that stops working is ended** (`lanes`' watchdog; WP20 review 2,
+  M3 and M4): progress is a completed operation, never output (a test
+  taken up or finished, through the reporter; a checkpoint a test wrote,
+  `ui/e2e/progress.mjs`: each bounded wait met, through the harness's
+  `within`, each page loaded, through `goto`, each screen the sweep
+  measured). A file with none for `STALL_MS` (five minutes) is ended and
+  fails, naming the tests in flight and the last checkpoint; each run
+  prints each file's longest gap between operations against it. Every
+  process of a file carries its lane's token in its environment, so one
+  detached or reparented is still found (`/proc` on Linux): ending a file
+  is SIGTERM, then SIGKILL after `GRACE_MS`, awaited, and the lane takes
+  its next file only once none is alive. A browser case's every wait is
+  bounded and names what it waited for (`within`; a process's exit,
+  `ended`; `paused`'s retries, `PAUSE_TRIES`): the watchdog is the last
+  line, not the cure.
   Its inputs are recorded when
   it passes: the files its processes loaded, read or ran, the Go programs
   it started (as their sources), the app's sources its pages ran or

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFeed } from './feed.ts';
+import { createFeed, takes } from './feed.ts';
 import type { Frame } from './frames.ts';
 import type { Watch } from './socket.ts';
 import type { WatchingMessage } from './types.gen.ts';
@@ -65,4 +65,39 @@ test("a picture of a try-on asks for this screen's own frames, and can show the 
   off();
   f.want(20, () => {});
   assert.equal(sent.at(-1)?.frames?.show, 'house');
+});
+
+test('decision 32: a picture of a show\'s rehearsal asks for it by name, and takes only frames of that show\'s rehearsal', () => {
+  const f = createFeed();
+  const sent: Watch[] = [];
+  f.attach((w) => sent.push(w));
+  const got: number[] = [];
+  const off = f.want(20, (fr) => got.push(fr.seq), { rehearsal: 'almanac' });
+  assert.deepEqual(sent.at(-1)?.frames, { fps: 20, show: 'rehearsal', of: 'almanac', areas: null });
+  // Frames of the house (before the server's answer), or of another show's rehearsal, are not this picture's.
+  f.watching(watching);
+  f.frame(frame(1));
+  f.watching({ ...watching, show: 'rehearsal', of: 'night-market' });
+  f.frame(frame(2));
+  f.watching({ ...watching, show: 'rehearsal', of: 'almanac' });
+  f.frame(frame(3));
+  assert.deepEqual(got, [3]);
+  // The house's picture (the studio's) never takes a rehearsal's frame.
+  const house: number[] = [];
+  const h = f.want(20, (fr) => house.push(fr.seq));
+  f.frame(frame(4));
+  assert.deepEqual(house, [], 'a rehearsal frame is no house frame');
+  h();
+  off();
+  assert.deepEqual(sent.at(-1)?.frames, null);
+  for (const [show, w, want] of [
+    [{ rehearsal: 'a' }, { ...watching, show: 'rehearsal', of: 'a' }, true],
+    [{ rehearsal: 'a' }, { ...watching, show: 'rehearsal', of: 'b' }, false],
+    [{ rehearsal: 'a' }, { ...watching, show: 'mine' }, false],
+    ['mine', { ...watching, show: 'house' }, true],
+    ['house', { ...watching, show: 'mine' }, true],
+    ['house', { ...watching, show: 'rehearsal', of: 'a' }, false],
+  ] as const) {
+    assert.equal(takes(show, w as WatchingMessage), want, JSON.stringify([show, w.show, 'of' in w ? w.of : '']));
+  }
 });
