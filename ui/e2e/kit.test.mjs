@@ -1873,6 +1873,13 @@ describe('the controls kit', () => {
         await within(page, 'its first line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
       };
       const closed = () => within(page, 'the menu closed', menu.waitFor({ state: 'detached' }));
+      // The menu's guard, as committed: inertness takes effect at the commit (decision 34), so a key is sent only once the
+      // guard says what the case needs (K2f review 1, M1: an Enter before the disabled render commits rightly acts).
+      const guard = part.locator(':scope > [data-guard]');
+      const inertNow = (on) => within(page, on ? "the menu's guard committed inert" : "the menu's guard committed able", page.waitForFunction((on) => {
+        const g = document.querySelector('[data-k2f-menu] > [data-guard]');
+        return !!g && g.hasAttribute('data-inert') === on;
+      }, on));
       // A task the page runs after the key's whole dispatch: what it did by then is all it did.
       const settled = () => page.evaluate(() => new Promise((ok) => setTimeout(ok, 50)));
 
@@ -1935,13 +1942,15 @@ describe('the controls kit', () => {
       assert.deepEqual(await ran(), [], 'a click after a stopped key, while it is held, and a script click with no key: refused');
       assert.equal(await menu.count(), 1, 'and the menu is still open');
 
-      // Unavailable while open: its lines' keys do nothing.
+      // Unavailable while open: its lines' keys do nothing, once the menu's guard has committed it inert.
       await page.evaluate(() => window.__k2fOff(true));
+      await inertNow(true);
       await line(/First action/).focus();
       await page.keyboard.press('Enter');
       await settled();
       assert.deepEqual(await ran(), [], 'an unavailable menu');
       await page.evaluate(() => window.__k2fOff(false));
+      await inertNow(false);
       await page.keyboard.press('Escape');
       await closed();
 
@@ -1953,7 +1962,14 @@ describe('the controls kit', () => {
       await within(page, 'a line focused', page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem'));
       await page.keyboard.down('Enter'); // a repeat, on the line
       await page.keyboard.down('Enter');
+      // Drawn again: the old instance's guard gone from the page, a new one there, before the next repeat.
+      const old = await guard.elementHandle();
       await page.evaluate(() => window.__k2fRemount());
+      await within(page, 'the old menu gone and a new one drawn', page.waitForFunction((was) => {
+        const now = document.querySelector('[data-k2f-menu] > [data-guard]');
+        return !was.isConnected && !!now && now !== was;
+      }, old));
+      await old.dispose();
       await page.keyboard.down('Enter'); // a repeat, after the menu is drawn again
       await page.keyboard.up('Enter');
       await settled();

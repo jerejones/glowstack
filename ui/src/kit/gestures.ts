@@ -71,6 +71,14 @@ export interface Gesture {
   readonly primary?: boolean;
 }
 
+/** What keyFor reads of a key's down event (a KeyboardEvent's). */
+export interface KeyDownEvent {
+  readonly key?: string;
+  readonly repeat?: boolean;
+  readonly isTrusted?: boolean;
+  readonly eventPhase?: number;
+}
+
 /** A click not yet matched to its pointer sequence: no permit, until a control matches it. */
 export const UNMATCHED: Gesture = { n: Infinity, kind: 'unmatched' };
 
@@ -101,13 +109,16 @@ export interface Gestures {
   pointerDown(pointerId: number, button: number): void;
   pointerMove(pointerId: number): void;
   pointerLift(pointerId: number): void;
-  keyDown(key: string, repeat: boolean): void;
+  /** A key went down (ev: the event itself, which keyFor answers for; a unit test may pass none). */
+  keyDown(key: string, repeat: boolean, ev?: object): void;
   keyUp(key: string): void;
   /**
-   * keyOf is the gesture a key's latest down began (its repeats are the same), whatever else ran since: a click a
+   * keyFor is the gesture of the key down being dispatched now, given that event: only the latest down of its key,
+   * trusted (a person's), not a repeat, and still in its dispatch (eventPhase not NONE). Anything else is no
+   * gesture: a key's name is no authority, nor an old event kept, nor a later one (K2f review 1, N1). A click a
    * listener made inside that down's dispatch changes current, never this (K2f).
    */
-  keyOf(key: string): Gesture | null;
+  keyFor(ev: KeyDownEvent): Gesture | null;
   /** Focus entered a text field. */
   focusText(): void;
   click(trusted: boolean, detail: number): void;
@@ -141,6 +152,7 @@ export function createGestures(): Gestures {
   const pressed = new Set<Gesture>(); // pointer gestures not yet lifted
   const voided = new WeakSet<Gesture>(); // pointer gestures a blur or a system cancel ended: no permit, ever
   const keys = new Map<string, Gesture>(); // each key's latest gesture
+  const downs = new Map<string, object>(); // each key's latest down event (keyFor's: that event alone, in its dispatch)
   let lastKey: { g: Gesture; key: string; up: boolean } | null = null;
   let current: Gesture | null = null;
 
@@ -200,14 +212,17 @@ export function createGestures(): Gestures {
     blur() {
       for (const g of pressed) voided.add(g);
     },
-    keyDown(key, repeat) {
+    keyDown(key, repeat, ev) {
+      if (ev) downs.set(key, ev);
+      else downs.delete(key);
       let g = keys.get(key);
       if (!repeat || !g) keys.set(key, (g = begin('key')));
       current = g;
       lastKey = { g, key, up: false };
     },
-    keyOf(key) {
-      return keys.get(key) ?? null;
+    keyFor(ev) {
+      if (!ev.isTrusted || ev.repeat || !ev.eventPhase || ev.key === undefined || downs.get(ev.key) !== ev) return null;
+      return keys.get(ev.key) ?? null;
     },
     keyUp(key) {
       const g = keys.get(key) ?? begin('key');
@@ -296,7 +311,7 @@ export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: E
   const move = (e: Event) => g.pointerMove(f(e).pointerId ?? 0);
   const lift = (e: Event) => g.pointerLift(f(e).pointerId ?? 0);
   const cancel = (e: Event) => g.pointerCancel(f(e).pointerId ?? 0);
-  const keyDown = (e: Event) => g.keyDown(f(e).key ?? '', f(e).repeat ?? false);
+  const keyDown = (e: Event) => g.keyDown(f(e).key ?? '', f(e).repeat ?? false, e);
   const keyUp = (e: Event) => g.keyUp(f(e).key ?? '');
   const focusIn = (e: Event) => {
     if (textField(e.target)) g.focusText();

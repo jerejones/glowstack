@@ -78,7 +78,7 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
     const a = m.items.find((x) => x.action.id === id)?.action;
     if (!a || a.disabled || line.getAttribute('aria-disabled') === 'true') return;
     setOpen(false);
-    keyAct(e.key, 'action', a.id); // the key's own gesture, kept at its down: a listener's click inside it changes nothing
+    keyAct(e, 'action', a.id); // the key's own down, given as its event: a listener's click inside it changes nothing
   };
   return (
     <Guarded guard={guard}>
