@@ -48,6 +48,9 @@ export const SHOW_WORDS = {
   aroundIn: (row: string, show: string) => `${row}, in ${show}`,
   movesOnAt: (at: string) => `Moves on at ${at}`,
   movesOnLine: 'Where the show around moves on',
+  /** A cue's own brightness (WP20b). */
+  brightness: 'Brightness',
+  cueBrightness: (name: string) => `Brightness of ${name}`,
   rootGone: (name: string) => `${name}, the show you opened, is not in the library any more, so there is nothing here to save or put on. Go back to Looks to open a show.`,
   saveFirst: 'Save it first: the house plays the show as saved.',
   saveFirstNamed: (names: string) => `Save ${names} first: the house plays the show as saved.`,
