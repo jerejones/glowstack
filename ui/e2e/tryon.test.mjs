@@ -964,13 +964,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         const whole = await page.evaluate(() => document.activeElement?.querySelector('[data-cut]')?.getAttribute('data-cut'));
         assert.ok(whole, `${w} px: a cut name took the keyboard`);
         const cutName = page.locator(`[data-stack] [data-cut="${whole}"]`);
-        assert.ok(/…$/.test(await cutName.innerText()), 'drawn cut');
+        assert.ok(/…/.test(await cutName.innerText()), 'drawn cut (its start, and its last word when that fits: FX2, S12)');
         assert.equal(await page.getByRole('tooltip').innerText(), whole, `${w} px: the whole name above it, on focus`);
         assert.ok(await page.getByRole('tooltip').isVisible());
         const button = page.locator('[data-stack-names] button:focus');
         assert.equal(await button.getAttribute('aria-label'), whole, 'its words for assistive technology are the whole name');
         assert.equal(await button.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
         await page.keyboard.press('Shift+Tab');
+        await page.getByRole('tooltip').waitFor({ state: 'detached' });
+        // S35 (FX2): and under the pointer.
+        await cutName.hover();
+        await within(page, `${w} px: the whole name under the pointer`, page.getByRole('tooltip').filter({ hasText: whole }).waitFor());
+        await page.mouse.move(1, 1);
         await page.getByRole('tooltip').waitFor({ state: 'detached' });
       }
       await page.setViewportSize({ width: 1440, height: 900 });
