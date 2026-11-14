@@ -1,0 +1,150 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
+import {
+  answers, calibrateIt, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+} from './cal.ts';
+import { pointKey, targetOf } from './acts.ts';
+
+const site = { strips: [{ id: 'shed-eave', name: 'Shed eave', first: 100, last: 599 }, { id: 'fence-w7', name: 'Fence w7', first: 600, last: 699 }] } as unknown as Site;
+
+function strip(run: string, name: string, over: Partial<StripProgress> = {}): StripProgress {
+  return {
+    run, name, group: 'left', lights: true, measured: 0, total: 2,
+    corners: [
+      { node: `${run}-a`, number: 1, light: 120, index: 119, source: 'measured' },
+      { node: `${run}-b`, number: 2, light: 300, index: 299, source: 'estimated' },
+    ],
+    end: { end: 'last', light: 500, config: 500, source: 'config' },
+    ...over,
+  };
+}
+
+function session(over: Partial<Session> = {}): Session {
+  return {
+    active: false, lighting: false, side: 0, progress: [], measured: 1, anchors: 4,
+    walk: [{ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-b' }, kind: 'corner', strip: 'shed-eave', name: 'Corner 2', corner: 2 }],
+    left: [], gaps: [{ target: { kind: 'gap', from: 'gate-w', to: 'gate-e' }, name: 'The gap at the gate', length: 1.3, config: 1.3, source: 'config', lights: true }],
+    strips: [strip('shed-eave', 'Shed eave'), strip('fence-w7', 'Fence w7', { group: 'waiting', lights: false })],
+    ...over,
+  } as Session;
+}
+
+test('the warm Start: what it lights, from the address, else the aim, else the walk; it says it lights the real house', () => {
+  const s = session();
+  const cases: [string, Record<string, string>, Session, string, string | null][] = [
+    ['the walk’s next', {}, s, 'Start · lights the real house', null],
+    ['a corner the address names', { strip: 'shed-eave', corner: 'shed-eave-a' }, s, 'Start at Shed eave, corner 1 · lights the real house', null],
+    ['a strip alone: its first corner not measured', { strip: 'shed-eave' }, s, 'Start at Shed eave, corner 2 · lights the real house', null],
+    ['a strip’s end', { strip: 'shed-eave', end: '1' }, s, 'Start at the end of Shed eave · lights the real house', null],
+    ['a gap', { gap: 'gate-w~gate-e' }, s, 'Start at the gap at the gate · lights the real house', null],
+    ['a strip that cannot light', { strip: 'fence-w7' }, s, 'Start at Fence w7, corner 2 · lights the real house', 'It has to light before it can be measured.'],
+    ['the point the session is aimed at', {}, session({ target: { kind: 'anchor', run: 'shed-eave', node: 'shed-eave-a' } }), 'Start at Shed eave, corner 1 · lights the real house', null],
+  ];
+  for (const [what, q, ss, label, cannot] of cases) {
+    const a = startAim(ss, site, { strip: q.strip, corner: q.corner, end: q.end === '1', gap: q.gap });
+    assert.equal(a.label, label, what);
+    assert.equal(a.cannot, cannot, what);
+  }
+  assert.equal(startAim(session({ walk: [] }), site, {}).target, null, 'nothing left: no Start');
+});
+
+test('the Workshop’s Calibrate row has three forms', () => {
+  assert.equal(workshopLine(session(), site), '1 of 4 corners · next: Shed eave');
+  assert.equal(workshopLine(session({ walk: [] }), site), '1 of 4 corners · 1 gap left');
+  assert.equal(workshopLine(session({ walk: [], gaps: [] }), site), 'Everything that can light is measured');
+});
+
+test('which screen: idle until lit, then the point the session is on', () => {
+  const t = (kind: string) => ({ kind, run: 'shed-eave' });
+  assert.equal(screenOf(session()), 'idle');
+  assert.equal(screenOf(session({ target: t('anchor') })), 'idle', 'aimed, not lit');
+  assert.equal(screenOf(session({ lighting: true, target: t('anchor') })), 'corner');
+  assert.equal(screenOf(session({ lighting: true, target: t('end') })), 'end');
+  assert.equal(screenOf(session({ lighting: true, target: t('gap') })), 'gap');
+  assert.equal(screenOf(session({ lighting: true, photo: { scope: 'strip', name: 'x', bright: 0.4, strips: [] } })), 'photo');
+  assert.equal(screenOf(session({ lighting: true })), 'finished');
+});
+
+test('the pad: a press of 10 goes as far as it can, and a button is disabled only at its stop, with the reason', () => {
+  const m = { light: 140, lo: { light: 131, reason: 'Corner 1 is measured at light 130' }, hi: { light: 141, reason: 'Corner 3 is measured at light 142. To move them all, use Measure all 5 again.' } } as unknown as Cursor;
+  const lim = padLimits(m);
+  assert.deepEqual([step(140, 10, lim), step(140, -10, lim), step(140, 1, lim), step(135, -1, lim)], [141, 131, 141, 134]);
+  assert.equal(padReason(135, lim), null, 'between the stops: no reason');
+  assert.equal(padReason(141, lim), 'Corner 3 is measured at light 142. To move them all, use Measure all 5 again.');
+  assert.equal(padReason(131, lim), 'Corner 1 is measured at light 130.', 'a reason ends as a sentence');
+});
+
+test('a strip’s end says what it saves in numbers before the press, and its buttons say what they do', () => {
+  const s = session({ lighting: true, target: { kind: 'end', run: 'shed-eave', end: 'last' }, strip: { run: 'shed-eave', name: 'Shed eave', lights: 720, config_lights: 720 } as Session['strip'] });
+  const e = endSays(s, 712);
+  assert.equal(e.line, 'Saves Shed eave as 712 lights. The 8 past it are left dark, and its estimates are worked out again.');
+  assert.equal(e.noChange, 'No change · it ends at 720');
+  assert.equal(e.config, null);
+  const saved = session({ ...s, strip: { ...s.strip!, lights: 712 }, strips: [strip('shed-eave', 'Shed eave', { end: { end: 'last', light: 712, config: 720, source: 'measured' } })] });
+  const e2 = endSays(saved, 712);
+  assert.deepEqual([e2.noChange, e2.config], ['Keep 712', 'Use the config’s 720 again']);
+});
+
+test('Can’t see it: each answer’s second line says what happens to this corner in its case', () => {
+  const at = (node: string, extra: Partial<Session> = {}) =>
+    session({ lighting: true, target: { kind: 'anchor', run: 'shed-eave', node }, cursors: [{ light: 120, dead: false } as Cursor], strip: { name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as Session['strip'], ...extra });
+  assert.equal(answers(at('shed-eave-b'))[0]!.says, 'Skips this corner. It stays estimated and comes round again.');
+  assert.equal(answers(at('shed-eave-a'))[0]!.says, 'Skips this corner. It keeps its measurement.');
+  assert.match(answers(at('shed-eave-a', { pass: { run: 'shed-eave', name: 'x', corners: [], at: 0, unresolved: [] } }))[0]!.says, /in the pass/);
+  assert.deepEqual(answers(at('shed-eave-a')).map((a) => a.title), ['Something is in the way', 'That light is out', 'The whole strip is dark']);
+  const dead = at('shed-eave-a', { cursors: [{ light: 120, dead: true } as Cursor] });
+  assert.equal(answers(dead)[1]!.title, 'That light works after all', 'on a light recorded as out');
+  assert.equal(answers(dead)[2]!.says, 'Leaves Shed eave. Its 2 corners stay as they are.');
+});
+
+test('the line that says what was done: Undo is plain beside its own step, else it says what it takes back', () => {
+  const own = doneLine(session({ done: { seq: 3, text: 'Light 352 recorded as out', by: 'Phone', at: '', saved: true }, undo: 'Take back: light 352 recorded as out', undo_step: 3 }))!;
+  assert.deepEqual([own.undoWords, own.step], ['Undo', 3]);
+  const other = doneLine(session({ done: { seq: 4, text: 'Calibrate stopped by itself; nothing measured was lost', by: 'Calibration', at: '', saved: false }, undo: 'Take back: light 352 recorded as out', undo_step: 3 }))!;
+  assert.equal(other.undoWords, 'Undo: light 352 recorded as out');
+  assert.equal(doneLine(session())?.undoWords ?? null, null);
+});
+
+test('a gap’s length: the first press goes to the next whole step; feet and inches, or meters', () => {
+  const m = 1.58; // the config's: 5 ft 2 in to the nearest inch
+  assert.equal(feet(m), '5 ft 2 in');
+  const one = gapStep(m, 'ft', 1, false);
+  assert.equal(feet(one), '5 ft 3 in');
+  assert.equal(feet(gapStep(one, 'ft', 1, false)), '5 ft 4 in');
+  assert.equal(feet(gapStep(one, 'ft', 1, true)), '6 ft 3 in', 'a foot');
+  assert.equal(gapStep(1.624, 'm', -1, false), 1.62);
+  assert.equal(gapStep(0.01, 'm', -1, false), 0.01, 'never nothing');
+  assert.deepEqual(readLength('5 ft 4 in', 'ft'), { value: 5 * 0.3048 + 4 * 0.0254 });
+  assert.deepEqual(readLength('1.62 m', 'ft'), { value: 1.62 });
+  assert.ok('error' in readLength('soon', 'm'));
+  assert.ok('error' in readLength('0', 'm'));
+});
+
+test('the last minute’s line', () => {
+  assert.equal(stopsLine(null), null);
+  assert.equal(stopsLine(61), null);
+  assert.equal(stopsLine(39.2), 'Calibrate stops in 40 s');
+});
+
+test('progress by strip: a strip waiting for wiring with no corner is counted with the straight strips', () => {
+  const r = progressRows(session({ strips: [strip('a', 'A'), strip('b', 'B', { group: 'waiting', lights: false, total: 0, corners: [] }), strip('c', 'C', { group: 'measured', measured: 2 })] }));
+  assert.deepEqual([r.left, r.measured, r.waiting, r.straight].map((x) => x.map((p) => p.run)), [['a'], ['c'], [], ['b']]);
+  assert.equal(r.gapsLeft.length, 1);
+});
+
+test('"Calibrate it" on a strip’s card: an address, or why not', () => {
+  assert.deepEqual(calibrateIt({ run: 'shed-eave', group: 'left', total: 2 }), { to: 'workshop/calibrate?strip=shed-eave&from=progress', reason: null });
+  assert.equal(calibrateIt({ run: 'x', group: 'waiting', total: 2 }).reason, 'It has to light before it can be measured.');
+  assert.equal(calibrateIt({ run: 'x', group: 'straight', total: 0 }).reason, 'It is straight: there is no corner to measure.');
+});
+
+test('a point’s key is its subject: read back whole', () => {
+  const t = { kind: 'gap', from: 'gate-w', to: 'gate-e' };
+  assert.deepEqual(targetOf(pointKey(t, 'progress')), { target: t, from: 'progress' });
+  assert.equal(targetOf(pointKey(null)), null);
+});

@@ -2225,6 +2225,9 @@ type CalAim struct {
 // Target, or where the session is aimed, or at the walk's next step.
 type CalStart struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// From is where the screen opened Target from (as CalAim's), so the
+	// session returns there afterwards.
+	From string `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
 	// Expect is what the screen showed at the press (decision 19): when
 	// the session has moved on since, the command is refused "changed".
 	Expect *calibrate.Expect `json:"expect,omitempty"`

@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -79,6 +79,23 @@ export interface CommandArgs {
   'travel.move': TravelMove;
   /** A note for Glowstack that a controller is expected to be off: it switches nothing and sends nothing (E5.5). */
   'controller.mark_off': ControllerMarkOff;
+  /** Calibration (E6, WP17): the one session every screen shares. cal.start is the one command that lights anything. */
+  'cal.aim': CalAim;
+  'cal.start': CalStart;
+  'cal.stop': CalAt;
+  'cal.keep': CalAt;
+  'cal.nudge': CalNudge;
+  'cal.set': CalSet;
+  'cal.side': CalSide;
+  'cal.confirm': CalConfirm;
+  'cal.skip': CalAt;
+  'cal.out': CalOut;
+  'cal.dark': CalAt;
+  'cal.restore': CalRestore;
+  'cal.pass': CalPass;
+  'cal.back': CalAt;
+  'cal.undo': CalAt;
+  'cal.photo': CalPhoto;
 }
 
 export type Outcome =

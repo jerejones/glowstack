@@ -223,6 +223,9 @@ type Expect struct {
 	// Lighting: the screen showed the session lighting (a move of the
 	// ruler from the list).
 	Lighting bool `json:"lighting,omitempty"`
+	// Photo is wall photo mode's scope shown, "strip:shed-eave",
+	// "zone:porch" or "everything:" (a change of its brightness).
+	Photo string `json:"photo,omitempty"`
 }
 
 // expected refuses a call whose screen showed something the session no
@@ -253,6 +256,9 @@ func (m *Manager) expected(e *Expect) error {
 			}
 			return moved(now)
 		}
+	}
+	if e.Photo != "" && (m.photo == nil || m.photo.scope+":"+m.photo.id != e.Photo) {
+		return moved("wall photo mode shows something else now")
 	}
 	if e.Step != 0 {
 		if s := m.lastStep(); s == nil || s.id != e.Step {
@@ -712,7 +718,15 @@ func (m *Manager) state() State {
 // Start lights the session: at target t, or with t nil at the target it
 // is aimed at, or else at the first step of the walk. It is the one call
 // that turns anything on.
-func (o Op) Start(t *Target) (State, error) {
+func (o Op) Start(t *Target) (State, error) { return o.StartFrom(t, "walk") }
+
+// StartFrom is Start, the target counted as opened from from ("walk",
+// "corner" or "progress", AimOptions.From): a screen's start screen, aimed
+// at a corner in progress by strip, returns there afterwards (WP17).
+func (o Op) StartFrom(t *Target, from string) (State, error) {
+	if from == "" {
+		from = "walk"
+	}
 	m := o.m
 	return o.doFree(func() error {
 		if t == nil && m.target == nil {
@@ -734,7 +748,7 @@ func (o Op) Start(t *Target) (State, error) {
 			if err := o.check(); err != nil {
 				return err
 			}
-			m.setTarget(*t, p, o.origin("walk"))
+			m.setTarget(*t, p, o.origin(from))
 		} else if err := o.check(); err != nil {
 			return err
 		}

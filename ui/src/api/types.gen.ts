@@ -412,6 +412,7 @@ export interface CalAim {
 
 export interface CalStart {
   target?: Target;
+  from?: 'walk' | 'corner' | 'progress';
   expect?: Expect;
 }
 
@@ -908,6 +909,7 @@ export interface Expect {
   step?: number;
   idle?: boolean;
   lighting?: boolean;
+  photo?: string;
 }
 
 export interface ShowSaveShown {

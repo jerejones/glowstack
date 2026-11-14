@@ -36,6 +36,7 @@ export function factsOf(el: Element | null): FocusFacts | null {
     contentEditable: h.isContentEditable,
     house: el.tagName === 'CANVAS' && el.closest('[data-house]') !== null,
     view: el.tagName === 'CANVAS' && el.closest('[data-show="view"]') !== null,
+    calibrate: el.tagName === 'CANVAS' && el.closest('[data-calibrate-locator]') !== null,
     // An open menu, popover or dialog: the innermost thing, which has its own keys.
     inMenu: el.closest('[role="menu"], [role="dialog"], [role="alertdialog"], dialog[open], [data-popover]') !== null,
     bar: el.closest('[data-command-bar]') !== null,

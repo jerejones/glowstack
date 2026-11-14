@@ -18,8 +18,9 @@ import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { createTopicWants, topicsFor } from './api/topics.ts';
+import { createHolds } from './api/calibrating.ts';
 import { provideNudge } from './api/retry.ts';
-import { provideTopicWants, workshopTopics } from './api/useTopic.ts';
+import { provideCalibrating, provideTopicWants, workshopTopics } from './api/useTopic.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
@@ -69,11 +70,15 @@ const connection = connect({
 // until a picture of the house asks for them: a screen that draws no house (the dashboard card, Manage
 // looks opened from a link) would otherwise keep the socket's default six topics, with no Undo.
 // The Workshop's topics (health) are added while a screen that shows one is open (api/topics.ts).
+// A screen showing Calibrate says so in the watch (api/calibrating.ts): the server then holds a lit session for it,
+// and stops it when the last such screen leaves. It is not a command.
+const calHolds = createHolds(() => connection.watch({ topics: topicsFor(workshopTopics.names()), frames: feed.asked(), calibrating: calHolds.now() }));
+provideCalibrating(calHolds);
 connection.watch({ topics: null, frames: null });
-feed.attach((w) => connection.watch({ ...w, topics: topicsFor(workshopTopics.names()) }));
+feed.attach((w) => connection.watch({ ...w, topics: topicsFor(workshopTopics.names()), calibrating: calHolds.now() }));
 provideTopicWants(
   createTopicWants(
-    () => connection.watch({ topics: topicsFor(workshopTopics.names()), frames: feed.asked() }),
+    () => connection.watch({ topics: topicsFor(workshopTopics.names()), frames: feed.asked(), calibrating: calHolds.now() }),
     (name) => store.drop(name),
   ),
 );

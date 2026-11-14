@@ -129,7 +129,8 @@ func calCommands() map[string]command {
 			return op.Aim(c.Target, calibrate.AimOptions{From: c.From, IfIdle: c.IfIdle})
 		}),
 		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
-			return op.Start(a.(*CalStart).Target)
+			c := a.(*CalStart)
+			return op.StartFrom(c.Target, c.From)
 		}),
 		"cal.stop": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
 		"cal.keep": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),

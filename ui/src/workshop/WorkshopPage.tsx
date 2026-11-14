@@ -5,8 +5,8 @@
 // The Workshop's desktop pages (Health, Calibrate, Views, Places, Travel
 // paths, Schedule), loaded only when a desktop opens one (lazy, from the
 // desktop shell). Each has the Workshop's pages at the left. The side
-// list links only to pages that are built (plan 3.4): Health (W4) and
-// Views (W2b, Wiring). The others are later packages'; their routes still
+// list links only to pages that are built (plan 3.4): Health (W4),
+// Calibrate (W8) and Views (W2b, Wiring). The others are later packages'; their routes still
 // answer with the placeholder in a Workshop page's shape, and nothing here
 // links to them.
 
@@ -23,10 +23,12 @@ import { cx } from '../styles/cx.ts';
 
 const DeskHealth = lazy(() => import('./DeskHealth.tsx'));
 const DeskView = lazy(() => import('./views/DeskView.tsx'));
+const DeskCalibrate = lazy(() => import('./calibrate/DeskCalibrate.tsx'));
 
 /** The pages that are built, in the Workshop's order. */
 const PAGES: readonly { name: string; to: string; icon: IconName; routes: readonly string[] }[] = [
   { name: 'Health', to: 'workshop', icon: 'pulse', routes: ['workshop', 'health'] },
+  { name: 'Calibrate', to: 'workshop/calibrate', icon: 'ruler', routes: ['calibrate', 'calibrate-strips', 'calibrate-problem', 'calibrate-menu'] },
   { name: 'Views', to: 'workshop/views/wiring', icon: 'view', routes: ['view'] },
 ];
 
@@ -69,6 +71,13 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
           <DeskHealth key={`${match.params.tile ?? ''}?${match.query.row ?? ''}`} title={title} tile={name === 'health' ? tileOf(match.params.tile ?? '') : null} row={match.query.row} />
         </Suspense>
       </div>
+    );
+  }
+  if (name === 'calibrate' || name === 'calibrate-strips' || name === 'calibrate-problem' || name === 'calibrate-menu') {
+    return (
+      <Suspense fallback={<Shape kind="workshop" />}>
+        <DeskCalibrate title="Calibrate" match={match} />
+      </Suspense>
     );
   }
   if (name === 'view' && match.params.view === 'wiring') {

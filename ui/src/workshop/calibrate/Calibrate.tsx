@@ -1,0 +1,318 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Calibrate on the phone (W3a, W3b; p-calibrate and its five problem
+// pictures): one thumb in the dark. A task screen: the header (the X, the
+// strip and which corner, the progress button that opens the menu), the
+// line that says what was just done with its Undo, the locator, where to
+// stand, the instruction, the ruler, the pad, "It's on the corner" and the
+// three buttons for what goes wrong. Every way in is idle: the start
+// screen's warm Start is the first press that lights anything. The session
+// is the server's and every screen's, so another screen shows the same
+// point and its presses move this one on at once.
+//
+// While it lights, the screen keeps the phone awake (a wake lock), and the
+// X stops it (nothing is lit; nothing measured is lost). Leaving, a closed
+// tab, a reload or a lost link stop it too, by the server's doing (the
+// watch says this screen shows Calibrate; api/calibrating.ts).
+
+import { useEffect, type ReactNode } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { closeTo, navigate } from '../../app/router.ts';
+import { Heading } from '../../app/Screens.tsx';
+import { Shape } from '../../app/Shape.tsx';
+import { useSite } from '../../app/useSite.ts';
+import type { Site } from '../../api/types.gen.ts';
+import { Button } from '../../kit/Button.tsx';
+import { Icon } from '../../kit/Icon.tsx';
+import { Subject } from '../../kit/subject.ts';
+import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
+import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { useCal, useNow } from './useCal.ts';
+import styles from './Calibrate.module.css';
+import text from '../../styles/type.module.css';
+import { cx } from '../../styles/cx.ts';
+
+/** The progress button at the top right: the ring, the count of corners and an arrow; it opens Calibrate's menu. */
+function ProgressButton({ s }: { s: Session }) {
+  return (
+    <AriaButton className={cx(styles.progressBtn)} aria-label={`${progressCount(s)} corners measured. Calibrate’s menu`} aria-haspopup="dialog" data-progress-button onPress={() => navigate('workshop/calibrate/menu')}>
+      <Ring measured={s.measured} of={s.anchors} />
+      <span className={cx(text.h, text.num)}>{progressCount(s)}</span>
+      <Icon name="down" size={18} />
+    </AriaButton>
+  );
+}
+
+/** The header: the X (lighting: stop; idle: close), the strip and which corner, and the progress button. */
+function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: string; sub?: string }) {
+  const acts = useSessionActs();
+  const stop = useOutcome();
+  const h = header(s, site);
+  const lit = s.lighting || !!s.photo;
+  return (
+    <header className={styles.head}>
+      <AriaButton
+        className={cx(styles.x)}
+        aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
+        isPending={stop.busy}
+        data-x={lit ? 'stop' : 'close'}
+        onPress={() => (lit ? stop.run(acts.stop()) : closeTo('workshop'))}
+      >
+        <Icon name="x" />
+      </AriaButton>
+      <div className={styles.headWords}>
+        <Heading className={cx(text.h, styles.title)}>{title ?? h.title}</Heading>
+        {(sub ?? h.sub) && <p className={cx(text.b, styles.sub)}>{sub ?? h.sub}</p>}
+      </div>
+      <ProgressButton s={s} />
+      {stop.error && (
+        <p className={cx(text.m, styles.error, styles.headError)} role="alert">
+          {stop.error}
+        </p>
+      )}
+    </header>
+  );
+}
+
+/** useWakeLock keeps the phone's screen on while the session lights (where the browser allows it; it never lights or sends anything). */
+function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const nav = navigator as Navigator & { wakeLock?: { request(kind: 'screen'): Promise<{ release(): Promise<void> }> } };
+    if (!nav.wakeLock) return;
+    let lock: { release(): Promise<void> } | null = null;
+    let gone = false;
+    const take = () =>
+      nav.wakeLock!.request('screen').then(
+        (l) => {
+          if (gone) void l.release();
+          else lock = l;
+        },
+        () => {},
+      );
+    void take();
+    const shown = () => document.visibilityState === 'visible' && !gone && void take();
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', shown);
+      void lock?.release();
+    };
+  }, [on]);
+}
+
+/** The screen's frame: a column the height of the window, the locator giving way first. */
+function Frame({ children, kind }: { children: ReactNode; kind: string }) {
+  return (
+    <div className={styles.screen} data-calibrate={kind}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The start screen: how many corners and gaps are left, where the walk
+ * starts (or what the address aims at), "Nothing is lit yet", and the warm
+ * Start, the one press that lights the house at all.
+ */
+function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site | null; practice: boolean; query: Readonly<Record<string, string>>; now: number }) {
+  const aim = startAim(s, site, askedOf(query));
+  return (
+    <Frame kind="idle">
+      <Head s={s} site={site} title={SAY.title} sub="" />
+      <DoneLine s={s} now={now} shell="phone" />
+      <Locator s={aimed(s, aim.target)} practice={practice} site={site} shell="phone" light={null} />
+      <div className={styles.body}>
+        <p className={cx(text.b, styles.stand)} data-idle-line>
+          <strong className={styles.standLead}>{SAY.nothingLit}</strong> <span className={styles.standRest}>{leftLine(s)}.</span>
+        </p>
+        {aim.target ? (
+          <>
+            <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${aim.what}.` : ''}</p>
+            <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
+              <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" />
+            </Subject>
+          </>
+        ) : (
+          <p className={cx(text.h, styles.finished)} data-finished>
+            {leftLine(s)}
+          </p>
+        )}
+        <Button tone="quiet" size="lg" block className={cx(styles.big)} onPress={() => navigate('workshop/calibrate/strips')}>
+          {SAY.progress}
+        </Button>
+      </div>
+    </Frame>
+  );
+}
+
+/** The session as the start screen's locator shows it: the strip it would start on chosen. */
+function aimed(s: Session, t: Session['target'] | null): Session {
+  return t ? { ...s, target: t } : s;
+}
+
+/** The warm Start: "Start · lights the real house". Under the aimed point's subject; it names the session idle as shown. */
+export function StartButton({ label, cannot, practice, shell }: { label: string; cannot: string | null; practice: boolean; shell: 'phone' | 'desktop' }) {
+  const acts = useCalActs();
+  const { busy, error, run } = useOutcome();
+  return (
+    <Button tone="primary" size="lg" block className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={cannot} busy={busy} error={error} data-start onPress={() => run(acts.start())}>
+      {practice ? label.replace('lights the real house', 'practice: the real lights are not connected') : label}
+    </Button>
+  );
+}
+
+/** The walk's point: a corner (W3a), a strip's end, a gap (W3b). Under the point's subject: another point is another instance. */
+function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null; practice: boolean; now: number }) {
+  const screen = screenOf(s);
+  const back = (s.origin ?? 'walk') as From;
+  return (
+    <Frame kind={screen}>
+      <Head s={s} site={site} />
+      <Subject kind="cal" id={pointKey(s.target, back)}>
+        <DoneLine s={s} now={now} shell="phone" />
+        <Locator s={s} practice={practice} site={site} shell="phone" light={mark(s)?.light ?? null} />
+        <div className={styles.body}>
+          <Stand s={s} site={site} />
+          {screen === 'gap' && s.gap ? (
+            <GapControls key={`${s.gap.length}`} s={s} shell="phone" />
+          ) : mark(s) ? (
+            <PointControls s={s} practice={practice} shell="phone" problems={<Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />} />
+          ) : null}
+        </div>
+      </Subject>
+    </Frame>
+  );
+}
+
+/** Wall photo mode (p-calibrate-wall): the house lit in blocks, its scope, its brightness and its strips. */
+function PhotoScreen({ s, site, practice }: { s: Session; site: Site | null; practice: boolean }) {
+  const acts = useSessionActs();
+  const off = useOutcome();
+  return (
+    <Frame kind="photo">
+      <header className={styles.head}>
+        <AriaButton className={cx(styles.x)} aria-label="Turn the blocks off" isPending={off.busy} onPress={() => off.run(acts.photoOff())}>
+          <Icon name="down" />
+        </AriaButton>
+        <div className={styles.headWords}>
+          <Heading className={cx(text.h, styles.title)}>Wall photo</Heading>
+          <p className={cx(text.b, styles.sub)}>Blocks of 100 lights</p>
+        </div>
+      </header>
+      <Locator s={s} practice={practice} site={site} shell="phone" light={null} />
+      <div className={styles.body}>
+        <Photo s={s} site={site} shell="phone" onOff={() => {}} />
+      </div>
+    </Frame>
+  );
+}
+
+/** Calibrate (workshop/calibrate): the start screen while idle, else the point the session is on, or wall photo mode. */
+export function CalibrateScreen({ query }: { query: Readonly<Record<string, string>> }) {
+  const { s, practice } = useCal();
+  const site = useSite();
+  const lit = !!s && (s.lighting || !!s.photo);
+  useWakeLock(lit);
+  const now = useNow(!!s?.stops_at);
+  if (!s) return <Shape kind="picture" />;
+  const screen = screenOf(s);
+  if (screen === 'photo') return <PhotoScreen s={s} site={site} practice={practice} />;
+  if (screen === 'idle' || screen === 'finished') return <StartScreen s={s} site={site} practice={practice} query={query} now={now} />;
+  return <PointScreen s={s} site={site} practice={practice} now={now} />;
+}
+
+/** Progress by strip (p-calibrate-runs): a task screen over Calibrate. */
+export function CalibrateStrips() {
+  const { s, practice } = useCal();
+  const site = useSite();
+  if (!s) return <Shape kind="list" />;
+  return (
+    <div className={styles.listScreen} data-calibrate="strips">
+      <header className={styles.head}>
+        <AriaButton className={cx(styles.x)} aria-label="Back to Calibrate" onPress={() => closeTo('workshop/calibrate')}>
+          <Icon name="down" />
+        </AriaButton>
+        <div className={styles.headWords}>
+          <Heading className={cx(text.h, styles.title)}>{SAY.progress}</Heading>
+        </div>
+      </header>
+      <Progress
+        s={s}
+        site={site}
+        practice={practice}
+        shell="phone"
+        onPoint={(key, lighting) => {
+          if (lighting) {
+            closeTo('workshop/calibrate');
+            return;
+          }
+          const p = targetOf(key);
+          if (!p) return;
+          const t = p.target;
+          navigate(pathFor({ strip: t.run, corner: t.node, end: t.kind === 'end', gap: t.kind === 'gap' ? `${t.from}~${t.to}` : undefined, from: 'progress' }));
+        }}
+      />
+    </div>
+  );
+}
+
+/** "Can't see it" (p-calibrate-problem): a sheet of three answers over the corner; tapping one does it, and the sheet closes on its answer. */
+export function CalibrateProblem({ close }: { close: () => void }) {
+  const { s } = useCal();
+  const site = useSite();
+  if (!s) return <Shape kind="list" />;
+  if (!s.lighting || s.target?.kind !== 'anchor' || !mark(s)) {
+    return <p className={cx(text.b, styles.says, styles.sheetBody)}>{s.lighting ? 'Calibrate is not on a corner now.' : 'Calibrate is not lit now: start it first.'}</p>;
+  }
+  const h = header(s, site);
+  return (
+    <Subject kind="cal" id={pointKey(s.target, (s.origin ?? 'walk') as From)}>
+      <div className={styles.sheetBody}>
+        <p className={cx(text.b, styles.sheetSub)}>
+          {h.title} · {h.sub.toLowerCase()}
+        </p>
+        <Answers s={s} shell="phone" onDone={close} />
+      </div>
+    </Subject>
+  );
+}
+
+/** Calibrate's menu: progress by strip, and wall photo mode (which lights blocks: only while Calibrate lights). */
+export function CalibrateMenu({ close }: { close: () => void }) {
+  const { s, practice } = useCal();
+  const site = useSite();
+  const acts = useSessionActs();
+  const photo = useOutcome();
+  if (!s) return <Shape kind="list" />;
+  const c = counts(s);
+  const run = s.strip?.run ?? s.target?.run ?? '';
+  const zone = site?.strips?.find((x) => x.id === run)?.zone ?? '';
+  return (
+    <div className={cx(styles.menu, styles.sheetBody)}>
+      <p className={cx(text.b, styles.sheetSub)}>
+        {progressCount(s)} corners · {c.gapsLeft === 1 ? '1 gap' : `${c.gapsLeft} gaps`} left
+      </p>
+      <WarmLine s={s} practice={practice} site={site} where="list" />
+      <Button tone="gray" size="lg" block className={cx(styles.big)} trail="right" onPress={() => navigate('workshop/calibrate/strips', { replace: true })}>
+        {SAY.progress}
+      </Button>
+      <Button
+        tone="gray"
+        size="lg"
+        block
+        className={cx(styles.big)}
+        changesLights
+        disabled={!s.lighting ? SAY.photoIdle : !run ? 'Wall photo mode starts on the strip being measured.' : null}
+        busy={photo.busy}
+        error={photo.error}
+        onPress={() => photo.run(acts.photo('strip', run, zone), (o) => o.kind === 'done' && close())}
+      >
+        {SAY.photo}
+      </Button>
+    </div>
+  );
+}

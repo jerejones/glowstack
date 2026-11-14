@@ -123,6 +123,8 @@ export interface ConnectOptions {
 export interface Watch {
   topics: (keyof AllTopics)[] | null;
   frames: FrameWatch | null;
+  /** The screen shows Calibrate (api/calibrating.ts): it holds a lit session; left out, it does not. */
+  calibrating?: boolean;
 }
 
 export interface Connection {
@@ -247,7 +249,7 @@ export function connect(o: ConnectOptions): Connection {
   };
 
   const sendWatch = () => {
-    if (ws && ready && watch) ws.send(JSON.stringify({ type: 'watch', topics: watch.topics ?? ALL_TOPICS, frames: watch.frames }));
+    if (ws && ready && watch) ws.send(JSON.stringify({ type: 'watch', topics: watch.topics ?? ALL_TOPICS, frames: watch.frames, calibrating: watch.calibrating ?? false }));
   };
 
   // ping asks the hub, numbered, and remembers when.

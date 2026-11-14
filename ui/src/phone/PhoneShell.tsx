@@ -58,6 +58,10 @@ const WhyScreen = later(() => import('./Why.tsx').then((m) => m.WhyScreen), NotL
 const Workshop = later(() => import('../workshop/Workshop.tsx').then((m) => m.Workshop), NotLoaded);
 const HealthDetail = later(() => import('../workshop/HealthDetail.tsx').then((m) => m.HealthDetail), NotLoaded);
 const PhoneWiring = later(() => import('../workshop/views/PhoneWiring.tsx').then((m) => m.PhoneWiring), NotLoaded);
+const CalibrateScreen = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateScreen), NotLoaded);
+const CalibrateStrips = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateStrips), NotLoaded);
+const CalibrateProblem = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateProblem), NotLoaded);
+const CalibrateMenu = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateMenu), NotLoaded);
 const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
 // A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
@@ -191,6 +195,25 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
+        if (under?.route.name === 'calibrate') {
+          // A sheet over Calibrate (Can't see it, the menu): the walk stays under it, with no tab bar.
+          tabs = false;
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <CalibrateScreen query={{}} />
+            </Suspense>
+          );
+          sheet = (
+            <Suspense fallback={<Waiting />}>
+              <Sheet title={page.heading} onClose={close} big>
+                <Suspense fallback={<Shape kind="list" />}>
+                  {m.route.name === 'calibrate-problem' ? <CalibrateProblem close={close} /> : <CalibrateMenu close={close} />}
+                </Suspense>
+              </Sheet>
+            </Suspense>
+          );
+          break;
+        }
         if (under?.route.name === 'look') {
           // A sheet over Adjust (Stays on): Adjust stays under it, with no tab bar.
           tabs = false;
@@ -285,6 +308,22 @@ export function PhoneShell({ loc }: { loc: Location }) {
                   </Subject>
                 )}
               </TryItem>
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'calibrate') {
+          screen = (
+            <Suspense fallback={<Shape kind="picture" />}>
+              <CalibrateScreen query={m.query} />
+            </Suspense>
+          );
+          break;
+        }
+        if (m.route.name === 'calibrate-strips') {
+          screen = (
+            <Suspense fallback={<Shape kind="list" />}>
+              <CalibrateStrips />
             </Suspense>
           );
           break;
