@@ -1369,12 +1369,14 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.clock.runFor(100); // the pacer's gap: the typed reading's step goes
           await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
           const n = sent.length;
-          const undoWas = await page.evaluate(() => JSON.stringify(window.glowstack.mine()?.undo ?? null));
+          // The Dim's answer is outstanding: the bar's button is busy with it.
+          const busyBefore = await page.locator('[data-command-panel] [data-bar-button] button[data-pending]').count();
           await dim.release();
-          return { n, undoWas };
+          return { n, busyBefore };
         }, { live: true });
-        // The Dim's answer taken: the state that settles it names its step for Undo.
-        await page.waitForFunction((was) => JSON.stringify(window.glowstack.mine()?.undo ?? null) !== was, atRelease.undoWas);
+        assert.equal(atRelease.busyBefore, 1, 'the Dim\'s answer outstanding');
+        // The Dim's answer taken: its callback has run (it ends the busy mark, whichever opening is open).
+        await page.waitForFunction(() => !document.querySelector('[data-command-panel] [data-bar-button] button[data-pending]'));
         await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
         assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'hearth glow on porch', 'the new opening\'s text stays');
         assert.equal(await page.locator('[data-command-panel]').count(), 1, 'the new opening stays open');
