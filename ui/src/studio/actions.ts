@@ -73,7 +73,7 @@ export function dropBarLook(): void {
 
 /**
  * takeOff takes a look off the house (D3a): everywhere, or from one place, a zone or a group ("Take off here", "Take
- * off on Street": the server takes it off every place of it the look is on). One completed press: Delete on the
+ * off on Shed": the server takes it off every place of it the look is on). One completed press: Delete on the
  * look's own chosen row, or an item of its menu. A house command, not private work: it is not held by the
  * try-on's lock, and an edit of the look waiting here keeps what it changes (the server's, decision 28's edit).
  */

@@ -952,7 +952,7 @@ func (u *ui) itemText(it undoItem) string {
 	case it.after != nil:
 		l := it.restored(*it.after)
 		if _, moved := it.fields["place"]; moved {
-			// A take-off from part of its place names the part it came off (FX1, D38): "back on Office",
+			// A take-off from part of its place names the part it came off (FX1, D38): "back on Shed",
 			// not the whole place it is on again.
 			var off []string
 			for _, e := range it.after.Except {
