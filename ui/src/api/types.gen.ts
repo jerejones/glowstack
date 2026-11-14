@@ -257,7 +257,8 @@ export interface TryOnLookSet {
 }
 
 export interface TryOnChange {
-  item: string;
+  item?: string;
+  edit?: string;
   look?: string;
   pattern?: string;
   settings?: Record<string, unknown>;

@@ -582,3 +582,74 @@ export async function socketSwitch(ctx) {
     up: () => { isUp = true; },
   };
 }
+
+/**
+ * holdAnswer holds the answers to this page's requests matching pattern
+ * (decision 28, item 5; review 4 of WP8, M2): each request goes on at once
+ * (route.fetch), so whatever answers it (the server, an asset) has it as
+ * the page sent it, and its answer reaches the page only on release(). A
+ * held request is never sent late: a command's freshness stamp is checked
+ * by the server when the page pressed it, not when a test let it go. times
+ * is how many requests it takes (1), 0 for every one until stop().
+ * Resolves to { arrived, release, stop }: arrived resolves as the first is
+ * fetched; release() answers every one held and resolves once they are
+ * answered.
+ */
+export async function holdAnswer(page, pattern, { times = 1 } = {}) {
+  return intercept(page, pattern, { hold: true }, times);
+}
+
+/**
+ * commandAnswer is the one way a test holds or fakes a command's answer
+ * (ui/tools/holds.test.ts holds every test file to it). name is a command
+ * ("tryon.change"); form is one of:
+ *   { hold: true }                  the server does it at once; its answer reaches the page on release()
+ *   { refuse: { code, text, fix? }, hold? }
+ *                                   the server never sees it; the page is answered 409 with that, at once
+ *                                   or (hold) on release()
+ *   { lost: true }                  the server does it; the page's request fails: an answer that never arrives
+ *   { unsent: true }                the request fails before the server sees it
+ * Resolves to { arrived, release, stop }, as holdAnswer's.
+ */
+export async function commandAnswer(page, name, form, { times = 1 } = {}) {
+  return intercept(page, new RegExp(`/api/ui/v1/do/${name.replace(/\./g, '\\.')}$`), form, times);
+}
+
+async function intercept(page, pattern, form, times) {
+  let first;
+  const arrived = new Promise((ok) => (first = ok));
+  const held = [];
+  let releasing = null;
+  const handler = async (route) => {
+    if (form.unsent) {
+      first();
+      await route.abort('failed');
+      return;
+    }
+    if (form.refuse && !form.hold) {
+      first();
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: form.refuse }) });
+      return;
+    }
+    // Fetched at once (a refusal is the server's never-seen request: nothing fetched).
+    const response = form.refuse ? null : await route.fetch();
+    first();
+    if (form.lost) {
+      await route.abort('failed');
+      return;
+    }
+    const answer = () =>
+      response ? route.fulfill({ response }) : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: form.refuse }) });
+    if (releasing) await answer();
+    else held.push(answer);
+  };
+  await page.route(pattern, handler, times ? { times } : undefined);
+  return {
+    arrived,
+    async release() {
+      releasing = true;
+      for (const a of held.splice(0)) await a();
+    },
+    stop: () => page.unroute(pattern, handler),
+  };
+}

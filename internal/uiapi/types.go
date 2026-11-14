@@ -1643,7 +1643,12 @@ type TryOnLookSet struct {
 // its place and lifetime and dropping its settings; a try-on of a change
 // to a look on the house cannot swap. Add puts it on one more place.
 type TryOnChange struct {
-	Item     string         `json:"item"`
+	// Item names the look in the try-on to change; or Edit names a look on
+	// the house, and the change is made to this session's edit of it, which
+	// the change makes if there is none (appended, replacing nothing;
+	// decision 28). Exactly one of the two.
+	Item     string         `json:"item,omitempty"`
+	Edit     string         `json:"edit,omitempty"`
 	Look     string         `json:"look,omitempty"`
 	Pattern  string         `json:"pattern,omitempty"`
 	Settings map[string]any `json:"settings,omitempty"`

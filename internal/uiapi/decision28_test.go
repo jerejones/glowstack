@@ -1,0 +1,278 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
+)
+
+// Decision 28: at the desk the first change makes the edit. tryon.change
+// {edit: L} changes this session's edit of L, making it (appended,
+// replacing nothing) if there is none; a change pressed before a Discard,
+// a Put on, a replacing start or the edit's drop makes nothing when it
+// arrives after (the seq marks). Each test sends requests whose seqs are
+// fixed when they are made (sc.req), in the order the test chooses, on the
+// manual clock: the orders the browser cannot make without holding a
+// command the server has not seen.
+
+// d28 is a manual rig with two looks on the house (a, b) and one screen.
+func d28(t *testing.T) (r *rig, u *ui, sc *screen, a, b string) {
+	t.Helper()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r = newRig(t, rigOptions{manual: true, clock: clk})
+	a = r.push("porch", "#ff0000")
+	b = r.push("shed", "#00ff00")
+	return r, r.uiOf(), r.screen(""), a, b
+}
+
+// tried is the screen's try-on as the server holds it: each item's key, its color, and what it sets.
+func tried(sc *screen, u *ui) map[string]string {
+	out := map[string]string{}
+	t := u.sessions.get(sc.session.Session).try.Load()
+	if t == nil {
+		return out
+	}
+	for _, it := range t.load().items {
+		sets := slices.Sorted(maps.Keys(it.set))
+		c, _ := it.layer.Params["color"].(string)
+		out[it.key] = c + " " + joinSets(sets)
+	}
+	return out
+}
+
+func joinSets(s []string) string {
+	out := ""
+	for i, x := range s {
+		if i > 0 {
+			out += ","
+		}
+		out += x
+	}
+	return out
+}
+
+func colored(look, c string) map[string]any {
+	return map[string]any{"edit": look, "settings": map[string]any{"color": c}}
+}
+
+func TestD28AFirstChangeMakesTheEdit(t *testing.T) {
+	t.Parallel()
+	r, u, sc, a, _ := d28(t)
+	house := r.a.Stack.Version()
+	reply := sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+	if reply.Item != "e"+a || reply.Undo != nil || reply.Skipped {
+		t.Fatalf("the first change: %+v", reply)
+	}
+	if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#0000ff settings/color"}) {
+		t.Fatalf("the try-on: %v", got)
+	}
+	// The next change changes it; nothing on the house, nothing on Undo.
+	sc.do("tryon.change", "", colored(a, "#00ffff")).must(t)
+	if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#00ffff settings/color"}) {
+		t.Fatalf("the second change: %v", got)
+	}
+	if r.a.Stack.Version() != house {
+		t.Error("the house changed before Put on")
+	}
+}
+
+// Review 4, M1: two rows' first changes, in either order of arrival, keep both.
+func TestD28TwoLooksFirstChangesInEitherOrderKeepBoth(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"a then b", "b then a"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			r, u, sc, a, b := d28(t)
+			ra, rb := sc.req(""), sc.req("")
+			if order == "a then b" {
+				r.send("tryon.change", ra, colored(a, "#0000ff")).must(t)
+				r.send("tryon.change", rb, colored(b, "#ff00ff")).must(t)
+			} else {
+				r.send("tryon.change", rb, colored(b, "#ff00ff")).must(t)
+				r.send("tryon.change", ra, colored(a, "#0000ff")).must(t)
+			}
+			want := map[string]string{"e" + a: "#0000ff settings/color", "e" + b: "#ff00ff settings/color"}
+			if got := tried(sc, u); !maps.Equal(got, want) {
+				t.Fatalf("%s: %v, want %v", order, got, want)
+			}
+		})
+	}
+}
+
+func TestD28TwoSettingsOfOneLookCrossing(t *testing.T) {
+	t.Parallel()
+	r, u, sc, a, _ := d28(t)
+	rc, rs := sc.req(""), sc.req("")
+	r.send("tryon.change", rs, map[string]any{"edit": a, "settings": map[string]any{"brightness": 0.5}}).must(t)
+	r.send("tryon.change", rc, colored(a, "#0000ff")).must(t) // the older first step of another setting arrives second
+	if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#0000ff settings/brightness,settings/color"}) {
+		t.Fatalf("one edit with both: %v", got)
+	}
+}
+
+func TestD28OutOfOrderStepsOfOneSetting(t *testing.T) {
+	t.Parallel()
+	r, u, sc, a, _ := d28(t)
+	r1, r2 := sc.req(""), sc.req("")
+	r.send("tryon.change", r2, colored(a, "#0000ff")).must(t)
+	old := r.send("tryon.change", r1, colored(a, "#ff0000")).must(t)
+	if !old.Skipped {
+		t.Errorf("the older step: %+v, want skipped", old)
+	}
+	if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#0000ff settings/color"}) {
+		t.Fatalf("the newer step stands: %v", got)
+	}
+}
+
+// A change pressed before a Discard (clear, also on an empty try-on), a drop of its edit, a Put on or a replacing
+// start, arriving after it: skipped, nothing made, nothing applied.
+func TestD28AChangePressedBeforeAnEndArrivingAfterMakesNothing(t *testing.T) {
+	t.Parallel()
+	t.Run("a clear of an empty try-on", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		late, clear := sc.req(""), sc.req("")
+		r.send("tryon.clear", clear, nil).must(t)
+		if got := r.send("tryon.change", late, colored(a, "#0000ff")).must(t); !got.Skipped {
+			t.Errorf("%+v, want skipped", got)
+		}
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("made: %v", got)
+		}
+	})
+	t.Run("a clear", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		late, clear := sc.req(""), sc.req("")
+		r.send("tryon.clear", clear, nil).must(t)
+		r.send("tryon.change", late, map[string]any{"edit": a, "settings": map[string]any{"brightness": 0.3}}).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("made again: %v", got)
+		}
+		// A change pressed after makes it again, without the late one's value.
+		sc.do("tryon.change", "", colored(a, "#00ffff")).must(t)
+		if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#00ffff settings/color"}) {
+			t.Fatalf("a later change: %v", got)
+		}
+	})
+	t.Run("a drop of the edit", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, b := d28(t)
+		sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		lateA, lateB, drop := sc.req(""), sc.req(""), sc.req("")
+		r.send("tryon.drop", drop, map[string]any{"item": "e" + a}).must(t)
+		r.send("tryon.change", lateA, colored(a, "#00ffff")).must(t)
+		r.send("tryon.change", lateB, colored(b, "#ff00ff")).must(t) // another row's: its drop mark is not this one's
+		if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + b: "#ff00ff settings/color"}) {
+			t.Fatalf("after the drop: %v", got)
+		}
+	})
+	t.Run("a Put on", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		sc.watchMine("mine")
+		made := sc.do("tryon.change", "", colored(a, "#0000ff")).must(t)
+		m := sc.mineAt(made.V, "the edit", func(m *Mine) bool { return m.TryOn != nil })
+		late, put := sc.req(""), sc.req("")
+		on := r.send("tryon.put_on", put, map[string]any{"expect": m.TryOn.Version}).must(t)
+		if on.Undo == nil {
+			t.Fatalf("Put on: %+v", on)
+		}
+		r.send("tryon.change", late, colored(a, "#00ffff")).must(t)
+		if got := tried(sc, u); len(got) != 0 {
+			t.Fatalf("made after Put on: %v", got)
+		}
+		if l, _ := r.a.Stack.Get(a); l.Params["color"] != "#0000ff" {
+			t.Errorf("the house has %v", l.Params["color"])
+		}
+	})
+	t.Run("a replacing start", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		late, start := sc.req(""), sc.req("")
+		r.send("tryon.start", start, map[string]any{"look": "warm-white"}).must(t)
+		r.send("tryon.change", late, colored(a, "#0000ff")).must(t)
+		if got := tried(sc, u); len(got) != 1 || got["e"+a] != "" {
+			t.Fatalf("after the start: %v", got)
+		}
+	})
+}
+
+// Each refusal stages nothing and records no ordering state: a change with a lower seq to the same setting still
+// applies after it.
+func TestD28RefusalsLeaveTheTryOnAndTheOrderAsTheyWere(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		fields func(a string) map[string]any
+		code   string
+	}{
+		{"gone", func(string) map[string]any { return colored("no-such-look", "#0000ff") }, "not_found"},
+		{"both item and edit", func(a string) map[string]any {
+			return map[string]any{"item": "e" + a, "edit": a, "settings": map[string]any{"color": "#0000ff"}}
+		}, "bad_request"},
+		{"neither", func(string) map[string]any { return map[string]any{"settings": map[string]any{"color": "#0000ff"}} }, "bad_request"},
+		{"a swap", func(a string) map[string]any {
+			return map[string]any{"edit": a, "look": "warm-white", "settings": map[string]any{"color": "#0000ff"}}
+		}, "bad_request"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, u, sc, a, _ := d28(t)
+			lower, refused := sc.req(""), sc.req("")
+			r.send("tryon.change", refused, c.fields(a)).refused(t, c.code)
+			if got := tried(sc, u); len(got) != 0 {
+				t.Fatalf("staged: %v", got)
+			}
+			r.send("tryon.change", lower, colored(a, "#00ffff")).must(t)
+			if got := tried(sc, u); !maps.Equal(got, map[string]string{"e" + a: "#00ffff settings/color"}) {
+				t.Fatalf("the refusal consumed the order: %v", got)
+			}
+		})
+	}
+	t.Run("too many", func(t *testing.T) {
+		t.Parallel()
+		r, u, sc, a, _ := d28(t)
+		for i := 0; i < maxTryLooks; i++ {
+			sc.do("tryon.add", "", map[string]any{"pattern": "solid"}).must(t)
+		}
+		before := tried(sc, u)
+		lower, refused := sc.req(""), sc.req("")
+		r.send("tryon.change", refused, colored(a, "#0000ff")).refused(t, "too_many")
+		if got := tried(sc, u); !maps.Equal(got, before) {
+			t.Fatalf("staged: %v", got)
+		}
+		sc.do("tryon.drop", "", map[string]any{"item": "t1"}).must(t)
+		r.send("tryon.change", lower, colored(a, "#00ffff")).must(t)
+		if got := tried(sc, u)["e"+a]; got != "#00ffff settings/color" {
+			t.Fatalf("the refusal consumed the order: %v", got)
+		}
+	})
+}
+
+// The phone's item form and tryon.start {edit} keep their meanings; nothing reaches the house or Undo until Put on.
+func TestD28ThePhonesFormsAreUnchanged(t *testing.T) {
+	t.Parallel()
+	r, u, sc, a, b := d28(t)
+	house := r.a.Stack.Version()
+	sc.do("tryon.start", "", map[string]any{"edit": a}).must(t)
+	sc.do("tryon.change", "", map[string]any{"item": "e" + a, "settings": map[string]any{"color": "#0000ff"}}).must(t)
+	sc.do("tryon.add", "", map[string]any{"edit": a}).refused(t, "already")
+	sc.do("tryon.change", "", map[string]any{"item": "nope", "settings": map[string]any{"color": "#0000ff"}}).refused(t, "not_found")
+	sc.do("tryon.start", "", map[string]any{"edit": b}).must(t) // still replaces
+	if got := tried(sc, u); len(got) != 1 || got["e"+b] == "" {
+		t.Fatalf("tryon.start {edit} no longer replaces: %v", got)
+	}
+	if r.a.Stack.Version() != house {
+		t.Error("the house changed before Put on")
+	}
+}

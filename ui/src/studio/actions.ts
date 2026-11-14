@@ -16,6 +16,7 @@ import { pressUndo } from '../app/UndoButton.tsx';
 import type { Send } from './bar.ts';
 import { leave } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
+import { openPanel } from './openPanel.ts';
 import { studio } from './state.ts';
 
 /** startTryOn starts trying a look on: a look in Looks pressed (or its Enter), or dropped on the house at a place. */
@@ -23,9 +24,14 @@ export function startTryOn(look: string, place: string | null): Promise<Outcome>
   return act('tryon.start', { look, ...(place ? { place: { targets: [place], except: [] } } : {}) }).outcome;
 }
 
-/** discardTryOn drops everything waiting (app/lock.ts's leave): Discard's press, or Escape (keys.ts); off /try it goes back to the studio. */
+/**
+ * discardTryOn drops everything waiting (app/lock.ts's leave: tryon.clear): Discard's press, or Escape (keys.ts); off
+ * /try it goes back to the studio. The open panel's unsent steps are retired first; a change on its way, pressed
+ * before the clear, makes nothing when it lands (the clear's mark, decision 28).
+ */
 export function discardTryOn(): void {
   studio.setHolding(false);
+  openPanel.leave();
   leave(() => {
     const at = currentLocation().parts;
     if (at.length === 1 && at[0] === 'try') navigate('', { replace: true });
