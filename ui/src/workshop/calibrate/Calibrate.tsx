@@ -33,7 +33,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
 import { askedOf, counts, header, idleLine, inSentence, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { Answers, DoneLine, Foot, FootSlot, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { Answers, DoneLine, Foot, FootSlot, LitStop, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -53,13 +53,19 @@ function Head({ s, site, title, sub }: { s: Session; site: Site | null; title?: 
   return (
     <header className={cx(styles.head, (title ?? h.title).length > 14 && styles.long)}>
       <AriaButton
-        className={cx(styles.x)}
+        className={cx(styles.x, lit && styles.xStop)}
         aria-label={lit ? 'Stop calibrating: nothing is lit, nothing measured is lost' : 'Close Calibrate'}
         isPending={stop.busy}
         data-x={lit ? 'stop' : 'close'}
-        onPress={() => (lit ? stop.run(acts.stop()) : closeTo('workshop'))}
+        onPress={() => (lit ? stop.run(acts.stop()) : navigate('workshop'))}
       >
         <Icon name="x" />
+        {/* While lit the X stops the real lights, and says so in a word (FX3b, WS13); idle it is the plain close. */}
+        {lit && (
+          <span className={cx(text.b, styles.xWord)} aria-hidden="true">
+            Stop
+          </span>
+        )}
       </AriaButton>
       <div className={styles.headWords}>
         <Heading className={cx(text.h, styles.title)}>{title ?? h.title}</Heading>
@@ -280,6 +286,7 @@ function CalibrateScreenInner({ query }: { query: Readonly<Record<string, string
 function CalibrateStripsInner({ open }: { open?: string | undefined }) {
   const { s, practice } = useCal();
   const site = useSite();
+  const now = useNow(!!s?.stops_at);
   if (!s) return <Shape kind="list" />;
   return (
     <div className={styles.listScreen} data-calibrate="strips">
@@ -290,7 +297,16 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
         <div className={styles.headWords}>
           <Heading className={cx(text.h, styles.title)}>{SAY.progress}</Heading>
         </div>
+        {/* Idle, one press leaves to the Workshop from here, whatever route led in (FX3b, WS12). */}
+        {!s.lighting && !s.photo && (
+          <AriaButton className={cx(styles.x)} aria-label="Close Calibrate" data-x="close" onPress={() => navigate('workshop')}>
+            <Icon name="x" />
+          </AriaButton>
+        )}
       </header>
+      <LitStop s={s} practice={practice} site={site} where="list" />
+      {/* The line and its Undo, as on every screen of the session (FX3b, WS38): after a gap saved from here, or a corner measured again. */}
+      <DoneLine s={s} now={now} shell="phone" noBack />
       <Progress
         opened={open}
         s={s}
@@ -348,7 +364,7 @@ function CalibrateMenuInner({ close }: { close: () => void }) {
       <p className={cx(text.b, styles.sheetSub)}>
         {progressCount(s)} corners · {c.gapsLeft === 1 ? '1 gap' : `${c.gapsLeft} gaps`} left
       </p>
-      <WarmLine s={s} practice={practice} site={site} where="list" />
+      <LitStop s={s} practice={practice} site={site} where="list" />
       <Button tone="gray" size="lg" block className={cx(styles.big)} trail="right" onPress={() => navigate('workshop/calibrate/strips', { replace: true })}>
         {SAY.progress}
       </Button>
@@ -365,6 +381,12 @@ function CalibrateMenuInner({ close }: { close: () => void }) {
       >
         {SAY.photo}
       </Button>
+      {/* Idle, one press leaves to the Workshop from the menu too (FX3b, WS12). */}
+      {!s.lighting && !s.photo && (
+        <Button tone="quiet" size="lg" block className={cx(styles.big)} onPress={() => navigate('workshop')}>
+          Leave Calibrate
+        </Button>
+      )}
     </div>
   );
 }

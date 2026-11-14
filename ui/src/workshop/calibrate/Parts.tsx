@@ -108,6 +108,24 @@ export function useOutcome(): { busy: boolean; error: string | null; failed: boo
   };
 }
 
+/**
+ * LitStop is the warm line that says what is lit, with "Stop calibrating" beside it (FX3b, WS12): while Calibrate is
+ * lighting, stopping is one press from every Calibrate screen, progress by strip and the menu included. Nothing while idle.
+ */
+export function LitStop({ s, practice, site, where }: { s: Session; practice: boolean; site: Site | null; where: 'locator' | 'list' }) {
+  const acts = useSessionActs();
+  const stop = useOutcome();
+  if (!s.lighting && !s.photo) return null;
+  return (
+    <div className={cx(styles.litStop)} data-lit-stop>
+      <WarmLine s={s} practice={practice} site={site} where={where} />
+      <Button tone="gray" size="lg" icon="x" className={cx(styles.big)} changesLights busy={stop.busy} error={stop.error} onPress={() => stop.run(acts.stop())}>
+        {SAY.stop}
+      </Button>
+    </div>
+  );
+}
+
 /** The warm line on the picture: what is lit now (cool in practice). */
 export function WarmLine({ s, practice, site, where }: { s: Session; practice: boolean; site: Site | null; where: 'locator' | 'list' }) {
   const w = warmLine(s, practice, site, where);

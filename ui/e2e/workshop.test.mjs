@@ -1120,8 +1120,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'the list one press away', phone.page.locator('[data-to-list]').waitFor());
           await onCorner.click();
           await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
-          await phone.page.getByRole('button', { name: 'Stop calibrating' }).first().click();
-          await until(phone.page, 'stopped', async () => !(await cal()).lighting);
+          // While lit, the header's X says Stop in a word (WS13); stopping is one press from progress by strip (WS12).
+          assert.match(await phone.page.locator('[data-x="stop"]').innerText(), /Stop/);
+          await phone.page.locator('[data-to-list]').click();
+          await within(phone.page, 'progress by strip, lit', phone.page.locator('[data-calibrate="strips"] [data-lit-stop]').waitFor());
+          await phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }).click();
+          await until(phone.page, 'stopped from progress by strip', async () => !(await cal()).lighting);
+          // Idle, one press leaves to the Workshop from progress by strip (WS12).
+          await within(phone.page, 'progress by strip\'s Close, idle', phone.page.locator('[data-calibrate="strips"] [data-x="close"]').waitFor());
+          await phone.page.locator('[data-calibrate="strips"] [data-x="close"]').click();
+          await within(phone.page, 'the Workshop in one press', phone.page.waitForURL(/\/v2\/workshop$/));
+          await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
             await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
             await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.locator('[data-start]').filter({ hasText: `corner ${est[2].number} ` }).waitFor());

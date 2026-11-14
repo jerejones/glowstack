@@ -51,7 +51,7 @@
 
 .head {
   display: grid;
-  grid-template-columns: var(--hit-cal) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-10);
 }
@@ -79,6 +79,27 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* While lit, the X stops the real lights and says so in a word beside its mark (FX3b, WS13). */
+.xStop {
+  width: auto;
+  min-width: var(--hit-cal);
+  padding: 0 var(--space-16) 0 var(--space-12);
+  gap: var(--space-6);
+}
+
+.xWord {
+  font-weight: var(--weight-semibold);
+}
+
+/* The warm line with Stop calibrating beside it, on progress by strip and in the menu (FX3b, WS12). */
+.litStop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
 }
 
 .headWords {
