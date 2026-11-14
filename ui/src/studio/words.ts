@@ -15,6 +15,7 @@ export const WORDS = {
   looksFor: (place: string) => `Looks for ${place}`,
   onTheHouseNow: 'On the house now',
   clickToTry: 'Click a look to try it on',
+  clickToAdd: 'Click a look to try it on with the rest',
   /** The cool label on the house, and the heading of the try-on's rows. */
   tryingOnHere: 'Trying on · this screen only',
   holdToSeeShort: "Hold to see what's on now",

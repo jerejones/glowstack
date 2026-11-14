@@ -21,6 +21,7 @@ import { act } from '../api/client.ts';
 import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import { wherePlaces } from '../app/manage.ts';
 import { Menu } from '../kit/Overlays.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -104,7 +105,7 @@ const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: 
   );
 });
 
-export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null }) {
+export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled, adding = false, onDoneAdding }: { forName: string | null; onTry: (look: LibraryLook) => void; disabled: string | null; adding?: boolean; onDoneAdding?: () => void }) {
   const library = useTopic('looks');
   const house = useTopic('house');
   const looks = useMemo(() => library?.looks ?? [], [library]);
@@ -120,8 +121,9 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
     <section className={styles.panel} aria-labelledby="looks-title" data-panel="looks">
       <div className={styles.head}>
         <h2 id="looks-title" className={cx(text.d2, styles.title)}>
-          {forName ? WORDS.looksFor(forName) : WORDS.looks}
+          {adding ? WORDS.tryAnother : forName ? WORDS.looksFor(forName) : WORDS.looks}
         </h2>
+        {adding && onDoneAdding && <IconButton icon="x" label={WORDS.close} onPress={onDoneAdding} />}
       </div>
       {library === undefined ? (
         <Shape kind="list" />
@@ -145,7 +147,7 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
             <div className={styles.fade} aria-hidden="true" />
           </div>
           <div className={styles.foot}>
-            <span className={cx(text.m, styles.hint)}>{disabled ?? WORDS.clickToTry}</span>
+            <span className={cx(text.m, styles.hint)}>{disabled ?? (adding ? WORDS.clickToAdd : WORDS.clickToTry)}</span>
             {filter.kind !== 'all' && (
               <Button tone="quiet" size="sm" trail="right" className={styles.all} onPress={() => setChosen({ kind: 'all' })}>
                 {WORDS.allN(looks.length)}

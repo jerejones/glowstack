@@ -409,6 +409,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </div>
             )}
+            {/* "Try another look with it": Looks opens beside the panel, and a look clicked there is added (Studio's onTry). */}
+            {!st.adding && (
+              <Button tone="quiet" size="sm" icon="plus" block onPress={() => studio.setAdding(true)}>
+                {WORDS.tryAnother}
+              </Button>
+            )}
             <div className={styles.buttons}>
               <span className={styles.discard}>
                 <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>

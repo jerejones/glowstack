@@ -41,6 +41,8 @@ export interface StudioState {
    */
   place: string | null;
   menu: RowMenuOpen;
+  /** "Try another look with it": Looks is beside the panel, and a look clicked there is added to what waits. */
+  adding: boolean;
   holding: boolean;
   sub: Sub | null;
   bar: Bar;
@@ -48,12 +50,12 @@ export interface StudioState {
   walk: number | null;
 }
 
-let state: StudioState = { where: 'none', place: null, menu: null, holding: false, sub: null, bar: CLOSED, walk: null };
+let state: StudioState = { where: 'none', place: null, menu: null, adding: false, holding: false, sub: null, bar: CLOSED, walk: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<StudioState>) {
   const merged = { ...state, ...next };
-  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk) return;
+  if (merged.where === state.where && merged.place === state.place && merged.menu === state.menu && merged.adding === state.adding && merged.holding === state.holding && merged.sub === state.sub && merged.bar === state.bar && merged.walk === state.walk) return;
   state = merged;
   for (const fn of listeners) fn();
 }
@@ -68,6 +70,7 @@ export const studio = {
   setWalk: (walk: number | null) => set({ walk }),
   setPlace: (place: string | null) => set({ place }),
   setMenu: (menu: RowMenuOpen) => set({ menu }),
+  setAdding: (adding: boolean) => set({ adding }),
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);

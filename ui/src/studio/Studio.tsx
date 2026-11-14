@@ -41,7 +41,7 @@ import { pressUndo } from '../app/UndoButton.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
-import { leave, useLock } from '../app/lock.ts';
+import { addTryOn, leave, lockedFor, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
@@ -132,9 +132,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
     subject = { kind: 'item', item: items.find((l) => !l.edit) ?? (items[items.length - 1] as (typeof items)[number]) };
   }
   const onHouse = subject?.kind === 'house' ? subject.look : subject?.kind === 'item' && subject.item.edit ? (house?.looks?.find((l) => l.id === (subject.kind === 'item' ? subject.item.edit : '')) ?? null) : null;
-  // The chosen place is the studio's own (D3a, state.ts): /looks?for= chooses it, /looks alone lets it go.
+  // The chosen place is the studio's own (D3a, state.ts): /looks?for= and /place/{id} choose it, /looks alone lets it go.
   const forPlace = st.place;
-  const routeFor = match.route.name === 'looks' ? (match.query.for ?? null) : undefined;
+  const routeFor = match.route.name === 'looks' ? (match.query.for ?? null) : match.route.name === 'place' ? (match.params.place ?? null) : undefined;
   useEffect(() => {
     if (routeFor !== undefined && routeFor !== studio.get().place) studio.setPlace(routeFor);
   }, [routeFor]);
@@ -197,16 +197,30 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // whose mark keeps it from making an edit when it lands) rather than letting the row go under it.
   // On the house, the keyboard on a strip (D5); a place chosen (Looks for it).
   const walking = st.walk !== null && st.where === 'house';
-  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null, chosen: chosenID !== null, walking, place: forPlace !== null };
+  // "Try another look with it" open counts as the panel's sub for Escape: the innermost thing, closed first.
+  const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
   const [notDone, setNotDone] = useState(false);
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
   const onTry = useCallback(
     (look: LibraryLook, place: string | null = forPlace, pointer = true) => {
       if (!lights.live) return;
+      setStartError(null);
+      // A look clicked while anything waits, or a change of it is unanswered, is added to it ("Try another look with
+      // it", which the design's command bar does too): a click in Looks never discards waiting work (decision 28's
+      // question left to WP9). Only with nothing waiting does it start a try-on, which then replaces nothing.
+      if (waiting || edits.pending || studio.get().adding) {
+        studio.setAdding(false);
+        forget();
+        wantPutOn.current = pointer;
+        if (!addTryOn({ look: look.id, ...(place ? { place: { targets: [place], except: [] } } : {}) })) {
+          wantPutOn.current = false;
+          setStartError(lockedFor());
+        }
+        return;
+      }
       forget();
       clearEdits();
-      setStartError(null);
       wantPutOn.current = pointer;
       void startTryOn(look.id, place).then((out) => {
         if (out.kind === 'refused') setStartError(out.fix ? `${out.text} ${out.fix}` : out.text);
@@ -215,7 +229,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         if (out.kind !== 'done') wantPutOn.current = false;
       });
     },
-    [forPlace, lights.live, match.route.name],
+    [forPlace, lights.live, match.route.name, waiting, edits.pending],
   );
 
   const onHot = useCallback((col: number | null, place: string | null) => {
@@ -500,7 +514,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
     undo: () => void pressUndo(),
     discard: discardTryOn,
-    closeSub: () => studio.open(null),
+    closeSub: () => (studio.get().adding ? studio.setAdding(false) : studio.open(null)),
     unchoose: () => navigate(home(forPlace)),
     stackArrow,
     takeOff: () => takeOffChosen(null),
@@ -534,6 +548,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const panelOpen = subject !== null && site !== null;
   // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
   const sideOpen = panelOpen || whyQuery !== null;
+  // Looks beside the panel while "Try another look with it" is open; it closes once nothing waits.
+  const adding = st.adding && waiting && whyQuery === null;
+  useEffect(() => {
+    if (st.adding && !waiting) studio.setAdding(false);
+  }, [st.adding, waiting]);
   const heading = title;
 
   // Loading: the studio's own shape in gray (the kit's shapes, as the phone's screens load), until the house and the site have come.
@@ -547,7 +566,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={sideOpen && !bar.open ? 'settings' : 'looks'} data-bar={bar.open || undefined}>
+    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'} data-bar={bar.open || undefined}>
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
         {bar.open && cmd ? (
@@ -571,9 +590,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
             />
           </div>
         ) : (
-          !sideOpen && (
+          (!sideOpen || adding) && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
+              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={() => studio.setAdding(false)} />
             </div>
           )
         )}

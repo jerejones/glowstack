@@ -77,11 +77,11 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
 
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
-  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'later', phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for', 'add', 'swap'], optional: ['add', 'swap'], phoneShape: 'looks', deskShape: 'studio' },
-  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'later', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
   { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add', 'setting', 'band'], optional: ['add', 'edit', 'setting', 'band'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'try-more', path: 'try/more', title: 'More settings', phone: 'task', parent: 'try', desk: 'later', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
