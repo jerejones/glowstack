@@ -998,6 +998,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Enter');
       await until(async () => (await layers()).length === before.length + 1, 'Enter put it on');
       assert.equal((await layers())[0].preset, 'quiet-blue', 'on top');
+      // S55 (FX2): Put on, which had the keyboard, is gone with the try-on: the keyboard is on the row put on, the top
+      // one, never on the page.
+      await within(page, 'the keyboard on the row put on', page.waitForFunction((id) => document.activeElement?.getAttribute('data-row') === id, (await layers())[0].id));
       await page.waitForFunction(() => !document.querySelector('[data-panel="settings"]'));
       await blur();
       await page.waitForFunction(() => window.glowstack.mine()?.undo);
