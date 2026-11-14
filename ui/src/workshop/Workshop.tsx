@@ -211,7 +211,7 @@ export function NeedCards({ health, now, site }: { health: Health; now: number; 
           <li key={`${nd.kind}:${nd.controller ?? nd.strip ?? i}`}>
             <Link to={c.to} className={cx(styles.need)} data-need={c.kind}>
               <span className={styles.needIcon}>
-                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? 'strip' : 'alert'} />}
+                {c.kind === 'not_answering' ? <StateMark state="not_answering" /> : <Icon name={c.kind === 'at_limit' ? 'bolt' : c.kind === 'light_out' ? 'stripgap' : 'alert'} size={22} />}
               </span>
               <span className={styles.needWords}>
                 <span className={cx(text.h, styles.needTitle)}>{c.title}</span>
