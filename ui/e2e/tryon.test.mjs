@@ -2693,11 +2693,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         const c = page.locator('[data-show-part=cue]').nth(1);
         const k = await c.getAttribute('data-cue');
         const at0 = (await draft()).cues.find((x) => x.key === k).at;
+        await c.scrollIntoViewIfNeeded();
         const r = await c.boundingBox();
         await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
         await page.mouse.down();
         await page.mouse.move(r.x + r.width / 2 + 60, r.y + r.height / 2, { steps: 4 });
+        // The drag is live (the cue drawn where the drag holds it) before Escape is pressed.
+        await page.waitForSelector(`[data-cue-box="${k}"][data-moving]`);
         await page.keyboard.press('Escape');
+        assert.equal(await page.locator(`[data-cue-box="${k}"][data-moving]`).count(), 0, 'Escape ended the drag at once');
         await page.mouse.move(r.x + r.width / 2 + 90, r.y + r.height / 2, { steps: 2 });
         await page.mouse.up();
         // A command that went would be named by now: the next press is answered after it, in order (the editor's line clear).

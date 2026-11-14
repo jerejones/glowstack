@@ -212,6 +212,7 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
         style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []) })}
         data-cue-box={cue.key}
+        data-moving={setting.active || undefined}
       >
         <span className={styles.light} aria-hidden="true" />
         <button
