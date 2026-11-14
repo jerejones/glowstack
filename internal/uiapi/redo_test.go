@@ -106,6 +106,14 @@ func TestRedoRestoresEveryKindOfStep(t *testing.T) {
 		{"a travel", nil, func(r *rig, sc *screen, _ string) {
 			sc.do("travel.rename", "", map[string]any{"travel": "front-sweep", "name": "Sweep"}).must(r.t)
 		}, func(t *testing.T, r *rig) string { return r.site().travel(t, "front-sweep").Name }},
+		// WP16: a path moved on Travel paths (this screen's draft) and saved, ending the draft.
+		{"a moved path's save", nil, func(r *rig, sc *screen, _ string) {
+			t := r.site().travel(r.t, "front-sweep")
+			def := t.Def
+			def["origin"] = "gate-w"
+			r.send("travel.draft", sc.req(""), map[string]any{"travel": "front-sweep", "def": def, "version": t.Version}).must(r.t)
+			sc.yes("travel.save", "", map[string]any{"travel": "front-sweep", "def": def, "version": t.Version, "ends": "front-sweep"}).must(r.t)
+		}, func(t *testing.T, r *rig) string { return fp(t, r.site().travel(t, "front-sweep").Def) }},
 		{"the schedule", nil, func(r *rig, sc *screen, _ string) {
 			sc.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}).must(r.t)
 		}, func(t *testing.T, r *rig) string { return fp(t, r.uiOf().published().doc.Entries) }},
