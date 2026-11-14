@@ -90,7 +90,7 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   return (
     <div className={styles.screen}>
       <div className={styles.frame}>
-        <Dimmer d={d} look={look} asking={asking} onChange={() => setChanged(true)} />
+        <Dimmer d={d} look={look} asking={asking} markChanged={() => setChanged(true)} />
         <div className={styles.buttons}>
           {changed && <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />}
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
@@ -100,7 +100,7 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   );
 }
 
-function Dimmer({ d, look, asking, onChange }: { d: LookScreen; look: HouseLook; asking: boolean; onChange: () => void }) {
+function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLook; asking: boolean; markChanged: () => void }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
   // While Undo's question is open the surface is inert, by the same predicate: the question owns the screen.
@@ -115,7 +115,7 @@ function Dimmer({ d, look, asking, onChange }: { d: LookScreen; look: HouseLook;
   // question open (inert).
   const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
     send: (pct: number, end) => {
-      onChange();
+      markChanged();
       d.set({ brightness: pct / 100 }, end);
     },
     inert: asking,
@@ -123,7 +123,7 @@ function Dimmer({ d, look, asking, onChange }: { d: LookScreen; look: HouseLook;
   const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
     send: (x, end) => {
       if (rate && x !== null) {
-        onChange();
+        markChanged();
         d.set({ [rate.key]: writeRateValue(rate, x) }, end);
       }
     },

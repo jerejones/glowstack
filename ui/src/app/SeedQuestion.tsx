@@ -10,7 +10,7 @@
 import type { SeedAsk } from './useSeed.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSite } from './useSite.ts';
-import { Button } from '../kit/Button.tsx';
+import { Button, ButtonRow } from '../kit/Button.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { seedAskWords } from './tryWords.ts';
 
@@ -21,21 +21,18 @@ export function SeedQuestion({ ask, trying }: { ask: SeedAsk; trying: readonly s
   const place = ask.on ? (site?.places?.find((p) => p.id === ask.on)?.name ?? ask.on) : null;
   const w = seedAskWords(look, place, trying);
   return (
-    <Notice
-      tone="cool"
-      live
-      action={
-        <>
-          <Button tone="cool" size="sm" changesLights onPress={ask.add}>
-            {w.add}
-          </Button>
-          <Button tone="quiet" size="sm" onPress={ask.keep}>
-            {w.keep}
-          </Button>
-        </>
-      }
-    >
-      {w.line}
-    </Notice>
+    <div>
+      <Notice tone="cool" live>
+        {w.line}
+      </Notice>
+      <ButtonRow>
+        <Button tone="cool" size="sm" changesLights onPress={ask.add}>
+          {w.add}
+        </Button>
+        <Button tone="quiet" size="sm" onPress={ask.keep}>
+          {w.keep}
+        </Button>
+      </ButtonRow>
+    </div>
   );
 }

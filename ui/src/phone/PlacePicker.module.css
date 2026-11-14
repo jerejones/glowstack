@@ -223,5 +223,5 @@
   height: 22px;
   border-radius: 6px;
   background: repeating-linear-gradient(135deg, var(--t2) 0 4px, transparent 4px 8px);
-  opacity: 0.6;
+  opacity: 0.6; /* not text: the stripes of a swatch that is no one look's */
 }

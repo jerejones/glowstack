@@ -235,5 +235,5 @@
 /* When it ends, beside its name, as Tonight's card says it (FX1, D12). */
 .sampleLeft {
   color: var(--t2);
-  font-weight: var(--weight-regular, 400);
+  font-weight: var(--weight-regular);
 }

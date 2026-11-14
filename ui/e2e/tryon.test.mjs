@@ -811,7 +811,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await ofShed.locator('h2').innerText(), /^(\d+ of its \d+ strips: dark|Of its \d+ strips: .+)$/, 'its strips counted');
       assert.ok((await ofShed.locator('li').count()) >= 2, 'each strip named');
       assert.match(await page.locator('main h1').first().innerText(), /^Why is (part of )?Shed dark\?$/);
-      await page.goBack();
+      await leave(page, () => page.goBack());
       await page.waitForURL(/\/v2\/place\/shed$/);
       ctl4('edit', id, 'color="#ff9a40"');
       await shows('Shows here.');
@@ -2670,7 +2670,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const asks = page.getByRole('status').filter({ hasText: 'This link asks for Hearth glow on Porch. You are trying on Signal amber, shown below.' });
       await asks.waitFor();
       assert.equal(await page.locator('[data-part="look"][data-look="signal-amber"]').count(), 1, 'the try-on open is what is shown');
-      await asks.getByRole('button', { name: 'Keep it as it is' }).click();
+      await page.getByRole('button', { name: 'Keep it as it is' }).click();
       await page.waitForURL(/\/v2\/try$/);
       assert.equal(await asks.count(), 0, 'kept: the question is gone with the link');
 
@@ -2877,7 +2877,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Places', exact: true }).click();
       await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
       await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
-      await page.goBack();
+      await leave(page, () => page.goBack());
       await page.waitForURL(`${gs.url}/v2/`);
       ctl('rm', '--all');
       ctl('bri', '0');
