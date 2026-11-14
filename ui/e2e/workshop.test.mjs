@@ -1149,6 +1149,15 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await phone.page.getByRole('link', { name: /^Calibrate/ }).click();
           await idleRead('opened again from the Workshop');
         }
+        // At a desk nothing opens over the house (WS15): the menu's and Can't see it's addresses are the Calibrate page,
+        // titled so; with no corner being measured, the page says there is none to answer for.
+        for (const sub of ['menu', 'problem']) {
+          await goto(desk.page, `${gs.url}/v2/workshop/calibrate/${sub}`);
+          await within(desk.page, `the desk's Calibrate page at /${sub}`, desk.page.locator('[data-panel="idle"]').waitFor());
+          assert.equal(await desk.page.locator('main h1').first().innerText(), 'Calibrate', `the heading at /${sub}`);
+          assert.match(await desk.page.title(), /^Calibrate\b/, `the title at /${sub}`);
+        }
+        await within(desk.page, 'no corner to answer for', desk.page.locator('[data-no-corner]').waitFor());
         assert.deepEqual(desk.errors, []);
       } finally {
         await desk.ctx.close();

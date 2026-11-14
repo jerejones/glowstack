@@ -71,6 +71,11 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           <p className={cx(text.cap, desk.kicker)}>Not lit</p>
           <h2 className={cx(text.d2, desk.panelTitle)}>{aim.what ?? SAY.title}</h2>
           <DoneLine s={s} now={now} shell="desktop" />
+          {problem && (
+            <p className={cx(text.b, styles.says)} data-no-corner>
+              There is no corner to answer for: Calibrate is not measuring one now.
+            </p>
+          )}
           <p className={cx(text.b, styles.stand)} data-idle-line>
             <strong className={styles.standLead}>{idleLine(s).lead}</strong> <span>{idleLine(s).rest}</span>
           </p>
@@ -103,6 +108,12 @@ function Panel({ s, practice, problem, query, now, onLight }: { s: Session; prac
           <h2 className={cx(text.d2, desk.panelTitle)}>{screen === 'photo' ? 'Blocks of 100 lights' : `${h.title}${h.sub ? ` · ${h.sub.replace(/ · .*/, '').toLowerCase()}` : ''}`}</h2>
           {screen !== 'photo' && <Watcher s={s} />}
           <DoneLine s={s} now={now} shell="desktop" />
+          {/* Can't see it's address with no corner being measured: the page says so, and is the Calibrate page (WS15). */}
+          {problem && screen !== 'corner' && (
+            <p className={cx(text.b, styles.says)} data-no-corner>
+              There is no corner to answer for: Calibrate is not measuring one now.
+            </p>
+          )}
           {screen === 'photo' ? (
             <Photo s={s} site={site} shell="desktop" onOff={() => {}} />
           ) : problem && screen === 'corner' ? (
