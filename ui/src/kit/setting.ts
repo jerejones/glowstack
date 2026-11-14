@@ -124,6 +124,20 @@ let gens = 0;
 /** A generation for a binding made outside press.ts (a typed gesture's own). */
 const ownGen = () => --gens;
 
+/**
+ * stillOnItsWay says the server's value is the echo of an earlier step of a run, not yet the newest (S50): where
+ * the run began, or, for a number, a value between where it began and the newest step. Anything else (the newest
+ * itself, or a value from elsewhere) is the server's to show.
+ */
+function stillOnItsWay<T>(server: T, from: T | undefined, newest: T): boolean {
+  if (Object.is(server, newest)) return false;
+  if (Object.is(server, from)) return true;
+  if (typeof server === 'number' && typeof from === 'number' && typeof newest === 'number') {
+    return server >= Math.min(from, newest) && server <= Math.max(from, newest);
+  }
+  return false;
+}
+
 /** How long a completed step's value is shown while the server's has not moved: about a command's deadline. */
 const GIVEN_MS = 5000;
 
@@ -181,18 +195,20 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
       return h.active;
     },
     shown: (server) => {
-      if (given && !h.active && !Object.is(server, given.from)) forget();
+      if (given && !h.active && !stillOnItsWay(server, given.from, given.value)) forget();
       known = server;
       if (given && !h.active) return given.value;
       return shown(h, server);
     },
     complete(v) {
+      // A run of steps keeps where it began: an echo of any of them is still on its way to the newest.
+      const from = given ? given.from : known;
       forget();
       const t = setTimeout(() => {
         given = null;
         tell();
       }, GIVEN_MS);
-      given = { value: v, from: known, t };
+      given = { value: v, from, t };
       opts().send?.(v, true);
       tell();
     },
