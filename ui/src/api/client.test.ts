@@ -21,7 +21,6 @@ const cmds: Commands = {
   send() { throw new Error('not used'); },
   press() { throw new Error('not used'); },
   booted: (boot) => restarts.get(boot) ?? null,
-  waiting: () => 0,
 };
 provideCommands(cmds, () => null);
 

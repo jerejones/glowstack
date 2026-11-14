@@ -355,7 +355,7 @@ export async function loadRoute(page, base, listed, { rest = (p) => p.waitForFun
  * the counts expect's count asks for, as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null, hold = null }) {
+export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null }) {
   const { route } = fixedNowOf(listed); // the path its expectations are kept under (K2d review 3, M4)
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
@@ -407,18 +407,12 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
     return stops;
   };
   try {
-    // A held state (FX1b): hold(page, route), before the page loads, holds the answer to a command of the page's own
-    // (harness.mjs, commandAnswer) and resolves once the page shows its waiting; the load then returns at rest without
-    // waiting for that answer (loadRoute's held), and each screen says whether it was still waiting when measured
-    // (held), so a reader knows it read the held state and not the one after it.
-    const waitHeld = hold ? await hold(page, route) : null;
     // Until the page says it is ready (atRest: its fonts, its first state and
     // a ping answered, its house drawn, no animation under way) and its own
     // commands are answered (loadRoute), then until its structure holds still,
     // within a bound: a screen measured before it has rendered is incomplete,
     // never clean.
-    const loaded = await loadRoute(page, base, listed, { held: Boolean(hold) });
-    if (waitHeld) await waitHeld();
+    const loaded = await loadRoute(page, base, listed);
     let rested = loaded.rested;
     if (loaded.commands.length) entry.commands = loaded.commands;
     // A prepared state (FX1b): the caller puts the page in it through the server (a change made by the page's own
@@ -440,7 +434,6 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
       Object.assign(screen, judgePage(screen.page, expect(route, width)));
       if (prepare) screen.reach = await page.evaluate(reach);
-      if (hold) screen.held = await page.evaluate(() => (window.glowstack?.unanswered?.() ?? 0) > 0);
       delete screen.page;
       screen.incomplete = [];
       if (!entry.screens.length && !shown.ready) screen.incomplete.push({ why: shown.why });
@@ -597,7 +590,7 @@ export function parallel(servers = 1) {
  * (lanes) and closes them after. Resolves
  * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect, prepare = null, hold = null } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect, prepare = null } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
   // What each screen should say it is: never left out, so a sweep cannot skip these checks unasked.
   if (typeof expect !== 'function') throw new Error('sweep: expect(route, width) must say what each screen should show (title, heading, links)');
@@ -607,7 +600,7 @@ export async function sweep(browser, base, routes, { widths = WIDTHS, settings =
   const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect, prepare, hold })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect, prepare })),
     ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting, expect })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));

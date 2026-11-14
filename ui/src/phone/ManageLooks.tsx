@@ -23,8 +23,9 @@
 // and one made here appears on the others.
 
 import { Subject, useSubjectOf } from '../kit/subject.ts';
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { act, useUndo } from '../api/client.ts';
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { act } from '../api/client.ts';
+import { useUndoRow } from '../app/undoRow.ts';
 import type { Outcome } from '../api/commands.ts';
 import { useMine } from '../api/mine.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
@@ -78,12 +79,8 @@ export function ManageLooks() {
   const library = useTopic('looks');
   const house = useTopic('house');
   const tryingOn = Boolean(useMine()?.tryon?.looks?.length);
-  const undo = useUndo();
-  const undoOnce = useRef(false);
-  const seenUndo = undoOnce.current || Boolean(undo.text || undo.restarted);
-  useLayoutEffect(() => {
-    if (seenUndo) undoOnce.current = true; // kept from its commit (decision 34)
-  });
+  // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
+  const seenUndo = useUndoRow();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
@@ -160,7 +157,7 @@ export function ManageLooks() {
     <div className={styles.screen}>
       {top}
       {/* Undo in its one place, its own row under the top bar, there only while it has something to say (FX1b, P23). */}
-      {(undo.text || undo.restarted || seenUndo) && (
+      {seenUndo && (
         <Suspense fallback={<Waiting />}>
           <UndoButton layout="row" />
         </Suspense>

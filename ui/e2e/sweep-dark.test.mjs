@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, glowctlBin, playwright, startGlowstack, goto } from './harness.mjs';
-import { appExpect, notHeld, seedHeld } from './sweep/app.mjs';
-import { NO_BOOT, WIDTHS, findings, report, sweep } from './sweep/sweep.mjs';
+import { appExpect, readHeld } from './sweep/app.mjs';
+import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -52,13 +52,15 @@ test('on a dark house, the try-on routes pass the sweep, the amber line with eve
     const text = report(result);
     console.log(text);
     assert.equal(findings(result).length, 0, '\n' + text);
-    // FX1b: the same routes read on purpose with their seed held (Put on waiting), at 390 px, every setting: a held
-    // Put on is read here, not met by chance in its seed's window.
-    const held = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site), hold: seedHeld });
-    const heldText = report(held);
-    console.log(heldText);
-    assert.equal(findings(held).length, 0, '\n' + heldText);
-    assert.deepEqual(notHeld(held), [], 'every screen was read while its seed was held');
+    // FX1b (review 1, M3): the same routes read on purpose in their held state, at 390 px, every setting, the lock
+    // kept through the reads (sweep/app.mjs, readHeld): a held Put on and Raise are read here, never met by chance.
+    const held = [];
+    for (const route of routes) held.push(await readHeld(browser, gs.url, route));
+    for (const r of held) for (const x of r.reads) {
+      const at = `${r.route} at ${x.setting.text * 100}% text, motion ${x.setting.motion}`;
+      assert.ok(x.held, `${at}: Put on and Raise drawn disabled at the read itself`);
+      assert.deepEqual(x.low.map((l) => `"${l.text}" ${l.ratio} to 1 (${l.color} on ${l.on})`), [], `${at}: every text readable while held`);
+    }
   } finally {
     ctl('bri', '1');
     for (const z of site.zones) ctl('bri', z.id, '1');

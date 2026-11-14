@@ -26,7 +26,7 @@
 import { Subject } from '../kit/subject.ts';
 import { Suspense } from 'react';
 import { useLink } from '../api/connection.ts';
-import { useUndo } from '../api/client.ts';
+import { useUndoRow } from '../app/undoRow.ts';
 import type { HouseLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { Link } from '../app/Link.tsx';
@@ -66,7 +66,7 @@ export function DashCard() {
   const library = useTopic('looks');
   const dimmers = useTopic('dimmers');
   const link = useLink();
-  const undo = useUndo();
+  const undoRow = useUndoRow();
   const site = useSite();
   const now = useNow();
   const stale = link.kind === 'lost';
@@ -132,7 +132,8 @@ export function DashCard() {
           </span>
         </header>
         {/* The first row is the name and Open, always; Undo is the row under it (FX1b, P1). */}
-        {(undo.text || undo.restarted) && (
+        {/* Kept from its first word on, so after the only step is undone it still says "Undone" and offers Redo (M4). */}
+        {undoRow && (
           <Suspense fallback={<Waiting />}>
             <UndoButton layout="row" className={styles.undo} />
           </Suspense>

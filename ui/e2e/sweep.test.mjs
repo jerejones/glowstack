@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
 import { busy, chrome, paused, playwright, startGlowstack, within } from './harness.mjs';
-import { appExpect, notHeld, seedHeld } from './sweep/app.mjs';
+import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
@@ -112,27 +112,29 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
 // dashboard card (every phone screen that draws app/UndoButton.tsx). A label has no fixed bound (E-words), so the
 // row copes by its own rule (UndoButton's Fitted and undoing.ts's fitLabel).
 test('every screen that shows Undo, its words at their longest, after a change, a confirmed inexact undo and its redo, at 390 px', { skip, timeout: 10 * 60_000 }, async () => {
-  const before = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  // Every raw request and every send is bounded and named (within; FX1b review 1, M2).
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const before = await get('/api/ui/v1/site');
   const longest = before.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
   const NAME = 'Slow amber lanterns drifting along each fence after the rain';
   const PLACE = 'Lantern walk beside the old cedar hedges';
   assert.deepEqual([NAME.length, PLACE.length], [60, 40], 'the longest names a look and a place may have');
-  const put = (path, method, body) => fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+  const put = (path, method, body) => within(null, `${method} ${path}`, fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
     const text = await r.text();
     assert.ok(r.ok, `${method} ${path}: ${r.status} ${text}`);
     return text ? JSON.parse(text) : {};
-  });
+  }));
   // The rename is a screen's command, sent from a page of its own kept open to the end, which takes it back by its
   // own Undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
   const renamer = await browser.newContext();
   const renamePage = await renamer.newPage();
   await renamePage.goto(gs.url + '/v2/', { waitUntil: 'load' });
   await renamePage.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
-  const renamed = await renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]);
+  const renamed = await within(renamePage, 'the rename answered', renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]));
   assert.equal(renamed.kind, 'done', `the place was renamed: ${JSON.stringify(renamed)}`);
   await put('/api/v1/presets/fx1b-longest', 'PUT', { name: NAME, effect: 'solid', params: { color: '#ffb060' } });
   const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: longest.id })).id;
-  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const site = await get('/api/ui/v1/site');
   const pixel = longest.spans[0][0];
   const routes = ['/v2/', `/v2/place/${encodeURIComponent(longest.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
   // Each prepared load sets a brightness of its own: the same value again would change nothing and leave nothing to undo.
@@ -140,7 +142,7 @@ test('every screen that shows Undo, its words at their longest, after a change, 
   const prepare = (state) => async (page, route) => {
     const level = 0.4 + (nth++ % 25) / 100;
     await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
-    const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
     if (route.endsWith('/eyes-up')) {
       await page.locator('[data-eyes-surface]').focus();
       await page.keyboard.press('ArrowDown');
@@ -171,8 +173,11 @@ test('every screen that shows Undo, its words at their longest, after a change, 
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 20_000 });
   };
   try {
+    // One load at a time (jobs: 1): every page changes the one look, so a page's preparation and its whole read are
+    // done before the next page's begin; concurrent, one page's change crossed another's undo, rightly answered
+    // needs_confirm (FX1b review 1, M2).
     for (const state of ['changed', 'redo', 'redone']) {
-      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare: prepare(state) });
+      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare: prepare(state), jobs: 1 });
       const text = report(result);
       console.log(`${state}:\n${text}`);
       assert.equal(findings(result).length, 0, `${state}:\n` + text);
@@ -185,7 +190,7 @@ test('every screen that shows Undo, its words at their longest, after a change, 
       await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
       await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
       await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
-      const out = await page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look);
+      const out = await within(page, 'the change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look));
       assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
       const full = await page.evaluate(() => window.glowstack.mine()?.undo_full);
       assert.ok(full.includes(NAME) && full.includes(PLACE), `the full form names the look and the place: ${full}`);
@@ -206,25 +211,26 @@ test('every screen that shows Undo, its words at their longest, after a change, 
       await ctx.close();
     }
   } finally {
-    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
-    await fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' });
-    const back = await renamePage.evaluate((step) => window.glowstack.send('undo', { step }, { confirm: true }), renamed.reply.undo_step);
+    await within(null, 'DELETE the look', fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' }));
+    await within(null, 'DELETE the preset', fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' }));
+    const back = await within(renamePage, 'the rename taken back', renamePage.evaluate((step) => window.glowstack.send('undo', { step }, { confirm: true }), renamed.reply.undo_step));
     await renamer.close();
     assert.equal(back.kind, 'done', `the rename was taken back: ${JSON.stringify(back)}`);
   }
 });
 
-// FX1b: on the lit house, the try-on routes read on purpose with their seed held (Put on waiting), at 390 px, every
-// setting (sweep-dark.test.mjs reads them on a dark house): what a held Put on shows is checked, not met by chance.
+// FX1b (review 1, M3): on the lit house, the try-on routes read on purpose in their held state, at 390 px, every
+// setting, the lock kept through the reads (sweep/app.mjs, readHeld; sweep-dark.test.mjs reads them on a dark house).
 test('the try-on routes with their seed held, at 390 px', { skip, timeout: 5 * 60_000 }, async () => {
-  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
   const routes = (await listRoutes(gs.url)).filter((r) => /\/try\?/.test(r));
   assert.ok(routes.length > 0, 'the routes list try-ons');
-  const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), hold: seedHeld });
-  const text = report(result);
-  console.log(text);
-  assert.equal(findings(result).length, 0, '\n' + text);
-  assert.deepEqual(notHeld(result), [], 'every screen was read while its seed was held');
+  const held = [];
+  for (const route of routes) held.push(await readHeld(browser, gs.url, route));
+  for (const r of held) for (const x of r.reads) {
+    const at = `${r.route} at ${x.setting.text * 100}% text, motion ${x.setting.motion}`;
+    assert.ok(x.held, `${at}: Put on and Raise drawn disabled at the read itself`);
+    assert.deepEqual(x.low.map((l) => `"${l.text}" ${l.ratio} to 1 (${l.color} on ${l.on})`), [], `${at}: every text readable while held`);
+  }
 });
 
 // A held press on the phone's Redo does what Redo showed at its down (decision 34; the desk's read is FX2's, B4):
@@ -264,6 +270,40 @@ test("the phone's Redo, held while what it offers changes, sends the step presse
     } finally {
       page.off('request', onRedo);
     }
+  } finally {
+    await ctx.close();
+    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
+  }
+});
+
+// FX1b review 1, M4: on the dashboard card, the only step undone, the row stays: "Undone" said, then Redo offered;
+// and opened again with a redo and no undo (a reload), Redo is there. The other parents mount the row by the same rule
+// (app/undoRow.ts): a place and a light always, Tonight and Manage looks from its first word on, Eyes up after a
+// change made there (D5).
+test('the card keeps its Undo row after its only step is undone: Undone, then Redo, and Redo again after a reload', { skip, timeout: 2 * 60_000 }, async () => {
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: site.places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#60c0a0' } }) })).json()).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(gs.url + '/v2/card', { waitUntil: 'load' });
+    await within(page, 'the card live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
+    const out = await within(page, 'the first change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.41 } }), look));
+    assert.equal(out.kind, 'done', `the change: ${JSON.stringify(out)}`);
+    const undo = page.locator('[data-undo] button', { hasText: /^Undo: / });
+    await within(page, 'Undo offered, its answer taken', undo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
+    const said = await paused(page, async () => {
+      await undo.click();
+      const done = page.locator('[data-undo] button', { hasText: /^Undone: / });
+      await within(page, '"Undone" said after the only step', done.waitFor({ timeout: 0 }));
+      return done.innerText();
+    }, { live: true });
+    assert.match(said, /^Undone: /, 'the row says what it undid');
+    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
+    await within(page, 'Redo offered after the only step is undone', redo.waitFor({ timeout: 0 }));
+    assert.equal(await page.locator('[data-undo] button', { hasText: /^Undo: / }).count(), 0, 'no undo left');
+    await page.reload({ waitUntil: 'load' });
+    await within(page, 'after a reload with a redo and no undo, Redo is there', redo.waitFor({ timeout: 0 }));
   } finally {
     await ctx.close();
     await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });

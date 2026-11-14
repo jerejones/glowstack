@@ -115,8 +115,6 @@ Object.defineProperty(window, 'glowstack', {
     restart: () => restart(),
     /** This screen's private topic as the store holds it (its try-on), read only. */
     mine: () => store.getSnapshot().topics.mine ?? null,
-    /** How many of this screen's commands have no answer yet: the sweep reads a screen once none is waiting (FX1b). */
-    unanswered: () => commands.waiting(),
     /** The library's shows as published (the shows topic, while a screen watches it), read only. */
     shows: () => store.getSnapshot().topics.shows ?? null,
     /** The ids of the looks on the house, sorted. */

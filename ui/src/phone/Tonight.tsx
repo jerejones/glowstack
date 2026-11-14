@@ -22,7 +22,8 @@ import type { UndoButtonProps } from '../app/UndoButton.tsx';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
-import { pressAct, useUndo } from '../api/client.ts';
+import { pressAct } from '../api/client.ts';
+import { useUndoRow } from '../app/undoRow.ts';
 import { createSender, under, type Sender } from '../api/sender.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
@@ -531,12 +532,8 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
 }
 
 export function Tonight() {
-  const undo = useUndo();
-  const seen = useRef(false);
-  const undoSeen = seen.current || Boolean(undo.text || undo.restarted);
-  useLayoutEffect(() => {
-    if (undoSeen) seen.current = true; // kept from its commit (decision 34)
-  });
+  // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
+  const undoSeen = useUndoRow();
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();

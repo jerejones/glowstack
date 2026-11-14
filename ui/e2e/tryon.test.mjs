@@ -3322,15 +3322,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(second.ends.clock, '23:30', 'and the house\'s clock reads it again');
       assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.parse(second.lifetime.until)), '23:30', 'a deadline at 23:30 on the site\'s clock');
 
-      // R2: the try-on goes while the time sheet is open: the app stays, and says so.
+      // R2: the try-on goes while the time sheet is open: the app stays, and says so. With nothing tried on the time
+      // address is the try-on's one empty state, with the way to the looks, and no sheet over it (FX1b review 1, S3).
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       await page.getByRole('radio', { name: '10 minutes' }).waitFor();
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon);
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-      assert.ok(await page.locator('main h1').count(), 'the screen under the sheet is still drawn');
-      assert.match(await page.locator('dialog[open]').innerText(), /Nothing is being tried on/);
-      await page.keyboard.press('Escape');
+      await within(page, 'the empty state, the sheet gone', page.getByRole('heading', { name: 'Nothing is being tried on' }).waitFor({ timeout: 0 }));
+      assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over the empty state');
+      assert.equal(await page.getByRole('link', { name: 'See all looks' }).count(), 1, 'one way to the looks');
 
       // N1 and M2: a saved look's color, edited in a try-on; its change held on its way: Save waits for it, then saves it.
       await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
