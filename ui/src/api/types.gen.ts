@@ -1289,6 +1289,7 @@ export interface HouseLook {
   cells: ('on' | 'part' | 'off')[] | null;
   covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
   not_showing: NotShowing | null;
+  cant_light: NotShowing | null;
 }
 
 export interface HousePlace {
@@ -1582,6 +1583,7 @@ export interface NotShowing {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
   cause: string;
   text: string;
+  lights?: number;
 }
 
 export interface Held {

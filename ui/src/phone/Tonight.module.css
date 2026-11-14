@@ -613,3 +613,31 @@
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
+
+/* Under the house: what keeps part of a look dark, a fact about the house, in the text tones (amber is for
+   what is unexpectedly wrong), its "Why?" underlined as the link it is (FX1, D27, D34). */
+.partDark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  margin: 0 var(--space-16);
+  color: var(--t2);
+  text-decoration: none;
+}
+
+.partDark .partDarkWhy {
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.partDark[data-hovered] .partDarkWhy {
+  text-decoration-thickness: 2px;
+}
+
+.partDark[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}

@@ -195,6 +195,9 @@ func (u *ui) houseDetail() (House, []lookPath) {
 		hl.Showing = claim.Showing(lm)
 		hl.Cells, hl.Covered = g.lights.cells(c.lights, lm)
 		hl.NotShowing = path.notShowing(paths[i])
+		if hl.NotShowing == nil {
+			hl.CantLight = path.cantLight(paths[i])
+		}
 	}
 	return h, paths
 }

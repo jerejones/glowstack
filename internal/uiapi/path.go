@@ -485,6 +485,24 @@ func (h *pathHouse) notShowing(l lookPath) *NotShowing {
 	return &NotShowing{Step: step, Cause: cause, Text: h.shortText(l, r, step, cause, l.lights)}
 }
 
+// cantLight is a look's part that cannot show for a fact about the house
+// (FX1, D27): its lights on strips that cannot light, else on controllers
+// that do not answer or are not sent to, with the commonest cause in a
+// line. Nil when there is none.
+func (h *pathHouse) cantLight(l lookPath) *NotShowing {
+	if len(l.lights) == 0 || !h.someUnknown(l.lights) {
+		return nil
+	}
+	r := h.walk(l.input(), false)
+	for _, step := range []string{stepStrips, stepControllers} {
+		if r.stopped[step] > 0 {
+			_, cause := topCause(r, step)
+			return &NotShowing{Step: step, Cause: cause, Text: capFirst(h.shortText(l, r, step, cause, l.lights)), Lights: r.stopped[step]}
+		}
+	}
+	return nil
+}
+
 // shortText is the amber line for the first cause: what follows "Not
 // showing: " on a card.
 func (h *pathHouse) shortText(l lookPath, r pathResult, step, cause string, lights []int32) string {

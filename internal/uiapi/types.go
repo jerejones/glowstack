@@ -1146,6 +1146,13 @@ type HouseLook struct {
 	// the light path that stops it (GET /why), in a line. Null when some
 	// of it shows.
 	NotShowing *NotShowing `json:"not_showing"`
+	// CantLight is set when some of it shows and some of its lights are on
+	// strips that cannot light (not wired, to repair, to replace) or whose
+	// controller does not answer or is not sent to: that fact about the
+	// house, in a line ("Gable east south isn't wired yet"), with how many
+	// of its lights it is (Lights). Tonight says it under the house and
+	// leads to the light path (FX1, D27). Null otherwise.
+	CantLight *NotShowing `json:"cant_light"`
 }
 
 // LookName names a look on the house.
@@ -1164,6 +1171,9 @@ type NotShowing struct {
 	// Text is the amber line, after "Not showing: " on a card: "Porch is
 	// at 0%", "hidden under Northern veil".
 	Text string `json:"text"`
+	// Lights is how many of the look's lights the cause stops (set on
+	// CantLight).
+	Lights int `json:"lights,omitempty"`
 }
 
 // About is how a look describes itself (slice E2). Each of Line, Tags and

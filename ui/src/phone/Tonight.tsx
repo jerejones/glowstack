@@ -49,7 +49,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, partDark, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -473,6 +473,7 @@ export function Tonight() {
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
+  const dark = partDark(looks);
 
   let body;
   if (!house) {
@@ -547,6 +548,15 @@ export function Tonight() {
           </Button>
         }
       />
+      {/* A look that is on, part of which cannot show: said once, under the house, leading to its light path (FX1, D27). */}
+      {dark && (
+        <Link to={pathTo('why-look', { look: dark.look })} className={cx(text.b, styles.partDark)} data-part-dark>
+          <Icon name="stripgap" size={18} />
+          <span>
+            {dark.says} <span className={cx(styles.partDarkWhy)}>{WORDS.why}</span>
+          </span>
+        </Link>
+      )}
       {body}
       {house && <Favorites looks={library?.looks} onHouse={(looks?.length ?? 0) > 0} />}
     </div>

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, partDark, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -66,4 +66,14 @@ test('a card says in one line when its look cannot show', () => {
   assert.deepEqual(cardForm({ showing: 'part', not_showing: { step: 'look', cause: 'covered', text: 'hidden under Aurora' } }), { kind: 'card' });
   assert.deepEqual(cardForm({ showing: 'all', not_showing: { step: 'strips', cause: 'not_wired', text: "6 strips aren't wired yet" } }), { kind: 'unwired' });
   assert.deepEqual(cardForm({ showing: 'all', not_showing: { step: 'dimmers', cause: 'zone_dimmer', text: 'Porch is at 0%' } }), { kind: 'amber', text: 'Porch is at 0%' });
+});
+
+test('Tonight says under the house what keeps part of a look dark, in decision 20\'s words (FX1, D27)', () => {
+  const look = (id: string, name: string, cant: { step: string; text: string } | null) => ({ id, name, cant_light: cant });
+  assert.equal(partDark([look('1', 'Ember glow', null)]), null, 'nothing to say');
+  assert.deepEqual(partDark([look('1', 'Ember glow', null), look('2', 'Meadow crawl', { step: 'strips', text: 'Gable east south isn\'t wired yet' })]), {
+    look: '2',
+    says: "Gable east south isn't wired yet, so part of Meadow crawl stays dark.",
+  });
+  assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.says, "Shed high isn't answering, so what part of Tide breath shows is not known.", 'not known is never said dark');
 });

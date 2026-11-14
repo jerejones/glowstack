@@ -92,3 +92,17 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
   if (ns.step === 'strips' && ns.cause === 'not_wired') return { kind: 'unwired' };
   return { kind: 'amber', text: ns.text };
 }
+
+/**
+ * partDark is Tonight's one line under the house (FX1, D27): for the top
+ * look that shows in part while some of its lights cannot (the server's
+ * cant_light, a fact about the house), what stops them and what that
+ * leaves, in decision 20's words: dark for a strip that cannot light, not
+ * known for a controller that does not answer. Null when no look has it.
+ */
+export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; text: string } | null }[] | null | undefined): { look: string; says: string } | null {
+  const l = (looks ?? []).find((x) => x.cant_light);
+  if (!l?.cant_light) return null;
+  const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
+  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.` };
+}

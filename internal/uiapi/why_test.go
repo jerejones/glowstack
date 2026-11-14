@@ -396,3 +396,37 @@ func TestAFactAboutTheHouseComesBeforeAChoice(t *testing.T) {
 		t.Errorf("no controller checked yet: controllers %s %q", c.Status, c.Text)
 	}
 }
+
+// TestALookPartlyOnStripsThatCannotLight holds FX1's D27 on the large
+// site: a look on the whole house, some of whose strips are not wired,
+// says that fact in a line Tonight can show; a look on a working strip
+// says nothing.
+func TestALookPartlyOnStripsThatCannotLight(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	j := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionWorking })
+	working, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Strips[j].Place, Effect: "solid", Params: map[string]any{"color": "#ffffff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#00ff00", "opacity": 0.5, "blend": "add"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	h := u.house()
+	for _, l := range h.Looks {
+		switch l.ID {
+		case all.ID:
+			if c := l.CantLight; c == nil || c.Step != "strips" || c.Cause != "not_wired" || c.Lights == 0 || !strings.HasSuffix(c.Text, "wired yet") {
+				t.Errorf("the whole house: cant_light %+v", c)
+			}
+		case working.ID:
+			if l.CantLight != nil {
+				t.Errorf("a working strip: cant_light %+v", l.CantLight)
+			}
+		}
+	}
+}
