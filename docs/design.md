@@ -2628,6 +2628,28 @@ answering, a supply holding its lights back, lights calibration recorded
 as out, and a controller whose settings are not what Glowstack needs. With
 nothing wrong there are none.
 
+The Workshop's screens (slices W1, W4) draw this topic and say no more
+than it does. A controller that stopped answering leads its open row with
+when it last answered, gives its power and frames "then", names "Strips it
+feeds" and says "Light state unknown": no screen says its lights are dark.
+A needs-you card opens the detail it belongs to with its row open. The
+"Expected to be off" switch's own line says it switches nothing.
+
+### The Wiring view
+
+The Wiring view (slices W2a, W2b) answers which controller and output
+feed a strip, and where the controllers are. The house is drawn in view
+mode: no frame is drawn or asked for, and each strip takes its
+controller's color (a strip no controller feeds stays a dashed hairline).
+Each controller has a number, its place among the config's controllers,
+written on its badge, its row, its card and the key, so color never tells
+controllers apart alone; the ten colors are at least 8 apart in OKLab ×100
+in normal, protan, deutan and tritan vision. Choosing a controller steps
+the others' strips down and draws a dotted line from it to where each of
+its strips' data comes in. A strip's card says what feeds it, its output,
+the controller's own light numbers (from 0) and where its data comes in
+in the strip's own numbers (from 1). Nothing in a view changes the lights.
+
 ## Runtime components
 
 ```text
