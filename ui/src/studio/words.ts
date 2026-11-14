@@ -71,6 +71,8 @@ export const WORDS = {
   startingWith: (kind: 'Looks' | 'Places', typed: string, n: number) => `${kind} starting with “${typed}” · ${n}`,
   completes: 'completes',
   onTopOfMany: (first: string, more: number, place: string) => `Goes on top of ${first} and ${more} more on ${place}.`,
+  barShowing: 'Showing it on this screen first.',
+  barNotShown: "We couldn't confirm this screen is showing that. Type on, or press Escape.",
   barUnconfirmed: "We couldn't confirm that went through. The house and the stack show what is on now.",
   choose: 'choose',
   withTryOn: (names: string) => `With ${names}, which you are trying on: Enter puts them all on.`,

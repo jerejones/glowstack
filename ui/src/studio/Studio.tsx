@@ -22,12 +22,14 @@
 //   - The panel's look: the chosen row's (/look/{id}), its edit if one is
 //     waiting; otherwise the newest look being tried on.
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn } from './actions.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, sendOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
-import { BarField, BarPanel, closeBar, focusBar } from './CommandBar.tsx';
+import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
+import { barGate, desired } from './barTry.ts';
+import { createBarTry } from './useBarTry.ts';
 import { directionOf, step, wider } from './walk.ts';
 import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
@@ -40,7 +42,7 @@ import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { leave, useLock } from '../app/lock.ts';
-import { forget, putOn, usePutting, useShownTryOn } from '../app/putting.ts';
+import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -210,6 +212,35 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const reading = cmd && 'reading' in cmd.result ? cmd.result.reading : null;
   const barAct = reading?.act ?? actOf(bar.text);
   const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : 'Undo';
+  // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
+  // while it is open and the link is live (so a link come back sends the reading again, as a new press).
+  const barTry = useMemo(() => createBarTry(), []);
+  const bt = useSyncExternalStore(barTry.subscribe, barTry.get);
+  useEffect(() => {
+    setBarCloser((sendNone) => barTry.close(sendNone));
+    // The studio going closes the bar like any close: its try-on goes too.
+    return () => {
+      closeBar(false);
+      setBarCloser(null);
+    };
+  }, [barTry]);
+  const want = bar.open && cmd ? desired(cmd.result, new Date()) : null;
+  const wantKey = want ? JSON.stringify(want) : '';
+  useEffect(() => {
+    if (want && lights.live) barTry.show(want);
+  }, [wantKey, lights.live]);
+  // Enter for a look is the ordinary Put on, and only when the try-on shown is the bar's newest reading (barGate).
+  const barSlot = shown?.looks?.find((l) => l.bar)?.seq ?? null;
+  const gate = barGate({
+    resolved: cmd?.result.kind === 'resolved' && barAct === 'put',
+    newest: bt.newest,
+    slot: barSlot,
+    idle: bt.idle,
+    pending: edits.pending,
+    putting: put.kind === 'putting' || put.kind === 'checking' || lock !== null,
+    live: lights.live,
+    failed: bt.failed,
+  });
   const barWhy = !cmd
     ? null
     : cmd.result.kind === 'invalid'
@@ -218,26 +249,49 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ? cmd.result.ask
         : barAct === 'undo' && !undo.step
           ? WORDS.nothingToUndo
-          : // As Put on itself (putOnReady): not while a change to what is waiting is unanswered (review 1, N2).
-            barAct === 'put' && reading?.look && !reading.look.quick && (lock !== null || edits.pending || put.kind === 'putting' || put.kind === 'checking')
-            ? (lock ?? WORDS.waitForIt)
+          : barAct === 'put' && !gate.ok
+            ? (gate.why ?? WORDS.barShowing)
             : null;
+  // Disabled while the reading is on its way, with no line: the line comes only with a refusal or a lost answer.
+  const barQuiet = barAct === 'put' && cmd?.result.kind === 'resolved' && !gate.ok && gate.why === null;
   const barNotes: string[] = [];
   if (reading?.act === 'put' && reading.place) {
     // What it goes on top of, two names at most and then a count: the stack below names them all (review 1, S1).
     const under = onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans })));
     barNotes.push(under.length > 2 ? WORDS.onTopOfMany(under[0] as string, under.length - 1, reading.place.name) : overLine(under.map((name) => ({ id: '', name, place: '' })), reading.place.name));
-    if (waiting && reading.look && !reading.look.quick) barNotes.push(WORDS.withTryOn(items.map((l) => l.name).join(', ')));
+    const others = items.filter((l) => !l.bar);
+    if (others.length > 0 && reading.look) barNotes.push(WORDS.withTryOn(others.map((l) => l.name).join(', ')));
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
+  // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
+  const barPut = useRef(false);
+  useEffect(() => {
+    if (!barPut.current) return;
+    if (put.kind === 'idle') {
+      barPut.current = false;
+      closeBar(true, false);
+    } else if (put.kind === 'refused' || put.kind === 'notOn' || put.kind === 'restarted') {
+      barPut.current = false;
+      setBarError(put.kind === 'refused' ? refusedText(put, shown) : put.kind === 'notOn' ? WORDS.barUnconfirmed : WORDS.restartedPending);
+    }
+  }, [put.kind]);
   const runBar = () => {
-    if (!cmd || cmd.result.kind !== 'resolved' || barWhy !== null || barBusy || !lights.live) return;
-    const send = sendOf(cmd.result.reading, new Date());
-    if (send.name === 'tryon') forget();
+    if (!cmd || cmd.result.kind !== 'resolved' || !lights.live) return;
+    if (barAct === 'put') {
+      // The studio's ordinary Put on of the try-on shown, behind the gate: a press before it opens does nothing, and is not kept.
+      if (!gate.ok || !shown) return;
+      forget();
+      setBarError(null);
+      barPut.current = true;
+      putOn(shown, false);
+      return;
+    }
+    const send = sendOf(cmd.result.reading);
+    if (!send || barWhy !== null || barBusy) return;
     setBarBusy(true);
     setBarError(null);
-    void runCommand(send, waiting).then((out) => {
+    void runCommand(send).then((out) => {
       setBarBusy(false);
       if (out === 'none' || out.kind === 'done') closeBar(true);
       else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
@@ -351,7 +405,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
               words={barWords}
               why={barWhy}
               warm={barAct === 'put'}
-              busy={barBusy}
+              busy={barBusy || (barPut.current && (put.kind === 'putting' || put.kind === 'checking'))}
+              quiet={barQuiet}
               error={barError}
               notes={barNotes}
               dark={barDark}

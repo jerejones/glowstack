@@ -9,9 +9,6 @@
 
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
-import { store } from '../api/store.ts';
-import type { TryOnLookSet } from '../api/types.gen.ts';
-import { putOn } from '../app/putting.ts';
 import { pressUndo } from '../app/UndoButton.tsx';
 import type { Send } from './bar.ts';
 import { leave } from '../app/lock.ts';
@@ -39,32 +36,15 @@ export function discardTryOn(): void {
 }
 
 /**
- * runCommand is the command bar's Enter, or a press of its button (D4): a
- * completed action, sent once, of a reading shown in full before it. A
- * look is tried on (added to what is being tried on, if anything is) and
- * then put on, naming the try-on's version the start answered with
- * (decision 19), so what goes on is what the bar said and what was already
- * waiting, one step for Undo; a refusal leaves it waiting, with its
- * reason, in the settings panel. Undo presses the Undo on screen, which
- * asks first when it must. Nothing is sent while typing (decision 27).
+ * runCommand is the command bar's Enter, or a press of its button, for an
+ * act that is not a look to put on (D4): Take off, Dim, Undo. One
+ * completed action, sent once, stamped at the press, of a reading shown in
+ * full before it. Undo presses the Undo on screen, which asks first when it
+ * must. A look, or a quick light, is tried on as the bar reads it and put
+ * on by the studio's ordinary Put on (decision 30; studio/barTry.ts).
  */
-export async function runCommand(send: Send, tryingOn: boolean): Promise<Outcome | 'none'> {
+export function runCommand(send: Send): Promise<Outcome | 'none'> {
   switch (send.name) {
-    case 'tryon': {
-      const args: TryOnLookSet = {
-        look: send.look,
-        place: { targets: [send.place], except: [] },
-        ...(send.lifetime ? { lifetime: 'for' in send.lifetime ? { for: send.lifetime.for } : { until: send.lifetime.until } } : {}),
-        ...(send.brightness !== null ? { settings: { brightness: send.brightness } } : {}),
-      };
-      const out = await (tryingOn ? act('tryon.add', args) : act('tryon.start', args)).outcome;
-      // Settled: the store holds the try-on the start made, at its version.
-      const now = store.getSnapshot().topics.mine?.tryon;
-      if (out.kind === 'done' && now) putOn(now, false);
-      return out;
-    }
-    case 'quick_light':
-      return act('quick_light', { place: send.place, color: send.color, ...(send.for ? { for: send.for } : {}) }).outcome;
     case 'look.take_off':
       return act('look.take_off', { look: send.look, ...(send.place ? { place: send.place } : {}) }).outcome;
     case 'dimmer.set':
@@ -72,6 +52,6 @@ export async function runCommand(send: Send, tryingOn: boolean): Promise<Outcome
     case 'undo':
       // The top bar's Undo, pressed as its button would be: it names its step, and asks when it must.
       pressUndo();
-      return 'none';
+      return Promise.resolve('none');
   }
 }

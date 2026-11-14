@@ -119,18 +119,14 @@ test('the sentence and the button say the whole action', () => {
   assert.equal(buttonWords(u.reading, null), 'Nothing to undo');
 });
 
-test('Enter sends one command, worked out at the press', () => {
-  const now = new Date(2026, 10, 13, 21, 0, 0);
+test('Enter sends one command for an act that is not a look; a look is the ordinary Put on', () => {
   const send = (text: string) => {
     const r = read(text, NAMES);
     assert.equal(r.kind, 'resolved', text);
-    return r.kind === 'resolved' ? sendOf(r.reading, now) : null;
+    return r.kind === 'resolved' ? sendOf(r.reading) : undefined;
   };
-  assert.deepEqual(send('porch white for 10 min'), { name: 'quick_light', place: 'porch', color: 'white', for: '10 min' });
-  assert.deepEqual(send('porch white until 10pm'), { name: 'quick_light', place: 'porch', color: 'white', for: '60 min' });
-  assert.deepEqual(send('porch dark'), { name: 'quick_light', place: 'porch', color: 'dark', for: null });
-  assert.deepEqual(send('hearth on way in for 2 h at 60%'), { name: 'tryon', look: 'hearth-glow', place: 'group:way-in', lifetime: { for: '2 h' }, brightness: 0.6 });
-  assert.deepEqual(send('hearth until 8pm'), { name: 'tryon', look: 'hearth-glow', place: 'everything', lifetime: { until: new Date(2026, 10, 14, 20, 0, 0).toISOString() }, brightness: null });
+  assert.equal(send('porch white for 10 min'), null);
+  assert.equal(send('hearth on way in for 2 h at 60%'), null);
   assert.deepEqual(send('take off amber'), { name: 'look.take_off', look: 'busy-04', place: null });
   assert.deepEqual(send('take off amber on porch rail'), { name: 'look.take_off', look: 'busy-04', place: 'porch-rail' });
   assert.deepEqual(send('dim house to 40%'), { name: 'dimmer.set', zone: '', level: 0.4 });
@@ -180,4 +176,11 @@ test('a strip chosen on the house is the place a put-on with none typed goes on,
   const r = read('hearth', n);
   assert.equal(r.kind === 'resolved' && `${r.reading.place?.name} ${r.reading.placeFrom}`, 'Shed eave east chosen');
   assert.equal(read('hearth on shed eave east', n).kind, 'invalid', 'a strip is not a name the bar reads');
+});
+
+test('a word read as a time, a level or a small word gets no list', () => {
+  for (const text of ['hearth on porch for 2 h', 'hearth at 60%', 'hearth on', 'hearth until 10pm']) {
+    assert.equal(listFor(text, text.length, NAMES, read(text, NAMES)), null, text);
+  }
+  assert.ok(listFor('purpel he', 9, NAMES, read('purpel he', NAMES)), 'a red line still lists what its word starts');
 });

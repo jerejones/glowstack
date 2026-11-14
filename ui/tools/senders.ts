@@ -60,9 +60,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'app/useSeed.ts tryon.start useSeed': 'a start from the route: the try-on the link names, once, as the screen opens',
   'app/UndoButton.tsx undo go': 'a press: Undo undoes the step it names (decision 19)',
   'studio/actions.ts tryon.start startTryOn': 'a press, or a drop: a look in Looks pressed (or its Enter), or dropped on the house at a place, starts a try-on',
-  'studio/actions.ts tryon.start runCommand': "the command bar's Enter, or its button: a reading shown in full, sent once; the look is tried on, then put on naming that try-on's version (decision 19)",
-  'studio/actions.ts tryon.add runCommand': "the same Enter while something is tried on: the typed look is added to it, and both are put on",
-  'studio/actions.ts quick_light runCommand': "the command bar's Enter on a quick light (White or Dark on a place), shown in full before it",
+  'studio/useBarTry.ts tryon.bar dropBarTry': "a close of the command bar (Escape, a click outside, the studio going): one completed none, sent at once; the bar's unsent steps are cancelled in the same task (decision 30)",
   'studio/actions.ts look.take_off runCommand': "the command bar's Enter on Take off, shown in full before it",
   'studio/actions.ts dimmer.set runCommand': "the command bar's Enter on Dim, shown in full before it",
   'studio/useTryEdit.ts tryon.change changeEdit': "a press: a place or a time chosen in the settings panel's list",
@@ -432,4 +430,47 @@ export function senderProblems(files: ReadonlyMap<string, Tree>, actions: Record
     if (r) at(t, call, `${key.split(' ')[2]} sends ${key.split(' ')[1]}, listed as a completed action, but the gesture's handler at ${r.seed.file}:${files.get(r.seed.file)!.line(r.seed.node)} reaches it: a gesture's values go through createSender or useLive (decision 27)`);
   }
   return { problems, used };
+}
+
+/** The command bar's sender (decision 30): the one module that presses tryon.bar. */
+export const BAR_SENDER = 'src/studio/useBarTry.ts';
+const BAR_FILES = new Set([BAR_SENDER, 'src/studio/barTry.ts', 'src/studio/CommandBar.tsx']);
+const PUTTING = 'src/app/putting.ts';
+const ENDS_OF_A_PROMISE = new Set(['then', 'catch', 'finally']);
+
+/**
+ * barProblems holds decision 30's sends, over every script at once:
+ * tryon.bar is pressed only in the bar's sender module; nothing of the
+ * bar's (its sender, its pure module, its component, runCommand) sends
+ * tryon.start, tryon.add or quick_light; and nothing that puts on
+ * (putting.ts's putOn, or a send of tryon.put_on) does it from a function
+ * that awaits, or from a promise's callback: a Put on is a press, stamped
+ * at the press, never a continuation of another command's answer.
+ */
+export function barProblems(files: ReadonlyMap<string, Tree>): string[] {
+  const problems: string[] = [];
+  const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
+  for (const t of files.values()) {
+    for (const call of t.all.filter((n) => n.kind === K.CallExpression)) {
+      const callee = unwrap(field(call, 'expression'));
+      if (callee?.kind !== K.Identifier) continue;
+      const imp = t.importOf(callee);
+      const from = imp ? resolve(t.file, imp.from) : null;
+      const name = imp?.name ?? idText(callee);
+      const command = str(list(call, 'arguments')[0]);
+      const sends = from === CLIENT && name !== null && SENDS.has(name);
+      if (sends && command === 'tryon.bar' && t.file !== BAR_SENDER) at(t, call, `tryon.bar is pressed only by the bar's sender (${BAR_SENDER}; decision 30)`);
+      if (sends && (command === 'tryon.start' || command === 'tryon.add' || command === 'quick_light') && (BAR_FILES.has(t.file) || (t.file === 'src/studio/actions.ts' && fnName(call) === 'runCommand')))
+        at(t, call, `the command bar sends no ${command}: its look is tried on by tryon.bar and put on by the ordinary Put on (decision 30)`);
+      const putsOn = (from === PUTTING && name === 'putOn') || (t.file === PUTTING && name === 'putOn' && !imp) || (sends && command === 'tryon.put_on');
+      if (!putsOn) continue;
+      const fn = ancestors(call).find((a) => isFunction(a));
+      if (!fn) continue;
+      const awaits = list(fn, 'modifiers').some((m) => m.kind === K.AsyncKeyword) || t.all.some((n) => n.kind === K.AwaitExpression && n.pos >= fn.pos && n.end <= fn.end);
+      const host = fn.parent?.kind === K.CallExpression ? unwrap(field(fn.parent, 'expression')) : undefined;
+      const later = host?.kind === K.PropertyAccessExpression && ENDS_OF_A_PROMISE.has(idText(field(host, 'name')) ?? '');
+      if (awaits || later) at(t, call, 'a Put on from a function that awaits, or from an answer\'s callback: it is pressed, at the press, never a continuation (decision 30)');
+    }
+  }
+  return problems;
 }

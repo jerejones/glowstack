@@ -9,7 +9,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { senderProblems } from './senders.ts';
+import { barProblems, senderProblems } from './senders.ts';
 import { parseTrees } from './ast.ts';
 
 /** check reads the files given (path under ui/ → source) as one program. */
@@ -118,4 +118,28 @@ export function Row() { const live = useLive(1, make); return null; }` }, /make 
   fails({ 'src/kit/Strip.tsx': `export function Strip({ onChange }: { onChange?: (b: number[], end: boolean) => void }) { return null; }
 export function Screen() { return <Strip onChange={(b, end) => void [b, end]} />; }` }, /<Strip>: given an end \(onChange\) and no cancel/);
   fails({ 'src/kit/D.tsx': 'export const d = usePointerDrag({ onEnd: () => {}, onMove: () => {} });' }, /onEnd and no onCancel/);
+});
+
+test('decision 30: tryon.bar only from the bar\'s sender; the bar sends no start, add or quick light; a Put on is never a continuation', () => {
+  const bar = (files: Record<string, string>) => {
+    const trees = parseTrees(Object.entries(files));
+    return barProblems(new Map(trees.map((t) => [t.file, t]))).join('\n');
+  };
+  const CLIENT_IMPORT = `import {act, pressAct} from '../api/client.ts';`;
+  // The sender's own presses pass.
+  assert.equal(bar({ 'src/studio/useBarTry.ts': `${CLIENT_IMPORT} export function dropBarTry(){ act('tryon.bar',{none:true}); } const s = createSender((v)=>pressAct('tryon.bar', v.bar));` }), '');
+  // tryon.bar from anywhere else.
+  assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} export function f(){ act('tryon.bar',{none:true}); }` }), /tryon\.bar is pressed only by the bar's sender/);
+  // Enter falling back to a start, or a quick light at Enter.
+  assert.match(bar({ 'src/studio/actions.ts': `${CLIENT_IMPORT} export function runCommand(){ return act('tryon.start',{look:'x'}).outcome; }` }), /the command bar sends no tryon\.start/);
+  assert.match(bar({ 'src/studio/CommandBar.tsx': `${CLIENT_IMPORT} export function f(){ act('quick_light',{place:'p',color:'white'}); }` }), /the command bar sends no quick_light/);
+  // A Look clicked in Looks is not the bar's: its start passes.
+  assert.equal(bar({ 'src/studio/actions.ts': `${CLIENT_IMPORT} export function startTryOn(){ return act('tryon.start',{look:'x'}).outcome; }` }), '');
+  // A Put on after an await, or in an answer's callback.
+  const PUT = `import {putOn} from '../app/putting.ts';`;
+  assert.match(bar({ 'src/studio/actions.ts': `${CLIENT_IMPORT} ${PUT} export async function chain(t){ await act('tryon.add',{}).outcome; putOn(t,false); }` }), /a Put on from a function that awaits/);
+  assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} ${PUT} export function chain(t){ act('tryon.add',{}).outcome.then(() => putOn(t,false)); }` }), /an answer's callback/);
+  assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} export function chain(t){ act('tryon.add',{}).outcome.then(() => act('tryon.put_on',{expect:t})); }` }), /an answer's callback/);
+  // A press of Put on passes.
+  assert.equal(bar({ 'src/studio/Studio.tsx': `${PUT} export function runBar(t){ putOn(t,false); }` }), '');
 });

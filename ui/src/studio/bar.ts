@@ -88,13 +88,17 @@ export function listFor(text: string, caret: number, names: Names, result: Resul
   const others = result.kind === 'ambiguous' ? result.others : reading ? [reading] : [];
   // The caret's piece in a reading, else the caret's word alone.
   let span = { start: w.start, end: w.end };
+  let read = false;
   for (const r of others) {
     const p = r.pieces.find((x) => x.start <= w.start && x.end >= w.end);
     if (p) {
       span = { start: p.start, end: p.end };
+      read = true;
       break;
     }
   }
+  // A word the reading took as something else (a time, a level, a small word): no names for it.
+  if (!read && result.kind !== 'invalid' && result.kind !== 'ambiguous') return null;
   if (result.kind === 'ambiguous' && result.start <= w.start && result.end >= w.end) span = { start: result.start, end: result.end };
   const typedWords = text.slice(span.start, span.end).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const act = reading?.act ?? actOf(text);
@@ -238,29 +242,14 @@ export function untilOf(h: number, m: number, now: Date): Date {
   return d;
 }
 
-/** What Enter sends for a resolved reading: the command and its arguments, worked out at the press. */
-export type Send =
-  | { name: 'tryon'; look: string; place: string; lifetime: { for: string } | { until: string } | null; brightness: number | null }
-  | { name: 'quick_light'; place: string; color: 'white' | 'dark'; for: string | null }
-  | { name: 'look.take_off'; look: string; place: string | null }
-  | { name: 'dimmer.set'; zone: string; level: number }
-  | { name: 'undo' };
+/** What Enter sends for a resolved reading of an act that is not a look to put on: the command and its arguments. */
+export type Send = { name: 'look.take_off'; look: string; place: string | null } | { name: 'dimmer.set'; zone: string; level: number } | { name: 'undo' };
 
-/** sendOf is the one command a resolved reading sends at the press (now is the press's time, for "until"). */
-export function sendOf(r: Reading, now: Date): Send {
-  const forText = (t: Reading['time']): string | null => {
-    if (!t) return null;
-    if ('for' in t) return `${t.for} ${t.unit}`;
-    const mins = Math.max(1, Math.round((untilOf(t.until.h, t.until.m, now).getTime() - now.getTime()) / 60000));
-    return `${mins} min`;
-  };
+/** sendOf is the one command such a reading sends at the press; null for a look to put on (decision 30: the ordinary Put on). */
+export function sendOf(r: Reading): Send | null {
   switch (r.act) {
-    case 'put': {
-      const place = r.place?.id ?? '';
-      if (r.look?.quick) return { name: 'quick_light', place, color: r.look.quick, for: forText(r.time) };
-      const lifetime = !r.time ? null : 'for' in r.time ? { for: `${r.time.for} ${r.time.unit}` } : { until: untilOf(r.time.until.h, r.time.until.m, now).toISOString() };
-      return { name: 'tryon', look: r.look?.id ?? '', place, lifetime, brightness: r.level === null ? null : r.level / 100 };
-    }
+    case 'put':
+      return null;
     case 'takeOff':
       return { name: 'look.take_off', look: r.on?.id ?? '', place: r.place && r.place.kind !== 'everything' ? r.place.id : null };
     case 'dim':

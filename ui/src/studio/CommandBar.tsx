@@ -49,8 +49,21 @@ export function focusBar(): void {
   input.select();
 }
 
-/** closeBar empties and closes the bar, and gives the keyboard back to where it was. */
-export function closeBar(giveBack: boolean): void {
+/** What closing the bar does to its try-on (the studio's, useBarTry.ts): cancel its unsent steps, and send "none" unless told not to. */
+let closer: ((sendNone: boolean) => void) | null = null;
+
+/** setBarCloser is the studio giving the bar's try-on its close, or taking it back. */
+export function setBarCloser(fn: ((sendNone: boolean) => void) | null): void {
+  closer = fn;
+}
+
+/**
+ * closeBar empties and closes the bar, and gives the keyboard back to where it was. Its try-on goes in the same
+ * task (decision 30): the unsent steps cancelled and one "none" sent, except after a Put on (sendNone false), which
+ * took the look.
+ */
+export function closeBar(giveBack: boolean, sendNone = true): void {
+  if (studio.get().bar.open) closer?.(sendNone);
   studio.closeBar();
   const to = returnTo;
   returnTo = null;
@@ -218,6 +231,8 @@ export interface BarPanelProps {
   /** It puts a look on: the warm button, with the 0% line above it. */
   warm: boolean;
   busy: boolean;
+  /** Disabled with no line of its own: the reading is on its way to this screen's picture (decision 30). */
+  quiet: boolean;
   error: string | null;
   /** Lines under the reading: what it goes on top of, what is waiting with it. */
   notes: readonly string[];
@@ -247,7 +262,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, error, notes, dark, thumb, placeLine, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, lookLine, onPress }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -361,7 +376,7 @@ export function BarPanel({ bar, model, words, why, warm, busy, error, notes, dar
         )}
         {words !== null && (
           <span data-bar-button>
-            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
               <span className={styles.buttonWords}>
                 {words}
                 {can && (

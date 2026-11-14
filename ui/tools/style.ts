@@ -66,7 +66,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
-import { COMPLETED_ACTIONS, senderProblems } from './senders.ts';
+import { barProblems, COMPLETED_ACTIONS, senderProblems } from './senders.ts';
 import { parseCss, readCss, walk, type CssDecl, type CssItem } from './css.ts';
 import { field, idText, keyName, list, parseTree, parseTrees, str, SyntaxKind, textOf, unwrap, up, type Node, type Tree } from './ast.ts';
 
@@ -1471,7 +1471,7 @@ function main(ui: string): number {
   }
   // The one path for a gesture's values (senders.ts), over every script at once; COMPLETED_ACTIONS stays true.
   const sends = senderProblems(trees);
-  problems.push(...sends.problems);
+  problems.push(...sends.problems, ...barProblems(trees));
   for (const k of Object.keys(COMPLETED_ACTIONS)) if (!sends.used.has(k)) problems.push(`tools/senders.ts: COMPLETED_ACTIONS lists '${k}', which no call in src/ is: take it out`);
   problems.push(...grammarProblems(TOKENS_FILE, readFileSync(join(ui, TOKENS_FILE), 'utf8')));
   let manifest: string | null = null;
