@@ -222,7 +222,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   }
 
   return (
-    <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? subject.item.item : subject.look.id}>
+    <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
