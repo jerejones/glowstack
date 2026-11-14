@@ -15,6 +15,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { ShowViewCue } from '../api/types.gen.ts';
 import { cueLight } from './light.ts';
 import { aroundRow } from './around.ts';
+import { clockText } from './timeline.ts';
 import { useMeasure } from './useMeasure.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import { vars } from '../styles/vars.ts';
@@ -23,8 +24,10 @@ import text from '../styles/type.module.css';
 import styles from './AroundRow.module.css';
 
 export interface AroundRowProps {
-  /** The show directly around: its name, its length, its cues. */
+  /** The show directly around: its name, its length, and its cues in the row the opened cue plays in (around.ts, inRowOf). */
   name: string;
+  /** That row's name. */
+  rowName: string;
   length: number;
   cues: readonly ShowViewCue[];
   /** The key of the cue the editor was opened from. */
@@ -35,7 +38,7 @@ export interface AroundRowProps {
   openOther: (cue: ShowViewCue) => void;
 }
 
-export function AroundRow({ name, length, cues, opened, innerLength, openOther }: AroundRowProps) {
+export function AroundRow({ name, rowName, length, cues, opened, innerLength, openOther }: AroundRowProps) {
   const box = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const measure = useMeasure(probe);
@@ -56,7 +59,14 @@ export function AroundRow({ name, length, cues, opened, innerLength, openOther }
       </span>
       <div className={styles.label}>
         <span className={cx(text.m, styles.title)}>{W.aroundTitle}</span>
-        <span className={cx(text.m, styles.name)}>{name}</span>
+        <span className={cx(text.m, styles.name)} data-around-row>
+          {W.aroundIn(rowName, name)}
+        </span>
+        {row.movesOnAt !== null && (
+          <span className={cx(text.m, styles.name)} data-around-moves-on>
+            {W.movesOnAt(clockText(row.movesOnAt))}
+          </span>
+        )}
       </div>
       <div className={styles.track}>
         <div ref={box} className={styles.blocks}>

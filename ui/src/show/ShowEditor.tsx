@@ -65,8 +65,9 @@ import { baseOf, editsUnsettled, undoShow, useEditsUnsettled, useRootPresses, us
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
+import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
-import { clockText, cueNameFor, rowsOf, zoomStep, type RowDef } from './timeline.ts';
+import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zoomStep, type RowDef } from './timeline.ts';
 import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { formatTrail, inside, opened, outOf, parseTrail, type Step } from './trail.ts';
@@ -448,6 +449,19 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // The show directly around, as this screen draws it, and the step that opened this one from it.
   const outerStep = steps.at(-1) ?? null;
   const outerShow = outerStep ? viewOf(outerStep.show) : null;
+  // The row "The show around" is the row the opened cue plays in, and where that block is shorter than this show the
+  // timeline marks the moment the show around moves on (review 2, S5; around.ts).
+  const around = useMemo(() => {
+    if (!outerShow || !outerStep || !site) return null;
+    const rowOfCue = (c: { place: string }) => rowOf(site, c.place);
+    const cue = outerShow.cues.find((c) => c.key === outerStep.cue) ?? null;
+    const outerSpan = spanOf(outerShow.length, outerShow.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, end: c.end, fadeIn: 0, fadeOut: 0, place: c.place })), []);
+    return {
+      cues: inRowOf(outerShow.cues, outerStep.cue, rowOfCue),
+      rowName: rows.find((r) => r.id === (cue ? rowOfCue(cue) : 'everything'))?.name ?? W.everything,
+      movesOn: movesOnOf(cue, outerSpan, draft.length),
+    };
+  }, [outerShow, outerStep, site, rows, draft.length]);
 
   useShowKeys(
     () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0 }),
@@ -604,8 +618,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           // The show directly around, on its own time scale (around.ts), the cue this one was opened from at full strength.
           <AroundRow
             name={outerShow.name}
+            rowName={around?.rowName ?? ''}
             length={outerShow.length}
-            cues={outerShow.cues}
+            cues={around?.cues ?? outerShow.cues}
             opened={outerStep.cue}
             innerLength={draft.length}
             openOther={(c) => {
@@ -638,6 +653,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
         {site && (
           <Timeline
             draft={draft}
+            movesOn={around?.movesOn ?? null}
 
             site={site}
             rows={rows}

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aroundRow, type AroundCue } from './around.ts';
+import { aroundRow, inRowOf, movesOnOf, type AroundCue } from './around.ts';
 
 const measure = (s: string) => [...s].length * 7;
 // A show around of 12 minutes: a glow, the show opened (4:00 to 7:00), another show, and a cue that runs to the end.
@@ -54,4 +54,16 @@ test('a show around that never ends is drawn past its last moment', () => {
   const r = row({ outerLength: 0 });
   assert.equal(r.end, '10:30', 'its last moment is 10:00 (the last start and the last end), drawn OPEN_TAIL past it');
   assert.equal(r.blocks.at(-1)?.x, 686, 'the cue that runs to the end starts at 10:00 of 10:30');
+});
+
+test('the row the opened cue plays in, and when the show around moves on (review 2, S5)', () => {
+  const row = (c: { key: string }) => (c.key === 'c1' || c.key === 'c2' ? 'porch' : 'shed');
+  assert.deepEqual(inRowOf(cues, 'c2', row).map((c) => c.key), ['c1', 'c2'], 'the opened cue\'s row alone');
+  assert.deepEqual(inRowOf(cues, 'c3', row).map((c) => c.key), ['c3', 'c4']);
+  assert.deepEqual(inRowOf(cues, 'gone', row).map((c) => c.key), ['c1', 'c2', 'c3', 'c4'], 'the cue taken out: all of them');
+  assert.equal(movesOnOf({ at: 240, end: 420 }, 720, 300), 180, 'a 3-minute block around a 5-minute show moves on at 3:00');
+  assert.equal(movesOnOf({ at: 240, end: 420 }, 720, 180), null, 'as long: no moving on');
+  assert.equal(movesOnOf({ at: 240, end: 420 }, 720, 0), null, 'an inner show that never ends');
+  assert.equal(movesOnOf({ at: 600, end: 0 }, 720, 300), 120, 'a cue that runs to the end: the span\'s end');
+  assert.equal(movesOnOf(null, 720, 300), null);
 });

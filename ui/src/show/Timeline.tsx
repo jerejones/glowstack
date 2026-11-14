@@ -79,6 +79,8 @@ const timesOf = (c: ShowViewCue): CueDragValue => ({ at: c.at, for: c.for, fade_
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
 interface CueProps {
+  /** After the moment the show around moves on (review 2, S5): its light drawn quiet. */
+  quiet?: boolean;
   cue: ShowViewCue;
   box: Layout['cues'][number];
   /** The version a first change names (send.ts's baseOf): its show's, while no copy of it is shown. */
@@ -110,7 +112,7 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -173,6 +175,7 @@ function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoos
         style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []), '--bx': `${reach.hitX - x}px`, '--bw': `${reach.hitW}px` })}
         data-cue-box={cue.key}
         data-moving={setting.active || undefined}
+        data-quiet={quiet || undefined}
       >
         <span className={styles.light} aria-hidden="true" />
         <button
@@ -349,9 +352,11 @@ export interface TimelineProps {
   keysRef: RefObject<TimelineKeys | null>;
   /** When the timeline has no cues: the line inside it. */
   empty?: ReactNode;
+  /** Where the show around moves on, inside a show shorter there than this one (review 2, S5): a line, the cues after it quiet. */
+  movesOn?: number | null;
 }
 
-export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty }: TimelineProps) {
+export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -531,11 +536,12 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
                 return c ? (
                   // One instance per cue (decision 31): its own subject, sender, setting and handles.
                   <Subject key={b.key} kind="cue" id={b.key}>
-                    <Cue cue={c} box={b} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
+                    <Cue cue={c} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
                   </Subject>
                 ) : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
+              {movesOn !== null && <div className={styles.movesOn} style={vars({ '--x': `${Math.round(movesOn * pps)}px` })} role="img" aria-label={W.movesOnLine} data-moves-on={movesOn} />}
             </div>
           </div>
           <Playhead lineRef={line} span={lay.span} reason={reason} setting={scrubSetting} ctx={scrubCtx} />

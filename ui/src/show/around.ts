@@ -17,8 +17,9 @@
 // A pure function of the show around's cues, its length, the key of the
 // cue the editor was opened from (the trail's, trail.ts), the inner show's
 // length and the row's width, so node --test runs it as a table
-// (around.test.ts). It waits for the engine of decision 32 (WP19b) to give
-// the editor the show around's cues; nothing draws it yet.
+// (around.test.ts). The row is the one the opened cue plays in (inRowOf:
+// that row's cues alone), and the inner timeline draws movesOnAt as a
+// line, the cues after it quiet (review 2, S5).
 
 import { clockText, fit, PLATE_PAD, spanOf, type Label } from './timeline.ts';
 
@@ -55,6 +56,21 @@ export interface AroundRow {
   seams: number[];
 }
 
+/** inRowOf is the show around's cues in the row the opened cue plays in (rowOf: a cue's row, as the timeline's); all of them when that cue is not there (taken out). */
+export function inRowOf<C extends { key: string }>(cues: readonly C[], opened: string, rowOf: (c: C) => string): C[] {
+  const o = cues.find((c) => c.key === opened);
+  if (!o) return [...cues];
+  const row = rowOf(o);
+  return cues.filter((c) => rowOf(c) === row);
+}
+
+/** movesOnOf is the moment, on the inner show's timeline, the show around moves on: the opened block's length when it is shorter than the inner show; else null. span is the show around's as drawn (its end for a cue that runs to it). */
+export function movesOnOf(cue: { at: number; end: number } | null, span: number, innerLength: number): number | null {
+  if (!cue || innerLength <= 0) return null;
+  const length = (cue.end > cue.at ? cue.end : span) - cue.at;
+  return length < innerLength - 1e-9 ? length : null;
+}
+
 /**
  * aroundRow lays out the row. outerLength 0 is a show around that never
  * ends (its span is spanOf's); innerLength 0 is an inner show that never
@@ -76,7 +92,7 @@ export function aroundRow(i: { cues: readonly AroundCue[]; outerLength: number; 
     if (isOpened) {
       const length = end - c.at;
       opened = { text: `${clockText(c.at)} to ${clockText(end)}`, notch: x + Math.round(w / 2), at: c.at, length };
-      if (i.innerLength > 0 && length < i.innerLength - 1e-9) movesOnAt = length;
+      movesOnAt = movesOnOf(c, span, i.innerLength);
       if (i.innerLength > 0 && length > i.innerLength + 1e-9) {
         for (let t = c.at + i.innerLength; t < end - 1e-9; t += i.innerLength) seams.push(xOf(t));
       }

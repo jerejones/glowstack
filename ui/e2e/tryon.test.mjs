@@ -19,6 +19,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { rowOf, spanOf } from '../src/show/timeline.ts';
+import { movesOnOf } from '../src/show/around.ts';
 import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave, within } from './harness.mjs';
 import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 import { ROUTES } from '../src/app/routes.ts';
@@ -3631,10 +3633,38 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('ArrowRight'); // the outer show changed: its copy
       await changedFrom(v);
       await outerCue.click();
+      // Its block made ten seconds shorter than the show inside (its end handle, Shift for ten seconds), so the show
+      // around moves on before the show inside ends (review 2, S5).
+      v = (await editing()).version;
+      await page.locator('[data-show-part=handle][data-edge=end]').focus();
+      await page.keyboard.press('Shift+ArrowLeft');
+      await changedFrom(v);
       await outerCue.press('Enter'); // opens the show inside, from this cue
       await page.waitForURL((u) => u.pathname.endsWith(`/shows/${innerId}`) && u.searchParams.get('in') === `night-market:${outerKey}`);
       await page.waitForSelector('[data-around] [data-opened]');
       assert.equal(await page.locator('[data-around] [data-opened]').getAttribute('data-around-cue'), outerKey, 'the row The show around: the cue it was opened from');
+      // Review 2, S5: the row is the one the opened cue plays in, its cues alone, named for it; where that block is
+      // shorter than the show inside, the inner timeline marks where the show around moves on, the cues after it quiet.
+      {
+        const siteDoc = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+        const outer = await view('night-market');
+        const opened = outer.cues.find((c) => c.key === outerKey);
+        const want = outer.cues.filter((c) => rowOf(siteDoc, c.place) === rowOf(siteDoc, opened.place)).map((c) => c.key).sort();
+        const drawn = (await page.locator('[data-around] [data-around-cue]').evaluateAll((els) => els.map((e) => e.getAttribute('data-around-cue')))).sort();
+        assert.deepEqual(drawn, want, 'the row the opened cue plays in, its cues alone');
+        assert.match(await page.locator('[data-around-row]').innerText(), /^.+, in Night market$/, 'named for its row');
+        const inner = await view(innerId);
+        const span = spanOf(outer.length, outer.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, end: c.end, fadeIn: 0, fadeOut: 0, place: c.place })), []);
+        const at = movesOnOf(opened, span, inner.length);
+        assert.notEqual(at, null, 'the block made shorter than the show inside');
+        assert.equal(await page.locator('[data-moves-on]').count(), 1, `the line where the show around moves on (${at})`);
+        {
+          assert.equal(Number(await page.locator('[data-moves-on]').getAttribute('data-moves-on')), at);
+          const quiet = (await page.locator('[data-cue-box][data-quiet]').evaluateAll((els) => els.map((e) => e.getAttribute('data-cue-box')))).sort();
+          assert.deepEqual(quiet, inner.cues.filter((c) => c.at >= at - 1e-9).map((c) => c.key).sort(), 'the cues after it quiet');
+          assert.match(await page.locator('[data-around-moves-on]').innerText(), /^Moves on at /);
+        }
+      }
       await page.waitForFunction((id) => window.glowstack.frames()?.of === id, innerId);
       // A cue of the inner show that starts after 0:00, so a step back moves it.
       const innerKey = (await view(innerId)).cues.find((c) => c.at >= 1).key;
@@ -3643,7 +3673,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await innerCue.focus();
       await page.keyboard.press('ArrowLeft'); // the inner show changed: its own copy
       await changedFrom(v);
-      assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'opening sent nothing');
+      assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change', 'show.cue.change'], 'opening sent nothing (the outer cue: a step and its end; then the inner cue: a step)');
       assert.deepEqual([sent.at(-2).body.show, sent.at(-1).body.show], ['night-market', innerId]);
       // One undo list, across both shows: the inner change, then the outer, with the keyboard inside.
       from = sent.length;
