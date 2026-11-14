@@ -361,7 +361,7 @@ function CalibrateStripsInner({ open }: { open?: string | undefined }) {
 
 /** "Can't see it" (p-calibrate-problem): a sheet of three answers over the corner; tapping one does it, and the sheet closes on its answer. */
 function CalibrateProblemInner({ close }: { close: () => void }) {
-  const { s } = useCal();
+  const { s, practice } = useCal();
   const site = useSite();
   if (!s) return <Shape kind="list" />;
   if (!s.lighting || s.target?.kind !== 'anchor' || !mark(s)) {
@@ -374,6 +374,8 @@ function CalibrateProblemInner({ close }: { close: () => void }) {
         <p className={cx(text.b, styles.sheetSub)}>
           {h.title} · {h.sub.toLowerCase()}
         </p>
+        {/* The header's Stop is behind the sheet: Stop is one press here too (FX3b review 1, M2). */}
+        <LitStop s={s} practice={practice} site={site} where="list" />
         <Answers s={s} shell="phone" onDone={(toList) => (toList ? navigate('workshop/calibrate/strips', { replace: true }) : close())} />
       </div>
     </Subject>

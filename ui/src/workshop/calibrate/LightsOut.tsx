@@ -14,7 +14,7 @@ import { act } from '../../api/client.ts';
 import { useWorkshopTopic } from '../../api/useTopic.ts';
 import { Button } from '../../kit/Button.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
-import { lightsOut, outsMore, saveSays } from './cal.ts';
+import { lightsOut, outsMore } from './cal.ts';
 import { useOutcome } from './Parts.tsx';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -29,7 +29,7 @@ function WorksAfterAll({ says, rev, shell }: { says: string; rev: number; shell:
     <div className={styles.outRow}>
       <p className={cx(text.b, styles.outWords)}>{says}</p>
       {/* Calibrate's own button: on the phone, 56 px at every text size, as all of Calibrate's are (W3a; review 5, S4). */}
-      <Button tone="quiet" size="md" className={cx(shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(works(), undefined, (out) => saveSays('works', out, says, 'still recorded as out'))}>
+      <Button tone="quiet" size="md" className={cx(shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(works(), undefined, { kind: 'works', entered: says.toLowerCase(), ref: { kind: 'works', controller: id.split(':')[0] ?? '', index: Number(id.split(':')[1]) } })}>
         That light works after all
       </Button>
     </div>

@@ -770,34 +770,94 @@ function lowerStart(t: string): string {
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */
 export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config' | 'undo';
 
+/** SaveRef is one save as the session would show it done: its point, and the value it saves. */
+export type SaveRef =
+  | { kind: 'corner'; run: string; node: string; light: number }
+  | { kind: 'end'; run: string; light: number }
+  | { kind: 'gap'; from: string; to: string; meters: number }
+  | { kind: 'out' | 'works'; controller: string; index: number }
+  | { kind: 'config'; end?: string; from?: string; to?: string }
+  | { kind: 'undo'; step: number };
+
 /**
- * saveSays is what a save on these screens says when it was not done (WS3), in its own words: what was being saved,
- * that it was not saved and why, and what is set now, by its value; null when it was done. entered is the value being
- * saved ("light 141", "3 ft 10 in"); set is what the session as the server holds it says is set, as a sentence's end
- * ("light 140", "3 ft 9 in", "not recorded as out"). A save not answered in time is refused by the server past its
- * deadline (decision 25), so the words never suggest it may still land; what is set is the session's, so it is true
- * either way.
+ * savedNow reads, from a session as the server holds it, whether one save is done there, and what is set (FX3b review
+ * 1, M1): when no answer came, the screen says what is set only from the session it reads afterwards, never from its
+ * memory of before. set is a sentence's end ("light 140, estimated", "3 ft 9 in, the config’s", "not recorded as out").
  */
-export function saveSays(kind: SaveKind, out: Outcome, entered: string, set: string): string | null {
+export function savedNow(r: SaveRef, s: Session, unit: LengthUnit = 'ft'): { done: boolean; set: string } {
+  const strip = (run: string) => s.strips?.find((p) => p.run === run);
+  const gap = (from: string, to: string) => s.gaps?.find((g) => g.target.from === from && g.target.to === to);
+  const gapSet = (g: GapProgress) => `${lengthText(g.length, unit)}${g.source === 'measured' ? '' : ', the config\u2019s'}`;
+  switch (r.kind) {
+    case 'corner': {
+      const c = strip(r.run)?.corners?.find((x) => x.node === r.node);
+      if (!c) return { done: false, set: 'as it was' };
+      return { done: c.source === 'measured' && c.light === r.light, set: `light ${n(c.light)}${c.source === 'measured' ? '' : ', estimated'}` };
+    }
+    case 'end': {
+      const e = strip(r.run)?.end;
+      if (!e) return { done: false, set: 'as it was' };
+      return { done: e.source === 'measured' && e.light === r.light, set: `light ${n(e.light)}${e.source === 'measured' ? '' : ', from the config'}` };
+    }
+    case 'gap': {
+      const g = gap(r.from, r.to);
+      if (!g) return { done: false, set: 'as it was' };
+      return { done: g.source === 'measured' && Math.abs(g.length - r.meters) < 0.0005, set: gapSet(g) };
+    }
+    case 'out':
+    case 'works': {
+      const listed = (s.strips ?? []).some((p) => (p.out ?? []).some((o) => o.controller === r.controller && o.index === r.index));
+      const cur = (s.cursors ?? []).find((c) => c.controller === r.controller && c.index === r.index);
+      const isOut = listed || !!cur?.dead;
+      return { done: r.kind === 'out' ? isOut : !isOut, set: isOut ? 'recorded as out' : 'not recorded as out' };
+    }
+    case 'config': {
+      if (r.from && r.to) {
+        const g = gap(r.from, r.to);
+        return g ? { done: g.source !== 'measured', set: gapSet(g) } : { done: false, set: 'as it was' };
+      }
+      const e = r.end ? strip(r.end)?.end : undefined;
+      return e ? { done: e.source !== 'measured', set: `light ${n(e.light)}${e.source === 'measured' ? ', measured' : ', from the config'}` } : { done: false, set: 'as it was' };
+    }
+    case 'undo':
+      return { done: (s.undo_step ?? 0) !== r.step, set: (s.undo_step ?? 0) !== r.step ? 'taken back' : 'not taken back' };
+  }
+}
+
+/**
+ * saveSays is what a save on these screens says when its answer was not "done" (WS3; FX3b review 1, M1), in its own
+ * words; null when it was done. A refusal says what was refused, why, and what is set (found: the session the page
+ * holds, which a refusal did not change). An answer that did not come says so, and says what is set only from the
+ * session read from the server afterwards (found): while it is read, that it is being read; found done, that it was
+ * done; found not done, what is set; unreadable (found null), that it cannot say. entered is the value being saved
+ * ("light 141", "3 ft 10 in"). A save the server did not do by its deadline is never done afterwards (decision 25).
+ */
+export function saveSays(kind: SaveKind, out: Outcome, entered: string, found: { done: boolean; set: string } | null | undefined): string | null {
   if (out.kind === 'done') return null;
   const what: Record<SaveKind, string> = {
-    corner: `The corner at ${entered}`,
-    end: `The end at ${entered}`,
-    gap: `The gap at ${entered}`,
-    out: `Recording ${entered} as out`,
-    works: `Taking back the record that ${entered} is out`,
-    config: `Going back to the config’s ${entered}`,
-    undo: `The Undo of ${entered}`,
+    corner: `the corner at ${entered}`,
+    end: `the end at ${entered}`,
+    gap: `the gap at ${entered}`,
+    out: `recording ${entered} as out`,
+    works: `taking back the record that ${entered} is out`,
+    config: `going back to the config\u2019s ${entered}`,
+    undo: `the Undo of ${entered}`,
   };
-  const saved = kind === 'out' || kind === 'works' || kind === 'undo' ? 'was not done' : 'was not saved';
-  const why =
-    out.kind === 'refused'
-      ? lowerFirst(out.text.replace(/[.\s]+$/, ''))
-      : out.kind === 'restarted'
-        ? 'Glowstack restarted before it answered'
-        : 'Glowstack didn\u2019t answer in time, and nothing is saved after that';
-  const now = kind === 'out' || kind === 'works' ? `It is ${set}.` : kind === 'undo' ? `The step is ${set}.` : `It is set at ${set}.`;
-  return `${what[kind]} ${saved}: ${why}. ${now}`;
+  const did = kind === 'out' || kind === 'works' || kind === 'undo';
+  const now = (f: { set: string }) => (kind === 'out' || kind === 'works' ? `It is ${f.set}.` : kind === 'undo' ? `The step is ${f.set}.` : `It is set at ${f.set}.`);
+  if (out.kind === 'refused') {
+    const why = lowerFirst(out.text.replace(/[.\s]+$/, ''));
+    return `${upper(what[kind])} ${did ? 'was not done' : 'was not saved'}: ${why}.${found ? ` ${now(found)}` : ''}`;
+  }
+  const lost = out.kind === 'restarted' ? 'Glowstack restarted before it answered' : 'No answer came';
+  if (found === undefined) return `${lost} for ${what[kind]}. Reading what Glowstack holds now…`;
+  if (found === null) return `${lost} for ${what[kind]}, and Glowstack could not be reached to say what is set.`;
+  if (found.done) return `${lost}, but ${what[kind]} ${did ? 'was done' : 'was saved'}. ${now(found)}`;
+  return `${lost}, and ${what[kind]} ${did ? 'was not done' : 'was not saved'}: Glowstack holds no such change. ${now(found)}`;
+}
+
+function upper(t: string): string {
+  return t && t[0]!.toUpperCase() + t.slice(1);
 }
 
 function lowerFirst(t: string): string {

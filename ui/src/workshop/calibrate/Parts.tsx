@@ -18,6 +18,7 @@ import type { Box } from '../../house/geometry.ts';
 import { boxOf, CAL_THINGS } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
 import { press } from '../../api/client.ts';
+import { apiURL, pageAPIBase } from '../../api/base.ts';
 import type { Outcome, Sent } from '../../api/commands.ts';
 import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/types.gen.ts';
 import { Button } from '../../kit/Button.tsx';
@@ -36,7 +37,7 @@ import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import {
   answers, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
-  progressRows, readLength, type Answer, ruler, SAY, saveSays, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
+  progressRows, readLength, type Answer, ruler, SAY, saveSays, savedNow, type SaveKind, type SaveRef, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -70,15 +71,37 @@ function backFrom(shell: Shell): (out: Outcome) => void {
 }
 
 /** useOutcome keeps a press's answer: busy while it is unanswered, and the line to show when it was not done. */
+/** A save's words and what it would leave in the session, for what it says when its answer is not "done" (saveSays). */
+export interface SaveSpec {
+  kind: SaveKind;
+  entered: string;
+  ref: SaveRef;
+  unit?: LengthUnit;
+}
+
+/** readSession reads the calibration session as the server holds it now (/api/v1/calibration); null when it cannot. */
+async function readSession(): Promise<Session | null> {
+  try {
+    const res = await fetch(apiURL(pageAPIBase(document), '../../v1/calibration'), { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as Session) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * useOutcome runs a press and keeps what its answer says when it was not done. says, for a save (WS3), is what that
- * save says in its own words (saveSays); without it, the app's own line (failure). failed is the last answer not done,
- * until the next press.
+ * useOutcome runs a press and keeps what its answer says when it was not done. For a save (WS3; FX3b review 1, M1): a
+ * refusal says what is set from the session the page holds (a refusal changed nothing); an answer that did not come
+ * says so, then reads the session from the server and says what is set from that read alone, or that the save was
+ * done after all. Without a save, the app's own line (failure). failed: the last answer was not done (and, with no
+ * answer, the read did not find it done), until the next press.
  */
-export function useOutcome(): { busy: boolean; error: string | null; failed: boolean; run: (sent: Sent, then?: (out: Outcome) => void, says?: (out: Outcome) => string | null) => void } {
+export function useOutcome(): { busy: boolean; error: string | null; failed: boolean; set: string | null; run: (sent: Sent, then?: (out: Outcome) => void, save?: SaveSpec) => void } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // What is set, as the save's outcome found it: the held session for a refusal, the read one when no answer came.
+  const [set, setSet] = useState<string | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -90,17 +113,37 @@ export function useOutcome(): { busy: boolean; error: string | null; failed: boo
     busy,
     error,
     failed,
-    run: (sent, then, says) => {
+    set,
+    run: (sent, then, save) => {
       setBusy(true);
       setError(null);
       setFailed(false);
+      setSet(null);
       void sent.outcome.then((out) => {
         // What follows the answer (a sheet closing on it, the list coming back) happens even when the answer moved the
         // session to another point and this instance went with the old one (decision 31); only its own state is gone.
         if (live.current) {
           setBusy(false);
-          setError(says ? says(out) : failure(out));
-          setFailed(out.kind !== 'done');
+          if (!save || out.kind === 'done') {
+            setError(save ? null : failure(out));
+            setFailed(out.kind !== 'done');
+          } else if (out.kind === 'refused') {
+            const held = store.getSnapshot().topics.calibration?.session;
+            const found = held ? savedNow(save.ref, held, save.unit) : null;
+            setError(saveSays(save.kind, out, save.entered, found));
+            setSet(found?.set ?? null);
+            setFailed(true);
+          } else {
+            setError(saveSays(save.kind, out, save.entered, undefined));
+            setFailed(true);
+            void readSession().then((now) => {
+              if (!live.current) return;
+              const found = now ? savedNow(save.ref, now, save.unit) : null;
+              setError(saveSays(save.kind, out, save.entered, found));
+              setSet(found?.set ?? null);
+              setFailed(!found?.done);
+            });
+          }
         }
         then?.(out);
       });
@@ -405,7 +448,11 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
             : at
               ? `light ${at.light.toLocaleString('en-US')}${at.source === 'measured' ? '' : ', estimated'}`
               : `light ${m.light.toLocaleString('en-US')}`;
-          run(acts.confirm(shown, s.rev), backFrom(shell), (out) => saveSays(end ? 'end' : 'corner', out, entered, set));
+          run(acts.confirm(shown, s.rev), backFrom(shell), {
+            kind: end ? 'end' : 'corner',
+            entered,
+            ref: end ? { kind: 'end', run: s.target?.run ?? '', light: shown } : { kind: 'corner', run: s.target?.run ?? '', node: s.target?.node ?? '', light: shown },
+          });
         }}
       >
         {end ? SAY.confirmEnd : practice ? SAY.confirmPractice : SAY.confirm}
@@ -420,7 +467,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
               {ends.noChange}
             </Button>
             {ends.config && (
-              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.restore(s.rev), undefined, (out) => saveSays('config', out, `${(endNow?.config ?? 0).toLocaleString('en-US')} lights`, `light ${(endNow?.light ?? 0).toLocaleString('en-US')}, measured`))}>
+              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.restore(s.rev), undefined, { kind: 'config', entered: `${(endNow?.config ?? 0).toLocaleString('en-US')} lights`, ref: { kind: 'config', end: s.target?.run ?? '' } })}>
                 {ends.config}
               </Button>
             )}
@@ -478,7 +525,7 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
                   (out) => {
                     if (out.kind === 'done') onDone(returnsToList(store.getSnapshot().topics.calibration?.session));
                   },
-                  a.id === 'out' || a.id === 'works' ? (out) => saveSays(a.id === 'out' ? 'out' : 'works', out, light, a.id === 'out' ? 'not recorded as out' : 'still recorded as out') : undefined,
+                  a.id === 'out' || a.id === 'works' ? { kind: a.id, entered: light, ref: { kind: a.id, controller: m?.controller ?? '', index: m?.index ?? -1 } } : undefined,
                 )
               }
             />
@@ -528,7 +575,7 @@ export function DoneLine({ s, now, shell, noBack = false }: { s: Session; now: n
           {d.back && s.target && !noBack ? (
             <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
-            <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy} error={undo.error} onPress={() => undo.run(acts.undo(d.step!), undefined, (out) => saveSays('undo', out, `"${d.text}"`, 'as it was'))}>
+            <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy} error={undo.error} onPress={() => undo.run(acts.undo(d.step!), undefined, { kind: 'undo', entered: `"${d.text}"`, ref: { kind: 'undo', step: d.step! } })}>
               {d.undoWords}
             </Button>
           ) : null}
@@ -602,8 +649,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
   const [typing, setTyping] = useState(false);
   const says = gapSays(s, unit, len);
   const main = useOutcome();
-  // What is set now, as the session holds it: the length measured, or the config's.
-  const setNow = `${lengthText(g.length, unit)}${g.source === 'measured' ? '' : ', the config\u2019s'}`;
+  const back = useOutcome();
   const other = useOutcome();
   const swap = () => {
     const u: LengthUnit = unit === 'ft' ? 'm' : 'ft';
@@ -635,9 +681,9 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         <AriaButton className={cx(text.b, styles.gapOther)} aria-label={`${says.other}: show it in ${unit === 'ft' ? 'meters' : 'feet and inches'}`} data-gap-unit onPress={swap}>
           {says.other} · {says.config}
         </AriaButton>
-        {main.failed && (
+        {main.failed && main.set && (
           <p className={cx(text.b, styles.gapSet)} data-gap-set>
-            {SAY.setNow} {setNow}
+            {SAY.setNow} {main.set}
           </p>
         )}
       </div>
@@ -651,7 +697,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           <LengthButton words={unit === 'ft' ? 'foot' : '10 cm'} name={unit === 'ft' ? 'One foot longer' : 'Ten centimeters longer'} n={unit === 'ft' ? '1' : '10'} dir={1} onStep={() => steps(1, true)} shell={shell} big={false} />
         </div>
       </div>
-      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell), (out) => saveSays('gap', out, lengthText(len, unit), setNow))}>
+      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev), backFrom(shell), { kind: 'gap', entered: lengthText(len, unit), unit, ref: { kind: 'gap', from: s.target?.from ?? '', to: s.target?.to ?? '', meters: len } })}>
         {main.failed ? SAY.tryAgain : SAY.confirmGap}
       </Button>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
@@ -660,7 +706,16 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           {says.skip}
         </Button>
         {says.restore && (
-          <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} onPress={() => other.run(acts.restore(s.rev))}>
+          <Button
+            tone="quiet"
+            size="lg"
+            block
+            className={cx(shell === 'phone' && styles.big)}
+            changesLights
+            busy={back.busy}
+            error={back.error}
+            onPress={() => back.run(acts.restore(s.rev), undefined, { kind: 'config', entered: lengthText(g.config, unit), unit, ref: { kind: 'config', from: s.target?.from ?? '', to: s.target?.to ?? '' } })}
+          >
             {says.restore}
           </Button>
         )}

@@ -39,6 +39,7 @@ import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
 import { parseGeometry } from '../src/house/geometry.ts';
+import { lengthText, readLength } from '../src/workshop/calibrate/cal.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -825,6 +826,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
       }
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
     };
+    /** hittable: the control is shown, and a tap at its center reaches it (nothing over it, no backdrop). */
+    const hittable = async (page, what, control) => {
+      await within(page, what, control.waitFor());
+      await control.scrollIntoViewIfNeeded();
+      const hit = await control.evaluate((e) => {
+        const b = e.getBoundingClientRect();
+        const p = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return p === e || e.contains(p);
+      });
+      assert.ok(hit, `${what}: a tap at its center reaches it`);
+    };
     const bothSizes = async (page, what) => {
       await small(page, `${what}, 100%`);
       await page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
@@ -971,9 +983,23 @@ describe('the Workshop', { concurrency: 1 }, () => {
         // desk's press takes the record back, and the list goes on both.
         await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
         await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
-        await phone.page.getByRole('button', { name: /^That light is out/ }).click();
-        await within(phone.page, 'back on the walk, the light recorded out', phone.page.waitForURL(/workshop\/calibrate$/));
+        // The header's Stop is behind the sheet; Stop calibrating is one press inside it (FX3b review 1, M2).
+        await hittable(phone.page, 'Stop calibrating on Can\'t see it', phone.page.locator('dialog[open] [data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
+        // Its answer lost after the server did it (FX3b review 1, M1): the screen says no answer came, reads the session,
+        // and says the write was done, never what was set before it.
+        await paused(phone.page, async () => {
+          const lostOut = await commandAnswer(phone.page, 'cal.out', { lost: true });
+          try {
+            await phone.page.getByRole('button', { name: /^That light is out/ }).click();
+            await within(phone.page, 'That light is out sent, its answer lost', lostOut.arrived);
+          } finally {
+            await lostOut.stop();
+          }
+        }, { live: true });
         await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
+        await within(phone.page, 'no answer, and the write found done', phone.page.getByRole('alert').filter({ hasText: /^No answer came, but recording light [\d,]+ as out was done\. It is recorded as out\.$/ }).waitFor());
+        await goto(phone.page, `${gs.url}/v2/workshop/calibrate`);
+        await within(phone.page, 'back on the walk, the light recorded out', phone.page.locator('[data-calibrate="corner"]').waitFor());
         {
           const strips = await opened(PHONE, 'workshop/health/strips');
           const deskStrips = await opened(DESK, 'workshop/health/strips');
@@ -1043,12 +1069,25 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.doesNotMatch(alert, /shows what is set now/, 'not the app\'s generic line');
         await within(phone.page, 'the length typed, labeled not saved', phone.page.locator('[data-gap-entered]').waitFor());
         assert.equal((await phone.page.locator('[data-gap-number]').innerText()).trim(), typed, 'the length typed is kept on screen');
-        assert.match(await phone.page.locator('[data-gap-set]').innerText(), /^Set now: /, 'which value is set: the one set, apart and labeled');
-        assert.equal((await cal()).gap?.length, setBefore, 'the session on the wire still has the length set');
-        const sentBefore = phone.sent.filter((c) => c === 'cal.confirm').length;
+        // Which value is set, by its value (FX3b review 1, S3): the session's length, as the screen says lengths.
+        const gapNow = (await cal()).gap;
+        const setWords = `${lengthText(gapNow.length, 'ft')}${gapNow.source === 'measured' ? '' : ', the config’s'}`;
+        assert.equal(await phone.page.locator('[data-gap-set]').innerText(), `Set now: ${setWords}`, 'which value is set: the session\'s, apart and labeled');
+        assert.ok(alert.endsWith(`It is set at ${setWords}.`), `the alert says what is set by its value: ${alert}`);
+        assert.equal(gapNow.length, setBefore, 'the session on the wire still has the length set');
+        // The device's unit changed to meters before the save: the line and its Undo's words follow it (FX3b review 1, S2).
+        await phone.page.locator('[data-gap-unit]').click();
+        await within(phone.page, 'the gap shown in meters', phone.page.locator('[data-gap-number]', { hasText: / m$/ }).waitFor());
+        // Try again sends the length typed, once.
+        const retries = [];
+        const onRetry = (r) => r.url().includes('/api/ui/v1/do/cal.confirm') && retries.push(JSON.parse(r.postData() ?? '{}'));
+        phone.page.on('request', onRetry);
         await phone.page.getByRole('button', { name: /^Try again/ }).click();
         await until(phone.page, 'the gap saved on Try again', async () => (await cal()).done?.text?.includes('saved as') ?? false);
-        assert.equal(phone.sent.filter((c) => c === 'cal.confirm').length, sentBefore + 1, 'Try again sends one command');
+        phone.page.off('request', onRetry);
+        assert.equal(retries.length, 1, 'Try again sends one command');
+        const sentMeters = Number(String(retries[0].length).replace(/ m$/, ''));
+        assert.ok(Math.abs(sentMeters - readLength(typed, 'ft').value) < 0.0005, `Try again sends the length typed: ${retries[0].length} for ${typed}`);
         await within(phone.page, 'the line that says the gap was saved, with its Undo', phone.page.locator('[data-done]', { hasText: 'saved as' }).waitFor());
         await within(phone.page, 'its Undo', phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).waitFor());
         if (await phone.page.locator('[data-calibrate="strips"]').count()) {
