@@ -2769,8 +2769,8 @@ type ShowPutOn struct {
 // to that second of the show; Step moves by acts (+1 to the next act's
 // start, -1 to this act's start or, near it, the one before; by cue
 // starts when there are no acts); Loop loops the rehearsal; Speed is the
-// clock's own speed. A rehearse pressed before the one that last set the
-// slot to its show is skipped. It makes no draft and no undo step, and
+// clock's own speed. The slot is ordered whole by seq: a rehearse pressed
+// before the last one it took, of this show or another, is skipped. It makes no draft and no undo step, and
 // changes nothing but this screen's rehearsal frames.
 type Rehearse struct {
 	Show  string   `json:"show"`

@@ -131,10 +131,10 @@ func (u *ui) refreshRehearsal(s *session) {
 	}
 }
 
-// skippedRehearse answers a rehearse pressed before the one that last set
-// the slot to its show.
+// skippedRehearse answers a rehearse pressed before the last one the
+// slot took.
 var skippedRehearse = CommandReply{IDs: []string{}, Skipped: true,
-	Text: "That was pressed before the rehearsal was moved to another show, so it wasn't done"}
+	Text: "That was pressed before the rehearsal's last change, so it wasn't done"}
 
 // rehearse is rehearse.
 func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
@@ -165,7 +165,6 @@ func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no show " + c.Show + "."}
 		}
 		r = u.newRehearsal(s, c.Show)
-		x.mark("rehearsal")
 		said = append(said, "at the start")
 	}
 	// Where the rehearsal goes, worked out now, against the clock as it is
@@ -208,6 +207,10 @@ func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(said) == 0 {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
+	// The slot is ordered whole by seq, whatever this command keeps or
+	// changes of it (decision 30's slot; WP19b review 1, M6): its seq is
+	// the slot's mark, and a rehearse pressed before it is skipped.
+	x.mark("rehearsal")
 	x.h.Also(func() {
 		if fresh {
 			s.rehearsal.Store(r)
