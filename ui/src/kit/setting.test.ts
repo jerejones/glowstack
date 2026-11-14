@@ -16,6 +16,7 @@ function rig(release = false) {
   const s = createSetting<number>(() => ({
     release,
     send: (v, p) => {
+      if (p === 'claim') return; // a press's claim of its key: not a value (press.test.ts holds it, against the sender)
       sent.push([v, p]);
       order.push('send');
     },

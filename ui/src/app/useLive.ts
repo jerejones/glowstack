@@ -78,7 +78,8 @@ export function useLive(server: number, press: (value: number, group: string) =>
     inert: opts.inert,
     send(v, phase) {
       const allow = latest.current.allow;
-      live.send(v, phase !== 'cancel' && allow && !allow() ? 'cancel' : phase);
+      // A step or an end the screen does not allow (the try-on's lock) abandons the gesture; a claim and a cancel pass as they are.
+      live.send(v, typeof phase === 'boolean' && allow && !allow() ? 'cancel' : phase);
     },
   });
   // A thumb down: counted while its gesture lasts, however it ends.

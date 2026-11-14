@@ -316,7 +316,7 @@ export interface Newest<T> {
  * yet sent is kept behind the steps after it until they are sent or
  * retired (WP5 review 4, M1).
  */
-export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void): Newest<T> {
+export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, out: Outcome) => void, alive?: (value: T) => boolean): Newest<T> {
   type Entry = { value: T; pressed: Pressed; end: boolean };
   let busy = false;
   let waiting: Entry | null = null;
@@ -326,9 +326,13 @@ export function newest<T>(press: (value: T) => Pressed, onOutcome?: (value: T, o
     busy = true;
     void e.pressed.fire().outcome.then((out) => {
       busy = false;
-      const next = waiting;
+      let next = waiting;
+      const after = behind;
       waiting = null;
       behind = null;
+      // A step whose gesture is no longer live (its press ended, its permit void) is not sent; an end
+      // pushed back behind it goes in its place (sender.ts, decision 29).
+      if (next && !next.end && alive && !alive(next.value)) next = after;
       if (next) go(next);
       // Told after the next is sent, so idle() says whether anything is still to come.
       onOutcome?.(e.value, out);

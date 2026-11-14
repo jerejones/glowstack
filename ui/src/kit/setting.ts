@@ -40,9 +40,15 @@
 // one with.
 
 import { IDLE, shown, step, type Held } from './heldValue.ts';
+import { under, type Lease } from '../api/sender.ts';
 
-/** What a send is: a step of the gesture (false), its end (true), or its abandonment ('cancel', nothing more is sent). */
-export type Phase = boolean | 'cancel';
+/**
+ * What a send is: a step of the gesture (false), its end (true), its abandonment ('cancel', nothing more is
+ * sent), or its claim of the key it feeds ('claim', at the press's claim: nothing is sent; the sender
+ * behind it binds the key, or refuses, api/sender.ts). Whatever passes a send on passes its phase on as
+ * it is.
+ */
+export type Phase = boolean | 'cancel' | 'claim';
 
 export interface SettingOptions<T> {
   send?: ((v: T, phase: Phase) => void) | undefined;
@@ -52,8 +58,11 @@ export interface SettingOptions<T> {
 
 /** The press side of a setting: what press.ts binds and gives. Not for controls. */
 export interface Feed<T> {
-  /** Bind it to the press of generation gen: the binding, or null when one is live already. */
-  bind(gen: number): Binding<T> | null;
+  /**
+   * Bind it to the press of generation gen, alive while that press lives: the binding, or null when the
+   * setting has a live binding already, or the sender behind it refuses its key (another gesture holds it).
+   */
+  bind(gen: number, alive?: () => boolean): Binding<T> | null;
 }
 
 /** One press's binding of a setting. Inert once ended. */
@@ -106,6 +115,10 @@ const ownGen = () => --gens;
 export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
   let h: Held<T> = IDLE;
   let bound: number | null = null; // the generation of the live binding, if any
+  // The live press binding's send, under its Lease (api/sender.ts): its values are that gesture's.
+  let gesture: ((v: T, phase: Phase) => void) | null = null;
+  // The server's value as last shown: what the claim names its key with (any value names it).
+  let known: T | undefined;
   const subs = new Set<() => void>();
   let version = 0;
   const tell = () => {
@@ -117,19 +130,27 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
     if (h.active) holding.add(self as Setting<unknown>);
     else holding.delete(self as Setting<unknown>);
   };
-  /** end abandons what is held: the send is told first ('cancel'), then the subscribers. */
+  /**
+   * abandon ends what is held: the send is told first ('cancel', as the gesture's own, while it still holds
+   * its key), then the binding ends, then the subscribers are told.
+   */
   const abandon = () => {
     const was = h;
-    bound = null;
+    const send = gesture ?? ((v: T, p: Phase) => opts().send?.(v, p));
     set(IDLE);
-    if (was.active) opts().send?.(was.local as T, 'cancel');
+    if (was.active) send(was.local as T, 'cancel');
+    bound = null;
+    gesture = null;
     tell();
   };
   const self: Setting<T> = {
     get active() {
       return h.active;
     },
-    shown: (server) => shown(h, server),
+    shown: (server) => {
+      known = server;
+      return shown(h, server);
+    },
     complete(v) {
       opts().send?.(v, true);
       tell();
@@ -161,20 +182,29 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
       if (bound !== null || h.active) abandon();
     },
     [FEED]: {
-      bind(gen) {
+      bind(gen, alive = () => true) {
         if (bound !== null) return null; // one live binding: a press, or typing
         bound = gen;
         const live = () => bound === gen;
+        // The gesture's Lease of its key, in the sender behind this setting (decision 29, item 5).
+        const lease: Lease = { live: () => live() && alive(), refused: false };
+        const send = (v: T, p: Phase) => under(lease, () => opts().send?.(v, p));
+        send(known as T, 'claim');
+        if (lease.refused) {
+          bound = null; // another gesture holds the key: this press feeds nothing
+          return null;
+        }
+        gesture = send;
         return {
           gen,
           give(v, end) {
             if (!live()) return; // an ended binding is inert
             if (end) {
               set(IDLE);
-              opts().send?.(v, true);
+              send(v, true);
             } else {
               set(step(h, { type: 'move', value: v }));
-              if (!opts().release) opts().send?.(v, false);
+              if (!opts().release) send(v, false);
             }
             tell();
           },
@@ -182,6 +212,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
             if (!live()) return;
             if (how === 'release' && !h.active) {
               bound = null;
+              gesture = null;
               tell();
               return;
             }
@@ -215,8 +246,8 @@ export function derive<T, U>(whole: Setting<T>, put: (part: U) => T): Setting<U>
     },
     lapse: () => whole.lapse(),
     [FEED]: {
-      bind(gen) {
-        const b = whole[FEED].bind(gen);
+      bind(gen, alive) {
+        const b = whole[FEED].bind(gen, alive);
         if (!b) return null;
         return { gen, give: (v, end) => b.give(put(v), end), lapse: b.lapse };
       },

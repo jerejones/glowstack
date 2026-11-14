@@ -292,7 +292,7 @@ export function GeneratedSettings() {
             underneath="Hearth glow"
             zero="0° points at the shed"
             changesLights
-            onSet={(v: Record<string, unknown>, phase: Phase) => phase !== 'cancel' && heard(set)(v)}
+            onSet={(v: Record<string, unknown>, phase: Phase) => phase !== 'cancel' && phase !== 'claim' && heard(set)(v)}
             onOpen={setOpened}
           />
         </div>
@@ -316,7 +316,7 @@ export function GeneratedSettings() {
                 setValues({});
                 setOpened(null);
               }}
-              onSet={(v: Record<string, unknown>, phase?: Phase) => phase !== 'cancel' && heard(set)(v)}
+              onSet={(v: Record<string, unknown>, phase?: Phase) => phase !== 'cancel' && phase !== 'claim' && heard(set)(v)}
             />
           </div>
         </Sheet>
@@ -385,7 +385,7 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
          changesLights />
       );
     case 'list':
-      return <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={site.palettes ?? []} travels={site.travels ?? []} perMeter={60} onSet={heard(onSet)} changesLights />;
+      return <ListEditor row={row} raw={v.kind === 'list' ? v.value : []} palettes={site.palettes ?? []} travels={site.travels ?? []} perMeter={60} onSet={(v, phase) => phase !== 'claim' && heard(onSet)(v, phase)} changesLights />;
   }
   return null;
 }

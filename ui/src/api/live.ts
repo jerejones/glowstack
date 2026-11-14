@@ -86,6 +86,10 @@ export function createLive(o: LiveOptions): Live {
   };
   return {
     send(value, phase) {
+      if (phase === 'claim') {
+        sender.set({ level: value }, 'claim'); // the gesture's claim of the key: nothing is sent
+        return;
+      }
       if (phase === 'cancel') {
         sender.set({ level: value }, 'cancel');
         group = null;

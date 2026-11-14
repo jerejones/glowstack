@@ -1644,6 +1644,54 @@ describe('the try-on', { concurrency: 16 }, () => {
       await card.getByRole('link', { name: /^Try changes to .* on this screen first$/ }).click();
       await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.some((l) => l.edit === id), lookId);
 
+      // One gesture at a time per sender key (review 6, M1; decision 29, item 5): a burst's centers, its list
+      // editor's X and Y of one center, each its own setting writing the whole list (look.change's centers).
+      // One finger drags X; a second finger on Y of the same center is refused while the first lives: nothing it
+      // does is sent, and X's own end goes. Before, Y's press was taken, and either finger's cancel could retire
+      // the other's waiting step.
+      const burst = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', body: JSON.stringify({ effect: 'burst', target: 'porch', params: { centers: [{ x: '20 m', y: '4 m', z: '12 m' }, { x: '6 m', y: '-2 m', z: '6 m' }] } }) })).json()).id;
+      await goto(page, `${gs.url}/v2/look/${burst}/setting?name=centers`);
+      await page.getByRole('slider', { name: /^X\b/ }).first().waitFor();
+      await live(page);
+      const lists = [];
+      const onList = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.change') && lists.push(JSON.parse(r.postData()).settings?.centers?.[0]);
+      page.on('request', onList);
+      const yShown = await page.evaluate(() => {
+        const grip = (name) => [...document.querySelectorAll('input[type=range]')].find((i) => (i.getAttribute('aria-label') ?? document.querySelector(`label[for="${i.id}"]`)?.textContent ?? '').trim().startsWith(name)).parentElement;
+        const at = (g, f) => {
+          const r = g.querySelector('input').getBoundingClientRect();
+          return { clientX: r.left + r.width * f, clientY: r.top + r.height / 2 };
+        };
+        const ev = (type, id, g, f) => new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 61, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, ...at(g, f) });
+        const x = grip('X');
+        const y = grip('Y');
+        x.dispatchEvent(ev('pointerdown', 61, x, 0.5));
+        x.dispatchEvent(new Event('touchmove'));
+        x.dispatchEvent(ev('pointermove', 61, x, 0.3)); // X's step
+        const before = y.querySelector('input').value;
+        y.dispatchEvent(ev('pointerdown', 62, y, 0.5)); // a second finger, on Y of the same center
+        y.dispatchEvent(new Event('touchmove'));
+        y.dispatchEvent(ev('pointermove', 62, y, 0.8));
+        return new Promise((ok) =>
+          requestAnimationFrame(() => {
+            // What Y shows while the second finger drags it, drawn: its own value, untouched.
+            const during = y.querySelector('input').value;
+            y.dispatchEvent(ev('pointerup', 62, y, 0.8));
+            x.dispatchEvent(ev('pointermove', 61, x, 0.2));
+            x.dispatchEvent(ev('pointerup', 61, x, 0.2)); // X's own end
+            ok({ before, during });
+          }),
+        );
+      });
+      assert.equal(yShown.during, yShown.before, 'the second finger on Y, refused, moves nothing: Y shows its own value');
+      // The barrier: X's step and then its end (which waits behind the step until it is answered) are both sent.
+      await until(async () => lists.length >= 2, "X's step and its end sent");
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      page.off('request', onList);
+      assert.ok(lists.length > 0, 'X was sent');
+      assert.ok(lists.every((c) => c.y === lists[0].y && c.y !== undefined), `nothing of the second finger on Y: ${JSON.stringify(lists)}`);
+      await fetch(gs.url + `/api/v1/layers/${burst}`, { method: 'DELETE' });
+
       // The card in a frame, as a dashboard holds it: the dashboard's page served by this test at an origin of its
       // own on this machine (Chrome lets only a page on this machine frame one on it), the card at the server's.
       // Take off from its menu, then Undo, then its link lost.

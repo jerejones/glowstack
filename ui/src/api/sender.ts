@@ -21,7 +21,22 @@
 //     abandoned ('cancel') and the screen leaving (leave()) retire every
 //     step not yet sent, held by the pacer or waiting behind the command
 //     in flight. An end the person let go of still goes; a command already
-//     fired is not undone; abandoning sends nothing.
+//     fired is not undone; abandoning sends nothing;
+//   - a gesture's binding of a key is here, where the key's queue is
+//     (decision 29, item 5): a press's setting asks for it at the claim
+//     ('claim', given with the gesture's Lease, under()), and one Lease
+//     holds a key at a time. A claim on a key another live Lease holds is
+//     refused (lease.refused): one gesture at a time per key, whatever
+//     settings feed it (ListEditor's fields each write their list whole).
+//     A Lease that does not hold its key gives it nothing and retires
+//     nothing: an ended or refused gesture cannot cancel a newer one's
+//     steps. A step whose Lease is no longer live (its press over, or its
+//     permit void) is never sent, held by the pacer or waiting in the
+//     queue; an end is. A completed change (a key's step, a typed value
+//     applied, a stepper's tick) has no Lease: it is sent as an end
+//     whatever Lease holds its key, and an end survives that gesture's
+//     cancel, so it is neither lost nor in the gesture's way (the
+//     gesture's own later end, its last word, follows it).
 //
 // The boundary. A control's values reach this sender only through its
 // setting (kit/setting.ts), which a press the control claims feeds
@@ -98,8 +113,34 @@ import type { Phase } from '../kit/setting.ts';
 
 export type Values = Record<string, unknown>;
 
+/**
+ * A gesture's binding of a key, as the sender holds it (decision 29, item 5): live while its press lives
+ * and has its permit; refused when its claim found the key held by another live Lease.
+ */
+export interface Lease {
+  live(): boolean;
+  refused: boolean;
+}
+
+/** The Lease of the gesture whose values are being given now (under()), or null: a completed change. */
+let giving: Lease | null = null;
+
+/** under gives fn's values to the sender as lease's gesture's (setting.ts, around each of its sends). */
+export function under<T>(lease: Lease | null, fn: () => T): T {
+  const was = giving;
+  giving = lease;
+  try {
+    return fn();
+  } finally {
+    giving = was;
+  }
+}
+
 export interface Sender {
-  /** A step (false), the end of a gesture (true), or its abandonment ('cancel'). */
+  /**
+   * A step (false), the end of a gesture (true), its abandonment ('cancel'), or its claim of the key
+   * ('claim': nothing is sent). A gesture's values come under() its Lease; a completed change's under none.
+   */
   set(values: Values, phase: Phase): void;
   /** The screen goes: every step not yet sent is retired; ends already let go of still go. */
   leave(): void;
@@ -111,13 +152,18 @@ export interface SenderOptions extends PacedOptions {
   /** Each fired command's outcome, by its key (the settings' names, sorted, joined by +) and the values it carried. */
   outcome?: ((key: string, values: Values, out: Outcome) => void) | undefined;
   /** The queue each key sends through: newest, unless a test gives its own. */
-  queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void) => Newest<Values>) | undefined;
+  queue?: ((press: (v: Values) => Pressed, onOutcome: (v: Values, out: Outcome) => void, alive?: (v: Values) => boolean) => Newest<Values>) | undefined;
 }
 
 /** createSender presses each value as the command it carries (press) and sends it through one queue per key. */
 export function createSender(press: (values: Values, key: string) => Pressed, o: SenderOptions = {}): Sender {
   const { outcome, queue: makeQueue = newest, ...pace } = o;
-  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out));
+  // Each step's Lease: a step whose gesture is no longer live is not sent, from the pacer or the queue.
+  const leaseOf = new WeakMap<Values, Lease>();
+  const alive = (v: Values) => leaseOf.get(v)?.live() ?? true;
+  const open = (key: string) => makeQueue((v) => press(v, key), (v, out) => outcome?.(key, v, out), alive);
+  // The Lease holding each key.
+  const holders = new Map<string, Lease>();
   const senders = new Map<string, { paced: Paced<Values>; queue: Newest<Values> }>();
   // The value the gesture in progress last gave each sender, to know an end that repeats it.
   const given = new Map<string, string>();
@@ -127,7 +173,13 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
     let s = senders.get(key);
     if (!s) {
       const queue = open(key);
-      s = { queue, paced: paced((v: Values) => queue(v, ending), pace) };
+      s = {
+        queue,
+        paced: paced((v: Values) => {
+          if (!ending && !alive(v)) return; // a step of a gesture no longer live: never sent
+          queue(v, ending);
+        }, pace),
+      };
       senders.set(key, s);
     }
     return s;
@@ -139,11 +191,29 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
   return {
     set(values, phase) {
       const key = Object.keys(values).sort().join('+');
+      const lease = giving;
+      const holder = holders.get(key);
+      // Another live gesture holds the key: this one is refused (a claim), or gives and retires nothing.
+      const other = !!holder && holder !== lease && holder.live();
+      if (phase === 'claim') {
+        if (!lease) return;
+        if (other) lease.refused = true;
+        else holders.set(key, lease);
+        return;
+      }
       if (phase === 'cancel') {
+        // Only the gesture that holds the key retires it (an ended or refused one cannot); a cancel with no
+        // Lease is a caller's own (tests, and leave()'s kin) and retires as before.
+        if (lease && holder !== lease) return;
+        if (lease) holders.delete(key);
         given.delete(key);
         const s = senders.get(key);
         if (s) retire(s);
         return;
+      }
+      if (lease) {
+        if (other || lease.refused) return;
+        holders.set(key, lease);
       }
       const s = sender(key);
       const json = JSON.stringify(values);
@@ -166,6 +236,7 @@ export function createSender(press: (values: Values, key: string) => Pressed, o:
         return;
       }
       given.set(key, json);
+      if (lease) leaseOf.set(values, lease);
       s.paced(values, false);
     },
     leave() {

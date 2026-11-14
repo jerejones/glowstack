@@ -76,7 +76,22 @@ export function useTryScreen(named: string | undefined): TryScreen {
       return rest;
     });
 
+  const make = () =>
+    createSender(
+      (vals) => {
+        // To this screen's try-on alone; its answer is tracked with the sentence's others, so Put on and Save wait.
+        const p = pressAct('tryon.change', { item, settings: vals });
+        return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(settingsPart(item), s.outcome) }; } };
+      },
+      { outcome: (key, _vals, out) => done(key, out) },
+    );
+
   const set = (values: Values, phase: Phase) => {
+    if (phase === 'claim') {
+      sender.current ??= make();
+      sender.current.set(values, 'claim'); // the gesture's claim of the key: nothing is sent, and no lock asked
+      return;
+    }
     if (!tried && phase !== 'cancel') return;
     // Put on is unanswered: the sentence holds still. The gesture is abandoned ('cancel'): nothing of it is sent,
     // and a step already waiting is retired (lock.ts).
@@ -85,14 +100,7 @@ export function useTryScreen(named: string | undefined): TryScreen {
       refuse(settingsPart(item), WORDS.notChanged(why));
       setErrors((e) => ({ ...e, [Object.keys(values).sort().join('+')]: WORDS.notChanged(why) }));
     } else if (phase !== 'cancel') forget();
-    sender.current ??= createSender(
-      (vals) => {
-        // To this screen's try-on alone; its answer is tracked with the sentence's others, so Put on and Save wait.
-        const p = pressAct('tryon.change', { item, settings: vals });
-        return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(settingsPart(item), s.outcome) }; } };
-      },
-      { outcome: (key, _vals, out) => done(key, out) },
-    );
+    sender.current ??= make();
     sender.current.set(values, why ? 'cancel' : phase);
   };
 

@@ -381,6 +381,7 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
     inert: isDisabled,
     send: (t, phase) => {
       // The ended gesture's own cancel sends nothing, so it reaches the sender inert too (review 3, M2).
+      if (phase === 'claim') return; // typing claims no key (a typed field is not a press)
       if (phase === 'cancel') onCancel?.(seedOf(t) ?? value);
       else {
         const v = seedOf(t);

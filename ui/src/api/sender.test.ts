@@ -301,16 +301,16 @@ test('a system cancel after the slider owned the touch sends nothing more: a pac
 
 test('a system cancel on a release-only setting sends nothing at all (review 2, M1)', () => {
   const sent: [number, Phase][] = [];
-  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'move', id: 1, pointer: 'touch', x: 3 }, { type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => sent.push([v, p]), true);
+  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'move', id: 1, pointer: 'touch', x: 3 }, { type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => p !== 'claim' && sent.push([v, p]), true);
   assert.deepEqual(sent.filter(([, p]) => p !== 'cancel'), [], 'no step and no end reach the sender');
 });
 
 test('an ordinary release still commits, and a scroll taken before the slider owned the touch reports nothing', () => {
   const released: [number, Phase][] = [];
-  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'up', id: 1, pointer: 'touch', x: 3 }]), (v, p) => released.push([v, p]), true);
+  drive(touch([{ type: 'move', id: 1, pointer: 'touch', x: 2 }, { type: 'up', id: 1, pointer: 'touch', x: 3 }]), (v, p) => p !== 'claim' && released.push([v, p]), true);
   assert.deepEqual(released, [[3, true]]);
   const scrolled: [number, Phase][] = [];
-  drive(touch([{ type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => scrolled.push([v, p]), true);
+  drive(touch([{ type: 'cancel', id: 1, pointer: 'touch' }]), (v, p) => p !== 'claim' && scrolled.push([v, p]), true);
   assert.deepEqual(scrolled, []);
 });
 

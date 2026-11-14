@@ -27,7 +27,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPresses, type Adapter, type Effect, type PressEvent } from './press.ts';
 import { createSetting, FEED } from './setting.ts';
-import { createSender } from '../api/sender.ts';
+import { createSender, under, type Lease } from '../api/sender.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
 
 /** A pacing clock the test moves by hand (the sender's and the owner's timers). */
@@ -286,7 +286,9 @@ test('an ending from inside an effect: the press ends there, and no effect after
   assert.equal(r.setting.active, false);
   assert.deepEqual(drawn, [], 'nothing after the ending is carried out, not even what the control draws');
   await r.settle();
-  assert.deepEqual(r.fired, [10], '20, after the ending, is never given');
+  // 10's own send ended the press before 10 reached the queue: a step of a gesture no longer live is not sent
+  // (api/sender.ts); 20, after the ending, is never even given.
+  assert.deepEqual(r.fired, [], 'nothing of the ended gesture is sent');
 });
 
 test('an old binding cannot end a newer one on the same setting', async () => {
@@ -390,4 +392,129 @@ test("an up is delivered as inside when it lands on the claimed element or its c
   assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, el }));
   up(new EventTarget()); // let go off the control (review 5, M3's release outside)
   assert.deepEqual(ups, [true, false]);
+});
+
+/**
+ * list: two controls of one list value (ListEditor's X and Y of one center), each with a Setting of its own, each
+ * sending the whole list under one sender key (`centers`), as the review's harness has them (review 6, M1).
+ */
+function list() {
+  const c = clock();
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  const presses = createPresses({ doc, win, clock: c.owner });
+  const fired: { x: number; y: number }[] = [];
+  const answers: ((o: Outcome) => void)[] = [];
+  const sender = createSender(
+    (v) => ({
+      id: String(fired.length),
+      fire: () => {
+        fired.push((v.centers as { x: number; y: number }[])[0]!);
+        return { id: String(fired.length), outcome: new Promise<Outcome>((ok) => answers.push(ok)) };
+      },
+    }),
+    c.pace,
+  );
+  let server = { x: 0, y: 0 };
+  const field = (k: 'x' | 'y') => {
+    const s = createSetting<number>(() => ({ send: (v, p) => sender.set({ centers: [{ ...server, [k]: v ?? server[k] }] }, p) }));
+    s.shown(0);
+    return s;
+  };
+  const x = field('x');
+  const y = field('y');
+  const tx = {};
+  const ty = {};
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (st, e) => [st, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : e.type === 'up' ? [{ do: 'give', value: e.x, end: true }] : []] };
+  const fire = (type: string, id: number, at = 0) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: id, pointerType: 'touch', buttons: 1, clientX: at, clientY: 0 }));
+  return {
+    x,
+    y,
+    fired,
+    sender,
+    setServer: (v: { x: number; y: number }) => (server = v),
+    down: (id: number, token: object, s: typeof x) => (fire('pointerdown', id), presses.claim(id, token, true, { adapter, ctx: null, settings: [s] })),
+    move: (id: number, at: number) => fire('pointermove', id, at),
+    up: (id: number, at: number) => fire('pointerup', id, at),
+    cancel: (id: number) => fire('pointercancel', id),
+    tx,
+    ty,
+    advance: c.advance,
+    async settle() {
+      for (let i = 0; i < 20; i++) {
+        c.advance(1000);
+        const a = answers.shift();
+        a?.({ kind: 'refused', code: 'busy', text: 'held' } as Outcome);
+        for (let k = 0; k < 4; k++) await Promise.resolve();
+        if (!a && answers.length === 0) break;
+      }
+    },
+  };
+}
+
+test('review 6, M1: two Settings on one sender key: the second claim is refused, one gesture at a time per key', () => {
+  const l = list();
+  assert.ok(l.down(1, l.tx, l.x), 'X claims the key');
+  assert.equal(l.down(2, l.ty, l.y), false, 'Y, another Setting writing the same key, is refused while X lives');
+  l.move(2, 7);
+  assert.equal(l.y.active, false, 'the second finger shows nothing');
+});
+
+test("review 6, M1, the review's first schedule: X steps, Y tries (refused), X is cancelled: Y retired nothing of X's and gave nothing", async () => {
+  const l = list();
+  assert.ok(l.down(1, l.tx, l.x));
+  l.move(1, 2.9); // fired: X 2.9
+  assert.equal(l.down(2, l.ty, l.y), false);
+  l.advance(40);
+  l.move(2, 7.1); // nothing: Y holds no key
+  l.move(1, 3.5); // waits behind X 2.9
+  l.cancel(1); // X abandoned: its waiting step is retired
+  await l.settle();
+  assert.deepEqual(l.fired, [{ x: 2.9, y: 0 }]);
+  // Once X has ended, Y may claim: a fresh press.
+  assert.ok(l.down(3, l.ty, l.y));
+  l.move(3, 7.1);
+  await l.settle();
+  assert.deepEqual(l.fired.at(-1), { x: 0, y: 7.1 });
+});
+
+test("review 6, M1, the review's second schedule: both answers held, release Y then X: nothing of Y, and X's completed end is not lost", async () => {
+  const l = list();
+  assert.ok(l.down(1, l.tx, l.x));
+  l.move(1, 2.9); // in flight, answer held
+  assert.equal(l.down(2, l.ty, l.y), false);
+  l.move(2, 7.1);
+  l.up(2, 7.1); // Y's release: its press claimed nothing
+  l.advance(40);
+  l.up(1, 3.3); // X's release: its end waits behind 2.9
+  await l.settle();
+  assert.deepEqual(l.fired, [{ x: 2.9, y: 0 }, { x: 3.3, y: 0 }], "X's end goes; nothing of Y");
+});
+
+test('review 6, M1: at the sender, an old binding cannot end a newer one on the same key', async () => {
+  const l = list();
+  const old: Lease = { live: () => false, refused: false };
+  const now: Lease = { live: () => true, refused: false };
+  under(old, () => l.sender.set({ centers: [{ x: 1, y: 0 }] }, 'claim'));
+  // old has ended (not live): a newer gesture may claim the key
+  under(now, () => l.sender.set({ centers: [{ x: 0, y: 0 }] }, 'claim'));
+  assert.equal(now.refused, false);
+  under(now, () => l.sender.set({ centers: [{ x: 0, y: 7.1 }] }, false)); // fired
+  l.advance(40);
+  under(now, () => l.sender.set({ centers: [{ x: 0, y: 8.2 }] }, false)); // waits
+  under(old, () => l.sender.set({ centers: [{ x: 1, y: 0 }] }, 'cancel')); // the old gesture's late cancel: retires nothing
+  under(old, () => l.sender.set({ centers: [{ x: 9, y: 9 }] }, false)); // and its late step: gives nothing
+  await l.settle();
+  assert.deepEqual(l.fired, [{ x: 0, y: 7.1 }, { x: 0, y: 8.2 }], "the newer gesture's waiting step still goes; nothing of the old");
+});
+
+test('review 6, M1: a completed change (a key, a typed value) while a gesture holds the key goes as an end, and survives that gesture being abandoned', async () => {
+  const l = list();
+  assert.ok(l.down(1, l.tx, l.x));
+  l.move(1, 2.9); // in flight
+  l.advance(40);
+  l.y.complete(4); // a key's step on Y: no gesture, no Lease; an end, waiting behind 2.9
+  l.cancel(1); // X abandoned: it retires its own steps, never an end
+  await l.settle();
+  assert.deepEqual(l.fired, [{ x: 2.9, y: 0 }, { x: 0, y: 4 }]);
 });
