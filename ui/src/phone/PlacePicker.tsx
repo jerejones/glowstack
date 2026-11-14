@@ -156,6 +156,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         <AriaButton
           className={cx(styles.row, on && styles.chosen)}
           data-depth={depth}
+          data-everything={id === site?.everything || undefined}
           isDisabled={why !== null}
           {...(form === 'tonight' ? {} : { 'aria-pressed': on })}
           aria-busy={waiting || undefined}

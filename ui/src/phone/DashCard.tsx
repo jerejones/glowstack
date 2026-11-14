@@ -37,7 +37,7 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { WORDS } from '../words.ts';
+import { count, WORDS } from '../words.ts';
 import { InCard, LookCard, LookLine, outward, Over, thumbFor, useNow, useTakeOff, withLeaving, type Acts } from './Tonight.tsx';
 import { cardForm, favoritesRow, onTheHouse, percent, stack } from '../app/tonight.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
@@ -51,7 +51,8 @@ const SAY = {
   dark: 'The house is dark.',
   nothing: 'Nothing is on.',
   openWhole: 'Open Glowstack',
-  favorites: 'Favorites · try on in Glowstack',
+  // How many, so a row that scrolls says it has more than it shows (FX1, D32).
+  favorites: (n: number) => `Favorites (${count(n)}) · try on in Glowstack`,
   looks: 'Looks · try on in Glowstack',
   tryOn: (name: string) => `Try ${name} on in Glowstack`,
   dimmers: (pct: string) => `Dimmers · ${pct}`,
@@ -150,7 +151,7 @@ export function DashCard() {
         {house && row.looks.length > 0 && (
           <section className={styles.favs} aria-labelledby="card-favs">
             <h2 id="card-favs" className={cx(text.cap, styles.cap)}>
-              {row.title === 'Favorites' ? SAY.favorites : SAY.looks}
+              {row.title === 'Favorites' ? SAY.favorites(row.looks.length) : SAY.looks}
             </h2>
             <div className={styles.favRow} role="group" aria-labelledby="card-favs">
               {row.looks.map((l) => (

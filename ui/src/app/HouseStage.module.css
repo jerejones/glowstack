@@ -199,6 +199,12 @@
   list-style: none;
 }
 
+/* The break between the key's two rows: a whole line, so the rows balance. */
+.keyBreak {
+  flex-basis: 100%;
+  height: 0;
+}
+
 .entry {
   display: inline-flex;
   align-items: center;
@@ -209,8 +215,8 @@
 
 .mark {
   flex: none;
-  width: 24px;
-  height: 12px;
+  width: 32px; /* large enough to read outdoors at night (FX1, D37) */
+  height: 16px;
   fill: none;
   stroke-linecap: round;
 }
@@ -229,7 +235,7 @@
 
 .dash {
   stroke: var(--blueprint);
-  stroke-width: 1.25;
+  stroke-width: 1.6;
 }
 
 .tickWarn {

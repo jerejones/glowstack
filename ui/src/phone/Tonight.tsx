@@ -215,7 +215,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
         )}
         {/* The strip owns every touch that starts on it: a brightness drag is never a swipe. */}
         <div className={cx(styles.own)} data-own-touch data-stays-live>
-          <CardStrip look={look} of={of} />
+          <CardStrip look={look} of={of} quiet={Boolean(error)} />
         </div>
         {error && (
           <p className={cx(text.m, styles.error)} role="alert">
@@ -356,6 +356,13 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
+        {/* Every favorite reachable: those past the three shown are said and led to (FX1, D32). */}
+        {row.looks.length > 3 && (
+          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-more-favorites>
+            <Icon name="star" size={22} />
+            {WORDS.moreFavorites(row.looks.length - 3)}
+          </Link>
+        )}
         <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
           <Icon name="looks" size={22} />
           {WORDS.seeAllLooks}
@@ -418,6 +425,22 @@ export function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<st
 export function useTakeOff(looks: readonly HouseLook[] | null) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  // A take-off's failure line goes when the look next changes, by anyone: it is said until a change is done (FX1, D40).
+  const seenAt = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const l of looks ?? []) {
+      const at = `${l.changed_at ?? ''}|${l.brightness}`;
+      const was = seenAt.current.get(l.id);
+      seenAt.current.set(l.id, at);
+      if (was !== undefined && was !== at)
+        setErrors((m) => {
+          if (!m.has(l.id)) return m;
+          const n = new Map(m);
+          n.delete(l.id);
+          return n;
+        });
+    }
+  }, [looks]);
   const looksRef = useRef(looks);
   looksRef.current = looks;
   const drop = (id: string) =>

@@ -144,7 +144,7 @@ describe('the house', { concurrency: 1 }, () => {
       await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });
       // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
       assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
-      assert.deepEqual(await page.locator('ul[aria-label="Key"] li').allInnerTexts(), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
+      assert.deepEqual((await page.locator('ul[aria-label="Key"] li').allInnerTexts()).filter(Boolean), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
       // A drawn frame is read only while it holds still: the shed's moving look (northern veil, at the server's 40 fps)
       // draws a lit dot 2 px thick at one moment and 1.4 px at another, as its colors pass under the ink's threshold.
       // So for the grayscale reads a still look goes on top of it (the site's Signal amber, no fade), until every light

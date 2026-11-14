@@ -74,6 +74,13 @@
   transition: background-color var(--dur-step);
 }
 
+/* Everything holds every other row: set apart above them, so the zones under it read as its parts (FX1, D39). */
+.rowLine:has(> .row[data-everything]) {
+  margin-bottom: var(--space-8);
+  padding-bottom: var(--space-8);
+  border-bottom: 1px solid var(--line); /* not text: the hairline under Everything */
+}
+
 .row[data-depth='1'] {
   padding-left: var(--space-48);
 }
