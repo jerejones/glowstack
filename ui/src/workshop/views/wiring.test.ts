@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site, Why } from '../../api/types.gen.ts';
-import type { Claim } from '../../phone/claim.ts';
+import type { Claim } from '../../app/claim.ts';
 import type { ControllerHealth, Health } from '../health.ts';
 import { badgeOf, card, cornersLine, powerLines, controllersOf, dataIn, fedBy, inks, showingNowLine, stripName, unassignedOf } from './wiring.ts';
 

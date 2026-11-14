@@ -23,7 +23,8 @@ import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
 import { createGestures, inert, listenTo, reasonOff, type Gesture, type Seen } from './gestures.ts';
-import { createAtDown, type AtDown } from './atDown.ts';
+import { createShown, type Shown } from './shown.ts';
+import { listenHeld } from './heldKey.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
 
@@ -44,8 +45,14 @@ export interface Gated {
   readOnly?: boolean | undefined;
 }
 
-/** A function that wraps a control's callback so it reports only with a live permit (useGated). */
-export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
+/**
+ * A function that wraps a control's callback so it reports only with a live permit (useGated). report(name, fn), in
+ * the control's render, names the handler; the wrapper runs, for a press, the handler of that name shown when the
+ * press went down (shown.ts).
+ */
+export type Report = <A extends unknown[]>(name: string, fn: ((...a: A) => void) | undefined) => (...a: A) => void;
+/** A report bound to one gesture for what it causes later (take: a held stepper's repeats): it runs fn as given. */
+export type Taken = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
 
 /** inert is the one test of whether a control may act now (gestures.ts). */
 export { inert };
@@ -98,6 +105,9 @@ let presses: Presses | null = null;
 function listen() {
   if (listening || typeof document === 'undefined') return;
   listening = true;
+  // A held key belongs to what it went down on, on every shell (heldKey.ts, listenHeld): first, so a repeat that may
+  // not act is stopped before the guard's own listeners, a control or the browser's default see it.
+  listenHeld(document, () => document.activeElement);
   listenTo(gestures, { doc: document, win: window }, (t) => t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range'));
   const owner = createPresses({ doc: document, win: window });
   presses = owner;
@@ -119,9 +129,12 @@ export type Claim = <S, C>(e: { pointerId: number; currentTarget: EventTarget | 
  * control's adapter and the settings it feeds; the press ends when the
  * control goes inert or away.
  *
- * - `report(fn)` is the one way a control reports a change (onChange,
- *   onChangeEnd, onPress, onAction, onApply). It calls fn only if the
- *   gesture of the event being handled has a permit.
+ * - `report(name, fn)` is the one way a control reports a change (onChange,
+ *   onChangeEnd, onPress, onAction, onApply), made in the control's render,
+ *   once per name. Its wrapper calls the handler only if the gesture of the
+ *   event being handled has a permit, and calls the one of that name shown
+ *   when the press went down (shown.ts: a completed press runs what it went
+ *   down on).
  * - `take()` gives a report bound to the gesture of the event being handled
  *   now, for what that gesture causes later (a held stepper's repeats).
  * - **A click** made by a pointer, or by a script or library (React Aria's
@@ -142,7 +155,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   reason: string | null;
   why: string | null;
   report: Report;
-  take: () => Report;
+  take: () => Taken;
   /** Claim the press of this pointerdown for an adapter and the settings it feeds (press.ts): it needs this control's permit. */
   claim: Claim;
   /** A touchmove on the control's element: delivered to its live press. */
@@ -158,23 +171,23 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const seen = useRef<Seen | null>(null);
   if (!seen.current) seen.current = gestures.seen(off);
   gestures.draw(seen.current, off);
-  // A completed press runs what it went down on (atDown.ts): this render's handlers are recorded as report gives
-  // them, kept at a press's down, and chosen at its release.
-  const atDown = useRef<AtDown<Gesture> | null>(null);
-  atDown.current ??= createAtDown<Gesture>();
-  const at = atDown.current;
-  at.render();
-  useLayoutEffect(() => at.commit());
+  // A completed press runs what it went down on (shown.ts): this render's own record of what it reports, shown from
+  // its commit (a render React abandons commits nothing), kept at a press's down and read at its completion.
+  const shownRef = useRef<Shown<Gesture> | null>(null);
+  shownRef.current ??= createShown<Gesture>();
+  const shown = shownRef.current;
+  const mine = shown.render();
+  useLayoutEffect(() => shown.commit(mine));
   const guard = useMemo<GuardProps>(() => ({
     'data-guard': '',
     onPointerDownCapture: (e) => {
       const part = e.target instanceof Element ? e.target.closest(PART) : null;
       gestures.downOn(seen.current as Seen, !!part && looksUnavailable(part));
-      if (gestures.current) at.down(gestures.current);
+      if (gestures.current) shown.down(gestures.current);
     },
-    // A key's first down on the control: what its press will run is the handler shown now.
+    // A key's first down on the control: what its press will run is what is shown now.
     onKeyDownCapture: (e) => {
-      if (!e.repeat && gestures.current) at.down(gestures.current);
+      if (!e.repeat && gestures.current) shown.down(gestures.current);
     },
     onPointerUpCapture: () => gestures.upOn(seen.current as Seen),
     onPointerCancelCapture: () => gestures.cancelOn(seen.current as Seen),
@@ -194,15 +207,15 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
       e.stopPropagation();
     },
   }), []);
-  const report = useCallback<Report>((fn) => {
-    const k = at.slot(fn);
-    return (...a) => {
+  // This render's report: it writes this render's record only, and its wrapper reads the record kept at the down.
+  const report: Report = <A extends unknown[]>(name: string, fn: ((...a: A) => void) | undefined) => {
+    mine.set(name, fn);
+    return (...a: A) => {
       const g = gestures.current;
       if (!gestures.judge(g, seen.current as Seen)) return;
-      // The handler this press went down on, never a later render's; refused when its slot holds another.
-      at.choose(g, k, fn)?.(...a);
+      (shown.pick(g, name) as ((...a: A) => void) | undefined)?.(...a);
     };
-  }, []);
+  };
   // The control's press ends when the control goes inert or away. A prop that makes it inert (disabled,
   // busy, a question open) is a render's: the guard voids the press's permit in that render (draw), and the
   // press asks it before anything it does; this ends the press at commit, tidily.
@@ -219,7 +232,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   }, []);
   const touched = useCallback(() => presses?.touchmove(seen.current as Seen), []);
   const timer = useCallback((fn: () => void, ms: number) => presses?.timer(seen.current as Seen, fn, ms) ?? null, []);
-  const take = useCallback((): Report => {
+  const take = useCallback((): Taken => {
     const g = gestures.current;
     return (fn) => (...a) => {
       if (gestures.judge(g, seen.current as Seen)) fn?.(...a);

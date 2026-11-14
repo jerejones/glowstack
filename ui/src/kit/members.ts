@@ -30,8 +30,9 @@
 // ending: the person sees the other hand's list and starts again. The
 // editor's own echo is not another hand, and is continuous.
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { abandonEverywhere, abandonWithin, pressesWithin } from './press.ts';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { onFired } from '../api/sender.ts';
+import { abandonEverywhere, abandonWithin, onPressClaimed, pressesWithin } from './press.ts';
 
 /**
  * membershipPress is a membership press's handler: every press ended at its source (press.ts), then the shape
@@ -105,38 +106,82 @@ export function useKeepFocus(list: RefObject<HTMLElement | null>, shape: string,
 }
 
 /**
- * createHands is a list editor's record of what its interaction sent (K2b, item 2: "this interaction sent", not
- * "this editor ever sent"). The values an interaction sends are kept, in order, from its first send; a value of the
- * server's that is one of them is its echo, and answers it and every value sent before it; anything else is another
- * hand's. When the interaction is over (nothing live) as a value arrives, what was not echoed by then is forgotten:
- * a value only a finished interaction sent is another hand's, as is one recorded and never in fact sent (the sender
- * paced it away) once its interaction is over. arrive returns 'same' (nothing changed), 'own' or 'other'.
+ * createHands is a list editor's record of what its interaction sent (K2b, item 2; K2c after K2b review 1, M3).
+ *
+ *   - An interaction begins (begin) on an event: a press claimed inside the editor (the press owner's
+ *     onPressClaimed), focus coming into it, a fresh key down in it; never on a render or an arrival. Its
+ *     beginning forgets every list of an earlier one whose command was answered.
+ *   - A list the editor gives its sender is proposed (sent); it is the editor's own only once a command carrying
+ *     it has left (fired: the sender's onFired, never a step its pacer dropped or a cancel retired), and it stays
+ *     so until its echo arrives, a later list's echo answers it, or, once its answer is in, the next interaction
+ *     begins. A proposal never left is never its own; one proposed before a list that left was superseded and is
+ *     dropped then.
+ *   - A list of the server's that one of them is, is its echo, and answers it and every list sent before it;
+ *     anything else is another hand's, and forgets them all. Arriving with no interaction live, it also forgets
+ *     what is not in flight.
+ *
+ * Why the beginning, and not the end, forgets: at an interaction's end (a press let go, a field left) its last list
+ * may still wait behind the command in flight, and leaves only when that one is answered; forgotten at the end, its
+ * own echo would read as another hand's. The next beginning forgets every answered list of the earlier
+ * interaction; what is still in flight stays, since its echo may still come, and a list from another hand equal to
+ * one of those is, by value, the editor's own (what is in flight is what the server will show).
+ * arrive returns 'same' (nothing changed), 'own' or 'other'.
  */
 export interface Hands {
-  /** A whole list this editor's interaction is sending. */
+  /** An interaction begins on the editor: what an earlier one sent that is not in flight is forgotten. */
+  begin(): void;
+  /** A whole list this editor's interaction gives its sender (proposed: not its own until a command carries it). */
   sent(list: unknown): void;
+  /** A command carrying list left (fired), with its outcome: whether it was this editor's proposal. */
+  fired(list: unknown, outcome: Promise<unknown>): boolean;
   /** The server's list arrived (live: an interaction is live on the editor now). */
   arrive(list: unknown, live: boolean): 'same' | 'own' | 'other';
 }
 
+interface Mine {
+  json: string;
+  fired: boolean;
+  answered: boolean;
+}
+
 export function createHands(first: unknown): Hands {
   let was = JSON.stringify(first);
-  let owed: string[] = [];
+  let mine: Mine[] = [];
+  // What may still be its own: a list in flight, or one proposed that may still leave (an end waiting behind the
+  // command in flight). One proposed before a list that left was superseded there and never leaves (fired drops it).
+  const open = (m: Mine) => !m.answered;
   return {
+    begin() {
+      mine = mine.filter(open);
+    },
     sent(list) {
-      owed.push(JSON.stringify(list));
+      mine.push({ json: JSON.stringify(list), fired: false, answered: false });
+    },
+    fired(list, outcome) {
+      const json = JSON.stringify(list);
+      const m = mine.find((x) => x.json === json && !x.fired);
+      if (!m) return false;
+      m.fired = true;
+      mine = mine.filter((x) => x.fired || mine.indexOf(x) > mine.indexOf(m)); // what was proposed before it never leaves
+      const answered = () => {
+        m.answered = true;
+      };
+      void outcome.then(answered, answered);
+      return true;
     },
     arrive(list, live) {
       const now = JSON.stringify(list);
       let hand: 'same' | 'own' | 'other';
       if (now === was) hand = 'same';
       else {
-        const at = owed.lastIndexOf(now);
+        let at = -1;
+        for (let i = mine.length - 1; i >= 0; i--) if (mine[i]!.fired && mine[i]!.json === now) { at = i; break; }
         hand = at >= 0 ? 'own' : 'other';
-        if (at >= 0) owed = owed.slice(at + 1); // it and every value sent before it are answered
+        if (at >= 0) mine = mine.slice(at + 1); // it and every list sent before it are answered
       }
       was = now;
-      if (hand === 'other' || !live) owed = []; // the other hand's list starts again; a finished interaction's values go
+      if (hand === 'other') mine = []; // the other hand's list starts again
+      else if (!live) mine = mine.filter(open); // no interaction now: what was answered and not echoed is forgotten
       return hand;
     },
   };
@@ -154,11 +199,48 @@ export interface WholeList {
  * held value: root is the editor's element; held says whether a value is held now (a drag, typing); lapse lets it go.
  * Another hand's value while an interaction is live ends the presses inside root and what is held, and raises gen.
  */
-export function useWholeList(list: unknown, root: RefObject<HTMLElement | null>, held: () => boolean = () => false, lapse: () => void = () => {}): WholeList {
+export function useWholeList(list: unknown, root: RefObject<HTMLElement | null>, held: () => boolean = () => false, lapse: () => void = () => {}, of: (sent: unknown) => unknown = (v) => v): WholeList {
   const [gen, setGen] = useState(0);
   const hands = useRef<Hands | null>(null);
   hands.current ??= createHands(list);
   const now = JSON.stringify(list);
+  const shape = useRef(of);
+  shape.current = of;
+  // Its interactions' beginnings, as they happen (createHands): a press claimed inside it, focus coming in, a fresh
+  // key down in it. And what its sender's commands carried as they left.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const h = hands.current!;
+    const pressed = onPressClaimed((on) => {
+      if (on && el.contains(on)) h.begin();
+    });
+    const came = (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) h.begin();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!e.repeat) h.begin();
+    };
+    const left = onFired((values, outcome) => {
+      for (const v of Object.values(values)) {
+        let as: unknown = v;
+        try {
+          as = shape.current(v);
+        } catch {
+          continue; // not a list of this editor's shape
+        }
+        if (h.fired(as, outcome)) return;
+      }
+    });
+    el.addEventListener('focusin', came);
+    el.addEventListener('keydown', key, { capture: true });
+    return () => {
+      pressed();
+      left();
+      el.removeEventListener('focusin', came);
+      el.removeEventListener('keydown', key, { capture: true });
+    };
+  }, [root]);
   useLayoutEffect(() => {
     const el = root.current;
     const focused = !!el && document.activeElement instanceof HTMLElement && el.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);

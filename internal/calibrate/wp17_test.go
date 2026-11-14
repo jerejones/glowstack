@@ -201,3 +201,35 @@ func TestTheLastScreenLeavingStopsTheLight(t *testing.T) {
 		t.Fatal("Left on an idle session changed it")
 	}
 }
+
+// A screen names its point by its subject's key (PointOf); a press whose
+// point is no longer the session's is refused "changed". A strip's end
+// opened from a corner returns there on "No change" (Skip), saving nothing.
+func TestAPointIsReadAndAnEndReturnsWhereItWasOpened(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	key := "anchor|shed-eave|shed-eave-mid||||walk"
+	got, from, ok := PointOf(key)
+	if !ok || !sameTarget(got, eaveMid) || from != "walk" {
+		t.Fatalf("PointOf(%q) = %v %q %v", key, got, from, ok)
+	}
+	if _, _, ok := PointOf("none"); ok {
+		t.Fatal("none read as a point")
+	}
+	op := f.m.As(screenA)
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	f.ok(op.Start(nil))
+	file := f.file()
+	end := Target{Kind: KindEnd, Run: "shed-eave", End: EndLast}
+	f.ok(op.Aim(end, AimOptions{From: "corner"}))
+	if _, err := f.m.As(Call{By: screenB.By, Expect: &Expect{Point: key}}).Confirm(ConfirmOptions{}); !isCode(err, "changed") {
+		t.Fatalf("a confirm naming the corner while the end is shown: %v, want changed", err)
+	}
+	st := f.ok(f.m.As(Call{By: screenA.By, Expect: &Expect{Point: "end|shed-eave||last|||corner"}}).Skip())
+	if st.Target == nil || !sameTarget(*st.Target, eaveMid) || !st.Lighting {
+		t.Fatalf("No change on the end: back on %v, lighting %v; want the corner it was opened from", st.Target, st.Lighting)
+	}
+	if f.file() != file {
+		t.Fatal("No change on the end wrote the file")
+	}
+}

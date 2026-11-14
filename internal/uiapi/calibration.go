@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
@@ -92,6 +93,16 @@ func upperFirst(s string) string {
 
 func at() any { return &CalAt{} }
 
+// point is a point as a screen keys it (calibrate.PointOf).
+func point(key string) (calibrate.Target, bool) {
+	t, _, ok := calibrate.PointOf(key)
+	return t, ok
+}
+
+func badPoint(key string) error {
+	return &calibrate.Error{Status: calibrate.StatusInvalid, Message: fmt.Sprintf("point: %q is not a point", key)}
+}
+
 // expected is what a cal.* command's screen showed, for the session to
 // check (calibrate.Expect).
 func (c *CalAim) expected() *calibrate.Expect     { return c.Expect }
@@ -126,11 +137,30 @@ func calCommands() map[string]command {
 	return map[string]command{
 		"cal.aim": calCommand(func() any { return &CalAim{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			c := a.(*CalAim)
-			return op.Aim(c.Target, calibrate.AimOptions{From: c.From, IfIdle: c.IfIdle})
+			t := c.Target
+			if c.Point != "" {
+				p, ok := point(c.Point)
+				if !ok {
+					return calibrate.State{}, badPoint(c.Point)
+				}
+				t = p
+				if c.End != "" {
+					t = calibrate.Target{Kind: calibrate.KindEnd, Run: p.Run, End: c.End}
+				}
+			}
+			return op.Aim(t, calibrate.AimOptions{From: c.From, IfIdle: c.IfIdle})
 		}),
 		"cal.start": calCommand(func() any { return &CalStart{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			c := a.(*CalStart)
-			return op.StartFrom(c.Target, c.From)
+			t := c.Target
+			if c.Point != "" {
+				p, ok := point(c.Point)
+				if !ok {
+					return calibrate.State{}, badPoint(c.Point)
+				}
+				t = &p
+			}
+			return op.StartFrom(t, c.From)
 		}),
 		"cal.stop": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Stop() }),
 		"cal.keep": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Touch() }),
@@ -158,10 +188,28 @@ func calCommands() map[string]command {
 		}),
 		"cal.dark": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Dark() }),
 		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
-			return op.Forget(a.(*CalRestore).Target)
+			c := a.(*CalRestore)
+			t := c.Target
+			if c.Point != "" {
+				p, ok := point(c.Point)
+				if !ok {
+					return calibrate.State{}, badPoint(c.Point)
+				}
+				t = &p
+			}
+			return op.Forget(t)
 		}),
 		"cal.pass": calCommand(func() any { return &CalPass{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
-			return op.Pass(a.(*CalPass).Run)
+			c := a.(*CalPass)
+			run := c.Run
+			if c.Point != "" {
+				p, ok := point(c.Point)
+				if !ok {
+					return calibrate.State{}, badPoint(c.Point)
+				}
+				run = p.Run
+			}
+			return op.Pass(run)
 		}),
 		"cal.back": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Back() }),
 		"cal.undo": calCommand(at, func(op calibrate.Op, x *run, _ any) (calibrate.State, error) {

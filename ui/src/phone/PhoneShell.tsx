@@ -62,7 +62,7 @@ const CalibrateScreen = later(() => import('../workshop/calibrate/Calibrate.tsx'
 const CalibrateStrips = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateStrips), NotLoaded);
 const CalibrateProblem = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateProblem), NotLoaded);
 const CalibrateMenu = later(() => import('../workshop/calibrate/Calibrate.tsx').then((m) => m.CalibrateMenu), NotLoaded);
-const Dimmers = later(() => import('./Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
+const Dimmers = later(() => import('../app/Dimmers.tsx').then((m) => m.Dimmers), NotLoaded);
 // A look that is on: Adjust, its Stays on sheet and Eyes up (WP6).
 const Adjust = later(() => import('./Adjust.tsx').then((m) => m.Adjust), NotLoaded);
 const StaysOnRows = later(() => import('./Adjust.tsx').then((m) => m.StaysOnRows), NotLoaded);

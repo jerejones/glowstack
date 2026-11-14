@@ -53,8 +53,8 @@ import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from '..
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
-import { tagText } from './others.ts';
-import { useMark } from './useOthers.ts';
+import { tagText } from '../app/others.ts';
+import { useMark } from '../app/useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';
@@ -122,6 +122,7 @@ export interface Acts {
 function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const [dx, setDx] = useState(0);
   const { report, claim, guard } = useGated({ changesLights: true });
+  const takeOff = report('away', onAway);
   // The swipe's setting, release-only (decision 27): it sends nothing until the finger lifts, and then its
   // one value takes the look off only when away. The touch is a press (press.ts, decision 29), the card's
   // from its pointerdown, before it has become a swipe: every other ending (a system cancel, the window
@@ -130,11 +131,11 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
   // first; the card claims what is left.
   const swipe = useSetting<boolean>(false, {
     release: true,
-    send: (away, phase) => {
+    send: (gone, phase) => {
       // The swipe's end is a completed press of Take off, as the menu's is: sent with no Lease (api/sender.ts), so the
       // take-off sender, whose key this gesture never claimed, takes it (review 7, M1: a gesture's value goes only
       // from the Lease that claimed its key).
-      if (phase === true && away) under(null, () => report(onAway)());
+      if (phase === true && gone) under(null, () => takeOff());
     },
   });
   return (

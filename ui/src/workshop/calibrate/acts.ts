@@ -45,33 +45,31 @@ export function targetOf(key: string): { target: Target; from: From } | null {
  * showed; the server refuses one that no longer holds, doing nothing.
  */
 export function useCalActs() {
-  const sub = useSubjectOf(['cal'], 'useCalActs');
-  const point = targetOf(sub.id);
-  const target = point?.target;
-  const from = point?.from ?? 'walk';
+  // The point is the subject's id (pointKey), carried as it is: the server reads it (calibrate.PointOf).
+  const { id } = useSubjectOf(['cal'], 'useCalActs');
   return {
     /** The warm Start: the one press that lights anything (the ruler on this point), from a screen that showed the session idle. */
-    start: (): Sent => act('cal.start', { ...(target ? { target } : {}), from, expect: { idle: true } }),
+    start: (from: From): Sent => act('cal.start', { point: id, from, expect: { idle: true } }),
     /** "It's on the corner" / "It's the last light": saves the light the mark was shown on. */
-    confirm: (light: number): Sent => act('cal.confirm', { expect: { ...(target ? { target } : {}), light } }),
-    /** "That's the gap": saves the length typed, between the two points the session names. */
-    confirmGap: (meters: number): Sent => act('cal.confirm', { length: `${Math.round(meters * 10000) / 10000} m`, between: 'points', expect: { ...(target ? { target } : {}) } }),
+    confirm: (light: number): Sent => act('cal.confirm', { expect: { point: id, light } }),
+    /** "That's the gap": saves the length on the screen, between the two points the session names. */
+    confirmGap: (meters: number): Sent => act('cal.confirm', { length: `${Math.round(meters * 10000) / 10000} m`, between: 'points', expect: { point: id } }),
     /** Skip, "Something is in the way", an end's "No change", a gap's Skip: records nothing. */
-    skip: (): Sent => act('cal.skip', { expect: { ...(target ? { target } : {}) } }),
+    skip: (): Sent => act('cal.skip', { expect: { point: id } }),
     /** "That light is out" (or, works, "That light works after all"): the light shown. */
-    out: (works: boolean, light: number): Sent => act('cal.out', { works, expect: { ...(target ? { target } : {}), light } }),
+    out: (works: boolean, light: number): Sent => act('cal.out', { works, expect: { point: id, light } }),
     /** "The whole strip is dark": records nothing; the walk leaves the strip for now. */
-    dark: (): Sent => act('cal.dark', { expect: { ...(target ? { target } : {}) } }),
-    /** "Strip ends early": the ruler moves to this strip's far end, opened from this corner. */
-    endsEarly: (end: string): Sent => act('cal.aim', { target: { kind: 'end', run: target?.run ?? '', end }, from: 'corner', expect: { ...(target ? { target } : {}), lighting: true } }),
-    /** "Use the config's … again": the measurement of this point taken back (a step Undo takes back). */
-    restore: (): Sent => act('cal.restore', { ...(target ? { target } : {}), expect: { ...(target ? { target } : {}) } }),
+    dark: (): Sent => act('cal.dark', { expect: { point: id } }),
+    /** "Strip ends early": the ruler moves to this point's strip's far end, opened from this corner. */
+    endsEarly: (end: string): Sent => act('cal.aim', { target: { kind: 'end' }, point: id, end, from: 'corner', expect: { point: id, lighting: true } }),
+    /** "Use the config's … again": the measurement of this point taken back (a step Calibrate's Undo takes back). */
+    restore: (): Sent => act('cal.restore', { point: id, expect: { point: id } }),
     /** Inside "measure all again", Back takes back the last corner held. */
-    back: (): Sent => act('cal.back', { expect: { ...(target ? { target } : {}) } }),
+    back: (): Sent => act('cal.back', { expect: { point: id } }),
     /** A point tapped in progress by strip while lighting: the ruler moves there. */
-    aim: (): Sent => act('cal.aim', { target: target ?? { kind: 'none' }, from, expect: { lighting: true } }),
+    aim: (): Sent => act('cal.aim', { target: { kind: 'none' }, point: id, from: 'progress', expect: { lighting: true } }),
     /** "Measure all N again" on this point's strip: aims at its first corner and lights nothing that was not lit. */
-    pass: (): Sent => act('cal.pass', { run: target?.run ?? '', expect: {} }),
+    pass: (): Sent => act('cal.pass', { point: id }),
   };
 }
 

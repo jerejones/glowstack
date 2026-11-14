@@ -405,6 +405,8 @@ export interface CalibrationTopic {
 
 export interface CalAim {
   target: Target;
+  point?: string;
+  end?: string;
   from?: 'walk' | 'corner' | 'progress';
   if_idle?: boolean;
   expect?: Expect;
@@ -412,6 +414,7 @@ export interface CalAim {
 
 export interface CalStart {
   target?: Target;
+  point?: string;
   from?: 'walk' | 'corner' | 'progress';
   expect?: Expect;
 }
@@ -445,11 +448,13 @@ export interface CalOut {
 
 export interface CalRestore {
   target?: Target;
+  point?: string;
   expect?: Expect;
 }
 
 export interface CalPass {
-  run: string;
+  run?: string;
+  point?: string;
   expect?: Expect;
 }
 
@@ -909,6 +914,7 @@ export interface Expect {
   step?: number;
   idle?: boolean;
   lighting?: boolean;
+  point?: string;
   photo?: string;
 }
 

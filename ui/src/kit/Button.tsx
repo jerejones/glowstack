@@ -94,7 +94,7 @@ export function Button({
           isPending={busy}
           {...(submit ? { type: 'submit' as const } : {})}
           {...(opens === 'dialog' ? { 'aria-haspopup': 'dialog' as const } : opens === 'editor' ? { 'data-opens': 'editor' } : {})}
-          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report(onPress) })}
+          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
           {...demoAttrs(demo)}
         >
           {busy ? <span className={styles.spin} aria-hidden="true" /> : error ? <Icon name="alert" size={18} /> : icon && <Icon name={icon} size={18} />}

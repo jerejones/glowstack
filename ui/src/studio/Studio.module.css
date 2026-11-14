@@ -60,6 +60,11 @@
   padding: var(--space-8) var(--space-16) var(--space-12);
 }
 
+.studio[data-side='both'] .upper {
+  grid-template-columns: 300px minmax(0, 1fr) 356px;
+  min-height: max(280px, 60%);
+}
+
 .studio[data-side='settings'] .upper {
   grid-template-columns: minmax(0, 1fr) 356px;
   /* The settings panel needs room for its settings: with a long stack the
@@ -99,6 +104,10 @@
 
   .studio[data-side='settings'] .upper {
     grid-template-columns: minmax(0, 1fr) 356px;
+  }
+
+  .studio[data-side='both'] .upper {
+    grid-template-columns: 264px minmax(0, 1fr) 356px;
   }
 }
 

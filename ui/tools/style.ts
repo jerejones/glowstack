@@ -432,7 +432,8 @@ export const BUILT_URLS: Record<string, string> = {
   'src/studio/DesktopShell.tsx': "the skip link's #id and the desk's links from paths.ts",
   'src/app/HouseStage.tsx': "a scene picture's object URL (blob:), made from what the site's fetch returned",
   'src/phone/Place.tsx': "one light's details: fetches apiURL(pageAPIBase(document), …) only",
-  'src/phone/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
+  'src/studio/LightCard.tsx': "one light's card at a desk: fetches apiURL(pageAPIBase(document), …) only",
+  'src/app/claim.ts': "the light path's claim: fetches apiURL(pageAPIBase(document), …) only",
   'src/app/device.ts': "This phone's rename: fetches apiURL(pageAPIBase(document), 'sessions') only",
   'src/phone/CardControls.tsx': "the dashboard card's Open in Glowstack: window.open of hrefFor(pathTo(…)), a path under the mount",
   'src/phone/Looks.tsx': "a look's cell in the grid list: href is pathTo(…), relative to the mount, which the router resolves (hrefFor)",
@@ -1322,6 +1323,40 @@ export function guardProblems(file: string, source: string, gated?: ReadonlySet<
         const take = unwrap(list(call, 'arguments')[2]);
         return !!(take && (gateProp(take, 'take') || (take.kind === K.Identifier && takes.has(t.decl(take)!))));
       };
+      // Each report made in the control's render, under a name used once (shown.ts: what a render reports is its own
+      // record, shown from its commit and kept at a press's down; a report made inside a function would be made at
+      // an event, in no render, so no press could have gone down on it). The name is a string written there.
+      const named = new Map<Node, Set<string>>();
+      for (const n of within(t, fn)) {
+        if (n.kind !== K.CallExpression) continue;
+        const callee = unwrap(field(n, 'expression'));
+        const viaObj = gateProp(callee, 'report');
+        const dd = callee?.kind === K.Identifier ? t.decl(callee) : null;
+        const owner = viaObj ?? (dd && reports.has(dd) ? dd : null);
+        if (!owner) continue;
+        const nameArg = unwrap(list(n, 'arguments')[0]);
+        const label = nameArg && (nameArg.kind === K.StringLiteral || nameArg.kind === K.NoSubstitutionTemplateLiteral) ? str(nameArg) : null;
+        if (label === null) at(n, `${name}: a report names its handler with a string written there (report('press', onPress)), so a press can be matched to what it went down on`);
+        // Inside a function, unless that function is a Reasoned's children (it draws the control, called in the
+        // render). A row's function in a .map is not one: its rows would each write the one name over the others.
+        const drawsInRender = (a: Node) => {
+          const x = a.parent?.kind === K.ParenthesizedExpression ? a.parent : a;
+          const jx = x.parent;
+          const el = jx?.kind === K.JsxExpression ? jx.parent : undefined;
+          return el?.kind === K.JsxElement && tagOf(field(el, 'openingElement')!) === 'Reasoned';
+        };
+        let inFn = false;
+        for (let a = n.parent; a && a !== fn; a = a.parent) {
+          if ((a.kind === K.ArrowFunction || a.kind === K.FunctionExpression || a.kind === K.FunctionDeclaration || a.kind === K.MethodDeclaration) && !drawsInRender(a)) inFn = true;
+        }
+        if (inFn) at(n, `${name}: report(${label ? `'${label}'` : '…'}) is made inside a function, at an event, in no render: make it in the render (const ${label ?? 'it'} = report(…)) and call that`);
+        if (label !== null) {
+          const seenNames = named.get(owner) ?? new Set<string>();
+          if (seenNames.has(label)) at(n, `${name}: report('${label}') is made twice: each handler a control reports has a name of its own`);
+          seenNames.add(label);
+          named.set(owner, seenNames);
+        }
+      }
       for (const cbEl of callbacks) {
         const cb = idText(field(cbEl, 'name')) ?? '';
         if (STAYS_LIVE[`${name}.${cb}`]) continue;

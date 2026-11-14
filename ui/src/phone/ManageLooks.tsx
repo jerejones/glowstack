@@ -37,11 +37,12 @@ import { LookThumb } from '../app/Thumb.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
-import { ConfirmDialog, TaskTop } from '../kit/Overlays.tsx';
+import { TaskTop } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { WORDS } from '../app/tryWords.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
-import { countLine, deleteLine, facts, order, reasonLine, restoreLine, rove, starLabel, wherePlaces } from './manage.ts';
+import { countLine, facts, order, reasonLine, rove, starLabel, wherePlaces } from '../app/manage.ts';
+import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
 import styles from './ManageLooks.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -59,28 +60,12 @@ const SAY = {
   restore: 'Restore original',
   open: (name: string) => `${name}: show what you can do with it`,
   close: (name: string) => `${name}: hide what you can do with it`,
-  renameTitle: (name: string) => `Rename ${name}`,
-  renameLine: 'Only the name changes. The lights stay as they are.',
-  name: 'Name',
-  needName: 'Give it a name.',
-  save: 'Save',
-  deleteTitle: (name: string) => `Delete ${name}?`,
-  restoreTitle: (name: string) => `Restore the original ${name}?`,
-  unconfirmed: "We couldn't confirm that. The list shows what is kept now.",
   none: 'No looks are kept yet',
   noneWhy: 'This is where saved looks are kept in order. Try a look on, then save it from the try-on, or save one that is on the house from its card.',
   toLooks: 'Go to Looks',
   noMatch: (q: string) => `No looks match “${q.trim()}”`,
   noMatchWhy: (n: number) => `There are ${n} looks in all.`,
 };
-
-/** said is an answer's words when it was not done. */
-function said(out: Outcome): string | null {
-  if (out.kind === 'done') return null;
-  if (out.kind === 'refused') return out.fix ? `${out.text} ${out.fix}` : out.text;
-  if (out.kind === 'restarted') return WORDS.restartedPending;
-  return SAY.unconfirmed;
-}
 
 /** One command from a row at a time: which is waiting, and the last answer that was not done. */
 interface RowState {
@@ -327,70 +312,5 @@ function Row({ look, current, onKey, on, open, state, onToggle, run, onCopied, o
         </div>
       )}
     </li>
-  );
-}
-
-/** RenameDialog is the kit's dialog with one text field: the new name, sent once; it closes when the library has it. */
-function RenameDialog({ look, onDone }: { look: LibraryLook; onDone: () => void }) {
-  const { id } = useSubjectOf(['library'], 'RenameDialog');
-  const [name, setName] = useState(look.name);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const save = () => {
-    const n = name.trim();
-    if (!n) {
-      setError(SAY.needName);
-      return;
-    }
-    if (n === look.name) {
-      onDone();
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    void act('looks.rename', { look: id, name: n }).outcome.then((out) => {
-      setBusy(false);
-      const why = said(out);
-      if (why) setError(why);
-      else onDone();
-    });
-  };
-  return (
-    <ConfirmDialog open title={SAY.renameTitle(look.name)} confirm={SAY.save} sends busy={busy} onConfirm={save} onCancel={onDone}>
-      <TextField label={SAY.name} showLabel value={name} onChange={setName} error={error} />
-      <p className={cx(text.m, styles.dialogLine)}>{SAY.renameLine}</p>
-    </ConfirmDialog>
-  );
-}
-
-/** AskDialog asks before Delete and Restore original, and says what each leaves on the house. */
-function AskDialog({ kind, look, on, onDone }: { kind: 'delete' | 'restore'; look: LibraryLook; on: readonly string[]; onDone: () => void }) {
-  const { id } = useSubjectOf(['library'], 'AskDialog');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const go = () => {
-    setBusy(true);
-    setError(null);
-    const sent = kind === 'delete' ? act('looks.delete', { look: id }) : act('looks.restore', { look: id });
-    void sent.outcome.then((out) => {
-      setBusy(false);
-      const why = said(out);
-      if (why) setError(why);
-      else onDone();
-    });
-  };
-  return (
-    <ConfirmDialog
-      open
-      title={kind === 'delete' ? SAY.deleteTitle(look.name) : SAY.restoreTitle(look.name)}
-      confirm={kind === 'delete' ? SAY.del : SAY.restore}
-      sends
-      busy={busy}
-      error={error}
-      onConfirm={go}
-      onCancel={onDone}
-    >
-      {kind === 'delete' ? deleteLine(look.name, on) : restoreLine(on)}
-    </ConfirmDialog>
   );
 }

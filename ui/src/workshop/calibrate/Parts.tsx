@@ -238,7 +238,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   const m = mark(s)!;
   const acts = useCalActs();
   const lim = padLimits(m);
-  const live = useLive(['cal'], m.light, (v, _group, id) => press('cal.set', { light: v, expect: { ...(targetOf(id) ? { target: targetOf(id)!.target } : {}) } }));
+  const live = useLive(['cal'], m.light, (v, _group, id) => press('cal.set', { light: v, expect: { point: id } }));
   const shown = live.value;
   useEffect(() => onLight?.(shown), [shown, onLight]);
   // At a desk, the key table's Calibrate row: on the picture, the arrows move the mark one light, as the pad does.

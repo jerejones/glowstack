@@ -58,7 +58,7 @@ export function ListRow({ name, sub, picture, value, arrow = true, current = fal
             {body}
           </Link>
         ) : (
-          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report(onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})} {...demoAttrs(demo)}>
+          <AriaButton className={cls} isDisabled={isDisabled} {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })} {...(current ? { 'aria-current': 'true' as const } : {})} {...demoAttrs(demo)}>
             {body}
           </AriaButton>
         )

@@ -2356,10 +2356,40 @@ pointer and a keyboard.
   bar and takes away only its own look.
 - **The house from the keyboard**: the arrow keys walk the strips,
   Enter chooses the strip's place, Escape widens it a rung at a time.
+- **Working a row.** Click a place's or a zone's name to choose it; its
+  column takes a band down to the result row, and Looks tries the next
+  look on there. A row and a place can be chosen together. The chosen row
+  grows a third line with its brightness strip and a menu button, and its
+  bar gets a handle at each end: drag one, or press Left and Right on it,
+  to move that end a column, out over places or back in (an end never
+  rests on a gap). Each change is tried on in the row ("This screen only ·
+  Enter puts it on the house · Esc drops it") until Enter. The menu (a
+  right-click on the bar, the menu button, the menu key or Shift F10) is
+  about the chosen place: "Take off here" (it says where the look stays
+  and what shows there instead), "Take off on Shed" for a zone or a group
+  it is partly on, "Put back here" on a gap, and "Take off". Taking off
+  acts at once and is one step for Undo; Delete does the same, but only
+  with the keyboard on that look's own chosen row. The stack is one Tab
+  stop: the names, Left and Right along them, Down to the rows, Up and
+  Down between rows, Enter chooses, Left and Right in the chosen row move
+  the chosen place along its bar.
+- **Dimmers** is a popover from the stack's "Dimmers" button: the whole
+  house and each zone, acting on the house at once and leaving what is
+  tried on alone; Enter or Escape closes it. **Why is it dark?** opens in
+  the right-hand panel, from a chosen row's amber line ("Why?"), with the
+  house outlining the strips it names.
+- **Other hands.** A change by another screen, Home Assistant or the
+  command line pulses its row and tags it for a minute ("Home Assistant ·
+  just now"), and takes away no choice and nothing tried on. The top bar
+  says who else is here ("2 screens · Home Assistant") and lists them.
+- **Looks** has a menu on each look: Rename, Duplicate, Favorite, and
+  Delete or Restore original, as Manage looks has on the phone. A look
+  clicked while something is tried on is added to it ("Try another look
+  with it"); nothing waiting is ever discarded by a click in Looks.
 - A phone turned sideways keeps the phone; a window 900 px and wider
   that is not a phone gets the studio. A phone's screen the studio does
-  not have yet (a place, Dimmers, why it is dark) says so at a desk,
-  with the way back to the studio.
+  not have yet (one light, the list of places, This device, a try-on's
+  More settings) says so at a desk, with the way back to the studio.
 
 ### Adjust and Eyes up (the phone)
 
@@ -2463,6 +2493,15 @@ one control, used wherever that kind appears.
   changes a value. A press that began while a control was disabled does
   nothing, even if the connection comes back before the finger lifts:
   press again.
+  A press does what the control showed when it went down: a Remove held
+  while the list moves under it removes the band it was pressed on, and a
+  screen drawn again in the meantime (or a redraw the app set aside)
+  changes nothing about it. A key held on one control does nothing once
+  the keyboard moves to another, or away and back: let it go and press
+  again; a key held in a text field repeats as it always does. A control
+  waiting for what it asked (a switch whose note is not yet kept) says it
+  is waiting, to the eye and to a screen reader, and a press on it does
+  nothing until the answer comes.
 - **Words that are not controls:** tags ("Changed here", "On the house",
   "Trying on", "Needs you"); the line at the top of a screen that says
   where its changes go (warm: "Changes show on the house as you make

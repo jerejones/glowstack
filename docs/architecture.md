@@ -3095,6 +3095,97 @@ Numbered by slice, so slices built side by side never collide.
   minus zoom and 0 puts it back; **turning the picture is by pointer only
   there**, since the plain arrows walk.
 
+- **WP9.1. The chosen place is the studio's own** (`studio/state.ts`,
+  `place`): a row and a place can be chosen together (the design's "A row
+  and a place can be chosen together"), so they no longer share
+  `/looks?for=`. `/looks?for=X` and `/place/X` choose it, `/looks` alone
+  lets it go; with no row chosen the address follows it, and a row's
+  address (`/look/{id}`) does not carry it, so a reload with a row chosen
+  forgets the place. A place's or a zone's name over the columns is a
+  button that chooses it, and the column takes a quiet band to the result
+  row.
+- **WP9.2. Working a row is pure** (`studio/row.ts`, `studio/placeSet.ts`):
+  the bar's ends, where a handle may rest (outward anywhere, inward on the
+  bar's places, never on a gap or past the other end), the chosen place's
+  steps along the bar, and the row's menu (Take off here, Take off on a
+  zone or group, Put back here on a gap, Take off). Take off here's line
+  says what is so (decision 20; review 1, M3): where the look stays, the
+  first look under it on the house there, and apart, what waits on this
+  screen there; never what will show, which a dimmer or a look above can
+  make dark (`onHere`). A change of a look's
+  place set is made a place at a time and checked against the lights it
+  must give; a change the set cannot say exactly is none, and nothing is
+  offered. The handles are a press adapter (`studio/barEnd.ts`, decision
+  29); a drag's setting goes to the house only on release, through the
+  edit's sender, as `tryon.change {edit, place}`, tried on first. A handle
+  let go where it began sends nothing. The row's place is a list written
+  whole (decision 31's addendum; `kit/members.ts`'s `useWholeList`): while
+  a handle is held (a pointer's press, an arrow key down on it), a place
+  from the server the handles did not send ends every interaction on them,
+  sending nothing, and draws them again on it, so a held arrow's repeats
+  are over (`kit/heldKey.ts`) and the keyboard goes back on the same end;
+  the next press starts from the new place (review 1, M1). While the lock
+  disables them, the row's strip and handles are described by a line drawn
+  in the row (K2b, item 8).
+- **WP9.3. Take off here keeps this screen's edit, less that place**
+  (`internal/uiapi/house.go`, `trimEdit`): `look.take_off` with a place also
+  takes the place out of this session's edit of the look when the edit
+  sets its own place, in the same transaction. An edit left on nothing is
+  let go of alone, as `tryon.drop` would, the screen's other looks waiting
+  kept: an edit on no place shows nothing to try and putting it on would
+  take the look off everywhere; it is never widened to the house's place,
+  where its change would show everywhere else (review 1, M2). The place
+  algebra failing on the edit refuses the take-off, the house included.
+  Another screen's try-on is never touched, and it is not on Undo.
+- **WP9.4. The stack's keys** (`studio/keys.ts`): four more rows, the
+  place names (the stack's one Tab stop: Left and Right along them, zone
+  names included, Down to the top row), a row (Up and Down between rows;
+  Left, Right and Delete do nothing; the menu key chooses it and opens its
+  menu), the chosen row (Left and Right move the chosen place along its
+  bar; Delete takes its look off) and a handle (Left and Right move its
+  end, each a change tried on; Enter is Put on's), and one more key, the
+  menu key or Shift F10. Delete takes a look off only with the keyboard on
+  that look's own chosen row.
+- **WP9.5. One subject per instance** (decision 31, ahead of K2): the
+  settings panel is keyed by its look and makes its own sender; the chosen
+  row's strip and its handles are mounted only while that row is chosen,
+  each with its own sender; the studio keeps no sender across subjects.
+  Discard retires every open sender's unsent steps (`openPanel.ts`). A
+  take-off ends every press at its source before it sends.
+- **WP9.6. A Looks click never discards waiting work.** With anything
+  waiting, or a change of it unanswered, a look clicked in Looks is added
+  to the try-on (`tryon.add`), as "Try another look with it" does (the
+  panel's button opens Looks beside it); only with nothing waiting does it
+  start one, which then replaces nothing.
+- **WP9.7. Dimmers and the light path at a desk.** The stack's "Dimmers"
+  button opens the phone's strips (`app/Dimmers.tsx`) in a popover at
+  `/dimmers`: an open menu for the keys, Enter and Escape close it, and a
+  dimmer is a house command that leaves the try-on and its lock alone.
+  `/why/look/{id}` and `/why/strip/{id}` open the six steps
+  (`app/WhyPath.tsx`) in the right-hand panel, the house outlining the
+  strips named; a chosen row whose look shows nothing has the amber line
+  with "Why?".
+- **WP9.8. Other hands and managing looks at a desk.** A change by another
+  hand pulses its row and tags it for a minute (`app/useOthers.ts`), and
+  takes away no choice and no edit. The top bar's "who else is here"
+  (`studio/who.ts`) lists the screens connected and the other hands of
+  the last ten minutes from the presence topic. A chosen row's panel shows
+  the conflict notice (`app/Conflict.tsx`). Each look in Looks has a menu
+  with the phone's actions (`studio/manageMenu.ts`, `app/LookDialogs.tsx`).
+- **WP9.9. One light's card at a desk** (`studio/LightCard.tsx`,
+  `studio/lightCard.ts`): `/light/{pixel}` is the studio's, in its
+  right-hand panel over the settings, as the light path is; a press and
+  hold on a light of the house opens it (a click still chooses the strip's
+  place). It says what is known of the light (`GET /lights/{pixel}`) and
+  what is on it by membership: the looks on the house whose place holds
+  it, top first, apart from the looks waiting on this screen, and its
+  dimmers' levels; never what it shows (decision 20). Why is it dark?
+  opens the light path for its strip; Choose chooses its place. Its words
+  are the desk's own (review 1, S1). The row's brightness strip steps a
+  tenth with Shift and an arrow (`kit/range.ts`'s `shiftStep`, a completed
+  step like the input's own; the key table's `ShiftArrow` column is the
+  control's everywhere; review 1, S2).
+
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
   never a still picture swapped for them a moment later. They were loaded
@@ -3156,7 +3247,7 @@ Numbered by slice, so slices built side by side never collide.
   press can change what it does, and no screen locks its editing while a
   command is unanswered. Undo, which acts on what the server holds, is
   WP3's button and names the step it shows (decision 19, item 1).
-- **P4b.1. Other hands** (`phone/others.ts`, `phone/useOthers.ts`). A
+- **P4b.1. Other hands** (`app/others.ts`, `app/useOthers.ts`; moved from `phone/` by WP9, which shares them with the desk). A
   listed change by anyone but this screen (`by.screen`) marks each look
   or dimmer it names: `change`, `put_on` and `put_back` mark looks,
   `dimmer` marks dimmers ("" is the whole house, whose change names no
@@ -3166,7 +3257,7 @@ Numbered by slice, so slices built side by side never collide.
   for one minute; with no such card nothing happens. A tag waits while
   any control on the screen is being dragged (`app/touching.ts`), so
   nothing moves under the thumb; the pulse moves nothing, so it plays.
-- **P4b.2. The dimmers sheet** (`phone/Dimmers.tsx`, `phone/dimmers.ts`)
+- **P4b.2. The dimmers sheet** (`app/Dimmers.tsx`, `app/dimmers.ts`)
   says who set a dimmer at 0% and when, and "who set it is not known"
   when the server does not know, never a guess. A zone says how many
   looks show in it (`showing` all or part, whose lights reach the zone's
@@ -3206,7 +3297,7 @@ Numbered by slice, so slices built side by side never collide.
   dimmers) or the power topic's `measured` (each sample that adds to what
   is known; the house is never resent for a sample) changes,
   or a strip's state does, and shows an answer only while it is for the
-  house as it is now (`phone/claim.ts`); between a change and its answer
+  house as it is now (`app/claim.ts`); between a change and its answer
   every row says "Checking…". Nothing is worked out on the phone and
   nothing is kept from before a change. Each look not wholly covered
   there has "Take off here" (`look.take_off` with the place), which cuts
@@ -3237,7 +3328,7 @@ Numbered by slice, so slices built side by side never collide.
   checking). The key line keeps the key centered while both ends fit; a
   key too wide for the line (the large site's six states) takes its own.
 - **P8.1. The light path** (`phone/Why.tsx`) is read from `GET /why`
-  as P5.3's claims are (`phone/claim.ts`): again whenever the house
+  as P5.3's claims are (`app/claim.ts`): again whenever the house
   topic's `version` or the power topic's `measured` changes, and shown only while it is for
   the house as it is now (WP4 review 2, R2). So after its fix it says
   "Checking…" until a measurement of the house after the fix arrives,
@@ -3446,14 +3537,30 @@ Numbered by slice, so slices built side by side never collide.
   it** (item 3, `WholeList`): its boundary sits outside the held value, on
   the server's list, and another hand's value under a live interaction (a
   press inside it, a value held, focus in a field) ends the presses inside
-  it and remounts the whole editor, strip and rows; its own echo is
-  continuous, and a value equal to one it sent is taken as its own. The
+  it and remounts the whole editor, strip and rows. **Its own is what its
+  interaction sent and what left** (K2c): an interaction begins on an
+  event, never on a render or an arrival (a press claimed inside the editor,
+  the press owner's `onPressClaimed`; focus coming in; a fresh key down in
+  it), and its beginning forgets every list of an earlier one whose
+  command was answered; a list the editor gives its sender is only
+  proposed until a command carrying it leaves (the sender's `onFired`,
+  never a step the pacer dropped or a cancel retired). Its own echo is
+  continuous across a release (the last list may leave after the press
+  ends, behind the command in flight, which is why the end itself forgets
+  nothing), and a list equal to one still in flight is taken as its own:
+  that is what the server will show. The
   source rule (`tools/subjects.ts`) holds who makes a sender; that a
   sender's press and every command a component sends (`act`, `press`,
   `pressAct`, `changeTryOn`, `dropTryOn`, `addTryOn`) name the value
   `useSubjectOf` returned, or are listed with why; that no sender hook
   takes an id under any name it can read; that no kit list's row is keyed
-  by its index alone; and lists every boundary with what its id is:
+  by its index alone; and lists every boundary with what its id is. It
+  refuses what it cannot prove (K2c): a name made through a call (a helper
+  may return anything) or from a name ever reassigned is not a subject's;
+  a command's values are an object written there, a spread in it is read
+  when it carries objects written there or a const's, and one it cannot
+  read may not come after a destination nor be where the only destination
+  would come from:
 
   | Boundary | Kind and id |
   |---|---|
@@ -3501,6 +3608,43 @@ Numbered by slice, so slices built side by side never collide.
   not throw: the source rule's reading of commands and the walk are what
   hold those), and a route's later states (a sentence dropped, a list
   changed elsewhere, a dialog opened), which no first render shows.
+- **P6.5. A completed press runs what it went down on; a held key belongs
+  to what it went down on** (decision 31's addendum, item 1; K2c). Both
+  are the kit's, for every shell.
+  - **What a press runs** (`kit/shown.ts`, the whole rule in a page). A
+    control reports each handler in its render under a name written there
+    (`report('press', onPress)`, `useGated`); they go into that render's
+    own record, which is the one shown from that render's commit (its
+    layout effect), so a render React abandons, suspends or throws away is
+    never seen by an event. A press's down (the guard's pointerdown
+    capture, a key's first keydown) keeps the record shown then for its
+    gesture, and its completion runs the kept handler of that name, never
+    a later render's; with no down seen (assistive technology), the one
+    shown now. Nothing is compared and nothing is refused: a name the
+    kept record lacks was offered by no render shown at the down, so the
+    press runs nothing, which is what it went down on. A kept handler
+    still reads what it reads through a ref or a store when it runs (a
+    version it names is the one it read; decision 19's refusals protect
+    what changed since), and what the control computes from the event (a
+    row's index). A control gone inert or away between down and release
+    runs nothing (the guard's permit and the unmount stand before this).
+    `tools/style.ts` holds every control to it: a report is made in the
+    render (a `Reasoned`'s children draw in it; a `.map`'s row function
+    does not), under a string name written there, once per gate.
+  - **A held key** (`kit/heldKey.ts`, `listenHeld`, started with the
+    guard). The document's keydowns, keyups and focus changes, in the
+    capture phase, before any control or the browser's own action (a
+    native range's step), feed one record whose subject is the focused
+    element: a repeat on another subject, or after the keyboard moved
+    (also when it came back), is stopped there, its default prevented and
+    its propagation ended. A fresh press always acts, and a field's held
+    key repeats where it went down. The desk dispatchers keep their own
+    record, since they listen on the window before the document and must
+    not act on such a repeat themselves.
+  - **A control waiting for what it asked** (`busy`) is inert, and says so
+    as the kit's Button does: React Aria's pending state (`aria-disabled`,
+    `data-pending`, its announcement to a focused control) and the pending
+    look; the sweep reads it as busy, not as disabled for no reason.
 - **P6.3. One press per pointer owns the candidate, the value and the
   queue's ending** (decision 29; WP7 reviews 3 to 5, WP8 review 3). The
   owner is `kit/press.ts`, outside React, installed with the guard before
@@ -3633,7 +3777,7 @@ Numbered by slice, so slices built side by side never collide.
   Stays on sheet and Eyes up load when first opened, as every phone
   screen but Tonight does.
 - **P9a.1. Manage looks** (`/looks/manage`, `phone/ManageLooks.tsx`,
-  `phone/manage.ts`) opens from "Manage" at the right of Looks' header.
+  `app/manage.ts`) opens from "Manage" at the right of Looks' header.
   One row per look: the looks on the house first in Tonight's order (a
   look's topmost layer decides), then the rest from A to Z; a search
   keeps that order. A tap anywhere on a row opens it and closes the one

@@ -27,7 +27,7 @@ import { Shape } from '../../app/Shape.tsx';
 import type { Site } from '../../api/types.gen.ts';
 import { Icon } from '../../kit/Icon.tsx';
 import { Badge, StateSample } from './Badge.tsx';
-import { useClaim } from '../../phone/claim.ts';
+import { useClaim } from '../../app/claim.ts';
 import type { Health } from '../health.ts';
 import { STATE_ORDER, STATE_WORDS, stateLineFor, type State } from '../health.ts';
 import { WiringOverlay } from './Overlay.tsx';

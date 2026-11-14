@@ -1,0 +1,50 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Why is it dark? in the studio's right-hand panel (D3b): its title and close, then the path, which scrolls. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--line); /* not text: the panel's edge */
+  border-radius: var(--radius-20);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-12) var(--space-8) var(--space-20);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-top: var(--space-8);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+/* The title takes the keyboard as the panel opens, so it is read first; it is not a control. */
+.title:focus {
+  outline: none;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 var(--space-20) var(--space-20);
+}
+
+.sub {
+  margin: 0 0 var(--space-16);
+  color: var(--t2);
+}

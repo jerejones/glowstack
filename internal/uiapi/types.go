@@ -2214,6 +2214,12 @@ type CalibrationTopic struct {
 // "progress"); IfIdle leaves a session that is lighting as it is.
 type CalAim struct {
 	Target calibrate.Target `json:"target"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+	// End, with Point, aims at that point's strip's End ("first" or
+	// "last"): "Strip ends early" from the corner shown.
+	End string `json:"end,omitempty"`
 	From   string           `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
 	IfIdle bool             `json:"if_idle,omitempty"`
 	// Expect is what the screen showed at the press (decision 19): when
@@ -2225,6 +2231,10 @@ type CalAim struct {
 // Target, or where the session is aimed, or at the walk's next step.
 type CalStart struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+
 	// From is where the screen opened Target from (as CalAim's), so the
 	// session returns there afterwards.
 	From string `json:"from,omitempty" ts:"'walk' | 'corner' | 'progress'"`
@@ -2283,6 +2293,10 @@ type CalOut struct {
 // (the session's target when left out), as a step Undo takes back.
 type CalRestore struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Point is the point as a screen keys it (calibrate.PointOf), in place
+	// of Target: the screen's subject (decision 31).
+	Point string `json:"point,omitempty"`
+
 	// Expect is what the screen showed at the press (decision 19): when
 	// the session has moved on since, the command is refused "changed".
 	Expect *calibrate.Expect `json:"expect,omitempty"`
@@ -2290,7 +2304,9 @@ type CalRestore struct {
 
 // CalPass is cal.pass: "Measure all again" on a strip.
 type CalPass struct {
-	Run string `json:"run"`
+	Run string `json:"run,omitempty"`
+	// Point, in place of Run: the point's strip.
+	Point string `json:"point,omitempty"`
 	// Expect is what the screen showed at the press (decision 19): when
 	// the session has moved on since, the command is refused "changed".
 	Expect *calibrate.Expect `json:"expect,omitempty"`

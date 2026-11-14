@@ -1,0 +1,73 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Who else is here (D3c): a quiet button in the top bar, and the list it opens. */
+.button {
+  flex: none;
+  max-width: 280px;
+}
+
+.words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Under 1024 px it is its icon and a count; its words stay its spoken name. */
+.count {
+  display: none;
+}
+
+@media (max-width: 1023.98px) {
+  .words {
+    display: none;
+  }
+
+  .count {
+    display: inline;
+  }
+}
+
+.popover {
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 96px));
+  overflow-y: auto;
+  border-radius: var(--radius-14);
+  background: var(--s1);
+  border: 1px solid var(--line2); /* not text: the popover's edge */
+}
+
+.dialog {
+  padding: var(--space-16) var(--space-20) var(--space-20);
+}
+
+.title {
+  margin: 0 0 var(--space-8);
+  color: var(--t1);
+}
+
+.head {
+  margin: var(--space-12) 0 var(--space-4);
+  color: var(--t2);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: var(--space-4) 0;
+  color: var(--t1);
+}
+
+.mine,
+.none {
+  color: var(--t2);
+}
+
+.none {
+  margin: 0;
+}

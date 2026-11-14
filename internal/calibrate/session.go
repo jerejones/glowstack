@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -223,9 +224,24 @@ type Expect struct {
 	// Lighting: the screen showed the session lighting (a move of the
 	// ruler from the list).
 	Lighting bool `json:"lighting,omitempty"`
+	// Point is the point shown as a screen keys it (PointOf), when it
+	// names one that way in place of Target.
+	Point string `json:"point,omitempty"`
 	// Photo is wall photo mode's scope shown, "strip:shed-eave",
 	// "zone:porch" or "everything:" (a change of its brightness).
 	Photo string `json:"photo,omitempty"`
+}
+
+// PointOf reads a point as a screen keys it (its subject's id, WP17):
+// "kind|run|node|end|from|to|opened from". ok is false for anything else,
+// and for "none".
+func PointOf(key string) (t Target, from string, ok bool) {
+	p := strings.Split(key, "|")
+	if len(p) != 7 || p[0] == "" || p[0] == "none" {
+		return Target{}, "", false
+	}
+	t = Target{Kind: p[0], Run: p[1], Node: p[2], End: p[3], From: p[4], To: p[5]}
+	return t, p[6], true
 }
 
 // expected refuses a call whose screen showed something the session no
@@ -243,8 +259,16 @@ func (m *Manager) expected(e *Expect) error {
 	if e.Lighting && !m.lighting {
 		return moved("it is idle now")
 	}
-	if e.Target != nil {
-		if m.target == nil || !sameTarget(*e.Target, *m.target) {
+	want := e.Target
+	if e.Point != "" {
+		t, _, ok := PointOf(e.Point)
+		if !ok {
+			return invalidf("expect.point: %q is not a point", e.Point)
+		}
+		want = &t
+	}
+	if want != nil {
+		if m.target == nil || !sameTarget(*want, *m.target) {
 			return moved("it is on " + m.targetLabel() + " now")
 		}
 	}

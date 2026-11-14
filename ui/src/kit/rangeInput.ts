@@ -116,6 +116,6 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
       }),
   };
   /** The input's change: a key's step (the input takes no pointer of its own), a completed change. */
-  const onInput = (v: number) => report(() => setting?.complete(v))();
+  const onInput = report('complete', (v: number) => setting?.complete(v));
   return { inputRef, gripProps, dragging, onInput };
 }
