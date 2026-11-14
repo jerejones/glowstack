@@ -340,8 +340,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const key = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
       await within(page, "Travel's key, once the path's figures are in", key.waitFor());
       assert.equal(await key.innerText(), scaleWords(pv));
-      assert.ok(await page.locator('[data-path-arrow]').count() > 0, 'arrows on the path');
+      // The arrows are placed by the picture's projection: read once the house is drawn.
       await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      await within(page, 'an arrow on the path, once the house is drawn', page.locator('[data-path-arrow]').first().waitFor());
       // Switching views keeps the camera: the back house turned by the keyboard, then the Stretch chip; a point of
       // the house projects where it did (the same picture, not a new one at its starting camera).
       await page.locator('[data-side="back"] canvas').focus();
