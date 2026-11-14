@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/jerejones/glowstack/internal/schedule"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -170,12 +171,90 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(places) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "not_here", Text: fmt.Sprintf("%s isn't on %s.", x.u.app.LookName(cur), x.u.app.PlaceWord(c.Place))}
 	}
-	return x.edit(cur, true, func(l *stack.Layer) {
+	reply, bad := x.edit(cur, true, func(l *stack.Layer) {
 		for _, id := range places {
 			l.TakeOffArea(id)
 		}
 		litFirst(eng, l)
 	})
+	if bad == nil {
+		bad = x.trimEdit(cur.ID, c.Place)
+	}
+	return reply, bad
+}
+
+// trimEdit keeps this screen's edit of a look it took off one place, less
+// that place (D3a, the design's "Take off here on a row with an edit
+// waiting acts on the house at once and keeps the edit, less that
+// place"). An edit that sets no place follows the house's already
+// (synced); one that sets its own (a bar's end dragged, a place chosen)
+// has the place taken out of it too, in the same transaction, so a Put on
+// afterwards does not put the look back where it was just taken off.
+// Another screen's try-on is never touched.
+//
+// An edit whose own place was all on the place taken off is left on
+// nothing. That edit alone is let go of, as tryon.drop lets it go, and the
+// screen's other looks waiting are kept (WP9 review 1, M2): an edit on no
+// place shows nothing to try, and putting it on would take the look off
+// everywhere, which nobody chose. It never takes the house's place
+// instead: what it changed was chosen for the place it was on, and on
+// the house's place it would show that change everywhere else.
+//
+// The place algebra failing on the edit (a place the house cannot say) is
+// its own case: the take-off is refused and nothing changes, the house
+// included, rather than leave the edit where the look was just taken off.
+func (x *run) trimEdit(look, place string) *ErrorDetail {
+	if x.s == nil {
+		return nil
+	}
+	t := x.s.try.Load()
+	if !t.has() {
+		return nil
+	}
+	// The house's engine: take-off is a house command, in the house's transaction, and holds this session's lock, so
+	// no private command of the screen runs meanwhile; what is staged goes through putTry (E-private), checked on the
+	// config there is when it is put in place.
+	eng := x.eng()
+	st := x.u.synced(eng, t, t.load(), x.house())
+	i := slices.IndexFunc(st.items, func(it tryItem) bool { return it.edit == look && !it.gone })
+	if i < 0 || !st.items[i].set["place"] {
+		return nil
+	}
+	it := st.items[i]
+	var on []string
+	for _, id := range x.u.expand([]string{place}) {
+		if n, _, err := eng.Showing(&it.layer, id); err == nil && n > 0 {
+			on = append(on, id)
+		}
+	}
+	if len(on) == 0 {
+		return nil
+	}
+	l, err := x.u.changed(eng, t, it.layer, func(l *stack.Layer) {
+		l.TakeOffArea(on...)
+		litFirst(eng, l)
+	})
+	n := 0 // what of the house the edit is left on; an empty place says nothing is
+	switch {
+	case errors.Is(err, stack.ErrEmptyPlace):
+		err = nil
+	case err == nil:
+		n, _, err = eng.Showing(&l, x.u.gens.get(x.u.app).site.Everything)
+	}
+	if err != nil {
+		return &ErrorDetail{Code: "failed", Text: fmt.Sprintf("The change to %s waiting here couldn't be taken off %s, so nothing was taken off.", x.u.app.LookName(it.layer), x.u.app.PlaceWord(place))}
+	}
+	if n == 0 {
+		x.mark("tryon/" + it.key) // a change of it pressed before makes nothing (decision 28)
+		x.stage(t, st.with(slices.Delete(slices.Clone(st.items), i, i+1)))
+		x.then = func() { x.u.tries.assign() }
+		return nil
+	}
+	it.layer = l
+	items := slices.Clone(st.items)
+	items[i] = it
+	x.stage(t, st.with(items))
+	return nil
 }
 
 // quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on and what the command

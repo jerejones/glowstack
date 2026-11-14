@@ -52,8 +52,8 @@ type rehearsal struct {
 
 	// state is what the layer was built from and the layer, a finished
 	// value swapped whole: the slot has no lock that anyone waits on
-	// (WP19b review 1, S3; the house engine's own caches are another
-	// matter, E9a.2).
+	// (WP19b review 1, S3), and it is built with the private engine
+	// (E-private).
 	state atomic.Pointer[slotState]
 }
 
@@ -144,12 +144,13 @@ func (u *ui) buildSlot(v app.View, ed *editing, r *rehearsal, was *slotState) *s
 		l := showLayer(cp, u.gens.get(u.app).site.Everything)
 		l.Seed, l.Created, l.Updated = r.seed, r.origin, r.origin
 		l.Revision = draftRevisions.Add(1) // a new one for every show drawn, for the engines' caches
-		if err := v.Engine.Check(&l); err != nil {
+		eng := u.privEngine()
+		if err := eng.Check(&l); err != nil {
 			next.ok, next.problem, next.version = false, "That can't be drawn: "+err.Error()+".", ""
 			break
 		}
 		if was.ok {
-			v.Engine.Reanchor(was.layer, &l, r.clock.Now())
+			eng.Reanchor(was.layer, &l, r.clock.Now())
 		} else {
 			l.Phase = nil
 		}
@@ -270,7 +271,7 @@ func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
 	// changes of it (decision 30's slot; WP19b review 1, M6): its seq is
 	// the slot's mark, and a rehearse pressed before it is skipped.
 	x.mark("rehearsal")
-	x.h.Also(func() {
+	x.also(func() {
 		if fresh {
 			s.rehearsal.Store(r)
 		}
@@ -321,7 +322,7 @@ var errNoShowDef = errors.New("no such show")
 // layerValues are layer l's values as the rehearsal draws them, with its
 // anchors, and its age at clock time now.
 func (u *ui) layerValues(l stack.Layer, now time.Time) (*render.Values, float64, bool) {
-	r, err := u.app.Current().Engine.Inspect(&l)
+	r, err := u.privEngine().Inspect(&l)
 	if err != nil {
 		return nil, 0, false
 	}

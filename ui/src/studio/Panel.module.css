@@ -231,6 +231,20 @@
   font-weight: var(--weight-semibold);
 }
 
+/* A look on the house that shows nothing: the amber line, with the way to its light path. */
+.amber {
+  padding: 0 var(--space-20) var(--space-12);
+}
+
+.why {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
 /* Travels (D6): its title and the travel's name on one line, the six tiles, then what was moved here and Save. */
 .travelHead {
   display: flex;

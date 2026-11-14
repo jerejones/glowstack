@@ -662,7 +662,7 @@ func (x *run) tryOnTravel(item, expect, id string, st config.SavedTravel) *Error
 	if !t.has() {
 		return &errNoTryOn
 	}
-	cur := x.u.synced(t, t.load(), x.house())
+	cur := x.u.synced(x.eng(), t, t.load(), x.house())
 	// The try-on the screen showed (decision 19): its own counter, which every change of it moves. A change of
 	// the travel that landed after the press (a drag's released value) refuses the save, which then keeps nothing.
 	if expect == "" {

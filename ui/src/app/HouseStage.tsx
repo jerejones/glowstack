@@ -151,7 +151,7 @@ export interface StageAPI {
   geometry(): Geometry | null;
   /** Told when what is drawn moves on the canvas: the camera turned, the canvas resized, another site shown. Returns its own stop. */
   onMove(fn: () => void): () => void;
-  /** Told each tap on a light of the picture (not a hold, not a drag that turned it). Returns its own stop. */
+  /** Told each tap on a light of the picture (not a hold, not a drag that turned it), which is then its alone: onPick is not told it. Returns its own stop. */
   onTap(fn: (strip: number | null) => void): () => void;
   /** Where each strip drawn is on the canvas now (its middle light), for walking the strips from the keyboard (D5). */
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
@@ -306,6 +306,8 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   const linkRef = useRef(linkState);
   linkRef.current = linkState;
   const pickRef = useRef(onPick);
+  // How many take the picture's taps now (onTap): while any does, a tap goes to them and not to onPick.
+  const taking = useRef(0);
   pickRef.current = onPick;
   const hoverRef = useRef(onHoverStrip);
   hoverRef.current = onHoverStrip;
@@ -387,9 +389,16 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
           moveFns.current.add(fn);
           return () => moveFns.current.delete(fn);
         },
-        onTap: (fn) => h.on('pick', (e) => {
-          if (!e.hold) fn(e.strip);
-        }),
+        onTap: (fn) => {
+          taking.current += 1;
+          const off = h.on('pick', (e) => {
+            if (!e.hold) fn(e.strip);
+          });
+          return () => {
+            taking.current -= 1;
+            off();
+          };
+        },
         stripPoints: () => {
           const m = middles.current;
           const pts = h.project(m.map((x) => x.at));
@@ -413,7 +422,8 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
-          pickRef.current?.(e);
+          // A tap is its taker's alone (a travel's route adds the strip), so it chooses nothing else (decision 29).
+          if (e.hold || taking.current === 0) pickRef.current?.(e);
           if (picks.length > 32) picks.shift();
         }),
       );

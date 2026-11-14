@@ -170,6 +170,8 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
     'src/kit/Overlays.module.css .dialog': 'the dialog is the container; its title and buttons take focus',
     'src/kit/Sheet.module.css .title:focus': 'the sheet\'s title takes focus as it opens; it is not a control',
     'src/app/Screens.module.css .heading:focus': 'a screen\'s heading takes focus when the screen changes; it is not a control',
+    'src/studio/WhyPanel.module.css .title:focus': 'the light path panel\'s title takes focus as it opens; it is not a control',
+    'src/studio/LightCard.module.css .title:focus': 'one light\'s card\'s title takes focus as it opens; it is not a control',
     'src/studio/DesktopShell.module.css .main:focus': 'the skip link\'s fallback target; the heading inside shows focus',
   };
   const none: string[] = [];
@@ -268,6 +270,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/show/Timeline.module.css .playhead: none',
     'src/show/Timeline.module.css .ruler: none',
     'src/studio/Handles.module.css .grip: none', // a travel handle on the house: dragged any way, over the picture, which takes every touch too
+    'src/studio/Stack.module.css .handle: pan-y', // a bar's end in the stack (D3a): dragged sideways; up and down scroll the rows
   ]);
   // every element given a range's pointer handling (gripProps) is a .grip, whose pan-y is above
   const tsx = readdirSync(join(UI, 'src'), { recursive: true }).map((f) => 'src/' + f.replaceAll('\\', '/')).filter((f) => f.endsWith('.tsx') && read(f).includes('gripProps'));

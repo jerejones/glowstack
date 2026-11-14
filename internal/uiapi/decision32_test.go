@@ -39,8 +39,8 @@ func d32(t *testing.T) (*rig, *clock.Manual, *screen) {
 // recorded reports whether the session holds an ordering record for
 // anything of show key (a value's seq or the show's mark).
 func recorded(sc *screen, key string) bool {
-	sc.r.uiOf().lockCommands()
-	defer sc.r.uiOf().commands.Unlock()
+	sc.sess().cmd.Lock() // what the session's commands hold (E-private)
+	defer sc.sess().cmd.Unlock()
 	for o := range sc.sess().applied {
 		if o == showMark(key) || strings.HasPrefix(o, "show/"+key+"/") {
 			return true
@@ -51,8 +51,8 @@ func recorded(sc *screen, key string) bool {
 
 // markOf is the seq of show key's mark in the session, 0 for none.
 func markOf(sc *screen, key string) uint64 {
-	sc.r.uiOf().lockCommands()
-	defer sc.r.uiOf().commands.Unlock()
+	sc.sess().cmd.Lock() // what the session's commands hold (E-private)
+	defer sc.sess().cmd.Unlock()
 	return sc.sess().applied[showMark(key)]
 }
 
@@ -860,11 +860,12 @@ func TestD32AShowCalledNewIsASavedShow(t *testing.T) {
 	}
 }
 
-// WP19b review 1, S3, in K1's shape: a show change's commit, which holds
-// the house's locks, never waits on the slot: a drawer is held in the
-// middle of building the rehearsal's layer (before the engine's shared
-// caches, which this does not cover: E9a.2); a change of the show commits
-// all the same, and the house's frame is drawn after.
+// WP19b review 1, S3, in K1's shape: a show change's commit never waits on
+// the slot: a drawer is held in the
+// middle of building the rehearsal's layer; a change of the show commits
+// all the same, and the house's frame is drawn after. (A show command is
+// private now, E-private; TestAPrivateCommandHoldsNothingOfTheHouse holds
+// the command's own build.)
 func TestD32ACommitNeverWaitsOnARehearsalsReader(t *testing.T) {
 	t.Parallel()
 	r, clk, sc := d32(t)
