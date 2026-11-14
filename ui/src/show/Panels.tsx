@@ -104,6 +104,7 @@ function TypedField<T>({ label, showLabel = false, value, format, parse, apply, 
       ref={box}
       className={styles.typed}
       data-typed={(typed !== null && !bad) || undefined}
+      data-typing={typed !== null || undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -227,10 +228,12 @@ export interface CuePanelProps {
   act: string | null;
   onOpen: (cue: ShowViewCue) => void;
   onRemoved: () => void;
+  /** Back to the show's own panel (FX4, T24). */
+  onBack: () => void;
 }
 
 /** The chosen cue's settings. */
-export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: CuePanelProps) {
+export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onBack }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
   const cp = useCuePresses(baseOf(draft));
@@ -247,6 +250,9 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
   return (
     <>
       <div className={styles.head}>
+        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+          {W.backToShow}
+        </Button>
         <p className={cx(text.cap, styles.eyebrow)}>{act ? W.cueIn(act) : W.cue}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {cue.name}
@@ -268,6 +274,10 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
         </Line>
         <Line name={W.lasts}>
           <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} onSet={(t) => change({ for: t })} />
+        </Line>
+        {/* Its end, set directly: changing it changes the length (FX4, T25); one change, one step. */}
+        <Line name={W.endsAt}>
+          <TimeField label={W.endsAt} value={cue.end} disabled={reason} onSet={(t) => t > cue.at && change({ for: Math.round((t - cue.at) * 10) / 10 })} />
         </Line>
         <Line name={W.fades}>
           <span className={styles.pair}>
@@ -320,11 +330,14 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
 }
 
 /** The chosen act's settings: its name, its start and length, and Take the act out. */
-export function ActPanel({ draft, act, reason, onRemoved }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void }) {
+export function ActPanel({ draft, act, reason, onRemoved, onBack }: { draft: ShowView; act: ShowViewAct; reason: string | null; onRemoved: () => void; onBack: () => void }) {
   const ap = useActPresses(baseOf(draft));
   return (
     <>
       <div className={styles.head}>
+        <Button tone="quiet" size="sm" icon="left" onPress={onBack}>
+          {W.backToShow}
+        </Button>
         <p className={cx(text.cap, styles.eyebrow)}>{W.actTitle}</p>
         <h2 className={cx(text.d2, styles.title)} data-panel-title>
           {act.name}

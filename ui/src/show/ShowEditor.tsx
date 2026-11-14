@@ -526,7 +526,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   }, [outerShow, outerStep, site, rows, draft.length]);
 
   useShowKeys(
-    () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0 }),
+    () => ({ chosen: chosen !== null, showCue: chosenCue?.is_show === true && document.activeElement?.getAttribute('data-show-part') === 'cue' && document.activeElement.getAttribute('data-cue') === chosenCue.key, inner: steps.length > 0, typing: !!document.activeElement?.closest('[data-typing]') }),
     {
       play: () => {
         if (reason === null && !draft.problem) void presses.transport({ play: !playing });
@@ -641,11 +641,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             <div className={styles.settings}>
               {chosenCue && site ? (
                 <Subject kind="cue" id={chosenCue.key}>
-                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
+                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
                 </Subject>
               ) : chosenAct ? (
                 <Subject kind="act" id={chosenAct.key}>
-                  <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
+                  <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
                 </Subject>
               ) : (
                 <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} savedName={library?.shows?.find((x) => x.id === draft.show)?.name ?? null} />

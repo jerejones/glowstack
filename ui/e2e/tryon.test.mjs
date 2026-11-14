@@ -4673,7 +4673,22 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual(names(from).filter((n) => n === 'show.cue.change'), ['show.cue.change']);
         assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.for], [k1, want + 1], 'to the cue it was typed for, not the one arrived at');
         assert.notEqual(k1, k2);
+        // FX4, T25: a cue's end set directly, its length changed by it, one change.
+        const c2now = (await view('almanac')).cues.find((c) => c.key === k2);
+        from = sent.length;
+        v = await versions();
+        const endsAt = page.getByRole('textbox', { name: 'Ends at', exact: true });
+        await endsAt.fill(String(Math.round(c2now.end) + 1));
+        await page.keyboard.press('Enter');
+        await within(page, 'Ends at applied', changedFrom(v));
+        assert.deepEqual([names(from), sent.at(-1).body.cue, sent.at(-1).body.for], [['show.cue.change'], k2, Math.round((Math.round(c2now.end) + 1 - c2now.at) * 10) / 10], 'its length, from the end set');
+        // FX4, T24: Escape undoes one thing, the innermost first: the typing, then the choice.
+        await lasts.fill('99');
         await page.keyboard.press('Escape');
+        assert.notEqual(await lasts.inputValue(), '99', 'the typing put back');
+        assert.equal(await page.locator('[data-show-part=cue][aria-pressed=true]').count(), 1, 'and the cue still chosen');
+        await page.keyboard.press('Escape');
+        await within(page, 'the choice let go', page.locator('[data-show-part=cue][aria-pressed=true]').waitFor({ state: 'detached', timeout: 0 }));
       }
       // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a
       // drop outside every row, and a drop while the link is lost.

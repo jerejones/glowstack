@@ -286,7 +286,10 @@ test('the editor, rule 3: nothing is waiting; Enter and Ctrl Enter never put the
 });
 
 test('the editor, rules 1 and 2: a field’s keys are its own; Space and Enter press a focused button or cue', () => {
-  for (const k of KEYS) if (k !== 'CtrlEnter') assert.equal(showKeyFor(k, 'text', { chosen: true, showCue: false, inner: true }), 'native', `${k} in a field`);
+  for (const k of KEYS) if (k !== 'CtrlEnter' && k !== 'Escape') assert.equal(showKeyFor(k, 'text', { chosen: true, showCue: false, inner: true }), 'native', `${k} in a field`);
+  // Escape undoes one thing, the innermost first (FX4, T24): a field's typing, then the chosen thing.
+  assert.equal(showKeyFor('Escape', 'text', { chosen: true, showCue: false, inner: true, typing: true }), 'native', 'Escape with typing in the field: the field\'s');
+  assert.equal(showKeyFor('Escape', 'text', { chosen: true, showCue: false, inner: true, typing: false }), 'unchoose', 'then the choice');
   for (const w of ['button', 'cue', 'act', 'value'] as const) {
     assert.equal(showKeyFor('Space', w, { chosen: false, showCue: false, inner: false }), 'native', `Space on ${w}`);
     assert.equal(showKeyFor('Enter', w, { chosen: false, showCue: false, inner: false }), 'native', `Enter on ${w}`);

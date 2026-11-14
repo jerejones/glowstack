@@ -30,6 +30,10 @@ export const SHOW_WORDS = {
   zoomedOut: 'The whole show is in view',
   panelSwitch: 'The side panel',
   noCuesYet: 'No cues yet',
+  /** A cue's end, set directly (FX4, T25). */
+  endsAt: 'Ends at',
+  /** The way back to the show's own panel from a cue's or an act's (T24). */
+  backToShow: 'The show',
   zoomWhole: 'The whole show',
   play: 'Play',
   pause: 'Pause',

@@ -331,16 +331,20 @@ export interface ShowContext {
   showCue: boolean;
   /** The editor is inside a show inside a show. */
   inner: boolean;
+  /** The keyboard is in a field with typing in it, not yet applied (FX4, T24). */
+  typing?: boolean;
 }
 
 type ShowCell = ShowAction | ((c: ShowContext) => ShowAction);
 
 /** Escape in the editor: the chosen thing first, then out of a show inside a show (rule 6). */
 const showEscape: ShowCell = (c) => (c.chosen ? 'unchoose' : c.inner ? 'backOut' : 'native');
+/** Escape in a text field of the editor (FX4, T24): the field's own while typing is in it (it puts back the value), then the chosen thing. */
+const showEscapeText: ShowCell = (c) => (c.typing ? 'native' : showEscape(c));
 
 /** SHOW_TABLE is key by where the keyboard is in the editor: every cell states its result (keys.test.ts, "no empty cell"). */
 export const SHOW_TABLE: Record<ShowWhere, Record<Key, ShowCell>> = {
-  text: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
+  text: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Redo: 'native', Escape: showEscapeText, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   button: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   value: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Redo: 'native', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
   menu: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native', ShiftArrow: 'native', Menu: 'native' },
