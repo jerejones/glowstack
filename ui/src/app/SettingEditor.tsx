@@ -26,6 +26,7 @@ import { DARK } from '../kit/ledColor.ts';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { memberKey } from '../kit/members.ts';
 import { WholeList } from '../kit/WholeList.tsx';
+import { useValueThings } from '../kit/members.ts';
 import { Bands } from '../kit/Bands.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { ColorEditor, onScreenColor } from '../kit/ColorEditor.tsx';
@@ -69,12 +70,16 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
   const bandAt = band;
   const v = read(row, values, schema, perMeter);
   const set = (value: unknown, end: Phase) => onSet({ [row.key]: value }, end);
+  // What its values are, as the server names their writes (S50; review 2, B1): a look's on the house, none for this screen's own.
+  const rowThings = useValueThings(row.key);
+  const seeThroughPrefix = row.key.endsWith('see-through') ? row.key.slice(0, -'see-through'.length) : '';
+  const seeThroughThings = useValueThings([seeThroughPrefix + 'blend', seeThroughPrefix + 'opacity']);
   const common = { changesLights: true as const, disabled };
   let body;
   switch (row.kind) {
     case 'color': {
       body = (
-        <SettingValue server={v.kind === 'text' ? v.value : DARK} send={set}>
+        <SettingValue server={v.kind === 'text' ? v.value : DARK} send={set} things={rowThings}>
           {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
         </SettingValue>
       );
@@ -92,7 +97,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
           // A band is a position in a list written whole (decision 31, kit/members.ts): another length is another
           // editor, and another hand's list under a live drag ends it and remounts the editor (WholeList).
           <WholeList setting={row.key}>
-            <SettingValue key={memberKey(0, bands.length, bandAt)} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+            <SettingValue key={memberKey(0, bands.length, bandAt)} things={rowThings} server={bands[bandAt]?.color ?? DARK} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
               {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
             </SettingValue>
           </WholeList>
@@ -103,7 +108,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
         // The membership boundary, outside the held value (decision 31's addendum, item 3; decision 34): another hand's
         // write of the list, as the server lists it, ends what is held and remounts the whole editor, strip and rows.
         <WholeList setting={row.key}>
-          <SettingValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
+          <SettingValue server={bands} things={rowThings} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
             {(h) => <Bands bands={h.value} widths={widths} perMeter={perMeter} setting={h} onRecolor={onRecolor} {...common} />}
           </SettingValue>
         </WholeList>
@@ -159,7 +164,7 @@ export function SettingEditor({ row, values, schema, perMeter, palettes, travels
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
         v.kind === 'seeThrough' ? (
-          <SettingValue server={{ blend: v.blend, opacity: v.opacity }} send={(w: { blend: string; opacity: number }, phase: Phase) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
+          <SettingValue server={{ blend: v.blend, opacity: v.opacity }} things={seeThroughThings} send={(w: { blend: string; opacity: number }, phase: Phase) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
             {(h) => (
               <SeeThrough
                 blend={h.value.blend}

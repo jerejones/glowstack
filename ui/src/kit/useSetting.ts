@@ -24,36 +24,44 @@ import { useSubject } from './subject.ts';
 import { answerOf, collectPresses } from '../api/commands.ts';
 import { settle } from '../api/settle.ts';
 import { store } from '../api/store.ts';
-import { foreign } from './members.ts';
+import { foreign, storeAttribution, type Attribution } from './members.ts';
 
 /**
- * The store's facts for a completed value (setting.ts, S50): the commands a send pressed, a command's answer once
- * the store holds it, and the writes each state message lists with who made them (decision 34).
+ * answersOf is a completed value's facts (setting.ts, S50) from the commands, the store, and who wrote what
+ * (attribution): the commands a send pressed, a command's answer once the store holds it, and another hand's write of
+ * one of the value's things, never of anything else (decision 34; FX2 review 2, B1). A value that is this screen's own
+ * (things: []) is ended by no other hand's write, nor a gap.
  */
-export const storeAnswers: Answers = {
-  collect: collectPresses,
-  settled(id) {
-    const a = answerOf(id);
-    return { outcome: settle(store, a.outcome), cancel: a.cancel };
-  },
-  onForeign: (things, fn) =>
-    store.onTouched((touched, gap) => {
-      const me = store.getSnapshot().screen;
-      if (things === undefined ? gap || touched.some((t) => t.by.screen !== me) : foreign(touched, gap, things, me)) fn();
-    }),
-};
+export function answersOf(from: Attribution): Answers {
+  return {
+    collect: collectPresses,
+    settled(id) {
+      const a = answerOf(id);
+      return { outcome: settle(store, a.outcome), cancel: a.cancel };
+    },
+    onForeign: (things, fn) =>
+      from.onTouched((touched, gap) => {
+        if (foreign(touched, gap, things, from.me())) fn();
+      }),
+  };
+}
 
 export type { Phase, Setting } from './setting.ts';
+
+/** The store's facts: what every setting a screen makes is shown by. */
+export const storeAnswers: Answers = answersOf(storeAttribution);
 
 export interface SettingHookOptions<T> extends SettingOptions<T> {
   /** The screen holds it still now: whatever it holds is abandoned. */
   inert?: boolean | undefined;
+  /** What the value is, as the server names its writes; [] for this screen's own (setting.ts, S50; review 2, B1). Every caller says. */
+  things: readonly string[];
 }
 
 /** A setting as a screen holds it: the setting, and what it shows now. */
 export type HeldSetting<T> = Setting<T> & { readonly value: T };
 
-export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): HeldSetting<T> {
+export function useSetting<T>(server: T, opts: SettingHookOptions<T>): HeldSetting<T> {
   useSubject('useSetting');
   // Its options, as the render committed last gave them (decision 34): what an event of the setting reads.
   const o = useRef(opts);

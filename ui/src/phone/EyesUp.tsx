@@ -123,7 +123,9 @@ function Dimmer({ d, look, asking, markChanged }: { d: LookScreen; look: HouseLo
     inert: asking,
     things: brightnessThings,
   });
+  const rateThings = useValueThings(rate?.key ?? []);
   const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
+    things: rateThings,
     send: (x, end) => {
       if (rate && x !== null) {
         markChanged();

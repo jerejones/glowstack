@@ -286,9 +286,10 @@ interface Drag {
  * goes to the house only on release, through the panel's sender.
  */
 function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal, tip }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
+  const placeThings = useValueThings('place', true);
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
-  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
+  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true, things: placeThings });
   const g = useGated({ changesLights: true, disabled: work.disabled });
   const complete = g.report('complete', (s: PlaceSet) => setting.complete(s));
   const ref = useRef<HTMLSpanElement>(null);

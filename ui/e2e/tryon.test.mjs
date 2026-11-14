@@ -1153,10 +1153,15 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.keyboard.press('Control+z');
           await within(page, 'Ctrl Z took the redo back', until(async () => !(await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'off again'));
           await within(page, 'Redo offered again', page.locator('header [data-step-button="redo"] button', { hasText: /^Redo: / }).waitFor());
-          await page.keyboard.press('Control+y');
+          const redoneAgain = await paused(page, async () => {
+            await page.keyboard.press('Control+y');
+            await within(page, 'Redone again, said', page.locator('header [data-step-button="redo"] button', { hasText: /^Redone: / }).waitFor());
+            return header();
+          }, { live: true });
           await within(page, 'Ctrl Y put it back', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'on again'));
-          worst(await header(), 'after Ctrl Z and Ctrl Y');
-          assert.equal(Math.round(await page.evaluate(() => document.querySelector('header').getBoundingClientRect().height)) > 0, true);
+          worst(redoneAgain, 'after Ctrl Z and Ctrl Y');
+          // The redo is the newest step: Undo offers it before Ctrl Z takes it back (a key presses the step shown).
+          await within(page, 'Undo offers the redo', page.locator('header [data-step-button="undo"] button', { hasText: /^Undo: / }).waitFor());
           await page.keyboard.press('Control+z');
           await within(page, 'the house as before', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'as before'));
         } finally {
@@ -3076,6 +3081,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.equal(putOns(), before, `by ${how}: nothing sent before it is seen`);
         };
         if (foot.cut.length > 0) {
+          const onBefore = JSON.stringify((await layers()).map((l) => l.id));
           await asks('the button', () => page.locator('[data-panel="settings"] [data-put-on] button').click());
           await page.keyboard.press('Escape');
           await within(page, 'the question closed by Escape, nothing sent', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
@@ -3089,8 +3095,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.getByRole('dialog').filter({ has: page.locator('[data-sends-ask]') }).getByRole('button', { name: 'Put on the house' }).click();
           await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
           assert.equal(putOns(), before + 1, 'one Put on, from the question');
+          // Undo offers the Put on (the screen has the step) before Ctrl Z takes it back.
+          await within(page, 'Undo offers the five put on', page.locator('header [data-step-button="undo"] button[aria-label*="put on"]').waitFor());
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.keyboard.press('Control+z');
-          await within(page, 'one Undo takes back the five', until(async () => !(await layers()).some((l) => five.includes(l.preset)), 'the five off'));
+          await within(page, 'one Undo takes back the five', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the five'));
         } else {
           await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
         }
@@ -4380,6 +4389,30 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Control+z');
         await changedFrom(v);
         assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 1, 'undone on the one list');
+        // FX2 review 2, B1: the cue's brightness is the draft's, this session's own (decision 32): steps shown before
+        // their answers are not ended by another hand's write of anything else. Every answer held, the clock stopped:
+        // five steps shown, an unrelated write of a dimmer arrives, the next key steps from the fifth.
+        const heldCue = await commandAnswer(page, 'show.cue.change', { hold: true }, { times: 0 });
+        try {
+          await paused(page, async () => {
+            await strip.focus();
+            for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+            await within(page, 'the first step at the server, its answer held', heldCue.arrived);
+            await within(page, 'five steps shown', until(async () => (await strip.inputValue()) === '95', 'the strip at 95'));
+            const dim = await fetch(`${gs.url}/api/ui/v1/do/dimmer.set`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: 'shed', level: 0.32 }) });
+            const at = (await dim.json()).v;
+            await within(page, "the unrelated write's state arrived", page.waitForFunction((x) => window.glowstack.v() >= x, at));
+            assert.equal(await strip.inputValue(), '95', "an unrelated write ends nothing of this screen's own value");
+            await page.keyboard.press('ArrowLeft');
+            await within(page, 'the next key steps from 95', until(async () => (await strip.inputValue()) === '94', 'the strip at 94'));
+            await within(page, 'the held answers', heldCue.release());
+          }, { live: true });
+        } finally {
+          heldCue.stop();
+        }
+        await within(page, 'the draft holds the step from 95', until(async () => (await view('almanac')).cues.find((x) => x.key === k0).brightness === 0.94, 'the cue at 94%'));
+        assert.equal(sent.filter((c) => c.name === 'show.cue.change').at(-1)?.body.brightness, 0.94, 'the last change sent is 94%');
+        await fetch(`${gs.url}/api/ui/v1/do/dimmer.set`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: 'shed', level: 1 }) });
         await page.keyboard.press('Escape');
       }
       // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a

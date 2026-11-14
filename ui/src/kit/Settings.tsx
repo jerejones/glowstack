@@ -36,6 +36,7 @@ import { Choice } from './Choice.tsx';
 import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
+import { useValueThings } from './members.ts';
 import { useSetting } from './useSetting.ts';
 import type { Setting } from './setting.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Taken } from './control.tsx';
@@ -386,7 +387,9 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
   const { isDisabled, reason, report, guard } = useGated(gate);
   const change = report('change', onChange);
   const valid = (t: string) => seedOf(t) !== null;
+  const seedThings = useValueThings('seed');
   const held = useSetting<string>(String(value), {
+    things: seedThings,
     inert: isDisabled,
     send: (t, phase) => {
       // The ended gesture's own cancel sends nothing, so it reaches the sender inert too (review 3, M2).

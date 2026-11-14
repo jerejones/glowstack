@@ -55,6 +55,7 @@ import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
+import { useValueThings } from '../kit/members.ts';
 import { Icon } from '../kit/Icon.tsx';
 
 export interface HandlesProps {
@@ -93,6 +94,8 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
 
 function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
   useMoves(stage);
+  // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
+  const mappingThings = useValueThings('mapping');
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge. It goes with the lens, this render's
   // own (decision 34: a render writes nothing outside itself).
@@ -101,7 +104,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProp
   const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
   const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
-    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
+    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
       {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
     </SettingValue>
   );

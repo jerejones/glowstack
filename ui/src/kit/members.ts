@@ -160,13 +160,14 @@ export function useListThings(key: string, top = false): string[] {
 
 /**
  * useValueThings is what a setting's value is, as the server's writes name it (setting.ts's things, S50): key's of
- * the look on the house the subject is; none for a try-on's (an edit's or an item's), whose value is this screen's
- * own, written only by its commands; and not known (undefined: any other hand's write counts) with no such subject.
+ * the look on the house the subject is. Under any other subject the value is this screen's own, written only by its
+ * commands (FX2 review 2, B1): a try-on's (an edit's or an item's), a show's draft (a cue's, an act's), a timed
+ * look's form before it is saved; so none.
  */
-export function useValueThings(key: string, top = false): string[] | undefined {
-  const at = useSubjectIn(['look', 'edit', 'item']);
-  if (!at) return undefined;
-  return at.kind === 'look' ? [`look:${at.id}/${top ? key : `settings/${key}`}`] : [];
+export function useValueThings(key: string | readonly string[], top = false): string[] {
+  const at = useSubjectIn(['look', 'edit', 'item', 'cue', 'act', 'show', 'timed']);
+  const keys = typeof key === 'string' ? [key] : key;
+  return at?.kind === 'look' ? keys.map((k) => `look:${at.id}/${top ? k : `settings/${k}`}`) : [];
 }
 
 export interface WholeList {

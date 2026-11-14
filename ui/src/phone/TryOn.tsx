@@ -221,6 +221,7 @@ function useBrightness(look: TryOnLook | null, locked: boolean) {
       return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track(partOf('bright', item), s.outcome) }; } };
     },
     {
+      things: [], // a try-on's value is this screen's own
       inert: locked || !item,
       // The common path: anything else unresolved about the try-on, and nothing is sent.
       allow: () => {

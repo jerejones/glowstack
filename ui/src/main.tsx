@@ -102,6 +102,8 @@ Object.defineProperty(window, 'glowstack', {
     stamp: () => connection.stamp(),
     /** One ping now, outside the page's clock (the harness's paused keeps a held page able to act with it). */
     pingNow: () => connection.pingNow(),
+    /** The state version this screen holds: a test waits for a write's reply version to arrive (FX2 review 2, B1). */
+    v: () => store.getSnapshot().v,
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */

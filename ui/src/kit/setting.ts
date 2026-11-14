@@ -67,9 +67,10 @@ export interface SettingOptions<T> {
   release?: boolean | undefined;
   /**
    * What the value is, as the server names its writes ("look:<id>/settings/brightness", "dimmer:<zone>"; members.ts's
-   * useListThings): another hand's write of one of them ends a completed value's showing (S50). Empty: only this
-   * screen writes it (a try-on's new look). Not given: any other hand's write ends it, which is never wrong, only
-   * sooner.
+   * useValueThings): another hand's write of one of them ends a completed value's showing (S50). Empty: the value is
+   * this screen's own (a try-on, a show's draft, a form not yet saved), which no other hand's write ends (FX2 review
+   * 2, B1: "any other hand's write" ended a cue's completed steps on an unrelated dimmer's change). useSetting asks
+   * every caller for it.
    */
   things?: readonly string[] | undefined;
 }
@@ -87,8 +88,8 @@ export interface Answers {
    * refused, unconfirmed, restarted; and a way to stop waiting (a command replaced in its queue never fires).
    */
   settled(id: string): { outcome: Promise<unknown>; cancel: () => void };
-  /** Tells fn when a state message lists a write of one of things by another hand, or a gap (members.ts's foreign). */
-  onForeign(things: readonly string[] | undefined, fn: () => void): () => void;
+  /** Tells fn when a state message lists a write of one of things by another hand, or a gap (members.ts's foreign); never for none. */
+  onForeign(things: readonly string[], fn: () => void): () => void;
 }
 
 /** The press side of a setting: what press.ts binds and gives. Not for controls. */
@@ -248,7 +249,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>, answers: Answers
             tell();
           }
         };
-        const offForeign = answers.onForeign(opts().things, end);
+        const offForeign = answers.onForeign(opts().things ?? [], end);
         const mine = {
           value: v,
           off: () => {
