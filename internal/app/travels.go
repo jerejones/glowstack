@@ -70,7 +70,12 @@ type TravelsWrite struct {
 // SolveTravel solves a travel's definition on the layout in use, as the
 // travel id: what a command checks before it stages a travel.
 func (a *App) SolveTravel(s config.SavedTravel) (*layout.Mapping, error) {
-	l := a.Current().Layout
+	return SolveTravelOn(a.Current().Layout, s)
+}
+
+// SolveTravelOn solves a travel's definition on l: a caller that reads
+// more of the layout than the solve keeps the one it read.
+func SolveTravelOn(l *layout.Layout, s config.SavedTravel) (*layout.Mapping, error) {
 	var m *layout.Mapping
 	var err error
 	if s.Flow != nil {

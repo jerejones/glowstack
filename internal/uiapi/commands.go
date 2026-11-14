@@ -880,6 +880,9 @@ type hooks struct {
 	// show change asks for its write: a test makes a reload there, as
 	// another source would (WP19 review 1, R3).
 	afterShowWrite, beforeShowUndoWrite atomic.Pointer[func()]
+	// pathSolved is called once GET /travels/path has solved its travel,
+	// before it draws the path: a test makes a reload there (review 4, S2).
+	pathSolved atomic.Pointer[func()]
 	// noKeepAlive, when set, leaves a socket opened after it with no
 	// keep-alive: a test on a manual clock it moves in steps, which would
 	// expire pings whose pongs are still on the network (rigOptions).

@@ -351,7 +351,18 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     for (const p of [...byId.values()]) finish(p, 'abandon');
     lapseAll();
   };
+  // Escape, on every shell (K2b, item 3): with a claimed press live, it ends that press (escapePress's rule) and
+  // this keypress is consumed, before a sheet, a dialog or a control acts on it; with none it does nothing and the
+  // key goes on. The document's capture, so the owner hears it before anything inside the page (a dispatcher on the
+  // window's capture, the studio's, hears it before this and asks escapePress itself).
+  const escape = (e: Event) => {
+    if ((e as KeyboardEvent).key !== 'Escape') return;
+    if (!self.abandonClaimed()) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
   const capture = { capture: true };
+  doc.addEventListener('keydown', escape, capture);
   doc.addEventListener('pointerdown', down, capture);
   doc.addEventListener('pointermove', move, capture);
   doc.addEventListener('pointerup', up, capture);
@@ -431,6 +442,7 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     },
     stop() {
       owners.delete(self);
+      doc.removeEventListener('keydown', escape, capture);
       doc.removeEventListener('pointerdown', down, capture);
       doc.removeEventListener('pointermove', move, capture);
       doc.removeEventListener('pointerup', up, capture);

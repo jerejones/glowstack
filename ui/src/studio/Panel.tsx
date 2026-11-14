@@ -20,7 +20,7 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -36,6 +36,7 @@ import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { Button } from '../kit/Button.tsx';
+import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
@@ -50,6 +51,8 @@ import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
 import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
+import { PanelTravel } from './PanelTravel.tsx';
+import type { StageAPI } from '../app/HouseStage.tsx';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -69,6 +72,8 @@ export interface PanelProps {
   onClose: () => void;
   /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
   putOnRef: Ref<HTMLButtonElement>;
+  /** The house's overlay and what the picture can be asked, for the travel's handles (D6); null until drawn. */
+  house: { el: HTMLElement | null; stage: StageAPI | null };
 }
 
 function Sub({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
@@ -85,7 +90,7 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef }: PanelProps) {
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, house: houseAt }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its start, its place and time, its values), and the controls' path.
   const lines = useLines();
@@ -98,6 +103,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // A control waits, saying why, while a Put on is unanswered (the lock). A chosen row's controls are ready at once:
   // their first change makes its edit (decision 28).
   const controlsWait = lock;
+  // The lock's one line (under the sentence), which the travel's group shares: its token says its reason elsewhere.
+  const lockLine = useId();
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
@@ -123,8 +130,10 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // row reads it, stack.ts seenThrough); a row chosen and not changed, the look on the house's (review 1, M3).
   const own = subject.kind === 'item' ? subject.item.see_through : subject.look.see_through;
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? (own?.gaps ?? null) : null, replaceBelowFull: 'over' });
-  const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness']));
-  const rows = secs.flatMap((s) => s.rows);
+  // Travels has its own group (PanelTravel, D6): its tiles, its handles on the house and Save this travel; the list of
+  // saved travels still opens from it, by its row.
+  const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness', 'mapping']));
+  const rows = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness'])).flatMap((s) => s.rows);
   const sub = st.sub;
   const close = () => studio.open(null);
   // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
@@ -212,7 +221,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           travels={site.travels ?? []}
           reading={reading}
           band={sub.band}
-          set={set}
+          // A travel chosen from the list closes it, as a place or a time chosen does: the panel's Travels and the
+          // chosen travel's handles on the house show at once (review 3, S1).
+          set={row.key === 'mapping' ? (v, phase) => {
+            set(v, phase);
+            if (phase === true) close();
+          } : set}
           disabled={controlsWait}
           onRecolor={(i) => studio.open({ kind: 'setting', key: row.key, band: i })}
         />
@@ -230,6 +244,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
+        {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
+        <Reasoned reason={controlsWait} block lineId={lockLine}>
+          {() => (
         <div className={styles.sentence} data-sentence>
           <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
           <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
@@ -250,6 +267,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           )}
           {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
         </div>
+          )}
+        </Reasoned>
         {(lines.errors.place || lines.errors.time) && (
           <p className={cx(text.m, styles.error)} role="alert">
             {lines.errors.place ?? lines.errors.time}
@@ -286,6 +305,22 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </p>
               )}
             </div>
+            {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
+            <ShareReason id={controlsWait ? lockLine : undefined}>
+            <PanelTravel
+              site={site}
+              values={shown.values}
+              effective={subject.kind === 'item' ? (subject.item.travel ?? '') : subject.look.travel}
+              tried={subject.kind === 'item'}
+              show={pattern?.show === true}
+              set={set}
+              version={tryon?.version ?? ''}
+              refused={lines.errors.mapping}
+              disabled={controlsWait}
+              house={houseAt}
+              onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
+            />
+            </ShareReason>
             {perMeter === null ? (
               <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
             ) : (

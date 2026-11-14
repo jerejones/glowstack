@@ -256,6 +256,7 @@ func (u *ui) register(s *httpserver.Server) {
 	get("looks/{id}/thumb.png", u.lookThumb)
 	get("patterns/{id}/thumb.png", u.patternThumb)
 	get("why", u.why)
+	get("travels/path", u.travelPath)
 	get("schedule/night", u.scheduleNight)
 	s.HandleFunc("POST "+APIPath+"schedule/check", u.scheduleCheck)
 	get("lights/{pixel}", u.lights)

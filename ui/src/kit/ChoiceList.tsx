@@ -52,10 +52,11 @@ export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: Choi
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          onSelectionChange={(keys: Set<Key>) => {
+          // Reported in the render: a choice runs the handler shown when it went down (atDown.ts).
+          onSelectionChange={report((keys: Set<Key>) => {
             const [k] = keys;
-            if (k !== undefined) report(onChange)(String(k));
-          }}
+            if (k !== undefined) onChange?.(String(k));
+          })}
           {...defined({ 'aria-describedby': describedBy })}
         >
           {rows.map((r) => (

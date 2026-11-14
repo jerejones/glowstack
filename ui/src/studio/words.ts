@@ -8,6 +8,7 @@
 // ../words.ts.
 
 import { WORDS as TRY } from '../app/tryWords.ts';
+import { humanize } from '../kit/labels.ts';
 
 export const WORDS = {
   ...TRY,
@@ -84,5 +85,41 @@ export const WORDS = {
   /** Walking the strips on the house (D5). */
   walkOn: (strip: string) => `On ${strip} · Enter chooses it · Esc stops`,
   walkStart: 'Arrow keys walk the strips',
+  /** The travel handles on the house (D6). */
+  handleStart: 'Where the path starts',
+  handleTurn: 'Which way it sweeps',
+  handlePin: 'Where it spreads from',
+  handleMiddle: 'What it goes around',
+  handleDown: 'Points down',
+  down: 'Down',
+  up: 'Up',
+  startsAt: (node: string) => (node ? `Starts at ${humanize(node)}` : 'Starts nowhere yet'),
+  heading: (deg: number) => `Heading ${deg}°, counter-clockwise from the plan's x`,
+  headingShort: (deg: number) => `Heading ${deg}°`,
+  atNode: (node: string) => `At ${humanize(node)}`,
+  atPoint: (x: number, y: number) => `At ${x.toFixed(1)} m, ${y.toFixed(1)} m`,
+  notPlaced: 'Not placed on the house',
+  /** The panel's travel (D6). */
+  travels: 'Travels',
+  movedHere: 'Moved on this screen only',
+  saveTravel: 'Save this travel',
+  saveTravelAs: 'Name for this travel',
+  savingTravel: 'Saving…',
+  savedTravel: (name: string) => `Saved as ${name}`,
+  travelNamePlaceholder: 'Rain from the ridge',
+  routeAdd: 'Click strips on the house in order to add them to the route.',
+  routeDropLast: 'Take the last strip off',
+  routeShort: 'A route keeps at least one strip',
+  travelGone: (name: string) => `${name}, deleted`,
+  travelGoneWhy: 'The travel this look names was deleted, so it travels each strip by itself. Choose another travel to aim it.',
+  noHandle: (kind: string) =>
+    kind === 'plan'
+      ? 'This travel runs across the plan’s drawing in its own order, so there is nothing to aim on the house.'
+      : kind === 'index'
+        ? 'This travel follows the wiring’s order, so there is nothing to aim on the house.'
+        : 'Each strip travels by itself, so there is nothing to aim on the house.',
+  placeOwn: "The place's own",
+  cancel: 'Cancel',
+  routeAddStrip: 'Add a strip',
   houseKeysDesk: 'Arrow keys walk the strips, Enter chooses a strip’s place, Escape widens it. Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it, plus and minus zoom, 0 puts it back.',
 } as const;

@@ -5097,6 +5097,72 @@ it (`internal/uiapi/place_commands.go`; the document's side is
   given: the config has no north, so an arrow across the ground reads
   "The way the arrow points" and gives its heading in degrees.
 
+### Aiming travel on the house (slice D6)
+
+`ui/src/studio/handles.ts` (pure), `Handles.tsx` (the layer), `PanelTravel.tsx`
+(the panel's Travels and Save this travel); `docs/design.md`, "Travel, aimed on
+the house".
+
+- **D6.1. What a handle draws and makes is a pure function of the
+  travel's definition** (`Travel.def`, or the look's own inline mapping):
+  `modelOf` is the handle in meters, `arrowAt` places an arrow through a
+  lens (the renderer's project and unproject, `StageAPI`), and `turnTo`,
+  `pinTo`, `nudge`, `stepNode`, `addStrip` and `dropLast` are what a drag
+  to a canvas point or a key makes of the definition. Held by
+  `handles.test.ts`, a table of each kind onto the screen and back, with
+  the path straight down among its rows.
+- **D6.2. One sender, one press.** The panel renders the handles into the
+  house's overlay (`HouseStage`'s `onOverlay`, a box exactly over the
+  canvas that takes no pointer) through a portal, so a handle's setting
+  (the look's `mapping`) goes through the panel's one sender for its
+  subject (decision 27): `tryon.change`, paced, its first change making
+  the edit of a look that is on (decision 28). A grip claims its press at
+  its own `onPointerDown` (the kit's `usePointerDrag`, the drag reducer of
+  `arbiter.ts`; decision 29) and has no other pointer handler; a press
+  beside a grip lands on the canvas, whose orbit sends nothing. A grip's
+  keys are completed changes (`setting.complete`). A route's added strip
+  comes from the house's tap (`StageAPI.onTap`).
+- **D6.3. On its strips as the camera moves.** A grip is placed by
+  projecting its point, again at every move the renderer reports
+  (`StageAPI.onMove`: the camera's event, the canvas's resize, a site
+  committed). Held by the browser in `tryon.test.mjs`'s D6 case.
+- **D6.4. One instance per look and kind of travel** (decision 31, before
+  K2's `<Subject>`): `PanelTravel` keys the handles by the panel's
+  subject and the definition's kind. Not by the travel's id, because a
+  drag turns a saved travel into the look's own inline one at its first
+  answered step, and keying by id would end the drag there; another kind
+  is another handle and another instance.
+- **D6.5. Save this travel** is `travel.save {name, def, item, expect}`,
+  a completed action (`tools/senders.ts`), E4's command: the travel is
+  kept in `mappings.saved.yaml`, and the try-on's look, named by its
+  item, travels along it in the same change. It commits the travel
+  shown, so, as Put on and the phone's Save, it is disabled with its
+  reason while a change is unanswered or the panel's sender is not idle
+  (a drag's released value waiting behind its first step), and it names
+  the try-on's version shown (decision 19): a change that lands after
+  the press refuses it (`changed`) and nothing is kept
+  (`saveTravelHeld`, `TestSavingATravelNamesTheTryOnShown`; review 3,
+  M2). A refused change of the travel is said under Travels with its fix
+  (the sender's line for `mapping`; review 3, M3).
+- **D6.6. The drawn cues** (review 3, S1). A roofline's path comes from
+  the server, which solves the definition shown, saved or not:
+  `GET travels/path?def=…` answers each piece of strip the flow reaches,
+  from the end the pattern reaches first (by the solve's node distances),
+  and each gap it crosses (`TestARooflinesPathRunsTheWayThePatternMoves`).
+  It reads the layout once, solves on it and draws from it, and names
+  its generation (`gen`), so a reload in between changes neither
+  (review 4, S2: `TestARooflinesPathIsSolvedAndDrawnOnOneLayout`); a
+  definition over 4 kB is refused (413) before it is parsed (N1). The
+  handles draw an answer only for the definition and the generation
+  shown (`pathShown`), and end a request a newer definition superseded.
+  The upright arrow's switch stands where it is drawn whole: at the
+  head, back along the arrow, or just inside the edge beside it
+  (`switchAt`, review 4, S1).
+  A sweep's wave fronts, an Around's curved arrow and where a piece's
+  arrow goes are pure (`waveFronts`, `aroundArc`, `pieceArrow`). At a
+  desk a tile chooses a travel that can be aimed (`deskTiles`; the
+  phone's choice is unchanged), and a travel with none says why.
+
 ### Shows drafted, rehearsed and saved (slices E9a, E9b)
 
 A screen's draft show and its rehearsal clock (`internal/uiapi/show.go`,

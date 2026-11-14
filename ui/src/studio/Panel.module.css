@@ -230,3 +230,52 @@
   font-family: var(--text);
   font-weight: var(--weight-semibold);
 }
+
+/* Travels (D6): its title and the travel's name on one line, the six tiles, then what was moved here and Save. */
+.travelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.travelTitle {
+  margin: 0;
+}
+
+.travelMoved,
+.travelRoute {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-10);
+}
+
+.travelMoved .line,
+.travelRoute .line {
+  padding: 0;
+}
+
+.travelMoved .line {
+  color: var(--screen);
+}
+
+.travelSave {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  align-self: stretch;
+}
+
+/* A travel's refusal, under its tiles, inside the group's own margin. */
+.travelError {
+  margin: var(--space-8) 0 0;
+}
+
+/* Why a travel has no handle, under its tiles. */
+.travelNote {
+  margin-top: var(--space-8);
+  padding: 0;
+}
