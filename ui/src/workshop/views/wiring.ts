@@ -22,7 +22,7 @@
 // Nothing here changes the lights: a pick in a view chooses what to show.
 
 import type { Site } from '../../api/types.gen.ts';
-import type { Claim } from '../../phone/claim.ts';
+import type { Claim } from '../../app/claim.ts';
 import type { Ink } from '../../house/frame.ts';
 import type { ControllerHealth, Health, State } from '../health.ts';
 

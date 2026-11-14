@@ -16,6 +16,7 @@ export const WORDS = {
   looksFor: (place: string) => `Looks for ${place}`,
   onTheHouseNow: 'On the house now',
   clickToTry: 'Click a look to try it on',
+  clickToAdd: 'Click a look to try it on with the rest',
   /** The cool label on the house, and the heading of the try-on's rows. */
   tryingOnHere: 'Trying on · this screen only',
   holdToSeeShort: "Hold to see what's on now",
@@ -45,6 +46,18 @@ export const WORDS = {
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
   dimmersLevel: (level: string) => `Dimmers · ${level}`,
+  /** Working a row (D3a). */
+  leftEnd: (name: string) => `Left end of ${name}`,
+  rightEnd: (name: string) => `Right end of ${name}`,
+  menuFor: (name: string) => `Menu for ${name}`,
+  dimmersTitle: 'Dimmers',
+  /** The light path at a desk (D3b). */
+  whyTitle: 'Why is it dark?',
+  lightTitle: 'A light',
+  whyGone: 'It ended or was taken off, so there is nothing to explain. The stack shows what is on now.',
+  whyFailed: "The light path couldn't be read. It will be read again when the house changes.",
+  why: 'Why?',
+  tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,
   backToSettings: 'Back to the settings',

@@ -123,6 +123,7 @@ export function inspect({ minTarget, viewport, T }) {
   // as a rectangle, and is not applied. An absolutely positioned box
   // escapes the clips inside its containing block; a fixed one escapes
   // them all.
+  const squares = new Map(); // square's answers, this call only
   const shownOf = (e, r) => {
     let l = r.left, t = r.top, rt = r.right, b = r.bottom;
     const noClip = /^(inline|contents|none|table-row|table-row-group|table-header-group|table-footer-group|table-column|table-column-group)$/;
@@ -131,24 +132,30 @@ export function inspect({ minTarget, viewport, T }) {
     const bodyToWindow = rootCs.overflowX === 'visible' && rootCs.overflowY === 'visible';
     // square: every transform from n up is a translation or a positive
     // scale, so its boxes stay rectangles the browser's rects describe;
-    // 'scaled' when one of them (or a zoom) scales, else true.
+    // 'scaled' when one of them (or a zoom) scales, else true. An
+    // element's answer is its own and its parent's, so each is worked out
+    // once a call (squares): the page does not change while it runs, and
+    // every text under the same clips asks of the same ancestors.
     const square = (n) => {
-      let scaled = false;
-      for (let m = n; m && m.nodeType === 1; m = m.parentElement) {
-        const cs = getComputedStyle(m);
-        if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) return false;
-        if (cs.scale && cs.scale !== 'none') {
-          if (cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) return false;
-          scaled = true;
-        }
+      if (!n || n.nodeType !== 1) return true;
+      if (squares.has(n)) return squares.get(n);
+      const cs = getComputedStyle(n);
+      let own = true;
+      if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) own = false;
+      else if (cs.scale && cs.scale !== 'none' && cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) own = false;
+      else {
+        if (cs.scale && cs.scale !== 'none') own = 'scaled';
         if (cs.transform && cs.transform !== 'none') {
           const k = new DOMMatrixReadOnly(cs.transform);
-          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) return false;
-          if (k.a !== 1 || k.d !== 1) scaled = true;
+          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) own = false;
+          else if (k.a !== 1 || k.d !== 1) own = 'scaled';
         }
-        if (cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') scaled = true;
+        if (own && cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') own = 'scaled';
       }
-      return scaled ? 'scaled' : true;
+      const up = own === false ? false : square(n.parentElement);
+      const out = own === false || up === false ? false : own === 'scaled' || up === 'scaled' ? 'scaled' : true;
+      squares.set(n, out);
+      return out;
     };
     // clipOf: n's clip in the window's coordinates, per axis (null for an
     // axis it does not clip), or null when it cannot be placed.
@@ -218,15 +225,23 @@ export function inspect({ minTarget, viewport, T }) {
   // visible: shown by its styles, at least minBox across, and on screen:
   // for an element, its box inside the window; for a text (words), some
   // of its own words painted (painted).
+  // styled: nothing from e up hides it by its styles (display none, visibility hidden, opacity 0). An element's
+  // answer is its own and its parent's, so each is worked out once a call (unhidden).
+  const unhidden = new Map();
+  const styled = (n) => {
+    if (!n || n.nodeType !== 1) return true;
+    if (unhidden.has(n)) return unhidden.get(n);
+    const cs = getComputedStyle(n);
+    const out = !(cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) && styled(n.parentElement);
+    unhidden.set(n, out);
+    return out;
+  };
   const visible = (e, words = false) => {
     const r = e.getBoundingClientRect();
     if (r.width < T.minBox || r.height < T.minBox) return false;
     // Catches what the style walk below cannot, such as a closed <details>.
     if (e.checkVisibility && !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
-      const cs = getComputedStyle(n);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
-    }
+    if (!styled(e)) return false;
     if (words) return painted(e);
     return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   };
@@ -972,6 +987,7 @@ export function markTexts({ mode, T } = {}) {
   // as a rectangle, and is not applied. An absolutely positioned box
   // escapes the clips inside its containing block; a fixed one escapes
   // them all.
+  const squares = new Map(); // square's answers, this call only
   const shownOf = (e, r) => {
     let l = r.left, t = r.top, rt = r.right, b = r.bottom;
     const noClip = /^(inline|contents|none|table-row|table-row-group|table-header-group|table-footer-group|table-column|table-column-group)$/;
@@ -980,24 +996,30 @@ export function markTexts({ mode, T } = {}) {
     const bodyToWindow = rootCs.overflowX === 'visible' && rootCs.overflowY === 'visible';
     // square: every transform from n up is a translation or a positive
     // scale, so its boxes stay rectangles the browser's rects describe;
-    // 'scaled' when one of them (or a zoom) scales, else true.
+    // 'scaled' when one of them (or a zoom) scales, else true. An
+    // element's answer is its own and its parent's, so each is worked out
+    // once a call (squares): the page does not change while it runs, and
+    // every text under the same clips asks of the same ancestors.
     const square = (n) => {
-      let scaled = false;
-      for (let m = n; m && m.nodeType === 1; m = m.parentElement) {
-        const cs = getComputedStyle(m);
-        if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) return false;
-        if (cs.scale && cs.scale !== 'none') {
-          if (cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) return false;
-          scaled = true;
-        }
+      if (!n || n.nodeType !== 1) return true;
+      if (squares.has(n)) return squares.get(n);
+      const cs = getComputedStyle(n);
+      let own = true;
+      if (cs.rotate && cs.rotate !== 'none' && !/^0(deg|rad|turn|grad)?$/.test(cs.rotate)) own = false;
+      else if (cs.scale && cs.scale !== 'none' && cs.scale.split(/\s+/).some((v) => !(parseFloat(v) > 0))) own = false;
+      else {
+        if (cs.scale && cs.scale !== 'none') own = 'scaled';
         if (cs.transform && cs.transform !== 'none') {
           const k = new DOMMatrixReadOnly(cs.transform);
-          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) return false;
-          if (k.a !== 1 || k.d !== 1) scaled = true;
+          if (!k.is2D || k.b !== 0 || k.c !== 0 || !(k.a > 0) || !(k.d > 0)) own = false;
+          else if (k.a !== 1 || k.d !== 1) own = 'scaled';
         }
-        if (cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') scaled = true;
+        if (own && cs.zoom && cs.zoom !== '1' && cs.zoom !== 'normal') own = 'scaled';
       }
-      return scaled ? 'scaled' : true;
+      const up = own === false ? false : square(n.parentElement);
+      const out = own === false || up === false ? false : own === 'scaled' || up === 'scaled' ? 'scaled' : true;
+      squares.set(n, out);
+      return out;
     };
     // clipOf: n's clip in the window's coordinates, per axis (null for an
     // axis it does not clip), or null when it cannot be placed.

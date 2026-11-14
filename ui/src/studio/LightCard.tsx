@@ -1,0 +1,131 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// One light's card at a desk (D3a): /light/{pixel}, in the studio's
+// right-hand panel, reached by pressing and holding a light on the house
+// (a click chooses its place). What it says is lightCard.ts's: what is
+// known of the light and what is on it, never what it shows; Why is it
+// dark? opens the light path for its strip, and Choose chooses its place.
+// It changes no light.
+
+import { useEffect, useRef, useState } from 'react';
+import { apiURL, pageAPIBase } from '../api/base.ts';
+import type { Dimmers, HouseLook, Light, Site, TryOnLook } from '../api/types.gen.ts';
+import { Shape } from '../app/Shape.tsx';
+import { Button } from '../kit/Button.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { CARD, cardOf } from './lightCard.ts';
+import type { Lookup } from './placeSet.ts';
+import { WORDS } from './words.ts';
+import styles from './LightCard.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+/** useLight reads one light from the server: null while it loads, false when it can't be read. */
+function useLight(pixel: number, gen: number): Light | false | null {
+  const [got, setGot] = useState<{ pixel: number; light: Light | false } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch(apiURL(pageAPIBase(document), `lights/${pixel}`))
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await r.text()); // read, or the request stays open
+        return (await r.json()) as Light;
+      })
+      .then(
+        (l) => alive && setGot({ pixel, light: l }),
+        () => alive && setGot({ pixel, light: false }),
+      );
+    return () => {
+      alive = false;
+    };
+  }, [pixel, gen]);
+  // Another light's answer is never shown for this one.
+  return got && got.pixel === pixel ? got.light : null;
+}
+
+export function LightCard(props: { pixel: number; site: Site; look: Lookup; house: readonly HouseLook[]; mine: readonly TryOnLook[]; dimmers: Dimmers | null | undefined; onChoose: (place: string) => void; onWhy: (strip: string) => void; onClose: () => void }) {
+  const { pixel, site, onClose } = props;
+  const light = useLight(pixel, site.gen);
+  const card = light ? cardOf(light, props) : null;
+  // The keyboard goes to the card's title as it opens, as the light path's does.
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => head.current?.focus({ preventScroll: true }), [pixel]);
+  return (
+    <section className={styles.panel} aria-labelledby="light-title" data-panel="light" data-light={pixel}>
+      <div className={styles.top}>
+        <h2 id="light-title" ref={head} tabIndex={-1} className={cx(text.h, styles.title)}>
+          {light === false ? CARD.noLight : (card?.title ?? WORDS.lightTitle)}
+        </h2>
+        <IconButton icon="x" label={WORDS.close} onPress={onClose} />
+      </div>
+      <div className={styles.scroll}>
+        {light === false ? (
+          <p className={cx(text.b, styles.sub)}>{CARD.noLightSays}</p>
+        ) : !card ? (
+          <div aria-busy="true">
+            <Shape kind="list" />
+          </div>
+        ) : (
+          <>
+            {card.out && <p className={cx(text.b, styles.sub)}>{CARD.out}</p>}
+            <dl className={styles.dl}>
+              {card.facts.map(([k, v]) => (
+                <div key={k} className={styles.row}>
+                  <dt className={cx(text.m, styles.dt)}>{k}</dt>
+                  <dd className={cx(text.b, styles.dd)}>{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <h3 className={cx(text.cap, styles.cap)}>{CARD.onHouse}</h3>
+            {card.onHouse.length > 0 ? (
+              <ul className={styles.list} data-light-on="house">
+                {card.onHouse.map((n, i) => (
+                  <li key={`${i}:${n}`} className={text.b}>
+                    {n}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={cx(text.b, styles.sub)} data-light-on="house">
+                {CARD.noneOnHouse}
+              </p>
+            )}
+            {card.waiting.length > 0 && (
+              <>
+                <h3 className={cx(text.cap, styles.cap)}>{CARD.waiting}</h3>
+                <ul className={styles.list} data-light-on="screen">
+                  {card.waiting.map((n, i) => (
+                    <li key={`${i}:${n}`} className={text.b}>
+                      {n}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {card.dimmers.length > 0 && (
+              <>
+                <h3 className={cx(text.cap, styles.cap)}>{CARD.dimmers}</h3>
+                <p className={cx(text.b, styles.sub)} data-light-dimmers>
+                  {card.dimmers.join(' · ')}
+                </p>
+              </>
+            )}
+            <div className={styles.actions}>
+              {card.strip && (
+                <Button tone="quiet" size="sm" onPress={() => props.onWhy(card.strip as string)}>
+                  {CARD.why}
+                </Button>
+              )}
+              {card.place && (
+                <Button tone="quiet" size="sm" onPress={() => props.onChoose((card.place as { id: string }).id)}>
+                  {CARD.choosePlace(card.place.name)}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

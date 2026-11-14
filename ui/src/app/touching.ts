@@ -4,7 +4,7 @@
 
 // Whether a control on the screen is being dragged now (app/useLive.ts
 // counts the thumbs that are down), so nothing else moves under it: a tag
-// arriving waits (phone/useOthers.ts). Its own module, so Tonight's first
+// arriving waits (app/useOthers.ts). Its own module, so Tonight's first
 // load has it without the drag code.
 
 import { useSyncExternalStore } from 'react';

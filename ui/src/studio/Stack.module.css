@@ -206,8 +206,13 @@
 .zone,
 .colName,
 .slot,
-.resSlot {
+.resSlot,
+.handle {
   grid-column: var(--gc);
+}
+
+.slot {
+  grid-row: 1;
 }
 
 .zone {
@@ -220,10 +225,47 @@
 .zoneName {
   flex: 1;
   min-width: 0;
+  min-height: 24px;
   padding: 0 0 2px 2px;
   border-bottom: 1px solid var(--line2); /* not text: the zone's rule over its columns */
+  border-radius: var(--radius-6) var(--radius-6) 0 0;
   color: var(--t2);
+  text-align: left;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A zone's or a place's name is a button (D3a): it chooses that place. The name does not change weight when chosen, so it never reflows. */
+.zoneName:hover,
+.nameButton:hover {
+  background: var(--s2);
+}
+
+.zoneName:focus-visible,
+.nameButton:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(0px - var(--focus-width));
+}
+
+.nameButton {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border-radius: var(--radius-6);
+  cursor: pointer;
+}
+
+/* The chosen place: a quiet band from its name down to the result row, as the chosen row's is across. */
+.zoneName.chosenName {
+  background: var(--s3);
+}
+
+.colName.band,
+.slot.band,
+.resSlot.band {
+  background: var(--s2);
 }
 
 /* A place's name: two lines, then cut (FitName), the whole name in a tip on focus and hover. At least 8 px between names: 4 px each side and the 3 px gap (standing difference 3). */
@@ -246,27 +288,9 @@
   overflow-wrap: normal; /* a word too long for the column is cut with "…" (FitName), never broken */
 }
 
-/* A cut name: a stop of the keyboard (24 px at least, a desk's target), its whole name in the tip above it. */
+/* A cut name: its whole name in the tip above it, on its button's focus and under the pointer. */
 .cut {
-  min-height: 24px;
-  border-radius: var(--radius-6);
   cursor: default;
-}
-
-.cut:focus-visible {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
-}
-
-/* The whole name, for assistive technology; the cut one is drawn. */
-.hide {
-  position: absolute;
-  left: -10000px; /* off the window, where it is beside no other name (its words run past its pixel) */
-  top: 0;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 /* A cut name's whole name, above it (fixed, so no window clips it). */
@@ -330,6 +354,124 @@
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+/* The chosen row: where I am, a quiet band with a hairline across the whole row. */
+.chosenLine {
+  background: var(--s2);
+  box-shadow: inset 0 0 0 1px var(--line2); /* not text: the chosen row's hairline */
+  border-radius: var(--radius-10);
+}
+
+/* Someone else changed it: the row pulses once (reduced motion: not at all). */
+.pulse {
+  animation: rowPulse var(--dur-pulse) var(--ease-out) 1;
+}
+
+@keyframes rowPulse {
+  40% {
+    background: var(--s3);
+  }
+}
+
+.rowWords {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The chosen row's third line: its brightness strip and its menu button. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0 var(--space-6) var(--space-12);
+}
+
+.tools > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The chosen row's handles, together: drawn again as one on another hand's place (Stack.tsx's Handles). */
+.handles {
+  display: contents;
+}
+
+/* A handle at an end of the chosen bar: in its column's place, at its outer edge, above the cells. Its target is
+ * 24 px wide (a desk's), the bar drawn in it 12 px. */
+.handle {
+  grid-row: 1;
+  z-index: 1;
+  align-self: center;
+  display: flex;
+  justify-content: center;
+  width: 24px;
+  height: 34px;
+  border-radius: 6px;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.handle::before {
+  content: '';
+  width: 12px;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--t1);
+  box-shadow: 0 0 0 2px var(--bg); /* not text: the handle's edge against the cells */
+}
+
+.handleLeft {
+  justify-self: start;
+  margin-left: -12px;
+}
+
+.handleRight {
+  justify-self: end;
+  margin-right: -12px;
+}
+
+.handle:focus-visible,
+.handle.dragging {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.handle[aria-disabled] {
+  cursor: default;
+}
+
+.handle[aria-disabled]::before {
+  background: var(--dis-text);
+}
+
+/* A cell a handle's drag takes away: an empty cool outline. */
+.takes {
+  display: block;
+  width: 100%;
+  height: 24px;
+  border-radius: 6px;
+  outline: 1.5px solid var(--screen-line);
+  outline-offset: -1.5px;
+}
+
+/* The place line as it will read, under the handle being dragged (fixed, so no window clips it). */
+.endNote {
+  position: fixed;
+  z-index: 10;
+  left: var(--tx);
+  top: var(--ty);
+  transform: translate(-50%, var(--space-6));
+  max-width: 420px;
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s1);
+  box-shadow: inset 0 0 0 1px var(--screen-line);
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+  pointer-events: none;
 }
 
 .slot.hot,
