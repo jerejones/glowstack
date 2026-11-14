@@ -520,7 +520,7 @@ test("hiding owner tools says where This phone is, says it on Tonight with an Un
 // FX1b review 2, R2-S1: the person first. The reviewer's schedule, forced: what the server sends the page held (the
 // prefix proxy's hold, so the quick light's own request is answered but the state with its new row waits); White
 // tapped; a finger put down and the page scrolled with it, the finger still down; then the held state let through, so
-// the row arrives. The keeping gave way at the touch: the page stays where the finger left it, and nothing is kept.
+// the row arrives. The keeping gave way at the touch: it never keeps, and the page is not scrolled to bring White into view.
 test('a quick light pressed, then the page touched before its row arrives: the page stays where the person put it', { skip, timeout: 2 * 60_000 }, async () => {
   const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
   const site = await get('/api/ui/v1/site');
@@ -543,25 +543,37 @@ test('a quick light pressed, then the page touched before its row arrives: the p
     const box = await page.evaluate(() => ({ x: Math.round(innerWidth / 2), y: Math.round(innerHeight * 0.4) }));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
     for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x, y: box.y + i * 30 }] });
-    const put = await page.evaluate(() => Math.round(scrollY));
+    // Where White is on screen as the finger left the page, and every state its keeping takes from here: the row
+    // arrives above what is on screen, so the browser's scroll anchoring moves scrollY by the row's height to keep
+    // what is shown still (that is the person's view kept, not the keeping): what is read is where White is shown.
+    const put = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
+      window.__keepingStates = [w.getAttribute('data-keeping')];
+      new MutationObserver(() => window.__keepingStates.push(w.getAttribute('data-keeping'))).observe(w, { attributes: true, attributeFilter: ['data-keeping'] });
+      return Math.round(w.getBoundingClientRect().top);
+    });
     px.unhold(); // the row arrives
     await within(page, 'the row arrived', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rows, { timeout: 0 }));
     // As long as a keeping would have kept it: the settle a keeping waits (its mark gone, then frames held still).
     await within(page, 'no keeping, and the page held still', page.waitForFunction(() => new Promise((ok) => {
       const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
-      let last = scrollY, still = 0, frames = 0;
+      const at = () => Math.round(w.getBoundingClientRect().top);
+      let last = at(), still = 0, frames = 0;
       const f = () => {
-        still = scrollY === last && !w?.hasAttribute('data-keeping') ? still + 1 : 0;
-        last = scrollY;
+        still = at() === last && !w?.hasAttribute('data-keeping') ? still + 1 : 0;
+        last = at();
         if (still >= 30) ok(true);
         else if (++frames > 300) ok(false);
         else requestAnimationFrame(f);
       };
       requestAnimationFrame(f);
     }), null, { timeout: 0 }));
-    const after = await page.evaluate(() => Math.round(scrollY));
+    const after = await page.evaluate(() => ({ top: Math.round([...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? '')).getBoundingClientRect().top), states: window.__keepingStates }));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    assert.ok(Math.abs(after - put) <= 2, `the page stays where the finger put it (${put}), not moved to the pressed control (${after})`);
+    assert.ok(!after.states.includes('keeping'), `the keeping gave way at the touch and never kept: ${JSON.stringify(after.states)}`);
+    // The row lays itself out above White, so White may go further down the page (that is layout, not the page taken);
+    // what the person must never see is the page scrolled to bring White up into view (the reviewer's 610 to 969).
+    assert.ok(after.top >= put - 2, `the page not scrolled to bring White into view: it was at ${put} as the finger left it, now ${after.top}`);
   } finally {
     await ctx.close();
     await px.close();
