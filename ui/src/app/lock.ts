@@ -79,6 +79,10 @@ export function ending(outcome: Promise<Outcome>): Promise<Outcome> {
     for (const fn of endListeners) fn();
   };
   void outcome.then((out) => {
+    // A timer only for an unconfirmed outcome, and none to clear: an outcome comes once (a restart after it settles
+    // nothing again, api/commands.ts), so no definite one can follow; it fires at the end's deadline, at most
+    // CONFIRM_MS after the press. The command's own confirm timer is cleared by whatever answer comes first
+    // (api/commands.ts, post's settle).
     if (definite(out)) return release();
     const left = (out.kind === 'unconfirmed' && out.pressed !== undefined ? out.pressed : called) + CONFIRM_MS - clock.now();
     if (left <= 0) release();

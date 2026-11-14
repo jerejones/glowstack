@@ -126,6 +126,8 @@ test('the rule: a Put on unanswered says so first; an end unanswered, its own wo
   assert.equal(lockReason(false, 0), null);
 });
 
+// Review 6's probe (its schedule, on the real createCommands, ending, lockedFor and guarded), on the injected clock so
+// nothing real is left pending (decision 22), and carried on through the deadline.
 test("the reviewer's schedule on this clock: the real commands, clear's fetch rejected at once, the confirm timer never fired; held, then free at the deadline", async () => {
   let reject!: (e: Error) => void;
   const commands = createCommands({
