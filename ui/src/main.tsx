@@ -23,7 +23,7 @@ import { provideTopicWants, workshopTopics } from './api/useTopic.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
 import { startRouter } from './app/router.ts';
-import { houseDiag } from './app/houseDiag.ts';
+import { houseDiag, houseDiags } from './app/houseDiag.ts';
 import { keepTools, storedName } from './app/deviceStore.ts';
 import { followPage } from './app/pageEvents.ts';
 
@@ -107,9 +107,9 @@ Object.defineProperty(window, 'glowstack', {
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
     house: () => houseDiag(),
     /** Whether the screen is its route's own, settled: the sweep's and the shots' one signal (app/ready.ts). */
-    ready: () => whyNotReady(document, houseDiag()) === null,
+    ready: () => whyNotReady(document, houseDiags()) === null,
     /** What it still waits for, or null. */
-    notReady: () => whyNotReady(document, houseDiag()),
+    notReady: () => whyNotReady(document, houseDiags()),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
     restart: () => restart(),

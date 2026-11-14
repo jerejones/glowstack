@@ -134,6 +134,8 @@ export interface HouseStats {
   bytesUploaded: number;
   /** Times the WebGL context was restored after being lost (each redraws). */
   restores: number;
+  /** The WebGL context is lost now: nothing is on the canvas until it is restored and drawn again. */
+  lost: boolean;
   /** Whether a draw is waiting for the next animation frame. */
   pending: boolean;
   /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
@@ -299,6 +301,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let startPose: Pose | null = null;
   let moved = false;
   let disposed = false;
+  let lost = false;
   let raf = 0;
   // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
   const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
@@ -889,10 +892,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // draw a picture that is not changing. Draw it again then, every pass
   // measured afresh.
   const onLost = () => {
+    lost = true;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
   };
   const onRestored = () => {
+    lost = false;
     dashStale = true;
     projected = null;
     stats.restores++;
@@ -1291,7 +1296,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       reduced = on;
     },
     stats() {
-      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
     },
     looks: () => looks,
     key: () => key,

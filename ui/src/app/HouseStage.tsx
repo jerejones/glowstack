@@ -39,7 +39,7 @@ import type { Geometry } from '../house/geometry.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
-import { setHouseDiag, type FrameNote } from './houseDiag.ts';
+import { addHouseDiag, type FrameNote } from './houseDiag.ts';
 import { accepts, createLoads, fromKey, loadKey, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
@@ -302,7 +302,8 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
     const offs: (() => void)[] = [];
     const log: FrameNote[] = [];
     const picks: { strip: number | null; pixel: number; hold: boolean }[] = [];
-    setHouseDiag({
+    const offDiag = addHouseDiag({
+      view: showRef.current === 'view',
       get state() {
         return onScreen.current.kind;
       },
@@ -320,7 +321,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
       project: (pts) => house?.project(pts) ?? [],
       pick: (x, y) => house?.pick(x, y) ?? null,
     });
-    offs.push(() => setHouseDiag(null));
+    offs.push(offDiag);
     (async () => {
       let mod: typeof import('../house/house.ts');
       try {

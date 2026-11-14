@@ -199,6 +199,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await card.innerText(), /^YOU POINTED AT\n/i);
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => document.querySelector('[data-card]')?.dataset.card === '');
+      // Review 1, S4: the page is ready only while both views are drawn; the front's context lost, it is not, until restored and drawn again.
+      await page.waitForFunction(() => window.glowstack.ready());
+      await page.evaluate(() => {
+        const gl = document.querySelector('[data-side="front"] canvas').getContext('webgl2');
+        const ext = gl.getExtension('WEBGL_lose_context');
+        ext.loseContext();
+        window.__restore = () => ext.restoreContext();
+      });
+      // The loss is told as an event: wait on what ready says then.
+      await page.waitForFunction(() => window.glowstack.notReady() === 'a view is not drawn yet');
+      await page.evaluate(() => window.__restore());
+      await page.waitForFunction(() => window.glowstack.ready());
       // Review 1, S1: after a pick, history to another address shows what that address names.
       await page.locator('[data-controller="porch"]').click();
       await page.locator('[data-controller="porch"][aria-pressed="true"]').waitFor();
