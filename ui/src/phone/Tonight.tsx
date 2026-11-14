@@ -219,11 +219,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
         <div className={cx(styles.own)} data-own-touch data-stays-live>
           <CardStrip look={look} of={of} quiet={Boolean(error)} />
         </div>
-        {error && (
-          <p className={cx(text.m, styles.error)} role="alert">
-            {error}
-          </p>
-        )}
+        {error && <TakeOffFailed error={error} onRetry={takeOff} />}
       </Card>
     </Swipeable>
   );
@@ -252,6 +248,22 @@ function ToAdjust({ look }: { look: HouseLook }) {
     >
       <Icon name="right" size={22} />
     </Link>
+  );
+}
+
+const SAY_TRY_AGAIN = 'Try again';
+
+/** A failed take-off's line, with Try again beside it, as a failed Put on has (FX1b, P42). */
+function TakeOffFailed({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className={cx(styles.failed)}>
+      <p className={cx(text.m, styles.error)} role="alert">
+        {error}
+      </p>
+      <Button tone="quiet" size="sm" changesLights onPress={onRetry}>
+        {SAY_TRY_AGAIN}
+      </Button>
+    </div>
   );
 }
 
@@ -299,11 +311,7 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
           </p>
         )}
       </div>
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {error && <TakeOffFailed error={error} onRetry={takeOff} />}
     </Swipeable>
   );
 }

@@ -66,7 +66,7 @@ const SAY = {
   nothing: 'Nothing is on here.',
   takeOffHere: 'Take off here',
   takeOffHereOf: (name: string, place: string) => `Take ${name} off ${place}`,
-  quickFor: 'Quick light, for',
+  quickFor: 'Quick light for', // no comma in the middle of the phrase (FX1b, P41)
   white: 'White',
   dark: 'Dark',
   quickOn: (color: string, place: string) => `${color} on ${place}`,
@@ -329,7 +329,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                   {lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING}
                 </span>
               </span>
-              {r.here !== 'hidden' && !lightInfo && (
+              {/* Every look on the place can be taken off it here, underneath ones too (FX1b, P43). */}
+              {!lightInfo && (
                 // Each look's Take off here is that look's, in this place (both subjects open: the place, then the look).
                 <Subject kind="look" id={r.id}>
                   <TakeOffHere lookName={r.name} placeName={name} />

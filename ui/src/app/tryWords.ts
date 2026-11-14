@@ -55,7 +55,7 @@ export const WORDS = {
   houseClock: "Times here are on the house's clock, not this phone's.",
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',
-  untilThen: 'Until then',
+  untilThen: 'Keep it on until this time', // read at the first pass (FX1b, P41)
   chooseATime: 'Choose a time of day first.',
   saveAsLook: 'Save as a look',
   saveAsLookSays: 'Keeps it in Looks. The lights stay as they are.',

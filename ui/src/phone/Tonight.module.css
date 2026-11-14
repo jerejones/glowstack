@@ -665,3 +665,11 @@
   margin: var(--space-4) 0 0;
   color: var(--t1);
 }
+
+/* A failed take-off: its line and Try again beside it (FX1b, P42). */
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}

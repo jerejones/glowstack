@@ -1868,7 +1868,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((el) => !el.isConnected, fieldEl);
       // K2b, item 6: the keyboard was in the field the remount took; it lands on the sheet's heading, not on the page.
       await page.waitForFunction(() => document.activeElement?.matches('h1, h2, [data-heading]'));
-      await page.getByRole('button', { name: 'Until then' }).click();
+      await page.getByRole('button', { name: 'Keep it on until this time' }).click();
       // The page's own request after what came before it: the end of a read of what the page sent.
       const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
       await page.evaluate(() => fetch('/api/ui/v1/site?k2-sheets'));
@@ -3253,7 +3253,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.match(await page.locator('dialog[open]').innerText(), /on the house's clock, not this phone's/, 'the sheet says whose clock');
       await page.getByLabel('Until').fill('23:30');
-      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await answered(() => page.getByRole('button', { name: 'Keep it on until this time' }).click());
       await page.locator('[data-part="time"][data-time="at"]').waitFor();
       const first = await mineLook();
       assert.equal(first.ends.clock, '23:30', 'the house\'s clock reads what was entered');
@@ -3264,7 +3264,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.equal(await page.getByLabel('Until').inputValue(), '23:30', 'reopened, the field holds the house\'s reading');
       const again = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change'));
-      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await answered(() => page.getByRole('button', { name: 'Keep it on until this time' }).click());
       await page.waitForURL(/\/try$/);
       assert.deepEqual(JSON.parse((await again).postData()).lifetime, { at: '23:30' }, 'confirmed unchanged, the field sends the house\'s reading back as it is');
       const second = await mineLook();
