@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowTo, placeLine } from './why.ts';
+import { flowTo, placeLine, placeStrips, whyHeading } from './why.ts';
 import type { Why } from '../api/types.gen.ts';
 
 const why = (over: Partial<Why>): Why =>
@@ -36,4 +36,21 @@ test('R1: a place\'s line is the server\'s sentence, never worked out here, with
   // Not known: said as not known, with the path that says why, never called dark.
   const unknown = why({ shows: 'unknown', says: 'What it shows is not known: the strip isn\'t working (above).', unknown_strips: ['steps'] });
   assert.deepEqual(placeLine({ kind: 'ok', why: unknown }), { kind: 'unknown', says: unknown.says, version: '1.2.3', why: { strip: 'steps', asks: 'unknown' } });
+});
+
+test('the light path is headed by what is true of its subject (FX1, D11)', () => {
+  assert.equal(whyHeading('Porch', 'all'), 'Porch is lit');
+  assert.equal(whyHeading('Porch', 'part'), 'Why is part of Porch dark?');
+  assert.equal(whyHeading('Porch', 'none'), 'Why is Porch dark?');
+  assert.equal(whyHeading('Porch', 'unknown'), 'What Porch shows is not known');
+});
+
+test('a place\'s light path counts its strips by state and names each (FX1, D18)', () => {
+  const s = (id: string, condition = 'working') => ({ id, name: id.toUpperCase(), condition });
+  const all = placeStrips([s('a', 'not_wired'), s('b', 'not_wired')], why({}));
+  assert.equal(all?.line, '2 of its 2 strips: not wired yet');
+  const mixed = placeStrips([s('a', 'not_wired'), s('b'), s('c'), s('d')], why({ dark_strips: ['c'], unknown_strips: ['d'] }));
+  assert.equal(mixed?.line, 'Of its 4 strips: 1 not wired yet, 1 dark, 1 not known, 1 lit');
+  assert.deepEqual(mixed?.rows.map((r) => [r.name, r.state]), [['A', 'not_wired'], ['B', 'lit'], ['C', 'dark'], ['D', 'unknown']]);
+  assert.equal(placeStrips([s('a')], why({})), null, 'a place of one strip is that strip');
 });

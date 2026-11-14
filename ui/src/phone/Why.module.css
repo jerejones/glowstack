@@ -147,3 +147,28 @@
   margin: 0;
   color: var(--t2);
 }
+
+/* A place's strips, counted by state and each named (FX1, D18). */
+.strips {
+  margin-top: var(--space-24);
+}
+
+.stripList {
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stripRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--hit-phone);
+}
+
+.stripLink {
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

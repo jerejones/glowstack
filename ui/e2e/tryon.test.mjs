@@ -789,6 +789,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       ctl4('edit', id, 'color="#000000"');
       const black = await shows('Dark here.');
       await page.getByText(black.says, { exact: true }).waitFor();
+      // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
+      // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.
+      await page.getByRole('link', { name: /^Why is (part of )?this dark\?$/ }).click();
+      await page.waitForURL(/\/v2\/why\/place\/shed$/);
+      const ofShed = page.locator('[data-place-strips]');
+      await ofShed.waitFor();
+      assert.match(await ofShed.locator('h2').innerText(), /^(\d+ of its \d+ strips: dark|Of its \d+ strips: .+)$/, 'its strips counted');
+      assert.ok((await ofShed.locator('li').count()) >= 2, 'each strip named');
+      assert.match(await page.locator('main h1').first().innerText(), /^Why is (part of )?Shed dark\?$/);
+      await page.goBack();
+      await page.waitForURL(/\/v2\/place\/shed$/);
       ctl4('edit', id, 'color="#ff9a40"');
       await shows('Shows here.');
       // Take off here (review 3, S3), on part of the shed: its command names the look and this place, and the

@@ -44,3 +44,60 @@ export function placeLine(claim: Claim): PlaceLine {
   const kind = w.shows === 'none' ? 'dark' : w.shows;
   return { kind, says: w.says, version: w.version, why: strip ? { strip, asks: w.shows === 'unknown' ? 'unknown' : 'dark' } : null };
 }
+
+/**
+ * whyHeading is the light path's heading, true of its subject's state
+ * (FX1, D11): a lit thing is not asked why it is dark, a partly lit one is
+ * asked about its part, and one whose light is not known says so.
+ */
+export function whyHeading(name: string, shows: Why['shows']): string {
+  switch (shows) {
+    case 'all':
+      return `${name} is lit`;
+    case 'part':
+      return `Why is part of ${name} dark?`;
+    case 'unknown':
+      return `What ${name} shows is not known`;
+  }
+  return `Why is ${name} dark?`;
+}
+
+/** The words for a strip's state on a place's light path, one phrase for one state (FX1, D11). */
+export const STRIP_STATE = {
+  not_wired: 'Not wired yet',
+  repair: 'Needs repair',
+  replace: 'To be replaced',
+  dark: 'Dark',
+  unknown: 'Not known',
+  lit: 'Lit',
+} as const;
+
+export type StripState = keyof typeof STRIP_STATE;
+
+/**
+ * placeStrips is a place's strips on its light path (FX1, D18): each by
+ * name with its state (a strip's own condition first, then what the
+ * server measured: dark, not known, else lit), and a line counting them by
+ * state, "8 of its 8 strips: not wired yet", or "Of its 8 strips: 3 not
+ * wired yet, 5 lit". Empty for a place of one strip or none.
+ */
+export function placeStrips(
+  strips: readonly { id: string; name: string; condition: string }[],
+  w: Pick<Why, 'dark_strips' | 'unknown_strips'>,
+): { rows: { id: string; name: string; state: StripState }[]; line: string } | null {
+  if (strips.length < 2) return null;
+  const dark = new Set(w.dark_strips ?? []);
+  const unknown = new Set(w.unknown_strips ?? []);
+  const rows = strips.map((s) => {
+    const state: StripState = s.condition === 'not_wired' || s.condition === 'repair' || s.condition === 'replace' ? s.condition : dark.has(s.id) ? 'dark' : unknown.has(s.id) ? 'unknown' : 'lit';
+    return { id: s.id, name: s.name, state };
+  });
+  const order: StripState[] = ['not_wired', 'repair', 'replace', 'dark', 'unknown', 'lit'];
+  const counts = order.map((k) => [k, rows.filter((r) => r.state === k).length] as const).filter(([, n]) => n > 0);
+  const total = rows.length.toLocaleString('en-US');
+  const only = counts.length === 1 ? counts[0] : undefined;
+  const line = only
+    ? `${only[1].toLocaleString('en-US')} of its ${total} strips: ${STRIP_STATE[only[0]].toLowerCase()}`
+    : `Of its ${total} strips: ${counts.map(([k, n]) => `${n.toLocaleString('en-US')} ${STRIP_STATE[k].toLowerCase()}`).join(', ')}`;
+  return { rows, line };
+}

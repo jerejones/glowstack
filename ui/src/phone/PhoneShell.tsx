@@ -305,10 +305,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           break;
         }
-        if (m.route.name === 'why-look' || m.route.name === 'why-strip') {
+        if (m.route.name === 'why-look' || m.route.name === 'why-strip' || m.route.name === 'why-place') {
           screen = (
             <Suspense fallback={<Shape kind="picture" />}>
-              <WhyScreen key={loc.path} look={m.params.look} strip={m.params.strip} />
+              <WhyScreen key={loc.path} look={m.params.look} strip={m.params.strip} place={m.params.place} />
             </Suspense>
           );
           break;

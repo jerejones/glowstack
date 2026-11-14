@@ -72,7 +72,8 @@ const SAY = {
   quickOn: (color: string, place: string) => `${color} on ${place}`,
   chooseFor: (place: string) => `Choose a look for ${place}`,
   whyDark: 'Why is this dark?',
-  whyUnknown: 'Why is this not known?',
+  whyPart: 'Why is part of this dark?',
+  whyUnknown: "Why isn't this showing?",
   underneath: (claim: string) => `Underneath · ${claim}`,
   light: 'Light',
   lightOf: (n: number) => `1 to ${n.toLocaleString('en-US')}`,
@@ -349,9 +350,10 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                 {line.says}
               </p>
               {line.why && (
-                <Link to={pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
+                // The place's own light path, answering for the place asked about (FX1, D18); a strip's or a light's, the strip's.
+                <Link to={!isStrip && !lightInfo ? pathTo('why-place', { place }) : pathTo('why-strip', { strip: line.why.strip })} className={cx(text.b, styles.why)}>
                   <Icon name="alert" size={18} />
-                  {line.why.asks === 'unknown' ? SAY.whyUnknown : SAY.whyDark}
+                  {line.why.asks === 'unknown' ? SAY.whyUnknown : line.kind === 'part' ? SAY.whyPart : SAY.whyDark}
                 </Link>
               )}
             </>
