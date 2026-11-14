@@ -188,7 +188,7 @@ export function HealthDetail({ tile, row }: { tile: Tile; row: string | undefine
       </header>
       {!d ? <Shape kind="list" /> : <DetailList key={tile} d={d} site={site} row={row} />}
       {/* The lights Calibrate recorded as out, each with "That light works after all" (WP17, N2). */}
-      {tile === 'strips' && <LightsOut />}
+      {tile === 'strips' && <LightsOut shell="phone" />}
     </div>
   );
 }

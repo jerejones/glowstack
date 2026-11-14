@@ -541,6 +541,43 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'back on the walk', phone.page.waitForURL(/workshop\/calibrate$/));
         await within(phone.page, 'the line says it was skipped', phone.page.locator('[data-done]', { hasText: 'skipped' }).waitFor());
 
+        // That light is out, and then works after all from the Strips detail (review 5, S4): the phone records the
+        // light out; the Strips detail lists it on the phone, its button 56 px at both text sizes, and at a desk; the
+        // desk's press takes the record back, and the list goes on both.
+        await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^That light is out/ }).click();
+        await within(phone.page, 'back on the walk, the light recorded out', phone.page.waitForURL(/workshop\/calibrate$/));
+        await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
+        {
+          const strips = await opened(PHONE, 'workshop/health/strips');
+          const deskStrips = await opened(DESK, 'workshop/health/strips');
+          try {
+            const phoneOut = strips.page.locator('[data-lights-out]');
+            const deskOut = deskStrips.page.locator('[data-lights-out]');
+            await within(strips.page, 'the phone\'s Strips detail lists the light out', phoneOut.waitFor());
+            await within(deskStrips.page, 'the desk\'s Strips detail lists the light out', deskOut.waitFor());
+            const works = phoneOut.getByRole('button', { name: 'That light works after all' });
+            await works.scrollIntoViewIfNeeded();
+            for (const size of ['', '130%']) {
+              await strips.page.evaluate((f) => (document.documentElement.style.fontSize = f), size);
+              const h = (await works.boundingBox())?.height ?? 0;
+              assert.ok(h >= 56, `the phone's That light works after all is 56 px or more at ${size || '100%'} text: ${h}`);
+            }
+            await strips.page.evaluate(() => (document.documentElement.style.fontSize = ''));
+            assert.deepEqual(strips.sent, [], 'the phone\'s Strips detail sends nothing by opening');
+            await deskOut.getByRole('button', { name: 'That light works after all' }).first().click();
+            await until(deskStrips.page, 'the record taken back', async () => !(await cal()).strips.some((p) => (p.out ?? []).length > 0));
+            await within(deskStrips.page, 'the desk\'s list gone', deskOut.waitFor({ state: 'detached' }));
+            await within(strips.page, 'the phone\'s list gone', phoneOut.waitFor({ state: 'detached' }));
+            assert.deepEqual(deskStrips.sent, ['cal.restore'], 'the desk sent the one restore');
+            assert.equal((await cal()).lighting, true, 'taking the record back leaves the session as it was (lit, on its corner)');
+          } finally {
+            await strips.ctx.close();
+            await deskStrips.ctx.close();
+          }
+        }
+
         // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
         await phone.page.locator('[data-progress-button]').click();
         await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());

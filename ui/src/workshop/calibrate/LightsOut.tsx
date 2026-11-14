@@ -21,22 +21,23 @@ import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
 
 /** One light recorded as out: its words and its button. Under its subject, "controller:index". */
-function WorksAfterAll({ says, rev }: { says: string; rev: number }) {
+function WorksAfterAll({ says, rev, shell }: { says: string; rev: number; shell: 'phone' | 'desktop' }) {
   const { id } = useSubjectOf(['callight'], 'WorksAfterAll');
   const { busy, error, run } = useOutcome();
   const works = () => act('cal.restore', { out: id, expect: { rev } });
   return (
     <div className={styles.outRow}>
       <p className={cx(text.b, styles.outWords)}>{says}</p>
-      <Button tone="quiet" size="md" busy={busy} error={error} onPress={() => run(works())}>
+      {/* Calibrate's own button: on the phone, 56 px at every text size, as all of Calibrate's are (W3a; review 5, S4). */}
+      <Button tone="quiet" size="md" className={cx(shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(works())}>
         That light works after all
       </Button>
     </div>
   );
 }
 
-/** The Strips detail's lights recorded as out by Calibrate; nothing when there are none. */
-export function LightsOut() {
+/** The Strips detail's lights recorded as out by Calibrate, on the phone and at a desk; nothing when there are none. */
+export function LightsOut({ shell }: { shell: 'phone' | 'desktop' }) {
   const cal = useWorkshopTopic('calibration');
   const s = cal?.session;
   const rows = s ? lightsOut(s) : [];
@@ -50,7 +51,7 @@ export function LightsOut() {
         {rows.map((r) => (
           <li key={r.key}>
             <Subject kind="callight" id={r.key}>
-              <WorksAfterAll says={r.says} rev={s.rev} />
+              <WorksAfterAll says={r.says} rev={s.rev} shell={shell} />
             </Subject>
           </li>
         ))}
