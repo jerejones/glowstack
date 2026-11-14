@@ -1752,11 +1752,26 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(problems, [], `the walk over ${walked.map((r) => r.name).join(', ')}`);
 
       // Review 8's schedule: a press held on Adjust of one look, the route changed to another by history, the press's
-      // move and lift, then a fresh press on the other look's control.
-      const posts = [];
-      const onPost = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.change') && posts.push({ look: JSON.parse(r.postData()).look, at: posts.phase });
-      posts.phase = 'first';
-      page.on('request', onPost);
+      // move and lift, then a fresh press on the other look's control. Which side of the change a command is on is the
+      // page's to say, not this driver's (K2 review 1, M4): each look.change is recorded in the page as it is sent,
+      // with whether the old control was still in the document then. While it is, the screen still shows the first
+      // look and a step of the held press may rightly go to it (decision 31, item 5); once it is gone, nothing of that
+      // press may go anywhere, and only the fresh press sends, to the look now shown.
+      await ctx.addInitScript(() => {
+        const real = window.fetch;
+        window.__k2posts = [];
+        window.fetch = function (input, init) {
+          if (String(input).endsWith('/do/look.change')) {
+            let look = null;
+            try {
+              look = JSON.parse(String(init?.body ?? '{}')).look;
+            } catch {}
+            const old = window.__k2old;
+            window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+          }
+          return real.apply(this, arguments);
+        };
+      });
       await goto(page, `${url}/v2/look/${la}`);
       await live(page);
       await page.locator('main input[type=range]').first().waitFor();
@@ -1770,26 +1785,28 @@ describe('the try-on', { concurrency: 16 }, () => {
       await strip('pointerdown', 0.4, 7);
       await strip('pointermove', 0.45, 7);
       await (await first).finished();
-      posts.phase = 'held across';
+      // The old control, marked in the page, then the route changed: the page's own record says what was sent while
+      // it was shown, and what after it was gone.
       await page.evaluate((to) => {
+        window.__k2old = document.querySelector('main input[type=range]');
         history.pushState(null, '', to);
         dispatchEvent(new PopStateEvent('popstate'));
       }, `/v2/look/${lb}`);
       await page.locator('main h1', { hasText: nameOf[lb] }).waitFor();
+      assert.equal(await page.evaluate(() => window.__k2old.isConnected), false, 'the old control is gone once the other look is shown');
       await strip('pointermove', 0.2, 7);
       await strip('pointerup', 0.2, 7);
-      posts.phase = 'fresh';
       const fresh = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
       fresh.catch(() => {});
       await page.locator('main input[type=range]').first().waitFor();
+      await page.evaluate(() => (window.__k2fresh = true));
       await strip('pointerdown', 0.8, 8);
       await strip('pointerup', 0.8, 8);
       await (await fresh).finished();
-      page.off('request', onPost);
-      const wrong = posts.filter((p) => (p.at === 'first' ? p.look !== la : p.look !== lb));
-      assert.deepEqual(wrong, [], `every command names the look its control named when pressed: ${JSON.stringify(posts)}`);
-      assert.deepEqual(posts.filter((p) => p.at === 'held across'), [], `the press held across the change sent nothing: ${JSON.stringify(posts)}`);
-      assert.ok(posts.some((p) => p.at === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
+      const posts = await page.evaluate(() => window.__k2posts);
+      const wrong = posts.filter((p) => (p.when === 'fresh' ? p.look !== lb : p.when === 'old gone' ? true : p.look !== la));
+      assert.deepEqual(wrong, [], `while the first look was shown its press named it; once its control was gone nothing of it was sent; the fresh press named the other: ${JSON.stringify(posts)}`);
+      assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
       assert.deepEqual(seen.errors.filter((e) => !/status of 4\d\d|http 4\d\d/.test(e)), [], 'no error on the page');
     } finally {
       await ctx.close();
