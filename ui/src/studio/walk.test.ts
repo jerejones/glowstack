@@ -41,3 +41,12 @@ test('the arrow keys, and a place one rung wider', () => {
   assert.equal(wider('everything', ladder), null);
   assert.equal(wider('shed', ladder), null);
 });
+
+test('a strip mostly to the side is not that way, however near', () => {
+  const pts = [
+    { strip: 0, x: 0, y: 0 },
+    { strip: 1, x: 30, y: -5 }, // near, but to the right
+    { strip: 2, x: 0, y: -200 }, // far, straight up
+  ];
+  assert.equal(step(0, 'up', pts, MIDDLE), 2);
+});
