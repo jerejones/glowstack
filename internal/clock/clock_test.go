@@ -145,3 +145,27 @@ func TestPreview(t *testing.T) {
 		t.Errorf("live again: %v vs %v", got, base.Now())
 	}
 }
+
+// TestALongOverrunIsOneTime (FX3a review 1, M3): Late counts the times the
+// drawing ran over its frame time, not the frame times it lost: one frame
+// that takes ten periods is one, and the ticker carries on a period apart.
+func TestALongOverrunIsOneTime(t *testing.T) {
+	wall := &fakePacer{t: t0}
+	tk := NewTicker(1000, Real{})
+	tk.wall = wall
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	n := 0
+	_ = tk.Run(ctx, func(Frame) {
+		n++
+		if n == 1 {
+			wall.t = wall.t.Add(10 * time.Millisecond)
+		}
+		if n == 4 {
+			cancel()
+		}
+	})
+	if tk.Late() != 1 {
+		t.Errorf("one frame ten periods long: late %d, want 1", tk.Late())
+	}
+}

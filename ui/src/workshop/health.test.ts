@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { STRIP_LIST_PLAIN, stripList, setupLine, lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { STRIP_LIST_PLAIN, stripList, setupLine, slowWords, overWords, SLOW_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -80,10 +80,11 @@ test('the four tiles', () => {
   assert.equal(c.of, 5);
   assert.equal(c.line, '1 not answering · 1 lighting · 1 idle · 2 off');
   assert.deepEqual(c.marks, ['not_answering', 'lighting', 'idle', 'powered_off', 'powered_off']);
-  // FX3a, WS2: the tile counts the controllers' late frames (porch's 2 of 7,000 sent), never the house's skipped ones.
-  assert.equal(framesTile(HEALTH).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · normal');
-  assert.equal(framesTile({ ...HEALTH, controllers: [] }).line, 'Last hour · none late');
-  assert.equal(framesTile({ ...HEALTH, needs: [...HEALTH.needs, { kind: 'late_frames', tile: 'frames', controller: 'porch', text: 'Porch\'s frames are late' }] }).line, 'Last hour · 2 late, under 0.1% of 7,000 sent · more than is normal');
+  // FX3a, WS2: the tile counts the controllers' slow sends (porch's 2 of 7,000 sent), never the house's own figure; no
+  // verdict where no rule makes one (review 1, M3).
+  assert.equal(framesTile(HEALTH).line, 'Last hour · 2 slow sends, under 0.1% of 7,000 sent');
+  assert.equal(framesTile({ ...HEALTH, controllers: [] }).line, 'Last hour · no slow sends');
+  assert.equal(framesTile({ ...HEALTH, needs: [...HEALTH.needs, { kind: 'late_frames', tile: 'frames', controller: 'porch', text: 'Porch\'s sends are slow' }] }).line, 'Last hour · 2 slow sends, under 0.1% of 7,000 sent · enough to be a need');
   const p = powerTile(HEALTH);
   assert.deepEqual([p.known, p.drawnMA, p.maxMA, p.held, p.line], [true, 11000, 23500, 1, 'One supply at its limit']);
   assert.equal(powerTile({ ...HEALTH, controllers: [hoops] }).line, 'No figures: the config files do not say what a light draws');
@@ -105,7 +106,7 @@ test("a controller's line says its state, why a powered-off one is quiet, and it
   assert.equal(stateLine(shedHigh, NOW), 'Answering, idle · no strips connected');
   // FX3a, WS1: answering and sent nothing lit is idle, in the owner's words; lighting counts the strips lit, not those working.
   assert.equal(stateLine({ ...porch, state: 'idle', lit: 0 }, NOW), 'Answering, nothing lit');
-  assert.equal(stateLine({ ...porch, state: 'idle', lit: null }, NOW), 'Answering, idle', 'what it is sent not known yet: no claim of dark');
+  assert.equal(stateLine({ ...porch, state: 'idle', lit: null }, NOW), 'Answering, what it is sent is not measured yet', 'not known: no claim of dark, nor of lit (review 1, M4)');
   assert.equal(stateLine({ ...porch, working: 4, lit: 2 }, NOW), 'Lighting 2 strips');
   assert.equal(stateLine(hoops, NOW), 'Powered off · no strip of its own lights yet');
   assert.equal(stateLine(tower, NOW), 'Powered off · expected');
@@ -151,16 +152,16 @@ test('each detail: rows, order, figure, key, last row', () => {
   assert.equal(detail('controllers', { ...HEALTH, controllers: [], unassigned: { strips: [], lights: 0 } }, SITE, NOW).last?.text, 'No controllers yet. They are set in the config files.');
 
   const f = detail('frames', HEALTH, SITE, NOW);
-  // FX3a, WS2: a row's late figure is read closed; open, its share and word, and what late means as help text.
-  assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second · 2 late'], ['shed-high', '20 a second · none late']]);
+  // FX3a, WS2: a row's slow sends are read closed; open, their share, and what a slow send is (and is not) as help text.
+  assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second · 2 slow sends'], ['shed-high', '20 a second · no slow sends']]);
   assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value, !!l.help]), [
     ['Sent', '20 frames a second, of the 40 it takes at most', false],
-    ['Late, about the last hour', '2 late, under 0.1% of 4,000 sent · normal', false],
-    ['Late means', LATE_MEANS, true],
+    ['Slow sends, about the last hour', '2 slow sends, under 0.1% of 4,000 sent', false],
+    ['Slow sends mean', SLOW_MEANS, true],
     ['Replaced by a newer one before sending', '3 since Glowstack started', false],
   ]);
   // WS23: the house's figure is its own, named apart, never a total of the rows.
-  assert.equal(f.last?.text, 'Glowstack draws 20 of 20 frames a second for the whole house · 3 skipped, under 0.1% of 6,000 drawn · normal');
+  assert.equal(f.last?.text, 'Glowstack draws 20 of 20 frames a second for the whole house · its drawing ran over its frame time 3 times in about the last hour');
 
   const p = detail('power', HEALTH, SITE, NOW);
   assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');
@@ -205,19 +206,25 @@ test('one line for a controller in every state, the same on Health and in Wiring
   assert.equal(stateLineFor(null, 'porch', NOW), 'Not known yet');
 });
 
-test('FX3a, WS2: a late count says its share of what was sent and whether it matters; a late-frames need is a card that opens Frames on its row', () => {
-  for (const [late, of, many, want] of [
-    [0, 4000, false, 'None late'],
-    [3, 4000, false, '3 late, under 0.1% of 4,000 sent · normal'],
-    [80, 4000, false, '80 late, 2% of 4,000 sent · normal'],
-    [800, 4000, true, '800 late, 20% of 4,000 sent · more than is normal'],
-  ] as const) assert.equal(lateWords(late, of, many), want, `${late} of ${of}`);
-  assert.equal(lateWords(4, 6000, false, { late: 'skipped', of: 'drawn' }), '4 skipped, under 0.1% of 6,000 drawn · normal');
+test('FX3a, WS2: slow sends say their share of what was sent, and a need only where the server made one; a slow-sends need is a card that opens Frames on its row', () => {
+  for (const [slow, of, need, want] of [
+    [0, 4000, false, 'No slow sends'],
+    [1, 4000, false, '1 slow send, under 0.1% of 4,000 sent'],
+    [80, 4000, false, '80 slow sends, 2% of 4,000 sent'],
+    [800, 4000, true, '800 slow sends, 20% of 4,000 sent · enough to be a need'],
+  ] as const) assert.equal(slowWords(slow, of, need), want, `${slow} of ${of}`);
+  // The house's own figure has no rule, so no verdict, however large (review 1, M3).
+  assert.deepEqual([overWords(0), overWords(1), overWords(200)], [
+    'its drawing never ran over its frame time in about the last hour',
+    'its drawing ran over its frame time once in about the last hour',
+    'its drawing ran over its frame time 200 times in about the last hour',
+  ]);
   assert.deepEqual([shareWords(0, 0), shareWords(1, 3), shareWords(1, 2000), shareWords(45, 100)], ['0%', '33%', 'under 0.1%', '45%']);
   const slow = { ...porch, frames: { ...porch.frames!, late_hour: 900, sent_hour: 4000 } };
-  const h = { ...HEALTH, controllers: [slow], needs: [{ kind: 'late_frames' as const, tile: 'frames' as const, controller: 'porch', text: 'Porch\'s frames are late' }] };
+  const h = { ...HEALTH, controllers: [slow], needs: [{ kind: 'late_frames' as const, tile: 'frames' as const, controller: 'porch', text: 'Porch\'s sends are slow' }] };
   const card = needCard(h.needs[0]!, h, SITE, NOW);
-  assert.deepEqual([card.title, card.detail, card.to], ['Porch\'s frames are late', '900 late, 23% of 4,000 sent · more than is normal · about the last hour', 'workshop/health/frames?row=porch']);
+  // The hour's history, not a reading of now (review 1, N1).
+  assert.deepEqual([card.title, card.detail, card.to], ['Porch\'s sends are slow', '900 slow sends, 23% of 4,000 sent in about the last hour · it clears as that hour passes', 'workshop/health/frames?row=porch']);
   assert.equal(detail('frames', h, SITE, NOW).rows[0]!.value?.held, true, 'its row is marked as the need');
 });
 
@@ -237,4 +244,21 @@ test("FX3a, WS19: a condition's strips are rows in the house's order, grouped by
   const many = stripList(Array.from({ length: STRIP_LIST_PLAIN + 3 }, (_, i) => 19 - i), site);
   assert.deepEqual(many.map((g) => [g.name, g.items.length]), [['Place A', 5], ['Place B', 10]], 'long: grouped by place, places in the house\'s order');
   assert.deepEqual(many[0]!.items.map((x) => x.name), ['Strip 5', 'Strip 6', 'Strip 7', 'Strip 8', 'Strip 9']);
+});
+
+// FX3a review 1, M3: what Frames says in three cases its counters see differently, each with the figures the sender's and
+// the ticker's own tests give for it (ddp's TestWhatASlowSendDoesNotCount, clock's TestALongOverrunIsOneTime).
+test('FX3a review 1, M3: a worker or a producer stalled is no slow send, and the screen says what that does not mean; a long overrun is one time', () => {
+  const quiet = { ...porch, frames: { ...porch.frames!, late: 0, late_hour: 0, sent_hour: 4000 } };
+  const h = { ...HEALTH, controllers: [quiet], needs: [], frames: { ...HEALTH.frames, late_hour: 0 } };
+  const row = detail('frames', h, SITE, NOW).rows[0]!;
+  // A worker held 150 ms before its send, or frames given 150 ms apart to an uncapped controller: no slow send ...
+  assert.equal(row.value?.text, '20 a second · no slow sends');
+  // ... and the help under it says that is not "no stutter".
+  const help = row.lines.find((l) => l.help)?.value ?? '';
+  for (const part of ['Only the sending is timed', 'A frame waiting to be sent', 'a frame drawn late', 'none does not mean the lights never stuttered']) assert.ok(help.includes(part), part);
+  // The house's drawing over by ten frame times: one overrun, said as one time, never as ten frames or as normal.
+  const over = detail('frames', { ...h, frames: { ...h.frames, late_hour: 1 } }, SITE, NOW).last?.text ?? '';
+  assert.match(over, /ran over its frame time once in about the last hour$/);
+  assert.ok(!/normal|skipped/.test(over), over);
 });

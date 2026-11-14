@@ -981,8 +981,10 @@ type Need struct {
 	// answering), "at_limit" (a supply is holding its lights back),
 	// "light_out" (calibration recorded lights as out), "settings" (a
 	// controller's settings are not what Glowstack needs) or "late_frames"
-	// (more of a controller's frames over the window were late than the
-	// health model's threshold allows: FX3a, WS2).
+	// (more than DefaultLateNeed of the frames sent to a controller over
+	// the window were slow sends: FX3a, WS2). That one is the hour's
+	// history, not a reading of now: it clears as the hour passes (review
+	// 1, N1).
 	Kind string `json:"kind" ts:"'not_answering' | 'at_limit' | 'light_out' | 'settings' | 'late_frames'"`
 	// Tile is the detail it opens, with its row open: "controllers",
 	// "power", "strips" or "frames".
@@ -1054,9 +1056,11 @@ type ControllerHealth struct {
 	Strips  []int `json:"strips"`
 	Working int   `json:"working"`
 	// Lit is how many of its strips Glowstack sends a light lit now, after
-	// the dimmers and the power limit, from the newest sample of what is
-	// sent (the one source of a strip's "None of its lights is lit");
-	// null while no sample is known (FX3a, WS1).
+	// the dimmers and the power limit: lit in some sample of the house at
+	// its version now, the samples and the rule a strip's card reads
+	// (claim.Window.LitAt). Null when that is not known: no sample since
+	// the house last changed, or sampling stopped (FX3a, WS1; review 1,
+	// M4).
 	Lit *int `json:"lit"`
 	// Power is its supply against its limit now; null while it is not
 	// answering (Last has the figures then) or nothing is known.
@@ -1115,11 +1119,13 @@ type ControllerFrames struct {
 	// Dropped are frames replaced by a newer one before they were sent,
 	// since the start.
 	Dropped uint64 `json:"dropped"`
-	// Late are frames whose send outlasted its frame period (ddp.Stats.Late:
-	// it was fed slower than it takes frames), since the start, and in the
-	// window (the hour's finished minutes, up to 60, and the minute under
-	// way). SentHour are the frames sent to it in that window, the share's
-	// whole (FX3a, WS2).
+	// Late are its slow sends (ddp.Stats.Late): frames whose send took
+	// longer than its frame period, timed from the send's start, since the
+	// start of Glowstack, and LateHour in the window (windowStart: the last
+	// 60 whole minutes and the minute under way, each minute aged by its
+	// start). SentHour are the frames sent to it in that window, the
+	// share's whole (FX3a, WS2; review 1, M3, M5). A frame waiting to be
+	// sent, a frame drawn late, or a receiver slow to show it is not in it.
 	Late     uint64 `json:"late"`
 	LateHour uint64 `json:"late_hour"`
 	SentHour uint64 `json:"sent_hour"`
@@ -1146,15 +1152,17 @@ type ConditionStrips struct {
 	StripGroup
 }
 
-// HouseFrames is the frame loop: its rate and the frames that came late.
+// HouseFrames is the frame loop: its rate and how often its drawing ran
+// over its frame time.
 type HouseFrames struct {
 	// FPS is the measured rate, Target the one asked for.
 	FPS    float64 `json:"fps"`
 	Target float64 `json:"target"`
-	// LateHour are the frames the loop skipped (one came late, so the next
-	// was not drawn) in the window; Late since the start. DrawnHour are the
-	// frames it drew in that window, the share's whole (FX3a, WS2). Never
-	// a total of the controllers' late frames.
+	// LateHour are the times the loop's drawing ran over its frame time
+	// in the window (clock.Ticker.Late: one long overrun is one, however
+	// many frame times it lost), Late since the start. DrawnHour are the
+	// frames it drew in that window (FX3a, WS2; review 1, M3). Never a
+	// total of the controllers' slow sends.
 	LateHour  uint64 `json:"late_hour"`
 	Late      uint64 `json:"late"`
 	DrawnHour uint64 `json:"drawn_hour"`

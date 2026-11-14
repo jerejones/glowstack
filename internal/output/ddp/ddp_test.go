@@ -416,3 +416,46 @@ func TestLateFrames(t *testing.T) {
 		})
 	}
 }
+
+// TestWhatASlowSendDoesNotCount (FX3a review 1, M3): a slow send times
+// the send alone, from its start. A worker held 150 ms after a frame was
+// handed to it and before it takes it (Taking), or frames given 150 ms
+// apart to an uncapped controller (the drawing slowed), are delays the
+// controller sees, and no slow send: what Health says of none (that it
+// does not mean no stutter) rests on this. Nothing waits on the clock.
+func TestWhatASlowSendDoesNotCount(t *testing.T) {
+	t.Run("a worker held before its send", func(t *testing.T) {
+		ctx := t.Context()
+		d, addr := fake(t, ctx, fakewled.Config{Name: "held", Pixels: 10})
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		s := ddp.New([]ddp.Target{{ID: "held", Addr: addr, MaxFPS: 40}}, ddp.Options{Clock: clk})
+		t.Cleanup(func() { _ = s.Close() })
+		var once sync.Once
+		f := func(id string) { once.Do(func() { clk.Advance(150 * time.Millisecond) }) }
+		s.Taking.Store(&f)
+		fr := solid("held", 10, 1)
+		sendAll(t, s, []output.Frame{fr})
+		waitFor(t, d, fr.Data)
+		s.Close()
+		if st := s.Stats()[0]; st.Frames != 1 || st.Late != 0 {
+			t.Errorf("want 1 sent, none slow; got %+v", st)
+		}
+	})
+	t.Run("frames given slowly to an uncapped controller", func(t *testing.T) {
+		ctx := t.Context()
+		d, addr := fake(t, ctx, fakewled.Config{Name: "fed", Pixels: 10})
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		s := ddp.New([]ddp.Target{{ID: "fed", Addr: addr}}, ddp.Options{Clock: clk})
+		t.Cleanup(func() { _ = s.Close() })
+		for i := range 3 {
+			fr := solid("fed", 10, byte(i+1))
+			sendAll(t, s, []output.Frame{fr})
+			waitFor(t, d, fr.Data)
+			clk.Advance(150 * time.Millisecond)
+		}
+		s.Close()
+		if st := s.Stats()[0]; st.Frames != 3 || st.Late != 0 {
+			t.Errorf("want 3 sent, none slow; got %+v", st)
+		}
+	})
+}

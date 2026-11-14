@@ -145,8 +145,8 @@ export interface FramesTile {
 }
 
 /**
- * framesTile is the Frames tile (FX3a, WS2): the house's rate, and the controllers' late frames over the window with
- * their share of what was sent and whether it matters (a need of the server's), never the house's skipped frames.
+ * framesTile is the Frames tile (FX3a, WS2): the house's rate, and the controllers' slow sends over the window with their
+ * share of what was sent (review 1, M3), never the house's own figure.
  */
 export function framesTile(h: Health): FramesTile {
   let late = 0;
@@ -156,7 +156,7 @@ export function framesTile(h: Health): FramesTile {
     sent += c.frames?.sent_hour ?? 0;
   }
   const many = h.needs.some((x) => x.kind === 'late_frames');
-  return { fps: h.frames.fps, hour: h.frames.hour, line: `Last hour · ${lateWords(late, sent, many).replace(/^None/, 'none')}` };
+  return { fps: h.frames.fps, hour: h.frames.hour, line: `Last hour · ${slowWords(late, sent, many).replace(/^No/, 'no')}` };
 }
 
 export interface PowerTile {
@@ -271,8 +271,9 @@ export function needCard(need: Need, h: Health, site: Site | null, now: number):
       detail = c?.problems.length ? c.problems.join(' · ') : 'Its last check found settings Glowstack does not expect';
       break;
     case 'late_frames':
-      // What, how much, where (FX3a, WS2): its late share over the window, and it opens Frames on its row.
-      detail = c?.frames ? `${lateWords(c.frames.late_hour, c.frames.sent_hour, true)} · about the last hour` : 'Its frames are late';
+      // What, how much, where (FX3a, WS2): its slow sends over the window, and it opens Frames on its row. It is the
+      // hour's history, not a reading of now: it clears as that hour passes (review 1, M3, N1).
+      detail = c?.frames ? `${slowWords(c.frames.late_hour, c.frames.sent_hour, false)} in about the last hour · it clears as that hour passes` : 'Its sends took longer than its frame time';
       break;
   }
   return { title: need.text, detail, to: rowFor(need.tile, row), kind: need.kind };
@@ -300,8 +301,9 @@ export function stateLine(c: ControllerHealth, now: number): string {
       break;
     }
     case 'idle':
-      // Answering, and sent nothing lit; "idle" alone while what it is sent is not known yet (decision 20).
-      parts.push(c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
+      // Answering, and sent nothing lit; while what it is sent lit is not known (no sample since the house changed, or
+      // sampling stopped: lit is null), it says so (decision 20; FX3a review 1, M4).
+      parts.push(c.working > 0 && c.lit === null ? 'Answering, what it is sent is not measured yet' : c.lit === 0 && c.working > 0 ? 'Answering, nothing lit' : 'Answering, idle');
       if (c.strips.length === 0) parts.push('no strips connected');
       else if (c.working === 0) parts.push('no strip of its own lights yet');
       break;
@@ -458,14 +460,11 @@ export interface Detail {
   last: { text: string; to: string | null } | null;
 }
 
-/** The one window every late and skipped figure is counted over, named once where they are read (FX3a, WS2). */
-export const LATE_WINDOW = 'About the last hour: the last 60 whole minutes (fewer since a start) and the minute under way.';
-
-/** What a controller's late frame is (FX3a, WS2, WS25): help text under its row, in the owner's words. */
-export const LATE_MEANS = 'A frame is late when sending it took longer than this controller takes between frames, so it was fed slower than it can show them. Glowstack counts it as it sends.';
-
-/** What the house's skipped frame is (FX3a, WS2, WS23): a frame Glowstack drew too late to keep its rate, not a count of the controllers'. */
-export const SKIPPED_MEANS = 'A frame is skipped when Glowstack could not draw it in time to keep its rate. It is the house’s count, not a total of the controllers’ late frames.';
+/**
+ * What a controller's slow send is (FX3a, WS2, WS25; review 1, M3): help text under its row, in the owner's words, saying
+ * what the count measures and what it does not see, so that none is never read as "no stutter".
+ */
+export const SLOW_MEANS = 'A slow send is a frame that took Glowstack longer to send than this controller’s frame time: the gap its max_fps asks for or, with no cap, the time between the frames it is given. Only the sending is timed. A frame waiting to be sent, a frame drawn late, or a controller slow to show what it gets is not counted here, so none does not mean the lights never stuttered.';
 
 /** shareWords is a part of a whole in words: "0.4%", "under 0.1%", "12%". */
 export function shareWords(part: number, whole: number): string {
@@ -476,13 +475,21 @@ export function shareWords(part: number, whole: number): string {
 }
 
 /**
- * lateWords is a count over the window with its share of what was in it, and a word for whether it matters (FX3a, WS2):
- * "None late"; "3 late, 0.1% of 2,400 sent · normal"; "800 late, 12% of 6,500 sent · more than is normal". many is
- * whether the server made a need of it (the threshold is the server's, never the screen's). verb says what it is a share of.
+ * slowWords is a controller's slow sends over the window with their share of what was sent (FX3a, WS2; review 1, M3):
+ * "No slow sends"; "3 slow sends, under 0.1% of 2,400 sent"; with need (the server made a need of it: the threshold is
+ * the server's, never the screen's), "· enough to be a need". It says no verdict where no rule makes one.
  */
-export function lateWords(late: number, of: number, many: boolean, what: { late: string; of: string } = { late: 'late', of: 'sent' }): string {
-  if (late === 0) return `None ${what.late}`;
-  return `${n(late)} ${what.late}, ${shareWords(late, of)} of ${n(of)} ${what.of} · ${many ? 'more than is normal' : 'normal'}`;
+export function slowWords(slow: number, of: number, need: boolean): string {
+  if (slow === 0) return 'No slow sends';
+  return `${plural(slow, 'slow send', 'slow sends')}, ${shareWords(slow, of)} of ${n(of)} sent${need ? ' · enough to be a need' : ''}`;
+}
+
+/**
+ * overWords is the house's own figure over the window (FX3a, WS23; review 1, M3): how many times its drawing ran over its
+ * frame time. It is a count of times, not of frames lost (one long overrun is one), and has no rule, so no verdict.
+ */
+export function overWords(times: number): string {
+  return times === 0 ? 'its drawing never ran over its frame time in about the last hour' : `its drawing ran over its frame time ${times === 1 ? 'once' : `${n(times)} times`} in about the last hour`;
 }
 
 export function detail(tile: Tile, h: Health, site: Site | null, now: number): Detail {
@@ -504,13 +511,13 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       const needy = new Set(h.needs.filter((x) => x.kind === 'late_frames').map((x) => x.controller));
       const rows = sent.map((c): Row => ({
         id: c.id, name: c.name, state: c.state, line: stateLine(c, now),
-        // Closed, as the design's table has it: frames a second, and its late frames over the window (FX3a, WS2).
-        value: { text: `${n(c.frames!.fps)} a second · ${c.frames!.late_hour === 0 ? 'none late' : `${n(c.frames!.late_hour)} late`}`, held: needy.has(c.id), then: false },
+        // Closed, as the design's table has it: frames a second, and its slow sends over the window (FX3a, WS2; M3).
+        value: { text: `${n(c.frames!.fps)} a second · ${c.frames!.late_hour === 0 ? 'no slow sends' : plural(c.frames!.late_hour, 'slow send', 'slow sends')}`, held: needy.has(c.id), then: false },
         lines: [
           // WS23: what a controller's rate is, against the most it takes.
           { label: 'Sent', value: `${n(c.frames!.fps)} frames a second${c.frames!.max > 0 ? `, of the ${n(c.frames!.max)} it takes at most` : ''}` },
-          { label: 'Late, about the last hour', value: lateWords(c.frames!.late_hour, c.frames!.sent_hour, needy.has(c.id)) },
-          { label: 'Late means', value: LATE_MEANS, help: true },
+          { label: 'Slow sends, about the last hour', value: slowWords(c.frames!.late_hour, c.frames!.sent_hour, needy.has(c.id)) },
+          { label: 'Slow sends mean', value: SLOW_MEANS, help: true },
           { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
         ],
         controller: c,
@@ -519,8 +526,8 @@ export function detail(tile: Tile, h: Health, site: Site | null, now: number): D
       return {
         tile, figure: `${n(t.fps)}`, word: 'a second', key: STATE_ORDER.filter((s) => sent.some((c) => c.state === s)), rows,
         // The house's own figures, named apart from the controllers' (WS2, WS23): the frames Glowstack draws a second against
-        // the rate asked for, and the frames it skipped, with their share; never a total of the rows above.
-        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} frames a second for the whole house · ${lateWords(h.frames.late_hour, h.frames.drawn_hour, false, { late: 'skipped', of: 'drawn' }).replace(/^None/, 'none')}`, to: null },
+        // the rate asked for, and how often its drawing ran over its frame time (review 1, M3); never a total of the rows.
+        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `Glowstack draws ${n(h.frames.fps)} of ${n(h.frames.target)} frames a second for the whole house · ${overWords(h.frames.late_hour)}`, to: null },
       };
     }
     case 'power': {

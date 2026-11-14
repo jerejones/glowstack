@@ -195,6 +195,10 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 	path := u.pathNow(g)
 	paths = path.at(paths)
 	rec := u.measured.Window(g.view.Gen).Strip(path.ver, in.lights)
+	if !u.health.Sampling() {
+		// Sampling stopped: what the lights are sent is not known, as Health says (FX3a review 1, M4).
+		rec = claim.Window(nil).Strip(path.ver, in.lights)
+	}
 	measured := rec.OK()
 	tops := map[int]int{}
 	onLook := func(i int, p int32) (int, bool) { return slices.BinarySearch(paths[i].lights, p) }

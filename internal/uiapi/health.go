@@ -17,6 +17,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/output"
+	"github.com/jerejones/glowstack/internal/uiapi/claim"
 )
 
 // The health model (slice E5, decisions E5.1 to E5.6 in
@@ -131,12 +132,20 @@ type healthModel struct {
 	lateNeed    float64
 	lateNeedMin uint64
 	drawn       uint64 // the loop's frame count at the last sample
-	minDrawn    uint64
-	minutes     []MinuteFrames
-	minute      time.Time // start of the minute being counted
-	minLate     uint64
-	minFPS      float64
-	minCount    int
+	// newest is the newest sample of what is sent (the claim store's);
+	// litFrom is the one seen last, and litSeen when it was first seen,
+	// by every sample and every read. A newest sample unchanged for longer
+	// than litStale means sampling has stopped, and what is lit is not
+	// known (FX3a review 1, M4).
+	newest   func() *claim.Snap
+	litFrom  *claim.Snap
+	litSeen  time.Time
+	minDrawn uint64
+	minutes  []MinuteFrames
+	minute   time.Time // start of the minute being counted
+	minLate  uint64
+	minFPS   float64
+	minCount int
 }
 
 // DefaultLateNeed is the share of a controller's frames over the window
@@ -146,6 +155,12 @@ type healthModel struct {
 // 30 and 40 a second, 1,200 to 4,680 lights, none in ten seconds of each),
 // so a fiftieth is a controller fed persistently slower than it can show.
 const DefaultLateNeed = 0.02
+
+// litStale is how long the newest sample of what is sent may stay the
+// newest before Health says what is lit is not known: ten of the hub's
+// asks for a sample (rereadEvery), so a frame loop that stopped, or a
+// sampler that did, is not read as now (FX3a review 1, M4).
+const litStale = 10 * rereadEvery
 
 // DefaultLateNeedMin is how many frames must have been sent in the window
 // before its share is judged: about ten seconds at 20 a second.
@@ -290,6 +305,26 @@ func (m *healthModel) sample() {
 		fh.prune(now)
 	}
 	m.at, m.late = now, late
+	m.sampling(now)
+}
+
+// sampling reports whether what is sent is being sampled: the newest
+// sample changed within litStale of now (M4). Under m.mu.
+func (m *healthModel) sampling(now time.Time) bool {
+	if m.newest == nil {
+		return false
+	}
+	if n := m.newest(); n != m.litFrom {
+		m.litFrom, m.litSeen = n, now
+	}
+	return m.litFrom != nil && now.Sub(m.litSeen) <= litStale
+}
+
+// Sampling is sampling, for a reading outside the model (a strip's claim).
+func (m *healthModel) Sampling() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sampling(m.now())
 }
 
 // keepLast takes a controller's last good figures when a check has just
@@ -328,8 +363,7 @@ func (m *healthModel) lateMatters(f *ControllerFrames) bool {
 }
 
 // litStrips is how many of strips (indexes in the site document) have a
-// light sent lit in lit, the newest sample's reading; nil when lit is
-// (no sample: not known). A strip not wired yet has no light of its own
+// light sent lit in lit (Window.LitAt); nil when lit is (not known). A strip not wired yet has no light of its own
 // that can be lit and is not counted (FX3a, WS1).
 func litStrips(site *Site, strips []int, lit []bool) *int {
 	if lit == nil {
@@ -359,11 +393,16 @@ func (u *ui) healthTopic() Health {
 	checks := healthOf(u.app)
 	power := powerOf(u.app)
 	now := m.now()
-	// What Glowstack sends lit now, light by light (FX3a, WS1): the newest sample, the source of every "lit" a screen says.
-	litNow := u.measured.Window(g.view.Gen).LitNow()
+	// What Glowstack sends lit now, light by light (FX3a, WS1): the samples of the house at its version now, over the
+	// window a strip's card reads (review 1, M4). Not known (nil) with no sample at this version, or with sampling stopped.
+	win := u.measured.Window(g.view.Gen)
+	litNow := win.LitAt(u.app.HouseVersion())
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.sampling(now) {
+		litNow = nil
+	}
 	out := Health{Needs: []Need{}, Controllers: []ControllerHealth{}, Unassigned: StripGroup{Strips: []int{}}, Strips: []ConditionStrips{}}
 	for _, c := range site.Controllers {
 		if c.Unassigned {
@@ -462,7 +501,7 @@ func (u *ui) healthTopic() Health {
 	for _, ch := range out.Controllers {
 		if m.lateMatters(ch.Frames) {
 			out.Needs = append(out.Needs, Need{Kind: "late_frames", Tile: "frames", Controller: ch.ID,
-				Text: ch.Name + "'s frames are late"})
+				Text: ch.Name + "'s sends are slow"})
 		}
 	}
 	for _, ch := range out.Controllers {

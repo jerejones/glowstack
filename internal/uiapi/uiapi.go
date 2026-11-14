@@ -128,6 +128,7 @@ func Mount(opts Options) httpserver.Mount {
 		u.power = newPowerSampler(a, func() { u.hub.mark(topicPower, topicHouse) })
 		u.power.measures = &u.measured
 		u.health = newHealthModel(a)
+		u.health.newest = func() *claim.Snap { return u.measured.Latest(a.Current().Gen) }
 		// Each controller's last good figures are kept when a round of checks ends, too (T-power).
 		if rw, ok := a.Sink().(output.RoundWatcher); ok {
 			rw.OnRound(u.health.roundDone)

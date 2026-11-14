@@ -706,10 +706,17 @@ func TestAControllerIsLightingOnlyWhileALightOfItIsSentLit(t *testing.T) {
 	r, f := healthRig(t, data)
 	r.waitHealth("checked every started fake", checked)
 	sc := r.screen("Desk")
+	// A sample of the house as it is now, never the clock. Lit is not known while the house's version has no sample (a
+	// look taken off changes it again when its fade ends: FX3a review 1, M4), so the read is taken again until it has.
 	read := func(what string) Health {
 		t.Helper()
-		r.measured(1) // a sample of the house as it is now; never the clock
-		return r.health()
+		for {
+			r.measured(1)
+			h := r.health()
+			if !slices.ContainsFunc(h.Controllers, func(c ControllerHealth) bool { return c.Sending && c.Lit == nil }) {
+				return h
+			}
+		}
 	}
 	states := func(h Health) map[string]string {
 		out := map[string]string{}
@@ -911,5 +918,61 @@ func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
 	h := u.healthTopic()
 	if f := h.controller(t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
 		t.Errorf("two hours on: porch's frames %+v, need %v; want none counted and no need", f, need(h))
+	}
+}
+
+// FX3a review 1, M4: a controller's lit strips are read from the samples
+// of the house at its version now, and are not known without one. On a
+// manual clock nothing is sampled but where the test asks (measureNow):
+// one look on the porch's rail is lit; taken off, before the next sample,
+// what is lit is not known (never the old version's light as now); a
+// sample of the dark house says none; and with no new sample for longer
+// than litStale (sampling stopped), not known again, on the strip's card
+// as in Health.
+func TestAControllersLitStripsAreOfTheHouseNowOrNotKnown(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{site: "fictional-large", quiet: true, clock: clk})
+	u := r.uiOf()
+	lit := func() *int {
+		t.Helper()
+		for _, c := range u.healthTopic().Controllers {
+			if c.ID == "porch" {
+				return c.Lit
+			}
+		}
+		t.Fatal("no porch")
+		return nil
+	}
+	say := func(p *int) string {
+		if p == nil {
+			return "not known"
+		}
+		return strconv.Itoa(*p)
+	}
+	card := func() string { // what the strip's card reads (why), of the strip in the porch's rail
+		w, ok := u.whyStrip(u.gens.get(r.a), "porch-rail-west")
+		if !ok {
+			t.Fatal("no porch-rail-west")
+		}
+		return w.Shows
+	}
+	r.clear()
+	r.push("porch-rail", "#ff0000")
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got == 0 || card() != "all" {
+		t.Fatalf("a look on the porch's rail: lit %s, the strip's card %q", say(got), card())
+	}
+	r.clear()
+	if got := lit(); got != nil {
+		t.Errorf("the look taken off, before a sample: lit %s, want not known", say(got))
+	}
+	measureNow(t, r.a, u)
+	if got := lit(); got == nil || *got != 0 {
+		t.Errorf("a sample of the dark house: lit %s, want 0", say(got))
+	}
+	clk.Advance(litStale + time.Second) // no frame is drawn, so no sample is taken
+	if got := lit(); got != nil || card() != "unknown" {
+		t.Errorf("no sample for %v: lit %s, the strip's card %q; want both not known", litStale+time.Second, say(got), card())
 	}
 }
