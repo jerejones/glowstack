@@ -83,8 +83,8 @@ export interface SwipeTouch {
   move(id: number, x: number, y: number): boolean;
   /** It lifted at x on a card width wide. */
   lift(id: number, x: number, width: number): void;
-  /** The system cancelled it. */
-  cancel(): void;
+  /** The system cancelled pointer id. */
+  cancel(id: number): void;
   /** The owner abandoned it (its send's 'cancel': a blur, the link lost or inert, the card gone): forget it. */
   drop(): void;
   /** The card may not act now (useGated's inert). */
@@ -92,7 +92,12 @@ export interface SwipeTouch {
 }
 
 /**
- * createSwipeTouch connects the rule to the swipe's owner (decision 27; WP7 review 3, M2). A touch that
+ * createSwipeTouch connects the rule to the swipe's owner (decision 27; WP7 review 3, M2). The touch's
+ * pointer is the guard's from its pointerdown (holds, useGated; decision 27's addendum): asked on every
+ * event, a pointer the guard no longer holds is over (a blur, a system cancel, the card inert), and the
+ * touch is forgotten and abandoned at the owner before anything else is done with it. The touch keeps its
+ * pointer's identity (WP7 review 4, N1): another pointer's down, move, lift or cancel takes nothing from
+ * it, neither ending nor completing it. A touch that
  * may become a swipe is the owner's from the moment it goes down, before it has gone left far enough to
  * be one: the owner's gesture is under way (release-only, nothing sent) from touch-down. So every
  * ending the owner hears (the window blurred, a system cancel, the link lost or the card inert, the
@@ -103,18 +108,32 @@ export interface SwipeTouch {
  *
  * show is how far the card is drawn to the left (0 or less).
  */
-export function createSwipeTouch(owner: SwipeOwner, show: (dx: number) => void): SwipeTouch {
+export function createSwipeTouch(owner: SwipeOwner, show: (dx: number) => void, holds: (pointerId: number) => boolean): SwipeTouch {
   let s: Swipe = null;
   const forget = () => {
     s = null;
     show(0);
   };
+  /** alive: the touch's pointer is still the guard's; if not, it is over: forgotten, and abandoned at the owner. */
+  const alive = () => {
+    if (s && !holds(s.id)) {
+      forget();
+      owner.cancel();
+    }
+    return s !== null;
+  };
   return {
     down(d) {
+      // The same pointer down again: it lifted where the card did not see, so that touch is over (the owner
+      // takes this touch as its gesture: its pointer is this one).
+      if (s && s.id === d.id) forget();
+      if (alive()) return; // a second pointer while the first is the card's: the first keeps it
       s = down(d);
+      if (s && !holds(s.id)) s = null; // no permit: no touch at all
       if (s) owner.move(false); // under the owner from touch-down: nothing is sent until the lift
     },
     move(id, x, y) {
+      if (!alive() || s?.id !== id) return false; // over, or another pointer's
       const was = s;
       const m = move(s, id, x, y);
       s = m.swipe;
@@ -129,12 +148,14 @@ export function createSwipeTouch(owner: SwipeOwner, show: (dx: number) => void):
       return m.began;
     },
     lift(id, x, width) {
+      if (!alive() || s?.id !== id) return; // over, or another pointer's lift: it takes nothing from this touch
       const away = lift(s, id, x, width);
       forget();
       // Only a touch still the owner's ends: one it dropped is over, and its lift does nothing.
       if (owner.active) owner.end(away);
     },
-    cancel() {
+    cancel(id) {
+      if (s?.id !== id) return; // another pointer's
       forget();
       owner.cancel();
     },

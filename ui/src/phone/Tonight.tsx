@@ -119,7 +119,9 @@ export interface Acts {
  */
 function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const { inert, report, guard } = useGated({ changesLights: true });
+  const { inert, report, holds, guard } = useGated({ changesLights: true });
+  const holdsRef = useRef(holds);
+  holdsRef.current = holds;
   // The swipe is a gesture under the one owner (decision 27; WP6 review 4, R4-M1; WP7 review 3, M2),
   // release-only: it shows the card drawn aside and sends nothing until the finger lifts past the
   // threshold. A touch that may become a swipe is the owner's from touch-down (swipe.ts's
@@ -148,6 +150,7 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
       cancel: () => owner.current.cancel(),
     },
     setDx,
+    (id) => holdsRef.current(id),
   );
   // Inert while a touch is under way: it is over, and nothing comes of it.
   useEffect(() => {
@@ -169,7 +172,7 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
         onPointerUp={(e: PointerEvent<HTMLElement>) => {
           touch.current?.lift(e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
         }}
-        onPointerCancel={() => touch.current?.cancel()}
+        onPointerCancel={(e: PointerEvent<HTMLElement>) => touch.current?.cancel(e.pointerId)}
       >
         {dx < 0 && (
           <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">

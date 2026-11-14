@@ -42,12 +42,13 @@ export function useHeldValue<T>(server: T, opts: HeldOptions<T> = {}): HeldValue
 
   // A pointer or key going down anywhere: a new gesture may begin.
   useEffect(() => {
-    const down = () => gesture.down();
+    const down = (e: PointerEvent) => gesture.down(e.pointerId);
+    const key = () => gesture.down();
     document.addEventListener('pointerdown', down, true);
-    document.addEventListener('keydown', down, true);
+    document.addEventListener('keydown', key, true);
     return () => {
       document.removeEventListener('pointerdown', down, true);
-      document.removeEventListener('keydown', down, true);
+      document.removeEventListener('keydown', key, true);
     };
   }, [gesture]);
 
@@ -61,7 +62,7 @@ export function useHeldValue<T>(server: T, opts: HeldOptions<T> = {}): HeldValue
   const active = gesture.active;
   useEffect(() => {
     if (!active) return;
-    return watchEnds({ doc: document, win: window, later: (fn) => setTimeout(fn, 0), pointer: o.current.pointer !== false }, gesture.lapse);
+    return watchEnds({ doc: document, win: window, later: (fn) => setTimeout(fn, 0), pointer: o.current.pointer !== false, id: () => gesture.pointerId }, gesture.lapse);
   }, [active, gesture]);
 
   // unmount

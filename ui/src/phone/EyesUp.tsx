@@ -151,9 +151,24 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
     if (!live) grip.current = null;
   }, [live]);
 
-  const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
+  /**
+   * The grip's pointer is the guard's from its pointerdown (decision 27's addendum; WP8 review 3, M1): asked
+   * on every event, one the guard no longer holds (the window blurred, the system cancelled it, the surface
+   * inert) is over, before its axis was decided as much as after: the grip is cleared and both values are
+   * cancelled, and nothing of that pointer is sent.
+   */
+  const over = () => {
     const g = grip.current;
-    if (!g || e.pointerId !== g.pointer) return;
+    if (!g || gate.holds(g.pointer)) return;
+    grip.current = null;
+    hb.cancel();
+    hr.cancel();
+  };
+
+  const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
+    over();
+    const g = grip.current;
+    if (!g || e.pointerId !== g.pointer) return; // none, or another pointer's: it takes nothing from this grip
     const dx = e.clientX - g.x;
     const dy = e.clientY - g.y;
     if (!g.axis) {
@@ -177,7 +192,14 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
     onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
       // Only the surface's own: a dialog's touches reach it through React's tree from elsewhere in the page.
       if (!own(e)) return;
-      if (!live || grip.current || e.button > 0) return;
+      over();
+      // The same pointer down again: it lifted where the surface did not see, so that grip is over.
+      if (grip.current?.pointer === e.pointerId) {
+        grip.current = null;
+        hb.cancel();
+        hr.cancel();
+      }
+      if (!live || grip.current || e.button > 0 || !gate.holds(e.pointerId)) return;
       // Anywhere, the arrows included: nothing needs aiming. A press on an arrow that moves is a drag.
       dragged.current = false;
       const r = e.currentTarget.getBoundingClientRect();

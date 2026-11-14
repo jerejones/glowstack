@@ -83,7 +83,7 @@ interface StripProps extends Gated {
 }
 
 export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, onChangeCancel, demo, ...gate }: StripProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason, report, holds, guard } = useGated(gate);
   const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
   const sum = widths ? total(bands) : n;
@@ -116,6 +116,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   // finger that starts up or down scrolls (usePointerDrag).
   const strip = usePointerDrag({
     disabled: isDisabled,
+    holds,
     onTap: (p) => {
       const i = bandAt(p.x);
       if (i === chosen) report(onOpen)(i);
@@ -170,6 +171,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   // A handle moves the edge on its side of the chosen band, by whole lights.
   const handle = (side: 'left' | 'right') => ({
     disabled: isDisabled,
+    holds,
     onStart: (_p: Point, from: Point) => {
       start.current = chosen === null ? null : { bands: [...bands], x: from.x, i: chosen };
     },

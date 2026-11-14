@@ -1317,6 +1317,45 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       assert.match(await page.locator('[data-practice]').first().innerText(), /Practice mode: the real lights are not connected/);
 
+      // A touch on the sentence's brightness grip that the window's blur ends before the slider has decided
+      // anything (decision 27's addendum; WP8 review 3, M1): its lift is no tap, and nothing is sent. The blur
+      // comes in the same task as the pointerdown, before React has run anything for it, and, again, in the
+      // next task. Then a fresh tap is sent, and it is the only change (the check that the pointer reached the
+      // grip at all). The rule is the guard's (kit/gestures.ts); the unit table is kit/candidates.test.ts.
+      const changes = [];
+      const onChange = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && changes.push(JSON.parse(r.postData()).settings?.brightness);
+      page.on('request', onChange);
+      const touchGrip = (id, at, blur) => page.evaluate(([id, at, blur]) => {
+        const input = document.querySelector('[data-part="bright"] input[type=range]');
+        const grip = input.parentElement;
+        const r = input.getBoundingClientRect();
+        const ev = (type) => new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 });
+        grip.dispatchEvent(ev('pointerdown'));
+        const lift = () => grip.dispatchEvent(ev('pointerup'));
+        if (blur === 'same') {
+          window.dispatchEvent(new Event('blur'));
+          lift();
+          return null;
+        }
+        if (blur === 'next') {
+          return new Promise((ok) => setTimeout(() => {
+            window.dispatchEvent(new Event('blur'));
+            setTimeout(() => {
+              lift();
+              ok(null);
+            }, 0);
+          }, 0));
+        }
+        lift();
+        return null;
+      }, [id, at, blur]);
+      await touchGrip(31, 0.42, 'same');
+      await touchGrip(32, 0.42, 'next');
+      await answered(() => touchGrip(33, 0.7, null));
+      page.off('request', onChange);
+      assert.equal(changes.length, 1, `only the fresh tap is sent: ${JSON.stringify(changes)}`);
+      assert.ok(changes[0] > 0.6, `and it is the tap's value: ${changes[0]}`);
+
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
       // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is
       // compared with a clock, and no two answers are: each Until then is the server's next 23:30 as it answers, which

@@ -50,7 +50,7 @@ export function angleAt(dx: number, dy: number): number {
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
 export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero, demo, ...gate }: DialProps) {
-  const { isDisabled, reason, why, report, guard } = useGated(gate);
+  const { isDisabled, reason, why, report, holds, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const face = useRef<HTMLDivElement>(null);
@@ -71,6 +71,7 @@ export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero
   // that starts sideways, or a mouse, turns it as it goes.
   const drag = usePointerDrag({
     disabled: isDisabled,
+    holds,
     onStart: (p) => {
       setDragging(true);
       report(onChange)(at(p));

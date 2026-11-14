@@ -63,7 +63,7 @@ const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264, demo, ...gate }: WheelProps) {
-  const { isDisabled, reason, report, guard } = useGated(gate);
+  const { isDisabled, reason, report, holds, guard } = useGated(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -119,6 +119,7 @@ export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264
   // it; a finger that starts sideways, or a mouse, drags the thumb.
   const drag = usePointerDrag({
     disabled: isDisabled,
+    holds,
     onStart: (p) => {
       setDragging(true);
       set(at(p), false);

@@ -33,6 +33,13 @@
 //
 // A refusal comes after its gesture has ended, so there is nothing left
 // to clear; the control already shows the server's value.
+//
+// Before a gesture's first value (a touch the slider has not decided, a
+// drag in its slack, a swipe not yet recognized) there is nothing of it
+// here: its pointer is the guard's (gestures.ts), from its pointerdown,
+// and the adapter asks the guard on every event (decision 27's addendum).
+// A gesture's pointer is the one that went down before it began: only
+// that pointer's lift or cancel ends it (watchEnds), never another's.
 
 import { IDLE, shown, step, type Held } from './heldValue.ts';
 
@@ -59,8 +66,10 @@ export interface Gesture<T> {
   cancel(): void;
   /** The gesture ended without the control ending it (a pointer let go elsewhere, a blur, inert, unmount). */
   lapse(): void;
-  /** A pointer or key went down: a new gesture may begin. */
-  down(): void;
+  /** A pointer (its id) or a key went down: a new gesture may begin; a gesture's pointer is the one that went down before it began. */
+  down(pointerId?: number): void;
+  /** The pointer whose gesture this is, or null (a key's, a typed field's). */
+  readonly pointerId: number | null;
 }
 
 /**
@@ -71,6 +80,7 @@ export interface Gesture<T> {
 export function createGesture<T>(opts: () => GestureOptions<T>, changed: () => void = () => {}): Gesture<T> {
   let h: Held<T> = IDLE;
   let dead = false;
+  let pointer: number | null = null;
   const set = (next: Held<T>) => {
     h = next;
     changed();
@@ -103,8 +113,13 @@ export function createGesture<T>(opts: () => GestureOptions<T>, changed: () => v
     lapse: () => {
       if (h.active) finish(false);
     },
-    down: () => {
+    down: (pointerId) => {
       dead = false;
+      // Another pointer going down while a gesture is under way is not this gesture's (WP7 review 4, N1).
+      if (!h.active) pointer = pointerId ?? null;
+    },
+    get pointerId() {
+      return pointer;
     },
   };
 }
@@ -119,6 +134,8 @@ export interface EndSources {
   later: (fn: () => void) => void;
   /** A pointer let go ends the gesture (false for a typed field, which ends on blur). */
   pointer: boolean;
+  /** The gesture's pointer: only its lift or cancel ends the gesture; another pointer's does not. Null or absent: any pointer's. */
+  id?: (() => number | null) | undefined;
 }
 
 /**
@@ -138,16 +155,25 @@ export interface EndSources {
  * It returns the way to stop listening.
  */
 export function watchEnds(s: EndSources, lapse: () => void): () => void {
-  const late = () => s.later(lapse);
+  const its = (e: Event) => {
+    const id = s.id?.() ?? null;
+    return id === null || (e as Event & { pointerId?: number }).pointerId === id;
+  };
+  const late = (e: Event) => {
+    if (its(e)) s.later(lapse);
+  };
+  const pointerNow = (e: Event) => {
+    if (its(e)) lapse();
+  };
   const now = () => lapse();
   if (s.pointer) {
     s.doc.addEventListener('pointerup', late, true);
-    s.doc.addEventListener('pointercancel', now, true);
+    s.doc.addEventListener('pointercancel', pointerNow, true);
   }
   s.win.addEventListener('blur', now);
   return () => {
     s.doc.removeEventListener('pointerup', late, true);
-    s.doc.removeEventListener('pointercancel', now, true);
+    s.doc.removeEventListener('pointercancel', pointerNow, true);
     s.win.removeEventListener('blur', now);
   };
 }

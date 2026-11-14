@@ -22,7 +22,7 @@ import { createContext, useCallback, useContext, useId, useMemo, useRef, type Re
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
-import { createGestures, inert, reasonOff, type Seen } from './gestures.ts';
+import { createGestures, inert, listenTo, reasonOff, type Seen } from './gestures.ts';
 
 /** A state /kit draws on purpose. */
 export type Demo = 'hover' | 'pressed' | 'focus';
@@ -40,6 +40,12 @@ export interface Gated {
   /** Shown but not changeable: inert. */
   readOnly?: boolean | undefined;
 }
+
+/**
+ * Holds says whether a pointer is this control's candidate, still alive (gestures.ts's holds): the one
+ * question every adapter that keeps a pointer asks on each of its events (decision 27's addendum).
+ */
+export type Holds = (pointerId: number) => boolean;
 
 /** A function that wraps a control's callback so it reports only with a live permit (useGated). */
 export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
@@ -92,25 +98,19 @@ let listening = false;
 function listen() {
   if (listening || typeof document === 'undefined') return;
   listening = true;
-  const capture = { capture: true };
-  document.addEventListener('pointerdown', (e) => gestures.pointerDown(e.pointerId, e.button), capture);
-  document.addEventListener('pointermove', (e) => gestures.pointerMove(e.pointerId), capture);
-  document.addEventListener('pointerup', (e) => gestures.pointerLift(e.pointerId), capture);
-  document.addEventListener('pointercancel', (e) => gestures.pointerLift(e.pointerId), capture);
-  document.addEventListener('keydown', (e) => gestures.keyDown(e.key, e.repeat), capture);
-  document.addEventListener('keyup', (e) => gestures.keyUp(e.key), capture);
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range')) gestures.focusText();
-  }, capture);
-  document.addEventListener('click', (e) => gestures.click(e.isTrusted, e.detail), capture);
+  // The window's blur included: it voids every pointer gesture still pressed, recognized or not (gestures.ts).
+  listenTo(gestures, { doc: document, win: window }, (t) => t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range'));
 }
 
 /**
  * useGated says whether a control is disabled now and the reason to show,
- * and gives the control its guard (F6 reviews 2 to 7). Whether a gesture
- * may act is decided when it starts, for that gesture only, and never
- * revised upward (gestures.ts).
+ * and gives the control its guard (F6 reviews 2 to 7). The guard's pointer
+ * gesture is the one owner of a pointer's candidate, from its pointerdown
+ * (gestures.ts): `holds(id)` says whether it is still this control's and
+ * alive; a blur, a system cancel or the control inert ends it in the same
+ * task, before or after the adapter has recognized anything. Whether a
+ * gesture may act is decided when it starts, for that gesture only, and
+ * never revised upward (gestures.ts).
  *
  * - `report(fn)` is the one way a control reports a change (onChange,
  *   onChangeEnd, onPress, onAction, onApply). It calls fn only if the
@@ -129,7 +129,7 @@ function listen() {
  * A control inside that stays usable while this one is inert (a typed
  * number's Cancel) is marked `data-stays-live`, and its clicks are its own.
  */
-export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): { isDisabled: boolean; inert: boolean; reason: string | null; why: string | null; report: Report; take: () => Report; guard: GuardProps } {
+export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): { isDisabled: boolean; inert: boolean; reason: string | null; why: string | null; report: Report; take: () => Report; holds: Holds; guard: GuardProps } {
   listen();
   const lights = useLights();
   const why = reasonOff(disabled, changesLights, lights);
@@ -164,6 +164,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const report = useCallback<Report>((fn) => (...a) => {
     if (gestures.judge(gestures.current, seen.current as Seen)) fn?.(...a);
   }, []);
+  const holds = useCallback<Holds>((pointerId) => gestures.holds(pointerId, seen.current as Seen), []);
   const take = useCallback((): Report => {
     const g = gestures.current;
     return (fn) => (...a) => {
@@ -177,6 +178,7 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
     why,
     report,
     take,
+    holds,
     guard: { ...guard, ...(changesLights ? { 'data-gated': '' as const } : {}), ...(off ? { 'data-inert': '' as const } : {}) },
   };
 }

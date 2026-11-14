@@ -59,3 +59,73 @@ export function step(s: State, e: Event): [State, Action] {
       return [IDLE, s.phase === 'dragging' ? 'cancel' : 'none'];
   }
 }
+
+/** A drag's pointer and its state: the pointer the control keeps (null when none), and the rule's state for it. */
+export interface Drag {
+  readonly pointer: number | null;
+  readonly state: State;
+}
+
+export const FREE: Drag = { pointer: null, state: IDLE };
+
+/** A pointer event on the control, as dragEvent takes it. disabled: the control is disabled now. */
+export type PointerEv =
+  | { type: 'down'; id: number; kind: Kind; button: number; disabled: boolean }
+  | { type: 'touchmove' }
+  | { type: 'move'; id: number; far: boolean }
+  | { type: 'up'; id: number }
+  | { type: 'cancel'; id: number }
+  /** The pointer's capture was lost: the gesture is over and reports nothing more. */
+  | { type: 'lost'; id: number };
+
+/**
+ * dragEvent is the drag's answer to one pointer event: the drag after it, and what to do (in order). The
+ * pointer is the guard's from its pointerdown (holds; decision 27's addendum, WP8 review 3, M1): before
+ * anything else, a pointer the drag keeps that the guard no longer holds is over (a blur, a system
+ * cancel, the control inert), in its slack or before the browser decided as much as mid-drag. It is
+ * forgotten, and a drag that had begun is abandoned ('cancel', never an end). The drag keeps its
+ * pointer's identity (WP7 review 4, N1): another pointer's events take nothing from it, and a second
+ * pointer's down, while the first is held, is no gesture.
+ */
+export function dragEvent(d: Drag, e: PointerEv, holds: (pointerId: number) => boolean): [Drag, Action[]] {
+  const out: Action[] = [];
+  let { pointer, state } = d;
+  // The pointer kept is over: the guard no longer holds it, or it goes down again (so it lifted where the control did not see).
+  if (pointer !== null && (!holds(pointer) || (e.type === 'down' && e.id === pointer))) {
+    if (state.phase === 'dragging') out.push('cancel');
+    pointer = null;
+    state = IDLE;
+  }
+  const run = (ev: Event, release: boolean) => {
+    const [next, a] = step(state, ev);
+    state = next;
+    if (release) pointer = null;
+    if (a !== 'none') out.push(a);
+  };
+  switch (e.type) {
+    case 'down':
+      if (e.button !== 0 || e.disabled || pointer !== null || !holds(e.id)) break;
+      pointer = e.id;
+      run({ type: 'down', kind: e.kind }, false);
+      break;
+    case 'touchmove':
+      if (pointer !== null) run(e, false);
+      break;
+    case 'move':
+      if (pointer === e.id) run({ type: 'move', far: e.far }, false);
+      break;
+    case 'up':
+      if (pointer === e.id) run({ type: 'up' }, true);
+      break;
+    case 'cancel':
+      if (pointer === e.id) run({ type: 'cancel' }, true);
+      break;
+    case 'lost':
+      if (pointer === e.id) {
+        pointer = null;
+        state = IDLE;
+      }
+      break;
+  }
+  return [{ pointer, state }, out];
+}

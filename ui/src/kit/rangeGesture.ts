@@ -26,8 +26,11 @@
 export type Pointer = 'mouse' | 'touch' | 'pen' | string;
 
 export type RangeEvent =
-  /** pointerdown on the grip; disabled: the slider is disabled now. */
-  | { type: 'down'; id: number; pointer: Pointer; button: number; x: number; disabled: boolean }
+  /**
+   * pointerdown on the grip; disabled: the slider is disabled now; held: the slider's pointer is still
+   * down and alive (the guard holds it): this one is a second pointer, and takes nothing from the first.
+   */
+  | { type: 'down'; id: number; pointer: Pointer; button: number; x: number; disabled: boolean; held?: boolean }
   | { type: 'move'; id: number; pointer: Pointer; x: number }
   | { type: 'up'; id: number; pointer: Pointer; x: number }
   | { type: 'cancel'; id: number; pointer: Pointer }
@@ -90,6 +93,7 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
   switch (e.type) {
     case 'down':
       if (e.button !== 0 || e.disabled) break; // a press on a disabled slider is no gesture at all
+      if (e.held) break; // a second pointer while the first is the slider's: the first keeps it
       owner = e.id;
       last = null;
       if (e.pointer === 'mouse') {
@@ -119,10 +123,9 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
       move(e.x);
       break;
     case 'up': {
-      if (owner !== e.id) {
-        touch = null;
-        break; // a gesture refused or cancelled: its lift reports nothing
-      }
+      // Another pointer's lift, or a gesture refused or cancelled: it reports nothing, and the gesture
+      // under way, if any, is the first pointer's still.
+      if (owner !== e.id) break;
       if (e.pointer === 'mouse') {
         if (dragging) end();
         break;
@@ -140,9 +143,9 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
       // Before the browser declined it, a cancel is the browser taking the touch for its scroll:
       // nothing was reported, so nothing is undone. After (a system gesture, the browser's own
       // interruption), the drag is abandoned: 'cancel', never an end (WP6 review 2, M1).
+      if (owner !== e.id) break; // another pointer's: the gesture under way is not its
       const t = touch;
       touch = null;
-      if (owner !== e.id) break;
       const reported = e.pointer === 'mouse' || t?.decided === 'slider';
       if (dragging) out.push({ do: 'dragging', on: false });
       if (reported && last !== null) out.push({ do: 'cancel' });
@@ -164,4 +167,31 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
       break;
   }
   return [{ owner, touch, last, dragging }, out];
+}
+
+/**
+ * rangeEvent is rangeStep with the guard asked first (decision 27's addendum; WP8 review 3, M1). The
+ * slider's pointer is the guard's from its pointerdown: on every pointer event, a pointer the slider keeps
+ * that the guard no longer holds is over (a blur, a system cancel, the slider inert), before or after the
+ * browser decided the touch. It is forgotten as a cancel of that pointer: a drag it had reported is
+ * abandoned, never committed; an undecided touch reported nothing, and nothing is undone. Its move or lift
+ * then reports nothing, and a tap needs a new pointerdown. A pointer the guard does not hold at its
+ * pointerdown starts no gesture, and a second pointer while the first is held takes nothing from it
+ * (WP7 review 4, N1).
+ */
+export function rangeEvent(s: RangeState, e: RangeEvent, holds: (pointerId: number) => boolean, valueAt: (x: number) => number | null): [RangeState, RangeEffect[]] {
+  const out: RangeEffect[] = [];
+  let state = s;
+  const run = (ev: RangeEvent) => {
+    const [next, effects] = rangeStep(state, ev, valueAt);
+    state = next;
+    out.push(...effects);
+  };
+  const pointerEvent = e.type === 'down' || e.type === 'move' || e.type === 'up' || e.type === 'cancel';
+  // The pointer kept is over: the guard no longer holds it, or it goes down again (so it lifted where the slider did not see).
+  const over = state.owner !== null && (!holds(state.owner) || (e.type === 'down' && e.id === state.owner));
+  if (pointerEvent && over && state.owner !== null) run({ type: 'cancel', id: state.owner, pointer: state.touch ? 'touch' : 'mouse' });
+  if (e.type === 'down') run({ ...e, disabled: e.disabled || !holds(e.id), held: state.owner !== null });
+  else run(e);
+  return [state, out];
 }

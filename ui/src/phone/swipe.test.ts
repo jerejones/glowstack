@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSwipeTouch, down, inert, lift, move, type Down } from './swipe.ts';
 import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
+import { probePage } from '../kit/pointerProbe.ts';
 
 const touch = (over: Partial<Down> = {}): Down => ({ id: 1, x: 200, y: 300, mouse: false, owned: false, inert: false, ...over });
 /** drag runs a touch from its start through (x, y) points, and says whether its lift at the last takes the look off a 360 px card. */
@@ -61,49 +62,59 @@ test('another pointer\'s events do not move or lift this one\'s swipe', () => {
 
 /**
  * swiper is Tonight's Swipeable without React: the swipe's own touch handling (createSwipeTouch, the one
- * Swipeable uses) with the gesture's owner, which hears the routes that end it (watchEnds) while it is
- * active, as useHeldValue does (decision 27; WP6 review 4, R4-M1; WP7 review 3, M2).
+ * Swipeable uses) on a probe page (kit/pointerProbe.ts: the guard's gestures, wired as control.tsx wires
+ * the page), with the card's guard and the gesture's owner. The owner hears the routes that end it
+ * (watchEnds, its pointer's only) while it is active, attached after each event as useHeldValue's effect
+ * is, never inside it: what ends a touch in the same task as its pointerdown is the guard's to hear
+ * (decision 27 and its addendum; WP6 review 4, R4-M1; WP7 review 3, M2; WP7 review 4).
  */
 function swiper() {
-  const doc = new EventTarget();
-  const win = new EventTarget();
+  const page = probePage();
+  const card = page.control();
+  const { doc, win } = page;
   const sent: [boolean, Phase][] = [];
   let away = 0;
   let stop: (() => void) | null = null;
-  // useHeldValue's effect on active: listening while the gesture is under way, not otherwise.
-  const listen = () => {
-    if (g.active && !stop) stop = watchEnds({ doc, win, pointer: true, later: () => {} }, g.lapse);
+  // useHeldValue's effect on active, run after the event: listening while the gesture is under way.
+  const effects = () => {
+    if (g.active && !stop) stop = watchEnds({ doc, win, pointer: true, later: () => {}, id: () => g.pointerId }, g.lapse);
     else if (!g.active && stop) {
       stop();
       stop = null;
     }
   };
-  const g = createGesture<boolean>(
-    () => ({
-      release: true,
-      send: (v, p) => {
-        sent.push([v, p]);
-        if (p === 'cancel') t.drop();
-        else if (p && v) away++;
-      },
-    }),
-    () => listen(),
-  );
-  const t = createSwipeTouch(g, () => {});
+  const g = createGesture<boolean>(() => ({
+    release: true,
+    send: (v, p) => {
+      sent.push([v, p]);
+      if (p === 'cancel') t.drop();
+      else if (p && v) card.report(() => away++)();
+    },
+  }));
+  doc.addEventListener('pointerdown', (e) => g.down((e as Event & { pointerId: number }).pointerId), true); // useHeldValue's
+  const t = createSwipeTouch(g, () => {}, card.holds);
   return {
+    page,
+    card,
     doc,
     win,
     sent,
     away: () => away,
-    down(x: number) {
-      g.down(); // useHeldValue's document pointerdown, heard first (capture)
-      t.down(touch({ x }));
+    down(x: number, id = 1) {
+      page.down(card, id, () => t.down(touch({ x, id })));
+      effects();
     },
-    move(x: number, y = 300) {
-      t.move(1, x, y);
+    move(x: number, y = 300, id = 1) {
+      page.move(id, () => t.move(id, x, y));
+      effects();
     },
-    lift(x: number) {
-      t.lift(1, x, 360);
+    lift(x: number, id = 1) {
+      page.up(card, id, () => t.lift(id, x, 360));
+      effects();
+    },
+    cancel(id = 1) {
+      page.cancel(card, id, () => t.cancel(id));
+      effects();
     },
   };
 }
@@ -152,7 +163,7 @@ test('a system cancel mid-swipe is the same; an ordinary swipe still takes the l
   const c = swiper();
   c.down(300);
   for (const x of [280, 150]) c.move(x);
-  c.doc.dispatchEvent(new Event('pointercancel'));
+  c.cancel();
   c.lift(140);
   assert.equal(c.away(), 0);
   const o = swiper();
@@ -165,4 +176,15 @@ test('a system cancel mid-swipe is the same; an ordinary swipe still takes the l
   for (const x of [280, 250]) short.move(x);
   short.lift(250);
   assert.equal(short.away(), 0, 'a swipe let go short of the threshold takes nothing off');
+});
+
+test("another pointer's lift neither ends nor completes the swipe: pointer 1 past the threshold, pointer 2 up, pointer 1 up takes the look off once (review 4, N1)", () => {
+  const w = swiper();
+  w.down(300, 1);
+  for (const x of [280, 150, 100]) w.move(x, 300, 1);
+  w.down(250, 2);
+  w.lift(250, 2);
+  w.lift(100, 1);
+  assert.equal(w.away(), 1);
+  assert.ok(!w.sent.some(([, p]) => p === 'cancel'), `nothing abandoned: ${JSON.stringify(w.sent)}`);
 });

@@ -46,17 +46,28 @@
 // needed. Each report also needs the permit of the gesture it belongs to
 // (useGated, control.tsx), which the slider's becoming disabled voids.
 //
+// The pointer is the guard's from its pointerdown (decision 27's addendum;
+// WP8 review 3, M1): on every pointer event this file asks the guard whether
+// it still holds the slider's pointer (holds, useGated). One it no longer
+// holds is over (the window blurred, the system cancelled it, the slider went
+// inert) before or after the browser decided the touch: the slider forgets it
+// at once, and its move or lift reports nothing; a tap needs a new
+// pointerdown. A second pointer while the first is held takes nothing from it.
+//
 // The rule is rangeGesture.ts's, with no DOM; this file hands it the
 // events and does what it answers.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import type { Holds } from './control.tsx';
 import { valueAt } from './range.ts';
-import { IDLE, rangeStep, type RangeEvent } from './rangeGesture.ts';
+import { IDLE, rangeEvent, type RangeEvent } from './rangeGesture.ts';
 
 export interface RangeInputOptions {
   min: number;
   max: number;
   step: number;
+  /** Whether the guard still holds a pointer as this slider's, alive (useGated's holds). */
+  holds: Holds;
   /** Whether the slider may report now (useGated's report). */
   report: <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
   /** Disabled now: no gesture starts, and one under way is cancelled. */
@@ -72,11 +83,11 @@ export interface RangeInputOptions {
  * slider's becoming disabled to the rule (rangeGesture.ts), and does what
  * it answers.
  */
-export function useRangeInput({ min, max, step, report, disabled, onChange, onChangeEnd, onChangeCancel }: RangeInputOptions) {
+export function useRangeInput({ min, max, step, report, holds, disabled, onChange, onChangeEnd, onChangeCancel }: RangeInputOptions) {
   const inputRef = useRef<HTMLInputElement>(null);
   const gripRef = useRef<HTMLSpanElement>(null);
-  const opts = useRef({ min, max, step, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel });
-  opts.current = { min, max, step, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel };
+  const opts = useRef({ min, max, step, holds, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel });
+  opts.current = { min, max, step, holds, change: report(onChange), end: report(onChangeEnd), cancel: onChangeCancel };
   const state = useRef(IDLE);
   const [dragging, setDragging] = useState(false);
   const off = useRef(disabled);
@@ -91,7 +102,7 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
     return valueAt(x, { left: r.left, width: r.width, pad: parseFloat(cs.paddingLeft) || 0, thumb: parseFloat(cs.getPropertyValue('--k')) || 0 }, min, max, step);
   };
   const dispatch = (ev: RangeEvent, e?: PointerEvent<HTMLElement>) => {
-    const [next, effects] = rangeStep(state.current, ev, at);
+    const [next, effects] = rangeEvent(state.current, ev, opts.current.holds, at);
     state.current = next;
     for (const f of effects) {
       if (f.do === 'focus') inputRef.current?.focus({ preventScroll: true });
@@ -105,7 +116,6 @@ export function useRangeInput({ min, max, step, report, disabled, onChange, onCh
   };
   const latest = useRef(dispatch);
   latest.current = dispatch;
-
   // Disabled while a gesture is under way: the gesture is over, and it reports nothing more.
   useEffect(() => {
     if (disabled) latest.current({ type: 'disabled' });

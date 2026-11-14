@@ -37,6 +37,21 @@
 // becomes inert, every permit is void, and stays so when it becomes able
 // again: a new gesture is needed. There are no timers and no "is it
 // disabled now?" checks.
+//
+// **A pointer's gesture is the one owner of its candidate, from its
+// pointerdown** (decision 27's addendum; WP7 review 3 and WP8 review 3,
+// M1). A control's adapter (the range's grip, the pointer drag, the card's
+// swipe, Eyes up's surface) may keep a pointer's id, where it went down and
+// whether it has been recognized yet, but everything it reports goes
+// through the guard (useGated's report or take), which judges it against
+// this gesture on every report. So whatever ends the gesture ends the
+// candidate, before it was recognized as much as after: the window blurred
+// (every pointer gesture still pressed), the system cancelled that pointer,
+// the control inert or the link lost (draw), the control gone (it reports
+// nothing). Each voids the gesture's permit in the same task, for the rest
+// of its life: no move, lift or tap of that pointer reports anything, until
+// a new pointerdown starts a new gesture. listenTo is the one wiring of the
+// page's events to them (control.tsx), which the probes use too.
 
 /**
  * inert is the one test of whether a control may act now: disabled for a
@@ -104,6 +119,13 @@ export interface Gestures {
   seen(inert: boolean): Seen;
   /** draw notes a control's inertness each time it is drawn. */
   draw(c: Seen, inert: boolean): void;
+  /**
+   * holds says whether pointer id's gesture is c's candidate still alive: it went down on c with a permit,
+   * is still pressed (or is lifting: its lift is the event being handled), and nothing has ended it (a
+   * blur, a system cancel, c inert). An adapter asks it on every pointer event; a pointer it does not
+   * hold is not its own, or is over (it changes nothing).
+   */
+  holds(pointerId: number, c: Seen): boolean;
   /** permitted says whether g holds a permit on c now (it changes nothing). */
   permitted(g: Gesture | null, c: Seen): boolean;
   /** judge is permitted, and when it is, the refusals since the last accepted action are forgotten. */
@@ -112,6 +134,10 @@ export interface Gestures {
   downOn(c: Seen, onUnavailablePart: boolean): void;
   /** upOn: the current pointer gesture lifted inside c. */
   upOn(c: Seen): void;
+  /** pointerCancel: the system cancelled a pointer (the document's pointercancel): its gesture is void for good. */
+  pointerCancel(pointerId: number): void;
+  /** blur: the window lost focus: every pointer gesture still pressed is void for good. */
+  blur(): void;
   /** cancelOn: the current pointer gesture was cancelled inside c (the browser took it for a scroll). */
   cancelOn(c: Seen): void;
   /** clickOn says whether a click landing in c is let through (else it is stopped before the control and the browser's default). */
@@ -123,6 +149,7 @@ export function createGestures(): Gestures {
   let started = 0;
   const pointers = new Map<number, Gesture>(); // each pointer's latest gesture
   const pressed = new Set<Gesture>(); // pointer gestures not yet lifted
+  const voided = new WeakSet<Gesture>(); // pointer gestures a blur or a system cancel ended: no permit, ever
   const keys = new Map<string, Gesture>(); // each key's latest gesture
   let lastKey: { g: Gesture; key: string; up: boolean } | null = null;
   let current: Gesture | null = null;
@@ -139,7 +166,7 @@ export function createGestures(): Gestures {
    * held, or one was refused since its last accepted action.
    */
   const permitted = (g: Gesture | null, c: Seen): boolean => {
-    if (!g || c.inert || g.kind === 'unmatched') return false;
+    if (!g || c.inert || g.kind === 'unmatched' || voided.has(g)) return false;
     if (g.kind === 'none') {
       for (const p of c.held) if (!pressed.has(p)) c.held.delete(p);
       return !c.refused && c.held.size === 0;
@@ -173,6 +200,16 @@ export function createGestures(): Gestures {
       pressed.delete(g);
       current = g;
     },
+    pointerCancel(pointerId) {
+      const g = pointers.get(pointerId);
+      if (!g) return;
+      voided.add(g);
+      pressed.delete(g);
+      current = g;
+    },
+    blur() {
+      for (const g of pressed) voided.add(g);
+    },
     keyDown(key, repeat) {
       let g = keys.get(key);
       if (!repeat || !g) keys.set(key, (g = begin('key')));
@@ -204,6 +241,10 @@ export function createGestures(): Gestures {
       }
       if (!inert && c.inert) c.since = started; // able again: only gestures from now on
       c.inert = inert;
+    },
+    holds(pointerId, c) {
+      const g = pointers.get(pointerId);
+      return !!g && (pressed.has(g) || g === current) && permitted(g, c);
     },
     permitted,
     judge,
@@ -242,5 +283,56 @@ export function createGestures(): Gestures {
       }
       return judge(current, c);
     },
+  };
+}
+
+/** What listenTo hears: the document (its pointer, key, focus and click events, in the capture phase) and the window (blur). */
+export interface PageEvents {
+  doc: EventTarget;
+  win: EventTarget;
+}
+
+/** The fields of the page's events listenTo reads (a PointerEvent's, a KeyboardEvent's, a MouseEvent's). */
+type Fields = Partial<{ pointerId: number; button: number; key: string; repeat: boolean; detail: number }>;
+
+/**
+ * listenTo feeds a page's events to g: the one wiring (control.tsx, for the page; the probes, with plain
+ * EventTargets). The window's blur is heard here, from the first pointerdown on, whatever any control
+ * has recognized: it is what ends a pointer's gesture when nothing else does. textField says whether a
+ * focusin's target is a text field. It returns the way to stop listening.
+ */
+export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: EventTarget | null) => boolean = () => false): () => void {
+  const capture = { capture: true };
+  const f = (e: Event) => e as Event & Fields;
+  const down = (e: Event) => g.pointerDown(f(e).pointerId ?? 0, f(e).button ?? 0);
+  const move = (e: Event) => g.pointerMove(f(e).pointerId ?? 0);
+  const lift = (e: Event) => g.pointerLift(f(e).pointerId ?? 0);
+  const cancel = (e: Event) => g.pointerCancel(f(e).pointerId ?? 0);
+  const keyDown = (e: Event) => g.keyDown(f(e).key ?? '', f(e).repeat ?? false);
+  const keyUp = (e: Event) => g.keyUp(f(e).key ?? '');
+  const focusIn = (e: Event) => {
+    if (textField(e.target)) g.focusText();
+  };
+  const click = (e: Event) => g.click(e.isTrusted, f(e).detail ?? 0);
+  const blur = () => g.blur();
+  doc.addEventListener('pointerdown', down, capture);
+  doc.addEventListener('pointermove', move, capture);
+  doc.addEventListener('pointerup', lift, capture);
+  doc.addEventListener('pointercancel', cancel, capture);
+  doc.addEventListener('keydown', keyDown, capture);
+  doc.addEventListener('keyup', keyUp, capture);
+  doc.addEventListener('focusin', focusIn, capture);
+  doc.addEventListener('click', click, capture);
+  win.addEventListener('blur', blur);
+  return () => {
+    doc.removeEventListener('pointerdown', down, capture);
+    doc.removeEventListener('pointermove', move, capture);
+    doc.removeEventListener('pointerup', lift, capture);
+    doc.removeEventListener('pointercancel', cancel, capture);
+    doc.removeEventListener('keydown', keyDown, capture);
+    doc.removeEventListener('keyup', keyUp, capture);
+    doc.removeEventListener('focusin', focusIn, capture);
+    doc.removeEventListener('click', click, capture);
+    win.removeEventListener('blur', blur);
   };
 }
