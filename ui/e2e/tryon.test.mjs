@@ -2101,6 +2101,20 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
       assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/\d+/)[0]} s`, 'Eyes up says the speed Adjust says');
       assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
+      // Its light path, with the server's own answer but for the controllers step, marked not checked as it is
+      // before any controller is heard from (FX1, D4; practice mode never is): that step draws its own mark and
+      // words, never the tick. The rule is the Go test's (TestAFactAboutTheHouseComesBeforeAChoice). One page load.
+      await page.route('**/api/ui/v1/why?*', async (r) => {
+        const w = await (await r.fetch()).json();
+        w.steps[3] = { ...w.steps[3], status: 'not_checked', text: 'Shed high: not checked yet.' };
+        await r.fulfill({ json: w });
+      });
+      await goto(page, `${gs.url}/v2/why/look/${crawl}`);
+      const ctl = page.locator('[data-step="controllers"]');
+      await ctl.waitFor();
+      const marks = await ctl.evaluate((e) => ({ tick: e.innerText.includes('Fine'), mark: e.querySelector('[data-mark="not-checked"]')?.textContent ?? null }));
+      await page.unroute('**/api/ui/v1/why?*');
+      assert.deepEqual(marks, { tick: false, mark: 'Not checked yet' }, 'a step not checked has its own mark, never a tick');
       await api('DELETE', `/api/v1/layers/${crawl}`);
 
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.

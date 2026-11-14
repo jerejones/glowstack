@@ -54,6 +54,7 @@ const ICONS: Record<WhyStep['step'], IconName> = {
 
 const SAY = {
   fine: 'Fine',
+  notChecked: 'Not checked yet',
   notApplicable: "Doesn't apply",
   goneWhy: 'It ended or was taken off, so there is nothing to explain. Tonight shows what is on now.',
   failed: "The light path couldn't be read. It will be read again when the house changes.",
@@ -100,6 +101,13 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
             <span className={cx(text.m, styles.fine)}>
               <Icon name="check" size={18} />
               {SAY.fine}
+            </span>
+          )}
+          {/* Not measured yet is its own state, with its own mark: never a tick (FX1, D4). */}
+          {step.status === 'not_checked' && (
+            <span className={cx(text.m, styles.na)} data-mark="not-checked">
+              <Icon name="clock" size={18} />
+              {SAY.notChecked}
             </span>
           )}
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}

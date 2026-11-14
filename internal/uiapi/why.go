@@ -93,11 +93,16 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
 	switch _, cause := topCause(res, stepLook); {
 	case !lp.measured():
-		step.Status = "not_applicable"
+		step.Status = "not_checked"
 		step.Text += " It was put on or changed a moment ago and has not been measured yet."
 	case step.Lights == 0:
 		if len(lp.hiddenBy) == 0 {
 			step.Text += " Nothing is over it."
+		} else if lp.rec.Covered() > 0 {
+			// Over lights that cannot light: where the other looks are, as a fact, and no
+			// advice to take them off, which cannot light it (FX1, D6).
+			step.Status = "not_applicable"
+			step.Text += " " + capFirst(joinAnd(lp.hiddenBy)) + " " + isAre(len(lp.hiddenBy)) + " on top of it there."
 		}
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause

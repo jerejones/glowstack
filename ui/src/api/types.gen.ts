@@ -773,7 +773,7 @@ export interface WhyLook {
 
 export interface WhyStep {
   step: 'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house';
-  status: 'fine' | 'blocking' | 'not_applicable';
+  status: 'fine' | 'blocking' | 'not_checked' | 'not_applicable';
   cause: string;
   title: string;
   text: string;

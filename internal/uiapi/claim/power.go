@@ -66,6 +66,9 @@ func MeasuredPower(use Window, ver app.HouseVersion, lights []int32) Power {
 // known, for reason r.
 func UnknownPower(r Reason, n int) Power { return Power{r: r, of: n} }
 
+// Known reports whether there is a record to say what the limit did.
+func (p Power) Known() bool { return p.known }
+
 // Black reports whether the record has the limit making some light black.
 func (p Power) Black() bool { return p.known && p.black > 0 }
 

@@ -2085,9 +2085,13 @@ type WhyLook struct {
 // WhyStep is one step of the light path.
 type WhyStep struct {
 	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
-	// Status is "fine", "blocking" (it stops some of the lights) or
-	// "not_applicable" (nothing reaches it to check: no look on a strip).
-	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_applicable'"`
+	// Status is "fine" (measured fine), "blocking" (it stops some of the
+	// lights), "not_checked" (what it does is not measured yet: a
+	// controller not checked, no sample of the power limit, a look not
+	// measured; never shown as fine, FX1 D4) or "not_applicable" (nothing
+	// reaches it to check: no look on a strip; or only lights that cannot
+	// light).
+	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_checked' | 'not_applicable'"`
 	// Cause, when blocking, says which: covered, no_light (the look's own
 	// brightness or strength is 0), no_look (a strip with nothing on it),
 	// house_dimmer, zone_dimmer, power, not_answering, not_sent,
