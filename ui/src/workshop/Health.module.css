@@ -222,7 +222,13 @@
   white-space: nowrap;
 }
 
+/* A strip's name is a target of its own: 44 px by touch, 24 px at a desk (review 1, M4); the names still wrap between names. */
 .nameLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit-phone);
+  min-width: var(--hit-phone);
+  padding: 0 var(--space-2);
   color: var(--t1);
   text-decoration: underline;
   text-decoration-color: var(--edge);
@@ -291,4 +297,9 @@
   margin: 0;
   padding: var(--space-16) var(--space-20);
   color: var(--t2);
+}
+
+:global(html[data-shell='desktop']) .nameLink {
+  min-height: var(--hit-desk);
+  min-width: var(--hit-desk);
 }
