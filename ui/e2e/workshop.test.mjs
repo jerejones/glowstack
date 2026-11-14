@@ -550,7 +550,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
       // K2d's foreign write (decision 34): A holds the new path's handle and moves it; B saves the path. A's press ends
       // there, its handle is drawn again on the saved path, and the rest of the held drag sends nothing.
-      await page.goto(`${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
+      await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
       await within(page, "the new path's handle", grip.waitFor());
       const hold = async () => {
         const box = await grip.boundingBox();

@@ -135,7 +135,7 @@ const DESTINATIONS: Record<string, readonly string[]> = {
   'looks.restore': ['look'],
   'controller.mark_off': ['controller'],
   'travel.draft': ['travel'],
-  'travel.save': ['travel', 'ends'],
+  'travel.save': ['travel', 'ends', 'item'],
   'travel.discard': ['travel'],
   'travel.rename': ['travel'],
   'travel.duplicate': ['travel'],

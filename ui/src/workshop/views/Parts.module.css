@@ -632,7 +632,12 @@
   padding: 0;
   border: 0;
   background: none;
-  font: inherit;
+  /* The list's own type: its family, size, weight and line, never the shorthand (it resets the tabular numbers). */
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  color: inherit;
   text-align: start;
   cursor: pointer;
 }
