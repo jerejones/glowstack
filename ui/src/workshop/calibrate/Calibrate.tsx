@@ -293,6 +293,8 @@ function PhotoScreen({ s, site, practice, now }: { s: Session; site: Site | null
       <DoneLine s={s} now={now} shell="phone" noBack />
       <Locator s={s} practice={practice} site={site} shell="phone" light={null} />
       <div className={styles.body}>
+        {/* Stop calibrating, one press (FX3b review 1, M2); Turn the blocks off still goes back to measuring. */}
+        <LitStop s={s} practice={practice} site={site} where="locator" line={false} />
         <Photo s={s} site={site} shell="phone" onOff={() => {}} />
       </div>
     </Frame>

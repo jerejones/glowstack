@@ -1095,14 +1095,19 @@ describe('the Workshop', { concurrency: 1 }, () => {
         }
         await within(phone.page, 'back on the walk after the gap', phone.page.locator('[data-calibrate="corner"], [data-calibrate="gap"], [data-calibrate="end"]').first().waitFor());
 
-        // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
+        // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; Stop calibrating is one press
+        // there (FX3b review 1, M2); then the blocks go off and the screen is back on the point the session was on (a
+        // corner, a gap or an end: the gap section above may have left it on a gap; review 1, M3).
+        const pointKind = { anchor: 'corner', gap: 'gap', end: 'end' }[(await cal()).target?.kind];
+        assert.ok(pointKind, 'the session is on a point before wall photo mode');
         await phone.page.locator('[data-progress-button]').click();
         await within(phone.page, 'the menu', phone.page.locator('dialog[open]').waitFor());
         await phone.page.getByRole('button', { name: /^Wall photo mode/ }).click();
         await within(phone.page, 'wall photo mode', phone.page.locator('[data-calibrate="photo"]').waitFor());
         await bothSizes(phone.page, 'wall photo mode');
+        await hittable(phone.page, 'Stop calibrating in wall photo mode', phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }));
         await phone.page.getByRole('button', { name: 'Turn the blocks off' }).first().click();
-        await within(phone.page, 'back on the walk after the blocks', phone.page.locator('[data-calibrate="corner"]').waitFor());
+        await within(phone.page, `back on the ${pointKind} after the blocks`, phone.page.locator(`[data-calibrate="${pointKind}"]`).waitFor());
 
         // A corner measured again from progress by strip returns to the list when it is saved (review 1, S2).
         const measured = (await cal()).strips.find((p) => p.lights && p.corners?.some((c) => c.source === 'measured'));
