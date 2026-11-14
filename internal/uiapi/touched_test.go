@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/journal"
 )
@@ -82,7 +81,7 @@ type touchedMessage struct {
 func touchesOf(t *testing.T, sc *screen, thing string, want func([]Touch) bool) []Touch {
 	t.Helper()
 	var out []Touch
-	sc.c.until(5*time.Second, "the writes of "+thing, func() bool {
+	sc.c.until("the writes of "+thing, func() bool {
 		out = out[:0]
 		for _, s := range sc.c.states {
 			for _, w := range s.msg.Touched {
@@ -150,5 +149,37 @@ func TestEveryWriteIsListedByWhoMadeIt(t *testing.T) {
 	mine := slices.DeleteFunc(slices.Clone(ws[before:]), func(w Touch) bool { return w.By.Screen != sa })
 	if len(mine) != 1 || mine[0].Seq != newer.Seq {
 		t.Fatalf("the newer command's write alone is listed, the skipped one's not: %+v", mine)
+	}
+}
+
+// An undo and a redo are this screen's own writes (E-redo, after decision 34): each passes the marking point and is
+// listed with this screen's source and the things it touched, so its own whole-list editor never takes them for
+// another hand's.
+func TestUndoAndRedoAreListedAsThisScreensOwn(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a := r.screen("A")
+	look := r.push("yard", "#0000ff")
+	color := "look:" + look + "/settings/color"
+	set := a.do("look.change", "", map[string]any{"look": look, "settings": map[string]any{"color": "#ff0000"}}).must(t)
+	setSeq := a.seq
+	a.do("undo", "", map[string]any{"step": *set.UndoStep}).must(t)
+	undoSeq := a.seq
+	a.redo(nil).must(t)
+	redoSeq := a.seq
+	ws := touchesOf(t, a, color, func(ws []Touch) bool {
+		return slices.ContainsFunc(ws, func(w Touch) bool { return w.Seq == redoSeq })
+	})
+	for _, seq := range []uint64{undoSeq, redoSeq} {
+		i := slices.IndexFunc(ws, func(w Touch) bool { return w.Seq == seq })
+		if i < 0 || ws[i].By.Screen != a.session.Screen {
+			t.Fatalf("the write of seq %d is listed as this screen's own: %+v", seq, ws)
+		}
+	}
+	// From this screen's change on (the look was put on before it by the API, the test's own setup).
+	for _, w := range ws[slices.IndexFunc(ws, func(w Touch) bool { return w.Seq == setSeq }):] {
+		if w.By.Screen != a.session.Screen {
+			t.Fatalf("a write of the color by another source, none was made: %+v", w)
+		}
 	}
 }
