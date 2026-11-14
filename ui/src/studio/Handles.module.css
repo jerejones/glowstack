@@ -38,15 +38,23 @@
   stroke-dasharray: 4 6;
 }
 
+/* A route's point: its number in a small cool pill, on the picture. */
 .point {
-  fill: var(--bg);
-  stroke: var(--screen);
-  stroke-width: 2;
-}
-
-.number {
-  fill: var(--screen);
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--space-4);
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--screen);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--screen);
   font-weight: var(--weight-semibold);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 
 .grip {

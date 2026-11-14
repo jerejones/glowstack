@@ -1513,7 +1513,9 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Escape');
         await lostNone.arrived;
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
+        // Its outcome read, so a refusal (a stale press under load) is said as one, not as the wait below running out.
+        const changed = await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
+        assert.equal(changed.kind, 'done', `the row's change: ${JSON.stringify(changed)}`);
         await page.waitForFunction((id) => { const l = window.glowstack.mine()?.tryon?.looks ?? []; return l.some((x) => x.bar) && l.some((x) => x.edit === id); }, second.id);
         const remove = page.locator('[data-panel="settings"] [data-bar-leftover] button');
         await remove.waitFor();
@@ -2649,7 +2651,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const points = () => page.locator('[data-route-point]').count();
       await page.locator('[data-route-point="1"]').waitFor();
       const drawn = await points();
-      const p1 = await page.locator('[data-route-point="1"] circle').boundingBox();
+      const p1 = await page.locator('[data-route-point="1"]').boundingBox();
       await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2); // the point is ink: the tap reaches the picture under it
       await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n + 2, drawn);
       await page.getByRole('button', { name: 'Take the last strip off' }).click();

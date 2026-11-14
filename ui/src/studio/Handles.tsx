@@ -224,19 +224,20 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
     case 'route': {
       const pts = model.points.map((p) => (p.at ? lens.project(p.at) : null));
       return (
-        <svg className={styles.ink} aria-hidden="true">
-          <polyline points={pts.filter((p): p is NonNullable<typeof p> => p !== null).map(xy).join(' ')} className={styles.line} data-route />
-          {pts.map((p, i) =>
-            p ? (
-              <g key={i} data-route-point={i + 1}>
-                <circle cx={p.x} cy={p.y} r={13} className={styles.point} />
-                <text x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className={cx(text.m, styles.number)}>
-                  {i + 1}
-                </text>
-              </g>
-            ) : null,
-          )}
-        </svg>
+        <>
+          <svg className={styles.ink} aria-hidden="true">
+            <polyline points={pts.filter((p): p is NonNullable<typeof p> => p !== null).map(xy).join(' ')} className={styles.line} data-route />
+          </svg>
+          {/* Its points, numbered in order: words, so they are drawn as text is (a pill), not as ink. */}
+          {model.points.map((pt, i) => {
+            const at = placed(pt.at, lens);
+            return at.shown ? (
+              <span key={i} className={cx(text.m, styles.point)} style={vars({ '--x': at.x, '--y': at.y })} data-route-point={i + 1} aria-hidden="true">
+                {i + 1}
+              </span>
+            ) : null;
+          })}
+        </>
       );
     }
   }
