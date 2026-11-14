@@ -103,7 +103,7 @@ type tryItem struct {
 func tryBy(s *session) journal.By { return journal.Screen(s.tag, "") }
 
 // tryOnOf is the session's try-on, made the first time it is asked for.
-// The command lock is held.
+// The session's lock (session.cmd) is held: only its commands call it.
 func (u *ui) tryOnOf(s *session) *tryOn {
 	if t := s.try.Load(); t != nil {
 		return t

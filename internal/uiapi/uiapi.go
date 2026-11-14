@@ -204,8 +204,10 @@ type ui struct {
 	hub      *hub
 	clock    serverClock
 	feed     *feed
-	// commands is the command lock: one command transaction at a time
-	// (commands.go). memory keeps what each id answered.
+	// commands is the command lock: one non-private command at a time,
+	// taken after the command's session's lock (session.cmd); a private
+	// command does not take it (commands.go, E-private). memory keeps what
+	// each id answered.
 	commands sync.Mutex
 	memory   commandMemory
 	power    *powerSampler // what the power limit lets through (E3b)

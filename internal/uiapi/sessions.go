@@ -54,17 +54,19 @@ type session struct {
 	// bind is held while a socket claims the session, so two newcomers
 	// with the same id take turns.
 	bind sync.Mutex
-	// cmd is held by every command of this session from its admission to
-	// its answer (E-private): a private command takes it alone, every other
-	// after the command lock. It guards what the command lock guarded for
-	// this session: its records, its applied seqs, its steps, its try-on,
-	// its editing and its rehearsal.
+	// cmd is held by every command of this session from before its
+	// admission to its answer (E-private): it is taken first, before the
+	// command lock, which every command but a private one then takes. It
+	// guards what the command lock guarded for this session: its applied
+	// seqs, its steps, the making of its try-on, and the changes of its
+	// try-on, its editing and its rehearsal. (Its records are the sessions'
+	// lock's, memory.go.)
 	cmd sync.Mutex
 
 	// The commands' records (memory.go): what each id answered, the ids
 	// oldest first, and the seq below which an id no longer recorded is
 	// too old to run; and the last seq applied per value. applied and
-	// steps are the command lock's (ui.commands).
+	// steps are the session's command lock's (cmd).
 	records  map[string]commandRecord
 	ids      []string
 	lowWater uint64
@@ -88,8 +90,9 @@ type session struct {
 	try atomic.Pointer[tryOn]
 	// edit is its show editing: its drafts and the editor's undo list
 	// (show.go); rehearsal its one rehearsal, once it has rehearsed
-	// (rehearse.go). Both are the command lock's to change, staged at a
-	// command's commit, and read by anyone.
+	// (rehearse.go). Both are changed only by this session's commands,
+	// under its lock (cmd), staged at a command's commit, and read by
+	// anyone without a lock.
 	edit      atomic.Pointer[editing]
 	rehearsal atomic.Pointer[rehearsal]
 	views     atomic.Pointer[editView] // the mine topic's editing, as last built

@@ -20,8 +20,8 @@ import (
 // undoView is what the mine topic shows of a screen's undo: what its
 // button would say, and the newest step's looks with their marks, to see
 // whether another hand has touched one since (decision F5a.12). It is a
-// copy, made under the command lock, so the hub reads it without that
-// lock; the marks are read under their own.
+// copy, made by a command under its session's lock (session.cmd), so the
+// hub reads it without that lock; the marks are read under their own.
 type undoView struct {
 	text, step *string
 	looks      []undoLook
@@ -37,8 +37,8 @@ type undoLook struct {
 	version string
 }
 
-// publishUndo copies the session's undo for its mine topic. The command
-// lock is held.
+// publishUndo copies the session's undo for its mine topic. The session's
+// lock (session.cmd) is held: it is called by its commands, in do.
 func (u *ui) publishUndo(s *session) {
 	v := &undoView{}
 	v.text, v.step = u.stepsText(s.steps)
