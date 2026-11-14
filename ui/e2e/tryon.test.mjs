@@ -1316,6 +1316,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await opener.evaluate((e) => e === document.activeElement), true, 'the keyboard is back on the picture');
       assert.deepEqual(sent.slice(sentAtPanel), [], 'nothing was sent');
 
+      // Review 1, S1: on the busy site (a long "goes on top of" note), the bar's list keeps three whole rows clear of its
+      // fade at 1440 and 1024 px, and the row the arrows reach is scrolled into view.
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('hearth on e');
+        await page.locator('[data-command-panel] [role=option]').nth(3).waitFor();
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+        await page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true');
+        const list = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
+          const ul = document.querySelector('[data-command-panel] [role=listbox]').getBoundingClientRect();
+          const fade = document.querySelector('[data-command-panel] [role=listbox] + [aria-hidden]').getBoundingClientRect().height;
+          const clear = (r) => r.top >= ul.top - 1 && r.bottom <= ul.bottom - fade + 1;
+          const rows = [...document.querySelectorAll('[data-command-panel] [role=option]')].map((o) => o.getBoundingClientRect());
+          ok({ whole: rows.filter(clear).length, hi: clear(document.querySelector('[data-command-panel] [aria-selected=true]').getBoundingClientRect()) });
+        })));
+        assert.ok(list.whole >= 3, `${w}×${h}: ${list.whole} whole rows in the bar's list`);
+        assert.equal(list.hi, true, `${w}×${h}: the highlighted row is in view, clear of the fade`);
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+
       // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
       // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung
       // of the strip's ladder at a time, then lets go of it, then stops the walk.

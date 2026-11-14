@@ -283,6 +283,10 @@ export function BarPanel({ bar, model, words, why, warm, busy, error, notes, dar
     </li>
   );
   const looksN = list?.looks.length ?? 0;
+  // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
+  useEffect(() => {
+    if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
+  }, [model.hi, list?.start, list?.end]);
   return (
     <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
       <div className={styles.top}>

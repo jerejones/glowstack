@@ -107,13 +107,14 @@
 }
 
 .top {
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   padding: var(--space-12) 18px var(--space-10);
   border-bottom: 1px solid var(--line); /* not text: the hairline under the reading */
-  max-height: 55%;
+  /* The reading gives way first: it shrinks and scrolls so the list keeps its three rows (review 1, S1). */
+  flex: 0 1 auto;
+  min-height: 72px;
   overflow-y: auto;
 }
 
@@ -154,7 +155,8 @@
 
 .listWrap {
   position: relative;
-  flex: 1 1 auto;
+  /* Three rows, the list's title and the fade over its foot, whatever the reading above says (D4): the reading scrolls instead. */
+  flex: 1 0 calc(3 * var(--h-row) + 2 * var(--space-32));
   min-height: 0;
   display: flex;
 }
@@ -167,6 +169,8 @@
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A row the arrows reach is scrolled clear of the fade over the list's foot. */
+  scroll-padding-bottom: var(--space-32);
 }
 
 .group {

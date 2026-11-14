@@ -224,7 +224,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
             : null;
   const barNotes: string[] = [];
   if (reading?.act === 'put' && reading.place) {
-    barNotes.push(overLine(onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans }))).map((name) => ({ id: '', name, place: '' })), reading.place.name));
+    // What it goes on top of, two names at most and then a count: the stack below names them all (review 1, S1).
+    const under = onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans })));
+    barNotes.push(under.length > 2 ? WORDS.onTopOfMany(under[0] as string, under.length - 1, reading.place.name) : overLine(under.map((name) => ({ id: '', name, place: '' })), reading.place.name));
     if (waiting && reading.look && !reading.look.quick) barNotes.push(WORDS.withTryOn(items.map((l) => l.name).join(', ')));
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
