@@ -1979,15 +1979,21 @@ describe('the controls kit', () => {
       await edge.scrollIntoViewIfNeeded();
       const eb = await edge.boundingBox();
       const ey = eb.y + eb.height / 2;
-      await page.mouse.move(eb.x + eb.width / 2, ey);
-      await page.mouse.down();
-      await page.mouse.move(eb.x + eb.width / 2 + 30, ey, { steps: 4 });
-      const dragged = (await sent()).length;
-      await page.evaluate(() => window.__k2Other('drop-first'));
-      await bands.getByText('2 bands, left to right').waitFor();
-      await page.mouse.move(eb.x + eb.width / 2 + 60, ey, { steps: 4 });
-      await page.mouse.up();
-      const all = await sent();
+      // On the page's clock, stopped: a step the pacer holds stays held until the removal retires it, so what was sent
+      // before the removal is counted before it (K2d's landing run: counted with the clock running, the pacer's step
+      // fired after the count and before the removal, and read as after it).
+      const { dragged, all } = await paused(page, async () => {
+        await page.mouse.move(eb.x + eb.width / 2, ey);
+        await page.mouse.down();
+        await page.mouse.move(eb.x + eb.width / 2 + 30, ey, { steps: 4 });
+        const dragged = (await sent()).length;
+        await page.evaluate(() => window.__k2Other('drop-first'));
+        await within(page, 'the other hand\'s removal drawn', bands.getByText('2 bands, left to right').waitFor());
+        await page.mouse.move(eb.x + eb.width / 2 + 60, ey, { steps: 4 });
+        await page.mouse.up();
+        await page.clock.runFor(100); // the pacer's gap, and more: anything still held would go now
+        return { dragged, all: await sent() };
+      }, { live: true });
       assert.ok(dragged >= 1, `the drag wrote the list first: ${JSON.stringify(all)}`);
       assert.deepEqual(all.slice(dragged), [], `nothing after the other hand's removal: Red is not written back (${JSON.stringify(all)})`);
       await bands.getByText('2 bands, left to right').waitFor();
