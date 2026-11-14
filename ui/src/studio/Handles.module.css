@@ -91,6 +91,7 @@
   font-weight: var(--weight-semibold);
   display: grid;
   place-items: center;
+  white-space: nowrap;
   pointer-events: none;
 }
 

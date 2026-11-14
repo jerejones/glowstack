@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addStrip, ARC_POINTS, aroundArc, arrowAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
+  addStrip, ARC_POINTS, aroundArc, arrowAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
   type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
 } from './handles.ts';
 
@@ -228,4 +228,14 @@ test('a roofline piece’s arrow: at its middle, the way the pattern moves, only
   assert.equal(pieceArrow([6, 0, 0], [0, 0, 0], true, lens())?.deg, 180, 'the other way');
   assert.equal(pieceArrow([0, 0, 0], [3, 0, 0], true, lens()), null, '30 px on the screen: too short');
   assert.equal(pieceArrow([0, 0, 0], [6, 0, 0], false, lens()), null, 'reached all at once: no arrow');
+});
+
+test('a route’s numbers: points at one place share one label, every step in order; a closed route is drawn closed', () => {
+  const at = (x: number, y: number) => ({ x, y, visible: true });
+  // A four-point walk repeated: steps 1 and 5 at one corner, and so on; a point not in view left out.
+  const pts = [at(0, 0), at(100, 0), at(100, 100), at(0, 100), at(2, 1), at(101, 0), at(100, 99), at(0, 100), null];
+  assert.deepEqual(routeLabels(pts).map((g) => g.steps), [[1, 5], [2, 6], [3, 7], [4, 8]]);
+  assert.deepEqual(routeLabels([at(0, 0), at(40, 0)]).map((g) => g.steps), [[1], [2]], 'apart: one label each');
+  assert.deepEqual(routeLine(['a', 'b', 'c'], true), ['a', 'b', 'c', 'a']);
+  assert.deepEqual(routeLine(['a', 'b', 'c'], false), ['a', 'b', 'c']);
 });

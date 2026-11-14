@@ -47,7 +47,7 @@ import type { Point as ClientPoint } from '../kit/arbiter.ts';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
-  addStrip, aroundArc, arrowAt, boundsOf, directionWords, pieceArrow, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  addStrip, aroundArc, arrowAt, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   TURN_BIG, TURN_STEP, turnBy, turnTo, withCenter, withOrigin, type Def, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -237,17 +237,18 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
     }
     case 'route': {
       const pts = model.points.map((p) => (p.at ? lens.project(p.at) : null));
+      const line = routeLine(pts, model.closed).filter((p): p is NonNullable<typeof p> => p !== null);
       return (
         <>
           <svg className={styles.ink} aria-hidden="true">
-            <polyline points={pts.filter((p): p is NonNullable<typeof p> => p !== null).map(xy).join(' ')} className={styles.line} data-route />
+            <polyline points={line.map(xy).join(' ')} className={styles.line} data-route data-closed={model.closed || undefined} />
           </svg>
-          {/* Its points, numbered in order: words, so they are drawn as text is (a pill), not as ink. */}
-          {model.points.map((pt, i) => {
-            const at = placed(pt.at, lens);
+          {/* Its points, numbered in order, as text (a pill); points at one place share one, every step read (S3). */}
+          {routeLabels(pts).map((g) => {
+            const at = placedAt(g.x, g.y);
             return at.shown ? (
-              <span key={i} className={cx(text.m, styles.point)} style={vars({ '--x': at.x, '--y': at.y })} data-route-point={i + 1} aria-hidden="true">
-                {i + 1}
+              <span key={g.steps.join()} className={cx(text.m, styles.point)} style={vars({ '--x': at.x, '--y': at.y })} data-route-point={g.steps[0]} data-route-steps={g.steps.join(',')} aria-hidden="true">
+                {g.steps.join(', ')}
               </span>
             ) : null;
           })}
@@ -279,6 +280,12 @@ const box = { w: Infinity, h: Infinity };
 
 /** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
 const EDGE = 20;
+
+/** placedAt is a canvas point as placed would place it, with the same edge rule. */
+function placedAt(x: number, y: number): { x: string; y: string; shown: boolean } {
+  const inside = x >= EDGE && y >= EDGE && x <= box.w - EDGE && y <= box.h - EDGE;
+  return { x: `${x.toFixed(1)}px`, y: `${y.toFixed(1)}px`, shown: inside };
+}
 
 /** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view, or so near the picture's edge that its mark would be cut. */
 function placed(at: Vec | null, lens: Lens): { x: string; y: string; shown: boolean } {

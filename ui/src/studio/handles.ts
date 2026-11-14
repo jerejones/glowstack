@@ -590,3 +590,27 @@ export function pieceArrow(from: Vec, to: Vec, rises: boolean, lens: Lens): { x:
   if (Math.hypot(dx, dy) < ARROW_MIN_PX) return null;
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, deg: (Math.atan2(dy, dx) * 180) / Math.PI };
 }
+
+/** How near two of a route's points must be on the screen to share one label, in CSS pixels. */
+export const SAME_PLACE_PX = 16;
+
+/**
+ * routeLabels groups a route's numbered points by where they are on the screen (review 3, S3): points within
+ * SAME_PLACE_PX of a group's first share its label, which reads every step there in order ("1, 5, 9"), so a walk
+ * repeated, or strips sharing an end, leave no number under another. Points not in view (null) are left out.
+ */
+export function routeLabels(points: readonly (Screen | null)[]): { x: number; y: number; steps: number[] }[] {
+  const out: { x: number; y: number; steps: number[] }[] = [];
+  points.forEach((p, i) => {
+    if (!p || !p.visible) return;
+    const g = out.find((q) => Math.hypot(q.x - p.x, q.y - p.y) <= SAME_PLACE_PX);
+    if (g) g.steps.push(i + 1);
+    else out.push({ x: p.x, y: p.y, steps: [i + 1] });
+  });
+  return out;
+}
+
+/** routeLine is the points a route's line is drawn through: back to its first when it is closed. */
+export function routeLine<T>(points: readonly T[], closed: boolean): T[] {
+  return closed && points.length > 2 ? [...points, points[0] as T] : [...points];
+}

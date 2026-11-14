@@ -2689,14 +2689,21 @@ describe('the try-on', { concurrency: 16 }, () => {
       // A route (the site's fence walk): its points numbered; a tap on a strip adds it, Take the last strip off takes it back.
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.mapping === 'falling');
       await page.getByRole('radio', { name: /Route/ }).click();
-      const points = () => page.locator('[data-route-point]').count();
+      // Steps, not pills: points at one place share one pill that reads each step (review 3, S3).
+      const points = () => page.evaluate(() => [...document.querySelectorAll('[data-route-steps]')].reduce((n, e) => n + e.getAttribute('data-route-steps').split(',').length, 0));
       await page.locator('[data-route-point="1"]').waitFor();
       const drawn = await points();
       const p1 = await page.locator('[data-route-point="1"]').boundingBox();
       await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2); // the point is ink: the tap reaches the picture under it
-      await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n + 2, drawn);
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 2, drawn);
+      // The same strip again: added there and back, so its far end is a point twice, and its pill reads both steps.
+      await page.mouse.click(p1.x + p1.width / 2, p1.y + p1.height / 2);
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 4, drawn);
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-route-steps]')].some((e) => e.getAttribute('data-route-steps').includes(',') && e.textContent.includes(', '))), 'a place twice on the route reads both steps');
       await page.getByRole('button', { name: 'Take the last strip off' }).click();
-      await page.waitForFunction((n) => document.querySelectorAll('[data-route-point]').length === n, drawn);
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n + 2, drawn);
+      await page.getByRole('button', { name: 'Take the last strip off' }).click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('[data-route-steps]')].reduce((m, e) => m + e.getAttribute('data-route-steps').split(',').length, 0) === n, drawn);
       // The design's drawn cues (review 3, S1): a roofline's arrows along its path (its pieces from the server's solve),
       // a sweep's wave fronts with its heading in degrees, an Around's curved arrow.
       await page.getByRole('radio', { name: /Roofline/ }).click();
