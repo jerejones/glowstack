@@ -295,8 +295,10 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	// show as saved, a new show's moved to its new id.
 	checkpoint := func(now []app.SavedShowEntry) {
 		lib := showsByID(u.app.Current().Config.ShowsInEffect())
+		// The undo list stays (a checkpoint); a save that writes is a
+		// change, so the redo list goes (decision 35, item 8).
 		next := ed.with("", nil, nil)
-		next.steps = slices.Clone(ed.steps)
+		next.steps, next.redos = slices.Clone(ed.steps), nil
 		x.mark(showMark(c.Show)) // the named show, written or not
 		for i, key := range keys {
 			id := now[i].ID
@@ -315,6 +317,8 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 			delete(next.drafts, key)
 			next.drafts[id] = &saved
 			if id != key {
+				// A save as new moves the steps to the new id; each keeps
+				// its own (decision 35).
 				for j := range next.steps {
 					if next.steps[j].show == key {
 						next.steps[j].show = id
@@ -323,6 +327,12 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 				if r := s.rehearsal.Load(); r != nil && r.show == key {
 					s.rehearsal.Store(r.moved(id))
 				}
+			}
+		}
+		// Every step of a show written is now older than its save.
+		for j := range next.steps {
+			if slices.ContainsFunc(now, func(e app.SavedShowEntry) bool { return e.ID == next.steps[j].show }) {
+				next.steps[j].saved = true
 			}
 		}
 		s.edit.Store(next)

@@ -588,7 +588,14 @@ export interface ShowActChange {
 }
 
 export interface ShowUndo {
-  expect: string;
+  within?: string;
+  step?: string;
+  expect?: string;
+}
+
+export interface ShowRedo {
+  within: string;
+  step: string;
 }
 
 export interface ShowDiscard {
@@ -1511,6 +1518,7 @@ export interface ShowEditing {
   version: string;
   undo: string | null;
   undo_show: string | null;
+  offers: Record<string, ShowEditOffers> | null;
   shows: ShowView[] | null;
 }
 
@@ -1745,6 +1753,11 @@ export interface TryOnLook {
   sets: string[] | null;
 }
 
+export interface ShowEditOffers {
+  undo: ShowEditOffer | null;
+  redo: ShowEditOffer | null;
+}
+
 export interface RehearsalClock {
   playing: boolean;
   at: number;
@@ -1776,6 +1789,22 @@ export interface PlaceRef {
 export interface PowerLimit {
   controller: string;
   output: number;
+}
+
+export interface ShowEditOffer {
+  step: string;
+  show: string;
+  name: string;
+  text: string;
+  saved: boolean;
+  refused: ShowEditRefusal | null;
+}
+
+export interface ShowEditRefusal {
+  code: 'contains' | 'too_many';
+  text: string;
+  fix?: string;
+  show: string;
 }
 
 /** The design's names for the engine's settings (uiapi.SettingLabels). */
