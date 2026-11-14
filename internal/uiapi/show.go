@@ -1018,11 +1018,22 @@ func showUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	step := ed.steps[len(ed.steps)-1]
 	cur := ed.drafts[step.show]
+	// A step's snapshot is content; the show it belongs to is the step's
+	// (a save as new moves the steps to the new id): rebound here, so
+	// the draft put back is the step's show's (WP19b review 1, M2).
 	back := *step.before
-	back.version = draftSerials.Add(1)
-	if cur != nil {
+	back.key, back.version = step.show, draftSerials.Add(1)
+	back.spec.ID = effectID(step.show)
+	switch {
+	case cur != nil:
 		// It saves where it is saved now: what the draft is about stays.
 		back.base, back.source = cur.base, cur.source
+	case back.key != step.before.key:
+		cfg := x.u.app.Current().Config
+		back.base, back.source = revision(showsByID(cfg.ShowsInEffect()), step.show), "saved"
+		if _, mine := cfg.ConfigShow(step.show); mine {
+			back.source = "config"
+		}
 	}
 	var put *draftState = &back
 	if step.made && (cur == nil || cur.base == step.before.base) {

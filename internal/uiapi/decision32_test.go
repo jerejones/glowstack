@@ -666,3 +666,44 @@ func TestD32KeysStayAcrossTheFirstChangeAndACheckpoint(t *testing.T) {
 		t.Fatal("a new revision published the same key")
 	}
 }
+
+// WP19b review 1, M2: after a save as new and the editor's undo, changes
+// and saves go to the new show, never the one it was copied from: from a
+// saved show and from the new show, through several steps, and across a
+// second save as new.
+func TestD32AfterASaveAsNewTheUndoKeepsTheNewShow(t *testing.T) {
+	t.Parallel()
+	for _, from := range []string{"evening", newShow} {
+		t.Run(from, func(t *testing.T) {
+			t.Parallel()
+			r, _, sc := d32(t)
+			undo := func() { t.Helper(); sc.do("show.undo", "", map[string]any{"expect": sc.undoShown()}).must(t) }
+			if from == newShow {
+				sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid"})).must(t)
+			}
+			sc.do("show.set", "", sc.of(from, map[string]any{"speed": 2.0})).must(t)
+			sc.do("show.set", "", sc.of(from, map[string]any{"loop": true})).must(t)
+			copy := sc.do("show.save", "", sc.saving(from, "Copy")).must(t).Look
+			undo()
+			undo()
+			sc.do("show.set", "", sc.of(copy, map[string]any{"name": "Copy edited"})).must(t)
+			if sc.draft(from) != nil || sc.draft(copy) == nil || sc.draft(copy).spec.Name != "Copy edited" || sc.draft(copy).key != copy {
+				t.Fatalf("after the undo the change went elsewhere: %s %+v, copy %+v", from, sc.draft(from), sc.draft(copy))
+			}
+			sc.do("show.save", "", sc.saving(copy, "")).must(t)
+			lib := showsByID(r.a.Current().Config.ShowsInEffect())
+			if lib[copy].Name != "Copy edited" {
+				t.Fatalf("saved: %+v", lib[copy])
+			}
+			if s, ok := r.a.Current().Config.SavedShow("evening"); ok {
+				t.Fatalf("evening was written: %+v", s)
+			}
+			again := sc.do("show.save", "", sc.saving(copy, "Second")).must(t).Look
+			undo()
+			sc.do("show.set", "", sc.of(again, map[string]any{"speed": 5.0})).must(t)
+			if sc.draft(copy) != nil || sc.draft(again) == nil || sc.draft(again).key != again {
+				t.Fatalf("after a second save as new: copy %+v, second %+v", sc.draft(copy), sc.draft(again))
+			}
+		})
+	}
+}
