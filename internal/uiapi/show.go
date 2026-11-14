@@ -323,6 +323,9 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 	was := d.st
 	next := &draftState{key: was.key, version: draftSerials.Add(1), base: was.base, source: was.source, spec: spec, cues: cues, acts: acts}
 	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, text: undo})
+	if hook := x.u.hooks.privateBuilding.Load(); x.priv && hook != nil {
+		(*hook)()
+	}
 	if _, bad := x.u.asHad(x.u.app.Current(), ed, was.key); bad != nil && bad != &errNoCues {
 		return bad
 	}
