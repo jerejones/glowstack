@@ -216,7 +216,7 @@ export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
  * system's way in; the Schedule's last row reads what it did), which wled()
  * gives by zone; without, they are off. The site's own timed looks are
  * switched off in the copy unless liveSchedule is set: they start by the
- * wall clock. It resolves to { url, stop, signalFakes, … }.
+ * wall clock. It resolves to { url, stop, stopFakes, checkControllers, … }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -341,10 +341,35 @@ export async function startGlowstack(site = SITE, opts = {}) {
       }, ms);
       told.add(check);
     });
-  // signalFakes sends fakewled a signal: SIGUSR1 stops the fakes the site's flags name --stoppable, SIGUSR2 starts
-  // them again (cmd/fakewled), for a controller that stops answering after it has answered (WP16 review 1, M5).
-  const signalFakes = (sig) => { if (!fake) throw new Error('signalFakes: started without fakes'); fake.kill(sig); };
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, signalFakes };
+  // A line in a process's log, by name: resolves once its log holds more lines with text than it did (after), read as
+  // each chunk comes (the log's own listener, registered first, has appended it).
+  const count = (read, text) => read().split(text).length - 1;
+  const logged = (stream, read, text, after) => new Promise((ok) => {
+    const look = () => {
+      if (count(read, text) <= after) return;
+      stream.off('data', look);
+      ok();
+    };
+    stream.on('data', look);
+    look();
+  });
+  // stopFakes stops the fakes the site's flags name --stoppable and resolves once fakewled says each is stopped; then
+  // checkControllers asks Glowstack for a round of its controllers' checks at once (SIGUSR1, which it honours only
+  // with --loopback, as here) and resolves once it says it has asked (WP16 review 1, M5): a test reads a controller
+  // that stopped answering without waiting for the minute's check. Each wait is the caller's to bound (within).
+  const stopFakes = () => {
+    if (!fake) throw new Error('stopFakes: started without fakes');
+    const seen = count(() => fakeLog, 'fake stopped on request');
+    fake.kill('SIGUSR1');
+    return logged(fake.stderr, () => fakeLog, 'fake stopped on request', seen);
+  };
+  const checkControllers = () => {
+    if (!fake) throw new Error('checkControllers: started without fakes (Glowstack honours the ask only with --loopback)');
+    const seen = count(() => log, 'controllers checked now');
+    child.kill('SIGUSR1');
+    return logged(child.stderr, () => log, 'controllers checked now', seen);
+  };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, stopFakes, checkControllers };
 }
 
 /**

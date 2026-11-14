@@ -162,6 +162,11 @@ func (o *Outputs) Sends(id string) bool {
 // Run runs the health monitor until ctx is done. It suits app.Service.
 func (o *Outputs) Run(ctx context.Context) error { return o.monitor.Run(ctx) }
 
+// CheckNow asks for a round of the controllers' health checks at once
+// (health.Monitor.CheckNow): the test servers' seam, never offered to
+// the network.
+func (o *Outputs) CheckNow() { o.monitor.CheckNow() }
+
 // Controller is one controller's health and traffic, as the control API
 // reports it.
 type Controller = output.ControllerHealth

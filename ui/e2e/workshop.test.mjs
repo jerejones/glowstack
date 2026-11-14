@@ -592,7 +592,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // Review 1, M5: a controller that stops answering after it answered keeps its last figures, and Power says so
   // wherever one is read: the desk's card and total (left out of now, said apart), the phone's rows and its words
   // (worked out, not measured). Its own server: the large site's awning fake answers, then is stopped (fakewled's
-  // --stoppable, SIGUSR1); the wait is for Glowstack's next check of its controllers, once a minute, bounded.
+  // --stoppable, SIGUSR1), and Glowstack is asked for a round of checks at once (SIGUSR1 with --loopback), so nothing
+  // waits for the minute's check (its schedule is health_test.go's TestRunChecksAtStartEveryMinuteAndWhenAsked).
   test('review 1, M5: Power marks every last-known figure as then, and leaves it out of the total of now', { skip }, async () => {
     const own = await startGlowstack(undefined, { fakes: true });
     const ctx = await browser.newContext(DESK);
@@ -605,8 +606,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const card = page.locator('[data-controller="awning"]');
       await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
       assert.doesNotMatch(await card.innerText(), /then/);
-      own.signalFakes('SIGUSR1');
-      await within(page, "awning's card marked then, after Glowstack's next check", card.getByText('Not answering: its figures are its last, from').waitFor({ timeout: 90_000 }), 95_000);
+      await within(null, 'fakewled: awning stopped', own.stopFakes());
+      await within(null, 'glowstack: a round of checks asked for', own.checkControllers());
+      await within(page, "awning's card marked then, after the check asked for", card.getByText('Not answering: its figures are its last, from').waitFor());
       assert.match(await card.locator('h2').innerText(), /then, at \d{1,2}:\d\d [ap]m/);
       for (const row of await card.locator('[data-output]').allInnerTexts()) assert.match(row, /then, at /, `an output row: ${row}`);
       const heading = page.locator('[aria-label="Power by controller"] > h2');

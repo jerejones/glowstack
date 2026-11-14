@@ -162,6 +162,34 @@ type Monitor struct {
 	status map[string]*Status
 	cfgs   map[string]*Cfg // read since the last reboot; nil = read it next time
 	kick   chan struct{}
+
+	// ticks, in a test, is the schedule Run waits on in place of a
+	// time.Ticker of the interval (the test sends each tick); checked is
+	// told after each round of checks.
+	ticks   func(d time.Duration) (<-chan time.Time, func())
+	checked func()
+}
+
+// kicker is the channel that asks Run for a round of checks now.
+func (m *Monitor) kicker() chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.kick == nil {
+		m.kick = make(chan struct{}, 1)
+	}
+	return m.kick
+}
+
+// CheckNow asks Run for a round of checks at once, outside its schedule
+// (one at most waits: a second ask before it runs is the same round).
+// The test servers' seam (cmd/glowstack, SIGUSR1 with --loopback): a
+// controller stopped by the harness is found not answering without the
+// minute's wait.
+func (m *Monitor) CheckNow() {
+	select {
+	case m.kicker() <- struct{}{}:
+	default:
+	}
 }
 
 // SetTargets replaces the controllers to check, for a config reload.
@@ -177,15 +205,8 @@ func (m *Monitor) SetTargets(ts []Target) {
 		}
 	}
 	m.Targets = slices.Clone(ts)
-	if m.kick == nil {
-		m.kick = make(chan struct{}, 1)
-	}
-	kick := m.kick
 	m.mu.Unlock()
-	select {
-	case kick <- struct{}{}:
-	default:
-	}
+	m.CheckNow()
 }
 
 // Run checks every target now and then every Interval until ctx is done.
@@ -195,20 +216,25 @@ func (m *Monitor) Run(ctx context.Context) error {
 	if interval <= 0 {
 		interval = DefaultInterval
 	}
-	m.mu.Lock()
-	if m.kick == nil {
-		m.kick = make(chan struct{}, 1)
+	kick := m.kicker()
+	ticks := m.ticks
+	if ticks == nil {
+		ticks = func(d time.Duration) (<-chan time.Time, func()) {
+			t := time.NewTicker(d)
+			return t.C, t.Stop
+		}
 	}
-	kick := m.kick
-	m.mu.Unlock()
-	t := time.NewTicker(interval)
-	defer t.Stop()
+	tick, stop := ticks(interval)
+	defer stop()
 	for {
 		m.Check(ctx)
+		if m.checked != nil {
+			m.checked()
+		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-tick:
 		case <-kick:
 		}
 	}
