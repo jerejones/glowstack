@@ -294,7 +294,11 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let controls: OrbitControls<PerspectiveCamera | OrthographicCamera> = new OrbitControls(camera, canvas);
   // The controls write `cursor: auto` on the canvas; the page's stylesheets say its cursor (the studio's pointer over a
   // strip a click chooses, FX2b SB30).
-  canvas.style.removeProperty('cursor');
+  const dropCursor = () => {
+    const st: Partial<CSSStyleDeclaration> = canvas.style ?? {};
+    if (typeof st.removeProperty === 'function') st.removeProperty('cursor');
+  };
+  dropCursor();
 
   // State.
   let geo: Geometry | null = null;
@@ -777,7 +781,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   function makeControls() {
     controls.dispose();
     controls = new OrbitControls(camera, canvas);
-    canvas.style.removeProperty('cursor');
+    dropCursor();
     controls.enableDamping = false;
     controls.screenSpacePanning = true;
     controls.zoomToCursor = true;
