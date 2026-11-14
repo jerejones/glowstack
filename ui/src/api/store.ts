@@ -11,7 +11,10 @@
 // every control that changes the lights is disabled (LightsGate): a change
 // is never queued and sent late.
 
-import type { Change, StateMessage, Topics } from './types.gen.ts';
+import type { Change, StateMessage, Topics, WorkshopTopics } from './types.gen.ts';
+
+/** Every topic a state message can hold: the six a new socket watches, and the Workshop's, sent only to a screen that asks (decision E5.1). */
+export type AllTopics = Topics & WorkshopTopics;
 
 /** Where the connection is. */
 export type Status =
@@ -45,7 +48,7 @@ export interface Snapshot {
   /** This screen's session (secret) and public name. */
   session: string;
   screen: string;
-  topics: Topics;
+  topics: AllTopics;
   /**
    * Set when the server forgot this screen's session (it restarted):
    * its try-on and undo are gone, and the screen says so once.
@@ -71,6 +74,12 @@ export interface Store {
    * the kit's (control.tsx); a second registration replaces it, and nothing can be told before it.
    */
   onLinkDown(fn: () => void): void;
+  /**
+   * drop forgets a topic the screen no longer watches (the Workshop's
+   * health, when its last screen closes), so a later visit never shows its
+   * old figures as now. It changes no version and tells the subscribers.
+   */
+  drop(name: keyof WorkshopTopics): void;
 }
 
 export function createStore(): Store {
@@ -120,6 +129,12 @@ export function createStore(): Store {
     },
     onLinkDown(fn) {
       linkDown = fn;
+    },
+    drop(name) {
+      if (!(name in snap.topics)) return;
+      const topics = { ...snap.topics };
+      delete topics[name];
+      set({ ...snap, topics });
     },
   };
 }

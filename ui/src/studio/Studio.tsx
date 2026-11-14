@@ -366,6 +366,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     },
     widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
     endWalk: () => studio.setWalk(null),
+    // A view's own key (W2b); the studio's house is never a view, so its table never names it here.
+    keep: () => undefined,
     // Ctrl and an arrow turn or tilt the picture: the picture's own plain arrow, handed on to it (review 1, S2).
     turn: (e) => {
       const canvas = document.activeElement;

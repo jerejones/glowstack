@@ -1,0 +1,480 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// What Health says (slices W1 and W4): the words and figures of the
+// needs-you cards, the four tiles, and each tile's detail, from the health
+// topic (slice E5) and the site document. Pure, so node --test runs it
+// (health.test.ts); the phone's and the desk's screens only draw it.
+//
+// Two rules hold everything here (decision 20, and E5's "never dark"):
+//
+//   - Nothing says a light is dark because its controller stopped
+//     answering. A controller that does not answer may still be showing
+//     frames, holding the last one or running its own fallback, so its
+//     strips are "Strips it feeds", with "Light state unknown", and its
+//     figures are its last ones, marked "then", with their age.
+//   - Figures are what the engine measured or estimated, never a
+//     prediction: power is the output stage's estimate of what it sends,
+//     frames are counted.
+//
+// Nothing here changes the lights. The one command the detail offers,
+// "Expected to be off" (controller.mark_off), is a note for Glowstack: it
+// switches nothing and sends nothing to a controller.
+
+import type { ControllerHealth as WireController, Health as WireHealth, MinuteFrames, Need, Site } from '../api/types.gen.ts';
+
+/** Solid is a wire type with every list present: the wire may send null for an empty one. */
+export type Solid<T> = [T] extends [readonly (infer U)[] | null] ? Solid<U>[] : T extends object ? { [K in keyof T]: Solid<T[K]> } : T;
+export type Health = Solid<WireHealth>;
+export type ControllerHealth = Solid<WireController>;
+type Draw = NonNullable<WireController['power']>;
+
+const draw = (d: Draw | null): Solid<Draw> | null => (d ? { ...d, outputs: d.outputs ?? [] } : null);
+
+/** solid is the health topic with every list present, the one shape the rest of this file reads. */
+export function solid(h: WireHealth): Health {
+  return {
+    needs: h.needs ?? [],
+    controllers: (h.controllers ?? []).map((c) => ({
+      ...c, notes: c.notes ?? [], problems: c.problems ?? [], strips: c.strips ?? [], power: draw(c.power),
+      last: c.last ? { ...c.last, power: draw(c.last.power) } : null,
+    })),
+    unassigned: { ...h.unassigned, strips: h.unassigned.strips ?? [] },
+    strips: (h.strips ?? []).map((x) => ({ ...x, strips: x.strips ?? [] })),
+    frames: { ...h.frames, hour: h.frames.hour ?? [] },
+  };
+}
+
+export type State = ControllerHealth['state'];
+import { TILE_NAMES, tileOf, type Tile } from '../app/routes.ts';
+
+export { TILE_NAMES, tileOf, type Tile };
+export type Condition = 'working' | 'not_wired' | 'repair' | 'replace';
+
+/** The four tiles, in the order the Workshop draws them. */
+export const TILES: readonly Tile[] = ['controllers', 'frames', 'power', 'strips'];
+
+
+/** The words of each state: its mark in a key, and a controller's line. Four shapes, so they part in grayscale. */
+export const STATE_WORDS: Readonly<Record<State, string>> = {
+  not_answering: 'Not answering',
+  lighting: 'Lighting strips',
+  idle: 'Answering, idle',
+  powered_off: 'Powered off',
+};
+
+/** The states in the order a list and a key give them: not answering first, then lighting, idle, powered off. */
+export const STATE_ORDER: readonly State[] = ['not_answering', 'lighting', 'idle', 'powered_off'];
+
+export const CONDITION_WORDS: Readonly<Record<Condition, string>> = {
+  working: 'Working',
+  not_wired: 'Not wired yet',
+  repair: 'Needs repair',
+  replace: 'To be replaced',
+};
+
+// ---- numbers as a person reads them ----
+
+const n = (x: number) => x.toLocaleString('en-US');
+
+/** amps writes a current: "2.4 A", "12 A", "0 A"; a tenth of an amp, no ".0". */
+export function amps(ma: number): string {
+  const a = Math.round(ma / 100) / 10;
+  return `${a.toLocaleString('en-US', { maximumFractionDigits: 1 })} A`;
+}
+
+/** ampsOf writes a current against a limit: "25 of 30 A". */
+export function ampsOf(ma: number, max: number): string {
+  return `${amps(ma).slice(0, -2)} of ${amps(max)}`;
+}
+
+/** age writes how long ago, or for how long: "less than a minute", "4 min", "2 h 5 min", "3 days". */
+export function age(ms: number): string {
+  const m = Math.floor(Math.max(0, ms) / 60000);
+  if (m < 1) return 'less than a minute';
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 === 0 ? `${h} h` : `${h} h ${m % 60} min`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? '1 day' : `${d} days`;
+}
+
+/** clock writes a time of day: "9:37 pm". */
+export function clock(ms: number): string {
+  return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(' AM', ' am').replace(' PM', ' pm');
+}
+
+const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;
+
+/**
+ * nameList writes names for a line that wraps between names only: up to
+ * six whole, else the first five and "and N more". Each item is one name,
+ * kept whole by the screen (a nowrap span); the separators are their own.
+ */
+export function nameList(names: readonly string[]): { names: string[]; more: number } {
+  if (names.length <= 6) return { names: [...names], more: 0 };
+  return { names: names.slice(0, 5), more: names.length - 5 };
+}
+
+// ---- the tiles ----
+
+export interface ControllersTile {
+  lighting: number;
+  of: number;
+  /** Each controller's mark, in the list's order. */
+  marks: State[];
+  /** "2 lighting · 1 idle · 3 off", naming only the states some controller is in. */
+  line: string;
+}
+
+const TILE_STATE: Readonly<Record<State, string>> = { not_answering: 'not answering', lighting: 'lighting', idle: 'idle', powered_off: 'off' };
+
+export function controllersTile(h: Health): ControllersTile {
+  const cs = h.controllers;
+  const count = (s: State) => cs.filter((c) => c.state === s).length;
+  const line = STATE_ORDER.filter((s) => count(s) > 0).map((s) => `${count(s)} ${TILE_STATE[s]}`).join(' · ');
+  return { lighting: count('lighting'), of: cs.length, marks: cs.map((c) => c.state), line: line || 'No controllers yet' };
+}
+
+export interface FramesTile {
+  fps: number;
+  /** The last hour, a minute a point, for the tile's line; empty before the first minute. */
+  hour: MinuteFrames[];
+  line: string;
+}
+
+export function framesTile(h: Health): FramesTile {
+  const late = h.frames.late_hour;
+  return { fps: h.frames.fps, hour: h.frames.hour, line: `Last hour · ${late === 0 ? 'none late' : `${n(late)} late`}` };
+}
+
+export interface PowerTile {
+  /** No figures: the config does not say what a light draws, or no controller with a supply answers. */
+  known: boolean;
+  drawnMA: number;
+  maxMA: number;
+  /** The share of the supplies' limit drawn, 0 to 1. */
+  share: number;
+  held: number;
+  line: string;
+}
+
+export function powerTile(h: Health): PowerTile {
+  let drawn = 0;
+  let max = 0;
+  let held = 0;
+  let known = false;
+  for (const c of h.controllers) {
+    if (!c.power?.known) continue;
+    known = true;
+    drawn += c.power.drawn_ma;
+    max += c.power.max_ma;
+    if (c.power.held) held++;
+  }
+  const line = !known
+    ? 'No figures: the config files do not say what a light draws'
+    : held === 0
+      ? 'No supply at its limit'
+      : held === 1
+        ? 'One supply at its limit'
+        : `${n(held)} supplies at their limit`;
+  return { known, drawnMA: drawn, maxMA: max, share: max > 0 ? Math.min(1, drawn / max) : 0, held, line };
+}
+
+export interface StripsTile {
+  working: number;
+  of: number;
+  /** Each condition that has strips, with how many, in the topic's order. */
+  parts: { condition: Condition; strips: number }[];
+  line: string;
+}
+
+export function stripsTile(h: Health): StripsTile {
+  const parts = h.strips.map((s) => ({ condition: s.condition, strips: s.strips.length }));
+  const of = parts.reduce((a, p) => a + p.strips, 0);
+  const working = parts.find((p) => p.condition === 'working')?.strips ?? 0;
+  const words: Record<Condition, string> = { working: 'working', not_wired: 'not wired yet', repair: 'need repair', replace: 'to be replaced' };
+  const line = parts.map((p) => `${n(p.strips)} ${p.condition === 'repair' && p.strips === 1 ? 'needs repair' : words[p.condition]}`).join(' · ');
+  return { working, of, parts, line: line || 'No strips yet' };
+}
+
+// ---- needs ----
+
+export interface NeedCard {
+  /** What, as the engine names it: "Awning is not answering". */
+  title: string;
+  /** How much and where. */
+  detail: string;
+  /** Where the card leads: a tile's detail with its row open. */
+  to: string;
+  kind: Need['kind'];
+}
+
+/** rowFor is a tile's detail, with one row open. */
+export function rowFor(tile: Tile, row: string | null): string {
+  return `workshop/health/${tile}${row ? `?row=${encodeURIComponent(row)}` : ''}`;
+}
+
+export function needCard(need: Need, h: Health, site: Site | null, now: number): NeedCard {
+  const c = h.controllers.find((x) => x.id === need.controller);
+  let detail = '';
+  let row: string | null = need.controller ?? null;
+  switch (need.kind) {
+    case 'not_answering': {
+      const since = need.since ? Date.parse(need.since) : null;
+      const last = c?.last_answered ? Date.parse(c.last_answered) : null;
+      detail = [since !== null ? `For ${age(now - since)}` : null, last !== null ? `last answered ${clock(last)}` : 'not answered since Glowstack started']
+        .filter(Boolean)
+        .join(' · ');
+      break;
+    }
+    case 'at_limit':
+      detail = c?.power ? `Draws ${ampsOf(c.power.drawn_ma, c.power.max_ma)} · its supply holds it back` : 'Its supply holds it back';
+      break;
+    case 'light_out': {
+      const s = need.strip !== undefined ? site?.strips?.[need.strip] : undefined;
+      detail = s ? `On ${s.name} · recorded by Calibrate` : 'Recorded by Calibrate';
+      // Strips opens on the strip's condition, whose row lists it.
+      row = s?.condition ?? null;
+      break;
+    }
+    case 'settings':
+      detail = c?.problems.length ? c.problems.join(' · ') : 'Its last check found settings Glowstack does not expect';
+      break;
+  }
+  return { title: need.text, detail, to: rowFor(need.tile, row), kind: need.kind };
+}
+
+// ---- a controller ----
+
+/** stripNames are a controller's strips by name, in the site's order. */
+export function stripNames(c: Pick<ControllerHealth, 'strips'>, site: Site | null): string[] {
+  return c.strips.map((k) => site?.strips?.[k]?.name ?? `Strip ${k + 1}`);
+}
+
+/** stateLine is a controller's second line: its state in words, and the notes on it. */
+export function stateLine(c: ControllerHealth, now: number): string {
+  const parts: string[] = [];
+  switch (c.state) {
+    case 'not_answering': {
+      const since = c.since ? Date.parse(c.since) : null;
+      parts.push(since !== null ? `Not answering for ${age(now - since)}` : 'Not answering');
+      break;
+    }
+    case 'lighting': {
+      parts.push(`Lighting ${plural(c.working, 'strip', 'strips')}`);
+      break;
+    }
+    case 'idle':
+      parts.push('Answering, idle');
+      if (c.strips.length === 0) parts.push('no strips connected');
+      else if (c.working === 0) parts.push('no strip of its own lights yet');
+      break;
+    case 'powered_off':
+      parts.push('Powered off');
+      parts.push(c.why === 'expected' ? 'expected' : 'no strip of its own lights yet');
+      break;
+  }
+  if (c.notes.includes('expected_off')) parts.push('expected to be off');
+  if (c.notes.includes('rebooted')) parts.push(c.reboots === 1 ? 'restarted once' : `restarted ${n(c.reboots)} times`);
+  if (c.notes.includes('not_sent') && c.state !== 'powered_off') parts.push('not sent to');
+  return parts.join(' · ');
+}
+
+/** stateLineFor is a controller's line by its id in the health topic: its stateLine, the one line every screen gives (Health and Wiring), or "Not known yet" before health arrives. */
+export function stateLineFor(health: Health | null, id: string, now: number): string {
+  const c = health?.controllers.find((x) => x.id === id);
+  return c ? stateLine(c, now) : 'Not known yet';
+}
+
+export interface RowValue {
+  text: string;
+  /** The bolt: its supply holds it back. */
+  held: boolean;
+  /** The figure is from before (a controller not answering): "then". */
+  then: boolean;
+}
+
+/** controllerValue is a controller's figure at the row's end: power now, its last power and age, or nothing. */
+export function controllerValue(c: ControllerHealth, now: number): RowValue | null {
+  if (c.state === 'powered_off') return null;
+  if (c.state === 'not_answering') {
+    const p = c.last?.power;
+    if (!c.last || !p?.known) return null;
+    return { text: `${amps(p.drawn_ma)}, ${age(now - Date.parse(c.last.at))} ago`, held: false, then: true };
+  }
+  if (!c.power?.known) return null;
+  return { text: c.power.max_ma > 0 ? ampsOf(c.power.drawn_ma, c.power.max_ma) : amps(c.power.drawn_ma), held: c.power.held, then: false };
+}
+
+export interface Line {
+  label: string;
+  value: string;
+  /** A bar under the line, 0 to 1, held back or not. */
+  bar?: { share: number; held: boolean };
+  /** The value is a list of names, kept whole and wrapped between them. */
+  names?: { names: string[]; more: number };
+  /** Amber words: a figure that is not now. */
+  quiet?: boolean;
+}
+
+/** outputsOf is how many outputs a controller has, from the site document. */
+function outputsOf(id: string, site: Site | null): number {
+  return site?.controllers?.find((c) => c.id === id)?.outputs?.length ?? 0;
+}
+
+/**
+ * controllerLines are a controller's open row: Power first while it is
+ * held back; for one not answering, when it last answered and its figures
+ * then; Sending, Board, Reached at, Lights, and the strips it feeds, with
+ * "Light state unknown" where that is the truth. Nothing in it says dark.
+ */
+export function controllerLines(c: ControllerHealth, site: Site | null, now: number): Line[] {
+  const out: Line[] = [];
+  const outputs = outputsOf(c.id, site);
+  if (c.state === 'not_answering' || (c.answers === false && c.state === 'powered_off')) {
+    const last = c.last_answered ? Date.parse(c.last_answered) : null;
+    out.push({ label: 'Last answered', value: last !== null ? `${clock(last)} · ${age(now - last)} ago` : 'Not since Glowstack started' });
+    if (c.last) {
+      const p = c.last.power;
+      if (p?.known) out.push({ label: 'Power then', value: p.max_ma > 0 ? ampsOf(p.drawn_ma, p.max_ma) : amps(p.drawn_ma), quiet: true });
+      out.push({ label: 'Sending then', value: `${n(c.last.fps)} frames a second`, quiet: true });
+    }
+  } else {
+    if (c.power?.known && c.power.held) {
+      out.push({ label: 'Power', value: `${ampsOf(c.power.drawn_ma, c.power.max_ma)} · held back by its supply`, bar: { share: share(c.power.drawn_ma, c.power.max_ma), held: true } });
+    } else if (c.power?.known && c.power.max_ma > 0) {
+      out.push({ label: 'Power', value: ampsOf(c.power.drawn_ma, c.power.max_ma) });
+    }
+    out.push({ label: 'Sending', value: !c.sending ? 'Not sent to' : c.frames ? `${n(c.frames.fps)} frames a second` : 'Frames' });
+  }
+  out.push({ label: 'Board', value: c.board || 'Not known yet' });
+  out.push({ label: 'Reached at', value: c.host || 'No address in the config' });
+  out.push({ label: 'Lights', value: outputs > 0 ? `${n(c.lights)} on ${plural(outputs, 'output', 'outputs')}` : n(c.lights) });
+  const names = stripNames(c, site);
+  out.push({ label: 'Strips it feeds', value: names.length === 0 ? 'None yet' : names.join(', '), ...(names.length > 0 ? { names: nameList(names) } : {}) });
+  if (c.light_unknown && c.strips.length > 0) out.push({ label: 'Their lights', value: 'Light state unknown' });
+  if (c.problems.length > 0) out.push({ label: 'Settings', value: c.problems.join(' · ') });
+  return out;
+}
+
+const share = (a: number, b: number) => (b > 0 ? Math.min(1, a / b) : 0);
+
+/** The expected-to-be-off switch's words: its own line says it switches nothing (W1). */
+export const MARK = {
+  label: 'Expected to be off',
+  says: 'Keeps it out of Needs you. It switches nothing.',
+};
+
+// ---- the four details ----
+
+export interface Row {
+  /** The row's id in the address (?row=): a controller's id, a condition. */
+  id: string;
+  name: string;
+  /** The mark at its start: a state, or none. */
+  state?: State;
+  line: string;
+  value: RowValue | null;
+  lines: Line[];
+  /** A controller's own: what the open row's switch and links act on. */
+  controller?: ControllerHealth;
+  /** A condition's strips, by index in the site, for the open row's links. */
+  strips?: number[];
+}
+
+export interface Detail {
+  tile: Tile;
+  /** The figure at the top right, and its word: "1 of 6", "lighting". */
+  figure: string;
+  word: string;
+  /** The key's states: only those on the screen. */
+  key: State[];
+  rows: Row[];
+  /** The last row: the strips no controller feeds (Controllers), or a line for an empty list. */
+  last: { text: string; to: string | null } | null;
+}
+
+export function detail(tile: Tile, h: Health, site: Site | null, now: number): Detail {
+  switch (tile) {
+    case 'controllers': {
+      const t = controllersTile(h);
+      const rows = h.controllers.map((c): Row => ({ id: c.id, name: c.name, state: c.state, line: stateLine(c, now), value: controllerValue(c, now), lines: controllerLines(c, site, now), controller: c }));
+      const u = h.unassigned.strips.length;
+      const last = h.controllers.length === 0
+        ? { text: 'No controllers yet. They are set in the config files.', to: null }
+        : u > 0
+          ? { text: `${plural(u, 'strip has', 'strips have')} no controller yet`, to: rowFor('strips', 'not_wired') }
+          : null;
+      return { tile, figure: `${t.lighting} of ${t.of}`, word: 'lighting', key: STATE_ORDER.filter((s) => t.marks.includes(s)), rows, last };
+    }
+    case 'frames': {
+      const order = new Map((site?.controllers ?? []).map((c, i) => [c.id, i]));
+      const sent = h.controllers.filter((c) => c.frames).sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      const rows = sent.map((c): Row => ({
+        id: c.id, name: c.name, state: c.state, line: stateLine(c, now),
+        value: { text: `${n(c.frames!.fps)} a second`, held: false, then: false },
+        lines: [
+          { label: 'The most it takes', value: c.frames!.max > 0 ? `${n(c.frames!.max)} frames a second` : 'Not set in the config' },
+          // The engine counts late frames for the house, not by controller (review 1, S5): said, not stood in for.
+          { label: 'Late frames this hour', value: 'Not measured for one controller' },
+          { label: 'Replaced by a newer one before sending', value: `${n(c.frames!.dropped)} since Glowstack started` },
+        ],
+        controller: c,
+      }));
+      const t = framesTile(h);
+      return {
+        tile, figure: `${n(t.fps)}`, word: 'a second', key: STATE_ORDER.filter((s) => sent.some((c) => c.state === s)), rows,
+        last: rows.length === 0 ? { text: 'No controller is being sent frames.', to: null } : { text: `The house: ${n(h.frames.fps)} of ${n(h.frames.target)} a second · ${t.line.toLowerCase()}`, to: null },
+      };
+    }
+    case 'power': {
+      const ps = h.controllers.filter((c) => c.power?.known && (c.power.max_ma > 0 || c.power.drawn_ma > 0));
+      ps.sort((a, b) => Number(b.power!.held) - Number(a.power!.held) || b.power!.drawn_ma - a.power!.drawn_ma);
+      const rows = ps.map((c): Row => {
+        const p = c.power!;
+        return {
+          id: c.id, name: c.name, state: c.state, line: stateLine(c, now),
+          value: { text: p.max_ma > 0 ? ampsOf(p.drawn_ma, p.max_ma) : amps(p.drawn_ma), held: p.held, then: false },
+          lines: p.outputs.map((o) => ({
+            label: `Output ${o.output}`,
+            value: o.max_ma > 0 ? `${ampsOf(o.drawn_ma, o.max_ma)}${o.held ? ' · held back' : ''}` : amps(o.drawn_ma),
+            bar: { share: share(o.drawn_ma, o.max_ma), held: o.held },
+          })),
+          controller: c,
+        };
+      });
+      const t = powerTile(h);
+      return {
+        tile, figure: t.known ? ampsOf(t.drawnMA, t.maxMA).replace(' A', '') : '—', word: t.known ? 'amps' : 'no figures', key: [], rows,
+        last: rows.length === 0 ? { text: t.known ? 'No controller that answers has a supply limit or a draw.' : t.line + '.', to: null } : null,
+      };
+    }
+    case 'strips': {
+      const t = stripsTile(h);
+      const rows = h.strips.map((s): Row => {
+        const names = s.strips.map((k) => site?.strips?.[k]?.name ?? `Strip ${k + 1}`);
+        return {
+          id: s.condition, name: CONDITION_WORDS[s.condition], line: plural(s.strips.length, 'strip', 'strips'),
+          value: { text: plural(s.lights, 'light', 'lights'), held: false, then: false },
+          lines: [{ label: 'Its strips', value: names.join(', '), names: { names, more: 0 } }],
+          strips: s.strips,
+        };
+      });
+      return { tile, figure: `${n(t.working)} of ${n(t.of)}`, word: 'working', key: [], rows, last: rows.length === 0 ? { text: 'No strips yet. They are set in the config files.', to: null } : null };
+    }
+  }
+}
+
+/**
+ * openRow is the row open when a detail opens: the address's (a needs-you
+ * card's), else the only row, else none. One row is open at a time.
+ */
+export function openRow(d: Detail, asked: string | null | undefined): string | null {
+  if (asked && d.rows.some((r) => r.id === asked)) return asked;
+  return d.rows.length === 1 ? d.rows[0]!.id : null;
+}
+
+/** The words a screen may draw for a stopped controller; health.test.ts holds that none says dark. */
+export const NEVER = /\bdark\b/i;

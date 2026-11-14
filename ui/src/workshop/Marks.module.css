@@ -1,0 +1,47 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A controller's four marks: a shape each, so grayscale keeps them apart. */
+.mark {
+  flex: none;
+  overflow: visible;
+}
+
+.lighting circle {
+  fill: var(--real);
+  filter: drop-shadow(0 0 4px var(--real-glow)); /* not text: the warm dot's glow */
+}
+
+.idle circle {
+  fill: var(--idle);
+}
+
+.powered_off circle {
+  fill: none;
+  stroke: var(--idle);
+  stroke-width: 2;
+}
+
+.not_answering circle {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 2.4;
+  stroke-dasharray: 2 2;
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-20);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t2);
+}

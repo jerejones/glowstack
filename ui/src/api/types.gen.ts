@@ -64,6 +64,7 @@ export interface StateMessage {
 
 export interface WorkshopTopics {
   health?: Health;
+  calibration?: CalibrationTopic;
   schedule?: ScheduleTopic;
 }
 
@@ -513,6 +514,7 @@ export interface Controller {
   lights: number;
   strips: number[] | null;
   at: Point | null;
+  outputs: ControllerOutput[] | null;
 }
 
 export interface Travel {
@@ -763,6 +765,12 @@ export interface Point {
   x: number;
   y: number;
   z: number;
+}
+
+export interface ControllerOutput {
+  output: number;
+  start: number;
+  count: number;
 }
 
 export interface TravelHandle {

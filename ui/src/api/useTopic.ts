@@ -5,9 +5,30 @@
 // React's view of the store: a component reads a topic, or the
 // connection's status, and draws again when it changes.
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { store as appStore, type Snapshot, type Store } from './store.ts';
-import type { Topics } from './types.gen.ts';
+import type { TopicWants, WorkshopTopic } from './topics.ts';
+import type { Topics, WorkshopTopics } from './types.gen.ts';
+
+let wants: TopicWants | null = null;
+
+/** provideTopicWants gives the hooks the app's record of wanted topics (main.tsx). */
+export function provideTopicWants(w: TopicWants): void {
+  wants = w;
+}
+
+/** workshopTopics: what the screens want now, for the socket's watch. */
+export const workshopTopics = { names: (): WorkshopTopic[] => wants?.names() ?? [] };
+
+/**
+ * useWorkshopTopic watches a Workshop topic while the component is
+ * mounted and reads it; undefined until it arrives (and after the link was
+ * lost and a new socket has not sent it yet).
+ */
+export function useWorkshopTopic<K extends WorkshopTopic>(name: K, store: Store = appStore): WorkshopTopics[K] {
+  useEffect(() => wants?.want(name), [name]);
+  return useSyncExternalStore(store.subscribe, () => store.getSnapshot().topics[name]);
+}
 
 /** useTopic is the latest copy of one topic; undefined until the first arrives. */
 export function useTopic<K extends keyof Topics>(name: K, store: Store = appStore): Topics[K] {

@@ -15,6 +15,7 @@
 //   house.on('pick' | 'hover' | 'camera' | 'key', fn)                 house.dispose()
 //   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
 //   house.looks()  house.key()  house.colorAt(pixel)  house.moved
+//   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
 //
 // The API is frozen once F4b lands: a later slice that needs more adds a
 // method and changes none (docs/architecture.md, F4b.1).
@@ -40,8 +41,8 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseColor } from '../styles/color.ts';
-import { merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
-import { applyFrame, litStrips, type Range } from './frame.ts';
+import { behind, merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
+import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
 import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
 import { createPacer } from './pacer.ts';
@@ -133,6 +134,8 @@ export interface HouseStats {
   bytesUploaded: number;
   /** Times the WebGL context was restored after being lost (each redraws). */
   restores: number;
+  /** The WebGL context is lost now: nothing is on the canvas until it is restored and drawn again. */
+  lost: boolean;
   /** Whether a draw is waiting for the next animation frame. */
   pending: boolean;
   /** Lights, and how many are drawn as dots at this zoom (one in every stride). */
@@ -177,6 +180,17 @@ export interface House {
   setFrame(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): void;
   setStrips(states: readonly StripStateIn[] | null): void;
   setMode(mode: Mode): void;
+  /**
+   * setInk gives a Workshop view's answer (slice W2a): each strip's ink, by
+   * its index in the site, or null for a strip the view has no answer for.
+   * In view mode the lights are drawn in their strip's ink and no frame is
+   * drawn (a view is about the installation, not what is lit); a strip
+   * that is not wired is its dashed line in its ink. Outside view mode it
+   * is kept for when the mode turns to view.
+   */
+  setInk(inks: readonly (Ink | null)[] | null): void;
+  /** setSide starts the view from the site's camera (front) or from the other side of the house (back), and resets to it (W2a). */
+  setSide(side: 'front' | 'back'): void;
   setChosen(place: string | null): void;
   setHighlight(place: string | null): void;
   /** Choose exact lights rather than a place (the light path outlines the strips in question); null clears. */
@@ -275,6 +289,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let lit = new Uint8Array(0);
   let stripStates: readonly StripStateIn[] | null = null;
   let mode: Mode = 'live';
+  let inks: readonly (Ink | null)[] | null = null;
+  let side: 'front' | 'back' = 'front';
   let link: LinkState = 'live';
   let reduced = options.reducedMotion ?? false;
   let chosen: string | null = null;
@@ -285,6 +301,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   let startPose: Pose | null = null;
   let moved = false;
   let disposed = false;
+  let lost = false;
   let raf = 0;
   // Under reduced motion a frame is drawn at most every SLOW_MS, the newest (pacer.ts).
   const pacer = createPacer<{ rgb: Uint8Array; ranges: readonly Range[]; still: () => boolean }>(
@@ -523,7 +540,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (pts.length === 0) return;
       const P = (i: number): Vec => [g.positions[i * 3]!, g.positions[i * 3 + 1]!, g.positions[i * 3 + 2]!];
       if (c !== 'working') {
-        const col = T.blueprint.rgb;
+        const own = mode === 'view' ? inkOf(inks?.[si]) : null;
+        const col: RGB = own ? [own[0] / 255, own[1] / 255, own[2] / 255] : T.blueprint.rgb;
         let a = P(pts[0]!);
         let last = a;
         let dirA: Vec | null = null;
@@ -811,7 +829,8 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (!box) return;
     if (flat) fitPlan();
     else {
-      startPose = poseFor(site?.cameras[0] ?? null, box, aspect());
+      const front = poseFor(site?.cameras[0] ?? null, box, aspect());
+      startPose = side === 'back' ? behind(front, box, aspect()) : front;
       applyPose(startPose);
     }
   }
@@ -873,10 +892,12 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
   // draw a picture that is not changing. Draw it again then, every pass
   // measured afresh.
   const onLost = () => {
+    lost = true;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
   };
   const onRestored = () => {
+    lost = false;
     dashStale = true;
     projected = null;
     stats.restores++;
@@ -1010,8 +1031,20 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
    * on the picture it was taken for. A commit replaces the buffers. It
    * says whether it wrote the frame (the pacer's next wait starts then).
    */
+  /** paintInk draws the view's answer in place of a frame: every light in its strip's ink. */
+  function paintInk() {
+    if (!geo || mode !== 'view') return;
+    inkColors(colors, geo.strip, inks ?? []);
+    const attr = lightGeo.getAttribute('aColor') as BufferAttribute;
+    attr.clearUpdateRanges();
+    attr.needsUpdate = true;
+    litStrips(colors, geo.strip, geo.strips, lit);
+    updateLooks();
+    invalidate();
+  }
+
   function apply(rgb: Uint8Array, ranges: readonly Range[], still: () => boolean): boolean {
-    if (disposed || link !== 'live' || !still()) {
+    if (disposed || link !== 'live' || mode === 'view' || !still()) {
       stats.framesIgnored++;
       return false;
     }
@@ -1093,6 +1126,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       camera = next;
       makeControls();
       rebuildStrips();
+      paintInk();
       remark();
       api.resize();
       startView();
@@ -1119,10 +1153,32 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     },
     setMode(m) {
       if (m === mode) return;
+      const wasView = mode === 'view';
       mode = m;
       uTryOn.value = m === 'tryOn' ? 1 : 0;
+      if (m === 'view' || wasView) {
+        // The view's ink in, or out until the next frame: nothing of one is left in the other.
+        if (!wasView) paintInk();
+        else if (geo) {
+          colors.fill(0);
+          (lightGeo.getAttribute('aColor') as BufferAttribute).needsUpdate = true;
+          litStrips(colors, geo.strip, geo.strips, lit);
+        }
+        rebuildStrips();
+      }
       updateLooks();
       invalidate();
+    },
+    setSide(next) {
+      if (next === side) return;
+      side = next;
+      api.resetView();
+    },
+    setInk(next) {
+      inks = next;
+      if (mode !== 'view') return;
+      rebuildStrips();
+      paintInk();
     },
     setChosen(place) {
       if (place === chosen) return;
@@ -1240,7 +1296,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       reduced = on;
     },
     stats() {
-      return { ...stats, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
+      return { ...stats, lost, pending: raf !== 0, lights: geo?.count ?? 0, stride, renderer: rendererName, reducedMotion: reduced };
     },
     looks: () => looks,
     key: () => key,

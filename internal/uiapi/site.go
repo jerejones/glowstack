@@ -59,7 +59,14 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	s.Strips = g.strips(s.Columns)
 	s.Groups = g.groups(s.Columns)
 	for i, c := range l.Controllers {
-		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}}
+		cj := Controller{ID: c.ID, Name: names.Run(c.ID), Unassigned: names.Unassigned(c.ID), First: c.Base, Lights: c.Pixels, Strips: []int{}, Outputs: []ControllerOutput{}}
+		if v.Config != nil {
+			if cc, ok := v.Config.Controller(c.ID); ok {
+				for _, o := range cc.Outputs {
+					cj.Outputs = append(cj.Outputs, ControllerOutput{Output: o.Number, Start: o.Start, Count: o.Count})
+				}
+			}
+		}
 		for k := range l.Runs {
 			if l.Runs[k].Controller == i {
 				cj.Strips = append(cj.Strips, k)

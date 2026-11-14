@@ -25,11 +25,20 @@ export function shapeShown(): () => void {
 
 /** House is what the picture of the house says of itself (app/houseDiag.ts), as far as readiness needs. */
 export interface HouseFacts {
-  stats?: () => { renders: number; framesApplied: number; framesSame: number; pending: boolean } | null;
+  state?: 'loading' | 'drawn' | 'fallback';
+  /** A Workshop view: it draws its answer, never a frame. */
+  view?: boolean;
+  stats?: () => { renders: number; framesApplied: number; framesSame: number; pending: boolean; lost?: boolean } | null;
 }
 
-/** whyNotReady says what the screen still waits for, or null when it is ready. */
-export function whyNotReady(doc: Document, house: HouseFacts | null): string | null {
+/**
+ * whyNotReady says what the screen still waits for, or null when it is
+ * ready. houses are every picture of the house mounted (a desk's view has
+ * two): each drawn one must be on screen, a house with a frame of the
+ * server's, a view with its answer drawn; a lost context is not on screen
+ * until it is restored and drawn again (review 1, S4).
+ */
+export function whyNotReady(doc: Document, houses: readonly HouseFacts[]): string | null {
   if (doc.fonts && doc.fonts.status !== 'loaded') return 'the fonts are loading';
   const root = doc.getElementById('root');
   if (!root || root.childElementCount === 0) return 'the app has not drawn';
@@ -37,8 +46,13 @@ export function whyNotReady(doc: Document, house: HouseFacts | null): string | n
   for (const g of doc.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return 'a gate is not live';
   if (doc.querySelector('[data-house="loading"]')) return 'the house is loading';
   if (doc.querySelector('[data-house="drawn"]')) {
-    const s = house?.stats?.();
-    if (!s || !s.renders || !(s.framesApplied || s.framesSame) || s.pending) return 'the house has no frame of the server\'s on screen';
+    const drawn = houses.filter((h) => h.state === 'drawn');
+    if (drawn.length === 0) return 'the house has no frame of the server\'s on screen';
+    for (const h of drawn) {
+      const s = h.stats?.();
+      if (!s || !s.renders || s.pending || s.lost) return h.view ? 'a view is not drawn yet' : 'the house has no frame of the server\'s on screen';
+      if (!h.view && !(s.framesApplied || s.framesSame)) return 'the house has no frame of the server\'s on screen';
+    }
   }
   return null;
 }
