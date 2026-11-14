@@ -29,6 +29,7 @@
 // gone from the state (while putting or checking) is the same proof.
 
 import { useSyncExternalStore } from 'react';
+import { abandonEverywhere } from '../kit/press.ts';
 import { act, heardSince } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { store } from '../api/store.ts';
@@ -99,6 +100,9 @@ export function frozen(p: Putting): p is Extract<Putting, { kind: 'putting' | 'c
  */
 export function putOn(held: TryOn, only: boolean, id?: string): void {
   if (frozen(state)) return;
+  // The sentence holds still from this press (app/lock.ts): every gesture under way ends here, at the hold's
+  // source, and nothing of one is sent after the press (WP7 review 7, N3).
+  abandonEverywhere();
   const expect = held.version;
   const name = tryOnName(held.looks);
   const sent = act('tryon.put_on', only ? { only: true, expect } : { expect }, id ? { id } : {});
