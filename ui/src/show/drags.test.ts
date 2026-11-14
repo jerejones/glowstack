@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actAdapter, actTimes, cueAdapter, cueTimes, MIN_LEN, momentAt, nudge, scrubAdapter, type CueCtx, type DragState } from './drags.ts';
+import { actAdapter, actTimes, cueAdapter, cueTimes, MIN_LEN, momentAt, nudge, placeAt, scrubAdapter, type CueCtx, type CueDragState } from './drags.ts';
 import type { Effect } from '../kit/press.ts';
 
 const cue = { at: 10, for: 20, fade_in: 2, fade_out: 3 };
@@ -50,36 +50,37 @@ test('actTimes: move, start, end', () => {
 });
 
 /** run feeds an adapter a pointer's events and lists what it gave. */
-function run<S, C>(a: { down: (d: never, c: C) => [S, Effect[]] | null; on: (s: S, e: never, c: C) => [S, Effect[]] }, ctx: C, down: { x: number; kind?: string; button?: number }, events: { type: 'move' | 'up' | 'touchmove'; x?: number }[]) {
-  const started = a.down({ x: down.x, y: 0, kind: down.kind ?? 'mouse', button: down.button ?? 0 } as never, ctx);
+function run<S, C>(a: { down: (d: never, c: C) => [S, Effect[]] | null; on: (s: S, e: never, c: C) => [S, Effect[]] }, ctx: C, down: { x: number; y?: number; kind?: string; button?: number }, events: { type: 'move' | 'up' | 'touchmove'; x?: number; y?: number }[]) {
+  const started = a.down({ x: down.x, y: down.y ?? 0, kind: down.kind ?? 'mouse', button: down.button ?? 0 } as never, ctx);
   if (!started) return null;
   let [s, fx] = started;
   const out: Effect[] = [...fx];
   for (const e of events) {
-    [s, fx] = a.on(s, { ...e, y: 0, inside: true } as never, ctx);
+    [s, fx] = a.on(s, { y: 0, ...e, inside: true } as never, ctx);
     out.push(...fx);
   }
   return out.filter((f) => f.do === 'give');
 }
 
 test('cueAdapter: nothing within the slack (a click chooses and changes nothing); steps, then the release as the end', () => {
-  const ctx: CueCtx = { edge: 'move', from: cue, end: 30, limit: 120, pps: 10 };
+  // One row (y 0 to 99), so the move keeps the cue's place.
+  const ctx: CueCtx = { edge: 'move', from: cue, end: 30, limit: 120, pps: 10, place: 'loft', row: 'shed', rowAt: () => ({ id: 'shed', place: 'shed' }) };
   assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'move', x: 102 }, { type: 'up', x: 103 }]), [], 'a click');
   assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'move', x: 110 }, { type: 'move', x: 150 }, { type: 'up', x: 150 }]), [
-    { do: 'give', value: { at: 11, for: 20, fade_in: 2, fade_out: 3 }, end: false },
-    { do: 'give', value: { at: 15, for: 20, fade_in: 2, fade_out: 3 }, end: false },
-    { do: 'give', value: { at: 15, for: 20, fade_in: 2, fade_out: 3 }, end: true },
+    { do: 'give', value: { at: 11, for: 20, fade_in: 2, fade_out: 3, place: 'loft' }, end: false },
+    { do: 'give', value: { at: 15, for: 20, fade_in: 2, fade_out: 3, place: 'loft' }, end: false },
+    { do: 'give', value: { at: 15, for: 20, fade_in: 2, fade_out: 3, place: 'loft' }, end: true },
   ]);
   // Past the slack and back within it: still a drag, ending where it began.
-  assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'move', x: 120 }, { type: 'up', x: 100 }])?.at(-1), { do: 'give', value: cue, end: true });
+  assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'move', x: 120 }, { type: 'up', x: 100 }])?.at(-1), { do: 'give', value: { ...cue, place: 'loft' }, end: true });
   // The release far off at once, with no move seen: a drag all the same.
-  assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'up', x: 120 }]), [{ do: 'give', value: { ...cue, at: 12 }, end: true }]);
+  assert.deepEqual(run(cueAdapter, ctx, { x: 100 }, [{ type: 'up', x: 120 }]), [{ do: 'give', value: { ...cue, at: 12, place: 'loft' }, end: true }]);
   // A mouse's other buttons are not its gesture.
   assert.equal(run(cueAdapter, ctx, { x: 100, button: 2 }, []), null);
   // The browser's touchmove changes nothing.
   assert.deepEqual(run(cueAdapter, ctx, { x: 100, kind: 'touch' }, [{ type: 'touchmove' }]), []);
   // The press is captured and its default prevented (no text is chosen while dragging).
-  const [, fx] = cueAdapter.down({ x: 0, y: 0, kind: 'mouse', button: 0 }, ctx) as [DragState, Effect[]];
+  const [, fx] = cueAdapter.down({ x: 0, y: 0, kind: 'mouse', button: 0 }, ctx) as [CueDragState, Effect[]];
   assert.deepEqual(fx.map((f) => f.do), ['capture', 'prevent']);
 });
 
@@ -116,4 +117,22 @@ test('nudge: an arrow’s step, by its modifier', () => {
   assert.equal(nudge('ArrowLeft', true, false), -10);
   assert.equal(nudge('ArrowRight', false, true), 0.1);
   assert.equal(nudge('ArrowUp', false, false), 0);
+});
+
+test('a cue moved to another row takes that row\'s place; along its own row it keeps its own; only the middle moves rows', () => {
+  // Rows: shed 0 to 99, porch 100 to 199, nothing below.
+  const rowAt = (y: number) => (y < 100 ? { id: 'shed', place: 'shed' } : y < 200 ? { id: 'porch', place: 'porch' } : null);
+  const ctx: CueCtx = { edge: 'move', from: cue, end: 30, limit: 120, pps: 10, place: 'loft', row: 'shed', rowAt };
+  for (const [name, c, y, want] of [
+    ['its own row', ctx, 50, 'loft'],
+    ['another row', ctx, 150, 'porch'],
+    ['below every row', ctx, 400, 'loft'],
+    ['an end dragged over another row', { ...ctx, edge: 'end' as const }, 150, 'loft'],
+  ] as const) {
+    assert.equal(placeAt(c, y), want, name);
+  }
+  // A vertical move alone leaves the slack: down on shed, released over porch with no time moved.
+  assert.deepEqual(run(cueAdapter, ctx, { x: 100, y: 50 }, [{ type: 'move', x: 100, y: 150 }, { type: 'up', x: 100, y: 150 }])?.at(-1), { do: 'give', value: { ...cue, place: 'porch' }, end: true });
+  // Back to its own row before the release: its own place again.
+  assert.deepEqual(run(cueAdapter, ctx, { x: 100, y: 50 }, [{ type: 'move', x: 100, y: 150 }, { type: 'up', x: 100, y: 60 }])?.at(-1), { do: 'give', value: { ...cue, place: 'loft' }, end: true });
 });

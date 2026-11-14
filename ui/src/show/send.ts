@@ -148,6 +148,13 @@ export function changeCue(ref: ShowRef, cue: string, change: Omit<ShowCueChange,
   return act('show.cue.change', { ...named(ref), cue, ...change }).outcome.then(heard);
 }
 
+/** moveCue is a cue moved a layer up or down (Alt and Up or Down on it, or the panel's buttons): it goes under before, or on top (""). */
+export function moveCue(ref: ShowRef, cue: string, before: string): Promise<Outcome> {
+  if (locked()) return NOTHING;
+  abandonEverywhere(); // a reorder of the timeline's members ends every press first (decision 31)
+  return act('show.cue.move', { ...named(ref), cue, before }).outcome.then(heard);
+}
+
 /** addAct is "+ Act": a new act at the playhead. */
 export function addAct(ref: ShowRef, args: Omit<ShowActAdd, 'draft'>): Promise<Outcome> {
   if (locked()) return NOTHING;
@@ -212,7 +219,7 @@ const heardOf = (_k: string, _v: Values, out: Outcome) => void heard(out);
 export function cueSender(ref: ShowRef, cue: string): Sender {
   return guard(
     createSender(
-      (v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number }),
+      (v: Values): Pressed => pressAct('show.cue.change', { ...named(ref), cue, at: v.at as number, for: v.for as number, fade_in: v.fade_in as number, fade_out: v.fade_out as number, place: v.place as string }),
       { outcome: heardOf },
     ),
   );

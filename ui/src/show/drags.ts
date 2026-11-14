@@ -132,26 +132,51 @@ export interface CueCtx {
   end: number;
   limit: number;
   pps: number;
+  /** Its place and its row now; rowAt says which row a pointer at y is over (read when called: the rows scroll), or null. */
+  place: string;
+  row: string;
+  rowAt: (y: number) => { id: string; place: string } | null;
+}
+
+/** A cue's drag's value: its times, and its place (a move to another row puts it on that row's place). */
+export type CueDragValue = CueTimes & { place: string };
+
+/**
+ * placeAt is a moved cue's place: the row under the pointer's place when that is another row than its own, else
+ * the place it had (a cue on part of a zone stays there while it moves along its own row). Only the middle moves rows.
+ */
+export function placeAt(ctx: Pick<CueCtx, 'edge' | 'place' | 'row' | 'rowAt'>, y: number): string {
+  if (ctx.edge !== 'move') return ctx.place;
+  const r = ctx.rowAt(y);
+  return r && r.id !== ctx.row ? r.place : ctx.place;
 }
 
 /** isMine says whether a pointer is a drag's: a main button, a touch or a pen. */
 const isMine = (kind: string, button: number) => kind !== 'mouse' || button === 0;
 
 /** cueAdapter: see the top of the file. */
-export const cueAdapter: Adapter<DragState, CueCtx> = {
+export const cueAdapter: Adapter<CueDragState, CueCtx> = {
   down(d) {
     if (!isMine(d.kind, d.button)) return null;
-    return [{ x: d.x, moved: false }, [{ do: 'capture' }, { do: 'prevent' }]];
+    return [{ x: d.x, y: d.y, moved: false }, [{ do: 'capture' }, { do: 'prevent' }]];
   },
   on(s, e, ctx) {
     if (e.type === 'touchmove') return [s, []];
     const dx = e.x - s.x;
-    if (!s.moved && Math.abs(dx) < SLACK) return [s, []];
-    // Past the slack (now or before): the cue's times as they would be, the release's as the end.
-    const value = cueTimes(ctx.from, ctx.end, ctx.edge, dx / ctx.pps, ctx.limit);
+    const dy = e.y - s.y;
+    if (!s.moved && Math.abs(dx) < SLACK && Math.abs(dy) < SLACK) return [s, []];
+    // Past the slack (now or before): the cue's times and place as they would be, the release's as the end.
+    const value: CueDragValue = { ...cueTimes(ctx.from, ctx.end, ctx.edge, dx / ctx.pps, ctx.limit), place: placeAt(ctx, e.y) };
     return [{ ...s, moved: true }, [{ do: 'give', value, end: e.type === 'up' }]];
   },
 };
+
+/** A cue's drag's state: where it went down, and whether it has left the slack. */
+export interface CueDragState {
+  x: number;
+  y: number;
+  moved: boolean;
+}
 
 /** What an act's drag reads. */
 export interface ActCtx {

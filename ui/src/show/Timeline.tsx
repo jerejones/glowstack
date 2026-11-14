@@ -36,9 +36,9 @@ import { parseColor, cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
-import { actSender, cueSender, refOf, scrubSender, type ShowRef } from './send.ts';
-import { clockText, fit, layout, PLATE_PAD, type Layout, type RowDef, type SitePart } from './timeline.ts';
+import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type CueDragValue, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
+import { actSender, cueSender, moveCue, refOf, scrubSender, type ShowRef } from './send.ts';
+import { clockText, CUE_H, fit, LANE, layout, PLATE_PAD, rowOf, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './Timeline.module.css';
 
@@ -53,8 +53,11 @@ export type Chosen = { kind: 'cue'; key: string } | { kind: 'act'; key: string }
 
 /** What the editor's keys ask of the timeline (show/useShowKeys.ts's doers): the step of what the keyboard is on. */
 export interface TimelineKeys {
-  /** An arrow on a cue, a handle or an act: that thing moves by dt seconds. */
-  nudge(el: Element, dt: number): void;
+  /**
+   * An arrow on a cue, a handle or an act: Left and Right move it in time (Shift ten seconds, Alt a tenth); on a cue,
+   * Up and Down move it to the row above or below, and Alt with Up or Down a layer up or down (show.cue.move).
+   */
+  nudge(el: Element, e: KeyboardEvent): void;
   /** An arrow on the playhead: the rehearsal goes dt seconds along. */
   seek(dt: number): void;
 }
@@ -63,7 +66,7 @@ export interface TimelineKeys {
 const plateWords = (c: Pick<ShowDraftCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
 
 /** A cue's times as its drags and keys hold them. */
-const timesOf = (c: ShowDraftCue): CueTimes => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out });
+const timesOf = (c: ShowDraftCue): CueDragValue => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out, place: c.place });
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
 /** cueLight is a cue's own light as a gradient, left to right (ShowDraftCue.light). */
@@ -120,21 +123,30 @@ interface CueProps {
   span: number;
   chosen: boolean;
   reason: string | null;
-  register: (key: string, n: ((el: Element, dt: number) => void) | null) => void;
+  register: (key: string, n: ((el: Element, e: KeyboardEvent) => void) | null) => void;
   onChoose: (key: string) => void;
   onOpen: (cue: ShowDraftCue) => void;
+  /** The row a pointer at y is over (read when called), and the top of a cue's first lane in the row of a place. */
+  rowAt: (y: number) => { id: string; place: string } | null;
+  laneTop: (place: string) => number | null;
+  /** The rows in order, for Up and Down: their ids and places. */
+  rows: readonly RowDef[];
+  /** The cue's row now (timeline.ts's rowOf). */
+  row: string;
+  /** The cue a layer up or down: the "before" of show.cue.move, or null when it is at that end. */
+  layer: (dir: 1 | -1) => string | null;
   /** The plate's own measure (useMeasure): what is drawn is what is measured. */
   measure: (s: string) => number;
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure }: CueProps) {
+function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
-  const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out]);
+  const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
   // it goes (keyed by both, so another cue or another show is another instance).
   const sender = useOwnSender(() => cueSender(show, cue.key));
-  const setting = useSetting<CueTimes>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  const setting = useSetting<CueDragValue>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const t = setting.value;
   const end = endOf(t, cue.end > cue.at ? cue.end : span);
   // While a drag holds times of its own the cue is drawn at them, in its lane.
@@ -142,17 +154,34 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
   const w = setting.active ? Math.max(Math.round((end - t.at) * pps), 10) : box.w;
   const fi = setting.active ? Math.min(Math.round(t.fade_in * pps), w) : box.fadeIn;
   const fo = setting.active ? Math.min(Math.round(t.fade_out * pps), w - fi) : box.fadeOut;
-  const ctx = (edge: CueEdge) => ({ edge, from: setting.value, end: endOf(setting.value, cue.end > cue.at ? cue.end : span), limit: span, pps });
+  const ctx = (edge: CueEdge): CueCtx => ({ edge, from: setting.value, end: endOf(setting.value, cue.end > cue.at ? cue.end : span), limit: span, pps, place: cue.place, row, rowAt });
+  // Moved to another row by a drag: drawn in that row's first lane until the change lands.
+  const y = setting.active && t.place !== cue.place ? (laneTop(t.place) ?? box.y) : box.y;
   const choose = report(() => onChoose(cue.key));
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
-    register(cue.key, (el, dt) => {
+    register(cue.key, (el, e) => {
       const edge = (el.getAttribute('data-edge') ?? 'move') as CueEdge;
       const from = timesOf(cue);
-      setting.complete(cueTimes(from, cue.end > cue.at ? cue.end : span, edge, dt, span));
+      const up = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+      if (up !== 0 && edge === 'move') {
+        if (e.altKey) {
+          // A layer up (Alt Up: nearer the top) or down: show.cue.move, a completed press.
+          const before = layer(up < 0 ? 1 : -1);
+          if (before !== null) void moveCue(show, cue.key, before);
+          return;
+        }
+        // The row above or below: the cue goes on that row's place, through the same queue as its drag.
+        const i = rows.findIndex((r) => r.id === row) + up;
+        const to = rows[i];
+        if (to) setting.complete({ ...from, place: to.place });
+        return;
+      }
+      const dt = nudge(e.key, e.shiftKey, e.altKey);
+      if (dt) setting.complete({ ...cueTimes(from, cue.end > cue.at ? cue.end : span, edge, dt, span), place: from.place });
     });
     return () => register(cue.key, null);
-  }, [cue, span, register, setting]);
+  }, [cue, span, register, setting, rows, row, layer, show]);
   const name = cue.is_show ? `${cue.name}, ${W.aShow}` : cue.name;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
@@ -162,7 +191,7 @@ function CueBlock({ cue, box, show, pps, span, chosen, reason, register, onChoos
     <Guarded guard={guard}>
       <div
         className={cx(styles.cue, chosen && styles.chosen, setting.active && styles.moving)}
-        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${box.y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []) })}
+        style={vars({ '--x': `${x}px`, '--w': `${w}px`, '--y': `${y}px`, '--h': `${box.h}px`, '--fi': `${fi}px`, '--fo': `${fo}px`, '--light': cueLight(cue.light ?? []) })}
         data-cue-box={cue.key}
       >
         <span className={styles.light} aria-hidden="true" />
@@ -224,7 +253,7 @@ interface ActProps {
   span: number;
   chosen: boolean;
   reason: string | null;
-  register: (key: string, n: ((el: Element, dt: number) => void) | null) => void;
+  register: (key: string, n: ((el: Element, e: KeyboardEvent) => void) | null) => void;
   onChoose: (key: string) => void;
 }
 
@@ -243,7 +272,9 @@ function ActBlock({ act, box, show, pps, span, chosen, reason, register, onChoos
   const choose = report(() => onChoose(act.key));
   const ctx = (edge: ActEdge) => ({ edge, from: setting.value, end, limit: span, pps });
   useEffect(() => {
-    register(act.key, (el, dt) => {
+    register(act.key, (el, e) => {
+      const dt = nudge(e.key, e.shiftKey, e.altKey);
+      if (!dt) return;
       const edge = (el.getAttribute('data-edge') ?? 'move') as ActEdge;
       setting.complete(actTimes({ at: act.at, for: act.for }, end, edge, dt, span));
     });
@@ -369,8 +400,8 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
   const scrub = useOwnSender(() => scrubSender(ref));
 
   // The keys' steps: each cue and act registers how it moves.
-  const nudgers = useRef(new Map<string, (el: Element, dt: number) => void>());
-  const register = useCallback((key: string, n: ((el: Element, dt: number) => void) | null) => {
+  const nudgers = useRef(new Map<string, (el: Element, e: KeyboardEvent) => void>());
+  const register = useCallback((key: string, n: ((el: Element, e: KeyboardEvent) => void) | null) => {
     if (n) nudgers.current.set(key, n);
     else nudgers.current.delete(key);
   }, []);
@@ -379,10 +410,33 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
   const origin = () => (lanes.current?.getBoundingClientRect().left ?? 0);
   const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
   const scrubCtx = { origin, pps, span };
+  // The row under a pointer, read from the rows as drawn now (they scroll); the top of a row's first lane; the cue a
+  // layer up or down in the show's order (bottom first): the "before" show.cue.move takes ("" is the top).
+  const rowAt = useCallback((y: number) => {
+    for (const el of lanes.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
+      const r = el.getBoundingClientRect();
+      if (y >= r.top && y < r.bottom) {
+        const id = el.getAttribute('data-row');
+        const def = rows.find((x) => x.id === id);
+        return def ? { id: def.id, place: def.place } : null;
+      }
+    }
+    return null;
+  }, [rows]);
+  const laneTop = useCallback((place: string) => {
+    const r = lay.rows.find((x) => x.id === rowOf(site, place));
+    return r ? r.y + Math.round((r.height - r.lanes * LANE) / 2) + Math.round((LANE - CUE_H) / 2) : null;
+  }, [lay, site]);
+  const order = draft.cues.map((c) => c.key);
+  const layerOf = (key: string, dir: 1 | -1): string | null => {
+    const i = order.indexOf(key);
+    if (dir > 0) return i + 1 >= order.length ? null : (order[i + 2] ?? '');
+    return i <= 0 ? null : (order[i - 1] as string);
+  };
   keysRef.current = {
-    nudge(el, dt) {
+    nudge(el, e) {
       const key = el.getAttribute('data-cue') ?? el.getAttribute('data-act');
-      if (key) nudgers.current.get(key)?.(el, dt);
+      if (key) nudgers.current.get(key)?.(el, e);
     },
     seek(dt) {
       const at = Math.min(Math.max(Math.round((timeNow() + dt) * 10) / 10, 0), span);
@@ -467,7 +521,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               ))}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
-                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} /> : null;
+                return c ? <Cue key={`${ref.show}/${b.key}`} cue={c} box={b} show={ref} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} /> : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>

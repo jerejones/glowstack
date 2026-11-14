@@ -280,7 +280,8 @@ export const SHOW_TABLE: Record<ShowWhere, Record<Key, ShowCell>> = {
   menu: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
   house: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
   timeline: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
-  // A cue is a button: Enter and Space choose it (rule 2), and Enter on the chosen show inside the show opens it.
+  // A cue is a button: Enter and Space choose it (rule 2), and Enter on the chosen show inside the show opens it. Its
+  // arrows move it: Left and Right in time, Up and Down to the row above or below, Alt with Up or Down a layer.
   cue: { Enter: (c) => (c.chosen && c.showCue ? 'open' : 'native'), CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'native', SpaceUp: 'native', CtrlK: 'native', Delete: 'remove', Arrow: 'nudge', CtrlArrow: 'native' },
   handle: { Enter: 'native', CtrlEnter: 'quiet', CtrlZ: 'undo', Escape: showEscape, Space: 'play', SpaceUp: 'native', CtrlK: 'native', Delete: 'native', Arrow: 'nudge', CtrlArrow: 'native' },
   // An act is a button too: Enter and Space choose it; its arrows move it.

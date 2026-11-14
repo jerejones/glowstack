@@ -85,6 +85,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'show/send.ts show.cue.add addCue': 'a drop or a press: a look dropped on a row of the timeline, or pressed in the editor\'s Looks, is a new cue of the draft; no light changes',
   'show/send.ts show.cue.remove removeCue': "a press: Delete on a cue, or the panel's Take it out of the show; the draft only",
   'show/send.ts show.cue.change changeCue': "a press: a cue's time typed and set by Enter, or a choice of its place or See-through, in the panel; the draft only",
+  'show/send.ts show.cue.move moveCue': "a press: Alt and Up or Down on a cue, or the panel's Up a layer and Down a layer, moves the cue one layer; the draft only",
   'show/send.ts show.act.add addAct': "a press: the timeline's + Act adds an act at the playhead; the draft only",
   'show/send.ts show.act.change changeAct': "a press: an act's name, start or length typed and set by Enter; the draft only",
   'show/send.ts show.act.remove removeAct': "a press: the act panel's Take the act out; the draft only",

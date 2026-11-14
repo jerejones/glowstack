@@ -325,8 +325,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
       },
       nudge: (e) => {
         const el = document.activeElement;
-        const dt = e.altKey ? (e.key === 'ArrowRight' ? 0.1 : e.key === 'ArrowLeft' ? -0.1 : 0) : e.key === 'ArrowRight' ? (e.shiftKey ? 10 : 1) : e.key === 'ArrowLeft' ? (e.shiftKey ? -10 : -1) : 0;
-        if (el && dt && reason === null) keysRef.current?.nudge(el, dt);
+        if (el && reason === null) keysRef.current?.nudge(el, e);
       },
       seek: (e) => {
         const dt = e.key === 'ArrowRight' ? (e.shiftKey ? 10 : 1) : e.key === 'ArrowLeft' ? (e.shiftKey ? -10 : -1) : 0;
