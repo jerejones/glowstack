@@ -3098,6 +3098,28 @@ Numbered by slice, so slices built side by side never collide.
   sender; and a component whose props take an end (read through local and
   imported types, or rejected) takes `onChangeCancel` and passes it to the
   child that takes it, or calls it.
+- **P6.3. A pointer is the guard's from its pointerdown** (decision 27's
+  addendum; WP7 review 3, M2; WP8 review 3, M1; WP7 review 4). Before any
+  value, while a range's touch is undecided, a drag is in its slack or a
+  swipe is not yet 12 px left, the candidate's owner is the guard's
+  pointer gesture (`kit/gestures.ts`), which begins at the document's
+  pointerdown and sends nothing. A window blur voids every pointer gesture
+  still pressed, and a system cancel voids its own, in the same task; the
+  control inert or the link lost voids its permits. `listenTo` is the one
+  wiring of the page's events (`kit/control.tsx`, and the unit probe
+  `kit/pointerProbe.ts`). Every adapter that keeps a pointer asks
+  `useGated`'s `holds(pointerId)` on each pointer event, in a pure function
+  beside its rule (`rangeEvent`, `dragEvent`, `createSwipeTouch`, Eyes up's
+  grip), and forgets one the guard no longer holds as a cancel of it. An
+  adapter keeps its pointer's identity: a second pointer's down is no
+  gesture while the first is held, and its move, lift or cancel neither
+  ends nor completes the first; the value owner (`kit/gesture.ts`) ends a
+  gesture only on its own pointer's lift or cancel. The unit table of
+  endings at the stage "down, nothing recognized yet" is
+  `kit/candidates.test.ts`. The source check (`tools/pointers.ts`, in the
+  style rules) lists every pointerdown handler in `src/` with who owns its
+  candidate: an adapter's function asks `holds`, a view's file sends
+  nothing, and an unlisted handler or a stale listing fails.
 - **P6.1. The first load** is watched, not a limit (decision 23). The
   squeezes this package once made for the old 200 kB number (the
   fallback screens and the icon family split off, setting titles in
