@@ -37,6 +37,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
 import { Icon } from './Icon.tsx';
 import { AddRow } from './Parts.tsx';
+import { useKeepFocus, useMembers } from './members.ts';
 import { Stepper } from './Settings.tsx';
 import { add, move, moveEdge, moveTo, MOST_BANDS, remove, setWidth, total, WORDS, type Band } from './bands.ts';
 import { colorWords, onScreen, parseLed, type RGB } from './ledColor.ts';
@@ -282,6 +283,12 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
   const n = bands.length;
   const noun = widths ? 'band' : 'color';
   const rows = useRef<(HTMLDivElement | null)[]>([]);
+  // Its rows by the list's shape (decision 31, members.ts): a change of membership remounts them all, ending what
+  // a row held; Remove, the moves and Add end every press before they send.
+  const members = useMembers(n);
+  const list = useRef<HTMLDivElement | null>(null);
+  // The keyboard after a remount: the open row's heading, as before when the row stayed (Remove's), else Add.
+  useKeepFocus(list, members.shape, () => (open !== null ? rows.current[open]?.querySelector('button') : null) ?? [...(list.current?.querySelectorAll('button') ?? [])].at(-1));
   // A band chosen on the strip opens its row and scrolls to it. Not when
   // the rows are first drawn: a screen never scrolls by itself as it
   // loads, under a finger or a reader (review 1's walks found the page
@@ -296,7 +303,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
   }, [open]);
   return (
     <Guarded guard={guard}>
-    <div className={styles.rows}>
+    <div className={styles.rows} ref={list}>
       <h3 className={cx(text.cap, styles.count)}>
         {n} {n === 1 ? noun : `${noun}s`}, left to right
       </h3>
@@ -305,7 +312,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         const name = bandName(b.color);
         const sub = isOpen ? `${widths ? 'Band' : 'Color'} ${i + 1} of ${n}` : widths ? line(b.width / perMeter, perMeter, 'lights') : undefined;
         return (
-          <div key={i} ref={(el) => void (rows.current[i] = el)} className={cx(styles.row, isOpen && styles.open)}>
+          <div key={members.key(n, i)} ref={(el) => void (rows.current[i] = el)} className={cx(styles.row, isOpen && styles.open)}>
             <AriaButton className={cx(styles.head)} data-stays-live aria-expanded={isOpen} onPress={() => onOpen?.(isOpen ? null : i)}>
               <ColorDot color={b.color} />
               <span className={styles.words}>
@@ -333,7 +340,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                   </Button>
                   <Button size="md" tone="quiet" disabled={n <= 1 ? WORDS.needsOne : reason} onPress={() => {
                     const r = remove(bands, i);
-                    report(onChange)(r.bands, r.open);
+                    members.membership(report(onChange))(r.bands, r.open);
                   }}>
                     Remove
                   </Button>
@@ -341,13 +348,13 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
                 <ButtonRow>
                   <Button size="md" icon="left" label={`Move ${name} left`} onPress={() => {
                     const r = move(bands, i, -1);
-                    report(onChange)(r.bands, r.at);
+                    members.membership(report(onChange))(r.bands, r.at);
                   }} disabled={reason}>
                     Move left
                   </Button>
                   <Button size="md" trail="right" label={`Move ${name} right`} onPress={() => {
                     const r = move(bands, i, 1);
-                    report(onChange)(r.bands, r.at);
+                    members.membership(report(onChange))(r.bands, r.at);
                   }} disabled={reason}>
                     Move right
                   </Button>
@@ -361,7 +368,7 @@ export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChang
         disabled={n >= MOST_BANDS ? (widths ? WORDS.most : `${MOST_BANDS} colors is the most`) : reason}
         onPress={() => {
           const r = add(bands, open);
-          report(onChange)(r.bands, r.at);
+          members.membership(report(onChange))(r.bands, r.at);
         }}
       >
         {widths ? 'Add a band' : 'Add a color'}

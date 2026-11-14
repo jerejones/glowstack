@@ -16,14 +16,15 @@
 //     progress (kit/setting.ts). A refused or unconfirmed change leaves a
 //     line saying why at the control that made it.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { Outcome } from '../../api/commands.ts';
 import type { Phase } from '../../kit/setting.ts';
 import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';
 import { useTopic } from '../../api/useTopic.ts';
-import { createSender, type Sender, type Values } from '../../api/sender.ts';
+import { createSender, type Values } from '../../api/sender.ts';
+import { useSubjectOf } from '../../kit/subject.ts';
 
 
 export interface LookEdit {
@@ -42,16 +43,25 @@ const WORDS = {
   restarted: 'Glowstack restarted before it answered. The screen shows what the house has.',
 };
 
-export function useLookEdit(id: string): LookEdit {
+/**
+ * useLookEdit is the editing of the look open here (decision 31: its subject, kind look, kit/subject.ts): it
+ * takes no id, so what a screen shows and what its changes name are one subject, by the one boundary that
+ * opens it. Its sender is made once: another look is another instance.
+ */
+export function useLookEdit(): LookEdit {
+  const { id } = useSubjectOf(['look'], 'useLookEdit');
   const house = useTopic('house');
   const look = house === undefined ? undefined : (house.looks?.find((l) => l.id === id) ?? null);
-  // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
-  const group = useMemo(() => visitGroup(id), [id]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const sender = useRef<Sender | null>(null);
+  const [sender] = useState(() => {
+    // One undo step for the whole visit to this look's settings, across its screens (visit.ts).
+    const group = visitGroup(id);
+    return createSender((vals) => press('look.change', { look: id, settings: vals }, { group }), { outcome: (key, _vals, out) => done(key, out) });
+  });
 
-  // Leaving: the steps of a gesture not yet sent are retired; an end let go of still goes (api/sender.ts).
-  useEffect(() => () => sender.current?.leave(), []);
+  // Leaving (the screen, or its look): the steps of a gesture not yet sent are retired and its leases revoked; an
+  // end let go of still goes (api/sender.ts). At commit, in a layout cleanup (decision 29).
+  useLayoutEffect(() => () => sender.leave(), [sender]);
 
   const done = (key: string, out: Outcome) => {
     setErrors((e) => {
@@ -65,8 +75,7 @@ export function useLookEdit(id: string): LookEdit {
 
   const set = (values: Values, phase: Phase) => {
     if (!look && phase !== 'cancel') return;
-    sender.current ??= createSender((vals) => press('look.change', { look: id, settings: vals }, { group }), { outcome: (key, _vals, out) => done(key, out) });
-    sender.current.set(values, phase);
+    sender.set(values, phase);
   };
 
   return { look, values: look?.values ?? {}, errors, set };

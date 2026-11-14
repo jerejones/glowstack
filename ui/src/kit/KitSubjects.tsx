@@ -1,0 +1,97 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// /kit's demos of decision 31 (one subject per instance), read by
+// kit.test.mjs: a subject boundary whose id changes (its children are a
+// new instance, the old one's elements gone), and the bands list whose
+// membership changes under a held stepper (review 8's harness: the hold
+// ends with its band, and the next band's stepper is a new instance).
+
+import { useEffect, useState } from 'react';
+import { Bands } from './Bands.tsx';
+import type { Band } from './bands.ts';
+import { Button } from './Button.tsx';
+import { Section } from './KitParts.tsx';
+import { led } from './ledColor.ts';
+import { Subject, useSubject } from './subject.ts';
+import { SettingValue } from './useSetting.ts';
+import { WholeList } from './WholeList.tsx';
+
+let made = 0;
+
+/** One instance under a subject: its number, made once, and the subject it was made under. */
+function Instance() {
+  const [n] = useState(() => ++made);
+  const path = useSubject('Instance').map((f) => f.id).join('/');
+  return (
+    <p data-k2-instance={n} data-k2-path={path}>
+      Instance {n}, made under {path}
+    </p>
+  );
+}
+
+const START: Band[] = [
+  { color: led(255, 0, 0), width: 10 },
+  { color: led(0, 255, 0), width: 70 },
+  { color: led(0, 0, 255), width: 40 },
+];
+
+/**
+ * The bands list as a settings screen holds it (SettingEditor): its membership boundary on the list as the server
+ * has it (WholeList), outside the held value. Every value it sends is kept (window.__k2Bands) and taken at once, as
+ * a server would answer; window.__k2Other(change) is another hand changing the list from elsewhere.
+ */
+function BandsHarness() {
+  const [bands, setBands] = useState<Band[]>(START);
+  useEffect(() => {
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first') => void };
+    w.__k2Other = (change) => setBands((b) => (change === 'reverse' ? [...b].reverse() : b.slice(1)));
+    return () => {
+      delete w.__k2Other;
+    };
+  }, []);
+  return (
+    <div data-k2-bands>
+      <WholeList list={bands}>
+        {(whole, holding) => (
+          <SettingValue
+            server={bands}
+            send={(v: Band[], phase) => {
+              if (phase !== true && phase !== false) return;
+              whole.sent(v);
+              const w = window as unknown as { __k2Bands?: Band[][] };
+              (w.__k2Bands ??= []).push(v);
+              setBands(v);
+            }}
+          >
+            {(h) => {
+              holding.current = () => h.active;
+              return <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />;
+            }}
+          </SettingValue>
+        )}
+      </WholeList>
+      <Button size="md" tone="quiet" onPress={() => setBands(START)}>
+        Start the bands again
+      </Button>
+    </div>
+  );
+}
+
+export function SubjectKinds() {
+  const [which, setWhich] = useState('a');
+  return (
+    <Section id="kit-subjects" title="One subject per instance" intro="Another subject is another instance: what one held ends with it (decision 31).">
+      <div data-k2-subject>
+        <Subject kind="demo-part" id={which}>
+          <Instance />
+        </Subject>
+        <Button size="md" tone="gray" onPress={() => setWhich((w) => (w === 'a' ? 'b' : 'a'))}>
+          Change the subject
+        </Button>
+      </div>
+      <BandsHarness />
+    </Section>
+  );
+}

@@ -24,6 +24,7 @@
 // The chosen place is the server's, filled with a check. The down arrow
 // closes it and loses nothing.
 
+import { useSubjectIn } from '../kit/subject.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { useMine } from '../api/mine.ts';
@@ -46,6 +47,7 @@ import { changeTryOn, useLock } from '../app/lock.ts';
 import { useShownTryOn } from '../app/putting.ts';
 import { useEdits, partOf } from '../app/edits.ts';
 import { WORDS } from '../app/tryWords.ts';
+import { Link } from '../app/Link.tsx';
 import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
 import { useSite } from '../app/useSite.ts';
 import { LOOK_GONE, lookIsOn } from '../app/page.ts';
@@ -64,7 +66,12 @@ const SAY = {
   unconfirmed: "We couldn't confirm it moved. The house shows where it is now.",
 };
 
-export function PlacePicker({ form = 'try', look: lookId, item }: { form?: PickerForm; look?: string | undefined; item?: string | undefined }) {
+export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
+  // What it moves is the subject open here (decision 31's addendum): the try-on's sentence its screen resolved
+  // (TryItem), or the look on the house; from Tonight, nothing (a row only opens a place).
+  const moves = useSubjectIn(form === 'try' ? ['item'] : form === 'look' ? ['look'] : []);
+  const item = form === 'try' ? (moves?.id ?? '') : '';
+  const lookId = form === 'look' ? (moves?.id ?? '') : '';
   const mine = useMine();
   const site = useSite();
   const house = useTopic('house');
@@ -80,9 +87,9 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
   const [moving, setMoving] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   // The try-on as shown (WP3's putting.ts: the sentence at the press while Put on is answered).
   const shownTryOn = useShownTryOn();
-  // Which sentence of the try-on (?item=; the first without it).
+  // Its sentence, as resolved above it: one named and gone is gone, never another (decision 31's addendum, item 2).
   const tried = shownTryOn?.looks ?? [];
-  const look = form === 'try' ? (tried.find((l) => l.item === item) ?? tried[0] ?? null) : null;
+  const look = form === 'try' ? (tried.find((l) => l.item === item) ?? null) : null;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
@@ -112,13 +119,13 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
     if (!subject || id === chosen) return;
     setAsked(id);
     if (look) {
-      changeTryOn(partOf('place', look.item), { item: look.item, place: { targets: [id], except: [] } });
+      changeTryOn(partOf('place', item), { item, place: { targets: [id], except: [] } });
       return;
     }
     if (onHouse) {
       setMoving({ busy: true, error: null });
       // Part of the visit to the look's screens: one step for Undo with Adjust's other changes (settings/visit.ts).
-      const sent = act('look.change', { look: onHouse.id, place: { targets: [id], except: [] } }, { group: visitGroup(onHouse.id) });
+      const sent = act('look.change', { look: lookId, place: { targets: [id], except: [] } }, { group: visitGroup(lookId) });
       void sent.outcome.then((out) => {
         const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
         setMoving({ busy: false, error: words });
@@ -164,6 +171,26 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
     );
   };
   useTitle(form === 'look' ? heading : null);
+
+  // A sentence named and gone (put on, dropped): said so, with the way back, never another sentence's place.
+  if (form === 'try' && item && !look && tried.length > 0)
+    return (
+      <div className={styles.screen}>
+        <div className={styles.top}>
+          <IconButton icon="down" label={WORDS.close} filled onPress={close} />
+          <div className={styles.title}>
+            <Heading className={cx(text.h, styles.heading)}>{WORDS.choosePlace}</Heading>
+          </div>
+          <span />
+        </div>
+        <p className={cx(text.b)} role="status">
+          {WORDS.tryOnGone}
+        </p>
+        <Link to="try" className={cx(text.b)}>
+          {WORDS.backToTryOn}
+        </Link>
+      </div>
+    );
 
   return (
     <div className={styles.screen}>

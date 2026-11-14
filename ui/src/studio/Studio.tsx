@@ -61,7 +61,8 @@ import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
 import { passOn, useKeys } from './useKeys.ts';
-import type { Subject } from './useTryEdit.ts';
+import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
+import { Subject } from '../kit/subject.ts';
 import { WORDS } from './words.ts';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
@@ -115,7 +116,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const chosen = chosenID ? (house?.looks?.find((l) => l.id === chosenID) ?? null) : null;
   // A link to a look that is no longer on the house (it ended, or was taken off): the studio says so.
   const gone = chosenID !== null && house !== undefined && chosen === null;
-  let subject: Subject | null = null;
+  let subject: PanelSubject | null = null;
   if (chosen) {
     // Its edit, once a change has made it (decision 28); until then the look as the house has it.
     const e = items.find((l) => l.edit === chosen.id);
@@ -496,7 +497,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
+            {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
+                look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
+            <Subject {...panelSubject(subject)}>
+              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
+            </Subject>
           </div>
         )}
       </div>

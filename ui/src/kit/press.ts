@@ -181,6 +181,10 @@ export interface Presses {
   timer(token: object, fn: () => void, ms: number): (() => void) | null;
   /** Whether the control has a live press (a hold's touch is its own until it lifts). */
   holding(token: object): boolean;
+  /** Whether a live press is claimed on an element inside root (a list editor's strip, its rows' steppers). */
+  within(root: { contains(n: Node): boolean }): boolean;
+  /** End every press claimed on an element inside root, abandoned (another hand changed what they change). */
+  abandonWithin(root: { contains(n: Node): boolean }): void;
   /** Stop listening (tests). */
   stop(): void;
 }
@@ -190,6 +194,16 @@ const kindOf = (t: string | undefined): Kind => (t === 'mouse' ? 'mouse' : t ===
 
 /** The page's owners (one, in the app; a test's each): what abandonEverywhere reaches. */
 const owners = new Set<Presses>();
+
+/** pressesWithin says whether any owner has a live press claimed on an element inside root. */
+export function pressesWithin(root: { contains(n: Node): boolean }): boolean {
+  return [...owners].some((o) => o.within(root));
+}
+
+/** abandonWithin ends every press claimed on an element inside root, in every owner (decision 31's addendum, item 3). */
+export function abandonWithin(root: { contains(n: Node): boolean }): void {
+  for (const o of [...owners]) o.abandonWithin(root);
+}
 
 /**
  * abandonEverywhere ends every press and every setting holding a value, abandoned, as the link's loss does: called
@@ -241,10 +255,10 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting whose
-  // destination changed, setting.ts's identify, has let it go: review 7, M1). The one test of everything a
-  // press does: delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of
-  // its steps.
+  // Live: not over, its permit still holds, and every setting it feeds is still bound to it (a setting lapsed
+  // by its instance's unmount, or whose Lease its sender revoked as its screen left, has let it go). The one
+  // test of everything a press does: delivery, each effect, its timers, and (through its settings' Leases) the
+  // sender's firing of its steps.
   const live = (p: Press) => !p.over && p.permitted() && (p.claim?.bound.every((b) => b.live()) ?? true);
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
@@ -408,6 +422,12 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     holding(token) {
       const p = byToken.get(token);
       return !!p && !p.over;
+    },
+    within(root) {
+      return [...byToken.values()].some((p) => !p.over && !!p.claim?.spec.el && root.contains(p.claim.spec.el as unknown as Node));
+    },
+    abandonWithin(root) {
+      for (const p of [...byToken.values()]) if (!p.over && p.claim?.spec.el && root.contains(p.claim.spec.el as unknown as Node)) finish(p, 'abandon');
     },
     stop() {
       owners.delete(self);

@@ -2869,14 +2869,16 @@ Numbered by slice, so slices built side by side never collide.
     flight when the end was pressed can still be answered after. The
     phone's try-on settings screens take the same lock as `disabled`
     (`useTryScreen`'s `lock`).
-  - **A drag ends when the panel turns to another look** (review 7,
-    M1). The panel's settings know their subject (`SettingTarget`, given
-    `subjectKey`, the key its sender is made by: the look's id for a look
-    on the house and for its edit alike). A press's binding sends to the
-    send it was given at its claim, never a later render's; another
-    subject voids it in the render that shows that subject, and its
-    commit retires it; the sender takes a gesture's value only from the
-    Lease that claimed that key there. So a drag begun on one row, with
+  - **One subject per panel** (decision 31; P6.3's table). The studio
+    opens the panel as a subject (`<Subject {...panelSubject(subject)}>`
+    in `Studio.tsx`): kind `edit` with the look's id for a look on the
+    house and for its edit alike, so decision 28's first-change drag keeps
+    its instance, its queue and its held value when the edit appears;
+    kind `item` for a new look, the bar's leftover too. Another row is
+    another panel: the old one's unmount ends its presses, lapses its
+    settings and leaves its sender (`openPanel.hold`'s cleanup, a layout
+    effect), and the new one makes its own (`useEditSender` takes no
+    subject: it reads the boundary's). So a drag begun on one row, with
     another row chosen by a click or by Enter while its pointer is down,
     sends nothing to the second look, which shows its own value (the
     desk case reads both).
@@ -3348,6 +3350,15 @@ Numbered by slice, so slices built side by side never collide.
   An id not on the house, and a look taken off while open, get "That
   look is no longer on" (`settings/Frame.tsx`'s `Gone`), as every screen
   of a look does.
+- **P6a.1b. One look per screen** (decision 31, P6.4). The shell opens
+  the route's look as the subject of Adjust, Eyes up, More settings and a
+  setting's screen (`PhoneShell.tsx`), the setting's name and band inside
+  it, and a try-on's screens by their resolved item (`TryItem`); the
+  screens and their hooks (`useLookScreen`, `useLookEdit`,
+  `useTryScreen`) take no id. A change of the route's look is another
+  screen with its own sender: a control labeled with one look never
+  changes another (review 8, M1), and the walk in `tryon.test.mjs` reads
+  it on every phone route with an id.
 - **P6a.2. One visit, one step.** Every command of every screen of a
   look's visit carries the visit's group (`settings/visit.ts`, WP5.3):
   brightness, each setting, the travel, the place chosen from Adjust's
@@ -3473,6 +3484,86 @@ Numbered by slice, so slices built side by side never collide.
   whose props take an end (read through local and imported types, or
   rejected) takes `onChangeCancel` and passes it to the child that takes
   it, or calls it.
+- **P6.4. One subject per instance** (decision 31 and its addendum). A
+  destination is named only by opening a subject, and opening a subject is
+  keying: `<Subject kind id>` (`kit/subject.ts`) is a keyed fragment that
+  provides what it opens, its key the path of every subject open above it
+  and its own, so everything under it is one instance per subject. Every
+  hook that owns a destination asks for its subject and throws without
+  one, in every build, naming itself (`useSetting`, `usePressRepeat`,
+  `useLive`, `useLookEdit`, `useLookScreen`, `useTryScreen`,
+  `useEditSender`, `useTryEdit`); a sender hook takes its destination from
+  the boundary (`useSubjectOf`), never from a prop, and makes its sender
+  once, leaving it in a layout cleanup. **A completed press is under the
+  rule too** (addendum, item 1): a component whose command names a look,
+  an item, a place, a zone or a controller takes that id from its
+  boundary. **A subject is what the screen resolved** (item 2): "the one
+  named, or the first" is resolved above the boundary (`TryItem`), and a
+  sentence named and gone is shown as gone, never replaced. Another
+  subject is another instance: the old one's unmount ends its presses
+  (`useGated`), lapses its settings and leaves its sender, and the new one
+  makes its own. A list member with no id on the wire is a position in one
+  shape of the list (`kit/members.ts`: rows keyed `gen:length:index`), a
+  membership press ends every press at its source before it sends, and
+  **a list written whole ends its interactions when another hand changes
+  it** (item 3, `WholeList`): its boundary sits outside the held value, on
+  the server's list, and another hand's value under a live interaction (a
+  press inside it, a value held, focus in a field) ends the presses inside
+  it and remounts the whole editor, strip and rows; its own echo is
+  continuous, and a value equal to one it sent is taken as its own. The
+  source rule (`tools/subjects.ts`) holds who makes a sender; that a
+  sender's press and every command a component sends (`act`, `press`,
+  `pressAct`, `changeTryOn`, `dropTryOn`, `addTryOn`) name the value
+  `useSubjectOf` returned, or are listed with why; that no sender hook
+  takes an id under any name it can read; that no kit list's row is keyed
+  by its index alone; and lists every boundary with what its id is:
+
+  | Boundary | Kind and id |
+  |---|---|
+  | Phone: Adjust (and under Stays on's sheet), Eyes up, More settings, a setting's screen | `look`: the route's look; then `setting`: the setting's name and band |
+  | Phone: Stays on (its own sheet) and a look's place picker | `look`: the route's look |
+  | Phone: a try-on's More settings, setting screen, For how long and place picker | `item`: the item named, or the first, resolved by `TryItem` above the boundary; then `setting` |
+  | Phone: a try-on's sentence (its parts, its X, its save) | `item`: its item |
+  | Phone: Tonight's cards and lines, the dashboard card's (their strip, swipe, menu, save) | `look`: its look |
+  | Phone: the dimmers sheet's rows | `zone`: its zone |
+  | Phone: a place's or a light's screen, below its house picture (kept, P5) | `place`: the place resolved (the one asked for, or the light's strip's); each look's Take off here, `look` inside it |
+  | Phone: Manage looks' rows and their dialogs | `library`: the look in the library |
+  | Studio: the settings panel (its controls, its place and time) | `edit`: the look's id (a look on the house and its edit); `item`: a new look's item (the bar's leftover too) |
+  | Workshop: Health's open row, on the phone (its detail) and at the desk | `controller`: the row's controller (its Expected to be off switch, WP15) |
+  | `/kit` | `demo`: the page; `demo-part`: the remount demo |
+  | Bands' rows, ListEditor's parts, a band's color editor | a key, not a subject: `gen:length:index` (`memberKey`), inside `WholeList` |
+
+  Why and the places list from Tonight are keyed by their path; they send
+  nothing that a subject could change under them (Why's raise names the
+  zones its step shows, read at the press). Not under a subject, and
+  listed with why: the command bar's one slot (`createBarTry`, a fixed
+  key, decision 30), and Tonight's take-offs (`useTakeOff`): a card is
+  keyed and opened as its look, and its menu or swipe ends with that
+  card's id, a completed value whose key is that id, with no gesture
+  carried through the sender to another look (K2 review 1, N1). Commands
+  that name nothing that can change under a mounted instance are listed in
+  `COMMANDS`: Undo (the step shown), Put on (the try-on shown, by
+  version), the route's start, the studio's presses and drops on a look,
+  the command bar's, Why's raise. Of the six identity cells of review 7,
+  three were deleted; the three that hold guards decision 31 keeps (the
+  destination fixed at the claim, the refusal of a key the lease never
+  claimed, `leave()` with a lease live) stay.
+
+  Held by the throw, the source rule, the walk (`tryon.test.mjs`: every
+  phone route with an id, the place and the light at the part that owns
+  their actions, on another id by history, is a new instance naming the
+  new subject; a press held on Adjust across the change sends nothing
+  once its control is gone, read in the page; Space held on a place's
+  White across a change of place sends nothing; a time typed for the
+  first sentence, that sentence dropped, sends nothing for the second),
+  the band harness (`kit.test.mjs`: a hold through Remove, a hold through
+  another hand's reorder, a drag through another hand's removal), and the
+  owner's cells for typing, a membership press and `abandonWithin`.
+  **What the sweep's throw cannot reach:** a nested subject missing under
+  an ancestor that is open (the hook finds the ancestor's subject and does
+  not throw: the source rule's reading of commands and the walk are what
+  hold those), and a route's later states (a sentence dropped, a list
+  changed elsewhere, a dialog opened), which no first render shows.
 - **P6.3. One press per pointer owns the candidate, the value and the
   queue's ending** (decision 29; WP7 reviews 3 to 5, WP8 review 3). The
   owner is `kit/press.ts`, outside React, installed with the guard before
@@ -3551,15 +3642,14 @@ Numbered by slice, so slices built side by side never collide.
       render.
     - Unmount: at commit, in a layout effect's cleanup (the control is
       gone; nothing of it can be delivered before).
-    - A change of what a setting changes (review 7, M1; `identify`,
-      called by `useSetting` in the render from `SettingTarget` or its
-      `identity`): at the render. What the setting holds is let go there,
-      sending nothing; the press whose binding it was is no longer live,
-      so its next delivery ends it, its timers do not run, and the
-      sender drops its paced and waiting steps; at commit, `settle()`
-      sends the old destination its cancel. A press's destination is
-      fixed at its claim: its binding sends to the send its consumer gave
+    - A change of subject (decision 31): another subject is another
+      instance, so it is an unmount, at commit; the old instance never
+      renders the new subject. A press's destination is fixed at its
+      claim all the same: its binding sends to the send its consumer gave
       then.
+    - A change of a list's membership pressed on this screen (Remove,
+      Add, a move; decision 31, item 4): at its source, before it sends
+      (`membershipPress`, `abandonEverywhere`).
     - A try-on's lock (an end of this screen's work, a Put on): at its
       source, as the link's loss (`abandonEverywhere`, review 7, N3).
     - The screen's sender leaving (`leave()`): at its call. It revokes
