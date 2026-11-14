@@ -6,7 +6,7 @@
 // a press's binding, a typed value and a completed change. Its endings in
 // a press, against the real sender, are the owner's table (press.test.ts).
 
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSetting, derive, FEED, type Phase } from './setting.ts';
 
@@ -127,8 +127,8 @@ test("leaving a typed field when no typing is under way ends nothing: a press's 
 
 // S50 (FX2): a completed step's value is what the control shows until the server's value moves, so the next key
 // steps from it; once the server moves (to it, or anywhere) the server's is shown; if it never moves, after a while.
-test('a completed step is shown until the server moves (S50)', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('a completed step is shown until the server moves (S50)', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
   const sent: unknown[] = [];
   const s = createSetting<number>(() => ({ send: (v) => sent.push(v) }));
   assert.equal(s.shown(100), 100);
@@ -140,7 +140,8 @@ test('a completed step is shown until the server moves (S50)', (t) => {
   assert.equal(s.shown(100), 100, 'and from then on');
   s.complete(50);
   assert.equal(s.shown(100), 50);
-  t.mock.timers.tick(5000);
+  mock.timers.tick(5000);
   assert.equal(s.shown(100), 100, 'never moved (refused, lost): the server again, after a while');
   assert.deepEqual(sent, [99, 98, 50]);
+  mock.timers.reset();
 });
