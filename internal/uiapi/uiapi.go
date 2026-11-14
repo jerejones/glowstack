@@ -116,6 +116,7 @@ func Mount(opts Options) httpserver.Mount {
 			sessions: newSessions(time.Now),
 		}
 		u.commandTable = maps.Clone(commandTable)
+		u.idWait = commandMaxAge // a command older can't be done: past it a waiter can't learn more by waiting
 		u.timers = clock.TimersOf(a.Clock)
 		u.feed = newFeed(a)
 		u.cal = calibrate.For(a)
@@ -204,6 +205,9 @@ type ui struct {
 	// commandTable is the commands this ui runs (commandTable, the
 	// package's, copied: a test may replace one on its own ui).
 	commandTable map[string]command
+	// idWait bounds how long a sending of an id waits for another of it
+	// being done (takeID); a test shortens it.
+	idWait time.Duration
 	hooks        hooks
 	// timers are the app clock's: the system's, but for tests.
 	timers   clock.Timers

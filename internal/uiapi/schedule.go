@@ -493,7 +493,7 @@ func (u *ui) fire(d dueRun) {
 	var reply []byte
 	var refused *ErrorDetail
 	for range schedTries {
-		reply, refused = u.do("schedule.fire", fireCommand, CommandRequest{}, &schedFireArgs{entry: d.entry.ID, run: d.run}, "",
+		reply, refused = u.do(context.Background(), "schedule.fire", fireCommand, CommandRequest{}, &schedFireArgs{entry: d.entry.ID, run: d.run}, "",
 			journal.ScheduleOf(d.entry.ID), arrived)
 		if refused == nil || refused.Code != "moved" {
 			break

@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -376,7 +377,7 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 	// What the command asks, to tell a repeat of an id from a reuse.
 	canonical, _ := json.Marshal(args)
 	sum := sha256.Sum256(append([]byte(name+"\x00"), canonical...))
-	reply, refused := u.do(name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), arrived)
+	reply, refused := u.do(r.Context(), name, cmd, req, args, hex.EncodeToString(sum[:]), sourceOf(r), arrived)
 	if refused != nil {
 		writeRefusal(w, *refused)
 		return
@@ -385,9 +386,9 @@ func (u *ui) doHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // do is the command transaction (decision F5a.11).
-func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
+func (u *ui) do(ctx context.Context, name string, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
 	if cmd.ends {
-		return u.doEnd(cmd, req, args, digest, anon, arrived)
+		return u.doEnd(ctx, cmd, req, args, digest, anon, arrived)
 	}
 	// A Start reads the light's generation as it enters, before it can wait
 	// for a lock or anything else (WP17 review 4, M1): a Stop answered
@@ -448,9 +449,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.sessions.took(s, req.Seq)
 	}
 	if req.ID != "" {
-		rec, state, release := u.memory.take(s, req.ID, req.Seq, digest)
+		rec, state, release := u.takeID(ctx, s, req.ID, req.Seq, digest)
 		defer release() // once its record is kept and published, or it is refused
 		switch state {
+		case pending:
+			return nil, &errPending
 		case recalled:
 			if rec.digest != digest {
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
@@ -847,7 +850,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 // session's alone: no undo step, no mark, nothing of the house's
 // transaction. Two of a session's ends may run at once; the session
 // orders them, and the second finds nothing to stop.
-func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
+func (u *ui) doEnd(ctx context.Context, cmd command, req CommandRequest, args any, digest string, anon journal.By, arrived int64) ([]byte, *ErrorDetail) {
 	if req.Boot != "" && req.Boot != u.boot {
 		return nil, &errRestarted
 	}
@@ -868,9 +871,11 @@ func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, ano
 		}
 	}
 	if req.ID != "" {
-		rec, state, release := u.memory.take(s, req.ID, req.Seq, digest)
+		rec, state, release := u.takeID(ctx, s, req.ID, req.Seq, digest)
 		defer release() // once its record is kept and published, or it is refused
 		switch state {
+		case pending:
+			return nil, &errPending
 		case recalled:
 			if rec.digest != digest {
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
@@ -935,6 +940,25 @@ func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, ano
 	}
 	return nil, &errUnconfirmed
 }
+
+// takeID is memory.take with the waiter's bound: its own client gone, or
+// idWait passed (WP17 review 4, S1).
+func (u *ui) takeID(ctx context.Context, s *session, id string, seq uint64, digest string) (commandRecord, recallState, func()) {
+	ctx, cancel := context.WithTimeout(ctx, u.idWait)
+	defer cancel()
+	rec, state, release := u.memory.take(ctx, s, id, seq, digest)
+	if hold := u.hooks.idGaveUp.Load(); state == pending && hold != nil {
+		(*hold)()
+	}
+	return rec, state, release
+}
+
+// errPending answers a sending of an id that stopped waiting for another
+// sending of it still being done: it can't say whether it was done, so
+// the screen takes it as unconfirmed (a 5xx), and the id sent again
+// learns the answer.
+var errPending = ErrorDetail{Code: "pending", Text: "That is still being done, so Glowstack can't say yet whether it was done.",
+	Fix: "Check what the lights show now."}
 
 // errUnconfirmed answers a command that was done but whose publication
 // failed: it is recorded as done (sent again, its id finalizes it), and
@@ -1040,6 +1064,8 @@ type hooks struct {
 	// idWaits is told when a sending of an id waits for the one being
 	// done (memory.take); it only takes note.
 	idWaits atomic.Pointer[func()]
+	// idGaveUp is told when such a sending stops waiting (takeID).
+	idGaveUp atomic.Pointer[func()]
 	// schedWriting is told when a schedule command is about to write,
 	// before it reads what it compares the file with: a test lands a
 	// reload there.
@@ -1202,9 +1228,9 @@ func writeRefusal(w http.ResponseWriter, e ErrorDetail) {
 		status = http.StatusNotFound
 	case "bad_request", "needs_session":
 		status = http.StatusBadRequest
-	case "unconfirmed":
-		// Done, not confirmed: a 5xx, which the client takes as
-		// "couldn't confirm".
+	case "unconfirmed", "pending":
+		// Done, not confirmed, or not known yet: a 5xx, which the client
+		// takes as "couldn't confirm".
 		status = http.StatusServiceUnavailable
 	}
 	writeError(w, status, e)

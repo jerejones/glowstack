@@ -6,6 +6,9 @@ package uiapi
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -493,4 +496,90 @@ func TestAStopFinalizedOnceForConcurrentRetries(t *testing.T) {
 		t.Error("the Stop's retries stopped the Start made since")
 	}
 	b.do("cal.stop", "", map[string]any{}).must(t)
+}
+
+// A sending of an id waiting for another sending of it gives up alone
+// (WP17 review 4, S1, the reviewer's schedule): with the first Stop held
+// at its admission, a duplicate whose client goes away, and one that
+// waits past its bound, each answer pending (a 5xx: the screen can't say)
+// or end, and the first keeps its reservation: released, it stops the
+// light, and the id sent again answers its reply.
+func TestAWaitingSendingGivesUpAlone(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	a := r.screen("Phone")
+	u := r.uiOf()
+	a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	q := a.req("stop")
+	at, release := make(chan struct{}), make(chan struct{})
+	admitted := func(name string) {
+		if name == "cal.stop" {
+			close(at)
+			<-release
+		}
+	}
+	waits := make(chan struct{}, 4)
+	waiting := func() { waits <- struct{}{} }
+	gaveUp := make(chan struct{}, 4)
+	gave := func() { gaveUp <- struct{}{} }
+	u.hooks.admitted.Store(&admitted)
+	u.hooks.idWaits.Store(&waiting)
+	u.hooks.idGaveUp.Store(&gave)
+	first := make(chan answer, 1)
+	go func() { first <- r.send("cal.stop", q, nil) }()
+	<-at
+	u.hooks.admitted.Store(nil)
+	wait := func(what string, ch chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(10 * time.Second): // names a hang; nothing waits on it when the code is right
+			close(release)
+			t.Fatalf("%s never happened", what)
+		}
+	}
+
+	// Its client goes away: the server's waiter gives up.
+	body, _ := json.Marshal(q)
+	ctx, cancel := context.WithCancel(context.Background())
+	hr, _ := http.NewRequestWithContext(ctx, "POST", r.url+APIPath+"do/cal.stop", bytes.NewReader(body))
+	hr.Header.Set("Content-Type", "application/json")
+	gone := make(chan error, 1)
+	go func() {
+		res, err := http.DefaultClient.Do(hr)
+		if res != nil {
+			res.Body.Close()
+		}
+		gone <- err
+	}()
+	wait("the duplicate's wait", waits)
+	cancel()
+	<-gone
+	wait("the gone client's waiter giving up", gaveUp)
+
+	// Its bound passes: the waiter answers pending.
+	u.idWait = 50 * time.Millisecond // read by the next sending; the first's own is behind it
+	late := r.send("cal.stop", q, nil)
+	if late.status != http.StatusServiceUnavailable || late.err.Code != "pending" {
+		t.Errorf("a duplicate past its bound: %d %+v, want 503 pending", late.status, late.err)
+	}
+	if !r.cal().State().Lighting {
+		t.Fatal("a waiter giving up stopped the light")
+	}
+	select {
+	case got := <-first:
+		t.Fatalf("the first sending ended when a waiter gave up: %d %s", got.status, got.raw)
+	default:
+	}
+	close(release)
+	one := <-first
+	one.must(t)
+	u.hooks.idWaits.Store(nil)
+	u.hooks.idGaveUp.Store(nil)
+	if r.cal().State().Lighting {
+		t.Fatal("the first sending, kept, did not stop the light")
+	}
+	if again := r.send("cal.stop", q, nil); !bytes.Equal(again.raw, one.raw) {
+		t.Errorf("the id sent again: %s, want the first's reply %s", again.raw, one.raw)
+	}
 }

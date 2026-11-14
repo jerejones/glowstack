@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 )
@@ -42,6 +43,7 @@ const (
 	recalled                    // took effect: answer with its record
 	expired                     // older than what is recorded: refuse it
 	full                        // no room to remember a new one: refuse it
+	pending                     // still being done by another sending, which this one stopped waiting for
 )
 
 // commandMemory keeps command records per session (and for commands with
@@ -56,11 +58,16 @@ type commandMemory interface {
 	// (review 4, M2b). A second sending of an id being done or finalized
 	// waits for that one and is answered as it was (or, when that one was
 	// refused or its publication failed, does it or finalizes it itself); a different command with it
-	// is recalled as one that was, and is refused as a reuse. Nothing is
-	// held while it waits: the one it waits for is a command of the same
-	// name (a digest names it), and an ending command never waits on
+	// is recalled as one that was, and is refused as a reuse. The wait
+	// ends with ctx (its own client gone, or its bound: review 4, S1),
+	// pending: the waiter gives up alone, and the sending it waited for
+	// keeps its reservation. take holds no lock while it waits; the
+	// caller's own may be held (an ordinary command holds its session's
+	// and the shared command lock, which keep its duplicates from reaching
+	// take at once), and the one it waits for is a command of the same
+	// name (a digest names it), so an ending command never waits on
 	// another kind.
-	take(s *session, id string, seq uint64, digest string) (rec commandRecord, state recallState, release func())
+	take(ctx context.Context, s *session, id string, seq uint64, digest string) (rec commandRecord, state recallState, release func())
 	keep(s *session, id string, rec commandRecord)
 	// replace changes a kept record (its reply, once published).
 	replace(s *session, id string, rec commandRecord)
@@ -88,7 +95,7 @@ func (m sessionMemory) recall(s *session, id string, seq uint64) (commandRecord,
 	return m.recallLocked(s, id, seq)
 }
 
-func (m sessionMemory) take(s *session, id string, seq uint64, digest string) (commandRecord, recallState, func()) {
+func (m sessionMemory) take(ctx context.Context, s *session, id string, seq uint64, digest string) (commandRecord, recallState, func()) {
 	for {
 		m.t.mu.Lock()
 		if r := s.running[id]; r != nil {
@@ -101,7 +108,11 @@ func (m sessionMemory) take(s *session, id string, seq uint64, digest string) (c
 					(*hold)()
 				}
 			}
-			<-r.done
+			select {
+			case <-r.done:
+			case <-ctx.Done():
+				return commandRecord{}, pending, func() {}
+			}
 			continue
 		}
 		rec, state := m.recallLocked(s, id, seq)
