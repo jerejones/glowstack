@@ -75,15 +75,10 @@ func TestAPrivateCommandHoldsNothingOfTheHouse(t *testing.T) {
 				}
 				house <- ""
 			}()
-			var said string
-			select {
-			case said = <-house:
-			case <-time.After(5 * time.Second): // a watchdog: the house waits on the held command
-				release()
-				<-done
-				<-house // the house's work ends too, so the failure reports, not hangs
-				t.Fatalf("the house's frame and a house command waited for %s held in its build", c)
-			}
+			// No watchdog (E-redo review 2, M2b): a house that waited on the held
+			// command hangs here until the test's own timeout, whose
+			// goroutine dump shows it waiting.
+			said := <-house
 			if said != "" {
 				t.Fatal(said)
 			}

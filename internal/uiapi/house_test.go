@@ -278,20 +278,17 @@ func TestALateChangeNeverReachesTheLights(t *testing.T) {
 	}
 }
 
-// shown waits until d shows a frame for which ok holds.
+// shown waits until d shows a frame for which ok holds: woken by each
+// frame it shows; the test's own timeout is the only deadline (E-redo
+// review 2, M2b).
 func shown(t *testing.T, d *fakewled.Device, what string, ok func([]byte) bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
 	for {
 		w := d.Shown()
 		if f, _ := d.Frame(); ok(f) {
 			return
 		}
-		select {
-		case <-w:
-		case <-deadline:
-			t.Fatalf("%s: never shown", what)
-		}
+		<-w
 	}
 }
 

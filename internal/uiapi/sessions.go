@@ -86,8 +86,11 @@ type session struct {
 	// tag names the session in the history and state.json: its public
 	// name and the server's instance, never its id (journal.By.Session).
 	tag string
-	// steps is this screen's undo, oldest first (undo.go).
+	// steps is this screen's undo, oldest first (undo.go); redos its redo
+	// (decision 33), the newest undo's last: what its undos took back,
+	// each a step whose inverses put it back, until its next change.
 	steps []*undoStep
+	redos []*undoStep
 	// undo is a copy of what its undo shows, for its mine topic (mine.go).
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).

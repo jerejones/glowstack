@@ -373,18 +373,12 @@ func (r *agreeRig) frame(t *testing.T, seq uint64, at time.Time, sample bool) []
 // shows, never by the clock. Only a fake that never shows them fails it.
 func (r *agreeRig) shown(t testing.TB, d *fakewled.Device, n uint64) {
 	t.Helper()
-	timeout := time.After(time.Minute)
 	for {
 		next := d.Shown()
 		if _, st := d.Frame(); st.Frames >= n {
 			return
 		}
-		select {
-		case <-next:
-		case <-timeout:
-			_, st := d.Frame()
-			t.Fatalf("fake %s showed %d frames of %d sent", d.Config().Name, st.Frames, n)
-		}
+		<-next // the test's own timeout is the only deadline (E-redo review 2, M2b)
 	}
 }
 

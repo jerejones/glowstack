@@ -93,6 +93,7 @@ func (x *run) setShow(c app.ShowChange, names []string, check func(*config.Confi
 	}
 	n := len(x.undo)
 	var written []string
+	x.did = didText(x.by, c.Text) // its step's words, before it registers
 	c.Guard = x.guard
 	c.Commit = func(was, now []app.SavedShowEntry) {
 		for i := range now {
@@ -493,7 +494,8 @@ func showPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 // back as it was. It asks first when anyone else has changed the show
 // since (its item's mark), and never compares.
 func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDetail) {
-	undone := x.by.Name() + " undid: " + lowerFirst(text)
+	w := x.words()
+	undone := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
 	if hook := x.u.hooks.beforeShowUndoWrite.Load(); hook != nil {
 		(*hook)()
 	}
@@ -506,6 +508,10 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 			for _, t := range by {
 				said = append(said, x.u.sayTouch(t))
 			}
+			if x.redoing {
+				ask = redoAsks(said, text)
+				return errAsked
+			}
 			ask = &ErrorDetail{Code: "needs_confirm",
 				Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
 				Fix:  text + " anyway?"}
@@ -513,11 +519,20 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 		}
 		return nil
 	}
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	x.consume()
 	// Each entry exactly as it was before the step (Exact), in one write,
-	// and no new item: the step is consumed (x.after).
+	// and no new item: the step is consumed (x.after). What the write
+	// replaced is the step that takes it back (decision 33), built at its
+	// marking point.
 	change := app.ShowChange{What: journal.SaveShow, Text: undone, Guard: x.guard, Check: check,
-		Commit: func([]app.SavedShowEntry, []app.SavedShowEntry) { x.register() }}
+		Commit: func(was, now []app.SavedShowEntry) {
+			inv := make([]undoItem, len(now))
+			for i := range now {
+				inv[i] = undoItem{show: &showItem{id: now[i].ID, name: step.items[i].show.name, before: entryFrom(was[i]), after: entryFrom(now[i])}}
+			}
+			x.inverse(step, text, inv)
+			x.register()
+		}}
 	var ids []string
 	for i, item := range step.items {
 		it := item.show
@@ -529,16 +544,17 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 		change.More = append(change.More, app.ShowEdit{ID: it.id, Show: it.before.show, Exact: true, Original: it.before.orig})
 	}
 	told, err := x.held.SetSavedShow(x.by, change)
+	if ask != nil || err != nil {
+		x.unconsume()
+		x.pushUndo, x.pushRedo = nil, nil
+	}
 	switch {
 	case ask != nil:
-		x.after = nil
 		return CommandReply{}, ask
 	case errors.Is(err, errTooLate):
-		x.after = nil
 		return CommandReply{}, &errLateAtChange
 	case err != nil:
-		x.after = nil
-		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
+		return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: "That can't be " + w.done + " (" + err.Error() + "), so nothing changed."}
 	}
 	x.told = told
 	return CommandReply{IDs: ids, Text: undone}, nil

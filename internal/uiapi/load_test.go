@@ -52,13 +52,7 @@ func TestLoadPerScreen(t *testing.T) {
 			}
 		}
 	}()
-	var url string
-	select {
-	case a := <-addr:
-		url = "http://" + a
-	case <-time.After(30 * time.Second):
-		t.Fatal("glowstack did not start")
-	}
+	url := "http://" + <-addr // the test's own timeout is the only deadline (E-redo review 2, M2b)
 	r := &rig{t: t, url: url}
 	r.do("DELETE", url+"/api/v1/layers", nil, nil)
 	r.do("POST", url+"/api/v1/layers", map[string]any{"target": "all", "effect": "chase"}, nil)
