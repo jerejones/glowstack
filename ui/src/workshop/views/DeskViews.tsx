@@ -43,13 +43,13 @@ import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
 import { openFor, StripCard, WiringLegend } from './PhoneWiring.tsx';
-import { PATH_ICON, partsFor, queryFor, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
+import { PATH_ICON, partsFor, queryFor, StripName, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
 import { useViewKeys } from './useViewKeys.ts';
 import { useWiring } from './useWiring.ts';
-import { inks, stripName, unassignedOf, type CardLead } from './wiring.ts';
+import { inks, outputWords, stripName, unassignedOf, type CardLead } from './wiring.ts';
 import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
@@ -202,8 +202,8 @@ export default function DeskViews({ title, view, query }: { title: string; view:
       <div className={styles.page}>
         <span ref={probe} className={styles.emProbe} aria-hidden="true" />
         <header className={styles.top}>
+          {/* No eyebrow, as on every Workshop page (WS52); the name keeps its column so the chips never move. */}
           <div className={styles.name}>
-            <span className={text.cap}>View</span>
             <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
           </div>
           <nav className={styles.chips} aria-label="Views">
@@ -248,7 +248,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
           {wiring ? <WiringLegend unassigned={unassigned.length > 0} states={controllers.map((c) => c.state)} /> : parts?.key}
         </div>
         {wiring ? (
-          <>
+          <StripPointing.Provider value={{ point: setPointed, pick, shown }}>
             <h2 className={cx(text.cap, styles.label)}>
               {controllers.length === 1 ? 'The one controller' : `The ${count(controllers.length)} controllers`}
               {controllers.every((c) => !c.at) ? ' · where they are is not recorded' : ''}
@@ -262,7 +262,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
                   const meta = site.controllers?.find((x) => x.id === c.id);
                   const ch = health?.controllers.find((x) => x.id === c.id);
                   return (
-                    <li key={c.id}>
+                    <li key={c.id} className={styles.cardItem}>
                       <Button className={cx(styles.controller)} aria-pressed={focus === c.id} data-controller={c.id} onPress={() => setOwn({ ...mine, controller: focus === c.id ? null : c.id })}>
                         <span className={styles.cTitle}>
                           <Badge number={c.number} color={c.color} state={c.state} />
@@ -271,16 +271,26 @@ export default function DeskViews({ title, view, query }: { title: string; view:
                         <span className={cx(text.m)}>Controller {c.number}{ch?.board ? ` · ${ch.board}` : ''} · {meta?.outputs?.length ?? 0} outputs</span>
                         <span className={cx(text.m, styles.state)}>{stateLineFor(health, c.id, now)}</span>
                         <span className={cx(text.m)}>{(meta?.lights ?? 0).toLocaleString('en-US')} lights</span>
-                        <span className={cx(text.m, styles.feeds)}>
-                          {c.strips.length === 0 ? 'No strips assigned yet' : `Feeds ${names.names.join(', ')}${names.more ? `, and ${names.more} more` : ''}`}
-                        </span>
+                        {c.strips.length === 0 && <span className={cx(text.m, styles.feeds)}>No strips assigned yet</span>}
                       </Button>
+                      {/* Its strips as rows, each with its output, pointed at and kept as a strip on the house is (FX3a, WS17):
+                          the same source as the phone's rows (fedBy). */}
+                      {c.strips.length > 0 && (
+                        <ul className={styles.feedRows} aria-label={`${c.name}: the strips it feeds`}>
+                          {c.strips.map((k) => (
+                            <li key={k} className={cx(text.m, styles.feedRow)} data-feed-strip={site.strips?.[k]?.id}>
+                              <StripName site={site} strip={k} className={undefined} />
+                              <span className={styles.feedOut}>{outputWords(site, k)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
-          </>
+          </StripPointing.Provider>
         ) : (
           <StripPointing.Provider value={{ point: setPointed, pick, shown }}>{parts?.panel}</StripPointing.Provider>
         )}

@@ -806,6 +806,47 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS52, WS18, WS17 at a desk: one header (the name, then one line of what the page is for, no eyebrow) on Health,
+  // its details, Travel paths and the Views page; a detail has its total with its title and a way back to Health and
+  // between the details; the Wiring view's cards list their strips with their outputs, and a strip's row points at it.
+  test('FX3a, WS52, WS18, WS17: one header at a desk, Health\'s details link each other, Wiring\'s cards list their strips', { skip }, async () => {
+    const desk = await open(DESK, 'workshop');
+    try {
+      const { page, errors } = desk;
+      const header = page.locator('[data-page-header]');
+      for (const [path, name] of [['workshop', 'Health'], ['workshop/health/frames', 'Frames'], ['workshop/travel', 'Travel paths']]) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${path}: its header`, header.waitFor());
+        assert.equal(await header.locator('h1').innerText(), name, `${path}: the name`);
+        assert.equal(await header.locator('p').count(), 1, `${path}: one line of what it is for`);
+        assert.equal(await header.evaluate((h) => h.firstElementChild?.querySelector('h1') !== null), true, `${path}: the name first, no eyebrow`);
+      }
+      // A detail: its total with its title; the way to Health and between the details.
+      await goto(page, `${gs.url}/v2/workshop/health/frames`);
+      const nav = page.locator('nav[aria-label="Health’s pages"]');
+      await within(page, "the detail's own way between Health's pages", nav.waitFor());
+      assert.deepEqual(await nav.locator('a').allInnerTexts(), ['Health', 'Frames', 'Power', 'Strips']);
+      assert.match(await header.innerText(), /^Frames\s+\d+ a second/, 'the total with its title');
+      await nav.getByRole('link', { name: 'Power', exact: true }).click();
+      await within(page, 'to Power', page.waitForURL(/workshop\/health\/power$/));
+      await page.locator('nav[aria-label="Health’s pages"]').getByRole('link', { name: 'Health', exact: true }).click();
+      await within(page, 'back to Health', page.waitForURL(/\/v2\/workshop$/));
+      // The Views page: no eyebrow either.
+      await goto(page, `${gs.url}/v2/workshop/views/wiring`);
+      await within(page, "Wiring's cards", page.locator('[data-feed-strip]').first().waitFor());
+      assert.equal(await page.getByText('View', { exact: true }).count(), 0, 'no "View" eyebrow');
+      // WS17: a card's strips as rows with their outputs; pointing at one shows its card.
+      const row = page.locator('[data-feed-strip]').first();
+      assert.match(await row.innerText(), /output \d|No output yet|no output/);
+      const sid = await row.getAttribute('data-feed-strip');
+      await row.locator('[data-point-strip]').hover();
+      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

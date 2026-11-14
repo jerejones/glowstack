@@ -59,6 +59,7 @@ import { scaleWords, HOW } from '../views/path.ts';
 import { usePathView } from '../views/usePathView.ts';
 import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf, type Question, type Use } from './paths.ts';
 import { usePathSender } from './usePathSender.ts';
+import { PageHeader } from '../PageHeader.tsx';
 import { goneWords, pathMoves } from './moves.ts';
 import type { Values } from '../../api/sender.ts';
 import type { Phase } from '../../kit/setting.ts';
@@ -111,13 +112,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
     <div className={cx(desk.frame, styles.frame)}>
       <SideList current="travel" />
       <div className={styles.page}>
-        <header className={styles.top}>
-          <div className={styles.name}>
-            <span className={text.cap}>Workshop</span>
-            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
-          </div>
-          <p className={cx(text.m, styles.says)}>The saved ways a pattern travels across the house, and the looks that use each.</p>
-        </header>
+        <PageHeader title={title} says="The saved ways a pattern travels across the house, and the looks that use each." />
         {paths.length === 0 && !gone && lost.length === 0 ? (
           <div className={styles.empty}>
             <p className={cx(text.b)}>No saved paths yet. A path is a way a pattern travels across the house: along the roofline, out from a point, around it.</p>

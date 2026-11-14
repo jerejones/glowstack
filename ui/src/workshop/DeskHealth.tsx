@@ -28,7 +28,8 @@ import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
-import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, type ControllerHealth, type Health, type Tile } from './health.ts';
+import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, noController, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, TILE_NAMES, type ControllerHealth, type Health, type Tile } from './health.ts';
+import { PageHeader } from './PageHeader.tsx';
 import { DetailList, Lines, wiringFor } from './HealthDetail.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
@@ -102,18 +103,36 @@ function ControllerRow({ c, open, onToggle, health, now }: { c: ControllerHealth
   );
 }
 
+/** What each of Health's pages is for, the line under its name (WS52). */
+const TILE_SAYS: Readonly<Record<Tile, string>> = {
+  controllers: 'What needs you, and what each controller is doing.',
+  frames: 'How fast Glowstack draws the house, and what each controller is sent.',
+  power: 'What each controller’s supply draws against its limit.',
+  strips: 'Every strip, by its condition.',
+};
+
 /** A tile's page at a desk (W4): its figure, key and rows, one open; Power on a controller opens its outputs' bars. */
 function DeskTile({ title, tile, row, health, now }: { title: string; tile: Tile; row: string | undefined; health: Health; now: number }) {
   const site = useSite();
   const d = detail(tile, health, site, now);
   return (
     <div className={styles.page} data-health={tile}>
-      <header className={styles.tileHead}>
-        <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
-        <span className={cx(text.b, styles.figure)}>
-          <span className={cx(text.h, text.num)}>{d.figure}</span> {d.word}
-        </span>
-      </header>
+      {/* One header (WS52): the total with its title, over the list it totals; a way back to Health and between the
+          details in the page's own header (WS18). Controllers is Health's first screen at a desk. */}
+      <PageHeader
+        title={title}
+        says={TILE_SAYS[tile]}
+        figure={<><span className={cx(text.h, text.num)}>{d.figure}</span> {d.word}</>}
+        nav={
+          <nav className={styles.tileNav} aria-label="Health’s pages">
+            {(['controllers', 'frames', 'power', 'strips'] as const).map((t) => (
+              <Link key={t} to={t === 'controllers' ? 'workshop' : rowFor(t, null)} className={cx(text.m, styles.tileLink)} current={t === tile}>
+                {t === 'controllers' ? 'Health' : TILE_NAMES[t]}
+              </Link>
+            ))}
+          </nav>
+        }
+      />
       <div className={styles.tileList}>
         <DetailList d={d} site={site} row={row} />
       </div>
@@ -146,7 +165,7 @@ export default function DeskHealth({ title, tile, row }: { title: string; tile: 
   const lighting = health.controllers.filter((c) => c.state === 'lighting').length;
   return (
     <div className={styles.page} data-health="drawn">
-      <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
+      <PageHeader title={title} says={TILE_SAYS.controllers} />
       {link.kind === 'lost' && (
         <p className={cx(text.b, styles.stale)} role="status">
           {SAY.cant}. {SAY.lastKnown(link.since !== null ? clock(link.since) : 'a moment ago')}

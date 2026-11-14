@@ -1,0 +1,34 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Workshop's one page header at a desk (FX3a, WS52): the name, its total beside it, then one line under it. */
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+.nameRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8) var(--space-16);
+}
+
+.title {
+  margin: 0;
+  color: var(--t1);
+}
+
+.figure {
+  color: var(--t2);
+}
+
+.says {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--t2);
+}

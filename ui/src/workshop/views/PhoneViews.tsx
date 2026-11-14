@@ -39,7 +39,7 @@ import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
 import { useWiring } from './useWiring.ts';
-import { fedBy, inks, placeOf, stripName, unassignedOf, type CardLead, type WireController } from './wiring.ts';
+import { inks, outputWords, placeOf, stripName, unassignedOf, type CardLead, type WireController } from './wiring.ts';
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -48,8 +48,7 @@ import { count } from '../../words.ts';
 /** wiringRows are Wiring's list: the controllers, lighting first, each opening to its strips, then the strips no controller feeds. */
 export function wiringRows(site: Site, controllers: readonly WireController[], health: Parameters<typeof stateLineFor>[0], now: number): PhoneRow[] {
   const strip = (k: number): PhoneRow => {
-    const fed = fedBy(site, k);
-    return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), sub: `${placeOf(site, k)} · ${(site.strips?.[k]?.lights ?? 0).toLocaleString('en-US')} lights`, value: fed ? fed.outputs.map((o) => `output ${o.output}`).join(', ') || 'no output' : 'No output yet' };
+    return { id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), sub: `${placeOf(site, k)} · ${(site.strips?.[k]?.lights ?? 0).toLocaleString('en-US')} lights`, value: outputWords(site, k) };
   };
   const rows: PhoneRow[] = controllers.map((c) => {
     const meta = site.controllers?.find((x) => x.id === c.id);
