@@ -147,6 +147,8 @@ const UNITS: Record<string, 'min' | 'h'> = {
 const SMALL = new Set(['on', 'for', 'at', 'to', 'until', 'the']);
 /** Words around the name after "why" that are read as nothing (S1): "why is the garage dark". */
 const WHY_FILLER = new Set(['is', 'isnt', 'dark', 'lit', 'not']);
+/** The words that begin an act, for a first word still being typed (S61). */
+const ACT_WORDS = ['take', 'dim', 'undo', 'why'] as const;
 
 /** words splits what was typed into words with where each is, pinned names whole. */
 function words(text: string, pins: readonly Pin[]): Tok[] {
@@ -481,6 +483,12 @@ export function read(text: string, names: Names, pins: readonly Pin[] = []): Res
       else fault(t, `No ${may.look ? `${lookWord} or place` : 'place'} starts with ${quote(t.w)}.`);
     }
   }
+  // S61: a first word still being typed that begins an act ("di", "ta") is not a fault: the red line is for a
+  // sentence that cannot be read, not for one not finished.
+  if (faults.length && toks.length === 1 && first.kind === 'word') {
+    const act = ACT_WORDS.find((w) => w !== first.w && w.startsWith(first.w));
+    if (act) return { kind: 'incomplete', reading: { act: 'put', look: null, on: null, place: null, placeFrom: 'everything', time: null, level: null, pieces: [] }, ask: `Keep typing: “${act}”…` };
+  }
   if (faults.length) return invalid(faults);
 
   // Steps 5 and 6.
@@ -682,14 +690,15 @@ function judge(r: Reading, names: Names): Result {
       return { kind: 'resolved', reading: r };
     case 'takeOff': {
       if (r.time || r.level !== null) return at(r.pieces[0], 'Take off takes no time or level.');
-      if (!r.on) return at(piece('place') ?? r.pieces[0], 'Take off which look?');
+      // Not yet a look: still being typed, so asked, not red (S61).
+      if (!r.on) return { kind: 'incomplete', reading: r, ask: 'Take off which look?' };
       if (r.place && r.place.kind !== 'everything' && !overlaps(r.on.spans, r.place.spans)) return at(piece('place'), `${r.on.name} is not on ${r.place.name}.`);
       return { kind: 'resolved', reading: r };
     }
     case 'dim': {
       const p = piece('place');
       if (r.time) return at(r.pieces[0] ?? p, 'A dimmer takes no time.');
-      if (!r.place) return at(r.pieces[0], 'Dim what? The house or a zone.');
+      if (!r.place) return { kind: 'incomplete', reading: r, ask: 'Dim what? The house or a zone.' };
       if (r.place.kind !== 'everything' && r.place.kind !== 'zone') return at(p, 'Dimmers are for the house and the zones.');
       if (r.level === null) return at(p, `Dim ${r.place.kind === 'everything' ? 'the house' : r.place.name} to what? Type a level, like 40%.`);
       return { kind: 'resolved', reading: r };

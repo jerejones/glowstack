@@ -194,11 +194,11 @@ const TABLE: [string, string][] = [
   ['porch hearth rail', 'red: One place at a time: Porch or Porch rail.'],
   // R3 #26, S5: red lines with words.
   ['dim porch', 'red: Dim Porch to what? Type a level, like 40%.'],
-  ['dim to 40%', 'red: Dim what? The house or a zone.'],
+  ['dim to 40%', 'gap (Dim what? The house or a zone.): dim undefined to 40%'],
   ['dim porch rail to 40%', 'red: Dimmers are for the house and the zones.'],
   ['dim hearth to 40%', 'red: Dimmers are for the house and the zones.'],
   ['undo hearth', 'red: Undo takes no other words.'],
-  ['take off on porch', 'red: Take off which look?'],
+  ['take off on porch', 'gap (Take off which look?): take off undefined on Porch'],
   // R3 #27
   ['purpel on tower', 'red: No look or place starts with “purpel”.'],
   ['stret', 'red: No look or place starts with “stret”.'],
@@ -206,7 +206,11 @@ const TABLE: [string, string][] = [
   ['', 'empty'],
   ['   ', 'empty'],
   // R3 #29, R2 S12
-  ['take off', 'red: Take off which look?'],
+  ['take off', 'gap (Take off which look?): take off undefined'],
+  // FX2, S61: a sentence not finished is asked, never red: an act's word still being typed, an act with nothing after it.
+  ['dim', 'gap (Dim what? The house or a zone.): dim undefined to null%'],
+  ['ta', 'gap (Keep typing: “take”…): put … on undefined (everything)'],
+  ['zzz', 'red: No look or place starts with “zzz”.'],
   // R3 #30: a look with "on" in its name is reached by typing past it.
   ['lanterns on the lane', 'put Lanterns on the lane on Everything (everything)'],
   // R2 S12: take off a look that is not on; after take off, only the looks that are on.
