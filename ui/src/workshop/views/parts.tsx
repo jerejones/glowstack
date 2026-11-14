@@ -29,7 +29,7 @@ import {
 } from './path.ts';
 import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
 import { inNoPlace, placeLabels, zoneColors, zonesOf, type Shape } from './places.ts';
-import { amps, axisMarks, controllerFigure, drawOf, outputRows, powerInk, powerTop, powerTotal, share } from './power.ts';
+import { amps, axisMarks, clockWords, controllerFigure, drawOf, outputRows, powerInk, powerTop, powerTotal, share, thenWords } from './power.ts';
 import styles from './Parts.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
@@ -105,6 +105,8 @@ export interface ViewParts {
   panel: ReactNode;
   /** The phone's line of total, above the list. */
   total: string;
+  /** Words under it on the phone: what the figures are, and what is left out of the total (Power; review 1, M5). */
+  notes?: readonly string[];
   rows: PhoneRow[];
   lead: (strip: number) => CardLead;
   /** Whether a side shows nothing the view is about (said at its foot), from the strips it answers for. */
@@ -706,6 +708,8 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
 
 // ---- Power ----
 
+const POWER_SAYS = 'Worked out from what each light is showing, not measured at the supply.';
+
 export function powerParts(input: ViewInput): ViewParts {
   const { site, health, colors, geometry } = input;
   const h = health ?? { controllers: [] };
@@ -727,18 +731,20 @@ export function powerParts(input: ViewInput): ViewParts {
       ...(top !== null ? [{ id: 'scale', mark: <KeyMark kind="ramp" />, text: `Current on the output that feeds it, from 0 A (darker) to ${amps(top)} (lighter)` }] : []),
       ...(top !== null ? [{ id: 'figure', mark: <KeyMark kind="pill" />, text: 'Where an output begins, and what it is drawing' }] : []),
       ...(held ? [{ id: 'held', mark: <KeyMark kind="bolt" />, text: 'Held back by a power limit' }] : []),
-      ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: its last figures, from before it stopped answering' }] : []),
+      ...(then ? [{ id: 'then', mark: <KeyMark kind="pill" />, text: 'Then: a last figure, from before its controller stopped answering' }] : []),
       ...(quiet.length || top === null ? [{ id: 'none', mark: <KeyMark kind="hair" />, text: 'No figures for its controller' }] : []),
       ...(notWired ? [{ id: 'dash', mark: <KeyMark kind="dash" />, text: 'No output yet: not wired' }] : []),
     ]} />
   );
+  const total = powerTotal(h);
   const overlay = top === null ? null : (a: OverlayArgs) => <PowerFigures site={site} h={h} a={a} />;
   const marksAt = top === null ? [] : axisMarks(top);
   const panel = (
     <section className={styles.panel} aria-label="Power by controller">
       <h2 className={cx(text.cap, styles.panelTitle)}>
-        Power now · {powerTotal(h)}
-        <span className={cx(text.m, styles.panelSays)}>Worked out from what each light is showing, not measured at the supply. The circled number is the output on its controller.</span>
+        Power{lit.some((c) => !drawOf(c)!.then) ? ' now' : ''} · {total.now}
+        {total.then && <span className={cx(text.m, styles.panelSays)} data-total-then>{total.then}.</span>}
+        <span className={cx(text.m, styles.panelSays)}>{POWER_SAYS} The circled number is the output on its controller.</span>
       </h2>
       {top === null ? (
         <p className={cx(text.b, styles.empty)}>No figures: the config files do not say what a light draws.</p>
@@ -751,9 +757,9 @@ export function powerParts(input: ViewInput): ViewParts {
               <li key={c.id} className={styles.card} data-controller={c.id}>
                 <h2 className={cx(text.h, styles.zoneName)}>
                   {c.name}
-                  <span className={cx(text.h, styles.num)}>{f.held && <Bolt size={18} />}{f.figure}</span>
+                  <span className={cx(text.h, styles.num)}>{f.held && <Bolt size={18} />}{f.figure}{f.then && ` ${thenWords(c)}`}</span>
                 </h2>
-                <p className={cx(text.m, styles.sub)}>{f.then ? `Not answering: its figures from ${new Date(c.last!.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : [c.board, `${d.power.outputs.length} outputs`].filter(Boolean).join(' · ')}</p>
+                <p className={cx(text.m, styles.sub)}>{f.then ? `Not answering: its figures are its last, from ${clockWords(c.last!.at)}` : [c.board, `${d.power.outputs.length} outputs`].filter(Boolean).join(' · ')}</p>
                 <div className={cx(text.m, styles.powerAxis)} aria-hidden="true">
                   {marksAt.map((m) => <span key={m} style={vars({ '--at': `${(m * 1000 / top) * 100}%` })}>{m}</span>)}
                 </div>
@@ -797,17 +803,28 @@ export function powerParts(input: ViewInput): ViewParts {
   for (const c of lit) {
     for (const o of outputRows(site, c)) {
       phoneRows.push({
-        id: `${c.id}/${o.output}`, strips: o.strips, name: `${c.name} · output ${o.output}`, sub: o.strips.map((k) => stripName(site, k)).join(', ') || 'Nothing connected',
+        id: `${c.id}/${o.output}`, strips: o.strips, name: `${c.name} · output ${o.output}`,
+        sub: [o.strips.map((k) => stripName(site, k)).join(', ') || 'Nothing connected', o.then && 'not answering: its last figure'].filter(Boolean).join(' · '),
         value: <>{o.held && <Bolt size={14} />}{o.value}</>,
         ...(o.strips.length === 1 ? { strip: o.strips[0]! } : { rows: o.strips.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k) })) }),
       });
     }
   }
+  // A controller with no figures keeps its rows, with why (review 1, S2): its strips are not drawing nothing, they are unknown.
+  for (const c of quiet) {
+    const meta = site.controllers?.find((x) => x.id === c.id);
+    if (!meta || meta.unassigned) continue;
+    const ks = (meta.strips ?? []).filter((k) => site.strips?.[k] && site.strips[k]!.condition !== 'not_wired');
+    if (ks.length === 0) continue;
+    const why = c.power && !c.power.known ? 'No figures: the config files do not say what a light draws' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
+    phoneRows.push({ id: c.id, strips: ks, name: c.name, sub: why, value: 'No figures', rows: ks.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'No figure' })) });
+  }
   const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
   if (nw.length) phoneRows.push({ id: 'nowire', strips: nw, name: 'No output yet', sub: `${count(nw.length)} strips`, rows: nw.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not wired' })) });
   return {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
-    total: powerTotal(h),
+    total: total.now,
+    notes: [...(total.then ? [`${total.then}.`] : []), POWER_SAYS],
     lead: () => ({ move: 'Power' }),
     answered: (site.strips ?? []).map((s, k) => (s.condition !== 'not_wired' && known.has(site.controllers?.[s.controller]?.id ?? '') ? k : -1)).filter((k) => k >= 0),
   };
@@ -817,6 +834,7 @@ export function powerParts(input: ViewInput): ViewParts {
 function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers'>; a: OverlayArgs }) {
   if (!a.position) return null;
   const items: { id: string; text: string; held: boolean; at: ScreenPoint }[] = [];
+  // A last figure is said as then on the house too (review 1, M5).
   for (const c of h.controllers) {
     const d = drawOf(c);
     const meta = site.controllers?.find((x) => x.id === c.id);
@@ -826,7 +844,7 @@ function PowerFigures({ site, h, a }: { site: Site; h: Pick<Health, 'controllers
       const pos = od ? a.position(meta.first + o.start) : null;
       if (!od || !pos) continue;
       const at = a.project([pos])[0]!;
-      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: amps(od.drawn_ma), held: od.held, at });
+      if (at.visible) items.push({ id: `${c.id}/${o.output}`, text: d.then ? `${amps(od.drawn_ma)} then` : amps(od.drawn_ma), held: od.held, at });
     }
   }
   const boxes = items.map((it, i) => ({ x: it.at.x - pillWidth(it.text) / 2, y: it.at.y - PILL_H - 8, w: pillWidth(it.text) + (it.held ? 18 : 0), h: PILL_H, order: i }));

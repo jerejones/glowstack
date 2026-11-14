@@ -373,3 +373,10 @@
   padding: var(--space-8) var(--space-16);
   color: var(--t2);
 }
+
+/* The phone's words under a view's total: what its figures are (Power; review 1, M5). */
+.note {
+  margin: 0;
+  padding: var(--space-4) var(--space-16) 0;
+  color: var(--t2);
+}

@@ -12,7 +12,7 @@ import type { ControllerHealth } from '../health.ts';
 import { halo, pathTo, startOpen, toggle, type ListRow } from './list.ts';
 import { cornersOf, measuredInk, measuredTitle, straightLine } from './measured.ts';
 import { LABEL_GAP, placeLabels, zoneMark, zonesOf } from './places.ts';
-import { amps, outputRows, powerInk, powerTop, powerTotal, share } from './power.ts';
+import { amps, clockWords, outputRows, powerInk, powerTop, powerTotal, share } from './power.ts';
 
 // Two controllers: a (lights 0 to 99, outputs 1 and 2 of 50) and b (100 to 149, one output); a stand-in, c.
 const SITE = {
@@ -99,12 +99,17 @@ test("Power: stand-ins count for nothing, and a controller with no figures leave
   assert.deepEqual([...ink.slice(0, 3)], [200, 200, 200], "a's output 1 at its limit: the top, the lightest");
   assert.deepEqual([...ink.slice(60 * 3, 60 * 3 + 3)], [0, 0, 0], "a's output 2 at 0 A: the darkest, which is drawn as no current");
   assert.deepEqual([...ink.slice(120 * 3, 120 * 3 + 3)], [0, 0, 0], "b has no figures: its strip a hairline");
-  assert.equal(powerTotal(h), '5.5 A in all', 'with no supply limit set, no "of"');
-  assert.deepEqual(outputRows(SITE, a).map((o) => [o.output, o.strips, o.value, o.held]), [[1, [0, 1], '5.5 A', true], [2, [1], '0.0 A', false]]);
+  assert.deepEqual(powerTotal(h), { now: '5.5 A in all now', then: null }, 'with no supply limit set, no "of"');
+  assert.deepEqual(outputRows(SITE, a).map((o) => [o.output, o.strips, o.value, o.held, o.then]), [[1, [0, 1], '5.5 A', true, false], [2, [1], '0.0 A', false, false]]);
   assert.equal(amps(8700), '8.7 A');
   // Not answering: its last figures, said as then.
   const then = ctl('a', null, { state: 'not_answering', last: { at: '2026-01-01T00:00:00Z', fps: 0, power: { known: true, drawn_ma: 900, max_ma: 2000, held: false, outputs: [{ output: 1, drawn_ma: 900, max_ma: 0, held: false, full_ma: 1000 }], strips: [] } } as never });
-  assert.equal(powerTotal({ controllers: [then] }), '0.9 A in all, of 2.0 A');
+  // Every last figure is marked then, with its time, where it is read; the total of now leaves it out and says so (review 1, M5).
+  const at = clockWords('2026-01-01T00:00:00Z');
+  assert.deepEqual(powerTotal({ controllers: [then] }), { now: 'No controller with figures is answering', then: `Not in it: A, not answering, last drew 0.9 A, then, at ${at}` });
+  assert.deepEqual(powerTotal({ controllers: [a, then] }), { now: '5.5 A in all now', then: `Not in it: A, not answering, last drew 0.9 A, then, at ${at}` }, 'now is the answering controllers only');
+  assert.deepEqual(outputRows(SITE, then).map((o) => [o.value, o.then]), [[`0.9 A then, at ${at}`, true], ['No figure', true]]);
+  assert.match(at, /^\d{1,2}:\d\d [ap]m$/);
 });
 
 const ROWS: ListRow[] = [

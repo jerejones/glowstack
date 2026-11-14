@@ -16,11 +16,14 @@
 // controllers, and their outputs count for nothing (S6). A controller
 // whose config does not say what a light draws has no figures: its strips
 // are hairlines and its card says so. A controller not answering keeps
-// its last figures, said as then. Pure (power.test.ts).
+// its last figures, and every one of them is said as then, with its time,
+// where it is read (a card, a phone row, a figure on the house); the total
+// of now leaves them out and says so (review 1, M5). Pure (views.test.ts).
 
 import type { Site } from '../../api/types.gen.ts';
 import type { ControllerHealth, Health } from '../health.ts';
 import { ramp, type RGB } from './path.ts';
+import { count } from '../../words.ts';
 
 /** amps is a current in the view's one form: amps with one decimal ("8.7 A"). */
 export function amps(ma: number): string {
@@ -98,20 +101,48 @@ export function powerInk(site: Site, h: Pick<Health, 'controllers'>, count: numb
   return out;
 }
 
-/** powerTotal is the line of total: what every controller with figures draws, of their supplies' limits ("29.4 A in all, of 96.0 A"). */
-export function powerTotal(h: Pick<Health, 'controllers'>): string {
+/** clockWords is a time of day in the page's words ("3:41 pm"). */
+export function clockWords(at: string): string {
+  return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/ ?([AP])M$/, (_, x: string) => ` ${x.toLowerCase()}m`);
+}
+
+/** thenWords is how a last-known figure is marked where it is read: "then, at 3:41 pm"; null for a figure of now. */
+export function thenWords(c: ControllerHealth): string | null {
+  const d = drawOf(c);
+  return d?.then && c.last ? `then, at ${clockWords(c.last.at)}` : null;
+}
+
+/**
+ * powerTotal is the line of total (review 1, M5): now, what every
+ * controller answering with figures draws, of their supplies' limits
+ * ("29.4 A in all now, of 96.0 A"); then, apart, the last figures of the
+ * controllers not answering, which are not in it ("Not in it: Awning, not
+ * answering, last drew 0.9 A, at 3:41 pm"). null then when there are none.
+ */
+export function powerTotal(h: Pick<Health, 'controllers'>): { now: string; then: string | null } {
   let drawn = 0;
   let of = 0;
-  let any = false;
+  let now = 0;
+  const old: ControllerHealth[] = [];
   for (const c of h.controllers) {
     const d = drawOf(c);
     if (!d) continue;
-    any = true;
+    if (d.then) {
+      old.push(c);
+      continue;
+    }
+    now++;
     drawn += d.power.drawn_ma;
     of += d.power.max_ma;
   }
-  if (!any) return 'No figures: the config files do not say what a light draws.';
-  return of > 0 ? `${amps(drawn)} in all, of ${amps(of)}` : `${amps(drawn)} in all`;
+  if (now === 0 && old.length === 0) return { now: 'No figures: the config files do not say what a light draws.', then: null };
+  const line = now === 0 ? 'No controller with figures is answering' : of > 0 ? `${amps(drawn)} in all now, of ${amps(of)}` : `${amps(drawn)} in all now`;
+  if (old.length === 0) return { now: line, then: null };
+  const was = old.reduce((n, c) => n + drawOf(c)!.power.drawn_ma, 0);
+  const then = old.length === 1
+    ? `Not in it: ${old[0]!.name}, not answering, last drew ${amps(was)}, ${thenWords(old[0]!)}`
+    : `Not in it: ${count(old.length)} controllers not answering, which last drew ${amps(was)} between them`;
+  return { now: line, then };
 }
 
 /** An output's row: its number, its strips, its figure, and whether its limit holds it back. */
@@ -120,6 +151,8 @@ export interface OutputRow {
   strips: number[];
   drawn: number;
   held: boolean;
+  /** Its figure is its controller's last, from before it stopped answering: value says so (review 1, M5). */
+  then: boolean;
   /** Its strips that are part of it only, by their part's words ("first 300 lights"). */
   value: string;
 }
@@ -137,7 +170,8 @@ export function outputRows(site: Site, c: ControllerHealth): OutputRow[] {
       return s && s.first <= hi && s.last >= lo;
     });
     const od = d.power.outputs.find((x) => x.output === o.output);
-    return { output: o.output, strips, drawn: od?.drawn_ma ?? 0, held: od?.held ?? false, value: od ? amps(od.drawn_ma) : 'No figure' };
+    const then = thenWords(c);
+    return { output: o.output, strips, drawn: od?.drawn_ma ?? 0, held: od?.held ?? false, then: !!then, value: od ? (then ? `${amps(od.drawn_ma)} ${then}` : amps(od.drawn_ma)) : 'No figure' };
   });
 }
 

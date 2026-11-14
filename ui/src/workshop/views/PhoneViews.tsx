@@ -254,6 +254,7 @@ export function PhoneViews({ view, query }: { view: string; query: ViewQuery }) 
         </div>
       )}
       <h2 className={cx(text.cap, styles.label)}>{total}</h2>
+      {!wiring && parts?.notes?.map((n) => <p key={n} className={cx(text.m, styles.note)} data-view-note>{n}</p>)}
       {wiring && controllers.length === 0 && <p className={cx(text.b, styles.none)}>No controllers yet. They are set in the config files.</p>}
       {pathError && <p className={cx(text.b, styles.none)} role="alert">{pathError}</p>}
       <ul className={styles.rows} aria-label={`${viewName(view)}: the list`}>{renderRows(rows, 0)}</ul>

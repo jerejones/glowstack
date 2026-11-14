@@ -528,6 +528,46 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // Review 1, M5: a controller that stops answering after it answered keeps its last figures, and Power says so
+  // wherever one is read: the desk's card and total (left out of now, said apart), the phone's rows and its words
+  // (worked out, not measured). Its own server: the large site's awning fake answers, then is stopped (fakewled's
+  // --stoppable, SIGUSR1); the wait is for Glowstack's next check of its controllers, once a minute, bounded.
+  test('review 1, M5: Power marks every last-known figure as then, and leaves it out of the total of now', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const ctx = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${own.url}/v2/workshop/views/power`);
+      const card = page.locator('[data-controller="awning"]');
+      await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
+      assert.doesNotMatch(await card.innerText(), /then/);
+      own.signalFakes('SIGUSR1');
+      await within(page, "awning's card marked then, after Glowstack's next check", card.getByText('Not answering: its figures are its last, from').waitFor(), 90_000);
+      assert.match(await card.locator('h2').innerText(), /then, at \d{1,2}:\d\d [ap]m/);
+      for (const row of await card.locator('[data-output]').allInnerTexts()) assert.match(row, /then, at /, `an output row: ${row}`);
+      const heading = page.locator('[aria-label="Power by controller"] > h2');
+      assert.match(await heading.locator('[data-total-then]').innerText(), /^Not in it: Awning, not answering, last drew \d+\.\d A, then, at /);
+      const p = await phone.newPage();
+      p.on('pageerror', (e) => errors.push(e.message));
+      await goto(p, `${own.url}/v2/workshop/views/power`);
+      const rows = p.locator('[data-row^="awning/"]');
+      await within(p, "the phone's rows of awning's outputs", rows.first().waitFor());
+      for (const r of await rows.allInnerTexts()) assert.match(r, /not answering: its last figure[\s\S]*then, at /, `a phone row: ${r}`);
+      const notes = await p.locator('[data-view-note]').allInnerTexts();
+      assert.ok(notes.some((n) => /^Not in it: Awning/.test(n)) && notes.includes('Worked out from what each light is showing, not measured at the supply.'), JSON.stringify(notes));
+      // S2: a controller with no figures keeps its rows, with why (the large site's three that never answer).
+      await within(p, "shed-side's row", p.locator('[data-row="shed-side"]', { hasText: 'Not answering, and no figures from before' }).waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
+
   // W6a. Two real sessions: a rename on the Places page changes the studio's column on the other screen at once.
   // The page shows no control for strip membership, enabled or disabled: a row's menu lists only what can be done,
   // nothing on the page is disabled while the link is live, and the foot says where membership is set. The

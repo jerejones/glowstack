@@ -216,7 +216,7 @@ export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
  * system's way in; the Schedule's last row reads what it did), which wled()
  * gives by zone; without, they are off. The site's own timed looks are
  * switched off in the copy unless liveSchedule is set: they start by the
- * wall clock. It resolves to { url, stop, … }.
+ * wall clock. It resolves to { url, stop, signalFakes, … }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -341,7 +341,10 @@ export async function startGlowstack(site = SITE, opts = {}) {
       }, ms);
       told.add(check);
     });
-  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices };
+  // signalFakes sends fakewled a signal: SIGUSR1 stops the fakes the site's flags name --stoppable, SIGUSR2 starts
+  // them again (cmd/fakewled), for a controller that stops answering after it has answered (WP16 review 1, M5).
+  const signalFakes = (sig) => { if (!fake) throw new Error('signalFakes: started without fakes'); fake.kill(sig); };
+  return { url, stop, kill, data, log: () => log, pid: child.pid, fakeBase: base, wled: devices, signalFakes };
 }
 
 /**
