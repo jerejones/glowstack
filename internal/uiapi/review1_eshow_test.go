@@ -192,3 +192,33 @@ func BenchmarkAstraOffers(b *testing.B) {
 		})
 	}
 }
+
+// writesListed is how many writes the marking point has listed for the
+// hub (decision 34's touches), published or not.
+func writesListed(u *ui) int {
+	u.hub.mu.Lock()
+	defer u.hub.mu.Unlock()
+	return len(u.hub.pending) + len(u.hub.touched) + int(u.hub.dropped)
+}
+
+// Decision 34 (K2d): the editor's private changes (an edit, an undo, a
+// redo, a discard) list no touch: they change only this session's own
+// state, which no other screen is sent, and nothing but this session's
+// commands changes it. A save is a library write and is listed.
+func TestEShowPrivateChangesListNoTouch(t *testing.T) {
+	_, sc := eshow(t)
+	u := sc.r.uiOf()
+	was := writesListed(u)
+	sc.moveCue(t, "kestrel", 0, 1)
+	sc.undoIn(t, "kestrel")
+	sc.redoIn(t, "kestrel")
+	sc.do("show.discard", "", map[string]any{"show": "kestrel", "expect": draftVersion(sc.draft("kestrel"))}).must(t)
+	sc.undoIn(t, "kestrel")
+	if n := writesListed(u); n != was {
+		t.Fatalf("private changes listed %d writes", n-was)
+	}
+	sc.do("show.save", "", sc.saving("kestrel", "")).must(t)
+	if writesListed(u) == was {
+		t.Fatal("a save listed no write")
+	}
+}
