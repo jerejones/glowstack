@@ -1117,6 +1117,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
         assert.doesNotMatch(savedLine, / ft\b| in\b/, 'not in the unit before');
         const undoName = await phone.page.locator('[data-done]').getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
         assert.match(undoName ?? '', /saved as \d+\.\d\d m\b/, `Undo's words in the unit chosen: ${undoName}`);
+        // A line already mounted follows a change of unit (FX3b review 1, S2): the desk, whose own unit is feet, shows the
+        // saved line in feet; its unit changed to meters on the gap its panel still shows, the same mounted line, and its
+        // Undo's words, read in meters at once.
+        const deskDone = desk.page.locator('[data-panel] [data-done]').first();
+        await within(desk.page, 'the desk\'s line in feet', deskDone.filter({ hasText: /saved as (\d+ ft( \d+ in)?|\d+ in)\b/ }).waitFor());
+        await within(desk.page, 'the desk\'s panel on the gap', desk.page.locator('[data-panel] [data-gap-unit]').waitFor());
+        await desk.page.locator('[data-panel] [data-gap-unit]').click();
+        // hasText reads textContent, where the line's words run into its Undo's ("… 2.01 mUndo"): no word boundary after m.
+        await within(desk.page, 'the desk\'s mounted line in meters', deskDone.filter({ hasText: /saved as \d+\.\d\d m/ }).waitFor());
+        const deskUndo = await deskDone.getByRole('button', { name: /^Undo/ }).getAttribute('aria-label');
+        assert.match(deskUndo ?? '', /saved as \d+\.\d\d m\b/, `the desk's Undo's words in meters: ${deskUndo}`);
         if (await phone.page.locator('[data-calibrate="strips"]').count()) {
           await phone.page.getByRole('button', { name: 'Back to Calibrate' }).click();
         }
