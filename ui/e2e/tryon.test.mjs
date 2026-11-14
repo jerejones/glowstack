@@ -1529,12 +1529,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.keyboard.press('Control+k');
         await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
         await page.keyboard.type('hearth glow on porch');
-        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
+        // The bar's last reading, on the Porch, is in the slot: the bar sends no more sets, so the next tryon.bar is the
+        // none its close sends. (An earlier reading, Hearth glow on Everything, matches a name-only wait while the last
+        // set is still paced or in flight; the intercept then took that set, the real none removed the bar's look, and
+        // the wait below never ended: WP15's full run 2, forced once in WP9.)
+        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow' && l.place?.name === 'Porch'));
         const lostNone = await commandAnswer(page, 'tryon.bar', { unsent: true });
         await page.keyboard.press('Escape');
         await lostNone.arrived;
         await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-        await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
+        const changed = await page.evaluate((id) => window.glowstack.send('tryon.change', { edit: id, settings: { brightness: 0.3 } }), second.id);
+        assert.equal(changed.kind, 'done', `the row's change: ${JSON.stringify(changed)}`);
         await page.waitForFunction((id) => { const l = window.glowstack.mine()?.tryon?.looks ?? []; return l.some((x) => x.bar) && l.some((x) => x.edit === id); }, second.id);
         const remove = page.locator('[data-panel="settings"] [data-bar-leftover] button');
         await remove.waitFor();

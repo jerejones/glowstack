@@ -145,6 +145,16 @@ describe('the house', { concurrency: 1 }, () => {
       // The key under the house names each state shown, in its words (HouseStage, WORDS.keys; the order is states.test.ts's).
       assert.deepEqual(await diag(page, (d) => d.key()), ['lit', 'off', 'not_wired', 'repair', 'replace', 'unanswered']);
       assert.deepEqual(await page.locator('ul[aria-label="Key"] li').allInnerTexts(), ['Lit', 'Off', 'Not wired yet', 'Needs repair', 'To be replaced', 'Not answering']);
+      // A drawn frame is read only while it holds still: the shed's moving look (northern veil, at the server's 40 fps)
+      // draws a lit dot 2 px thick at one moment and 1.4 px at another, as its colors pass under the ink's threshold.
+      // So for the grayscale reads a still look goes on top of it (the site's Signal amber, no fade), until every light
+      // of the shed is drawn the one color, and comes off after them.
+      glowctl(lit.url, 'push', '--id', 'still-shed', 'shed', 'signal-amber', 'fade_in=0s', 'fade_out=0s');
+      const shedLit = site.strips.filter((s) => s.zone === site.zones.find((z) => z.name === 'Shed')?.id && s.condition === 'working').map((s) => mid(s));
+      await page.waitForFunction((ps) => {
+        const cs = ps.map((p) => window.glowstack.house().colorAt(p)?.join(','));
+        return cs.length > 0 && cs.every((c) => c && c === cs[0]);
+      }, shedLit, { timeout: 15_000 });
       const looks = await diag(page, (d) => d.looks());
       const { clearance } = await onScreen(page);
       const room = site.strips.map((_, i) => clearance(i));
@@ -176,6 +186,7 @@ describe('the house', { concurrency: 1 }, () => {
         await canvas.focus();
         await page.keyboard.press('0');
       }
+      glowctl(lit.url, 'rm', 'still-shed');
       const f = features;
       const say = (k) => `${k}: ${JSON.stringify(f[k])}`;
       // Lit and off are dots (round, more than a pixel thick), lit far the
