@@ -178,7 +178,7 @@ func For(a *app.App) *Manager {
 // New returns a calibration manager for a. The calibration effect must
 // be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
-	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock)}
+	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock), litGen: 1} // litGen never 0, Since's "not asked"
 	// The revision is this boot's (WP17 review 3, N3): it starts at 1 or
 	// more, never 0, which a press uses for "not asked". Starting from
 	// the clock is a convenience, not a fence: a frozen or rolled-back
@@ -207,6 +207,15 @@ func (m *Manager) OnChange(fn func()) {
 	m.lmu.Lock()
 	defer m.lmu.Unlock()
 	m.listeners = append(m.listeners, fn)
+}
+
+// Ended is the light's generation: it moves each time the light is ended
+// (every Stop, End, the lease), never 0. A call reads it when it arrives
+// (Call.Since).
+func (m *Manager) Ended() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.litGen
 }
 
 // Write is a change of the session a screen sees, as its marking point
@@ -262,6 +271,11 @@ type Call struct {
 	// Seq is the seq of the screen's command that makes the call (0 for
 	// none): its writes are listed with it (Write.Seq).
 	Seq uint64
+	// Since is the light's generation (Ended) read when the call reached
+	// the server, before it could wait for anything; 0: not asked. A Start
+	// carries it (review 4, M1): the light ended after it arrived refuses
+	// it "changed", whether or not it names a revision.
+	Since uint64
 	// Expect is what the screen showed at the press (decision 19): when it
 	// no longer holds, the call is refused "changed" and does nothing.
 	Expect *Expect
@@ -422,6 +436,12 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	}()
 	m.wide = o.c.legacy
 	err = m.expected(o.c.Expect)
+	if err == nil && o.c.Since != 0 && o.c.Since != m.litGen {
+		// The light was ended (a Stop, End, the lease) after this call
+		// reached the server (WP17 review 4, M1): a Start that names no
+		// revision is fenced all the same.
+		err = refused("changed", "Calibrate was stopped after this press arrived; nothing was done")
+	}
 	if err == nil && guarded && !o.c.legacy && forbidden(m.target) {
 		err = o.screenAllows(*m.target)
 	}

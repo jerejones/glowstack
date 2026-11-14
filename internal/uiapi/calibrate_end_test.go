@@ -344,3 +344,43 @@ func TestTheBootFencesARevisionSeenBeforeARestart(t *testing.T) {
 		t.Fatal("a clock rolled back to 1970 started the revision at 0")
 	}
 }
+
+// A Start that names no revision (a request with no session, the old
+// API's form) is fenced by the light's generation read as it entered
+// (WP17 review 4, M1, the reviewer's schedule): admitted and held, crossed
+// by a Stop that answers first, it is refused "changed" and nothing
+// lights; a fresh Start with no revision after the Stop lights.
+func TestARevisionlessStartCrossedByAStopDoesNotLight(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	u := r.uiOf()
+	at, release := make(chan struct{}), make(chan struct{})
+	hook := func(name string) {
+		if name == "cal.start" {
+			close(at)
+			<-release
+		}
+	}
+	u.hooks.admitted.Store(&hook)
+	done := make(chan answer, 1)
+	go func() { done <- r.send("cal.start", CommandRequest{}, map[string]any{"target": eaveMid}) }()
+	select {
+	case <-at:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the Start was never admitted")
+	}
+	u.hooks.admitted.Store(nil)
+	r.send("cal.stop", CommandRequest{}, nil).must(t)
+	close(release)
+	if a := <-done; a.err.Code != "changed" {
+		t.Errorf("the crossed revision-less Start: %d %+v, want changed", a.status, a.err)
+	}
+	if r.cal().State().Lighting {
+		t.Fatal("a revision-less Start admitted before a Stop lit after it answered")
+	}
+	r.send("cal.start", CommandRequest{}, map[string]any{"target": eaveMid}).must(t)
+	if !r.cal().State().Lighting {
+		t.Fatal("a fresh revision-less Start after the Stop did not light")
+	}
+	r.send("cal.stop", CommandRequest{}, nil).must(t)
+}

@@ -6,8 +6,8 @@ package uiapi
 
 import (
 	"errors"
-	"strconv"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
@@ -44,7 +44,7 @@ func calCommand(args func() any, fn func(op calibrate.Op, x *run, a any) (calibr
 		if x.s != nil {
 			seq = x.seq
 		}
-		op := x.u.cal.As(calibrate.Call{By: x.by, Seq: seq, Check: x.guard, Practice: x.u.practice, Expect: expect})
+		op := x.u.cal.As(calibrate.Call{By: x.by, Seq: seq, Since: x.since, Check: x.guard, Practice: x.u.practice, Expect: expect})
 		before := x.u.cal.DoneSeq()
 		st, err := fn(op, x, a)
 		if err != nil {
@@ -123,7 +123,6 @@ func (c *CalRestore) expected() *calibrate.Expect { return c.Expect }
 func (c *CalPass) expected() *calibrate.Expect    { return c.Expect }
 func (c *CalPhoto) expected() *calibrate.Expect   { return c.Expect }
 func (c *CalAt) expected() *calibrate.Expect      { return c.Expect }
-
 
 // ending marks a command as one that ends the light (command.ends).
 func ending(c command) command {

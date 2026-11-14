@@ -451,3 +451,34 @@ func TestTheScreensThatPressedAreListedForTenMinutes(t *testing.T) {
 		t.Fatalf("ten minutes later: %v", got)
 	}
 }
+
+// A Start with no revision (the old API's, glowctl's) is fenced by the
+// light's generation it read as it arrived (review 4, M1): End or Stop
+// after it arrived refuses it "changed", lit or idle at the time; a Start
+// that arrives after them lights.
+func TestAStartWithNoRevisionIsFencedByWhenItArrived(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	for _, end := range []string{"end", "stop"} {
+		since := f.m.Ended()
+		if since == 0 {
+			t.Fatal("the light's generation is 0, Since's not asked")
+		}
+		if end == "end" {
+			f.m.As(api).End()
+		} else {
+			f.ok(f.m.As(api).Stop())
+		}
+		if _, err := f.m.As(Call{By: api.By, Since: since}).Start(&eaveMid); !isCode(err, "changed") {
+			t.Fatalf("a Start that arrived before %s: %v, want changed", end, err)
+		}
+		if f.m.State().Lighting {
+			t.Fatalf("a Start that arrived before %s lit", end)
+		}
+		st := f.ok(f.m.As(Call{By: api.By, Since: f.m.Ended()}).Start(&eaveMid))
+		if !st.Lighting {
+			t.Fatalf("a Start that arrived after %s did not light", end)
+		}
+	}
+	f.m.As(api).End()
+}

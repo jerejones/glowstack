@@ -167,6 +167,8 @@ type run struct {
 	group    string
 	confirm  bool
 	deadline int64 // on the hub's clock (serverClock.ms)
+	// since is a Start's light generation, read as it entered (do).
+	since uint64
 	// fence, when set, is checked with the deadline at the point of
 	// change: an ending command's session still the one it was admitted
 	// in (doEnd).
@@ -387,6 +389,13 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if cmd.ends {
 		return u.doEnd(cmd, req, args, digest, anon, arrived)
 	}
+	// A Start reads the light's generation as it enters, before it can wait
+	// for a lock or anything else (WP17 review 4, M1): a Stop answered
+	// before it lights refuses it, whether or not it names a revision.
+	var since uint64
+	if name == "cal.start" {
+		since = u.cal.Ended()
+	}
 	// Every command of a session takes that session's lock first
 	// (session.cmd); a private command takes it alone, every other then
 	// takes the command lock (E-private). So two commands of one session
@@ -415,7 +424,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if req.Boot != "" && req.Boot != u.boot {
 		return nil, &errRestarted
 	}
-	x := &run{u: u, seq: req.Seq, confirm: req.Confirm, priv: priv}
+	x := &run{u: u, seq: req.Seq, confirm: req.Confirm, priv: priv, since: since}
 	now := arrived
 	s := u.sessions.anon
 	if req.Session != "" {
