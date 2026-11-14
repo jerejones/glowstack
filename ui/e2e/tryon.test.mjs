@@ -59,6 +59,8 @@ async function zoomToEnd(page, name) {
   const pps = () => page.locator('[data-timeline]').getAttribute('data-pps');
   let was = await pps();
   for (let i = 0; i < 40; i++) {
+    // At its end the zoom is disabled, with its reason (FX4, T57): the end is reached.
+    if (await page.getByRole('button', { name }).isDisabled()) return;
     await page.getByRole('button', { name }).click();
     await page.waitForFunction((w) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') !== w, was, { timeout: 1000 }).catch(() => {});
     const now = await pps();
@@ -4440,7 +4442,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.setViewportSize({ width: w, height: h });
         await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
         for (const deepest of [false, true]) {
-          if (deepest) await zoomToEnd(page, 'Zoom in');
+          if (deepest) await zoomToEnd(page, 'Zoom the timeline in');
           const g = await within(page, `the timeline's layout read at ${w}×${h}${deepest ? ', deepest zoom' : ''} (a frame drawn)`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
             const cues = [...document.querySelectorAll('[data-cue-box]')].map((e) => ({ key: e.getAttribute('data-cue-box'), r: e.getBoundingClientRect(), plate: e.querySelector('[data-plate]')?.getBoundingClientRect() ?? null }));
             const over = [];
@@ -4467,7 +4469,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           assert.deepEqual(g.hitOver, [], `${at}: cue buttons overlap`);
           assert.equal(g.rows, 1 + site.zones.length, `${at}: Everything and a row per zone`);
           assert.equal(g.scrolls, false, `${at}: the page scrolls`);
-          if (deepest) await zoomToEnd(page, 'Zoom out');
+          if (deepest) await zoomToEnd(page, 'Zoom the timeline out');
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 });

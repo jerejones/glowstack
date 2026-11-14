@@ -91,7 +91,12 @@ function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit, with
         {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor (WP20). */}
         {look.show && onEdit && (
           <span className={styles.edit}>
-            <IconButton icon="sliders" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)} />
+            {/* A visible word and its full name on hover and focus (FX4, T13); its own icon, not Settings' sliders nor Rename's pencil (T14). */}
+            <span title={WORDS.editShow(look.name)}>
+              <Button tone="quiet" size="sm" icon="layers" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)}>
+                {WORDS.edit}
+              </Button>
+            </span>
           </span>
         )}
         <span className={styles.itemMenu} data-manage-menu>

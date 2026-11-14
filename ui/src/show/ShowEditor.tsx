@@ -67,7 +67,7 @@ import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type C
 import { AroundRow } from './AroundRow.tsx';
 import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
-import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zoomStep, type RowDef } from './timeline.ts';
+import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type RowDef } from './timeline.ts';
 import { NEW_SHOW, showOfRoute, showPath } from './route.ts';
 import { doneElsewhere, undoControl, UNDO_WORDS, type UndoKind } from './undo.ts';
 import { useShowKeys } from './useShowKeys.ts';
@@ -235,11 +235,11 @@ function EditorUndo({ offers, root, rootName, inView, reason, nameOf }: { offers
   return (
     <span className={styles.undo} data-editor-undo>
       {controls.map(({ kind, c }) => (
-        <span key={kind} className={cx(styles.undoOne, kind === 'redo' && styles.redo)} title={c.spoken}>
+        <span key={kind} className={styles.undoOne} title={c.spoken}>
           <Button
             tone="quiet"
             size="sm"
-            icon="undo"
+            icon={kind === 'undo' ? 'undo' : 'redo'}
             label={c.spoken}
             busy={busy === kind}
             disabled={reason ?? c.why}
@@ -383,6 +383,11 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const [chosen, setChosen] = useState<Chosen>(null);
   const [zoom, setZoom] = useState(1);
   const [room, setRoom] = useState(800);
+  // The zoom's two ends, for its disabled states (FX4, T57).
+  const zoomLimits = useMemo(() => {
+    const all = zooms(room, draft.length || 60);
+    return [all[0] ?? 1, all[all.length - 1] ?? 1] as const;
+  }, [room, draft.length]);
   const [looksOpen, setLooksOpen] = useState(draft.cues.length === 0);
   const [row, setRow] = useState('everything');
   const keysRef = useRef<TimelineKeys | null>(null);
@@ -556,7 +561,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const inLooks = library?.looks?.some((l) => l.id === draft.show) ?? false;
   const usedIn = W.inShows((draft.in ?? []).length, inLooks);
   const cueAct = chosenCue ? (draft.acts[actAt(draft.acts, chosenCue.at)]?.name ?? null) : null;
-  const disabledPlay = reason ?? (draft.problem ? draft.problem.text : null);
+  // An empty show's transport says one thing (FX4, T41).
+  const disabledPlay = reason ?? (draft.cues.length === 0 ? W.noCuesYet : draft.problem ? draft.problem.text : null);
   const speeds = [0.5, 1, 2];
 
   return (
@@ -665,14 +671,21 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
                 {W.backOut}
               </Button>
             )}
-            <IconButton icon="minus" label={W.zoomOut} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
-            <IconButton icon="plus" label={W.zoomIn} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
+            {/* Zoom, disabled at each limit with its reason (FX4, T57), named for what it zooms (T55). */}
+            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= zoomLimits[0] ? W.zoomedOut : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
+            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= zoomLimits[1] ? W.zoomedIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
             <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void presses.addAct({ name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>
-            <Button tone={looksOpen ? 'cool' : 'gray'} size="sm" icon={looksOpen ? 'sliders' : 'looks'} onPress={() => setLooksOpen((o) => !o)}>
-              {looksOpen ? W.hideLooks : W.looks}
-            </Button>
+            {/* What opens Looks and what opens Settings, each its own button, the one open pressed (FX4, T49). */}
+            <span className={styles.panelSwitch} role="group" aria-label={W.panelSwitch}>
+              <Button tone={looksOpen ? 'cool' : 'gray'} size="sm" icon="looks" onPress={() => setLooksOpen(true)}>
+                {W.looks}
+              </Button>
+              <Button tone={looksOpen ? 'gray' : 'cool'} size="sm" icon="sliders" onPress={() => setLooksOpen(false)}>
+                {W.hideLooks}
+              </Button>
+            </span>
           </div>
         </div>
         {outerShow && outerStep && (

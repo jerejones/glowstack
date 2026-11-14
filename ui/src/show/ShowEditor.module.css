@@ -362,8 +362,10 @@
   min-width: 0;
 }
 
-.redo svg {
-  transform: scaleX(-1);
+/* Looks and Settings, side by side (FX4, T49). */
+.panelSwitch {
+  display: inline-flex;
+  gap: var(--space-4);
 }
 
 .undoSaid {
