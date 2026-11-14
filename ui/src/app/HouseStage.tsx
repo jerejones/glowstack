@@ -32,13 +32,14 @@ import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
 import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
+import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, ScreenPoint, SiteInfo } from '../house/house.ts';
+import type { Ink } from '../house/frame.ts';
+import type { Vec } from '../house/camera.ts';
 import type { Geometry } from '../house/geometry.ts';
-import type { SiteCamera } from '../house/camera.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
-import { setHouseDiag, type FrameNote } from './houseDiag.ts';
+import { addHouseDiag, type FrameNote } from './houseDiag.ts';
 import { accepts, createLoads, fromKey, loadKey, WHY_WORDS, type Outcome, type Token, type View, type Why } from './loads.ts';
 import type { Shell } from './routes.ts';
 import { HouseOutline } from './Shape.tsx';
@@ -145,6 +146,8 @@ export interface StageAPI {
   pickAt(clientX: number, clientY: number): Picked | null;
   /** Where each strip drawn is on the canvas now (its middle light), for walking the strips from the keyboard (D5). */
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
+  /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
+  position(pixel: number): Vec | null;
 }
 
 /** middlesOf is each strip's middle light with a known position, in the geometry's order. */
@@ -172,7 +175,16 @@ export function middlesOf(g: Geometry): { strip: number; at: [number, number, nu
  */
 export interface HouseStageProps {
   shell: Shell;
-  show?: 'mine' | 'house';
+  /** view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. */
+  show?: 'mine' | 'house' | 'view';
+  /** A view's answer: each strip's ink by its index in the site, null for none. */
+  ink?: readonly (Ink | null)[] | null | undefined;
+  /** Which side the picture starts from: the site's camera, or the other side of the house (a view's back yard). */
+  side?: 'front' | 'back' | undefined;
+  /** Drawn over the picture, again whenever the camera moves: given where points of the house are on the canvas now. */
+  overlay?: ((project: (points: readonly Vec[]) => ScreenPoint[]) => ReactNode) | undefined;
+  /** In place of the house's own key of strip states (a view's key says what its colors mean). */
+  legend?: ReactNode;
   className?: string | undefined;
   /** A tap (or a press and hold) on a light of the house. */
   onPick?: ((e: PickEvent) => void) | undefined;
@@ -200,18 +212,16 @@ export interface HouseStageProps {
   keyBelow?: boolean;
   /** At the key line's start, before Reset view (the studio's hold chip). */
   keyStart?: ReactNode;
-  /** Where the picture starts and Reset view returns, instead of the site's first camera (the show editor's house from the back). Read once, when the picture is made. */
-  view?: SiteCamera | undefined;
   /** The picture's spoken name, where a screen shows more than one (the show editor's two). */
   label?: string | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, view: startView, label: named }: HouseStageProps) {
-  const startViewRef = useRef(startView);
+export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
   const middles = useRef<{ strip: number; at: [number, number, number] }[]>([]);
+  const geometry = useRef<Geometry | null>(null);
   const sceneKind = useRef<'model' | 'plan' | 'none' | null>(null);
   const [renderer, setRenderer] = useState<Renderer>({ kind: 'pending' });
   const [view, setView] = useState<View<Site>>({ kind: 'loading' });
@@ -253,11 +263,14 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
         h.commit(r.prepared);
         sceneKind.current = r.scene;
         middles.current = middlesOf(r.geometry);
+        geometry.current = r.geometry;
       },
       release: (r) => houseRef.current?.release(r.prepared),
     },
   );
   const [moved, setMoved] = useState(false);
+  // The overlay is drawn again when the camera moves (a count, so React redraws it).
+  const [cameraTick, setCameraTick] = useState(0);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
   const link = useLink();
   const strips = useTopic('strips');
@@ -291,7 +304,8 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
     const offs: (() => void)[] = [];
     const log: FrameNote[] = [];
     const picks: { strip: number | null; pixel: number; hold: boolean }[] = [];
-    setHouseDiag({
+    const offDiag = addHouseDiag({
+      view: showRef.current === 'view',
       get state() {
         return onScreen.current.kind;
       },
@@ -309,7 +323,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       project: (pts) => house?.project(pts) ?? [],
       pick: (x, y) => house?.pick(x, y) ?? null,
     });
-    offs.push(() => setHouseDiag(null));
+    offs.push(offDiag);
     (async () => {
       let mod: typeof import('../house/house.ts');
       try {
@@ -320,14 +334,19 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       }
       if (!alive) return;
       try {
-        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion(), ...(startViewRef.current ? { view: startViewRef.current } : {}) });
+        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
       } catch (err) {
         if (alive) setRenderer({ kind: 'none', why: mod.whyNoHouse(err) });
         return;
       }
       const h = house;
       houseRef.current = h;
-      offs.push(h.on('camera', (e) => setMoved(e.moved)));
+      offs.push(
+        h.on('camera', (e) => {
+          setMoved(e.moved);
+          setCameraTick((n) => n + 1);
+        }),
+      );
       offs.push(h.on('key', (k) => setKey(k)));
       offs.push(h.on('hover', (p) => hoverRef.current?.(p?.strip ?? null)));
       readyRef.current?.({
@@ -345,6 +364,12 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
           // Read at the key it answers, for that step.
           return { points: out, middle: { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 } };
         },
+        position: (pixel) => {
+          const g = geometry.current;
+          if (!g || pixel < 0 || pixel >= g.count) return null;
+          const at: Vec = [g.positions[pixel * 3] as number, g.positions[pixel * 3 + 1] as number, g.positions[pixel * 3 + 2] as number];
+          return at.some(Number.isNaN) ? null : at;
+        },
       });
       offs.push(() => readyRef.current?.(null));
       // A screen that reads the frames is told at most twice a second.
@@ -356,6 +381,16 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
           if (picks.length > 32) picks.shift();
         }),
       );
+      if (showRef.current === 'view') {
+        // A view draws the installation, not what is lit: it asks for no frames.
+        h.setMode('view');
+        setRenderer({ kind: 'ready', house: h });
+        const ro = new ResizeObserver(() => h.resize());
+        ro.observe(canvas);
+        offs.push(() => ro.disconnect());
+        offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
+        return;
+      }
       const off = feed.want(
         FPS,
         (frame, watching) => {
@@ -484,9 +519,18 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
 
   // The try-on's own frames, or (held) the house's.
   useEffect(() => {
+    if (show === 'view') return;
     if (feedOff.current) feed.show(feedOff.current, show);
     houseRef.current?.setMode(show === 'mine' ? 'tryOn' : 'live');
   }, [show, renderer]);
+
+  // A view's answer, and the side it is seen from.
+  useEffect(() => {
+    houseRef.current?.setInk(ink ?? null);
+  }, [ink, renderer, view]);
+  useEffect(() => {
+    houseRef.current?.setSide(side);
+  }, [side, renderer, view]);
 
   // Checking freezes the picture; Lost freezes it and turns it gray. Live
   // again, it draws the newest frame at once.
@@ -501,19 +545,36 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
   const drawn = view.kind === 'drawn';
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
+  const stage = (
+    <div className={styles.stage} hidden={view.kind === 'fallback'}>
+      <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+      {view.kind === 'loading' && (
+        <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
+          <HouseOutline />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {view.kind === 'fallback' && <Fallback why={WHY_WORDS[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
-          its canvas and draws there again once a later site loads. */}
-      <div className={styles.stage} hidden={view.kind === 'fallback'}>
-        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
-        {view.kind === 'loading' && (
-          <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
-            <HouseOutline />
-          </div>
-        )}
-      </div>
+          its canvas and draws there again once a later site loads. A view's
+          overlay sits beside the stage, not beside the canvas: its marks are
+          over the picture, never a control's siblings. */}
+      {overlay ? (
+        <div className={styles.withOverlay}>
+          {stage}
+          {drawn && renderer.kind === 'ready' && (
+            <div className={styles.overlay} data-camera={cameraTick}>
+              {overlay((pts) => renderer.house.project(pts))}
+            </div>
+          )}
+        </div>
+      ) : (
+        stage
+      )}
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline}>
@@ -525,6 +586,11 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
               </Button>
             )}
           </div>
+          {legend ? (
+            <div className={styles.key} hidden={!drawn}>
+              {legend}
+            </div>
+          ) : (
           <ul className={styles.key} aria-label={WORDS.key} hidden={!drawn}>
             {key.map((k) => (
               <li key={k} className={cx(text.m, styles.entry)}>
@@ -533,6 +599,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
               </li>
             ))}
           </ul>
+          )}
           <div className={styles.end}>
             {keyExtra}
             {end}

@@ -38,7 +38,7 @@ export type DeskForm =
 export type Shape = 'tonight' | 'looks' | 'list' | 'task' | 'picture' | 'card' | 'studio' | 'editor' | 'workshop';
 
 /** What a path parameter names, so an id that does not exist gets the not-found screen. */
-export type Param = 'place' | 'strip' | 'view' | 'id';
+export type Param = 'place' | 'strip' | 'view' | 'tile' | 'id';
 
 export interface Route {
   name: string;
@@ -51,7 +51,7 @@ export interface Route {
   phone: PhoneForm;
   desk: DeskForm;
   /** The tab that is current on the phone. */
-  tab?: 'tonight' | 'looks';
+  tab?: 'tonight' | 'looks' | 'workshop';
   /** Where a sheet or a task screen closes to: a pattern, filled from this route's parameters. */
   parent?: string;
   params?: Record<string, Param>;
@@ -75,6 +75,15 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
   power: 'Power',
 };
 
+/** Health's four tiles, by the name in their path (W1). */
+export const TILE_NAMES = { controllers: 'Controllers', frames: 'Frames', power: 'Power', strips: 'Strips' } as const;
+export type Tile = keyof typeof TILE_NAMES;
+
+/** tileOf reads a tile from its path segment: one of the four, or null (only the tiles' own names). */
+export function tileOf(id: string): Tile | null {
+  return Object.hasOwn(TILE_NAMES, id) ? (id as Tile) : null;
+}
+
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
   { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
@@ -97,10 +106,10 @@ export const ROUTES: readonly Route[] = [
   { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, query: ['in'], optional: ['in'], phoneShape: 'list', deskShape: 'editor' },
-  { name: 'workshop', path: 'workshop', title: 'Workshop', phone: 'screen', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'task', parent: 'workshop', desk: 'workshop', params: { tile: 'id' }, phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'workshop', path: 'workshop', title: 'Workshop', deskTitle: 'Health', phone: 'tab', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', phoneShape: 'picture', deskShape: 'workshop' },
-  { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'task', parent: 'workshop', desk: 'workshop', params: { view: 'view' }, phoneShape: 'picture', deskShape: 'workshop' },
+  { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'screen', parent: 'workshop', tab: 'workshop', desk: 'workshop', params: { view: 'view' }, query: ['controller', 'strip'], optional: ['controller', 'strip'], phoneShape: 'picture', deskShape: 'workshop' },
   { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
@@ -198,7 +207,12 @@ export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'look-setting' || m.route.name === 'try-setting') return settingTitle(m.query.name ?? '', m.query.band);
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
-    if (view) return `The ${view} view`;
+    // Its name, as the view draws it under its label "View" (W2a).
+    if (view) return view;
+  }
+  if (m.route.name === 'health') {
+    const tile = tileOf(m.params.tile ?? '');
+    if (tile) return TILE_NAMES[tile];
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;
 }

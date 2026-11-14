@@ -87,7 +87,7 @@ function Screen({ page }: { page: Page }) {
     case 'workshop':
       return (
         <Suspense fallback={<Shape kind={route.deskShape} />}>
-          <WorkshopPage title={page.heading} />
+          <WorkshopPage title={page.heading} match={page.match} />
         </Suspense>
       );
     case 'later':
@@ -105,7 +105,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
   // Every route the studio shows (a try-on, a chosen row, Looks for a place) is one screen: moving between them keeps the keyboard where it is.
   const studioRoute = page.kind === 'page' && page.match.route.desk === 'studio';
   useScreenChange(studioRoute ? 'studio' : pageKey(page, loc), pageTitle(page), loc);
-  // The studio's last button is the Workshop, which arrives with its first page (W4).
+  // The studio's last button is the Workshop (W2b, its first desk page); elsewhere it is The house.
   const route = page.kind === 'page' ? page.match.route : null;
   const inStudio = route?.desk === 'studio';
   const atStudio = route?.path === '';
@@ -133,7 +133,12 @@ export default function DesktopShell({ loc }: { loc: Location }) {
         </div>
         <div className={styles.end}>
           {inEditor ? <div className={styles.undo} ref={setUndoSlot} /> : <UndoButton className={styles.undo} />}
-          {!inStudio && (
+          {inStudio ? (
+            <Link to="workshop" className={cx(styles.last)}>
+              <Icon name="wrench" size={18} />
+              Workshop
+            </Link>
+          ) : (
             <Link to="" className={cx(styles.last)}>
               <Icon name="home" size={18} />
               {WORDS.theHouse}

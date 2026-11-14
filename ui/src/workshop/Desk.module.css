@@ -1,0 +1,70 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A Workshop page at a desk (d-health, d-view-wiring): the Workshop's
+ * pages at the left, the page beside them. */
+.frame {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: var(--space-20);
+  min-height: 100%;
+  padding: var(--space-20) var(--space-16) var(--space-24);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: var(--h-btn-md);
+  padding: 0 var(--space-12) 0 var(--space-16);
+  border-radius: var(--radius-14);
+  color: var(--t2);
+  text-decoration: none;
+  transition: background-color var(--dur-step);
+}
+
+.page[data-hovered] {
+  background: var(--s2);
+}
+
+.page[aria-current] {
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.page[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.pageName {
+  flex: 1;
+}
+
+.count {
+  min-width: 22px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+  color: var(--on-warn);
+  font-weight: var(--weight-semibold);
+  text-align: center;
+}

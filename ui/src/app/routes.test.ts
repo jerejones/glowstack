@@ -131,7 +131,7 @@ test('each page has a name in each shell, and the document title says it', () =>
   assert.equal(name('', 'desktop'), 'Studio');
   assert.equal(name('device', 'phone'), 'This phone');
   assert.equal(name('device', 'desktop'), 'This device');
-  assert.equal(name('workshop/views/wiring', 'phone'), 'The Wiring view');
+  assert.equal(name('workshop/views/wiring', 'phone'), 'Wiring');
   assert.equal(name('workshop/views/nope', 'phone'), 'Views');
   assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
   assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');
@@ -140,8 +140,13 @@ test('each page has a name in each shell, and the document title says it', () =>
   for (const route of ROUTES) assert.ok(route.title.length > 0, route.name);
 });
 
-test('the phone shows only the two tabs it has; nothing is a Workshop tab yet', () => {
-  assert.deepEqual([...new Set(ROUTES.map((r) => r.tab).filter(Boolean))].sort(), ['looks', 'tonight']);
+test('the phone has three tabs: Tonight, Looks and the Workshop (W1), whose screens keep its tab', () => {
+  assert.deepEqual([...new Set(ROUTES.map((r) => r.tab).filter(Boolean))].sort(), ['looks', 'tonight', 'workshop']);
+  assert.equal(at('workshop')?.route.phone, 'tab');
+  for (const path of ['workshop/health/controllers', 'workshop/views/wiring']) {
+    assert.equal(at(path)?.route.tab, 'workshop', path);
+    assert.equal(at(path)?.route.phone, 'screen', path);
+  }
   assert.equal(at('')?.route.phone, 'tab');
   assert.equal(at('looks')?.route.phone, 'tab');
   for (const path of ['shows/1', 'workshop/places', 'workshop/travel', 'workshop/schedule']) {

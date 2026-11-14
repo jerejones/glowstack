@@ -41,7 +41,11 @@ test('an id that does not exist says which', () => {
   assert.deepEqual(check(at('workshop/views/lens'), null), { ok: false, param: 'view', id: 'lens' });
   for (const id of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
     assert.deepEqual(check(at('workshop/views/' + id), null), { ok: false, param: 'view', id }, 'what every object has is not a view');
+    assert.deepEqual(check(at('workshop/health/' + id), null), { ok: false, param: 'tile', id }, 'nor a tile');
   }
+  // Health's four tiles (W1), checked without the site.
+  assert.deepEqual(check(at('workshop/health/power'), null), { ok: true, names: { tile: 'Power' } });
+  assert.deepEqual(check(at('workshop/health/lamps'), null), { ok: false, param: 'tile', id: 'lamps' });
 });
 
 test('without the site, places and strips wait; views are checked anyway', () => {

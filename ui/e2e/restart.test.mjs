@@ -199,7 +199,8 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // home, 156 px at the right edge (real Tab order and flex layout).
     // (the desk's top bar has no way there: moved as Forward would move it, in the same document)
     await page.evaluate(() => { history.pushState(null, '', 'workshop'); dispatchEvent(new PopStateEvent('popstate')); });
-    await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
+    // The Workshop at a desk opens on Health (W4).
+    await page.locator('main h1').filter({ hasText: 'Health' }).waitFor();
     assert.equal(await page.getByRole('banner').count(), 1);
     assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
     // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1280, 1279 and 900 below.
@@ -211,7 +212,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     assert.equal(await skipLink.evaluate((a) => a === document.activeElement), true, 'the skip link is the first Tab stop');
     assert.ok((await skipLink.boundingBox()).y >= 0, 'and it is on screen while it has the keyboard');
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Workshop', 'Enter puts the keyboard on the screen');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Health', 'Enter puts the keyboard on the screen (its heading: the Workshop opens on Health, W4)');
     const last = page.getByRole('link', { name: 'The house' });
     assert.equal(await last.count(), 1, 'the last button leads home from a Workshop page');
     const lb = await last.boundingBox();

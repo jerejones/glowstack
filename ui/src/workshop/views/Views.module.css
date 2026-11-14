@@ -1,0 +1,349 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Wiring view (p-view-wiring, d-view-wiring): a controller's badge, the
+ * marks over the house, the list and its rows, the desk's page. */
+
+/* A controller's color by its number: the badge, its line, its card. */
+[data-color='1'] {
+  --wire: var(--wire-1);
+}
+
+[data-color='2'] {
+  --wire: var(--wire-2);
+}
+
+[data-color='3'] {
+  --wire: var(--wire-3);
+}
+
+[data-color='4'] {
+  --wire: var(--wire-4);
+}
+
+[data-color='5'] {
+  --wire: var(--wire-5);
+}
+
+[data-color='6'] {
+  --wire: var(--wire-6);
+}
+
+[data-color='7'] {
+  --wire: var(--wire-7);
+}
+
+[data-color='8'] {
+  --wire: var(--wire-8);
+}
+
+[data-color='9'] {
+  --wire: var(--wire-9);
+}
+
+[data-color='10'] {
+  --wire: var(--wire-10);
+}
+
+.badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  /* In em, so the numeral's text box (its font's full height) stays inside the colored edge at 130% text. */
+  min-width: 1.85em;
+  height: 1.85em;
+  padding: 0 0.3em;
+  border: 2px solid var(--wire); /* not text: the badge's edge, in its controller's color */
+  border-radius: var(--radius-6);
+  background: var(--bg);
+  color: var(--t1);
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: 1;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A state's sample in the key: no controller's number or color, the quiet gray of a mark. */
+.sample {
+  --wire: var(--idle);
+}
+
+.badge[data-badge='filled'] {
+  background: var(--wire);
+  color: var(--on-chosen);
+}
+
+.badge[data-badge='dashed'] {
+  border-style: dashed;
+}
+
+.onHouse {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+}
+
+.onHouse[data-chosen] .badge {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.lines line {
+  stroke: var(--wire);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 4;
+}
+
+.lines circle {
+  fill: var(--bg);
+  stroke: var(--wire);
+  stroke-width: 2;
+}
+
+/* ---- the screen ---- */
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding-bottom: var(--space-32);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-20) var(--space-16) 0;
+}
+
+.back {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--h-btn);
+  height: var(--h-btn);
+  border-radius: 50%;
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.back[data-hovered] {
+  background: var(--s3);
+}
+
+.titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: 0 var(--space-16);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--hit-phone);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+  color: var(--on-chosen);
+  font-weight: var(--weight-semibold);
+}
+
+.question {
+  margin: 0;
+  padding: 0 var(--space-16);
+  color: var(--t2);
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin: 0 var(--space-16);
+  padding: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.side {
+  min-height: var(--hit-phone);
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+}
+
+.side[aria-pressed='true'] {
+  background: var(--t1);
+  color: var(--on-chosen);
+}
+
+.side[data-hovered]:not([aria-pressed='true']) {
+  background: var(--s3);
+}
+
+.back[data-focus-visible],
+.side[data-focus-visible],
+.rowHead[data-focus-visible],
+.card [data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--t2);
+}
+
+.swatch {
+  width: 18px;
+  height: 0;
+  border-top: 3px solid var(--wire); /* not text: a strip in its controller's color */
+}
+
+.hair {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed var(--hatch-line); /* not text: a strip no controller feeds */
+}
+
+.label {
+  margin: 0;
+  padding: var(--space-8) var(--space-16) 0;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line); /* not text: the list's top hairline */
+}
+
+.row {
+  border-bottom: 1px solid var(--line); /* not text: the hairline between rows */
+}
+
+.open {
+  background: var(--s1);
+}
+
+.rowHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--space-10) var(--space-16);
+  text-align: start;
+  color: var(--t1);
+}
+
+.rowHead[data-hovered] {
+  background: var(--s2);
+}
+
+.inner .rowHead {
+  min-height: 52px;
+  padding-left: var(--space-24);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  color: var(--t2);
+}
+
+.value {
+  flex: none;
+  max-width: 45%;
+  color: var(--t2);
+  text-align: end;
+}
+
+.chevron {
+  flex: none;
+  color: var(--t2);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-16) var(--space-16) var(--space-24);
+}
+
+.lines2 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+.cardLine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cardLine dt {
+  color: var(--t2);
+}
+
+.cardLine dd {
+  margin: 0;
+  color: var(--t1);
+}
+
+.first {
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-14);
+  background: var(--s2);
+}
+
+.more {
+  color: var(--t2);
+}
+
+.none {
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  color: var(--t2);
+}

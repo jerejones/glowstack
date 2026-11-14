@@ -340,6 +340,18 @@ type Controller struct {
 	// At is where the scene model puts it, in meters with Z up; null
 	// when its position is not recorded.
 	At *Point `json:"at"`
+	// Outputs are its outputs in WLED's order, each as a range of the
+	// controller's own light indices (from 0): what the Wiring view says
+	// feeds a strip (slice W2a). Empty when the config names no outputs.
+	Outputs []ControllerOutput `json:"outputs"`
+}
+
+// ControllerOutput is one output of a controller: WLED's number for it,
+// and the controller's own indices it carries, Start to Start+Count-1.
+type ControllerOutput struct {
+	Output int `json:"output"`
+	Start  int `json:"start"`
+	Count  int `json:"count"`
 }
 
 // Point is a position in meters, Z up.
@@ -684,8 +696,11 @@ type Topics struct {
 // decision E5.1), and a state message's topics then hold it beside
 // Topics' own.
 type WorkshopTopics struct {
-	Health   *Health        `json:"health,omitempty"`
-	Schedule *ScheduleTopic `json:"schedule,omitempty"`
+	Health *Health `json:"health,omitempty"`
+	// Calibration is the calibration topic (E6): the Wiring view's card
+	// reads a strip's corners from it (WP15 review 1, S5).
+	Calibration *CalibrationTopic `json:"calibration,omitempty"`
+	Schedule    *ScheduleTopic    `json:"schedule,omitempty"`
 }
 
 // Health is the health topic (slice E5): what needs the owner, each

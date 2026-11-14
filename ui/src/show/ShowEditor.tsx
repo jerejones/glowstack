@@ -69,8 +69,6 @@ import styles from './ShowEditor.module.css';
 
 /** The route's id for a new show. */
 export const NEW = 'new';
-/** The house from the back: the default view turned round, fitted to the house as the front is. */
-const BACK = { direction: [0.3, 0.75, 0.55], fov: 0 };
 /** How long a cue a look makes is, at first. */
 const NEW_CUE = 10;
 /** The drafts started as new shows on this screen: once one is saved, /shows/new goes to its id. */
@@ -400,7 +398,7 @@ function Editing({ draft, steps, title, reason, live }: { draft: Draft; steps: r
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill keyBelow show="mine" label={W.backLabel} view={site?.cameras?.[1] ?? BACK} />
+              <HouseStage shell="desktop" fill keyBelow show="mine" label={W.backLabel} side="back" />
             </figure>
           </div>
           <div className={styles.transport} data-transport>

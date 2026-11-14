@@ -220,7 +220,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(Math.abs(bar.y + bar.height - 844) < 1 && Math.abs(bar.height - 80) < 1, `the tab bar is 80 px at the bottom (${bar.y} + ${bar.height})`);
       const tab = await tabs.getByRole('link', { name: 'Tonight' }).boundingBox();
       assert.deepEqual([Math.round(tab.width), Math.round(tab.height), Math.round(tab.y)], [96, 50, 771], 'tabs as the mockup places them');
-      assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks'], 'the tab bar: Tonight and Looks');
+      assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Tonight', 'Looks', 'Workshop'], 'the tab bar: Tonight, Looks and the Workshop (W1: a new phone shows the owner\'s tools)');
       assert.equal(await page.getByRole('main').count(), 1, 'one main');
       assert.equal(await page.getByRole('banner').count(), 0, 'no top bar on the phone');
       await reach(page, () => tabs.getByRole('link', { name: 'Looks', exact: true }).click({ timeout: 2_000 }), /\/prefix\/v2\/looks$/);
