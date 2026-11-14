@@ -393,6 +393,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // Review 1, S1: a chosen place's name is written on the house.
       await page.locator('[data-name="loft-eave"]').click();
       await within(page, 'the chosen place’s name on the house', page.locator('[data-name-on="loft-eave"]').first().waitFor());
+      // Review 2, R2-S1: each name is whole inside its picture.
+      const outside = await page.locator('[data-name-on]').evaluateAll((els) => els.filter((e) => {
+        const r = e.getBoundingClientRect();
+        const box = e.parentElement.getBoundingClientRect();
+        return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+      }).map((e) => e.textContent));
+      assert.deepEqual(outside, [], 'no name runs out of its picture');
       // Put back.
       await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
       await page.getByRole('menuitem', { name: 'Use the config’s name' }).click();
@@ -513,44 +520,49 @@ describe('the Workshop', { concurrency: 1 }, () => {
   });
 
   // W7 on the large site. The home-automation system (a zone's WLED device on loopback) puts a look on a segment
-  // and dims its zone, in one request: the last row has one mark, drawn from the record. Review 1, M7: nothing here
-  // reads the time of day. The day shown is the one the server's record puts the change in, found from the server
-  // (today's page, from the page's own head, or the one before it when noon passed in between), opened by its
-  // address; the words are compared with schedule.ts's marksOf over that night's recorded changes, so the clock's
-  // own words (noon, midnight) are what is expected.
+  // and dims its zone, in one request. The last row is drawn from the record. Review 2, R2-M4: nothing here assumes
+  // where the wall clock is, or that one request is one moment: its records may fall on either side of noon (each is
+  // recorded when it is made), so the read takes the nights that hold them, today's (the page's own head) and the
+  // one before, finds both changes across them, and on each such night's page (opened by its address) compares the
+  // row with schedule.ts's marksOf over that night's recorded changes. Noon and midnight are the formatter's own
+  // words; a midnight in between is inside one noon-to-noon night.
   test('W7: the home-automation row from the record', { skip }, async () => {
     const porch = await gs.wled('porch');
     const device = (body) => fetch(`http://${porch}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await device({ bri: 51, seg: [{ id: 0, on: true, fx: 0, col: [[255, 120, 0]] }] })).ok, true);
     const first = await open(DESK, 'workshop/schedule');
-    let desk = first;
+    let desk = null;
     try {
       const head = first.page.locator('[data-page]');
       await within(first.page, 'the page’s day', head.waitFor());
       const today = await head.getAttribute('data-page');
-      const night = async (date) => (await fetch(`${gs.url}/api/ui/v1/schedule/night?date=${date}`)).json();
-      const before = new Date(Date.UTC(...today.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0))) - 86_400_000).toISOString().slice(0, 10);
-      let n = await night(today);
-      if (n.automation.length === 0) n = await night(before);
-      assert.ok(n.automation.length >= 2, `the record has the device's changes: ${JSON.stringify(n.automation)}`);
-      const { marksOf, zoneOf } = await import('../src/workshop/schedule.ts');
+      const zone = /\(([^)]+)\)/.exec(await first.page.locator('[data-zone-note]').innerText())[1].replace(/^UTC(?=[+-])/, '');
       await first.ctx.close();
-      desk = await open(DESK, `workshop/schedule?date=${n.date}`);
-      const { page } = desk;
-      const zone = await (async () => {
-        const note = page.locator('[data-zone-note]');
-        await within(page, 'the page’s zone line', note.waitFor());
-        return /\(([^)]+)\)/.exec(await note.innerText())[1];
-      })();
-      const want = marksOf(n.automation, zoneOf(zone)).map((m) => m.words);
-      assert.equal(want.length, 1, `one mark for one request's changes: ${want}`);
-      const mark = page.locator('[data-mark]');
-      await within(page, 'the home-automation system’s mark', mark.first().waitFor());
-      assert.deepEqual(await mark.allInnerTexts(), want);
-      assert.match(want[0], / · put on .+ · a dimmer to 20%$/);
-      assert.deepEqual(desk.errors, []);
+      const { addDays, marksOf, zoneOf } = await import('../src/workshop/schedule.ts');
+      const nights = [];
+      for (const date of [addDays(today, -1), today]) {
+        const n = await (await fetch(`${gs.url}/api/ui/v1/schedule/night?date=${date}`)).json();
+        if (n.automation.length > 0) nights.push(n);
+      }
+      const all = nights.flatMap((n) => n.automation);
+      assert.ok(all.some((c) => c.what === 'put_on') && all.some((c) => c.what === 'dimmer' && c.level === 0.2), `the record has the device's look and dimmer: ${JSON.stringify(all)}`);
+      for (const n of nights) {
+        desk = await open(DESK, `workshop/schedule?date=${n.date}`);
+        const want = marksOf(n.automation, zoneOf(zone)).map((m) => m.words);
+        const mark = desk.page.locator('[data-mark]');
+        await within(desk.page, `the home-automation system’s marks on ${n.date}`, mark.first().waitFor());
+        assert.deepEqual(await mark.allInnerTexts(), want);
+        assert.deepEqual(desk.errors, []);
+        await desk.ctx.close();
+        desk = null;
+      }
+      // Both of the request's changes are said, on whichever night each was recorded.
+      const words = nights.flatMap((n) => marksOf(n.automation, zoneOf(zone)).map((m) => m.words)).join(' | ');
+      assert.match(words, / · put on .+/);
+      assert.match(words, / · (a dimmer|dimmers) to 20%/);
     } finally {
-      await desk.ctx.close();
+      await desk?.ctx.close();
+      await first.ctx.close().catch(() => {});
       await device({ bri: 255 });
     }
   });
@@ -614,10 +626,22 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ea.getByRole('button', { name: 'Use theirs' }).click();
       assert.equal(await ea.getByLabel('Place').inputValue(), other, 'theirs shown');
       assert.deepEqual(saves, [], 'nothing of A’s was sent');
-      // Put back.
-      await ea.getByLabel('Place').selectOption(place);
-      await ea.getByRole('button', { name: 'Save' }).click();
-      await within(a.page, 'put back', ea.getByRole('button', { name: 'Save' }).waitFor({ state: 'detached' }));
+      // Review 2, R2-M1: A types again; B removes the timed look. A's form stays with what A typed, says the timed
+      // look was removed, and offers to keep it as a new one or discard it; nothing is sent until A chooses.
+      await ea.getByLabel('Ends').selectOption('for:120');
+      await eb.getByRole('button', { name: 'Remove' }).click();
+      const kept = a.page.locator('[data-timed-editor=":new"]');
+      await within(a.page, 'the form says the timed look was removed', kept.locator('[data-timed-gone]').waitFor());
+      assert.equal(await kept.getByLabel('Ends').inputValue(), 'for:120', 'what A typed is kept');
+      assert.equal(await kept.getByLabel('Place').inputValue(), other, 'and the rest of the form');
+      assert.deepEqual(saves, [], 'nothing was sent');
+      await kept.getByRole('button', { name: 'Keep it as a new timed look' }).click();
+      const row = a.page.locator('[data-timed]', { hasText: 'for 2 h' });
+      await within(a.page, 'kept as a new timed look', row.waitFor());
+      // Its panel is open now: Remove takes it out again.
+      const made = await row.getAttribute('data-timed');
+      await a.page.locator(`[data-timed-editor="${made}"]`).getByRole('button', { name: 'Remove' }).click();
+      await within(a.page, 'the new one removed', a.page.waitForFunction((id) => !document.querySelector(`[data-timed="${id}"]`), made));
       assert.deepEqual(a.errors, []);
     } finally {
       await a.ctx.close();
@@ -646,8 +670,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the editor says another screen changed it', editor.locator('[data-group-conflict]').waitFor());
       assert.equal(await editor.getByLabel('Name').inputValue(), 'Front way', 'what A typed is kept');
       assert.equal(await editor.getByRole('button', { name: 'Save group' }).isDisabled(), true, 'Save waits for the choice');
-      await editor.getByRole('button', { name: 'Cancel' }).click();
-      await b.page.evaluate(() => window.glowstack.send('place.group', { place: 'group:way-in', name: 'Way in', places: ['porch-steps', 'awning-west'] }));
+      // Review 2, R2-M2: B deletes the group. A's editor stays, on its own, with what A typed and chose; it says so,
+      // and Make it again makes it, after which the page is out of editing (New group is back).
+      const deleted = await b.page.evaluate(() => window.glowstack.send('place.ungroup', { place: 'group:way-in' }));
+      assert.equal(deleted.kind, 'done', JSON.stringify(deleted));
+      const kept = page.locator('[data-group-editor=":new"]');
+      await within(page, 'the editor says the group was deleted', kept.locator('[data-group-gone]').waitFor());
+      assert.equal(await kept.getByLabel('Name').inputValue(), 'Front way', 'what A typed is kept');
+      assert.deepEqual(await kept.getByRole('list', { name: 'Its places' }).locator('li').allInnerTexts(), ['Porch steps', 'Awning west']);
+      await kept.getByRole('button', { name: 'Make it again' }).click();
+      await within(page, 'the group made again', page.locator('[data-kind="group"]', { hasText: 'Front way' }).waitFor());
+      await within(page, 'out of editing: New group is back', page.getByRole('button', { name: 'New group' }).waitFor());
 
       const row = page.locator('[data-row="zone:shed/loft-eave"]');
       await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
