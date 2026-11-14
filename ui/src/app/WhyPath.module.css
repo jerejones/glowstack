@@ -112,3 +112,9 @@
   margin: 0;
   color: var(--t2);
 }
+
+/* A step that stops the light by choice (no look on it): its node filled in the text tone, not amber (FX1b, P30). */
+.chosen .node {
+  background: var(--s3);
+  border-color: var(--t2);
+}

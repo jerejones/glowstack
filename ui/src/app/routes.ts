@@ -16,7 +16,7 @@ import { labelFor } from '../kit/labels.ts';
 /** settingTitle names a setting's own screen: the setting's name, Color for a band's color, or with none named the route's own name. */
 export function settingTitle(name: string, band: string | undefined): string {
   if (band !== undefined) return 'Color';
-  return name ? labelFor(name) : 'A setting';
+  return name ? labelFor(name) : 'No setting named'; // an address that names none says so (FX1b, P33)
 }
 
 /** How the phone shows a route. */

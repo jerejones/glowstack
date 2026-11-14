@@ -55,7 +55,7 @@ export const WORDS = {
   houseClock: "Times here are on the house's clock, not this phone's.",
   untilATimeSays: 'Choose the time of day below.',
   untilTimeField: 'Until',
-  untilThen: 'Until then',
+  untilThen: 'Keep it on until this time', // read at the first pass (FX1b, P41)
   chooseATime: 'Choose a time of day first.',
   saveAsLook: 'Save as a look',
   saveAsLookSays: 'Keeps it in Looks. The lights stay as they are.',
@@ -108,6 +108,7 @@ export const WORDS = {
 
   undoWhat: (what: string) => `Undo: ${what}`,
   undone: (what: string) => `Undone: ${what}`,
+  redoAskTitle: 'Someone else changed it since your undo',
   undoAskTitle: 'Someone else changed it since',
   undoAnyway: 'Undo anyway',
   /** A command that named what was on screen, refused because it changed before the press arrived (decision 19). */

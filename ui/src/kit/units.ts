@@ -74,6 +74,24 @@ export function inUnits(m: number, perMeter: number): Record<Unit, string> {
   return { m: meters(m), ft: feet(m), lights: lights(m * perMeter) };
 }
 
+/**
+ * inUnit says a length in exactly the unit a switch names (FX1b, P26): feet
+ * in feet ("0.3 ft", "12 ft"), meters in meters ("0.25 m"), lights in
+ * lights; never inches beside a switch that says ft.
+ */
+export function inUnit(m: number, perMeter: number, unit: Unit): string {
+  const n = (x: number, d: number) => (Math.round(x * 10 ** d) / 10 ** d).toLocaleString('en-US');
+  if (unit === 'ft') return `${n(m / FT, m / FT < 10 ? 1 : 0)} ft`;
+  if (unit === 'm') return `${n(m, m < 1 ? 2 : m < 10 ? 1 : 0)} m`;
+  return lights(m * perMeter);
+}
+
+/** others says a length in the two units not chosen, for the smaller line under the chosen one (FX1b, P27). */
+export function others(m: number, perMeter: number, unit: Unit): string {
+  const all = inUnits(m, perMeter);
+  return UNITS_SHOWN.filter((u) => u !== unit).map((u) => all[u]).join(' · ');
+}
+
 /** line says a length in all three, the unit it is set in first, joined with middle dots. */
 export function line(m: number, perMeter: number, first: Unit): string {
   const all = inUnits(m, perMeter);

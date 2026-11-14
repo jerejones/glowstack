@@ -30,10 +30,10 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
-import { appExpect } from './sweep/app.mjs';
+import { busy, chrome, goto, leave, paused, playwright, proxy, startGlowstack, within } from './harness.mjs';
+import { appExpect, readHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
-import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
+import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -98,4 +98,484 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const tonight = result.loads.filter((l) => l.route === '/v2/' && l.width < 900 && !l.boot);
   if (routes.includes('/v2/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
   for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
+});
+
+// FX1b: every screen that shows Undo, read at its words' worst (E-words review 2, N1): a look named with the most
+// a name may have (60 characters) on a place renamed to the most a place's name may have (40), both invented, and
+// read in three states, each made by the page's own session (through the server: window.glowstack.send) before the
+// screen is measured: after a change ("Undo: … changed: Brightness …"); after an undo that asked first, because
+// another source changed the look since, and was confirmed, so Redo says what it will apply; and after that redo,
+// so Undo says what the redo did. On Eyes up, whose Undo comes only with a change made there (FX1's D5), the change
+// is one key on its surface. At 390 px, at 100% and 130% text with and without reduced motion, every check of the
+// sweep and reach's (sweep.mjs): no control past the screen's or its card's edge, none under another at its center,
+// the words not cut. The screens are the code's: Tonight, a place, one light, Manage looks, Eyes up and the
+// dashboard card (every phone screen that draws app/UndoButton.tsx). A label has no fixed bound (E-words), so the
+// row copes by its own rule (UndoButton's Fitted and undoing.ts's fitLabel).
+test('every screen that shows Undo, its words at their longest, after a change, a confirmed inexact undo and its redo, at 390 px', { skip, timeout: 10 * 60_000 }, async () => {
+  // Every raw request and every send is bounded and named (within; FX1b review 1, M2).
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const before = await get('/api/ui/v1/site');
+  const longest = before.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
+  const NAME = 'Slow amber lanterns drifting along each fence after the rain';
+  const PLACE = 'Lantern walk beside the old cedar hedges';
+  assert.deepEqual([NAME.length, PLACE.length], [60, 40], 'the longest names a look and a place may have');
+  const put = (path, method, body) => within(null, `${method} ${path}`, fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+    const text = await r.text();
+    assert.ok(r.ok, `${method} ${path}: ${r.status} ${text}`);
+    return text ? JSON.parse(text) : {};
+  }));
+  // The rename is a screen's command, sent from a page of its own kept open to the end, which takes it back by its
+  // own Undo: a rename back could not, since the site's own longest name may be longer than a rename allows.
+  const renamer = await browser.newContext();
+  const renamePage = await renamer.newPage();
+  await goto(renamePage, gs.url + '/v2/', { waitUntil: 'load' });
+  await renamePage.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
+  const renamed = await within(renamePage, 'the rename answered', renamePage.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, PLACE]));
+  assert.equal(renamed.kind, 'done', `the place was renamed: ${JSON.stringify(renamed)}`);
+  await put('/api/v1/presets/fx1b-longest', 'PUT', { name: NAME, effect: 'solid', params: { color: '#ffb060' } });
+  const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: longest.id })).id;
+  const site = await get('/api/ui/v1/site');
+  const pixel = longest.spans[0][0];
+  const routes = ['/v2/', `/v2/place/${encodeURIComponent(longest.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
+  // Each prepared load sets a brightness of its own: the same value again would change nothing and leave nothing to undo.
+  let nth = 0;
+  const prepare = (state) => async (page, route) => {
+    const level = 0.4 + (nth++ % 25) / 100;
+    await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    if (route.endsWith('/eyes-up')) {
+      await page.locator('[data-eyes-surface]').focus();
+      await page.keyboard.press('ArrowDown');
+      // The state is after a change, not the surface held by the keyboard: its focus ring is not part of it.
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 20_000 });
+    } else {
+      const out = await send('look.change', { look, settings: { brightness: level } });
+      assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
+    }
+    if (state !== 'changed') {
+      // Another source changes the look since: the undo asks first, and is confirmed; Redo then applies that value.
+      await put(`/api/v1/layers/${look}`, 'PATCH', { params: { brightness: 0.93 - (nth % 25) / 100 } });
+      // Sent confirmed, as the person's yes to its question would be (the question itself, a 409, would be a page
+      // error to the sweep; tryon.test.mjs reads the question).
+      const step = await page.evaluate(() => window.glowstack.mine()?.undo_step);
+      const undone = await send('undo', { step }, { confirm: true });
+      assert.equal(undone.kind, 'done', `the undo was confirmed: ${JSON.stringify(undone)}`);
+      await page.waitForFunction(() => window.glowstack.mine()?.redo_step, null, { timeout: 20_000 });
+      if (state === 'redone') {
+        const redo = await send('redo', { step: await page.evaluate(() => window.glowstack.mine()?.redo_step) });
+        assert.equal(redo.kind, 'done', `the redo was made: ${JSON.stringify(redo)}`);
+      }
+    }
+    await page.locator('[data-undo] button').first().waitFor({ timeout: 20_000 });
+    if (state === 'redo') await page.getByRole('button', { name: /^Redo: / }).waitFor({ timeout: 20_000 });
+    // What the change set moving (a screen's own response to it) has finished before anything is measured.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 20_000 });
+  };
+  try {
+    // One load at a time (jobs: 1): every page changes the one look, so a page's preparation and its whole read are
+    // done before the next page's begin; concurrent, one page's change crossed another's undo, rightly answered
+    // needs_confirm (FX1b review 1, M2).
+    for (const state of ['changed', 'redo', 'redone']) {
+      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare: prepare(state), jobs: 1 });
+      const text = report(result);
+      console.log(`${state}:\n${text}`);
+      assert.equal(findings(result).length, 0, `${state}:\n` + text);
+    }
+    // "Undone: …" says the full form, with the place, for a few seconds after a press (FX1's D14): read with the
+    // page's clock stopped, at 390 px and 130% text, its words whole and its row the height Undo's was.
+    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage();
+      await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
+      const out = await within(page, 'the change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look));
+      assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
+      const full = await page.evaluate(() => window.glowstack.mine()?.undo_full);
+      assert.ok(full.includes(NAME) && full.includes(PLACE), `the full form names the look and the place: ${full}`);
+      const row = page.locator('[data-undo]');
+      await page.getByRole('button', { name: /^Undo: / }).waitFor({ timeout: 20_000 });
+      const whole = (b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1);
+      const height = await row.evaluate((e) => e.getBoundingClientRect().height);
+      const undone = await paused(page, async () => {
+        await page.getByRole('button', { name: /^Undo: / }).click();
+        const b = page.getByRole('button', { name: /^Undone: / });
+        await within(page, 'Undone said', b.waitFor({ timeout: 0 }));
+        return { words: await b.innerText(), whole: await b.evaluate(whole), height: await row.evaluate((e) => e.getBoundingClientRect().height), inside: await b.evaluate((e) => e.getBoundingClientRect().right <= innerWidth) };
+      }, { live: true });
+      console.log('Undone at 390 px, 130% text:', JSON.stringify(undone));
+      assert.deepEqual([undone.whole, undone.inside], [true, true], `"Undone" is whole and on the screen: ${JSON.stringify(undone)}`);
+      assert.ok(undone.height <= height + 1, `"Undone" keeps Undo's row height or less (${undone.height} > ${height})`);
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    await within(null, 'DELETE the look', fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' }));
+    await within(null, 'DELETE the preset', fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' }));
+    const back = await within(renamePage, 'the rename taken back', renamePage.evaluate((step) => window.glowstack.send('undo', { step }, { confirm: true }), renamed.reply.undo_step));
+    await renamer.close();
+    assert.equal(back.kind, 'done', `the rename was taken back: ${JSON.stringify(back)}`);
+  }
+});
+
+// FX1b (review 1, M3): on the lit house, the try-on routes read on purpose in their held state, at 390 px, every
+// setting, the lock kept through the reads (sweep/app.mjs, readHeld; sweep-dark.test.mjs reads them on a dark house).
+test('the try-on routes with their seed held, at 390 px', { skip, timeout: 5 * 60_000 }, async () => {
+  const routes = (await listRoutes(gs.url)).filter((r) => /\/try\?/.test(r));
+  assert.ok(routes.length > 0, 'the routes list try-ons');
+  const held = [];
+  for (const route of routes) held.push(await readHeld(browser, gs.url, route));
+  for (const r of held) for (const x of r.reads) {
+    const at = `${r.route} at ${x.setting.text * 100}% text, motion ${x.setting.motion}`;
+    assert.ok(x.held, `${at}: Put on and Raise drawn disabled at the read itself`);
+    assert.deepEqual(x.low.map((l) => `"${l.text}" ${l.ratio} to 1 (${l.color} on ${l.on})`), [], `${at}: every text readable while held`);
+  }
+});
+
+// A held press on the phone's Redo does what Redo showed at its down (decision 34; the desk's read is FX2's, B4):
+// the page's session makes three changes and undoes the newest, so Redo offers it; the pointer held on Redo, an older
+// step is undone, so Redo offers another; the release names the step pressed, which the server refuses since it is
+// no longer the newest. Never the step offered since. The same holds for Undo (the same button, its offer the step).
+test("the phone's Redo, held while what it offers changes, sends the step pressed", { skip, timeout: 2 * 60_000 }, async () => {
+  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: (await (await fetch(gs.url + '/api/ui/v1/site')).json()).places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#40a0ff' } }) })).json()).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/', { waitUntil: 'load' });
+    await within(page, 'the page live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
+    const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
+    // Three changes: after the two undos below an older step is still offered, so Undo stays and Redo stays under the
+    // held pointer (were Undo to go, Redo would move up from under it, and a release off it presses nothing).
+    for (const b of [0.27, 0.31, 0.62]) assert.equal((await send('look.change', { look, settings: { brightness: b } })).kind, 'done', `the change to ${b}`);
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the newer change undone');
+    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
+    await within(page, 'Redo offered, its answer taken', redo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
+    const pressed = await page.evaluate(() => window.glowstack.mine().redo_step);
+    const bodies = [];
+    const onRedo = (r) => r.method() === 'POST' && r.url().endsWith('/do/redo') && bodies.push(JSON.parse(r.postData() ?? '{}'));
+    page.on('request', onRedo);
+    try {
+      const box = await redo.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      // An older step undone under the held pointer: Redo now offers it.
+      assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the older change undone');
+      await within(page, 'Redo offers another step under the held pointer', page.waitForFunction((st) => { const m = window.glowstack.mine(); return !!m?.redo_step && m.redo_step !== st; }, pressed, { timeout: 0 }));
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/redo'), { timeout: 0 });
+      await page.mouse.up();
+      await within(page, 'the release sent its redo', sent);
+      assert.equal(bodies.length, 1, 'one redo sent');
+      assert.equal(bodies[0].step, pressed, `the release names the step pressed, never the one offered since (${JSON.stringify(bodies)})`);
+    } finally {
+      page.off('request', onRedo);
+    }
+  } finally {
+    await ctx.close();
+    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
+  }
+});
+
+// FX1b review 1, M4: on the dashboard card, the only step undone, the row stays: "Undone" said, then Redo offered;
+// and opened again with a redo and no undo (a reload), Redo is there. The other parents mount the row by the same rule
+// (app/undoRow.ts): a place and a light always, Tonight and Manage looks from its first word on, Eyes up after a
+// change made there (D5).
+test('the card keeps its Undo row after its only step is undone: Undone, then Redo, and Redo again after a reload', { skip, timeout: 2 * 60_000 }, async () => {
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: site.places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#60c0a0' } }) })).json()).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/card', { waitUntil: 'load' });
+    await within(page, 'the card live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
+    const out = await within(page, 'the first change answered', page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.41 } }), look));
+    assert.equal(out.kind, 'done', `the change: ${JSON.stringify(out)}`);
+    const undo = page.locator('[data-undo] button', { hasText: /^Undo: / });
+    await within(page, 'Undo offered, its answer taken', undo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
+    const said = await paused(page, async () => {
+      await undo.click();
+      const done = page.locator('[data-undo] button', { hasText: /^Undone: / });
+      await within(page, '"Undone" said after the only step', done.waitFor({ timeout: 0 }));
+      return done.innerText();
+    }, { live: true });
+    assert.match(said, /^Undone: /, 'the row says what it undid');
+    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
+    await within(page, 'Redo offered after the only step is undone', redo.waitFor({ timeout: 0 }));
+    assert.equal(await page.locator('[data-undo] button', { hasText: /^Undo: / }).count(), 0, 'no undo left');
+    await leave(page, () => page.reload({ waitUntil: 'load' }));
+    await within(page, 'after a reload with a redo and no undo, Redo is there', redo.waitFor({ timeout: 0 }));
+  } finally {
+    await ctx.close();
+    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
+  }
+});
+
+// FX1b review 1, S1: what Tonight promises of its newest card, in one rendered read against the tab bar. At 100% text
+// after one change (Undo alone), the newest card and its slider are whole above the tabs on the first screen (the
+// picture gives up height down to its floor, fitStage). At the worst state (130% text, a look named at 60 characters
+// on the site's longest-named place, Redo under Undo) the picture is at its floor and that cannot hold: the promise
+// there is that nothing is cut under the tabs: the newest card's slider, scrolled into view, is clear of them, and the
+// page's end clears them. Eyes up's Done and the card's Open, on screens that do not scroll, are on screen and on top
+// at their centers in that worst state.
+test("Tonight's newest card and its slider against the tab bar; Done and Open on screen, at 390 px", { skip, timeout: 3 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const call = (path, method, body) => within(null, `${method} ${path}`, fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+    const t = await r.text();
+    assert.ok(r.ok, `${method} ${path}: ${r.status} ${t}`);
+    return t ? JSON.parse(t) : {};
+  }));
+  const site = await get('/api/ui/v1/site');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
+  await call('/api/v1/presets/fx1b-s1', 'PUT', { name: 'Slow amber lanterns drifting along each fence after the rain', effect: 'solid', params: { color: '#ffb060' } });
+  const look = (await call('/api/v1/layers', 'POST', { preset: 'fx1b-s1', target: place.id })).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await goto(page, gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} live, the look on`, page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id) && window.glowstack.ready(), look, { timeout: 0 }));
+    };
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    // The newest card's slider and the tab bar, as drawn, in the page's coordinates now.
+    const rects = () => page.evaluate(() => {
+      const r = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
+      const card = document.querySelector('ol li[data-look]');
+      return { slider: r(card?.querySelector('input[type="range"], [role="slider"]') ?? null), tabs: r(document.querySelector('nav[data-tabs]')), stage: r(document.querySelector('section[data-house]')) };
+    });
+    // ready() is not a layout-settled signal (review 2, R2-M1): the picture's fit is applied from a ResizeObserver after
+    // it. So the rectangles are read once the stage, the newest card and the tabs have held still for 8 frames running.
+    const settled = () => within(page, "Tonight's picture and newest card settled", page.waitForFunction(() => new Promise((ok) => {
+      const key = () => ['section[data-house]', 'ol li[data-look]', 'nav[data-tabs]'].map((q) => { const e = document.querySelector(q); return e ? Math.round(e.getBoundingClientRect().top) + ':' + Math.round(e.getBoundingClientRect().bottom) : '-'; }).join('|');
+      let last = key(), still = 0, frames = 0;
+      const f = () => {
+        const k = key();
+        still = k === last ? still + 1 : 0;
+        last = k;
+        if (still >= 8) ok(true);
+        else if (++frames > 240) ok(false);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    }), null, { timeout: 0 }));
+    // (a) 100% text, one change: Undo alone.
+    await open('/v2/');
+    assert.equal((await send('look.change', { look, settings: { brightness: 0.45 } })).kind, 'done');
+    await within(page, 'Undo shown', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    await settled();
+    const a = await rects();
+    console.log('S1 (a) 100%, Undo alone:', JSON.stringify(a));
+    assert.ok(a.slider && a.tabs && a.slider.bottom <= a.tabs.top, `the newest card's slider whole above the tabs on the first screen: ${JSON.stringify(a)}`);
+    // (b) 130% text, Redo under Undo.
+    assert.equal((await send('look.change', { look, settings: { brightness: 0.55 } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await within(page, 'Undo and Redo shown', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    await within(page, 'Tonight at rest at 130%', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    await settled();
+    const b = await rects();
+    console.log('S1 (b) 130%, Undo and Redo, first screen:', JSON.stringify(b));
+    await page.locator('ol li[data-look]').first().getByRole('slider').first().scrollIntoViewIfNeeded();
+    await settled();
+    const b2 = await rects();
+    assert.ok(b2.slider.bottom <= b2.tabs.top, `scrolled into view, the newest card's slider is clear of the tabs: ${JSON.stringify(b2)}`);
+    const end = await page.evaluate(() => {
+      window.scrollTo(0, document.scrollingElement.scrollHeight);
+      const tabs = document.querySelector('nav[data-tabs]').getBoundingClientRect().top;
+      const last = [...document.querySelectorAll('main *')].filter((e) => e.matches('button, a, input, [role="slider"]')).map((e) => e.getBoundingClientRect().bottom);
+      return { tabs: Math.round(tabs), lastControl: Math.round(Math.max(...last)) };
+    });
+    assert.ok(end.lastControl <= end.tabs, `the page's end clears the tabs: ${JSON.stringify(end)}`);
+    // Done and Open, on screens that do not scroll, in that worst state.
+    const onTop = (name) => page.getByRole(name.role, { name: name.name, exact: true }).first().evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, top: !!hit && (hit === e || e.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom)] };
+    });
+    await open(`/v2/look/${look}/eyes-up`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await page.locator('[data-eyes-surface]').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => document.activeElement?.blur());
+    await within(page, 'Eyes up: Undo after its change', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    const done = await onTop({ role: 'button', name: 'Done' });
+    assert.deepEqual([done.inside, done.top], [true, true], `Eyes up's Done on screen and on top: ${JSON.stringify(done)}`);
+    await open('/v2/card');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await within(page, 'the card: Undo shown', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    const openLink = await onTop({ role: 'link', name: 'Open Glowstack' });
+    assert.deepEqual([openLink.inside, openLink.top], [true, true], `the card's Open on screen and on top: ${JSON.stringify(openLink)}`);
+  } finally {
+    await ctx.close();
+    await within(null, 'DELETE the look', fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' }));
+    await within(null, 'DELETE the preset', fetch(gs.url + '/api/v1/presets/fx1b-s1', { method: 'DELETE' }));
+  }
+});
+
+// FX1b review 1, N3: rendered reads of P7, P40 and P39 at 390 px. P6 and P10 (a chosen place's ring in the picture) have
+// no rendered read: it needs each light's place on the canvas, which the house does not give the page; they were looked
+// at by eye (review 2, N2).
+// P7: a look's list of places scrolled to its end keeps its top (title, Close and the line saying which form it is) on
+// screen. P40: White pressed at the foot of a place's screen, the look it puts on lengthening the list above it, is
+// still on screen once the list has it. P39: a place arrives as a sheet: a top edge, a handle, and a slide up that
+// takes --dur-sheet with motion and none under reduced motion.
+test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stays in view, a place is a sheet', { skip, timeout: 3 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const site = await get('/api/ui/v1/site');
+  const looksOn = (await get('/api/v1/layers')).layers ?? [];
+  assert.ok(looksOn.length > 0, 'a look on the house');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.name.length - b.name.length)[0];
+  for (const motion of ['no-preference', 'reduce']) {
+    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true, reducedMotion: motion });
+    try {
+      const page = await ctx.newPage();
+      const open = async (path) => {
+        await goto(page, gs.url + path, { waitUntil: 'load' });
+        await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
+      };
+      // P39: the place's sheet.
+      await open(`/v2/place/${encodeURIComponent(place.id)}`);
+      const sheet = await page.locator('[data-place-actions]').evaluate((e) => {
+        let s = e.parentElement;
+        while (s && getComputedStyle(s, '::before').width !== '36px') s = s.parentElement;
+        if (!s) return null;
+        const c = getComputedStyle(s);
+        return { edge: c.borderTopWidth, edgeColor: c.borderTopColor, handle: getComputedStyle(s, '::before').height, slide: c.transitionDuration, radius: c.borderTopLeftRadius };
+      });
+      assert.ok(sheet, 'the place is drawn in a sheet with a handle');
+      assert.equal(sheet.edge, '1px', `a sheet's top edge: ${JSON.stringify(sheet)}`);
+      assert.equal(sheet.handle, '5px', 'its handle');
+      assert.equal(sheet.slide, motion === 'reduce' ? '0s' : '0.24s', `it slides up with motion, not under reduced motion (${motion}): ${JSON.stringify(sheet)}`);
+      if (motion === 'reduce') continue;
+      // P40: White pressed at the foot of the screen; the list above it grows; White still on screen.
+      const white = page.getByRole('button', { name: new RegExp(`^White on `) }).first();
+      await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      const rowsBefore = await page.locator('[data-look]').count();
+      await white.click();
+      await within(page, 'the list has the look White put on', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rowsBefore, { timeout: 0 }));
+      // The keeping's own end (app/keepInView.ts marks the button while it keeps it in view, a second after the row
+      // arrives): read before it, a correction still to come would be read as a failure (review 2, R2-M1).
+      await within(page, "White's keeping ended", page.waitForFunction(() => { const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? '')); return !!w && !w.hasAttribute('data-keeping'); }, null, { timeout: 0 }));
+      const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); const tabs = document.querySelector('nav[data-tabs]')?.getBoundingClientRect().top ?? innerHeight; return { top: Math.round(r.top), bottom: Math.round(r.bottom), above: Math.round(tabs) }; });
+      assert.ok(after.top >= 0 && after.bottom <= after.above, `White still on screen, above the tabs, once the list has its look: ${JSON.stringify(after)}`);
+      // P7: a look's list of places, scrolled to its end: its top still on screen.
+      await open(`/v2/look/${encodeURIComponent(looksOn[0].id)}/place`);
+      const top = await page.evaluate(() => {
+        const box = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
+        for (const e of [document.scrollingElement, ...document.querySelectorAll('*')]) if (e && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
+        const sticky = [...document.querySelectorAll('*')].find((e) => getComputedStyle(e).position === 'sticky' && e.querySelector('button'));
+        const close = sticky?.querySelector('button');
+        const title = sticky?.querySelector('h1, h2, [data-heading]');
+        return { sticky: box(sticky), close: box(close), title: box(title), form: sticky?.textContent.trim().slice(0, 80) ?? null, vh: innerHeight };
+      });
+      assert.ok(top.sticky && top.close && top.title, `the list's top, its Close and its title: ${JSON.stringify(top)}`);
+      for (const k of ['sticky', 'close', 'title']) assert.ok(top[k].top >= 0 && top[k].bottom <= top.vh, `scrolled to its end, the list's ${k} is on screen: ${JSON.stringify(top)}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+// FX1b, WS47, WS48 and WS22 (the council's Workshop review): the row that hides owner tools says where This phone
+// is, truly (at the top of Tonight, where its header draws it); one tap lands on Tonight, which says what happened and
+// where to bring them back, with an Undo that does; and at a desk /device says the setting is a phone's.
+test("hiding owner tools says where This phone is, says it on Tonight with an Undo; at a desk /device says it is a phone's", { skip, timeout: 2 * 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, gs.url + '/v2/workshop?tools=on', { waitUntil: 'load' });
+    const row = page.getByRole('button', { name: /^Hide owner tools on this phone/ });
+    await within(page, 'the Workshop on the phone, its row', row.waitFor({ timeout: 0 }));
+    assert.match(await row.innerText(), /This phone, at the top of Tonight, brings the Workshop back/, 'the row says where This phone is');
+    await row.click();
+    const notice = page.getByText(/^Owner tools are hidden on this phone\. This phone, at the top of Tonight, brings them back\.$/);
+    await within(page, 'Tonight, saying what happened', notice.waitFor({ timeout: 0 }));
+    assert.equal(await page.getByRole('link', { name: 'Workshop' }).count(), 0, 'the Workshop tab hidden');
+    // This phone is where the sentences say: in Tonight's header, above the picture of the house.
+    const where = await page.evaluate(() => {
+      const link = [...document.querySelectorAll('header a')].find((a) => a.textContent.trim() === 'This phone');
+      const house = document.querySelector('section[data-house]');
+      return link && house ? { link: Math.round(link.getBoundingClientRect().bottom), house: Math.round(house.getBoundingClientRect().top) } : null;
+    });
+    assert.ok(where && where.link <= where.house, `This phone at the top of Tonight: ${JSON.stringify(where)}`);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await within(page, 'the Workshop tab back', page.getByRole('link', { name: 'Workshop' }).waitFor({ timeout: 0 }));
+    assert.equal(await notice.count(), 0, 'the notice gone once undone');
+  } finally {
+    await ctx.close();
+  }
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await desk.newPage();
+    await goto(page, gs.url + '/v2/device', { waitUntil: 'load' });
+    const says = page.getByText(/^Owner tools are a setting of a phone/);
+    await within(page, '/device at a desk says the setting is a phone\'s', says.waitFor({ timeout: 0 }));
+    assert.equal(await page.getByText(/not built at the desk yet/).count(), 0, 'no promise of a desk setting');
+  } finally {
+    await desk.close();
+  }
+});
+
+// FX1b review 2, R2-S1: the person first. The reviewer's schedule, forced: what the server sends the page held (the
+// prefix proxy's hold, so the quick light's own request is answered but the state with its new row waits); White
+// tapped; a finger put down and the page scrolled with it, the finger still down; then the held state let through, so
+// the row arrives. The keeping gave way at the touch: it never keeps, and the page is not scrolled to bring White into view.
+test('a quick light pressed, then the page touched before its row arrives: the page stays where the person put it', { skip, timeout: 2 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const site = await get('/api/ui/v1/site');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.name.length - b.name.length)[1];
+  const px = await proxy(gs.url, '/prefix');
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await goto(page, `${px.url}/prefix/v2/place/${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
+    await within(page, 'the place, live', page.waitForFunction(() => window.glowstack?.ready() && window.glowstack.stamp() !== null, null, { timeout: 0 }));
+    const white = page.getByRole('button', { name: /^White on / }).first();
+    await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+    const rows = await page.locator('[data-look]').count();
+    const answered = page.waitForResponse((r) => r.url().endsWith('/do/quick_light'), { timeout: 0 });
+    px.hold(); // what the server sends the page waits from here: the new row with it
+    await white.tap();
+    await within(page, 'the quick light answered', answered);
+    // A finger down, the page scrolled up with it, the finger kept down.
+    const cdp = await ctx.newCDPSession(page);
+    const box = await page.evaluate(() => ({ x: Math.round(innerWidth / 2), y: Math.round(innerHeight * 0.4) }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x, y: box.y + i * 30 }] });
+    // Where White is on screen as the finger left the page, and every state its keeping takes from here: the row
+    // arrives above what is on screen, so the browser's scroll anchoring moves scrollY by the row's height to keep
+    // what is shown still (that is the person's view kept, not the keeping): what is read is where White is shown.
+    const put = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
+      window.__keepingStates = [w.getAttribute('data-keeping')];
+      new MutationObserver(() => window.__keepingStates.push(w.getAttribute('data-keeping'))).observe(w, { attributes: true, attributeFilter: ['data-keeping'] });
+      return Math.round(w.getBoundingClientRect().top);
+    });
+    px.unhold(); // the row arrives
+    await within(page, 'the row arrived', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rows, { timeout: 0 }));
+    // As long as a keeping would have kept it: the settle a keeping waits (its mark gone, then frames held still).
+    await within(page, 'no keeping, and the page held still', page.waitForFunction(() => new Promise((ok) => {
+      const w = [...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? ''));
+      const at = () => Math.round(w.getBoundingClientRect().top);
+      let last = at(), still = 0, frames = 0;
+      const f = () => {
+        still = at() === last && !w?.hasAttribute('data-keeping') ? still + 1 : 0;
+        last = at();
+        if (still >= 30) ok(true);
+        else if (++frames > 300) ok(false);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    }), null, { timeout: 0 }));
+    const after = await page.evaluate(() => ({ top: Math.round([...document.querySelectorAll('button')].find((b) => /^White on /.test(b.getAttribute('aria-label') ?? '')).getBoundingClientRect().top), states: window.__keepingStates }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok(!after.states.includes('keeping'), `the keeping gave way at the touch and never kept: ${JSON.stringify(after.states)}`);
+    // The row lays itself out above White, so White may go further down the page (that is layout, not the page taken);
+    // what the person must never see is the page scrolled to bring White up into view (the reviewer's 610 to 969).
+    assert.ok(after.top >= put - 2, `the page not scrolled to bring White into view: it was at ${put} as the finger left it, now ${after.top}`);
+  } finally {
+    await ctx.close();
+    await px.close();
+  }
 });

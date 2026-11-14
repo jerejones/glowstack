@@ -121,6 +121,8 @@ const ON_PHONE = new Set(['place', 'light', 'house-places', 'dimmers', 'why-look
 
 /** notAtDesk is what a page whose desk view a later package builds says at a desk: its name, that, where it is now if anywhere, and the way back to the studio. */
 export function notAtDesk(title: string, route: string): Message {
+  // This phone's settings are a phone's: at a desk the address says so, never that a desk setting is to come (WS22).
+  if (route === 'device') return { title, line: WORDS.deviceAtDesk, to: '', action: WORDS.backToStudio };
   return { title, line: ON_PHONE.has(route) ? WORDS.notAtDeskOnPhone : WORDS.notAtDesk, to: '', action: WORDS.backToStudio };
 }
 
