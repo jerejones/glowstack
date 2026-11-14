@@ -14,7 +14,7 @@
 // Alt for a tenth: show/drags.ts, nudge), so a cue, a handle, an act and
 // the playhead step by the same key the table gives them.
 
-import { useEffect, useRef, useLayoutEffect } from 'react';
+import { useEffect, useRef, useLayoutEffect, type RefObject } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../studio/keys.ts';
 import { factsOf } from '../studio/useKeys.ts';
 import { escapePress } from '../kit/press.ts';
@@ -43,7 +43,7 @@ function keyOf(e: KeyboardEvent): Key | null {
 }
 
 /** useShowKeys installs the dispatcher while the editor is on screen; context is asked at each key (it reads where the keyboard is). */
-export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void {
+export function useShowKeys(context: () => ShowContext, doers: ShowDoers, save: RefObject<(() => void) | null> | null = null): void {
   const ctx = useRef(context);
   useLayoutEffect(() => {
     ctx.current = context;
@@ -59,6 +59,14 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void 
     // record of its own.
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
+      // Ctrl S (Cmd S) saves, from anywhere in the editor (FX4, T21): no text field here has a use of its own for it,
+      // and the browser's own save of the page is never what is meant here.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        e.stopPropagation();
+        save?.current?.();
+        return;
+      }
       const key = keyOf(e);
       if (!key) return;
       // Escape's first rule (kit/press.ts, escapePress): a drag in progress ends, and this Escape does nothing else.

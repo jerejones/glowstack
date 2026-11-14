@@ -430,6 +430,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // gone down on an earlier render), so what it keeps is what the person sees.
   const unsettled = useEditsUnsettled();
   const editorRef = useRef<HTMLDivElement>(null);
+  // Ctrl S (Cmd S) presses the foot's Save (FX4, T21), from anywhere in the editor.
+  const saveKey = useRef<(() => void) | null>(null);
   const shownRef = useRef({ changed, root });
   useLayoutEffect(() => {
     shownRef.current = { changed, root };
@@ -494,6 +496,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
       },
       open: () => chosenCue && open(chosenCue),
     },
+    saveKey,
   );
 
   const status = draft.unsaved ? W.notSaved : draft.source === 'new' ? null : W.saved;
@@ -589,7 +592,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
               ) : (
                 <ShowPanel draft={draft} reason={reason} save={save} discard={() => presses.discard(draft.version)} />
               )}
-              <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} />
+              <Foot gate={gate} rootId={rootId} rootName={root?.name ?? names(rootId)} saved={root?.saved?.version ?? null} inside={steps.length > 0} live={live} save={save} fresh={root?.source === 'new'} saveRef={saveKey} />
             </div>
           )}
         </aside>

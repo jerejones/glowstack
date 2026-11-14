@@ -180,3 +180,10 @@
 .putSaid:empty {
   display: none;
 }
+
+/* Save, at the top of the fixed foot (FX4, T4): its Try again beside it when a save did not go through. */
+.saveRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}

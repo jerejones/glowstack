@@ -57,7 +57,8 @@ export const SHOW_WORDS = {
   saveFirst: 'Save it first: the house plays the show as saved.',
   saveFirstNamed: (names: string) => `Save ${names} first: the house plays the show as saved.`,
   movedFirst: 'It was saved elsewhere since these pictures drew it. Look at it again before putting it on.',
-  saves: (names: string) => `Saves ${names}`,
+  /** Save's button is a command (FX4, T38): "Save Harvest", "Save Harvest and Ember". */
+  saves: (names: string) => `Save ${names}`,
   discard: (name: string) => `Throw away the changes to ${name}`,
   inShows: (n: number, looks: boolean) => (n === 0 ? (looks ? 'in Looks' : '') : `in ${n} ${n === 1 ? 'show' : 'shows'}${looks ? ', and in Looks' : ''}`),
   aroundTitle: 'The show around',
@@ -68,9 +69,14 @@ export const SHOW_WORDS = {
   nameBlank: 'A name needs at least one letter.',
   /** Save waits for this screen's own last change (review 2, M1). */
   waitToSave: 'Your last change is still on its way. Save when it has arrived.',
-  newFirst: 'Save it first, with a name: the house plays only a saved show.',
+  newFirst: 'Save it first: the house plays only a saved show.',
   save: 'Save',
   saveNew: 'Save as a new show',
+  /** The quiet way to keep a saved show as a new one: it asks for the new name then (T5). */
+  saveNewAsk: 'Save as a new show…',
+  /** A save that did not go through (T36). */
+  saveFailed: 'The save didn\u2019t go through. Your changes are still here, not saved.',
+  tryAgain: 'Try again',
   saved: 'Saved',
   notSaved: 'Changes not saved',
   changedElsewhere: 'Saved by another screen since this one opened it',

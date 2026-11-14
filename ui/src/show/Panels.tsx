@@ -13,7 +13,7 @@
 // See-through are the list's ("Mixes with it", "Off"), never "On" as
 // d-show draws (M2 review 2, note 4).
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { ShowView, ShowViewAct, ShowViewCue, Site } from '../api/types.gen.ts';
 import { Button } from '../kit/Button.tsx';
 import { Choice } from '../kit/Choice.tsx';
@@ -366,6 +366,7 @@ export interface SaveProps {
 /** The show's own settings, with nothing chosen: its name, what it does at its end, its speed, Save, and throwing its changes away. */
 export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; reason: string | null; save: SaveProps; discard: () => Promise<Outcome> }) {
   const [asNew, setAsNew] = useState('');
+  const [asking, setAsking] = useState(false);
   // Save as a new show pressed with no name: said under it, until a name is typed.
   const [nameless, setNameless] = useState(false);
   useEffect(() => {
@@ -382,7 +383,10 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
     setBusy(true);
     void save.run(n).then((o) => {
       setBusy(false);
-      if (o.kind === 'done') setAsNew('');
+      if (o.kind === 'done') {
+        setAsNew('');
+        setAsking(false);
+      }
       setWaited(o.kind === 'refused' && o.code === 'wait' ? { on: n ? 'new' : 'save', text: o.text } : null);
     });
   };
@@ -436,25 +440,28 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
           />
         </div>
         <div className={styles.actions}>
-          {/* Save while something of the opened show's closure is changed; else the status says it is saved. */}
-          {!fresh && !draft.gone && save.words && (
-            <Button tone="gray" size="md" icon="save" busy={busy} disabled={saveOff} error={waited?.on === 'save' ? waited.text : null} onPress={() => press()}>
-              {save.words}
+          {/* Save is in the foot, whatever is chosen (FX4, T4). A second name is asked for only to keep a saved show as a
+              new one, when that is chosen (T5); a new show has one name, its own. */}
+          {!fresh && !draft.gone && (asking ? (
+            <form
+              className={styles.saveNew}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (asNew.trim()) press(asNew.trim());
+              }}
+            >
+              <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
+              <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
+                {W.saveNew}
+              </Button>
+            </form>
+          ) : (
+            <Button tone="quiet" size="md" icon="plus" disabled={saveOff} reasonElsewhere onPress={() => setAsking(true)}>
+              {W.saveNewAsk}
             </Button>
-          )}
-          <form
-            className={styles.saveNew}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (asNew.trim()) press(asNew.trim());
-            }}
-          >
-            <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} reasonElsewhere={!!save.held && (!!save.heldElsewhere || (!fresh && !draft.gone && !!save.words))} error={nameless ? W.giveName : waited?.on === 'new' ? waited.text : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
-              {W.saveNew}
-            </Button>
-          </form>
-          {draft.draft && (
+          ))}
+          {/* Only when there are changes to throw away (T26). */}
+          {draft.draft && draft.unsaved && (
             <Button tone="quiet" size="md" icon="x" disabled={reason} onPress={() => void discard()}>
               {W.discard(draft.name)}
             </Button>
@@ -474,7 +481,19 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
  * why: which shows to save first. A refusal that comes anyway (changed,
  * unsaved, not_found) is said under it.
  */
-export function Foot({ gate, rootId, rootName, saved, inside, live }: { gate: PutOnGate; rootId: string; rootName: string; saved: string | null; inside: boolean; live: string | null }) {
+export function Foot({ gate, rootId, rootName, saved, inside, live, save, fresh, saveRef }: {
+  gate: PutOnGate;
+  rootId: string;
+  rootName: string;
+  saved: string | null;
+  inside: boolean;
+  live: string | null;
+  save: SaveProps;
+  /** The opened show is new: Save keeps it under its one name (T5). */
+  fresh: boolean;
+  /** Ctrl S presses this Save (T21). */
+  saveRef: RefObject<(() => void) | null>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A press answered done: said in the status region, with the place the house shows, while it is on.
@@ -488,8 +507,42 @@ export function Foot({ gate, rootId, rootName, saved, inside, live }: { gate: Pu
   // The show the editor was opened for (its subject, `root`): what Put on puts on, at the saved version the gate gives.
   const root = useRootPresses();
   const [taking, setTaking] = useState(false);
+  // Save, in the fixed foot above Put on whatever is chosen (FX4, T4): the most prominent control while there is
+  // something to keep, never in the warm tone of what reaches the house.
+  const [saving, setSaving] = useState(false);
+  const [saveSaid, setSaveSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!save.held) setSaveSaid((w) => (w === W.waitToSave ? null : w));
+  }, [save.held]);
+  const pressSave = () => {
+    if (saving || !save.words) return;
+    setSaving(true);
+    setSaveSaid(null);
+    void save.run(fresh ? rootName : undefined).then((o) => {
+      setSaving(false);
+      if (o.kind === 'done') return;
+      // A press that must still wait says why; a save that did not go through says the changes are still here (T36).
+      setSaveSaid(o.kind === 'refused' && o.code === 'wait' ? o.text : o.kind === 'refused' ? (o.fix ? `${o.text} ${o.fix}` : o.text) : W.saveFailed);
+    });
+  };
+  useLayoutEffect(() => {
+    saveRef.current = pressSave;
+  });
+  const failed = saveSaid !== null && saveSaid !== W.waitToSave && saveSaid !== save.held;
   return (
     <div className={styles.foot} data-put-show>
+      {save.words && (
+        <div className={styles.saveRow} data-save data-waited={(saveSaid !== null && saveSaid === save.held) || undefined}>
+          <Button tone="gray" size="md" icon="check" block busy={saving} disabled={live ?? save.held} error={saveSaid} onPress={pressSave}>
+            {fresh ? W.saves(rootName) : save.words}
+          </Button>
+          {failed && (
+            <Button tone="quiet" size="sm" onPress={pressSave}>
+              {W.tryAgain}
+            </Button>
+          )}
+        </div>
+      )}
       {inside && <p className={cx(text.m, styles.putsOn)}>{W.putsOn(rootName)}</p>}
       {words.line && (
         <div className={styles.onHouse} data-on-house>

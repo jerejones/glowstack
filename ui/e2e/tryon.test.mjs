@@ -4071,18 +4071,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         await held.arrived;
         await page.keyboard.press('Escape'); // back out to the show around
         await within(page, 'backed out to the show around', page.waitForURL((u) => u.pathname.endsWith('/shows/night-market') && !u.searchParams.get('in'), { timeout: 0 }));
-        const outerSave = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+        const outerSave = page.locator('[data-save] button', { hasText: /^Save / });
         await within(page, 'the show around\'s Save', outerSave.waitFor({ timeout: 0 }));
         assert.ok(await outerSave.isDisabled(), 'the show around\'s Save waits for the step left inside');
         assert.match(await page.locator('[data-panel=show]').innerText(), /Your last change is still on its way/);
         await held.release();
       }, { live: true });
-      await within(page, 'the show around\'s Save, the step answered', page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
+      await within(page, 'the show around\'s Save, the step answered', page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
       // Review 2, M1: Save never gets ahead of this screen's own last change. The outer cue's step is held unanswered
       // (the server has it; its answer has not come): Save and Save as wait, saying why, and the form's Enter sends
       // nothing; once it is answered, Save keeps the step with the rest.
       const outerAt = (await view('night-market')).cues.find((c) => c.key === outerKey).at;
-      const saveBtn = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+      const saveBtn = page.locator('[data-save] button', { hasText: /^Save / });
       // From the press to the release with the page's clock stopped, so the step stays unanswered however long the
       // read takes (the harness's rule for a held answer).
       await paused(page, async () => {
@@ -4094,20 +4094,18 @@ describe('the try-on', { concurrency: 16 }, () => {
         await saveBtn.waitFor();
         from = sent.length;
         assert.ok(await saveBtn.isDisabled(), 'Save waits while the step is unanswered');
-        assert.ok(await page.getByRole('button', { name: 'Save as a new show' }).isDisabled(), 'and Save as a new show');
+        assert.ok(await page.getByRole('button', { name: 'Save as a new show…' }).isDisabled(), 'and Save as a new show');
         assert.equal((await page.locator('[data-panel=show]').innerText()).match(/Your last change is still on its way/g)?.length, 1, 'said once, why');
-        await page.getByLabel('The new show’s name').fill('Ahead of its step');
-        await page.getByLabel('The new show’s name').press('Enter');
-        // The press found the step still on its way, and said so under the button pressed.
-        await page.waitForFunction(() => (document.querySelector('[data-panel=show]')?.textContent?.match(/Your last change is still on its way/g)?.length ?? 0) >= 2, null, { timeout: 5000 });
+        await page.keyboard.press('Control+s'); // Ctrl S presses Save (FX4, T21): it must wait too
+        // The press found the step still on its way (the foot marks a press that had to wait).
+        await within(page, 'Ctrl S\'s press waiting', page.waitForSelector('[data-save][data-waited]', { timeout: 0 }));
         assert.deepEqual(names(from), [], 'nothing saved while the step is on its way');
-        await page.getByLabel('The new show’s name').fill('');
         await step.release();
       }, { live: true });
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 });
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 });
       assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits while shows have changes');
       from = sent.length;
-      assert.match(await saveBtn.innerText(), /^Saves Night market and /);
+      assert.match(await saveBtn.innerText(), /^Save Night market and /);
       await saveBtn.click();
       // The two shows of this closure kept; almanac's copy, changed above and outside it, is left as it was.
       await page.waitForFunction((ids) => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => ids.includes(x.show) && x.unsaved), ['night-market', innerId]);
@@ -4131,7 +4129,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         const slider = page.locator('[data-cue-settings] input[type=range]').first();
         await within(page, 'the lanterns cue\'s first slider', slider.waitFor({ timeout: 0 }));
         const key = await lanterns.getAttribute('data-cue');
-        const saveBtn = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+        const saveBtn = page.locator('[data-save] button', { hasText: /^Save / });
         from = sent.length;
         await paused(page, async () => {
           const first = await commandAnswer(page, 'show.cue.change', { hold: true });
@@ -4143,14 +4141,12 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'the show\'s own panel', saveBtn.waitFor({ timeout: 0 }));
           assert.ok(await saveBtn.isDisabled(), 'Save waits for the settings of a cue let go');
           assert.match(await page.locator('[data-panel=show]').innerText(), /Your last change is still on its way/);
-          await page.getByLabel('The new show’s name').fill('Ahead of its settings');
-          await page.getByLabel('The new show’s name').press('Enter');
-          await within(page, 'the press saying it waits', page.waitForFunction(() => (document.querySelector('[data-panel=show]')?.textContent?.match(/Your last change is still on its way/g)?.length ?? 0) >= 2, null, { timeout: 0 }));
+          await page.keyboard.press('Control+s'); // Ctrl S presses Save (FX4, T21): it must wait too
+          await within(page, 'Ctrl S\'s press waiting', page.waitForSelector('[data-save][data-waited]', { timeout: 0 }));
           assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'nothing saved while the settings are on their way');
-          await page.getByLabel('The new show’s name').fill('');
-          await first.release();
+            await first.release();
         }, { live: true });
-        await within(page, 'both changes sent and answered', page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
+        await within(page, 'both changes sent and answered', page.waitForFunction(() => [...document.querySelectorAll('[data-save] button')].find((b) => /^Save /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
         const changes = sent.slice(from).filter((c) => c.name === 'show.cue.change');
         assert.equal(changes.length, 2, 'the two steps');
         const [k, second] = Object.entries(changes[1].body.settings)[0];
@@ -4166,7 +4162,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/shows/${innerId}?in=no-such-show:c1`);
       await within(page, 'the foot saying the show opened is gone', page.locator('[data-put-show]', { hasText: /no-such-show, the show you opened, is not in the library any more/ }).waitFor({ timeout: 0 }));
       assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits');
-      assert.ok(await page.getByRole('button', { name: 'Save as a new show' }).isDisabled(), 'Save as waits');
+      assert.ok(await page.getByRole('button', { name: 'Save as a new show…' }).isDisabled(), 'Save as waits');
       assert.equal((await page.locator('[data-show-editor]').innerText()).match(/is not in the library any more/g)?.length, 1, 'said once');
       assert.deepEqual(names(from), [], 'nothing sent');
 
@@ -4192,8 +4188,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false);
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.keyboard.press('Escape'); // the newest cue is chosen: Escape lets it go, and the panel is the show's own
-      await page.getByLabel('The new show’s name').fill('Lantern trial');
-      await page.getByRole('button', { name: 'Save as a new show' }).click();
+      // FX4, T5: a new show has one name; the foot's Save keeps it under that name.
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Lantern trial');
+      await page.keyboard.press('Tab');
+      await within(page, 'the foot\'s Save, named for the show', page.locator('[data-save] button', { hasText: 'Save Lantern trial' }).waitFor({ timeout: 0 }));
+      await page.locator('[data-save] button', { hasText: 'Save Lantern trial' }).click();
       await page.waitForURL(/\/shows\/lantern-trial$/);
       await page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'lantern-trial'));
       await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
@@ -4237,8 +4236,11 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => window.glowstack.mine()?.editing?.shows?.find((x) => x.show === ':new')?.cues.length === 1);
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.keyboard.press('Escape');
-      await page.getByLabel('The new show’s name').fill('New');
-      await page.getByRole('button', { name: 'Save as a new show' }).click();
+      // FX4, T5: a new show has one name; the foot's Save keeps it under that name.
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('New');
+      await page.keyboard.press('Tab');
+      await within(page, 'the foot\'s Save, named for the show', page.locator('[data-save] button', { hasText: 'Save New' }).waitFor({ timeout: 0 }));
+      await page.locator('[data-save] button', { hasText: 'Save New' }).click();
       await page.waitForURL(/\/shows\/new$/);
       await page.waitForFunction(() => window.glowstack.shows()?.shows?.some((x) => x.show === 'new' && x.name === 'New'));
       const saved = await page.evaluate(() => window.glowstack.shows().shows.find((x) => x.show === 'new'));
