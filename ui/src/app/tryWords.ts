@@ -11,6 +11,20 @@
 import { WORDS as SHARED } from '../words.ts';
 import { joinNames } from '../app/placeLine.ts';
 
+/**
+ * seedAskWords is what a link to try a look says when a try-on with work in
+ * it is open (FX1, D3): "This link asks for Ember glow on Porch. You are
+ * trying on Tide breath, shown below.", and its two ways on.
+ */
+export function seedAskWords(look: string, place: string | null, trying: readonly string[]): { line: string; add: string; keep: string } {
+  const asked = place ? `${look} on ${place}` : look;
+  return {
+    line: `This link asks for ${asked}. You are trying on ${joinNames(trying)}, shown below.`,
+    add: `Try ${look} with ${trying.length === 1 ? 'it' : 'them'}`,
+    keep: trying.length === 1 ? 'Keep it as it is' : 'Keep them as they are',
+  };
+}
+
 export const WORDS = {
   ...SHARED,
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",

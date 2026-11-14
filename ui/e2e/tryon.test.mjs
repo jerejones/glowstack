@@ -2433,6 +2433,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(changes.at(-1) < 0.35, `the first finger's own end went last: ${JSON.stringify(changes)}`);
       assert.ok(changes.every((v) => v < 0.85), `nothing of the second finger: ${JSON.stringify(changes)}`);
 
+      // A link to try another look while this try-on has work in it (FX1, D3): the screen says what the link asks
+      // for and that what it shows is the try-on already open, and Keep leaves it as it is. The rule's cases are
+      // seedRule.test.ts's; this is the screen wiring it. One page load.
+      await goto(page, `${gs.url}/v2/try?look=hearth-glow&on=porch`);
+      const asks = page.getByRole('status').filter({ hasText: 'This link asks for Hearth glow on Porch. You are trying on Signal amber, shown below.' });
+      await asks.waitFor();
+      assert.equal(await page.locator('[data-part="look"][data-look="signal-amber"]').count(), 1, 'the try-on open is what is shown');
+      await asks.getByRole('button', { name: 'Keep it as it is' }).click();
+      await page.waitForURL(/\/v2\/try$/);
+      assert.equal(await asks.count(), 0, 'kept: the question is gone with the link');
+
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
       // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is
       // compared with a clock, and no two answers are: each Until then is the server's next 23:30 as it answers, which
