@@ -501,7 +501,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
 
         // Measure all again on that strip: its corners in turn, and when the last is confirmed the pass is saved and the
         // phone is back on progress by strip (review 2, S2: the return the finished pass hands back).
-        await phone.page.locator(`[data-strip="${measured.run}"]`).click();
+        const row = phone.page.locator(`[data-strip="${measured.run}"]`);
+        if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click(); // the session's strip opens already
         await phone.page.getByRole('button', { name: /^Measure all \d+ again/ }).click();
         await within(phone.page, 'the pass\'s first corner', phone.page.locator('[data-calibrate="corner"]').waitFor());
         for (let i = 0; i < measured.total; i++) {
