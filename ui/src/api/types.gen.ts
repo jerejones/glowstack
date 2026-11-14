@@ -233,6 +233,7 @@ export interface TravelSave {
   def: Record<string, unknown> | null;
   version?: string;
   item?: string;
+  expect?: string;
 }
 
 export interface TravelRename {
@@ -253,6 +254,12 @@ export interface TravelDuplicate {
 export interface TravelMove {
   travel: string;
   before: string;
+}
+
+export interface TravelPath {
+  pieces: TravelPiece[] | null;
+  gaps: TravelGap[] | null;
+  gen: number;
 }
 
 export interface TryOnLookSet {
@@ -779,6 +786,19 @@ export interface WhyStep {
   text: string;
   lights: number;
   fix: WhyFix | null;
+}
+
+export interface TravelPiece {
+  strip: number;
+  from: Point;
+  to: Point;
+  rises: boolean;
+}
+
+export interface TravelGap {
+  from: Point;
+  to: Point;
+  length: number;
 }
 
 export interface TimedLookDraft {
@@ -1581,6 +1601,7 @@ export interface TryOnLook {
   place: Where;
   settings: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
+  travel?: string;
   pitch: number;
   see_through: SeeThrough | null;
   brightness: number;

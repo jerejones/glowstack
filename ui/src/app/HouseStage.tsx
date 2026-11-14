@@ -144,6 +144,15 @@ function Fallback({ why, site }: { why: string; site: Site | null }) {
 export interface StageAPI {
   /** The strip and light at a point in the window, or null. */
   pickAt(clientX: number, clientY: number): Picked | null;
+  /** Where points (meters, Z up) are on the canvas, in CSS pixels from its top left; and back, onto a height (the travel handles, D6). */
+  project(p: readonly [number, number, number]): { x: number; y: number; visible: boolean };
+  unproject(x: number, y: number, onto: number): [number, number, number] | null;
+  /** The geometry of the site shown, or null before one is. */
+  geometry(): Geometry | null;
+  /** Told when what is drawn moves on the canvas: the camera turned, the canvas resized, another site shown. Returns its own stop. */
+  onMove(fn: () => void): () => void;
+  /** Told each tap on a light of the picture (not a hold, not a drag that turned it). Returns its own stop. */
+  onTap(fn: (strip: number | null) => void): () => void;
   /** Where each strip drawn is on the canvas now (its middle light), for walking the strips from the keyboard (D5). */
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
   /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
@@ -212,9 +221,11 @@ export interface HouseStageProps {
   keyBelow?: boolean;
   /** At the key line's start, before Reset view (the studio's hold chip). */
   keyStart?: ReactNode;
+  /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
+  onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, onOverlay }: HouseStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
@@ -262,6 +273,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
         sceneKind.current = r.scene;
         middles.current = middlesOf(r.geometry);
         geometry.current = r.geometry;
+        for (const fn of [...moveFns.current]) fn();
       },
       release: (r) => houseRef.current?.release(r.prepared),
     },
@@ -270,6 +282,8 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   // The overlay is drawn again when the camera moves (a count, so React redraws it).
   const [cameraTick, setCameraTick] = useState(0);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
+  // Who the travel handles' StageAPI tells when the picture moves (it reads the geometry shown, above).
+  const moveFns = useRef(new Set<() => void>());
   const link = useLink();
   const strips = useTopic('strips');
   const gen = useSyncExternalStore(store.subscribe, () => store.getSnapshot().gen);
@@ -343,6 +357,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
         h.on('camera', (e) => {
           setMoved(e.moved);
           setCameraTick((n) => n + 1);
+          for (const fn of [...moveFns.current]) fn();
         }),
       );
       offs.push(h.on('key', (k) => setKey(k)));
@@ -352,6 +367,19 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
           const r = canvas.getBoundingClientRect();
           return h.pick(x - r.left, y - r.top);
         },
+        project: (p) => h.project([[p[0], p[1], p[2]]])[0] ?? { x: NaN, y: NaN, visible: false },
+        unproject: (x, y, onto) => {
+          const v = h.unproject(x, y, onto);
+          return v ? [v[0], v[1], v[2]] : null;
+        },
+        geometry: () => geometry.current,
+        onMove: (fn) => {
+          moveFns.current.add(fn);
+          return () => moveFns.current.delete(fn);
+        },
+        onTap: (fn) => h.on('pick', (e) => {
+          if (!e.hold) fn(e.strip);
+        }),
         stripPoints: () => {
           const m = middles.current;
           const pts = h.project(m.map((x) => x.at));
@@ -410,7 +438,10 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
         off();
       });
       offs.push(onReducedMotion((on) => h.setReducedMotion(on)));
-      const ro = new ResizeObserver(() => h.resize());
+      const ro = new ResizeObserver(() => {
+        h.resize();
+        for (const fn of [...moveFns.current]) fn();
+      });
       ro.observe(canvas);
       offs.push(() => ro.disconnect());
       setRenderer({ kind: 'ready', house: h });
@@ -545,7 +576,13 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
 
   const stage = (
     <div className={styles.stage} hidden={view.kind === 'fallback'}>
-      <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+      {/* The canvas in a box of its own, so what a screen draws over the picture (onOverlay) sits beside a box with no
+          words and no control: words and grips on a picture are the design, not two siblings colliding. */}
+      <div className={styles.picture}>
+        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+      </div>
+      {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
+      {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
       {view.kind === 'loading' && (
         <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
           <HouseOutline />

@@ -41,7 +41,7 @@ const { provideCommands } = await import('../api/client.ts');
 const { store } = await import('../api/store.ts');
 const { frozen, forget, putOn, putting, refusedText, shownTryOn } = await import('./putting.ts');
 const { changeTryOn, lockedFor, raise } = await import('./lock.ts');
-const { clearEdits, editOf, putOnHeld, refuse, track } = await import('./edits.ts');
+const { clearEdits, editOf, putOnHeld, refuse, saveTravelHeld, track } = await import('./edits.ts');
 const { WORDS } = await import('../words.ts');
 const { WORDS: TRY } = await import('./tryWords.ts');
 
@@ -284,6 +284,13 @@ test('the raise sends what its button names: each dimmer at 0% set to the level 
   sent.at(-1)!.answer(done(v));
   await tick();
   clearEdits();
+});
+
+test('Save this travel waits while a change is unanswered, a released value still waits in the sender, or the try-on is locked (D6, review 3, M2)', () => {
+  assert.equal(saveTravelHeld({ pending: false }, true, null), null, 'nothing unsettled and the sender idle: it may be pressed');
+  assert.equal(saveTravelHeld({ pending: true }, true, null), TRY.waitForChange, 'a change on its way');
+  assert.equal(saveTravelHeld({ pending: false }, false, null), TRY.waitForChange, 'a released value waits in the sender, not yet sent');
+  assert.equal(saveTravelHeld({ pending: true }, false, TRY.waitForIt), TRY.waitForIt, 'locked: the lock says why');
 });
 
 test('Put on waits while a change to the sentence is unsettled or the sentence is locked; never while it is busy itself', () => {

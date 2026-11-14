@@ -97,6 +97,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [barBusy, setBarBusy] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
   const stage = useRef<StageAPI | null>(null);
+  // The house's overlay and what the picture can be asked, for the panel's travel handles (D6): state, so the panel draws them once there is a picture.
+  const [overlay, setOverlay] = useState<HTMLElement | null>(null);
+  const [stageApi, setStageApi] = useState<StageAPI | null>(null);
   const putOnRef = useRef<HTMLButtonElement>(null);
   const wantPutOn = useRef(false);
 
@@ -481,7 +484,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
             onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
             onReady={(api) => {
               stage.current = api;
+              setStageApi(api);
             }}
+            onOverlay={setOverlay}
           />
           {seed.ask && (
             <div className={styles.startError}>
@@ -499,10 +504,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open}>
+            {/* Hidden, the panel draws nothing on the house: its handles unmount, ending any press on them (review 3, N3). */}
             {/* One subject per panel (decision 31): the look's id for a look on the house and for its edit alike, a new
                 look's item otherwise (the bar's leftover too); another subject is another panel, with its own sender. */}
             <Subject {...panelSubject(subject)}>
-              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} />
+              <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate('')} putOnRef={putOnRef} house={{ el: bar.open ? null : overlay, stage: stageApi }} />
             </Subject>
           </div>
         )}
