@@ -2816,23 +2816,25 @@ type ShowViewAct struct {
 // the show's end). Light is its own light, for the timeline: colors from
 // its pattern's picture, left to right.
 type ShowViewCue struct {
-	Key       string         `json:"key"`
-	Name      string         `json:"name"`
-	Pattern   string         `json:"pattern"`
-	IsShow    bool           `json:"is_show"`
-	At        float64        `json:"at"`
-	For       float64        `json:"for"`
-	End       float64        `json:"end"`
-	FadeIn    float64        `json:"fade_in"`
-	FadeOut   float64        `json:"fade_out"`
-	Place     string         `json:"place"`
-	PlaceName string         `json:"place_name"`
-	Travel    string         `json:"travel"`
-	Blend     string         `json:"blend"`
-	Opacity   float64        `json:"opacity"`
-	Reverse   bool           `json:"reverse"`
-	Settings  map[string]any `json:"settings"`
-	Light     []string       `json:"light"`
+	Key       string  `json:"key"`
+	Name      string  `json:"name"`
+	Pattern   string  `json:"pattern"`
+	IsShow    bool    `json:"is_show"`
+	At        float64 `json:"at"`
+	For       float64 `json:"for"`
+	End       float64 `json:"end"`
+	FadeIn    float64 `json:"fade_in"`
+	FadeOut   float64 `json:"fade_out"`
+	Place     string  `json:"place"`
+	PlaceName string  `json:"place_name"`
+	Travel    string  `json:"travel"`
+	Blend     string  `json:"blend"`
+	Opacity   float64 `json:"opacity"`
+	// Brightness is the cue's own (WP20b): 0–1, 1 when the cue has none.
+	Brightness float64        `json:"brightness"`
+	Reverse    bool           `json:"reverse"`
+	Settings   map[string]any `json:"settings"`
+	Light      []string       `json:"light"`
 }
 
 // ShowEditing is this screen's show editing (decision 32): its drafts,
@@ -2934,20 +2936,22 @@ type ShowCueAdd struct {
 // change, each obeying Seq on its own; a setting set to null goes back to
 // the pattern's own.
 type ShowCueChange struct {
-	Show     string         `json:"show"`
-	Base     string         `json:"base,omitempty"`
-	Cue      string         `json:"cue"`
-	Name     *string        `json:"name,omitempty"`
-	At       *float64       `json:"at,omitempty"`
-	For      *float64       `json:"for,omitempty"`
-	FadeIn   *float64       `json:"fade_in,omitempty"`
-	FadeOut  *float64       `json:"fade_out,omitempty"`
-	Place    *string        `json:"place,omitempty"`
-	Travel   *string        `json:"travel,omitempty"`
-	Blend    *string        `json:"blend,omitempty"`
-	Opacity  *float64       `json:"opacity,omitempty"`
-	Reverse  *bool          `json:"reverse,omitempty"`
-	Settings map[string]any `json:"settings,omitempty"`
+	Show    string   `json:"show"`
+	Base    string   `json:"base,omitempty"`
+	Cue     string   `json:"cue"`
+	Name    *string  `json:"name,omitempty"`
+	At      *float64 `json:"at,omitempty"`
+	For     *float64 `json:"for,omitempty"`
+	FadeIn  *float64 `json:"fade_in,omitempty"`
+	FadeOut *float64 `json:"fade_out,omitempty"`
+	Place   *string  `json:"place,omitempty"`
+	Travel  *string  `json:"travel,omitempty"`
+	Blend   *string  `json:"blend,omitempty"`
+	Opacity *float64 `json:"opacity,omitempty"`
+	// Brightness is the cue's own light, 0–1 (WP20b); 1 is full, written as none.
+	Brightness *float64       `json:"brightness,omitempty"`
+	Reverse    *bool          `json:"reverse,omitempty"`
+	Settings   map[string]any `json:"settings,omitempty"`
 }
 
 // ShowCueMove is show.cue.move: the cue goes under Before (on top when "").
