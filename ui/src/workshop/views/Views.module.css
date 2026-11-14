@@ -151,23 +151,48 @@
   margin: 0;
 }
 
-.chips {
+/* The six views as a row of chips that scrolls sideways, the chosen one in view (p-view-list). */
+.chipRow {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-8);
   padding: 0 var(--space-16);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
   min-height: var(--hit-phone);
   padding: 0 var(--space-16);
   border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.chip[data-hovered] {
+  background: var(--s3);
+}
+
+/* Chosen is a fill with a check (standing difference 9). */
+.chip[aria-current] {
   background: var(--t1);
   color: var(--on-chosen);
-  font-weight: var(--weight-semibold);
+}
+
+.chip[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.pathRow {
+  margin: 0 var(--space-16);
+  border: 1px solid var(--line2); /* not text: the path row's edge */
+  border-radius: var(--radius-16);
 }
 
 .question {

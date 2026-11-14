@@ -30,6 +30,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Menu as AriaMenu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
+import type { Vec } from '../../house/camera.ts';
 import { Link } from '../../app/Link.tsx';
 import { navigate } from '../../app/router.ts';
 import { VIEWS, viewName } from '../../app/routes.ts';
@@ -155,7 +156,10 @@ export default function DeskViews({ title, view, query }: { title: string; view:
           const api = stages.current.get(side) ?? null;
           if (wiring) return <WiringOverlay site={site} controllers={controllers} chosen={focus} project={project} position={api?.position ?? null} />;
           const el = boxes.current.get(side)?.querySelector('canvas');
-          return parts?.overlay?.({ project, position: api?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: shown }) ?? null;
+          const other = stages.current.get(side === 'front' ? 'back' : 'front') ?? null;
+          // Named once: on this house when its camera is nearer, or when the other is not drawn.
+          const nearer = api && other ? (p: Vec) => api.distance([p])[0]! <= other.distance([p])[0]! : undefined;
+          return parts?.overlay?.({ project, position: api?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: shown, nearer }) ?? null;
         }}
       />
     </figure>

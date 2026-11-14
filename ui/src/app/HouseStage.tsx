@@ -157,6 +157,8 @@ export interface StageAPI {
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
   /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
   position(pixel: number): Vec | null;
+  /** How far points are from the camera, in meters (a view names a place on the house that sees it nearer, W5b). */
+  distance(points: readonly Vec[]): number[];
 }
 
 /** middlesOf is each strip's middle light with a known position, in the geometry's order. */
@@ -392,6 +394,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
           // Read at the key it answers, for that step.
           return { points: out, middle: { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 } };
         },
+        distance: (points) => h.distance(points),
         position: (pixel) => {
           const g = geometry.current;
           if (!g || pixel < 0 || pixel >= g.count) return null;

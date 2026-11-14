@@ -71,6 +71,8 @@ export interface HandlesProps {
   speed: string | null;
   /** The site generation shown: a path solved in another is not drawn (review 4, S2). */
   gen: number;
+  /** Whether a roofline's path is drawn as its cue (the studio's); Travel paths draws the Travel view's picture in its place (W6b). */
+  cue?: boolean;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -90,7 +92,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true }: HandlesProps) {
   useMoves(stage);
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge.
@@ -102,7 +104,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProp
   const lens: Lens = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto) };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} />}
     </SettingValue>
   );
 }
@@ -117,11 +119,12 @@ interface DrawnProps {
   disabled: string | null;
   speed: string | null;
   gen: number;
+  cue: boolean;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -140,7 +143,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
       const start = model.start;
       return (
         <>
-          <RooflinePath def={h.value} lens={lens} gen={gen} />
+          {cue && <RooflinePath def={h.value} lens={lens} gen={gen} />}
           <Grip
             h={h}
             at={start?.at ?? null}

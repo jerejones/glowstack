@@ -99,7 +99,7 @@
   border: 1.5px solid var(--t2); /* not text: an estimated corner */
 }
 
-.pill {
+.pillKey {
   width: 34px;
   height: 16px;
   border-radius: var(--radius-pill);

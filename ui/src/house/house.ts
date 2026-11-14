@@ -16,6 +16,7 @@
 //   house.setLink(live | frozen | lost)   house.setReducedMotion(on)   house.stats()
 //   house.looks()  house.key()  house.colorAt(pixel)  house.moved
 //   house.setInk(inks)   (W2a: a Workshop view's answer, in view mode)
+//   house.distance(points)  (W5b: how far from the camera)
 //   house.setLightInk(rgb)  (W5a: a view's answer light by light, over the strips' inks)
 //
 // The API is frozen once F4b lands: a later slice that needs more adds a
@@ -209,6 +210,8 @@ export interface House {
   resize(): void;
   pick(x: number, y: number): Picked | null;
   project(points: readonly Vec[]): ScreenPoint[];
+  /** distance is how far points (meters, Z up) are from the camera, in meters (W5b: a place is named on the house that sees it nearer). */
+  distance(points: readonly Vec[]): number[];
   unproject(x: number, y: number, onto: number): Vec | null;
   on<K extends keyof Events>(event: K, fn: (e: Events[K]) => void): () => void;
   dispose(): void;
@@ -1261,6 +1264,9 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
         const y = ((1 - v.y) / 2) * h;
         return { x, y, visible: v.z >= -1 && v.z <= 1 && x >= 0 && y >= 0 && x <= w && y <= h };
       });
+    },
+    distance(points) {
+      return points.map((p) => camera.position.distanceTo(new Vector3(...p)));
     },
     unproject(x, y, onto) {
       const w = canvas.clientWidth || 1;

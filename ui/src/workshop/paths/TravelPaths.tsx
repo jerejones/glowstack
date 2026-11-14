@@ -269,7 +269,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           }}
         />
         {overlay && stage && (
-          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={set} disabled={lock} speed={null} gen={site.gen} />
+          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={set} disabled={lock} speed={null} gen={site.gen} cue={false} />
         )}
         <div className={styles.key}>
           {pv ? (

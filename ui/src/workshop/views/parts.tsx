@@ -88,6 +88,8 @@ export interface OverlayArgs {
   box: { w: number; h: number };
   /** The strip pointed at, whose figures are written beside it where the house does not carry them. */
   pointed: number | null;
+  /** Whether this house's camera is the nearer of the two to a point: a place is named once, on that house. */
+  nearer?: ((p: Vec) => boolean) | undefined;
 }
 
 /** A view as the pages draw it. */
@@ -136,7 +138,7 @@ function stripInks(site: Site, of: (k: number) => RGB | null): (Ink | null)[] {
 export function KeyMark({ kind, color, shape }: { kind: 'ramp' | 'line' | 'hair' | 'dash' | 'arrow' | 'pin' | 'gap' | 'join' | 'dot' | 'ring' | 'bolt' | 'pill' | 'zone'; color?: string; shape?: Shape }) {
   if (kind === 'zone') return <span className={styles.zoneKey} aria-hidden="true"><ZoneMark color={color ?? ''} shape={shape ?? 'circle'} /><span className={styles.line} style={vars({ '--ink': color ?? '' })} /></span>;
   if (kind === 'bolt') return <Icon name="bolt" size={14} className={styles.boltKey} />;
-  return <span className={cx(styles.mark, styles[kind])} style={vars({ ...(color ? { '--ink': color } : {}) })} aria-hidden="true" />;
+  return <span className={cx(styles.mark, styles[kind === 'pill' ? 'pillKey' : kind])} style={vars({ ...(color ? { '--ink': color } : {}) })} aria-hidden="true" />;
 }
 
 /** The bolt: held back by a power limit, with its spoken name (it is never a figure's only sign: the key names it). */
@@ -288,7 +290,12 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
           ? groups.map((g) => (
               <li key={g.name}>
                 <details>
-                  <summary className={cx(text.b, styles.lsPlace)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</summary>
+                  <summary className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
+                    <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</span>
+                    <span className={styles.track}>{bar(spanOf(g.rows))}</span>
+                    <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
+                    <span />
+                  </summary>
                   <ul className={styles.lsRows}>{g.rows.map(row)}</ul>
                 </details>
               </li>
@@ -297,6 +304,15 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
       </ul>
     </div>
   );
+}
+
+/** spanOf is a place's rows as one row: from the smallest to the largest distance of its strips (the higher range of a strip across a lap's start is its own). */
+function spanOf(rows: ReturnType<typeof travelRows>): ReturnType<typeof travelRows>[number] {
+  const all = rows.flatMap((r) => r.ranges);
+  const lo = Math.min(...all.map((x) => x[0]));
+  const hi = Math.max(...all.map((x) => x[1]));
+  const ranges: [number, number][] = [[lo, hi]];
+  return { strip: rows[0]!.strip, value: rangeWords(ranges), ranges, stretch: [1, 1], runs: '' };
 }
 
 /** placeGroups gathers a path's rows by their strip's place, in the house's order. */
@@ -641,7 +657,7 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
       const k = p.strips[Math.floor(p.strips.length / 2)]!;
       const s = site.strips?.[k];
       const pos = s ? a.position(Math.floor((s.first + s.last) / 2)) : null;
-      if (!pos) continue;
+      if (!pos || (a.nearer && !a.nearer(pos))) continue;
       const at = a.project([pos])[0]!;
       if (!at.visible) continue;
       items.push({ id: `${z.id}/${p.id}`, text: p.name, color: css(colors.zones[z.color - 1]!), shape: z.shape, at });

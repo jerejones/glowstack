@@ -122,9 +122,7 @@ export function saveQuestion(kind: string, uses: readonly Use[]): Question | nul
   const named = uses.map((u) => (u.show ? `${u.name} (a show)` : u.name));
   const travels = uses.length === 1 ? 'travels' : 'travel';
   const what = MOVED[kind] ?? 'path';
-  const now = on.length === 0
-    ? uses.length === 1 ? ' It is not on the house now, so no light changes.' : ' None of them is on the house now, so no light changes.'
-    : ` ${names(on.map((u) => u.name))} ${on.length === 1 ? 'is' : 'are'} on the house now, and will change at once.`;
+  const now = nowWords(uses, on);
   return {
     title: `Save the new ${what}?`,
     text: `${names(named)} ${travels} along this path, and will use the new ${what} from then on.${now}`,
@@ -133,12 +131,19 @@ export function saveQuestion(kind: string, uses: readonly Use[]): Question | nul
   };
 }
 
+/** nowWords says which of the looks are on the house now, naming them only when it is not every one of them. */
+function nowWords(uses: readonly Use[], on: readonly Use[]): string {
+  if (on.length === 0) return uses.length === 1 ? ' It is not on the house now, so no light changes.' : ' None of them is on the house now, so no light changes.';
+  if (on.length === uses.length) return uses.length === 1 ? ' It is on the house now, and will change at once.' : ' All of them are on the house now, and will change at once.';
+  return ` ${names(on.map((u) => u.name))} ${on.length === 1 ? 'is' : 'are'} on the house now, and will change at once.`;
+}
+
 /** deleteQuestion is what Delete asks when looks use the path: they then travel each strip by itself. */
 export function deleteQuestion(uses: readonly Use[]): Question | null {
   if (uses.length === 0) return null;
   const on = uses.filter((u) => u.on);
   const named = uses.map((u) => (u.show ? `${u.name} (a show)` : u.name));
-  const now = on.length ? ` ${names(on.map((u) => u.name))} ${on.length === 1 ? 'is' : 'are'} on the house now, and will change at once.` : '';
+  const now = on.length ? nowWords(uses, on) : '';
   return {
     title: 'Delete this path?',
     text: `${names(named)} ${uses.length === 1 ? 'travels' : 'travel'} along it. They will travel each strip by itself.${now}`,
