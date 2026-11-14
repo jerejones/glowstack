@@ -24,22 +24,28 @@ export interface SwitchProps extends Gated {
   onChange?: (on: boolean) => void;
   /** The words for off and on, beside the switch. */
   words?: readonly [string, string];
+  /** Named by an element drawn elsewhere (a list row's name): the switch alone is drawn, with no name or words of its own. */
+  labelledBy?: string | undefined;
   demo?: Demo | undefined;
 }
 
-export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, busy = false, ...gate }: SwitchProps) {
+export function Switch({ label, on, onChange, words = ['Off', 'On'], labelledBy, demo, busy = false, ...gate }: SwitchProps) {
   const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
   const id = useId();
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {(describedBy) => (
         <div className={cx(styles.row, isDisabled && styles.off)}>
-          <span id={id} className={cx(styles.name)}>
-            {label}
-          </span>
-          <span className={cx(styles.word)} aria-hidden="true">
-            {on ? words[1] : words[0]}
-          </span>
+          {!labelledBy && (
+            <>
+              <span id={id} className={cx(styles.name)}>
+                {label}
+              </span>
+              <span className={cx(styles.word)} aria-hidden="true">
+                {on ? words[1] : words[0]}
+              </span>
+            </>
+          )}
           <AriaButton
             className={cx(styles.switch, on && styles.on)}
             isDisabled={isDisabled}
@@ -47,7 +53,7 @@ export function Switch({ label, on, onChange, words = ['Off', 'On'], demo, busy 
             // pending state (aria-disabled, data-pending, and its own announcement to a focused switch), and the
             // pending look below. A press on it then is refused visibly, not dropped by a switch that looks ready.
             isPending={busy}
-            aria-labelledby={id}
+            aria-labelledby={labelledBy ?? id}
             {...defined({ 'aria-describedby': describedBy })}
             {...demoAttrs(demo)}
             // Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that, even if

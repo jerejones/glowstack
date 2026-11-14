@@ -56,6 +56,10 @@ type hub struct {
 	// healthWatchers counts the sockets watching health (E5.1): the reread
 	// reads it only while one does.
 	healthWatchers atomic.Int64
+	// scheduleWatchers counts the sockets watching the schedule (WP18
+	// review 1, S2): it is built only while one does, since it reads the
+	// whole history, and read afresh when one starts to.
+	scheduleWatchers atomic.Int64
 	// published, when set (tests), is told of each new v with the topics
 	// that changed at it, as they now stand. It runs under the hub's lock,
 	// so it must only take note.
@@ -161,8 +165,13 @@ func (h *hub) record(e journal.Entry) {
 			h.dirty[topicShows] = true // the shows, with their cues
 		}
 	}
-	if e.By.Kind == journal.KindSchedule {
+	switch {
+	case e.By.Kind == journal.KindSchedule:
 		h.dirty[topicSchedule] = true // a run put on or ended: its status
+	case e.By.Kind == journal.KindAutomation && entryTopic(e.What) != topicLooks:
+		h.dirty[topicSchedule] = true // the night's record of what the home-automation system did (W7)
+	case e.What == journal.TakeOff || e.What == journal.TakeOffAll || e.What == journal.Reinstate || e.What == journal.Drop:
+		h.dirty[topicSchedule] = true // a look a run put on may have come off: "Taken off at 8:12 pm" (W7)
 	}
 	h.mu.Unlock()
 	h.poke()
@@ -324,6 +333,9 @@ func (h *hub) update() uint64 {
 	for _, t := range knownTopics {
 		if !dirty[t] {
 			continue
+		}
+		if t == topicSchedule && h.scheduleWatchers.Load() == 0 {
+			continue // nobody watches it: built when one starts to (socket.go)
 		}
 		raw, err := json.Marshal(h.build(t))
 		if err != nil {

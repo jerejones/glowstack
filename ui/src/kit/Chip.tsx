@@ -29,17 +29,19 @@ export interface ChipProps extends Gated {
   children: ReactNode;
   chosen: boolean;
   onChange?: (chosen: boolean) => void;
+  /** The spoken name, when the words shown are short for it (a day's letter). */
+  label?: string | undefined;
   demo?: Demo | undefined;
 }
 
 /** A chip draws no reason of its own: it is always in a ChipRow, whose one line says why and describes it. */
 /** Its offer is the state it shows it will go to (committed.ts, decision 34): a press does that. */
-export function Chip({ children, chosen, onChange, demo, ...gate }: ChipProps) {
+export function Chip({ children, chosen, onChange, label, demo, ...gate }: ChipProps) {
   const { isDisabled, report, guard } = useGated(gate);
   const why = useSharedReason();
   return (
     <Guarded guard={guard}>
-    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report('change', onChange, !chosen), 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
+    <ToggleButton className={cx(styles.chip)} isSelected={chosen} isDisabled={isDisabled} {...defined({ onChange: onChange && report('change', onChange, !chosen), 'aria-label': label, 'aria-describedby': isDisabled ? why : undefined })} {...demoAttrs(demo)}>
       {chosen && <Icon name="check" size={14} />}
       <span>{children}</span>
     </ToggleButton>
