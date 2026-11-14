@@ -72,6 +72,20 @@ type valueItem struct {
 	// text says what undoing it does ("Rename Rail back to Porch rail");
 	// "" for a value another item of the step speaks for.
 	text string
+	// moved, for an order, is the place or travel the command moved: what
+	// its label names ("Yard moved in the list"; E-words, rule 1), since
+	// an order the overlay did not list before has no before to compare.
+	moved string
+}
+
+// movedIs records, for the order the command just changed, what it moved.
+func (x *run) movedIs(key, id string) {
+	for i := len(x.undo) - 1; i >= 0; i-- {
+		if v := x.undo[i].value; v != nil && v.key == key {
+			v.moved = id
+			return
+		}
+	}
 }
 
 // orderKey is the key of the order a place moves in: the zones', the

@@ -571,6 +571,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			out.Redo, out.RedoStep = u.redoText(redos)
+			out.UndoLabel, out.UndoFull = u.labelsOf(steps, sideDone)
+			out.RedoLabel, out.RedoFull = u.labelsOf(redos, sideToRedo)
 			marksOff, marksOn = changedMarks(append(slices.Clone(x.s.steps), x.s.redos...), append(slices.Clone(steps), redos...))
 		}
 		if out.IDs == nil {
@@ -625,6 +627,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			out.Redo, out.RedoStep = u.redoText(redos)
+			out.UndoLabel, out.UndoFull = u.labelsOf(steps, sideDone)
+			out.RedoLabel, out.RedoFull = u.labelsOf(redos, sideToRedo)
 			if out.IDs == nil {
 				out.IDs = []string{}
 			}
@@ -634,6 +638,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if lost {
 				steps, redos = nil, nil
 				out.Undo, out.UndoStep, out.Redo, out.RedoStep = nil, nil, nil, nil
+				out.UndoLabel, out.UndoFull, out.RedoLabel, out.RedoFull = nil, nil, nil, nil
 			}
 			if x.told != nil {
 				notify = x.told

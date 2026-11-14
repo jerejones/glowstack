@@ -1575,6 +1575,17 @@ type CommandReply struct {
 	// there is nothing, and always without a session.
 	Redo     *string `json:"redo,omitempty"`
 	RedoStep *string `json:"redo_step,omitempty"`
+	// UndoLabel and UndoFull are the newest undo step said in the
+	// design's form, what was done: the label for the button ("Warm
+	// white put on"), and the full form, with where, for the line once it
+	// is done ("Warm white put on Porch"). RedoLabel and RedoFull are the
+	// newest redo entry's, what the redo will apply. Each reads after
+	// "Undo:", "Undone:", "Redo:" and "Redone:" (E-words, rule 1). Left out
+	// when there is nothing.
+	UndoLabel *string `json:"undo_label,omitempty"`
+	UndoFull  *string `json:"undo_full,omitempty"`
+	RedoLabel *string `json:"redo_label,omitempty"`
+	RedoFull  *string `json:"redo_full,omitempty"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -2004,6 +2015,13 @@ type Mine struct {
 	// first.
 	Redo     *string `json:"redo"`
 	RedoStep *string `json:"redo_step"`
+	// UndoLabel and UndoFull, RedoLabel and RedoFull are the newest undo
+	// step and redo entry in the design's form, as on a command's reply
+	// (E-words, rule 1). Null when there is nothing.
+	UndoLabel *string `json:"undo_label"`
+	UndoFull  *string `json:"undo_full"`
+	RedoLabel *string `json:"redo_label"`
+	RedoFull  *string `json:"redo_full"`
 	// Conflict is a look this screen changed in its newest step that
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.

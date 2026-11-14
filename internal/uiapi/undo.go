@@ -1071,7 +1071,7 @@ func placesUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, valueID(v))
 		// The same value, its footprint and its words: what taking this
 		// back says is what the step it was says (twice inverted).
-		inv = append(inv, undoItem{value: &valueItem{key: v.key, before: was, after: v.before, things: v.things, text: v.text}})
+		inv = append(inv, undoItem{value: &valueItem{key: v.key, before: was, after: v.before, things: v.things, text: v.text, moved: v.moved}})
 	}
 	// Orders go back last, once the groups and names are.
 	var positions []*valueItem

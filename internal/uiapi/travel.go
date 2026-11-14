@@ -858,6 +858,7 @@ func travelMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		where = "before " + travelName(x.u.app.Current().Config, c.Before)
 	}
 	x.change("order/travel", order, "Move "+t.Name+" back")
+	x.movedIs("order/travel", t.ID)
 	x.travelsText = fmt.Sprintf("%s moved %s %s", x.by.Name(), t.Name, where)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }

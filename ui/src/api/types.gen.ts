@@ -130,6 +130,10 @@ export interface CommandReply {
   undo_step: string | null;
   redo?: string;
   redo_step?: string;
+  undo_label?: string;
+  undo_full?: string;
+  redo_label?: string;
+  redo_full?: string;
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
@@ -1009,6 +1013,10 @@ export interface Mine {
   undo_step: string | null;
   redo: string | null;
   redo_step: string | null;
+  undo_label: string | null;
+  undo_full: string | null;
+  redo_label: string | null;
+  redo_full: string | null;
   conflict: Conflict | null;
 }
 
