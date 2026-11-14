@@ -167,6 +167,10 @@ type run struct {
 	group    string
 	confirm  bool
 	deadline int64 // on the hub's clock (serverClock.ms)
+	// fence, when set, is checked with the deadline at the point of
+	// change: an ending command's session still the one it was admitted
+	// in (doEnd).
+	fence func() error
 	// mine is the screen as this command found it, for telling its own
 	// changes from another's.
 	mine journal.By
@@ -268,6 +272,9 @@ var errRestarted = ErrorDetail{Code: "restarted", Text: "Glowstack restarted sin
 func (x *run) guard() error {
 	if x.u.clock.ms() > x.deadline {
 		return errTooLate
+	}
+	if x.fence != nil {
+		return x.fence()
 	}
 	return nil
 }
@@ -428,7 +435,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		u.sessions.took(s, req.Seq)
 	}
 	if req.ID != "" {
-		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
+		rec, state, release := u.memory.take(s, req.ID, req.Seq, digest)
+		defer release() // once its record is kept and published, or it is refused
+		switch state {
 		case recalled:
 			if rec.digest != digest {
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
@@ -838,7 +847,9 @@ func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, ano
 		}
 	}
 	if req.ID != "" {
-		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
+		rec, state, release := u.memory.take(s, req.ID, req.Seq, digest)
+		defer release() // once its record is kept and published, or it is refused
+		switch state {
 		case recalled:
 			if rec.digest != digest {
 				return nil, &ErrorDetail{Code: "id_reused", Text: "That id was already used for a different command, so this one wasn't done.",
@@ -872,6 +883,22 @@ func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, ano
 		x.by, x.deadline = anon, arrived+commandMaxAge.Milliseconds()
 	}
 	if hold := u.hooks.admitted.Load(); hold != nil {
+		(*hold)("cal.stop")
+	}
+	// Its session's life, as every command's (marks.begin), read without
+	// the session's lock (its undo is not this command's to start again):
+	// a session evicted since its admission has ended, and one evicted by
+	// the time the light would end is refused there (run.fence), with
+	// nothing changed (WP17 review 3, M2).
+	if x.s != nil {
+		life, live := u.marks.life(x.s)
+		if !live {
+			return nil, &errNoSession
+		}
+		s := x.s
+		x.fence = func() error { return u.marks.alive(s, life) }
+	}
+	if hold := u.hooks.committing.Load(); hold != nil {
 		(*hold)("cal.stop")
 	}
 	v0 := u.hub.version()
@@ -998,6 +1025,9 @@ type hooks struct {
 	// (for a places command, just before its write): a test holds a
 	// command there, as a slow server would.
 	admitted, committing atomic.Pointer[func(command string)]
+	// idWaits is told when a sending of an id waits for the one being
+	// done (memory.take); it only takes note.
+	idWaits atomic.Pointer[func()]
 	// schedWriting is told when a schedule command is about to write,
 	// before it reads what it compares the file with: a test lands a
 	// reload there.

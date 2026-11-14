@@ -60,6 +60,9 @@ func calRefusal(err error) *ErrorDetail {
 	if errors.Is(err, errTooLate) {
 		return &errLateAtChange
 	}
+	if errors.Is(err, errSessionEnded) {
+		return &errNoSession // evicted by the point of change (run.fence)
+	}
 	var e *calibrate.Error
 	if !errors.As(err, &e) {
 		return &ErrorDetail{Code: "refused", Text: upperFirst(err.Error()) + "."}

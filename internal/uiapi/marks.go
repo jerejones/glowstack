@@ -191,6 +191,26 @@ func (m *marks) begin(s *session) (life uint64, fresh, live bool) {
 	return s.life, fresh, true
 }
 
+// life is the session's life now, for a command that registers no marks
+// (an ending command, doEnd): its stale flag is left for the next command
+// that holds the session's lock (begin).
+func (m *marks) life(s *session) (life uint64, live bool) {
+	markMu.Lock()
+	defer markMu.Unlock()
+	return s.life, s.state == sessLive
+}
+
+// alive reports errSessionEnded when the session was evicted since life
+// was read: at the point of change of a command that registers nothing.
+func (m *marks) alive(s *session, life uint64) error {
+	markMu.Lock()
+	defer markMu.Unlock()
+	if s.state != sessLive || s.life != life {
+		return errSessionEnded
+	}
+	return nil
+}
+
 // commit lets go of the marks of items a command's steps no longer hold
 // and registers those of its new ones, at the commit, with the house's
 // locks held (or, when the command changed nothing in the house, once it

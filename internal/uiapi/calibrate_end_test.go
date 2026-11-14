@@ -5,6 +5,9 @@
 package uiapi
 
 import (
+	"bytes"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,5 +156,103 @@ func TestAnIdleStopRefusesTheStartItCrossed(t *testing.T) {
 			t.Fatalf("same screen %v: a Start on the Stop's revision did not light", same)
 		}
 		a.do("cal.stop", "", map[string]any{}).must(t)
+	}
+}
+
+// A Stop's id is the one Stop it names, from its recall to its reply kept
+// (WP17 review 3, M2): a second sending while the first is being done
+// waits for it and is answered as it was, never done again against a
+// Start made since; a different command with the id is refused as a
+// reuse; and a sending after its publication is answered from its record.
+func TestTwoSendingsOfOneStopAreOneStop(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{live: true})
+	a, b := r.screen("Phone"), r.screen("Desk")
+	u := r.uiOf()
+	a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	req := a.req("stop")
+	at, release, waiting := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var ran atomic.Int32
+	admitted := func(name string) {
+		if name == "cal.stop" && ran.Add(1) == 1 {
+			close(at)
+			<-release
+		}
+	}
+	var once sync.Once
+	waits := func() { once.Do(func() { close(waiting) }) }
+	u.hooks.admitted.Store(&admitted)
+	u.hooks.idWaits.Store(&waits)
+	first := make(chan answer, 1)
+	go func() { first <- r.send("cal.stop", req, nil) }()
+	<-at
+	// A different command with the id, while the Stop is being done.
+	r.send("cal.start", req, map[string]any{"target": eaveMid}).refused(t, "id_reused")
+	second := make(chan answer, 1)
+	go func() { second <- r.send("cal.stop", req, nil) }()
+	select {
+	case <-waiting:
+	case a := <-second:
+		close(release)
+		<-first
+		t.Fatalf("a second sending of a Stop being done was answered %d %s without waiting for it", a.status, a.raw)
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the second sending neither waited nor answered")
+	}
+	close(release)
+	one, two := <-first, <-second
+	one.must(t)
+	two.must(t)
+	u.hooks.admitted.Store(nil)
+	u.hooks.idWaits.Store(nil)
+	if n := ran.Load(); n != 1 {
+		t.Errorf("one Stop's id was done %d times", n)
+	}
+	if !bytes.Equal(one.raw, two.raw) {
+		t.Errorf("the two sendings answered differently:\n%s\n%s", one.raw, two.raw)
+	}
+	// After its publication: a Start since, then the Stop sent again.
+	b.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	again := r.send("cal.stop", req, nil)
+	again.must(t)
+	if !bytes.Equal(one.raw, again.raw) || !r.cal().State().Lighting {
+		t.Errorf("a Stop sent again after its publication was done again (lighting %v):\n%s\n%s", r.cal().State().Lighting, one.raw, again.raw)
+	}
+	b.do("cal.stop", "", map[string]any{}).must(t)
+}
+
+// A Stop whose screen's session was evicted after its admission is
+// refused as having ended and stops nothing (WP17 review 3, M2): evicted
+// before its life is read, and evicted after, by its point of change.
+func TestAStopFromAnEvictedSessionStopsNothing(t *testing.T) {
+	t.Parallel()
+	for _, hook := range []string{"admitted", "committing"} {
+		r := newRig(t, rigOptions{live: true})
+		s := r.screen("Phone")
+		u := r.uiOf()
+		s.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+		q := s.req("stop")
+		evict := func(name string) {
+			if name == "cal.stop" {
+				u.sessions.mu.Lock()
+				u.sessions.dropLocked(u.sessions.byID[q.Session])
+				u.sessions.mu.Unlock()
+			}
+		}
+		h := &u.hooks.admitted
+		if hook == "committing" {
+			h = &u.hooks.committing
+		}
+		h.Store(&evict)
+		a := r.send("cal.stop", q, nil)
+		h.Store(nil)
+		if a.err.Code != "no_session" {
+			t.Errorf("evicted at %s: %d %+v, want no_session", hook, a.status, a.err)
+		}
+		if !r.cal().State().Lighting {
+			t.Errorf("evicted at %s: a Stop from an ended session stopped the light", hook)
+		}
+		_, _ = r.cal().As(calibrate.Call{}).Stop()
 	}
 }

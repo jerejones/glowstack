@@ -71,7 +71,11 @@ type session struct {
 	ids      []string
 	lowWater uint64
 	gone     map[string]bool // session-less only: ids evicted this boot
-	applied  map[string]uint64
+	// running is each id being done now, from its recall to its record
+	// kept and published (memory.take): a second sending of it waits for
+	// that one doing, a different command with it is refused.
+	running map[string]*running
+	applied map[string]uint64
 	// taken is the highest seq any command of this session has brought
 	// this boot, kept under the sessions' lock (took). A socket's first
 	// message gives it (StateMessage.Seq), so a screen resuming the
@@ -457,7 +461,7 @@ func late(f Freshness, now int64) bool {
 // remember keeps the reply to a command that took effect, under its id
 // (commandMemory.keep, with no seq).
 func (t *sessions) remember(s *session, id string, reply []byte) {
-	sessionMemory{t}.keep(s, id, commandRecord{reply: reply})
+	sessionMemory{t: t}.keep(s, id, commandRecord{reply: reply})
 }
 
 // inOrder reports whether a command that sets object's value with seq
