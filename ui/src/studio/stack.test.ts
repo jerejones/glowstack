@@ -172,3 +172,28 @@ test('the try-on heading names its place and what it goes on top of there (S9)',
   ];
   for (const [name, rs, want] of rows) assert.equal(tryLine(rs as never, WORDS.tryLine), want, name);
 });
+
+// S8, S22: a column puts out the house's dimmer times its zone's; a swatch is drawn in proportion above a floor; the
+// Dimmers button names a zone that is off or lower than the house.
+test('what a column puts out, how strongly a swatch is drawn, and what Dimmers says (S8, S22)', async () => {
+  const { outputOf, swatchLevel, dimmersSay, SWATCH_FLOOR } = await import('./stack.ts');
+  const d = { house: { level: 0.8 }, zones: [{ zone: 'shed', name: 'Shed', level: 0 }, { zone: 'tower', name: 'Tower', level: 0.5 }, { zone: 'porch', name: 'Porch', level: 1 }] };
+  assert.equal(outputOf({ zone: 'shed' }, d), 0);
+  assert.equal(outputOf({ zone: 'tower' }, d), 0.4);
+  assert.equal(outputOf({ zone: 'porch' }, d), 0.8);
+  assert.equal(outputOf({ zone: null }, d), 0.8);
+  assert.equal(outputOf({ zone: 'shed' }, null), 1);
+  assert.equal(swatchLevel(1), 1);
+  assert.equal(swatchLevel(0), SWATCH_FLOOR);
+  assert.ok(swatchLevel(0.49) < swatchLevel(1) - 0.3 && swatchLevel(0.49) > SWATCH_FLOOR, 'half reads darker than full, and above the floor');
+  const pct = (l: number) => `${Math.round(l * 100)}%`;
+  const rows: [string, Parameters<typeof dimmersSay>[0], string][] = [
+    ['none', null, 'Dimmers · 100%'],
+    ['all at the house', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 1 }] }, 'Dimmers · 77%'],
+    ['one off', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 0 }] }, 'Dimmers · 77% · Street off'],
+    ['one lower', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 0.4 }] }, 'Dimmers · 77% · Street 40%'],
+    ['higher is not said', { house: { level: 0.5 }, zones: [{ zone: 'a', name: 'Street', level: 0.9 }] }, 'Dimmers · 50%'],
+    ['two off, two lower', d && { house: { level: 1 }, zones: [{ zone: 'a', name: 'A', level: 0 }, { zone: 'b', name: 'B', level: 0 }, { zone: 'c', name: 'C', level: 0.3 }, { zone: 'd', name: 'D', level: 0.6 }] }, 'Dimmers · 100% · 2 zones off · 2 zones lower'],
+  ];
+  for (const [name, dd, want] of rows) assert.equal(dimmersSay(dd, pct), want, name);
+});

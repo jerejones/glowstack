@@ -407,8 +407,24 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
         },
       });
       offs.push(() => readyRef.current?.(null));
-      // A screen that reads the frames is told at most twice a second.
+      // A screen that reads the frames is told at most twice a second, and always of the newest frame: one that comes
+      // inside the half second is told at its end, since a still house sends no frame after it (S24: the count of
+      // what is lit followed a dimmer only at the next change).
       let told = 0;
+      let later: ReturnType<typeof setTimeout> | null = null;
+      let newest: { rgb: Uint8Array; ranges: readonly (readonly [number, number])[] } | null = null;
+      const tell = () => {
+        later = null;
+        const v = viewRef.current;
+        const f = newest;
+        newest = null;
+        if (!f || !frameRef.current || v.kind !== 'drawn') return;
+        told = performance.now();
+        frameRef.current(f.rgb, f.ranges, v.site);
+      };
+      offs.push(() => {
+        if (later !== null) clearTimeout(later);
+      });
       offs.push(
         h.on('pick', (e) => {
           picks.push({ strip: e.strip, pixel: e.pixel, hold: e.hold });
@@ -431,10 +447,11 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
         FPS,
         (frame, watching) => {
           if (!drawFrame(h, frame.rgb, watching.ranges ?? [], watching.gen)) return;
-          const v = viewRef.current;
-          if (frameRef.current && v.kind === 'drawn' && performance.now() - told > 500) {
-            told = performance.now();
-            frameRef.current(frame.rgb, watching.ranges ?? [], v.site);
+          if (frameRef.current) {
+            newest = { rgb: frame.rgb, ranges: watching.ranges ?? [] };
+            const since = performance.now() - told;
+            if (since > 500) tell();
+            else if (later === null) later = setTimeout(tell, 500 - since);
           }
           log.push({ seq: frame.seq, time: frame.time });
           if (log.length > 128) log.shift();
@@ -622,7 +639,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
       )}
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
-        <div className={styles.keyline}>
+        <div className={styles.keyline} data-house-keyline>
           <div className={styles.start}>
             {keyStart}
             {moved && (

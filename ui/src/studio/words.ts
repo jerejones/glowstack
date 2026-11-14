@@ -43,6 +43,7 @@ export const WORDS = {
   stackKey: 'Key to the stack',
   keyCovered: 'Covered by a newer look',
   keyNotWired: 'Not wired yet, stays dark',
+  keyDimmed: 'Dimmed to 0%, dark',
   keyTrying: 'Trying on',
   keyGap: 'Not on this place',
   seeThrough: 'See-through',
@@ -51,7 +52,6 @@ export const WORDS = {
   rowSays: (name: string, percent: number, place: string, sheer: boolean) => `${name}, ${percent}%, on ${place}${sheer ? ', see-through' : ''}`,
   columnsOf: 'Places',
   editWaiting: 'This screen only · Enter puts it on the house · Esc drops it',
-  dimmersLevel: (level: string) => `Dimmers · ${level}`,
   /** Working a row (D3a). */
   leftEnd: (name: string) => `Left end of ${name}`,
   rightEnd: (name: string) => `Right end of ${name}`,

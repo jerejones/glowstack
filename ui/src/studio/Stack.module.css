@@ -91,6 +91,16 @@
   box-shadow: 0 0 0 1.5px var(--screen);
 }
 
+.swatch.dimmedMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--trough);
+  outline: 1px solid var(--idle);
+  outline-offset: -1px;
+  color: var(--t2);
+}
+
 .swatch.bridgeMark {
   height: 2px;
   border-radius: 1px;
@@ -512,6 +522,15 @@
   background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
   outline: 1px dashed var(--hatch-line);
   outline-offset: -1px;
+}
+
+/* A place that puts out nothing (S8): dark, with the dimmer's mark, not by brightness alone. */
+.dimmed {
+  align-items: center;
+  justify-content: center;
+  outline: 1px solid var(--idle);
+  outline-offset: -1px;
+  color: var(--t2);
 }
 
 /* A look being tried on, on a place not wired yet: shown faintly, as it will look. */

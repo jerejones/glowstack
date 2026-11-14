@@ -69,7 +69,7 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { nextZoneStart, pillCounts, tryLine } from './stack.ts';
+import { dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine } from './stack.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
 import text from '../styles/type.module.css';
@@ -127,6 +127,12 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
       );
     case 'gap':
       return <span className={cx(styles.swatch, styles.bridgeMark)} />;
+    case 'dimmed':
+      return (
+        <span className={cx(styles.swatch, styles.dimmedMark)}>
+          <Icon name="dimmer" size={14} />
+        </span>
+      );
   }
 }
 
@@ -135,7 +141,11 @@ const KEY_WORDS: Record<KeyMark, string> = {
   notWired: WORDS.keyNotWired,
   tryingOn: WORDS.keyTrying,
   gap: WORDS.keyGap,
+  dimmed: WORDS.keyDimmed,
 };
+
+/** dimRGB draws colors at a share of their strength (swatchLevel: never under its floor). */
+const dimRGB = (cs: readonly RGB[], k: number): RGB[] => (k >= 1 ? [...cs] : cs.map(([r, g, b]) => [Math.round(r * k), Math.round(g * k), Math.round(b * k)] as const));
 
 function CellPic({ cell, colors, tried, sheer }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean }) {
   if (cell.mark === 'empty') return <span className={styles.empty} />;
@@ -147,8 +157,16 @@ function CellPic({ cell, colors, tried, sheer }: { cell: Cell; colors: RGB[]; tr
   );
 }
 
-function ResultPic({ cell, colors }: { cell: ResultCell; colors: RGB[] }) {
+function ResultPic({ cell, colors, dark }: { cell: ResultCell; colors: RGB[]; dark: boolean }) {
   if (cell.mark === 'empty') return <span className={styles.resEmpty} />;
+  // A place that puts out nothing (its dimmer, or the look's level, at 0%: S8) is dark, with the dimmer's mark, and
+  // the key names it; the look that would show there is still in the cell's outline color, faintly.
+  if (dark && cell.mark !== 'hatched')
+    return (
+      <span className={cx(styles.cell, styles.res, styles.dimmed)} data-mark="dimmed">
+        <Icon name="dimmer" size={18} />
+      </span>
+    );
   return (
     <span className={cx(styles.cell, styles.res, cell.mark === 'hatched' && styles.hatched, cell.mark === 'ghost' && styles.ghost)} data-mark={cell.mark}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={36} />}
@@ -490,7 +508,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return () => ro.disconnect();
   }, [key.join(',')]);
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
-  const colorOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
+  // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
+  const fullOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
+  const colorOfRow = new Map(rows.map((r) => [r.key, dimRGB(fullOfRow.get(r.key) ?? [WARM], swatchLevel(r.percent / 100))]));
+  const percentOf = new Map(rows.map((r) => [r.key, r.percent / 100]));
+  const outOf = (ci: number, row: string | null) => (row === null ? 1 : (percentOf.get(row) ?? 1) * (cols[ci] ? outputOf(cols[ci] as Col, dimmers) : 1));
+  const anyDark = result.some((c, ci) => c.mark !== 'empty' && c.mark !== 'hatched' && outOf(ci, c.row) <= 0);
+  const keyShown: KeyMark[] = anyDark ? [...key, 'dimmed'] : key;
 
   // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
@@ -709,9 +733,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           {line}
         </p>
         <span className={styles.grow} data-grow />
-        {key.length > 0 && (
+        {keyShown.length > 0 && (
           <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key>
-            {key.map((k) => (
+            {keyShown.map((k) => (
               <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
                 <KeySwatch mark={k} />
                 {KEY_WORDS[k]}
@@ -719,7 +743,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             ))}
           </ul>
         )}
-        {dimmersButton(WORDS.dimmersLevel(percent(dimmers?.house.level ?? 1)))}
+        {dimmersButton(dimmersSay(dimmers, percent))}
       </header>
       <div
         ref={frame}
@@ -888,11 +912,15 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           <div className={styles.pill} />
           <div className={styles.win} data-win aria-hidden="true">
             <div className={styles.cols}>
-              {result.map((cell, ci) => (
-                <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
-                  <ResultPic cell={cell} colors={cell.row ? (colorOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM]} />
-                </div>
-              ))}
+              {result.map((cell, ci) => {
+                const out = outOf(ci, cell.row);
+                const full = cell.row ? (fullOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM];
+                return (
+                  <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''} data-out={Math.round(out * 100)}>
+                    <ResultPic cell={cell} colors={dimRGB(full, swatchLevel(out))} dark={out <= 0} />
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div className={styles.pill} />

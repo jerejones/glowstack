@@ -103,8 +103,8 @@ export interface ResultCell {
   picture: Picture | null;
 }
 
-/** The marks the stack's key names, in its order, each only when some cell shows it. */
-export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap';
+/** The marks the stack's key names, in its order, each only when some cell shows it ('dimmed': a place put out at 0%, S8, which the stack adds from the dimmers). */
+export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap' | 'dimmed';
 
 export interface Model {
   cols: Col[];
@@ -417,4 +417,47 @@ export function tryLine(rows: readonly Row[], w: TryLineWords): string {
   const edits = rows.filter((r) => r.edit !== null && r.section === 'house').map((r) => r.name);
   if (edits.length > 0) parts.push(w.change(edits.join(', ')));
   return parts.join(' ');
+}
+
+/** What the dimmers are, for the stack: the whole house's level, and each zone's by its id. */
+export interface DimmerLevels {
+  house: { level: number };
+  zones: readonly { zone: string; name: string; level: number }[] | null;
+}
+
+/** outputOf is the share of a look's light a column puts out: the whole house's dimmer times its zone's (S8). */
+export function outputOf(col: Pick<Col, 'zone'>, d: DimmerLevels | null | undefined): number {
+  if (!d) return 1;
+  const zone = col.zone ? (d.zones ?? []).find((z) => z.zone === col.zone) : undefined;
+  return d.house.level * (zone ? zone.level : 1);
+}
+
+/** SWATCH_FLOOR is the least a swatch is drawn at, so a look at 1% can still be told from another (S22). */
+export const SWATCH_FLOOR = 0.3;
+
+/**
+ * swatchLevel is how strongly a swatch is drawn for a light level from 0 to 1 (S8, S22): in proportion above the
+ * floor, so a look at half reads darker than one at full and either can still be told by its colors. 0 is drawn by
+ * the dark mark, never by this.
+ */
+export function swatchLevel(level: number): number {
+  const l = Math.max(0, Math.min(1, level));
+  return SWATCH_FLOOR + (1 - SWATCH_FLOOR) * l;
+}
+
+/**
+ * dimmersSay is the Dimmers button's words (S8): the whole house's level, and, when a zone's dimmer is at 0% or
+ * lower than the whole house's, that zone by name ("Street off", "Street 40%"), or how many.
+ */
+export function dimmersSay(d: DimmerLevels | null | undefined, pct: (level: number) => string): string {
+  const house = d?.house.level ?? 1;
+  const zones = d?.zones ?? [];
+  const off = zones.filter((z) => z.level <= 0);
+  const low = zones.filter((z) => z.level > 0 && z.level < house);
+  const parts = [`Dimmers · ${pct(house)}`];
+  if (off.length === 1) parts.push(`${(off[0] as (typeof zones)[number]).name} off`);
+  else if (off.length > 1) parts.push(`${off.length} zones off`);
+  if (low.length === 1) parts.push(`${(low[0] as (typeof zones)[number]).name} ${pct((low[0] as (typeof zones)[number]).level)}`);
+  else if (low.length > 1) parts.push(`${low.length} zones lower`);
+  return parts.join(' · ');
 }

@@ -2497,6 +2497,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length > 0);
       await page.getByRole('button', { name: /^Dimmers ·/ }).click();
       await page.waitForSelector('[data-dimmers-popover] input[type=range]');
+      // S24 (FX2): the popover has its own Close and covers neither the house's key nor its count.
+      const over = await page.evaluate(() => {
+        const p = document.querySelector('[data-dimmers-popover]').getBoundingClientRect();
+        const k = document.querySelector('[data-house-keyline]').getBoundingClientRect();
+        return { apart: p.bottom <= k.top || p.top >= k.bottom || p.right <= k.left || p.left >= k.right, p: [p.top, p.bottom], k: [k.top, k.bottom] };
+      });
+      assert.ok(over.apart, `the Dimmers popover is clear of the key and the count: ${JSON.stringify(over)}`);
+      assert.equal(await page.locator('[data-dimmers-popover]').getByRole('button', { name: 'Close' }).count(), 1, 'its own Close');
       await page.locator('[data-dimmers-popover] input[type=range]').first().focus();
       await page.keyboard.press('ArrowLeft');
       await page.waitForFunction(() => document.querySelector('[data-stack]')?.textContent?.includes('Dimmers · 99%'));
@@ -2512,6 +2520,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       const shed = site.zones.find((z) => z.name === 'Shed').id;
       const api = (cmd, args) => fetch(`${gs.url}/api/ui/v1/do/${cmd}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
       assert.equal((await api('dimmer.set', { zone: shed, level: 0 })).status, 200, 'the shed at 0%');
+      // S8 (FX2): with the shed's dimmer at 0%, the result row draws each shed place where a look shows as dark, by its
+      // mark (not by brightness alone), the key says what the mark is, and the Dimmers button names the shed.
+      await within(page, 'the Dimmers button names the shed off', page.getByRole('button', { name: /^Dimmers · \d+% · Shed off/ }).waitFor());
+      const shedPlaces = (site.zones.find((z) => z.id === shed).columns ?? []).map((c) => c.place);
+      const shedCells = await page.evaluate((places) => [...document.querySelectorAll('[data-stack] [data-result]')].filter((e) => places.includes(e.getAttribute('data-result')) && e.getAttribute('data-shows')).map((e) => [e.getAttribute('data-result'), e.querySelector('[data-mark]')?.getAttribute('data-mark')]), shedPlaces);
+      assert.ok(shedCells.length > 0 && shedCells.every(([, m]) => m === 'dimmed' || m === 'hatched'), `the shed's places dark by their mark: ${JSON.stringify(shedCells)}`);
+      assert.ok(shedCells.some(([, m]) => m === 'dimmed'), `one shed place where a look shows is dimmed: ${JSON.stringify(shedCells)}`);
+      assert.ok(await page.locator('[data-stack-key] [data-key="dimmed"]').isVisible(), 'the key names the mark');
       await choose('busy-09');
       await page.waitForSelector('[data-amber]');
       await page.locator('[data-amber] a').click();
