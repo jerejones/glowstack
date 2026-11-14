@@ -309,3 +309,148 @@ test('the card keeps its Undo row after its only step is undone: Undone, then Re
     await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
   }
 });
+
+// FX1b review 1, S1: what Tonight promises of its newest card, in one rendered read against the tab bar. At 100% text
+// after one change (Undo alone), the newest card and its slider are whole above the tabs on the first screen (the
+// picture gives up height down to its floor, fitStage). At the worst state (130% text, a look named at 60 characters
+// on the site's longest-named place, Redo under Undo) the picture is at its floor and that cannot hold: the promise
+// there is that nothing is cut under the tabs: the newest card's slider, scrolled into view, is clear of them, and the
+// page's end clears them. Eyes up's Done and the card's Open, on screens that do not scroll, are on screen and on top
+// at their centers in that worst state.
+test("Tonight's newest card and its slider against the tab bar; Done and Open on screen, at 390 px", { skip, timeout: 3 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const call = (path, method, body) => within(null, `${method} ${path}`, fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+    const t = await r.text();
+    assert.ok(r.ok, `${method} ${path}: ${r.status} ${t}`);
+    return t ? JSON.parse(t) : {};
+  }));
+  const site = await get('/api/ui/v1/site');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
+  await call('/api/v1/presets/fx1b-s1', 'PUT', { name: 'Slow amber lanterns drifting along each fence after the rain', effect: 'solid', params: { color: '#ffb060' } });
+  const look = (await call('/api/v1/layers', 'POST', { preset: 'fx1b-s1', target: place.id })).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    const open = async (path) => {
+      await page.goto(gs.url + path, { waitUntil: 'load' });
+      await within(page, `${path} live, the look on`, page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id) && window.glowstack.ready(), look, { timeout: 0 }));
+    };
+    const send = (name, args, opts) => within(page, `${name} answered`, page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]));
+    // The newest card's slider and the tab bar, as drawn, in the page's coordinates now.
+    const rects = () => page.evaluate(() => {
+      const r = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
+      const card = document.querySelector('ol li[data-look]');
+      return { slider: r(card?.querySelector('[role="slider"]') ?? null), tabs: r(document.querySelector('nav[data-tabs]')), stage: r(document.querySelector('section[data-house]')) };
+    });
+    // (a) 100% text, one change: Undo alone.
+    await open('/v2/');
+    assert.equal((await send('look.change', { look, settings: { brightness: 0.45 } })).kind, 'done');
+    await within(page, 'Undo shown', page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }));
+    await within(page, 'Tonight at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    const a = await rects();
+    console.log('S1 (a) 100%, Undo alone:', JSON.stringify(a));
+    assert.ok(a.slider && a.tabs && a.slider.bottom <= a.tabs.top, `the newest card's slider whole above the tabs on the first screen: ${JSON.stringify(a)}`);
+    // (b) 130% text, Redo under Undo.
+    assert.equal((await send('look.change', { look, settings: { brightness: 0.55 } })).kind, 'done');
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await within(page, 'Undo and Redo shown', Promise.all([page.locator('[data-undo] button', { hasText: /^Undo: / }).waitFor({ timeout: 0 }), page.locator('[data-undo] button', { hasText: /^Redo: / }).waitFor({ timeout: 0 })]));
+    await within(page, 'Tonight at rest at 130%', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+    const b = await rects();
+    console.log('S1 (b) 130%, Undo and Redo, first screen:', JSON.stringify(b));
+    await page.locator('ol li[data-look] [role="slider"]').first().scrollIntoViewIfNeeded();
+    const b2 = await rects();
+    assert.ok(b2.slider.bottom <= b2.tabs.top, `scrolled into view, the newest card's slider is clear of the tabs: ${JSON.stringify(b2)}`);
+    const end = await page.evaluate(() => {
+      window.scrollTo(0, document.scrollingElement.scrollHeight);
+      const tabs = document.querySelector('nav[data-tabs]').getBoundingClientRect().top;
+      const last = [...document.querySelectorAll('main *')].filter((e) => e.matches('button, a, [role="slider"]')).map((e) => e.getBoundingClientRect().bottom);
+      return { tabs: Math.round(tabs), lastControl: Math.round(Math.max(...last)) };
+    });
+    assert.ok(end.lastControl <= end.tabs, `the page's end clears the tabs: ${JSON.stringify(end)}`);
+    // Done and Open, on screens that do not scroll, in that worst state.
+    const onTop = (name) => page.getByRole(name.role, { name: name.name, exact: true }).first().evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, top: !!hit && (hit === e || e.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom)] };
+    });
+    await open(`/v2/look/${look}/eyes-up`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await page.locator('[data-eyes-surface]').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => document.activeElement?.blur());
+    await within(page, 'Eyes up: Undo after its change', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    const done = await onTop({ role: 'button', name: 'Done' });
+    assert.deepEqual([done.inside, done.top], [true, true], `Eyes up's Done on screen and on top: ${JSON.stringify(done)}`);
+    await open('/v2/card');
+    await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+    await within(page, 'the card: Undo shown', page.locator('[data-undo] button').first().waitFor({ timeout: 0 }));
+    const openLink = await onTop({ role: 'link', name: 'Open Glowstack' });
+    assert.deepEqual([openLink.inside, openLink.top], [true, true], `the card's Open on screen and on top: ${JSON.stringify(openLink)}`);
+  } finally {
+    await ctx.close();
+    await within(null, 'DELETE the look', fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' }));
+    await within(null, 'DELETE the preset', fetch(gs.url + '/api/v1/presets/fx1b-s1', { method: 'DELETE' }));
+  }
+});
+
+// FX1b review 1, N3: rendered reads of P7, P40 and P39 at 390 px (P6 and P10 are read in the house test's try-on).
+// P7: a look's list of places scrolled to its end keeps its top (title, Close and the line saying which form it is) on
+// screen. P40: White pressed at the foot of a place's screen, the look it puts on lengthening the list above it, is
+// still on screen once the list has it. P39: a place arrives as a sheet: a top edge, a handle, and a slide up that
+// takes --dur-sheet with motion and none under reduced motion.
+test('P7, P40 and P39 as drawn: a list keeps its top, a pressed quick light stays in view, a place is a sheet', { skip, timeout: 3 * 60_000 }, async () => {
+  const get = (path) => within(null, `GET ${path}`, fetch(gs.url + path).then((r) => r.json()));
+  const site = await get('/api/ui/v1/site');
+  const looksOn = (await get('/api/v1/layers')).layers ?? [];
+  assert.ok(looksOn.length > 0, 'a look on the house');
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => a.name.length - b.name.length)[0];
+  for (const motion of ['no-preference', 'reduce']) {
+    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true, reducedMotion: motion });
+    try {
+      const page = await ctx.newPage();
+      const open = async (path) => {
+        await page.goto(gs.url + path, { waitUntil: 'load' });
+        await within(page, `${path} at rest`, page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.ready(), null, { timeout: 0 }));
+      };
+      // P39: the place's sheet.
+      await open(`/v2/place/${encodeURIComponent(place.id)}`);
+      const sheet = await page.locator('[data-place-actions]').evaluate((e) => {
+        let s = e.parentElement;
+        while (s && getComputedStyle(s, '::before').width !== '36px') s = s.parentElement;
+        if (!s) return null;
+        const c = getComputedStyle(s);
+        return { edge: c.borderTopWidth, edgeColor: c.borderTopColor, handle: getComputedStyle(s, '::before').height, slide: c.transitionDuration, radius: c.borderTopLeftRadius };
+      });
+      assert.ok(sheet, 'the place is drawn in a sheet with a handle');
+      assert.equal(sheet.edge, '1px', `a sheet's top edge: ${JSON.stringify(sheet)}`);
+      assert.equal(sheet.handle, '5px', 'its handle');
+      assert.equal(sheet.slide, motion === 'reduce' ? '0s' : '0.24s', `it slides up with motion, not under reduced motion (${motion}): ${JSON.stringify(sheet)}`);
+      if (motion === 'reduce') continue;
+      // P40: White pressed at the foot of the screen; the list above it grows; White still on screen.
+      const white = page.getByRole('button', { name: new RegExp(`^White on `) }).first();
+      await white.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      const rowsBefore = await page.locator('[data-look]').count();
+      await white.click();
+      await within(page, 'the list has the look White put on', page.waitForFunction((n) => document.querySelectorAll('[data-look]').length > n, rowsBefore, { timeout: 0 }));
+      await within(page, 'its control at rest', page.waitForFunction(() => window.glowstack.ready(), null, { timeout: 0 }));
+      const after = await white.evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight }; });
+      assert.ok(after.top >= 0 && after.bottom <= after.vh, `White still on screen once the list has its look: ${JSON.stringify(after)}`);
+      // P7: a look's list of places, scrolled to its end: its top still on screen.
+      await open(`/v2/look/${encodeURIComponent(looksOn[0].id)}/place`);
+      const top = await page.evaluate(() => {
+        const box = (e) => (e ? (({ top, bottom }) => ({ top: Math.round(top), bottom: Math.round(bottom) }))(e.getBoundingClientRect()) : null);
+        for (const e of [document.scrollingElement, ...document.querySelectorAll('*')]) if (e && e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
+        const sticky = [...document.querySelectorAll('*')].find((e) => getComputedStyle(e).position === 'sticky' && e.querySelector('button'));
+        const close = sticky?.querySelector('button');
+        const title = sticky?.querySelector('h1, h2, [data-heading]');
+        return { sticky: box(sticky), close: box(close), title: box(title), form: sticky?.textContent.trim().slice(0, 80) ?? null, vh: innerHeight };
+      });
+      assert.ok(top.sticky && top.close && top.title, `the list's top, its Close and its title: ${JSON.stringify(top)}`);
+      for (const k of ['sticky', 'close', 'title']) assert.ok(top[k].top >= 0 && top[k].bottom <= top.vh, `scrolled to its end, the list's ${k} is on screen: ${JSON.stringify(top)}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
