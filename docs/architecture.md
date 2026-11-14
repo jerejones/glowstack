@@ -2466,6 +2466,48 @@ Numbered by slice, so slices built side by side never collide.
   back"). The specific codes of a kept file's write stay as an undo has
   them (`places_unreadable`, `places_changed`, `library_changed`,
   `no_data`, `schedule_unreadable`, `not_saved`).
+- **F5a.12b. Labels: a step said as what was done** (package E-words,
+  rule 1). A step's label names what it did, in the design's form (what
+  a person calls the thing, then a past participle: "Warm white put
+  on", "Porch set to 70%", "Glitter renamed Sparkles", "Timed Aurora
+  drift off"), so it reads after "Undo:", "Undone:", "Redo:" and
+  "Redone:". It has two forms: the label for the button, and the full
+  form with where, for the line said once it is done ("Warm white put on
+  Porch"). It is worked out from the step's items (`labels.go`), never
+  from a command's sentence: on the undo list from each item's before to
+  its after, what was done; on the redo list from after (what is there)
+  to before (what the redo applies), what it will do. So a redo always
+  says what it will apply (decision 33's addendum), and a redo put back
+  on the undo list is said as what the redo did.
+  - **Settings** are said in the screens' words: "Solid changed:
+    Brightness 70%" (`valueText`, from the one dictionary).
+  - **Several parts:** looks of one kind are said together ("Red comet
+    and Warm white put on"; past two, "3 looks put on"); past one kind,
+    the first part and how many more.
+  - **On the wire (additive):** `undo_label`, `undo_full`, `redo_label`
+    and `redo_full`, on the mine topic and every reply. `undo` and
+    `redo`, an undo's reply, its question and the journal are as they
+    were.
+  - **The longest label,** with names at their limits, is two looks put
+    on together: 132 characters.
+- **F5a.12c. One adjustment, one step** (package E-words, rule 2). A
+  `dimmer.set` or a `look.change` that sends no group, whose one item
+  changes one control (a dimmer's level, or one setting of one look on
+  the house), joins the screen's newest step when that step is the
+  screen's open run on the same control (`session.run`) and nothing has
+  marked it. It joins as a drag's group does, under a group no screen
+  can send. No clock is involved.
+  - **What ends a run:** any other step of the screen, an undo or a
+    redo, and another source's change to that control, whose mark
+    (decision 18, unchanged) keeps the step from being joined, so the
+    mark stays where it was set.
+  - **What does not end a run:** a refused command, a command that
+    changes nothing, and a private one.
+  - **The joined step** is a group's: the run's first before and the
+    union of the footprints (`merge`, `marks.extend`, unchanged).
+  - **A run that takes a dimmer to 0** leaves the level before the run
+    for the light path's raise (`House.KeepLastLit`), not the level one
+    key before 0.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
