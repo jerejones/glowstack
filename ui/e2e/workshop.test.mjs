@@ -360,6 +360,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The arrows are placed by the picture's projection: read once the house is drawn.
       await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
       await within(page, 'an arrow on the path, once the house is drawn', page.locator('[data-path-arrow]').first().waitFor());
+      // A strip's name in the list points at it as the house does, and a press keeps it (review 1, S4); a place's
+      // strips past eight open on demand.
+      const named = page.locator('[data-point-strip]').first();
+      if (!(await named.count())) await page.locator('[aria-label="The path, laid straight"] [aria-expanded="false"]').first().click();
+      const sid = await named.getAttribute('data-point-strip');
+      await named.hover();
+      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      await named.click();
+      assert.equal(await named.getAttribute('aria-pressed'), 'true');
+      await named.click();
       // Switching views keeps the camera: the back house turned by the keyboard, then the Stretch chip; a point of
       // the house projects where it did (the same picture, not a new one at its starting camera).
       await page.locator('[data-side="back"] canvas').focus();

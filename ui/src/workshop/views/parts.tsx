@@ -11,7 +11,8 @@
 // that say and paint them are pure (path.ts, measured.ts, places.ts,
 // power.ts, list.ts), tested as tables.
 
-import type { ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
 import type { PathView, Site, StripProgress, Travel } from '../../api/types.gen.ts';
 import type { Ink } from '../../house/frame.ts';
 import type { ScreenPoint } from '../../house/house.ts';
@@ -211,6 +212,32 @@ export function nameWords(words: string): { em: number; w: number; h: number } {
   return { em: w / px, w: Math.ceil(w + NAME_EXTRA), h: Math.ceil(line + 6) };
 }
 
+/**
+ * The desk's pointing, for a strip's name in a view's list (review 1, S4):
+ * pointing at one shows its card as pointing at it on the house does, and a
+ * press keeps it. DeskViews gives it; on the phone there is none.
+ */
+export const StripPointing = createContext<{ point: (k: number | null) => void; pick: (k: number) => void; shown: number | null } | null>(null);
+
+/** A strip's name in a list: a button that points at it and keeps it, where the page points (StripPointing); else its name. */
+export function StripName({ site, strip, className, label }: { site: Site; strip: number; className: string | undefined; label?: string }) {
+  const p = useContext(StripPointing);
+  const words = label ?? stripName(site, strip);
+  if (!p) return <span className={className}>{words}</span>;
+  return (
+    <AriaButton
+      className={cx(className, styles.pointName)}
+      aria-pressed={p.shown === strip}
+      data-point-strip={site.strips?.[strip]?.id}
+      onHoverChange={(on) => p.point(on ? strip : null)}
+      onFocusChange={(on) => p.point(on ? strip : null)}
+      onPress={() => p.pick(strip)}
+    >
+      {words}
+    </AriaButton>
+  );
+}
+
 // ---- Travel ----
 
 export function travelParts(input: ViewInput): ViewParts {
@@ -296,13 +323,20 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
     r.ranges.map(([a, b], i) => <span key={i} className={styles.bar} style={vars({ '--from': pos(a), '--to': pos(b), '--c1': at(a), '--c2': at(b) })} />);
   const row = (r: (typeof rows)[number]) => (
     <li key={r.strip} className={styles.lsRow} data-strip={site.strips?.[r.strip]?.id}>
-      <span className={cx(text.b, styles.lsName)}>{stripName(site, r.strip)}</span>
+      <StripName site={site} strip={r.strip} className={cx(text.b, styles.lsName)} />
       <span className={styles.track}>{bar(r)}</span>
       <span className={cx(text.m, styles.lsValue)}>{r.value}</span>
       <span className={cx(text.m, styles.lsRuns)}>{runsWords(r.runs)}</span>
     </li>
   );
   const groups = byPlace ? placeGroups(site, rows) : null;
+  // Past eight strips, a place's strips open on demand (review 1, S4).
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (name: string) => setOpened((o) => {
+    const next = new Set(o);
+    if (!next.delete(name)) next.add(name);
+    return next;
+  });
   return (
     <div className={styles.laid}>
       <div className={cx(text.m, styles.axis)} aria-hidden="true">
@@ -321,12 +355,15 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
           ? groups.map((g) => (
               <li key={g.name} className={styles.lsGroup}>
                 <div className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
-                  <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}</span>
+                  <AriaButton className={cx(text.b, styles.lsName, styles.pointName)} aria-expanded={opened.has(g.name)} onPress={() => toggle(g.name)}>
+                    <Icon name={opened.has(g.name) ? 'up' : 'down'} size={14} />
+                    {g.name} · {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}
+                  </AriaButton>
                   <span className={styles.track}>{bar(spanOf(g.rows))}</span>
                   <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
                   <span />
                 </div>
-                <ul className={cx(styles.lsRows, styles.lsInner)}>{g.rows.map(row)}</ul>
+                {opened.has(g.name) && <ul className={cx(styles.lsRows, styles.lsInner)}>{g.rows.map(row)}</ul>}
               </li>
             ))
           : rows.map(row)}
@@ -497,7 +534,7 @@ function StretchList({ title, rows, site, step, none }: { title: string; rows: R
         {rows.map((r) => (
           <li key={r.strip} className={cx(text.m)} data-strip={site.strips?.[r.strip]?.id}>
             <span className={styles.dashes} data-step={step} aria-hidden="true" />
-            <span className={text.b}>{stripName(site, r.strip)}</span>
+            <StripName site={site} strip={r.strip} className={text.b} />
             <span className={styles.num}>{r.value}</span>
           </li>
         ))}
@@ -644,7 +681,7 @@ export function placesParts(input: ViewInput): ViewParts {
               {z.places.map((p) => (
                 <li key={p.id} className={cx(text.m)}>
                   <span className={styles.line} style={vars({ '--ink': css(colors.zones[z.color - 1]!) })} aria-hidden="true" />
-                  <span className={text.b}>{p.name}</span>
+                  {p.strips.length === 1 ? <StripName site={site} strip={p.strips[0]!} className={text.b} label={p.name} /> : <span className={text.b}>{p.name}</span>}
                   {p.strips.length > 1 && <span>{n(p.strips.length)} strips</span>}
                   <span className={styles.num}>{n(p.lights)}</span>
                 </li>
@@ -780,7 +817,7 @@ export function powerParts(input: ViewInput): ViewParts {
                   {outputRows(site, c).map((o) => (
                     <li key={o.output} className={cx(text.m)} data-output={o.output}>
                       <span className={styles.outNum}>{o.output}</span>
-                      <span className={styles.outStrips}>{o.strips.map((k) => stripName(site, k)).join(', ') || 'Nothing connected'}</span>
+                      <span className={styles.outStrips}>{o.strips.length === 0 ? 'Nothing connected' : o.strips.map((k, i) => <span key={k}>{i > 0 && ', '}<StripName site={site} strip={k} className={undefined} /></span>)}</span>
                       <span className={styles.outTrack}><span className={styles.outBar} style={vars({ '--share': `${share(o.drawn, top) * 100}%` })} /></span>
                       <span className={styles.num}>{o.held && <Bolt size={14} />}{o.value}</span>
                     </li>

@@ -43,7 +43,7 @@ import { SideList } from '../WorkshopPage.tsx';
 import { Badge } from './Badge.tsx';
 import { WiringOverlay } from './Overlay.tsx';
 import { openFor, StripCard, WiringLegend } from './PhoneWiring.tsx';
-import { PATH_ICON, partsFor, queryFor, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
+import { PATH_ICON, partsFor, queryFor, StripPointing, VIEW_QUESTIONS, viewColors, type ViewInput, type ViewQuery } from './parts.tsx';
 import { cardFirst, pathOf } from './path.ts';
 import { lastPath, remember } from './remember.ts';
 import { usePathView } from './usePathView.ts';
@@ -193,7 +193,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             ) : (
               <>
                 <span className={text.cap}>A strip’s details</span>
-                <p className={cx(text.m, styles.cardIdle)}>Point at a strip on the house or in the list, and its details show here. Click it to keep them. The arrow keys walk the strips.</p>
+                <p className={cx(text.m, styles.cardIdle)}>Point at a strip on the house, or at its name in the list, and its details show here. Click it to keep them. The arrow keys walk the strips.</p>
               </>
             )}
           </section>
@@ -282,7 +282,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
             )}
           </>
         ) : (
-          parts?.panel
+          <StripPointing.Provider value={{ point: setPointed, pick, shown }}>{parts?.panel}</StripPointing.Provider>
         )}
       </div>
     </div>
