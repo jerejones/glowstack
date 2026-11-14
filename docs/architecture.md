@@ -2446,7 +2446,15 @@ Numbered by slice, so slices built side by side never collide.
   "Put White on Porch"). Otherwise someone else's change was replaced,
   or a part was not taken back, and its words come from what it holds:
   - **the house's:** its values (`redoItemText`: "Set Porch to 70%",
-    "Move Solid to Shed", "Change Solid on Porch to color #0000ff");
+    "Move Solid to Shed", "Change Solid on Porch: Brightness 70% and
+    Color blue"). They are in the screens' words: a setting by the name
+    the screens show it by, from the one dictionary (`SettingLabels` in
+    `types.go`, which tsgen writes to `types.gen.ts` for
+    `ui/src/kit/labels.ts`), and its value as the house says it where the
+    house has a word for it: a share as a percentage, a travel or a
+    palette by its name, a color by its name, an exact length of time.
+    Blend and opacity are See-through. Any other value is not said: the
+    setting alone says it changes. Never a raw value or an id;
   - **a saved look's:** its entries (`libText`);
   - **the other kept files':** the step's words, that they are as they
     were at the undo, a name it puts back, and the changes that marked

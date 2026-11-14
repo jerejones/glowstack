@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -17,7 +18,10 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
+	"github.com/jerejones/glowstack/internal/color"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 	"github.com/jerejones/glowstack/internal/units"
 )
@@ -672,8 +676,8 @@ func (u *ui) applyText(step *undoStep, redo bool) string {
 
 // redoItemText says what applying a redo entry's item does, from the
 // values it holds: what it sets, and where ("Set Porch to 70%", "Put
-// Solid on Porch", "Move Solid to Shed", "Change Solid on Porch to color
-// #0000ff"). A kept file's item other than a saved look's says nothing
+// Solid on Porch", "Move Solid to Shed", "Change Solid on Porch: Color
+// blue"). A kept file's item other than a saved look's says nothing
 // here: its step's say does (inverse).
 func (u *ui) redoItemText(it undoItem) string {
 	switch {
@@ -700,18 +704,25 @@ func (u *ui) redoItemText(it undoItem) string {
 		parts = append(parts, fmt.Sprintf("Move %s to %s", u.app.LookName(l), u.app.PlaceName(l)))
 	}
 	for _, k := range slices.Sorted(maps.Keys(it.fields)) {
-		if t := u.valueText(l, k); t != "" {
+		if t := u.valueText(l, k); t != "" && !slices.Contains(values, t) {
 			values = append(values, t)
 		}
 	}
 	if len(values) > 0 {
-		parts = append(parts, fmt.Sprintf("Change %s on %s to %s", u.app.LookName(l), u.app.PlaceName(l), strings.Join(values, ", ")))
+		parts = append(parts, fmt.Sprintf("Change %s on %s: %s", u.app.LookName(l), u.app.PlaceName(l), joinAnd(values)))
 	}
 	return joinAnd(parts)
 }
 
-// valueText is one value of a look as a redo says it sets it ("color
-// #0000ff"); "" for its place (said as a move) and its owner.
+// valueText is one value of a look as a redo says it sets it, in the
+// screens' words (E-redo review 2, S3): a setting by the name the screens
+// show it by (settingLabel, from the one dictionary, SettingLabels), and
+// its value as the house says it where the house has a word for it: a
+// share as a percentage ("Brightness 70%"), a travel or a palette by its
+// name, a color by its name ("Color blue"), a length of time as a line
+// says it, where that is exact ("Fades in over 2 s"). A value with no such
+// word is not said: the setting alone says it changes ("Speed"). Never a
+// raw value or an id. "" for its place (said as a move) and its owner.
 func (u *ui) valueText(l stack.Layer, key string) string {
 	switch key {
 	case "place", "owner":
@@ -728,19 +739,99 @@ func (u *ui) valueText(l stack.Layer, key string) string {
 		case !l.Lifetime.Until.IsZero():
 			return "an end at " + l.Lifetime.Until.Format("3:04 pm")
 		case l.Lifetime.For > 0:
-			return "a lifetime of " + time.Duration(l.Lifetime.For).String()
+			return "a lifetime of " + lookdesc.Duration(time.Duration(l.Lifetime.For).Seconds())
 		}
 		return "no end"
 	}
 	name := strings.TrimPrefix(key, "settings/")
+	if last := name[strings.LastIndex(name, ".")+1:]; last == render.ParamBlend || last == render.ParamOpacity {
+		return settingLabel("see-through") // two engine settings, one on the screens
+	}
+	label := settingLabel(name)
 	v, ok := l.Params[name]
 	if !ok {
-		return name + " as the look sets it"
+		return label + " as the look has it"
 	}
-	if f, ok := v.(float64); ok {
-		return name + " " + strconv.FormatFloat(f, 'g', -1, 64)
+	if w := u.settingWord(l, name, v); w != "" {
+		return label + " " + w // as the screens set them side by side
 	}
-	return fmt.Sprintf("%s %v", name, v)
+	return label
+}
+
+// settingLabel is a setting's name as the screens show it: the last part
+// of a part's setting, by SettingLabels, else its own name made readable,
+// as ui/src/kit/labels.ts's labelFor.
+func settingLabel(name string) string {
+	last := name[strings.LastIndex(name, ".")+1:]
+	if l, ok := SettingLabels[last]; ok {
+		return l
+	}
+	t := strings.TrimSpace(strings.Join(strings.FieldsFunc(last, func(r rune) bool { return r == '_' || r == '-' }), " "))
+	return upperFirst(t)
+}
+
+// settingWord is a setting's value in the house's words, by the kind of
+// value the look's pattern declares it as; "" where the house has none.
+func (u *ui) settingWord(l stack.Layer, name string, v any) string {
+	cfg := u.app.Current().Config
+	switch u.paramType(l, name) {
+	case render.TFraction:
+		switch f := v.(type) {
+		case float64:
+			return levelWords(f)
+		case string:
+			if p, err := units.ParseFraction(f); err == nil {
+				return levelWords(float64(p))
+			}
+		}
+	case render.TMapping:
+		if id, ok := v.(string); ok {
+			if id == "" {
+				return "its place's own"
+			}
+			return travelName(cfg, id)
+		}
+	case render.TPalette:
+		if id, ok := v.(string); ok {
+			if p, ok := u.app.Palettes.Get(id); ok && p.Name != "" {
+				return p.Name
+			}
+		}
+	case render.TColor:
+		if s, ok := v.(string); ok {
+			if c, err := units.ParseColor(s); err == nil {
+				return lookdesc.ColorName(color.Linear(c))
+			}
+		}
+	case render.TDuration:
+		if s, ok := v.(string); ok {
+			// As a line says it, where that is the value exactly: a line
+			// rounds past a minute, and a redo never says a value it does
+			// not set.
+			if d, err := units.ParseDuration(s); err == nil {
+				if sec := time.Duration(d).Seconds(); sec == math.Trunc(sec) && (sec < 60 || math.Mod(sec, 60) == 0) {
+					return lookdesc.Duration(sec)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// paramType is the kind of value setting name of look l is, by its
+// pattern's declaration (a composite's part's settings are its own,
+// dotted) or the common settings'; "" when neither declares it.
+func (u *ui) paramType(l stack.Layer, name string) render.ParamType {
+	params := render.CommonParams
+	if def, ok := u.app.Effects.Get(l.Effect); ok && def != nil {
+		params = append(slices.Clone(def.Params), params...)
+	}
+	for _, p := range params {
+		if p.Name == name {
+			return p.Type
+		}
+	}
+	return ""
 }
 
 // didText is what a command's reply says it did, without who: the words

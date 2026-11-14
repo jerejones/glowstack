@@ -67,7 +67,7 @@ func TestARedoSaysTheSettingItWillSet(t *testing.T) {
 	a.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#00ff00"}}).must(t)
 	b.do("look.change", "", map[string]any{"look": id, "settings": map[string]any{"color": "#0000ff"}}).must(t)
 	u := a.do("undo", "", map[string]any{"confirm": true}).must(t)
-	const want = "Change Solid on Porch to color #0000ff"
+	const want = "Change Solid on Porch: Color blue"
 	if got := redoSaid(t, a, u); got != want {
 		t.Fatalf("redo offered as %q, want %q", got, want)
 	}
