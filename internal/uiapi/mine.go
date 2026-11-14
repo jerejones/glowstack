@@ -27,7 +27,7 @@ type undoView struct {
 	// redo and redoStep are what its Redo would put back, and the entry's
 	// id (decision 33).
 	redo, redoStep *string
-	looks      []undoLook
+	looks          []undoLook
 }
 
 // undoLook is a look the newest step changed, as the step left it, and
