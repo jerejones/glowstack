@@ -91,6 +91,26 @@ const GROUPS = 'groups';
 const ZONES = 'zones';
 
 /**
+ * listThings is what a list of the tree is as the server's writes name it (decision 34; K2d review 1, S2's WP18 row),
+ * for its WholeList: the groups' order and each group's existence for the groups; the zones' order for the zones; and
+ * for a list of places, the order each moves in (values.go, orderThing: "order:place/" and the zones it is in). And
+ * every list watches "reload:places", the places overlay read again, which covers matches only as itself.
+ */
+export function listThings(site: Site, list: string, ids: readonly string[]): string[] {
+  const out = new Set<string>(['reload:places']);
+  if (list === GROUPS) {
+    out.add('order:group');
+    for (const id of ids) out.add(`group:${id}`);
+  } else if (list === ZONES) {
+    out.add('order:zone');
+  } else {
+    const places = new Map((site.places ?? []).map((p) => [p.id, p]));
+    for (const id of ids) out.add(`order:place/${(places.get(id)?.zones ?? []).join(',')}`);
+  }
+  return [...out];
+}
+
+/**
  * treeOf builds the tree the page draws from the site document. Each row that moves names the list it moves in,
  * as the page shows it: the groups, the zones, a zone's columns, a zone's other places, and the places across
  * the same zones. Each such list is a run of the server's own list for that kind (place_commands.go, siblingIDs:

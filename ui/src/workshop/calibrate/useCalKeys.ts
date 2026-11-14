@@ -11,7 +11,8 @@
 // repeats on the point it went down on only (kit/heldKey.ts). Ctrl and an
 // arrow hand the plain arrow to the picture to turn it.
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { useCommitted } from '../../kit/committed.ts';
 import { createHeldKeys } from '../../kit/heldKey.ts';
 import { keyFor, whereOf } from '../../studio/keys.ts';
 import { factsOf, keyOf, passOn } from '../../studio/useKeys.ts';
@@ -24,8 +25,8 @@ export function dirOf(key: string): 1 | -1 | null {
 }
 
 export function useCalKeys(on: boolean, lighting: boolean, point: string, nudge: (dir: 1 | -1) => void): void {
-  const ref = useRef({ lighting, point, nudge });
-  ref.current = { lighting, point, nudge };
+  // What the keys read of the render, published at its commit (decision 34): a render abandoned publishes nothing.
+  const now = useCommitted({ lighting, point, nudge });
   useEffect(() => {
     if (!on) return;
     const held = createHeldKeys<string>();
@@ -35,7 +36,7 @@ export function useCalKeys(on: boolean, lighting: boolean, point: string, nudge:
       if (!(el instanceof HTMLCanvasElement) || whereOf(factsOf(el)) !== 'calibrate') return;
       const key = keyOf(e);
       if (!key) return;
-      const k = ref.current;
+      const k = now();
       const a = keyFor(key, 'calibrate', { waiting: false, canPutOn: false, pending: false, sub: false, chosen: false, holding: false, walking: k.lighting, place: false });
       if (a === 'native') return;
       e.preventDefault();
@@ -59,5 +60,5 @@ export function useCalKeys(on: boolean, lighting: boolean, point: string, nudge:
       window.removeEventListener('keyup', up, true);
       window.removeEventListener('focusin', moved, true);
     };
-  }, [on]);
+  }, [on, now]);
 }

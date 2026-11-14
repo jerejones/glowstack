@@ -398,6 +398,10 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		if s := u.sessions.get(req.Session); s != nil {
 			u.lockSession(s)
 			defer s.cmd.Unlock()
+			if req.Seq > 0 {
+				s.doing.Store(req.Seq) // the marking point lists its writes with it (Touch.Seq)
+				defer s.doing.Store(0)
+			}
 		} else if priv {
 			return nil, &errNoSession
 		}
@@ -581,6 +585,9 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				}
 				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo, did)
 				redos = nil // a change of its own: nothing left to redo (decision 33)
+				if x.group != "" {
+					x.keepStepLit(steps[len(steps)-1]) // decision 36, item 7
+				}
 			}
 			if x.pushUndo != nil {
 				steps = u.pushStep(x.mine, x.s, steps, x.pushUndo)
@@ -590,6 +597,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			out.Redo, out.RedoStep = u.redoText(redos)
+			out.UndoLabel, out.UndoFull = u.labelsOf(steps, sideDone)
+			out.RedoLabel, out.RedoFull = u.labelsOf(redos, sideToRedo)
 			marksOff, marksOn = changedMarks(append(slices.Clone(x.s.steps), x.s.redos...), append(slices.Clone(steps), redos...))
 		}
 		if out.IDs == nil {
@@ -644,6 +653,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
 			out.Redo, out.RedoStep = u.redoText(redos)
+			out.UndoLabel, out.UndoFull = u.labelsOf(steps, sideDone)
+			out.RedoLabel, out.RedoFull = u.labelsOf(redos, sideToRedo)
 			if out.IDs == nil {
 				out.IDs = []string{}
 			}
@@ -653,6 +664,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			if lost {
 				steps, redos = nil, nil
 				out.Undo, out.UndoStep, out.Redo, out.RedoStep = nil, nil, nil, nil
+				out.UndoLabel, out.UndoFull, out.RedoLabel, out.RedoFull = nil, nil, nil, nil
 			}
 			if x.told != nil {
 				notify = x.told

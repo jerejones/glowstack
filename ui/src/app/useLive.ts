@@ -64,7 +64,9 @@ export function useLive(kinds: readonly string[], server: number, press: (value:
   const { id } = useSubjectOf(kinds, 'useLive');
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const latest = useRef({ press, allow: opts.allow });
-  latest.current = { press, allow: opts.allow };
+  useLayoutEffect(() => {
+    latest.current = { press, allow: opts.allow };
+  });
   const live = useMemo(
     () =>
       createLive({

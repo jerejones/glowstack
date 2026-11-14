@@ -8,7 +8,7 @@
 // settled. Loaded only when there is something to undo on the phone
 // (phone/Tonight.tsx); the studio's Ctrl Z presses it (pressUndo).
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
@@ -98,12 +98,14 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
     return () => clearTimeout(t);
   }, [u.done]);
   // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name.
-  press.current = () => {
-    // A key is a deliberate press (the desk's Ctrl Z, again and again): the reading time holds only a tap.
-    if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
-    go(undo.step, false);
-    return true;
-  };
+  useLayoutEffect(() => {
+    press.current = () => {
+      // A key is a deliberate press (the desk's Ctrl Z, again and again): the reading time holds only a tap.
+      if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
+      go(undo.step, false);
+      return true;
+    };
+  });
   if (!undo.text && !undo.restarted && !said) return null;
   return (
     <div className={cx(styles.wrap, !short && className)}>

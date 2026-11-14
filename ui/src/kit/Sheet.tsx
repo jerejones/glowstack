@@ -18,7 +18,7 @@
 // SheetFrame draws the same panel without the dialog, for /kit to show the
 // sheet's look in place.
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, useLayoutEffect } from 'react';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { followDialog } from './dialog.ts';
 import { Icon } from './Icon.tsx';
@@ -34,7 +34,9 @@ export function Sheet({ title, onClose, children, big = false }: { title: string
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const close = useRef(onClose);
-  close.current = onClose;
+  useLayoutEffect(() => {
+    close.current = onClose;
+  });
 
   // Open, focus, the route's close on cancel or the browser's own close, and focus back: followDialog.
   useEffect(() => {

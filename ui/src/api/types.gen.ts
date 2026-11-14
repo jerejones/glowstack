@@ -60,6 +60,8 @@ export interface StateMessage {
   seq?: number;
   topics: Topics;
   changes: Change[] | null;
+  touched: Touch[] | null;
+  gap?: boolean;
 }
 
 export interface WorkshopTopics {
@@ -130,6 +132,10 @@ export interface CommandReply {
   undo_step: string | null;
   redo?: string;
   redo_step?: string;
+  undo_label?: string;
+  undo_full?: string;
+  redo_label?: string;
+  redo_full?: string;
   raised?: RaisedDimmer[];
   also?: LookRef[];
   item?: string;
@@ -762,6 +768,13 @@ export interface Change {
   text: string;
 }
 
+export interface Touch {
+  v: number;
+  by: Source;
+  things: string[] | null;
+  seq?: number;
+}
+
 export interface Health {
   needs: Need[] | null;
   controllers: ControllerHealth[] | null;
@@ -1076,6 +1089,10 @@ export interface Mine {
   undo_step: string | null;
   redo: string | null;
   redo_step: string | null;
+  undo_label: string | null;
+  undo_full: string | null;
+  redo_label: string | null;
+  redo_full: string | null;
   conflict: Conflict | null;
 }
 

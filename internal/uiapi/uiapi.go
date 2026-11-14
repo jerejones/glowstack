@@ -60,6 +60,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/uiapi/claim"
 	"io/fs"
 	"log/slog"
@@ -158,6 +159,12 @@ func Mount(opts Options) httpserver.Mount {
 		a.Journal.OnRecord(u.others.note)
 		u.tries = newTryFeeds(u)
 		u.hub.setPrivate(func(s *session) any { return u.mine(s) }, u.sessions.withSockets)
+		// And each write is listed there for the screens, with who made it
+		// and what it touched (decision 34): a screen tells its own write
+		// from another hand's by the source, never by the value.
+		u.marks.listed = func(by journal.By, things []string) {
+			u.hub.touch(Touch{By: u.sessions.source(by), Things: things, Seq: u.sessions.doingSeq(by)})
+		}
 		// Every change to the house, by anyone, marks the undo steps it
 		// touches, at the one point it passes with the lock held (marks.go).
 		a.Stack.Watch = u.watchStack

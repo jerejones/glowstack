@@ -10,7 +10,7 @@
 // Enter keeps it, Escape lets go and then ends the walk, Ctrl and an arrow
 // hand the plain arrow to the picture to turn it.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useLayoutEffect } from 'react';
 import type { StageAPI } from '../../app/HouseStage.tsx';
 import { keyFor } from '../../studio/keys.ts';
 import { factsOf, keyOf, passOn } from '../../studio/useKeys.ts';
@@ -30,7 +30,9 @@ export interface ViewKeys {
 
 export function useViewKeys(keys: ViewKeys): void {
   const ref = useRef(keys);
-  ref.current = keys;
+  useLayoutEffect(() => {
+    ref.current = keys;
+  });
   const at = useRef<number | null>(null);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
