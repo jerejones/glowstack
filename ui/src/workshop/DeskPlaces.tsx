@@ -264,7 +264,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   if (at.fence !== fence) setFence(at.fence);
   const { epoch } = at.fence;
   const treeBox = useRef<HTMLDivElement>(null);
-  useTreeFocus(treeBox, !!site && !!tree);
+  const restoreFocus = useTreeFocus(treeBox, !!site && !!tree);
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
   const [scrollTo, setScrollTo] = useState<string | null>(null);
@@ -317,6 +317,7 @@ export default function DeskPlaces({ title }: { title: string }) {
         return next;
       }),
     focus: renameFocus,
+    restoreFocus,
     fenced: fenced ? (load.failed ? FENCE_FAILED : FENCED) : null,
     epoch,
     others,

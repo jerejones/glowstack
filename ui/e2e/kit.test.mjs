@@ -2051,6 +2051,28 @@ describe('the controls kit', () => {
       // A person's click on the held button, and the adapter's own fallback after it (React Aria's usePress clicks the
       // target 80 ms after a pointer up it saw no click for), run out on the page's clock while the button is still held:
       // that is the order in which a disabled press left the adapter marked pressed (R3-B2).
+      // FX2 review 4, R4-N1: every other kind of kit control over React Aria's press, held with it (HeldKinds), each
+      // alone: a pointer's up anywhere ends an adapter's stuck press through its document listener, so each kind's held
+      // press is followed by nothing but the keys that let it act, then its own first fresh press.
+      const kind = (k) => box.locator(`[data-held-kind="${k}"]`);
+      const setAble = async (able) => {
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await within(page, able ? 'it can act' : 'held again', page.waitForFunction((able) => !document.querySelector('[data-held-then-able] button[disabled]') === able, able));
+      };
+      for (const k of ['icon', 'chip', 'switch']) {
+        const b = kind(k).locator('button');
+        assert.equal(await b.isDisabled(), true, `${k}: held`);
+        await paused(page, async () => {
+          await b.click({ force: true });
+          await page.clock.runFor(200);
+        }, { live: true });
+        assert.equal(await kind(k).getAttribute('data-count'), '0', `${k}, held: the press counts nothing`);
+        await setAble(true);
+        await b.click(); // its first fresh press
+        await within(page, `${k}: the first fresh press counted`, page.waitForFunction((k) => document.querySelector(`[data-held-kind="${k}"]`)?.getAttribute('data-count') === '1', k));
+        await setAble(false);
+      }
       await paused(page, async () => {
         await held.click({ force: true });
         await page.clock.runFor(200);
