@@ -13,12 +13,26 @@
 // a controller unstarted, and the jobs need it from Glowstack's first check
 // (the engine checks a controller once a minute; the first check is at
 // the start, so nothing here waits on that clock). One server, one
-// browser, a page at a time. Nothing here changes the lights: the one
-// command it sends, controller.mark_off, is a note (and is put back).
+// browser, a page at a time. Nothing here changes the lights but the
+// home-automation case (WP18), which plays the home-automation system
+// through a zone's WLED device on loopback (a look on a segment and a
+// dimmer, as Home Assistant does; never a power-off): controller.mark_off
+// is a note (and is put back), and the Places and Schedule commands change
+// the places overlay and the schedule only.
+//
+// WP18 (W6a, W7) adds: a place renamed on Places changes the studio's
+// column on another screen at once, with no control for strip membership;
+// a reorder dragged while another screen reorders the same list ends,
+// sending nothing; the Schedule offers to set where the house is on the
+// small site (no location in its config) and sets it; a timed look made on
+// the page is in the schedule as the page said it; and the home-automation
+// row is drawn from the record. One more server (the small site's, for
+// the location) and five page loads.
 import { after, before, describe, test } from 'node:test';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
@@ -31,7 +45,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
   before(async () => {
     if (skip) return;
     // awning feeds working strips, so stopped it is "not answering" (E5), first in every list.
-    gs = await startGlowstack(undefined, { fakes: true, stopped: ['awning'] });
+    // wled: the zones' WLED devices on loopback, the home-automation system's way in (WP18's last row).
+    gs = await startGlowstack(undefined, { fakes: true, stopped: ['awning'], wled: true });
     browser = await chrome(pw);
     console.error(`workshop: ${browser.gl.line}`);
   });
@@ -40,13 +55,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
     await gs?.stop();
   });
 
-  async function open(opts, path, { clock = false } = {}) {
+  async function open(opts, path, { clock = false, server = gs } = {}) {
     const ctx = await browser.newContext(opts);
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await goto(page, `${gs.url}/v2/${path}`);
+    await goto(page, `${server.url}/v2/${path}`);
     return { page, ctx, errors };
   }
 
@@ -323,6 +338,163 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ctx.close();
       glowctl('bri', '1');
       glowctl('rm', 'e2e-hearth');
+    }
+  });
+
+  // W6a. Two real sessions: a rename on the Places page changes the studio's column on the other screen at once.
+  // The page shows no control for strip membership, enabled or disabled: a row's menu lists only what can be done,
+  // nothing on the page is disabled while the link is live, and the foot says where membership is set. The
+  // "From the config files" tag is 13 px or more (R6). The name is put back by "Use the config's name".
+  test('W6a: a place renamed on Places changes the studio’s column on another screen at once; no control for strip membership', { skip }, async () => {
+    const studio = await open(DESK, '');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const col = studio.page.locator('[data-col="loft-eave"]');
+      await within(studio.page, 'the studio’s Loft eave column', col.filter({ hasText: 'Loft eave' }).waitFor());
+      const { page } = places;
+      const row = page.locator('[data-row="zone:shed/loft-eave"]');
+      await within(page, 'the tree’s Loft eave row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
+      const items = await page.getByRole('menuitem').allInnerTexts();
+      assert.deepEqual(items, ['Rename', 'Move up', 'Move down', 'Add to Way in', 'New group with this']);
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
+      await row.getByRole('button', { name: 'Save' }).click();
+      await within(studio.page, 'the other screen’s column renamed', col.filter({ hasText: 'Hayloft eave' }).waitFor());
+      await within(page, 'the rename answered, its field closed', row.getByLabel('New name for Loft eave').waitFor({ state: 'detached' }));
+      // Nothing for which strips make a place: no disabled control anywhere on the page, and the foot says so.
+      const disabled = await page.locator('main [aria-disabled="true"], main :disabled').evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 160)));
+      assert.deepEqual(disabled, [], 'no control is disabled');
+      assert.match(await page.locator('[data-foot]').innerText(), /^Which strips make a place, and its zone, are set in the config files\.\n/);
+      const tag = await page.getByText('From the config files').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(tag >= 13, `the config tag is ${tag} px`);
+      // Put back.
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Use the config’s name' }).click();
+      await within(studio.page, 'the column’s config name back', col.filter({ hasText: /^Loft eave$/ }).waitFor());
+      assert.deepEqual(places.errors, []);
+      assert.deepEqual(studio.errors, []);
+    } finally {
+      await places.ctx.close();
+      await studio.ctx.close();
+    }
+  });
+
+  // Decision 31's addendum, item 3: a list written whole ends its interaction when another hand changes it. A drag
+  // of Shed ridge's grip is live (down, moved over Shed eave, the landing line drawn) when another screen swaps the
+  // Shed's last two columns: the list is drawn again from the server, and the release sends nothing (the order is
+  // the other hand's, Shed ridge where it was).
+  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      const order = () => page.locator('[data-move-row="zone:shed/columns"]').evaluateAll((els) => els.map((e) => e.dataset.place));
+      await within(page, 'the Shed’s columns', page.locator('[data-grip="shed-ridge"]').waitFor());
+      const before = await order();
+      const grip = await page.locator('[data-grip="shed-ridge"]').boundingBox();
+      const target = await page.locator('[data-row="zone:shed/shed-eave"]').boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y - 12, { steps: 3 });
+      await page.mouse.move(grip.x + grip.width / 2, target.y + 6, { steps: 3 });
+      await within(page, 'the landing line', page.locator('[data-row="zone:shed/shed-eave"][class*="landBefore"]').waitFor());
+      // The other hand swaps the last two columns: a change of the list that leaves the dragged row where it is in
+      // the page (a row moved in the page loses its pointer capture, which would end the drag by itself).
+      const [last2, last1] = before.slice(-2);
+      const moved = await other.page.evaluate(([place, before]) => window.glowstack.send('place.move', { place, before }), [last1, last2]);
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      const theirs = [...before.slice(0, -2), last1, last2];
+      await within(page, 'the list drawn again from the server', page.waitForFunction((want) => JSON.stringify([...document.querySelectorAll('[data-move-row="zone:shed/columns"]')].map((e) => e.dataset.place)) === want, JSON.stringify(theirs)));
+      assert.equal(await page.locator('[class*="landBefore"], [class*="landAfter"]').count(), 0, 'the drag ended: no landing line');
+      // What the release sends, seen as the page issues it: a command sent from the pointerup is issued within
+      // that event's handling (the one sender fires at once when nothing is in flight), so it is recorded by
+      // the time mouse.up() has returned.
+      const moves = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && moves.push(r.postData()));
+      await page.mouse.up();
+      assert.deepEqual(moves, [], 'the release sent nothing');
+      // And the server holds the other hand's order.
+      const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+      const shed = site.zones.find((z) => z.id === 'shed').columns.map((c) => c.place).filter((p) => !p.startsWith('run:'));
+      assert.deepEqual(shed, theirs);
+      // Put back: the two as they were.
+      await other.page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), last2);
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
+  // W7, the small site (its config has no location: plan 3.7): the page offers to set where the house is, in the
+  // flags' line; set from the panel, the offer goes and the sunset flag is drawn.
+  test('W7: with no location the Schedule offers to set one, and sets it', { skip }, async () => {
+    const small = await startGlowstack(join(ROOT, 'examples/fictional'));
+    const desk = await open(DESK, 'workshop/schedule', { server: small });
+    try {
+      const { page } = desk;
+      const offer = page.locator('[data-no-location]');
+      await within(page, 'the offer to set where the house is', offer.waitFor());
+      assert.match(await offer.innerText(), /^Set where the house is, to use sunset\n?Set where the house is$/);
+      assert.equal(await page.locator('[data-sunset]').count(), 0, 'no sunset line without a location');
+      await offer.getByRole('button', { name: 'Set where the house is' }).click();
+      const form = page.locator('[data-locate]');
+      await form.getByLabel('Degrees north').fill('52');
+      await form.getByLabel('Degrees east').fill('5');
+      await form.getByLabel('Time zone').fill('Europe/Amsterdam');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
+      assert.equal(await offer.count(), 0, 'the offer is gone');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+      await small.stop();
+    }
+  });
+
+  // W7 on the large site. The home-automation system (a zone's WLED device on loopback) puts a look on a segment
+  // and dims its zone: the last row has one mark for the minute, drawn from the record (schedule.ts's marksOf
+  // holds the folding and the words; the Go test the record). Then a timed look made on the page: Save is
+  // disabled until a look is chosen, says when it first runs, and the list then says what the server kept, the
+  // times the page sent (schedule.ts's draftOf; the Go test fires the same arguments on its fake clock). Remove takes
+  // it out again.
+  test('W7: the home-automation row from the record; a timed look made on the Schedule page is kept as the page said', { skip }, async () => {
+    const porch = await gs.wled('porch');
+    const device = (body) => fetch(`http://${porch}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await device({ seg: [{ id: 0, on: true, fx: 0, col: [[255, 120, 0]] }] })).ok, true);
+    assert.equal((await device({ bri: 51 })).ok, true);
+    const desk = await open(DESK, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      const mark = page.locator('[data-mark]');
+      await within(page, 'the home-automation system’s mark', mark.first().waitFor());
+      assert.equal(await mark.count(), 1, 'changes in one minute are one mark');
+      assert.match(await mark.innerText(), /^\d{1,2}:\d\d [ap]m · put on .+ · a dimmer to 20%$/);
+
+      await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+      const ed = page.locator('[data-timed-editor=":new"]');
+      await within(page, 'the new timed look’s panel', ed.waitFor());
+      assert.equal(await ed.getByRole('button', { name: 'Save' }).isDisabled(), true, 'Save waits for a look');
+      assert.match(await ed.innerText(), /Choose a look/);
+      await ed.getByLabel('Look').selectOption('hearth-glow');
+      await ed.getByLabel('Place').selectOption('porch-steps');
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByLabel('Start time').fill('21:15');
+      await ed.getByLabel('Ends').selectOption('for:90');
+      await within(page, 'when it first runs', ed.locator('[data-first-runs]').filter({ hasText: /^First runs (\w{3} at )?9:15 pm$/ }).waitFor());
+      await ed.getByRole('button', { name: 'Save' }).click();
+      const row = page.locator('[data-timed]', { hasText: 'Hearth glow on Porch steps' });
+      await within(page, 'the timed look in the list', row.waitFor());
+      assert.match(await row.innerText(), /9:15 pm, for 1 h 30 min\nEvery day\n/);
+      // It is open in the panel now; Remove takes it out (nothing on the house changes).
+      const id = await row.getAttribute('data-timed');
+      await page.locator(`[data-timed-editor="${id}"]`).getByRole('button', { name: 'Remove' }).click();
+      await within(page, 'the timed look removed', page.waitForFunction((t) => !document.querySelector(`[data-timed="${t}"]`), id));
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+      await device({ bri: 255 });
     }
   });
 });
