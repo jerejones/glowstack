@@ -81,6 +81,12 @@
   order: -1; /* drawn first, at the left; in the page after the title */
 }
 
+/* Calibrate's sheets: the down arrow is 56 px, as every button there is (W3a). */
+.close.closeBig {
+  width: var(--hit-cal);
+  height: var(--hit-cal);
+}
+
 /* The panel scrolls, so Chrome makes it a Tab stop: it shows the ring, inside its edge. */
 .panel:focus-visible {
   outline: var(--focus-width) solid var(--focus);

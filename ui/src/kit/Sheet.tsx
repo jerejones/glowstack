@@ -28,7 +28,8 @@ import styles from './Sheet.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** big: its down arrow is 56 px, as every button on Calibrate's screens is (W3a). */
+export function Sheet({ title, onClose, children, big = false }: { title: string; onClose: () => void; children: ReactNode; big?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
@@ -70,7 +71,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
             <h2 ref={heading} id={titleId} className={cx(text.d2, styles.title)} tabIndex={-1}>
               {title}
             </h2>
-            <IconButton icon="down" filled label={WORDS.close} className={styles.close} onPress={() => close.current()} />
+            <IconButton icon="down" filled label={WORDS.close} className={cx(styles.close, big && styles.closeBig)} onPress={() => close.current()} />
           </div>
           {children}
         </GateRegion>

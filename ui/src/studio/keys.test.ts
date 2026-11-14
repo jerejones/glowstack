@@ -25,7 +25,7 @@ const every = (fn: (k: Key, w: Where, c: Context, a: Action) => void) => {
 };
 
 /** The actions that change the lights. */
-const HOUSE: readonly Action[] = ['putOn', 'undo', 'redo'];
+const HOUSE: readonly Action[] = ['putOn', 'undo', 'redo', 'nudge'];
 
 test('no empty cell: every key has a stated result from every place the keyboard can be', () => {
   // The table's own rows and columns, not only the ones this test names: a row added without every key fails here.
@@ -36,7 +36,7 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'redo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'redo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep', 'nudge'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -169,7 +169,7 @@ test('review 1, M4: on a button in the bar\'s panel, Escape closes the bar, Ctrl
 test('D4: Ctrl K goes to the bar from anywhere but an open menu or dialog', () => {
   for (const c of contexts()) {
     // A Workshop view has no command bar (W2b).
-    for (const w of WHERES) assert.equal(keyFor('CtrlK', w, c), w === 'menu' || w === 'view' ? 'native' : 'openBar', w);
+    for (const w of WHERES) assert.equal(keyFor('CtrlK', w, c), w === 'menu' || w === 'view' || w === 'calibrate' ? 'native' : 'openBar', w);
     // In the bar every key is the bar's: none reaches the house.
     for (const k of KEYS) {
       if (k === 'CtrlK' || (k === 'SpaceUp' && c.holding)) continue;
@@ -182,12 +182,12 @@ test('D5: on the house the arrows walk the strips, Enter chooses the one the key
   const quiet: Context = { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false };
   for (const c of contexts()) {
     assert.equal(keyFor('Arrow', 'house', c), 'walk');
-    for (const w of WHERES) if (!['house', 'view', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
+    for (const w of WHERES) if (!['house', 'view', 'calibrate', 'names', 'row', 'chosenRow'].includes(w)) assert.equal(keyFor('Arrow', w, c), 'native', `arrows on ${w} are its own`);
     if (c.walking) assert.equal(keyFor('Enter', 'house', c), 'choose', 'Enter on a strip chooses, with or without something waiting');
   }
   assert.equal(keyFor('Enter', 'house', { ...quiet, waiting: true, canPutOn: true }), 'putOn', 'on the house with no strip, Enter has no other job');
   // Review 1, S2: Ctrl and an arrow turn and tilt the picture; anywhere else they are the focused control's (a word in a field).
-  for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' || w === 'view' ? 'turn' : 'native', w);
+  for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('CtrlArrow', w, c), w === 'house' || w === 'view' || w === 'calibrate' ? 'turn' : 'native', w);
   // WP9 review 1, S2: Shift and an arrow is the focused control's everywhere: a brightness strip steps a tenth (the
   // chosen row's at a desk, kit/range.ts's shiftStep), the picture its own; no row of the stack takes it.
   for (const c of contexts()) for (const w of WHERES) assert.equal(keyFor('ShiftArrow', w, c), 'native', w);
@@ -352,4 +352,16 @@ test("Redo is wherever Undo is, and the field's where Ctrl Z is", () => {
     assert.equal(keyFor('Redo', w, c), undo === 'undo' ? 'redo' : 'native', `Redo on ${w}`);
   });
   everyShow((_k, w, c) => assert.equal(showKeyFor('Redo', w, c), 'native', `the editor's Redo on ${w}`));
+});
+
+// W8: the house on Calibrate's page at a desk. While Calibrate lights (walking), the arrows move the mark one light;
+// idle they do nothing. No other key there changes anything: Enter and Space are the focused button's (rule 2), Escape
+// changes nothing (rule 6), Ctrl Z is never the session's Undo, Ctrl K opens no bar.
+test('Calibrate\'s row: the arrows move the mark only while it lights; nothing else is the page\'s', () => {
+  for (const c of contexts()) {
+    assert.equal(keyFor('Arrow', 'calibrate', c), c.walking ? 'nudge' : 'native');
+    assert.equal(keyFor('CtrlArrow', 'calibrate', c), 'turn');
+    for (const k of ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'CtrlK', 'Delete'] as const) assert.equal(keyFor(k, 'calibrate', c), 'native', k);
+  }
+  assert.equal(whereOf({ tag: 'canvas', house: true, calibrate: true }), 'calibrate');
 });

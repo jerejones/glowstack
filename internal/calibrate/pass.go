@@ -304,8 +304,10 @@ func (m *Manager) passFinish(o Op) error {
 	}
 	// The step keeps where the session was before the pass began: Undo
 	// after it puts every old measurement back and leaves no pass open.
+	// The pass stays open while the file is written (change lets go of the
+	// session's lock for the disk, and a reader meanwhile sees the session
+	// as it was); the step is made to keep no pass below.
 	save := m.pass
-	m.pass = nil
 	err := m.saveStep(o, text, func(ms *measurements) error {
 		for _, c := range save.corners {
 			if c.light > 0 {
@@ -315,11 +317,10 @@ func (m *Manager) passFinish(o Op) error {
 		return nil
 	})
 	if err != nil {
-		m.pass = save
 		return err
 	}
 	if st := m.lastStep(); st != nil {
-		st.target, st.origin, st.back = save.before, save.origin, nil
+		st.target, st.origin, st.back, st.pass = save.before, save.origin, nil, nil
 	}
 	last := save.corners[save.order[len(save.order)-1]]
 	m.startFlash(Target{Kind: KindAnchor, Run: run, Node: last.node}, nil)

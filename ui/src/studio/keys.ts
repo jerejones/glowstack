@@ -54,6 +54,7 @@ export type Where =
   | 'value' //  a slider, a brightness strip, a dial: Left and Right are its own
   | 'house' //  the picture of the house
   | 'view' //   the picture of the house in a Workshop view (W2b): it chooses what to show and changes nothing
+  | 'calibrate' // the picture of the house on Calibrate's page at a desk (W8): its arrows move the mark
   | 'menu' //   inside an open menu, list, popover or dialog
   | 'names' //  a place's or a zone's name over the stack's columns (D3a): the stack's one Tab stop
   | 'row' //    a look's row in the stack, not chosen (D3a)
@@ -89,7 +90,8 @@ export type Action =
   | 'stackArrow' // in the stack (D3a): Left and Right along the names, Up and Down between them and the rows, Left and Right in the chosen row move the chosen place
   | 'takeOff' //  the chosen row's look comes off the house (Delete on its own row; one step for Undo)
   | 'rowMenu' // the row the keyboard is on is chosen and its menu opens, about the chosen place (the menu key, Shift F10)
-  | 'keep'; //   in a view, the strip the keyboard is on is kept: its card stays on it (W2b). It never widens
+  | 'keep' //   in a view, the strip the keyboard is on is kept: its card stays on it (W2b). It never widens
+  | 'nudge'; //  on Calibrate's picture while it lights, the mark moves one light that way (W8): Left and Down toward light 1
 
 /** What the screen holds that changes what a key does. */
 export interface Context {
@@ -169,6 +171,18 @@ export const TABLE: Record<Where, Record<Key, Cell>> = {
     Escape: (c) => (c.chosen ? 'unchoose' : c.walking ? 'endWalk' : 'native'),
     Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'walk', ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native',
   },
+  // The house on Calibrate's page at a desk (W8). While Calibrate lights, Left and Right (and Down and Up) move the
+  // mark one light, as the pad's one-light buttons do and through the same sender: the picture's spoken name says the
+  // keys move the mark on the real house, and a key held repeats on the point it went down on only (decision 31,
+  // keys). Idle, they do nothing (nothing lights before Start). Enter, Space and Escape are not the page's: "It's on
+  // the corner" is a button of its own, pressed by its own keys (rule 2), and Escape changes nothing (rule 6). Ctrl Z
+  // is this screen's own Undo, never the session's (the panel's Undo is a button that says what it takes back).
+  // Ctrl and an arrow turn the picture. (Its dispatcher, workshop/calibrate/useCalKeys.ts, says `walking` while
+  // Calibrate lights: the mark is the thing the keyboard walks.)
+  calibrate: {
+    Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native',
+    Arrow: (c) => (c.walking ? 'nudge' : 'native'), ShiftArrow: 'native', CtrlArrow: 'turn', Menu: 'native',
+  },
   // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl K and Ctrl Enter
   // too, and Space and Enter choose its item; Delete does nothing (D5, by platform habit).
   menu: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Redo: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'native', ShiftArrow: 'native', CtrlArrow: 'native', Menu: 'native' },
@@ -206,7 +220,7 @@ export function enterHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'view', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
+export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'view', 'calibrate', 'menu', 'names', 'row', 'chosenRow', 'handle', 'none'];
 export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Redo', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow', 'ShiftArrow', 'CtrlArrow', 'Menu'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
@@ -221,6 +235,8 @@ export interface FocusFacts {
   house?: boolean;
   /** It is the picture of the house in a Workshop view. */
   view?: boolean;
+  /** It is the picture of the house on Calibrate's page. */
+  calibrate?: boolean;
   /** It is inside an open menu, list box, popover or dialog. */
   inMenu?: boolean;
   /** It is the command bar's field. */
@@ -248,7 +264,7 @@ export function whereOf(f: FocusFacts | null): Where {
     if (TEXT_TYPES.has(t)) return 'text';
     return 'button';
   }
-  if (f.house) return f.view ? 'view' : 'house';
+  if (f.house) return f.view ? 'view' : f.calibrate ? 'calibrate' : 'house';
   if (f.role === 'slider') return 'value';
   if (f.role === 'textbox' || f.role === 'searchbox' || f.role === 'combobox') return 'text';
   if (f.tag === 'button' || f.tag === 'a' || (f.role && BUTTON_ROLES.has(f.role))) return 'button';
@@ -370,7 +386,7 @@ export function showWhereOf(f: ShowFacts | null): ShowWhere {
   if (w === 'bar' || w === 'barPanel') return 'text';
   // The studio's stack is not in the editor; were one of its stops focused, it is a button here (WP9's places).
   if (w === 'names' || w === 'row' || w === 'chosenRow' || w === 'handle') return 'button';
-  // The editor's pictures are never a Workshop view; a house is a house.
-  if (w === 'view') return 'house';
+  // The editor's pictures are never a Workshop view nor Calibrate's; a house is a house.
+  if (w === 'view' || w === 'calibrate') return 'house';
   return w;
 }

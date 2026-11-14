@@ -4,6 +4,12 @@
 
 package uiapi
 
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+)
+
 // What a command id is remembered as (decision F5a.11; the build's
 // decisions, section 11). It is in memory only: a restart forgets it, and
 // a command from before the restart is refused by its boot before its id
@@ -37,6 +43,7 @@ const (
 	recalled                    // took effect: answer with its record
 	expired                     // older than what is recorded: refuse it
 	full                        // no room to remember a new one: refuse it
+	pending                     // still being done by another sending, which this one stopped waiting for
 )
 
 // commandMemory keeps command records per session (and for commands with
@@ -44,18 +51,101 @@ const (
 // put them elsewhere without touching the transaction.
 type commandMemory interface {
 	recall(s *session, id string, seq uint64) (commandRecord, recallState)
+	// take is recall for a command about to be done (WP17 review 3, M2):
+	// an id unknown is taken until release is called, once its record is
+	// kept and published or it was refused; and so is an id recorded but
+	// not yet published, until its finalizer publishes it or fails to
+	// (review 4, M2b). A second sending of an id being done or finalized
+	// waits for that one and is answered as it was (or, when that one was
+	// refused or its publication failed, does it or finalizes it itself); a different command with it
+	// is recalled as one that was, and is refused as a reuse. The wait
+	// ends with ctx (its own client gone, or its bound: review 4, S1),
+	// pending: the waiter gives up alone, and the sending it waited for
+	// keeps its reservation. take holds no lock while it waits; the
+	// caller's own may be held (an ordinary command holds its session's
+	// and the shared command lock, which keep its duplicates from reaching
+	// take at once), and the one it waits for is a command of the same
+	// name (a digest names it), so an ending command never waits on
+	// another kind.
+	take(ctx context.Context, s *session, id string, seq uint64, digest string) (rec commandRecord, state recallState, release func())
 	keep(s *session, id string, rec commandRecord)
 	// replace changes a kept record (its reply, once published).
 	replace(s *session, id string, rec commandRecord)
 }
 
+// running is an id being done: what it asks, and closed once it is
+// recorded, or refused with nothing recorded.
+type running struct {
+	digest string
+	done   chan struct{}
+}
+
 // sessionMemory keeps each session's last rememberIDs records on the
 // session itself.
-type sessionMemory struct{ t *sessions }
+type sessionMemory struct {
+	t *sessions
+	// waits, when set (a test's hook), is told when a sending of an id
+	// waits for the one being done.
+	waits *atomic.Pointer[func()]
+}
 
 func (m sessionMemory) recall(s *session, id string, seq uint64) (commandRecord, recallState) {
 	m.t.mu.Lock()
 	defer m.t.mu.Unlock()
+	return m.recallLocked(s, id, seq)
+}
+
+func (m sessionMemory) take(ctx context.Context, s *session, id string, seq uint64, digest string) (commandRecord, recallState, func()) {
+	for {
+		m.t.mu.Lock()
+		if r := s.running[id]; r != nil {
+			m.t.mu.Unlock()
+			if r.digest != digest {
+				return commandRecord{digest: r.digest}, recalled, func() {}
+			}
+			if m.waits != nil {
+				if hold := m.waits.Load(); hold != nil {
+					(*hold)()
+				}
+			}
+			select {
+			case <-r.done:
+			case <-ctx.Done():
+				return commandRecord{}, pending, func() {}
+			}
+			continue
+		}
+		rec, state := m.recallLocked(s, id, seq)
+		// An id unknown is taken to be done; one recorded but not yet
+		// published (not final), to be finalized (WP17 review 4, M2b): a
+		// second sending meanwhile waits for the one finalizer and is
+		// answered with what it published, never publishing again and
+		// replacing it. A publication that failed is let go of, and the
+		// next sending finalizes it.
+		if state != unknown && (state != recalled || rec.final || rec.digest != digest) {
+			m.t.mu.Unlock()
+			return rec, state, func() {}
+		}
+		r := &running{digest: digest, done: make(chan struct{})}
+		if s.running == nil {
+			s.running = map[string]*running{}
+		}
+		s.running[id] = r
+		m.t.mu.Unlock()
+		var once sync.Once
+		return rec, state, func() {
+			once.Do(func() {
+				m.t.mu.Lock()
+				delete(s.running, id)
+				m.t.mu.Unlock()
+				close(r.done)
+			})
+		}
+	}
+}
+
+// recallLocked is recall, with the sessions' lock held.
+func (m sessionMemory) recallLocked(s *session, id string, seq uint64) (commandRecord, recallState) {
 	if rec, ok := s.records[id]; ok {
 		return rec, recalled
 	}

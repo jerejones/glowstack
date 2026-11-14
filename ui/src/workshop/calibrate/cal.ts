@@ -1,0 +1,654 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Calibrate's words and what each of its screens shows (W3a, W3b, W8),
+// from the calibration topic (E6's session, which every screen shares),
+// the site document and the address. Pure, so node --test runs it
+// (cal.test.ts); the screens draw what it says.
+//
+// The rules it holds:
+//   - Every way in is idle: the start screen's warm button is the one press
+//     that lights anything, and its words say so. What it starts on is the
+//     point the address names ("Calibrate it", a corner in progress by
+//     strip), else the point the session is aimed at, else the walk's next.
+//   - It says what is lit, what is measured and what is estimated, and what
+//     a press sets ("Saves Shed eave as 712 lights"), never what will light
+//     (decision 20).
+//   - Light numbers are the strip's own, from 1 where its data comes in.
+//   - Every press that acts on the session names what its screen showed
+//     (expect, decision 19), so a press on an old view does nothing.
+
+import type { CalibrationTopic, CornerInfo, Cursor, Expect, GapProgress, Site, State, StripProgress, Target, WalkStep } from '../../api/types.gen.ts';
+
+export type Session = State;
+
+const n = (x: number) => x.toLocaleString('en-US');
+const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;
+
+/** The words every Calibrate screen shares. */
+export const SAY = {
+  title: 'Calibrate',
+  calibrating: 'Calibrating · this lights the real house',
+  rulerOn: (strip: string) => `Calibrating · the ruler is on ${strip}`,
+  practice: 'Practice mode · the real lights are not connected',
+  blocks: 'The real house is lit in blocks',
+  // Calibration's own light, not the house's looks, which may be on (review 2, N2).
+  nothingLit: 'Calibrate lights nothing yet.',
+  nothingLitNow: 'Calibrate lights nothing now.',
+  start: 'Start · lights the real house',
+  confirm: 'It’s on the corner',
+  confirmPractice: 'It’s on the corner (practice)',
+  cantSee: 'Can’t see it',
+  endsEarly: 'Strip ends early',
+  skip: 'Skip',
+  stop: 'Stop calibrating',
+  keepGoing: 'Keep going',
+  undo: 'Undo',
+  back: 'Back',
+  menu: 'Calibrate’s menu',
+  progress: 'Progress by strip',
+  photo: 'Wall photo mode · lights the strip in blocks',
+  photoIdle: 'Start first: wall photo mode lights the real house.',
+  turnOff: 'Turn the blocks off',
+  blocksStop: 'They go off by themselves 10 minutes after the last touch.',
+  takePhoto: 'Take the photo with your camera,',
+  thenBack: 'then come back.',
+  lightUp: 'Light up',
+  brightness: 'Brightness for the photo',
+  everything: 'Everything',
+  answersFoot: 'Each of these can be undone on the next screen.',
+  writing: 'Saving…',
+  tapCorner: 'Tap a corner to measure it again. The ruler moves there.',
+  tapCornerIdle: 'Tap a corner to start there. Nothing lights until Start.',
+  waitingWiring: 'It has to light before it can be measured.',
+  straightLights: 'It is straight: there is no corner to measure. Its end can be measured.',
+  instruction: 'Put the white light on the corner',
+  instructionDead: 'Put the dark spot between the colors on the corner',
+  instructionEnd: 'Put the white light on the last light that works',
+  nothingPast: 'Nothing past here',
+  confirmEnd: 'It’s the last light',
+  confirmGap: 'That’s the gap',
+  link: 'Calibrate',
+};
+
+/** stripName is a strip's name as the site document gives it, else its id. */
+export function stripName(site: Site | null, run: string | undefined): string {
+  if (!run) return '';
+  return site?.strips?.find((s) => s.id === run)?.name ?? run;
+}
+
+/** The point a screen is on: a corner, a strip's end or a gap. */
+export type Kind = 'corner' | 'end' | 'gap';
+
+/** What the address asks Calibrate to start on (W2b's "Calibrate it", a tap in progress by strip): read, never sent. */
+export interface Asked {
+  strip?: string | undefined;
+  corner?: string | undefined;
+  end?: boolean;
+  gap?: string | undefined;
+  from?: 'walk' | 'corner' | 'progress';
+}
+
+/** askedOf reads the address's query. */
+export function askedOf(q: Readonly<Record<string, string>>): Asked {
+  const from = q.from === 'progress' || q.from === 'corner' || q.from === 'walk' ? q.from : undefined;
+  return { strip: q.strip || undefined, corner: q.corner || undefined, end: q.end === '1', gap: q.gap || undefined, ...(from ? { from } : {}) };
+}
+
+/** pathFor is the address of the start screen aimed at a point, for a link (nothing is sent). */
+export function pathFor(a: Asked): string {
+  const q = new URLSearchParams();
+  if (a.gap) q.set('gap', a.gap);
+  if (a.strip) q.set('strip', a.strip);
+  if (a.corner) q.set('corner', a.corner);
+  if (a.end) q.set('end', '1');
+  if (a.from) q.set('from', a.from);
+  const s = q.toString();
+  return s ? `workshop/calibrate?${s}` : 'workshop/calibrate';
+}
+
+/** gapKey is a gap's name in an address: its two nodes. */
+/**
+ * CAL_THINGS are what the server lists a change of the calibration session as touching (calibrate.Thing*; WP17
+ * review 3, N1): the light ended, the session changed by a call, its anchors read again. Another hand's write of any
+ * of them ends the pad's press (kit/members.ts, foreign).
+ */
+export const CAL_THINGS: readonly string[] = ['cal:light', 'cal:session', 'cal:anchors'];
+
+export const gapKey = (t: Pick<Target, 'from' | 'to'>) => `${t.from ?? ''}~${t.to ?? ''}`;
+
+/** The start screen's aim: the target the warm button starts, and its words. */
+export interface StartAim {
+  target: Target | null;
+  from: 'walk' | 'corner' | 'progress';
+  label: string;
+  /** What it starts on, in a line ("Shed eave, corner 2"); null for the walk's next. */
+  what: string | null;
+  /** Why it cannot start there (a strip that cannot light), or null. */
+  cannot: string | null;
+}
+
+/** The far end of a strip, as the session's progress says it. */
+function endOf(s: Session, run: string): string {
+  return s.strips?.find((p) => p.run === run)?.end.end ?? 'last';
+}
+
+/** startAim is what the warm Start lights: the address's point, else the point the session is aimed at, else the walk's next. */
+export function startAim(s: Session, site: Site | null, asked: Asked): StartAim {
+  const from = asked.from ?? 'walk';
+  const strip = (run: string) => s.strips?.find((p) => p.run === run);
+  if (asked.gap) {
+    const [a, b] = asked.gap.split('~');
+    const g = s.gaps?.find((x) => x.target.from === a && x.target.to === b);
+    if (g) return { target: g.target, from, label: `Start at ${lowerGap(g.name)} · lights the real house`, what: g.name, cannot: g.lights ? null : SAY.waitingWiring };
+  }
+  if (asked.strip) {
+    const p = strip(asked.strip);
+    const name = stripName(site, asked.strip);
+    if (p) {
+      const cannot = p.lights ? null : SAY.waitingWiring;
+      if (asked.end) return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot };
+      const c = (asked.corner ? p.corners?.find((x) => x.node === asked.corner) : undefined) ?? p.corners?.find((x) => x.source !== 'measured') ?? p.corners?.[0];
+      if (c) return { target: { kind: 'anchor', run: p.run, node: c.node }, from, label: `Start at ${name}, corner ${c.number} · lights the real house`, what: `${name}, corner ${c.number}`, cannot };
+      return { target: { kind: 'end', run: p.run, end: p.end.end }, from, label: `Start at the end of ${name} · lights the real house`, what: `The end of ${name}`, cannot: cannot ?? null };
+    }
+  }
+  const aimed = s.target;
+  if (aimed && (aimed.kind === 'anchor' || aimed.kind === 'end' || aimed.kind === 'gap')) {
+    const what = pointName(s, site, aimed);
+    return { target: aimed, from: (s.origin as StartAim['from'] | undefined) ?? 'walk', label: `Start at ${what.replace(/^The /, 'the ').replace(/^Gap/, 'the gap')} · lights the real house`, what, cannot: null };
+  }
+  const next = s.walk?.[0];
+  if (next) return { target: next.target, from: 'walk', label: SAY.start, what: walkName(next, site), cannot: null };
+  return { target: null, from: 'walk', label: SAY.start, what: null, cannot: null };
+}
+
+function lowerGap(name: string): string {
+  return name.replace(/^(The g|G)ap/, 'the gap');
+}
+
+/** pointName names a target in house terms: "Shed eave, corner 2", "The end of Shed eave", "Gap at the gate". */
+export function pointName(s: Session, site: Site | null, t: Target): string {
+  if (t.kind === 'gap') return s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'The gap';
+  const name = stripName(site, t.run);
+  if (t.kind === 'end') return `The end of ${name}`;
+  const c = s.strips?.find((p) => p.run === t.run)?.corners?.find((x) => x.node === t.node);
+  return c ? `${name}, corner ${c.number}` : name;
+}
+
+function walkName(w: WalkStep, site: Site | null): string {
+  if (w.kind === 'gap') return w.name;
+  const name = stripName(site, w.strip ?? w.target.run);
+  return w.corner ? `${name}, corner ${w.corner}` : name;
+}
+
+/** Counts for the start screen, the menu and progress by strip. */
+export interface Counts {
+  measured: number;
+  corners: number;
+  /** Corners on strips that can light, and how many of those are measured. */
+  canLight: number;
+  measuredCanLight: number;
+  /** Corners on strips that cannot light yet, and how many strips those are. */
+  waiting: number;
+  waitingStrips: number;
+  /** Gaps still at the config's figure. */
+  gapsLeft: number;
+  /** Corners left on strips that light (not measured). */
+  cornersLeft: number;
+}
+
+export function counts(s: Session): Counts {
+  const c: Counts = { measured: s.measured, corners: s.anchors, canLight: 0, measuredCanLight: 0, waiting: 0, waitingStrips: 0, gapsLeft: 0, cornersLeft: 0 };
+  for (const p of s.strips ?? []) {
+    if (p.total === 0) continue;
+    if (p.lights) {
+      c.canLight += p.total;
+      c.measuredCanLight += p.measured;
+      c.cornersLeft += p.total - p.measured;
+    } else {
+      c.waiting += p.total;
+      c.waitingStrips++;
+    }
+  }
+  for (const g of s.gaps ?? []) if (g.source !== 'measured' && g.lights) c.gapsLeft++;
+  return c;
+}
+
+/** progressCount is the ring's figure: corners, never gaps ("12 of 26"). */
+export function progressCount(s: Session): string {
+  return `${n(s.measured)} of ${n(s.anchors)}`;
+}
+
+/** workshopLine is the Workshop's Calibrate row, in its three forms (W1). */
+export function workshopLine(s: Session, site: Site | null): string {
+  const c = counts(s);
+  const head = `${n(c.measured)} of ${n(c.corners)} corners`;
+  const next = s.walk?.find((w) => w.kind === 'corner');
+  if (next) return `${head} · next: ${stripName(site, next.strip ?? next.target.run)}`;
+  if (c.gapsLeft > 0) return `${head} · ${plural(c.gapsLeft, 'gap', 'gaps')} left`;
+  return 'Everything that can light is measured';
+}
+
+/** leftLine says what is left on the start screen: "12 corners and 2 gaps left to measure". */
+export function leftLine(s: Session): string {
+  const c = counts(s);
+  const parts = [c.cornersLeft > 0 ? plural(c.cornersLeft, 'corner', 'corners') : null, c.gapsLeft > 0 ? plural(c.gapsLeft, 'gap', 'gaps') : null].filter((x): x is string => x !== null);
+  if (parts.length === 0) return c.canLight > 0 ? `All ${n(c.canLight)} corners that can light are measured` : 'Nothing that can light has a corner to measure';
+  return `${parts.join(' and ')} left to measure`;
+}
+
+/** What the screen shows: the start screen, the walk's point (a corner, an end, a gap), wall photo mode, or the walk's end. */
+export type Screen = 'idle' | 'corner' | 'end' | 'gap' | 'photo' | 'finished';
+
+export function screenOf(s: Session): Screen {
+  if (s.photo) return 'photo';
+  if (!s.lighting) return 'idle';
+  const t = s.target;
+  if (!t) return 'finished';
+  if (t.kind === 'end') return 'end';
+  if (t.kind === 'gap') return 'gap';
+  return 'corner';
+}
+
+/** The warm line on the locator: what is lit now; cool in practice; null while nothing is lit. */
+export function warmLine(s: Session, practice: boolean, site: Site | null, where: 'locator' | 'list'): { words: string; cool: boolean } | null {
+  if (!s.lighting && !s.photo) return null;
+  if (practice) return { words: SAY.practice, cool: true };
+  if (s.photo) return { words: SAY.blocks, cool: false };
+  if (where === 'list' && s.target?.run) return { words: SAY.rulerOn(stripName(site, s.target.run)), cool: false };
+  return { words: SAY.calibrating, cool: false };
+}
+
+/** The mark: the cursor the pad moves. */
+export function mark(s: Session): Cursor | null {
+  return s.cursors?.[s.side] ?? null;
+}
+
+/** The corner being measured, from the strip's corners. */
+export function corner(s: Session): CornerInfo | null {
+  const t = s.target;
+  if (t?.kind !== 'anchor') return null;
+  return s.strip?.corners?.find((c) => c.node === t.node) ?? null;
+}
+
+/** The header: the strip (or gap), and which point of how many. */
+export function header(s: Session, site: Site | null): { title: string; sub: string } {
+  const t = s.target;
+  if (!t) return { title: SAY.title, sub: '' };
+  if (t.kind === 'gap') {
+    const gaps = (s.gaps ?? []).filter((g) => g.lights);
+    const i = gaps.findIndex((g) => g.target.from === t.from && g.target.to === t.to);
+    return { title: s.gaps?.find((g) => g.target.from === t.from && g.target.to === t.to)?.name ?? 'A gap', sub: i >= 0 ? `Gap ${i + 1} of ${gaps.length}` : '' };
+  }
+  const title = s.strip?.name ?? stripName(site, t.run);
+  if (t.kind === 'end') return { title, sub: 'Where the strip ends' };
+  const c = corner(s);
+  const total = s.strip?.corners?.length ?? 0;
+  if (!c) return { title, sub: '' };
+  const pass = s.pass && s.pass.run === t.run ? ' · measuring all again' : c.source === 'measured' ? ' · again' : '';
+  return { title, sub: `Corner ${c.number} of ${total}${pass}` };
+}
+
+/** standLine is the line under the locator: where to stand (strong) and what is known of the point. */
+export function standLine(s: Session, site: Site | null): { lead: string; rest: string } | null {
+  const t = s.target;
+  const m = mark(s);
+  if (!t) return null;
+  if (t.kind === 'gap') return { lead: `Stand where you can see ${lowerGap(header(s, site).title)}.`, rest: 'One light is lit each side of it.' };
+  const name = s.strip?.name ?? stripName(site, t.run);
+  if (t.kind === 'end') {
+    const cfg = s.strip?.config_lights ?? 0;
+    return { lead: `Light ${n(m?.light ?? 0)}.`, rest: `The config says the last one is ${n(cfg)}.` };
+  }
+  const c = corner(s);
+  // Each step's `next` is the leg from that step to the one after it: the walk's first step is the point shown.
+  const here = s.walk?.[0];
+  const next = here && sameTarget(here.target, t) && s.walk!.length > 1 ? here.next : undefined;
+  const known = !c ? '' : c.source === 'measured' ? `It was measured at light ${n(c.light)}.` : `It is estimated at light ${n(c.light)}, from the config.`;
+  const far = next && s.origin === 'walk' ? ` The next point is ${feet(next.meters)} away.` : '';
+  return { lead: `Stand where you can see ${name}.`, rest: `${known}${far}` };
+}
+
+/** instruction is the one line (two at most) that says what to do. */
+export function instruction(s: Session): string {
+  const t = s.target;
+  if (!t) return '';
+  if (t.kind === 'gap') return s.gap?.instruction ? upperFirst(s.gap.instruction.replace(/\.$/, '')) : 'Measure from the green light to the pink light';
+  if (t.kind === 'end') return SAY.instructionEnd;
+  return mark(s)?.dead ? SAY.instructionDead : SAY.instruction;
+}
+
+function upperFirst(x: string): string {
+  return x ? x[0]!.toUpperCase() + x.slice(1) : x;
+}
+
+/** ruler says which way each side of the ruler points in house terms (red toward light 1, green toward the end). */
+export function ruler(s: Session): { before: string; after: string } {
+  const st = s.strip;
+  if (s.target?.kind === 'end') return { before: `Red: toward ${st?.red ?? 'its start'}`, after: SAY.nothingPast };
+  return { before: `Red: toward ${st?.red ?? 'its start'}`, after: `Green: toward ${st?.green ?? 'its end'}` };
+}
+
+/** The pad's limits: the lowest and highest light the mark may reach, and why, said before the press. */
+export interface PadLimits {
+  lo: number;
+  hi: number;
+  loReason: string | null;
+  hiReason: string | null;
+}
+
+export function padLimits(m: Cursor): PadLimits {
+  const lo = m.lo?.light ?? 1;
+  const hi = m.hi?.light ?? Math.max(lo, m.light);
+  return { lo, hi, loReason: m.lo ? reasonText(m.lo.reason) : null, hiReason: m.hi ? reasonText(m.hi.reason) : null };
+}
+
+function reasonText(r: string): string {
+  const t = upperFirst(r.trim());
+  return t && !/[.!?]$/.test(t) ? `${t}.` : t;
+}
+
+/** step moves the mark by `by` lights as far as it can go: a press of 10 near a stop goes to the stop. */
+export function step(light: number, by: number, lim: PadLimits): number {
+  return Math.max(lim.lo, Math.min(lim.hi, light + by));
+}
+
+/** padReason is the line under the pad: why a button is disabled, only at its stop. */
+export function padReason(light: number, lim: PadLimits): string | null {
+  if (light <= lim.lo && lim.loReason) return lim.loReason;
+  if (light >= lim.hi && lim.hiReason) return lim.hiReason;
+  return null;
+}
+
+/** padWords are the four buttons' words: which way each moves, in house terms. */
+export function padWords(s: Session): { less: string; more: string } {
+  if (s.target?.kind === 'end') return { less: 'one light toward red', more: 'one light toward the end' };
+  return { less: 'one light toward red', more: 'one light toward green' };
+}
+
+/** endSays is the end screen's line under its button and its other buttons, in numbers before the press. */
+export function endSays(s: Session, light: number): { line: string; keep: string | null; config: string | null; noChange: string } {
+  const st = s.strip;
+  const name = st?.name ?? '';
+  const cfg = st?.config_lights ?? light;
+  const saved = s.strips?.find((p) => p.run === st?.run)?.end;
+  const measured = saved?.source === 'measured';
+  const past = cfg - light;
+  const line = past > 0 ? `Saves ${name} as ${plural(light, 'light', 'lights')}. The ${n(past)} past it ${past === 1 ? 'is' : 'are'} left dark, and its estimates are worked out again.` : `Saves ${name} as ${plural(light, 'light', 'lights')}, as many as the config says.`;
+  return {
+    line,
+    keep: measured ? `Keep ${n(st?.lights ?? light)}` : null,
+    config: measured ? `Use the config’s ${n(cfg)} again` : null,
+    noChange: measured ? `Keep ${n(st?.lights ?? light)}` : `No change · it ends at ${n(cfg)}`,
+  };
+}
+
+/** The answers to "Can't see it", each with what it records and what happens to the point, in the words of its case. */
+export interface Answer {
+  id: 'way' | 'out' | 'works' | 'dark';
+  title: string;
+  says: string;
+  icon: 'hand' | 'stripgap' | 'strip';
+}
+
+export function answers(s: Session): Answer[] {
+  const c = corner(s);
+  const m = mark(s);
+  const inPass = !!s.pass && s.pass.run === s.target?.run;
+  const name = s.strip?.name ?? '';
+  const total = s.strip?.corners?.length ?? 0;
+  const way = inPass
+    ? 'Skips this corner in the pass. It keeps its old light if that still lies between its new neighbors.'
+    : c?.source === 'measured'
+      ? 'Skips this corner. It keeps its measurement.'
+      : 'Skips this corner. It stays estimated and comes round again.';
+  const light = n(m?.light ?? 0);
+  const out: Answer = m?.dead
+    ? { id: 'works', title: 'That light works after all', says: `Takes back the record that light ${light} is out.`, icon: 'stripgap' }
+    : { id: 'out', title: 'That light is out', says: `Records light ${light} as out. Then put the dark spot between the colors on the corner.`, icon: 'stripgap' };
+  return [
+    { id: 'way', title: 'Something is in the way', says: way, icon: 'hand' },
+    out,
+    { id: 'dark', title: 'The whole strip is dark', says: `Leaves ${name}. ${total === 1 ? 'Its corner stays' : `Its ${n(total)} corners stay`} as they are.`, icon: 'strip' },
+  ];
+}
+
+/** stopsLine is the last minute's line ("Calibrate stops in 40 s"), or null before it. */
+export function stopsLine(secondsLeft: number | null): string | null {
+  if (secondsLeft === null || secondsLeft > 60) return null;
+  return `Calibrate stops in ${Math.max(0, Math.ceil(secondsLeft))} s`;
+}
+
+/** The expectation a press names (decision 19): the point shown, and for a confirm the light the mark was shown on. */
+export function expectOf(s: Session, opts: { light?: boolean } = {}): Expect {
+  const e: Expect = {};
+  if (s.target) e.target = s.target;
+  const m = mark(s);
+  if (opts.light && m) e.light = m.light;
+  return e;
+}
+
+export function sameTarget(a: Target, b: Target): boolean {
+  return a.kind === b.kind && (a.run ?? '') === (b.run ?? '') && (a.node ?? '') === (b.node ?? '') && (a.end ?? '') === (b.end ?? '') && (a.from ?? '') === (b.from ?? '') && (a.to ?? '') === (b.to ?? '');
+}
+
+/** subjectOf is the point a screen's controls act on, as one key: another point is another instance (decision 31). */
+export function subjectOf(s: Session): string {
+  const t = s.target;
+  if (!t) return 'none';
+  return [t.kind, t.run ?? '', t.node ?? '', t.end ?? '', t.from ?? '', t.to ?? ''].join('|');
+}
+
+// Lengths, for a gap: feet and inches where the region uses them, else meters (the device remembers the other).
+
+export type LengthUnit = 'ft' | 'm';
+
+const FT = 0.3048;
+const IN = FT / 12;
+
+/** feet: "5 ft 4 in", "8 in". */
+export function feet(m: number): string {
+  const inches = Math.round(m / IN);
+  const ft = Math.floor(inches / 12);
+  const rest = inches % 12;
+  if (ft === 0) return `${rest} in`;
+  return rest ? `${ft} ft ${rest} in` : `${ft} ft`;
+}
+
+/** metersText: "1.62 m", to the centimeter. */
+export function metersText(m: number): string {
+  return `${(Math.round(m * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+}
+
+export function lengthText(m: number, unit: LengthUnit): string {
+  return unit === 'ft' ? feet(m) : metersText(m);
+}
+
+/** gapStep moves a length by one small step (an inch, a centimeter) or a big one (a foot, 10 cm); the first press goes to the next whole small step. */
+export function gapStep(m: number, unit: LengthUnit, dir: 1 | -1, big: boolean): number {
+  const q = unit === 'ft' ? IN : 0.01;
+  const k = m / q;
+  const whole = Math.abs(k - Math.round(k)) < 1e-6;
+  const to = !whole ? (dir > 0 ? Math.ceil(k) : Math.floor(k)) : Math.round(k) + dir * (big ? (unit === 'ft' ? 12 : 10) : 1);
+  return Math.max(q, Math.round(to * q * 1e6) / 1e6);
+}
+
+/** readLength reads a typed length in the unit shown ("5 ft 4 in", "5'4\"", "53 in", "1.62", "1.62 m"); meters, or an error in words. */
+export function readLength(typed: string, unit: LengthUnit): { value: number } | { error: string } {
+  const t = typed.trim().toLowerCase();
+  if (!t) return { error: 'Type a length.' };
+  const ftIn = /^(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|')\s*(?:(\d+(?:\.\d+)?)\s*(?:in|inches|inch|")?)?$/.exec(t);
+  const inches = /^(\d+(?:\.\d+)?)\s*(?:in|inches|inch|")$/.exec(t);
+  const meters = /^(\d+(?:\.\d+)?)\s*(?:m|meters|metres)?$/.exec(t);
+  const cm = /^(\d+(?:\.\d+)?)\s*cm$/.exec(t);
+  let v: number | null = null;
+  if (ftIn) v = Number(ftIn[1]) * FT + Number(ftIn[2] ?? 0) * IN;
+  else if (inches) v = Number(inches[1]) * IN;
+  else if (cm) v = Number(cm[1]) / 100;
+  else if (meters) v = unit === 'ft' && !/m/.test(t) ? Number(meters[1]) * FT : Number(meters[1]);
+  if (v === null || !Number.isFinite(v)) return { error: unit === 'ft' ? 'Type it as 5 ft 4 in, or in meters as 1.62 m.' : 'Type it in meters, as 1.62.' };
+  if (v <= 0) return { error: 'A gap is longer than nothing.' };
+  if (v > 100) return { error: 'That is longer than a gap between two strips can be (100 m).' };
+  return { value: v };
+}
+
+/** gapSays is the gap screen's words around its number. */
+export function gapSays(s: Session, unit: LengthUnit, shown: number): { number: string; other: string; config: string; line: string; skip: string; restore: string | null } {
+  const g = s.gap;
+  const cfg = g?.config ?? shown;
+  const name = lowerGap(header(s, null).title);
+  const measured = g?.source === 'measured';
+  const otherUnit: LengthUnit = unit === 'ft' ? 'm' : 'ft';
+  return {
+    number: lengthText(shown, unit),
+    other: lengthText(shown, otherUnit),
+    config: `the config says ${lengthText(cfg, unit)}`,
+    line: `Changes how a pattern crosses ${name.replace(/^the gap /, '').replace(/^at /, 'at ')}. No corner moves.`.replace('crosses at ', 'crosses the gap at '),
+    skip: measured ? `Skip · keep ${lengthText(g!.length, unit)}` : `Skip · keep the config’s ${lengthText(cfg, unit)}`,
+    restore: measured ? `Use the config’s ${lengthText(cfg, unit)} again` : null,
+  };
+}
+
+/** The rows of progress by strip, in its three groups (each left out when empty), with the straight strips last. */
+export interface ProgressRows {
+  left: StripProgress[];
+  gapsLeft: GapProgress[];
+  measured: StripProgress[];
+  gapsMeasured: GapProgress[];
+  waiting: StripProgress[];
+  straight: StripProgress[];
+}
+
+export function progressRows(s: Session): ProgressRows {
+  const by = (g: string) => (s.strips ?? []).filter((p) => p.group === g);
+  const gaps = (s.gaps ?? []).filter((g) => g.lights);
+  return {
+    left: by('left'),
+    gapsLeft: gaps.filter((g) => g.source !== 'measured'),
+    measured: by('measured'),
+    gapsMeasured: gaps.filter((g) => g.source === 'measured'),
+    // A strip waiting for wiring with no corner has nothing to count: it is one of the straight strips.
+    waiting: by('waiting').filter((p) => p.total > 0),
+    straight: [...by('straight'), ...by('waiting').filter((p) => p.total === 0)],
+  };
+}
+
+/** progressHead is progress by strip's header: the count and what it is made of. */
+export function progressHead(s: Session): { title: string; sub: string } {
+  const c = counts(s);
+  const title = `${n(c.measured)} of ${n(c.corners)} corners measured`;
+  const lit = c.canLight === c.measuredCanLight && c.canLight > 0 ? `All ${n(c.canLight)} that can light` : `${n(c.measuredCanLight)} of ${n(c.canLight)} that can light`;
+  const sub = c.waiting > 0 ? `${lit} · ${n(c.waiting)} wait for wiring` : lit;
+  return { title, sub };
+}
+
+/** cornerTile is a corner's button in an open row: "Corner 4", then "Light 103 · the top", or "Estimated". */
+export function cornerTile(c: CornerInfo): { title: string; sub: string; estimated: boolean } {
+  const where = c.name ? ` · ${c.name}` : '';
+  if (c.held) return { title: `Corner ${c.number}`, sub: `Held at light ${n(c.held)}, not saved yet`, estimated: false };
+  if (c.source !== 'measured') return { title: `Corner ${c.number}`, sub: `Estimated · light ${n(c.light)}${where}`, estimated: true };
+  return { title: `Corner ${c.number}`, sub: `Light ${n(c.light)}${where}`, estimated: false };
+}
+
+/** endTile is a strip's "Its end" button: the light it ends at and where that comes from. */
+export function endTile(p: StripProgress): { title: string; sub: string; config: boolean } {
+  const cfg = p.end.source !== 'measured';
+  return { title: 'Its end', sub: cfg ? `Light ${n(p.end.light)}, from config` : `Light ${n(p.end.light)}, measured`, config: cfg };
+}
+
+/** pipsOf are a strip's corners as pips: filled is measured, hollow estimated. */
+export function pipsOf(p: StripProgress): boolean[] {
+  return (p.corners ?? []).map((c) => c.source === 'measured');
+}
+
+/** photoRow is a strip's blocks in wall photo mode: "16 blocks and 20 lights". */
+export function photoRow(blocks: number, rest: number): string {
+  const b = plural(blocks, 'block', 'blocks');
+  return rest > 0 ? `${b} and ${plural(rest, 'light', 'lights')}` : b;
+}
+
+/** doneLine is the line that says what was just done, with what Undo takes back; a pending confirmation inside a pass is not saved. */
+export function doneLine(s: Session): { text: string; undo: string | null; undoWords: string | null; step: number | null; back: string | null } | null {
+  const d = s.done;
+  if (!d) return null;
+  const inPass = !!s.pass;
+  // Undo says what it takes back: just "Undo" beside the step's own line, else its own words (the line may be another
+  // thing, "Calibrate stopped by itself", while Undo would take back the step before it).
+  const own = !!s.undo && s.undo.toLowerCase() === `take back: ${d.text}`.toLowerCase();
+  return {
+    text: d.text,
+    undo: s.undo ? s.undo : null,
+    undoWords: s.undo ? (own ? 'Undo' : s.undo.replace(/^Take back: /, 'Undo: ')) : null,
+    step: s.undo_step ?? null,
+    back: inPass && s.pass?.back ? s.pass.back : null,
+  };
+}
+
+/** topicPractice: whether the server is in practice mode (a confirm saves nothing). */
+export function practiceOf(t: CalibrationTopic | undefined): boolean {
+  return t?.practice ?? false;
+}
+
+/** calibrateIt is a strip card's "Calibrate it" (W2b): the start screen aimed at the strip (an address; it lights nothing), or why not. */
+export function calibrateIt(p: Pick<StripProgress, 'run' | 'group' | 'total'> | undefined): { to: string | null; reason: string | null } {
+  if (!p) return { to: null, reason: 'Calibrate has not said yet what this strip has to measure.' };
+  if (p.group === 'waiting') return { to: null, reason: SAY.waitingWiring };
+  if (p.total === 0) return { to: null, reason: 'It is straight: there is no corner to measure.' };
+  // Every corner measured: its list of corners, where any can be done again (W2b; review 2, N2).
+  if (p.group === 'measured') return { to: `workshop/calibrate/strips?strip=${encodeURIComponent(p.run)}`, reason: null };
+  return { to: pathFor({ strip: p.run, from: 'progress' }), reason: null };
+}
+
+/**
+ * returnsToList is whether the phone goes back to progress by strip after a press on a point is done: the session, as
+ * the press left it, counts its point (or the point it just left) as opened from progress, and no pass is open.
+ */
+export function returnsToList(s: Session | undefined): boolean {
+  return !!s && s.origin === 'progress' && !s.pass;
+}
+
+/**
+ * boxOf is the box (meters, with a margin) around a strip's lights whose positions are known, sampling at most 64 of
+ * them, or null when none is. Pure.
+ */
+export function boxOf(first: number, last: number, position: (pixel: number) => readonly [number, number, number] | null): [number, number, number, number, number, number] | null {
+  const n = last - first + 1;
+  const step = Math.max(1, Math.floor(n / 64));
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  let any = false;
+  for (let p = first; p <= last; p += step) {
+    const at = position(p);
+    if (!at) continue;
+    any = true;
+    for (let i = 0; i < 3; i++) {
+      lo[i] = Math.min(lo[i]!, at[i]!);
+      hi[i] = Math.max(hi[i]!, at[i]!);
+    }
+  }
+  if (!any) return null;
+  const pad = 1; // a meter round it, so the strip is seen in its place
+  return [lo[0]! - pad, lo[1]! - pad, lo[2]! - pad, hi[0]! + pad, hi[1]! + pad, hi[2]! + pad];
+}
+
+
+/** lightsOut lists the lights Calibrate recorded as out, strip by strip, for the Strips detail: their key ("controller:index") and words. */
+export function lightsOut(s: Session): { key: string; says: string }[] {
+  const out: { key: string; says: string }[] = [];
+  for (const p of s.strips ?? []) for (const o of p.out ?? []) out.push({ key: `${o.controller}:${o.index}`, says: `Light ${n(o.light)} on ${p.name}` });
+  return out;
+}
+
+/**
+ * othersOn is the desk's chip (W8: "who else is on it, and is there only when another screen is"): the other screens
+ * whose press changed this session in the last ten minutes, by their public names, or null for none. It cannot say who
+ * is only looking: nothing a screen does by looking reaches the server (the watch hold is gone, review 1's ruling).
+ */
+export function othersOn(screens: readonly string[] | null | undefined, me: string): string | null {
+  const others = (screens ?? []).filter((x) => x !== me);
+  if (others.length === 0) return null;
+  const names = others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
+  return `Also on it: ${names}`;
+}

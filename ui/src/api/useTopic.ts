@@ -12,6 +12,7 @@ import type { Topics, WorkshopTopics } from './types.gen.ts';
 
 let wants: TopicWants | null = null;
 
+
 /** provideTopicWants gives the hooks the app's record of wanted topics (main.tsx). */
 export function provideTopicWants(w: TopicWants): void {
   wants = w;

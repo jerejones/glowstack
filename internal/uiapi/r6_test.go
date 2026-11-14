@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -97,7 +98,7 @@ func TestAFixHoldsAtItsVersion(t *testing.T) {
 func (r *agreeRig) raise(look, version string) *ErrorDetail {
 	r.cmd++
 	id := fmt.Sprintf("raise-%d", r.cmd)
-	_, refused := r.u.do("dimmer.raise", commandTable["dimmer.raise"], CommandRequest{ID: id},
+	_, refused := r.u.do(context.Background(), "dimmer.raise", commandTable["dimmer.raise"], CommandRequest{ID: id},
 		&DimmerRaise{Look: look, Version: version}, id, journal.API, r.u.clock.ms())
 	return refused
 }

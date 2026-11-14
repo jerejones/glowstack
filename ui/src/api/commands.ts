@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, PlaceAlso, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowRedo, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Redo, Undo } from './types.gen.ts';
+import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceAlso, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowRedo, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Redo, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -108,6 +108,23 @@ export interface CommandArgs {
   'show.save': ShowSave;
   'show.put_on': ShowPutOn;
   rehearse: Rehearse;
+  /** Calibration (E6, WP17): the one session every screen shares. cal.start is the one command that lights anything. */
+  'cal.aim': CalAim;
+  'cal.start': CalStart;
+  'cal.stop': CalAt;
+  'cal.keep': CalAt;
+  'cal.nudge': CalNudge;
+  'cal.set': CalSet;
+  'cal.side': CalSide;
+  'cal.confirm': CalConfirm;
+  'cal.skip': CalAt;
+  'cal.out': CalOut;
+  'cal.dark': CalAt;
+  'cal.restore': CalRestore;
+  'cal.pass': CalPass;
+  'cal.back': CalAt;
+  'cal.undo': CalAt;
+  'cal.photo': CalPhoto;
 }
 
 export type Outcome =

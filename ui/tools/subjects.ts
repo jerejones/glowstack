@@ -107,7 +107,18 @@ export const SUBJECTS: Record<string, string> = {
   'src/studio/Stack.tsx edit work.rowKey': "the chosen row's menu, open (WP9): its Take off, Take off here, Take off on a zone and Put back here name the look of the row it was opened on",
   'src/studio/LooksPanel.tsx library l.id': "a look in the studio's Looks panel (WP9): its manage menu's Duplicate and Favorite",
   'src/studio/LooksPanel.tsx library dialog.look.id': "a rename, delete or restore dialog from the studio's Looks panel (WP9): the look it was opened on",
+  'src/workshop/calibrate/LightsOut.tsx callight r.key': "a light Calibrate recorded as out, in the Strips detail: its controller and index (its That light works after all)",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
+  'src/workshop/calibrate/Calibrate.tsx cal pointKey(aim.target, aim.from)': "the phone's start screen: the point the warm Start lights (the address's, the one the session is aimed at, or the walk's next), and where it was opened from",
+  'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, back)': "the phone's walk: the point the session is on, and where it was opened from (another point is another screen: a held pad ends)",
+  'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, (s.origin ?? \'walk\') as From)': "Can't see it's sheet: the corner the session is on, as the walk under it shows it",
+  'src/workshop/calibrate/DeskCalibrate.tsx cal pointKey(aim.target, aim.from)': "the desk's panel, idle: the point the warm Start lights, as the phone's start screen",
+  'src/workshop/calibrate/DeskCalibrate.tsx cal pointKey(s.target, back)': "the desk's panel: the point the session is on, and where it was opened from",
+  'src/workshop/calibrate/Parts.tsx cal `photo:${p.scope}:${p.id ?? \'\'}`': "wall photo mode's brightness: the scope shown (its press names it, expect.photo)",
+  'src/workshop/calibrate/Parts.tsx cal pointKey(g.target, \'progress\')': "a gap's row in progress by strip: that gap",
+  'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'end\', run: p.run, end: p.end.end }, \'progress\')': "a strip's Its end in progress by strip: that strip's far end",
+  'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'anchor\', run: p.run, node: c.node }, \'progress\')': "a corner's tile in progress by strip: that corner",
+  'src/workshop/calibrate/Parts.tsx cal pointKey({ kind: \'anchor\', run: p.run, node: p.corners?.[0]?.node ?? \'\' }, \'progress\')': "a strip's Measure all N again: the strip (its first corner, where the pass begins)",
   'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };
 
@@ -323,6 +334,10 @@ export const COMMANDS: Record<string, string> = {
   'src/studio/actions.ts tryon.drop dropBarLook': "the command bar's leftover dropped: its one slot's fixed item (BAR_ITEM)",
   'src/studio/useBarTry.ts tryon.bar dropBarTry': "the command bar's slot cleared: its one slot (decision 30)",
   'src/studio/useBarTry.ts tryon.bar createBarTry': "the command bar's reading, paced: its one slot (decision 30), SENDER_EXCEPTIONS",
+  'src/workshop/calibrate/acts.ts cal.stop useSessionActs': "Calibrate's X and Stop calibrating name nothing: they stop whatever is lit now, which is what the press means",
+  'src/workshop/calibrate/acts.ts cal.keep useSessionActs': "Keep going names nothing: it renews the session's ten minutes",
+  'src/workshop/calibrate/acts.ts cal.undo useSessionActs': "Calibrate's Undo names the step this screen shows (decision 19): the server takes back exactly it or nothing",
+  'src/workshop/calibrate/acts.ts cal.photo useSessionActs': "wall photo mode's scope and Turn the blocks off name the session's photo as a whole (the scope chosen, or off), from a screen that showed Calibrate lighting",
 };
 
 /** The name of the function a node is inside (a declaration, or a const bound to an arrow), or null. */

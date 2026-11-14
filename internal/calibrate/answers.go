@@ -23,7 +23,7 @@ func (o Op) Skip() (State, error) {
 			return m.passSkip(o)
 		}
 		t := *m.target
-		if t.Kind != KindAnchor && t.Kind != KindGap {
+		if t.Kind != KindAnchor && t.Kind != KindGap && !(t.Kind == KindEnd && !o.c.legacy) {
 			return refused("cannot_skip", "%s isn't a step of the walk", m.targetName(t))
 		}
 		if err := o.check(); err != nil {
@@ -33,12 +33,24 @@ func (o Op) Skip() (State, error) {
 		switch t.Kind {
 		case KindAnchor:
 			text = fmt.Sprintf("%s of %s skipped", m.cornerName(t.Run, t.Node), m.stripName(t.Run))
+		case KindEnd:
+			// "No change" (or "Keep 1,061") on a strip's end (WP17): nothing
+			// is saved, and the session goes back where the end was opened
+			// from (the corner, or progress).
+			text = m.stripName(t.Run) + "'s end is as it was"
+			if si := m.stripInfo(); si != nil {
+				text = fmt.Sprintf("%s still ends at light %s", si.Name, lightText(si.Lights))
+			}
 		default:
 			text = m.gapName(t) + " skipped; it keeps its length"
 		}
 		m.sessionStep(o, text)
-		if m.origin == "progress" {
+		if m.origin == "progress" || t.Kind == KindEnd && m.origin != "corner" {
 			m.target, m.plan = nil, nil
+			return nil
+		}
+		if t.Kind == KindEnd {
+			m.advance(t)
 			return nil
 		}
 		m.walk.skip(t)
