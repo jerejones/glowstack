@@ -42,6 +42,9 @@ type Options struct {
 	// and its timers. The system's when nil; a test's manual clock lets
 	// it check the gap without waiting.
 	Clock clock.Source
+	// Dial opens a controller's connection; net.Dial when nil. A test
+	// gives a connection whose writes it decides.
+	Dial func(network, addr string) (net.Conn, error)
 }
 
 // Stats counts one controller's traffic.
@@ -258,7 +261,11 @@ func (w *worker) send(frame []byte, channels int) bool {
 			return false
 		}
 		w.lastDial = time.Now()
-		c, err := net.Dial("udp", w.t.Addr)
+		dial := w.opts.Dial
+		if dial == nil {
+			dial = net.Dial
+		}
+		c, err := dial("udp", w.t.Addr)
 		if err != nil {
 			w.fail(err)
 			return false

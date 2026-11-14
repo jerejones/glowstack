@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -408,24 +409,80 @@ func TestLateFrames(t *testing.T) {
 	}
 }
 
+// scriptedConn is a controller's connection whose writes the test
+// decides: it records each packet written, or fails each write with err.
+// The sender uses only Write, SetWriteDeadline and Close.
+type scriptedConn struct {
+	net.Conn
+	err  error
+	mu   sync.Mutex
+	pkts [][]byte
+}
+
+func (c *scriptedConn) Write(b []byte) (int, error) {
+	if c.err != nil {
+		return 0, c.err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pkts = append(c.pkts, slices.Clone(b))
+	return len(b), nil
+}
+
+func (c *scriptedConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *scriptedConn) Close() error                     { return nil }
+
 // TestSentSaysWhetherAFrameWentOut: the sender reports each frame it took,
 // and whether all of it was written. One that was not is gone: a test
 // that waits for a controller to show every frame waits on this
-// (T-hang). The bad address fails its dial at once, without a lookup.
+// (T-hang). The writes are the test's (Options.Dial), so a write past its
+// deadline is a chosen one, not one the machine's load decides; the bad
+// address's dial is the real one, failing at once without a lookup.
 func TestSentSaysWhetherAFrameWentOut(t *testing.T) {
-	ctx := t.Context()
-	d, addr := fake(t, ctx, fakewled.Config{Name: "good", Pixels: 10})
-	s := ddp.New([]ddp.Target{{ID: "good", Addr: addr}, {ID: "bad", Addr: "127.0.0.1"}}, ddp.Options{})
+	good, late := &scriptedConn{}, &scriptedConn{err: os.ErrDeadlineExceeded}
+	conns := map[string]*scriptedConn{"192.0.2.1:4048": good, "192.0.2.2:4048": late}
+	dial := func(network, addr string) (net.Conn, error) {
+		if c, ok := conns[addr]; ok {
+			return c, nil
+		}
+		return net.Dial(network, addr)
+	}
+	s := ddp.New([]ddp.Target{{ID: "good", Addr: "192.0.2.1:4048"}, {ID: "late", Addr: "192.0.2.2:4048"}, {ID: "bad", Addr: "127.0.0.1"}},
+		ddp.Options{Dial: dial})
 	t.Cleanup(func() { _ = s.Close() })
-	got := make(chan string, 2)
+	got := make(chan string, 3)
 	f := func(id string, ok bool) { got <- fmt.Sprintf("%s %v", id, ok) }
 	s.Sent.Store(&f)
-	good, bad := solid("good", 10, 7), solid("bad", 10, 7)
-	sendAll(t, s, []output.Frame{good, bad})
-	seen := []string{<-got, <-got}
+	frames := []output.Frame{solid("good", 10, 7), solid("late", 10, 7), solid("bad", 10, 7)}
+	sendAll(t, s, frames)
+	// A deadline for a stuck sender, not a measure of its speed.
+	stuck := time.After(time.Minute)
+	var seen []string
+	for range frames {
+		select {
+		case r := <-got:
+			seen = append(seen, r)
+		case <-stuck:
+			t.Fatalf("a minute on, the senders reported %v; stats %+v", seen, s.Stats())
+		}
+	}
 	slices.Sort(seen)
-	if want := []string{"bad false", "good true"}; !slices.Equal(seen, want) {
+	if want := []string{"bad false", "good true", "late false"}; !slices.Equal(seen, want) {
 		t.Errorf("sent %v, want %v", seen, want)
 	}
-	waitFor(t, d, good.Data)
+	// What the good target was written is the frame, whole.
+	var data []byte
+	for _, p := range good.pkts {
+		_, d, err := ddp.Parse(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(data, d...)
+	}
+	if !bytes.Equal(data, frames[0].Data) {
+		t.Errorf("good was written %x, want %x", data, frames[0].Data)
+	}
+	if st := s.Stats(); st[1].Errors != 1 || st[1].Frames != 0 || st[2].Errors != 1 {
+		t.Errorf("stats %+v: want one error each for late and bad, and no frame counted for late", st)
+	}
 }
