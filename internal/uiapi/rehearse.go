@@ -91,10 +91,21 @@ func (u *ui) newRehearsal(s *session, key string) *rehearsal {
 // the show's own setting (WP19 review 1, R4); its show's top level; and
 // whether it can be drawn (else why not). It is built again here when the
 // show as session s has it changed since, and put in place unless
-// another has been meanwhile: it takes no lock, so nothing waits on it.
+// another has been meanwhile.
+//
+// The state is loaded first, and what it is checked against and built
+// from is read after (WP19b review 2, M2). So a build that is put in
+// place was made from inputs read after the state it replaces was put
+// there: every state put in place later (by a command, or another
+// reader) makes its compare-and-swap fail, and it never replaces one made
+// from newer inputs. A command puts its state in place only while the
+// config it was built on is still the one there is (stageEditing).
 func (u *ui) built(s *session, r *rehearsal) (stack.Layer, config.Show, bool, string) {
-	v, ed := u.app.Current(), s.editingOf()
 	st := r.state.Load()
+	if h := u.hooks.reviewSnapshot.Load(); h != nil {
+		(*h)()
+	}
+	v, ed := u.app.Current(), s.editingOf()
 	if st == nil || st.cfg != v.Config || st.ed != ed || st.gen != v.Gen {
 		if hook := u.hooks.building.Load(); hook != nil {
 			(*hook)()

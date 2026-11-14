@@ -817,6 +817,10 @@ type hooks struct {
 	// is published; published, after, whether it was.
 	drawn     atomic.Pointer[func()]
 	published atomic.Pointer[func(ok bool)]
+	// reviewSnapshot is told, in a rehearsal's reader, between its load
+	// of the slot's state and its reading of what it builds from (WP19b
+	// review 2, M2).
+	reviewSnapshot atomic.Pointer[func()]
 	// building is told when a reader of a rehearsal (a drawer, a topic)
 	// is building its layer again, before it has its result.
 	building atomic.Pointer[func()]

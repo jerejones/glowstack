@@ -341,9 +341,13 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 func (x *run) stageEditing(ed *editing) {
 	s := x.s
 	r, next := x.u.slotFor(s, ed, x.renamed)
+	u := x.u
 	x.h.Also(func() {
 		s.edit.Store(ed)
-		if r != nil {
+		// Its edit is the newest there is; its config, unless the config
+		// was published again since it was built (a reload, a save), when
+		// the next read builds it again on both (WP19b review 2, M2).
+		if v := u.app.Current(); r != nil && next.cfg == v.Config && next.gen == v.Gen {
 			r.state.Store(next)
 		}
 	})
