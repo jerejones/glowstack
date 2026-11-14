@@ -166,7 +166,7 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
 }
 
 /** The card shown before this screen has the show open: what opening it does, and the press that does it. */
-function OpenFirst({ id, show, draft, reason }: { id: string; show: LibraryShow | null; draft: ShowDraft | null; reason: string | null }) {
+function OpenFirst({ id, show, draft, reason, title }: { id: string; show: LibraryShow | null; draft: ShowDraft | null; reason: string | null; title: string }) {
   const [busy, setBusy] = useState(false);
   const isNew = id === NEW;
   const other = draft && draft.changed ? draft : null;
@@ -181,7 +181,8 @@ function OpenFirst({ id, show, draft, reason }: { id: string; show: LibraryShow 
   const line = useShowLine();
   return (
     <div className={styles.openFirst} data-open-first>
-      <Heading className={text.d1}>{name}</Heading>
+      <Heading className={cx(text.m, styles.kicker)}>{title}</Heading>
+      <p className={cx(text.d1, styles.showName)}>{name}</p>
       {show && (
         <p className={cx(text.b, styles.facts)}>
           {[show.length > 0 ? clockText(show.length) : W.of(0), `${show.acts} ${show.acts === 1 ? 'act' : 'acts'}`, `${show.cues} ${show.cues === 1 ? 'cue' : 'cues'}`].join(' · ')}
@@ -239,7 +240,7 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   if (!ours) {
     return (
       <div className={styles.editor} data-show-editor>
-        <OpenFirst id={id} show={show} draft={draft} reason={reason} />
+        <OpenFirst id={id} show={show} draft={draft} reason={reason} title={title} />
       </div>
     );
   }
