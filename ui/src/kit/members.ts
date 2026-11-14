@@ -105,19 +105,47 @@ export function useKeepFocus(list: RefObject<HTMLElement | null>, shape: string,
 }
 
 /**
- * handOf says whose a list's new value is, by its JSON: 'same' (nothing changed), 'own' (a value this editor sent:
- * its echo), or 'other' (another hand's). A value equal to one this editor sent is taken as its own: nothing on the
- * wire can tell them apart, and it holds what this editor wrote, so going on from it writes back nobody's change.
+ * createHands is a list editor's record of what its interaction sent (K2b, item 2: "this interaction sent", not
+ * "this editor ever sent"). The values an interaction sends are kept, in order, from its first send; a value of the
+ * server's that is one of them is its echo, and answers it and every value sent before it; anything else is another
+ * hand's. When the interaction is over (nothing live) as a value arrives, what was not echoed by then is forgotten:
+ * a value only a finished interaction sent is another hand's, as is one recorded and never in fact sent (the sender
+ * paced it away) once its interaction is over. arrive returns 'same' (nothing changed), 'own' or 'other'.
  */
-export function handOf(was: string, now: string, sent: ReadonlySet<string>): 'same' | 'own' | 'other' {
-  if (now === was) return 'same';
-  return sent.has(now) ? 'own' : 'other';
+export interface Hands {
+  /** A whole list this editor's interaction is sending. */
+  sent(list: unknown): void;
+  /** The server's list arrived (live: an interaction is live on the editor now). */
+  arrive(list: unknown, live: boolean): 'same' | 'own' | 'other';
+}
+
+export function createHands(first: unknown): Hands {
+  let was = JSON.stringify(first);
+  let owed: string[] = [];
+  return {
+    sent(list) {
+      owed.push(JSON.stringify(list));
+    },
+    arrive(list, live) {
+      const now = JSON.stringify(list);
+      let hand: 'same' | 'own' | 'other';
+      if (now === was) hand = 'same';
+      else {
+        const at = owed.lastIndexOf(now);
+        hand = at >= 0 ? 'own' : 'other';
+        if (at >= 0) owed = owed.slice(at + 1); // it and every value sent before it are answered
+      }
+      was = now;
+      if (hand === 'other' || !live) owed = []; // the other hand's list starts again; a finished interaction's values go
+      return hand;
+    },
+  };
 }
 
 export interface WholeList {
   /** What keys the whole editor (strip and rows): raised when another hand changed the list under a live interaction. */
   readonly gen: number;
-  /** A whole list this editor is sending: its echo will not be another hand. */
+  /** A whole list this editor is sending: its echo will not be another hand, while its interaction lasts. */
   sent(list: unknown): void;
 }
 
@@ -128,21 +156,18 @@ export interface WholeList {
  */
 export function useWholeList(list: unknown, root: RefObject<HTMLElement | null>, held: () => boolean = () => false, lapse: () => void = () => {}): WholeList {
   const [gen, setGen] = useState(0);
-  const mine = useRef(new Set<string>());
+  const hands = useRef<Hands | null>(null);
+  hands.current ??= createHands(list);
   const now = JSON.stringify(list);
-  const was = useRef(now);
   useLayoutEffect(() => {
-    const hand = handOf(was.current, now, mine.current);
-    was.current = now;
-    if (hand !== 'other') return;
-    mine.current.clear(); // the other hand's list is where this editor starts again
     const el = root.current;
     const focused = !!el && document.activeElement instanceof HTMLElement && el.contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     const live = held() || (!!el && pressesWithin(el)) || focused;
-    if (!live) return;
+    const hand = hands.current!.arrive(JSON.parse(now) as unknown, live);
+    if (hand !== 'other' || !live) return;
     if (el) abandonWithin(el);
     lapse();
     setGen((g) => g + 1);
   }, [now, root, held, lapse]);
-  return { gen, sent: (v) => mine.current.add(JSON.stringify(v)) };
+  return { gen, sent: (v) => hands.current!.sent(v) };
 }
