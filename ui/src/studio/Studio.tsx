@@ -61,7 +61,7 @@ import { columnOfStrip, model as stackModel, placeFor } from './stack.ts';
 import { studio, useStudio } from './state.ts';
 import { baseOf, pathOfSub, sameSub, subOf } from './subRoute.ts';
 import { passOn, useKeys } from './useKeys.ts';
-import { subjectKey as settingsKey, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
+import { subjectKey as panelKey, useTryEdit, type Subject } from './useTryEdit.ts';
 import { lookupOf, setOf, whereOf } from './placeSet.ts';
 import { barOf, columnsOf, placeStep, rowMenu, type MenuItem } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
@@ -144,11 +144,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
     () => (site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: shown, now }) : null),
     [site, house, strips, shown, now],
   );
-  // The panel's lines and its controls' one path, made here: the chosen row's strip and handles in the stack send on
-  // the same queue as the panel's controls (decision 27), tried on first.
-  const lines = useLines();
-  const sendEdit = useEditSender(subject, lines.line);
-  const tryEdit = useTryEdit(subject, lines.line);
+  // The chosen row's presses (its menu's Put back here): one completed change each, its line shown with the row's.
+  const tryEdit = useTryEdit(subject, (_k, text) => setRowError(text));
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
   // the strips it names.
@@ -431,9 +428,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
           on: barOf(chosenRow),
           set: setOf(chosenRow.where),
           look: lookup,
-          identity: settingsKey(subject),
+          subject: subject ?? { kind: 'house', look: chosen as NonNullable<typeof chosen> },
           disabled: lock,
-          send: sendEdit,
+          onLine: setRowError,
           placeLine: (set) => lineOf(whereOf(set, lookup), { places: site.places, joiner: 'commas' }),
           menu: menuNow && st.menu ? { menu: menuNow, at: st.menu.at, place: forPlace } : null,
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
@@ -624,7 +621,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
           <div className={styles.right} hidden={bar.open || whyQuery !== null}>
-            <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} lines={lines} set={sendEdit} />
+            <Panel key={panelKey(subject)} subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} />
           </div>
         )}
         {whyQuery !== null && (

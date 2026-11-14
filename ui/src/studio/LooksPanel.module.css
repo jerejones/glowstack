@@ -61,6 +61,28 @@
   display: block;
 }
 
+/* A look and its manage menu beside it (D3c). */
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.itemMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemMenu {
+  flex: none;
+}
+
+.error {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-6);
+  color: var(--bad);
+}
+
 /* Room under the last row, to scroll it clear of the fade (in the list, so the list can still shrink to nothing). */
 .item:last-child {
   padding-bottom: var(--space-24);

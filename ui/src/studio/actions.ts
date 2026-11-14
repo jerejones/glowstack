@@ -8,6 +8,7 @@
 // sender instead (useTryEdit.ts).
 
 import { act } from '../api/client.ts';
+import { abandonEverywhere } from '../kit/press.ts';
 import type { Outcome } from '../api/commands.ts';
 import { pressUndo } from '../app/UndoButton.tsx';
 import type { Send } from './bar.ts';
@@ -77,6 +78,8 @@ export function dropBarLook(): void {
  * try-on's lock, and an edit of the look waiting here keeps what it changes (the server's, decision 28's edit).
  */
 export function takeOff(look: string, place: string | null): Promise<Outcome> {
+  // A press that removes a member of the stack, or changes it, ends every press at its source first (decision 31).
+  abandonEverywhere();
   return act('look.take_off', { look, ...(place ? { place } : {}) }).outcome;
 }
 

@@ -46,13 +46,13 @@ import { sections } from '../kit/settings.ts';
 import type { Reading } from '../kit/seeThrough.ts';
 import { clock, WORDS as ROOT } from '../words.ts';
 import { cardForm } from '../app/tonight.ts';
+import { Conflict } from '../app/Conflict.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
-import { shownOf, subjectKey, useTryEdit, type Lines, type Subject } from './useTryEdit.ts';
-import type { Values } from '../api/sender.ts';
+import { shownOf, subjectKey, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
 import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
@@ -73,9 +73,6 @@ export interface PanelProps {
   onClose: () => void;
   /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
   putOnRef: Ref<HTMLButtonElement>;
-  /** The lines under its controls, and its controls' one path (useTryEdit.ts): the studio's, which the chosen row's strip and handles share. */
-  lines: Lines;
-  set: (values: Values, phase: Phase) => void;
 }
 
 function Sub({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
@@ -92,11 +89,13 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
   );
 }
 
-export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef, lines, set }: PanelProps) {
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef }: PanelProps) {
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
-  // edit (its place and time), and the controls' path (the studio makes the lines and the path: the chosen
-  // row's strip and handles in the stack send on the same one).
+  // edit (its place and time), and the controls' path. One panel per subject (decision 31): the studio keys it by
+  // its look, so its sender is this subject's alone.
+  const lines = useLines();
   const edit = useTryEdit(subject, lines.line);
+  const set = useEditSender(subject, lines.line);
   const shown = shownOf(subject);
   const put = usePutting();
   const edits = useEdits();
@@ -291,6 +290,12 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         {body ?? (
           <>
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
+            {/* Someone else changed it after this screen did: Keep theirs or Put mine back (D3c). */}
+            {onHouse && (
+              <div className={styles.amber}>
+                <Conflict id={onHouse.id} />
+              </div>
+            )}
             {/* A look on the house that shows nothing: Tonight's amber line, and the light path a press away (E9, D3b). */}
             {amber && onHouse && (
               <div className={styles.amber} data-amber>

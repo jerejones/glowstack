@@ -28,6 +28,7 @@ import { useTopic } from '../api/useTopic.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import Studio from './Studio.tsx';
+import { WhoElse } from './WhoElse.tsx';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
@@ -129,6 +130,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
         </div>
         <div className={styles.end}>
           <UndoButton className={styles.undo} />
+          <WhoElse />
           {!inStudio && (
             <Link to="" className={cx(styles.last)}>
               <Icon name="home" size={18} />

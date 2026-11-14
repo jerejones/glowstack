@@ -51,7 +51,7 @@ import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, t
 export const COMPLETED_ACTIONS: Record<string, string> = {
   'main.tsx * send': "the test hook: the end-to-end harness's own window.glowstack.send; no control sends through it",
   'phone/Adjust.tsx tryon.start AdjustMenu': "a press: the menu's Try it on this screen first starts a try-on",
-  'phone/Adjust.tsx conflict.settle settle': 'a press: Keep theirs or Put mine back settles the conflict shown (decision 19)',
+  'app/Conflict.tsx conflict.settle settle': 'a press: Keep theirs or Put mine back settles the conflict shown (decision 19)',
   'phone/Adjust.tsx look.take_off takeOff': 'a press: Take off',
   'phone/Adjust.tsx look.change StaysOnRows': "a press: one of Stays on's choices sets the look's lifetime",
   'phone/CardControls.tsx looks.save save': "a press: the save dialog's Save keeps the look in Looks, and changes no light",
@@ -63,6 +63,8 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'studio/actions.ts tryon.start startTryOn': 'a press, or a drop: a look in Looks pressed (or its Enter), or dropped on the house at a place, starts a try-on',
   'studio/actions.ts tryon.drop dropBarLook': "a press: the remove of the command bar's look left behind (a lost none, a reload), that item alone, held as an end (WP10 review 2, S1)",
   'studio/useBarTry.ts tryon.bar dropBarTry': "a close of the command bar (Escape, a click outside, the studio going): one completed none, sent at once; the bar's unsent steps are cancelled in the same task (decision 30)",
+  'studio/LooksPanel.tsx looks.duplicate manageLook': "a press: a look's manage menu's Duplicate copies it in Looks, and changes no light (D3c)",
+  'studio/LooksPanel.tsx looks.favorite manageLook': "a press: a look's manage menu's Favorite, and changes no light (D3c)",
   'studio/actions.ts look.take_off takeOff': "a press: Delete on a look's own chosen row, or its menu's Take off, Take off here or Take off on a zone (D3a)",
   'studio/actions.ts look.take_off runCommand': "the command bar's Enter on Take off, shown in full before it",
   'studio/actions.ts dimmer.set runCommand': "the command bar's Enter on Dim, shown in full before it",

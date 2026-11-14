@@ -55,11 +55,12 @@ import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { WORDS } from '../app/tryWords.ts';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { TIMES } from '../app/tryon.ts';
-import { mainSettings, moreWords, settleCommand, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
+import { mainSettings, moreWords, shownOnAdjust, stayWords, TRAVEL_ICON, travelTiles } from './adjust.ts';
 import { SaveDialog } from './CardControls.tsx';
 import { Gone, Waiting } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { visitGroup } from './settings/visit.ts';
+import { Conflict } from '../app/Conflict.tsx';
 import { thumbFor } from './Tonight.tsx';
 import styles from './Adjust.module.css';
 import text from '../styles/type.module.css';
@@ -75,10 +76,6 @@ const SAY = {
   tryFirst: 'Try it on this screen first',
   tryFirstSays: 'Changes stay on this phone until you put them on the house.',
   tryOpen: 'Put on or leave the try-on you have open first.',
-  changedOn: (who: string) => `Changed on ${who}`,
-  changedSays: 'Your change and theirs are different now. Choose which the house keeps.',
-  keepTheirs: 'Keep theirs',
-  putMineBack: 'Put mine back',
   color: 'Color',
   travels: 'Travels',
   placeOwn: "The place's own",
@@ -121,7 +118,7 @@ function AdjustLook({ d, look }: { d: LookScreen; look: HouseLook }) {
       <div className={styles.context}>
         <ContextLine />
       </div>
-      <Conflict id={id} />
+      <Conflict id={id} group={visitGroup(id)} />
       <div className={styles.body}>
         <Brightness d={d} look={look} />
         {/* The look's main controls and travels come from the site document: until it is in, its loading
@@ -199,49 +196,6 @@ function AdjustMenu({ look }: { look: HouseLook }) {
         </p>
       )}
     </>
-  );
-}
-
-/** The conflict: someone else changed this look after this screen did. */
-function Conflict({ id }: { id: string }) {
-  const c = useMine()?.conflict;
-  const [busy, setBusy] = useState<'theirs' | 'mine' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  if (!c || c.look !== id) return null;
-  // The conflict as shown at the press (decision 19): the server settles that one or nothing, and
-  // refuses as "changed" if this screen's step on the look has changed or ended since.
-  const settle = (keep: 'theirs' | 'mine', expect: string) => {
-    setBusy(keep);
-    setError(null);
-    // "Put mine back" is a change of this visit's too: one step with the rest.
-    void act('conflict.settle', settleCommand(id, keep, { version: expect }), keep === 'mine' ? { group: visitGroup(id) } : {}).outcome.then((out) => {
-      setBusy(null);
-      setError(outcomeWords(out));
-    });
-  };
-  // The notice's two ways on, directly under it.
-  const choices = (
-    <ButtonRow>
-      <Button size="sm" tone="quiet" busy={busy === 'theirs'} changesLights onPress={() => settle('theirs', c.version)}>
-        {SAY.keepTheirs}
-      </Button>
-      <Button size="sm" busy={busy === 'mine'} changesLights onPress={() => settle('mine', c.version)}>
-        {SAY.putMineBack}
-      </Button>
-    </ButtonRow>
-  );
-  return (
-    <div className={styles.conflict}>
-      <Notice tone="warn" icon="alert" live>
-        <strong>{SAY.changedOn(c.by.label)}</strong> {SAY.changedSays}
-      </Notice>
-      {choices}
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 

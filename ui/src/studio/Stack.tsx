@@ -49,7 +49,8 @@ import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Guarded, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { AnchoredMenu } from '../kit/Overlays.tsx';
-import { SettingTarget, SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
+import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
+import { useEditSender, type Subject } from './useTryEdit.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import type { Lookup, PlaceSet } from './placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
@@ -234,12 +235,12 @@ export interface RowWork {
   on: readonly boolean[];
   set: PlaceSet;
   look: Lookup;
-  /** What its settings change: another ends a gesture begun on this one (kit/useSetting.ts). */
-  identity: unknown;
+  /** The look it changes (decision 31: the row's tools are mounted for this subject alone, and make their own senders). */
+  subject: Subject;
   /** Why it cannot be changed now (a Put on or an end unanswered), or null. */
   disabled: string | null;
-  /** The settings panel's one sender (useTryEdit.ts): its brightness and its place go there, tried on first. */
-  send: (values: Values, phase: Phase) => void;
+  /** A change of the row's that was not done: its line, shown by the studio. */
+  onLine: (text: string | null) => void;
   placeLine: (set: PlaceSet) => string;
   /** The open menu (row.ts's), where it is anchored, or null. */
   menu: { menu: RowMenu; at: 'cell' | 'button' | 'row'; place: string | null } | null;
@@ -260,10 +261,10 @@ interface Drag {
  * (barEnd.ts's adapter) whose release tries the change on. Its setting
  * goes to the house only on release, through the panel's sender.
  */
-function Handle({ end, work, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
-  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => work.send({ place: v }, phase), release: true, identity: work.identity });
+  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
   const g = useGated({ changesLights: true, disabled: work.disabled });
   const ref = useRef<HTMLSpanElement>(null);
   const [view, setView] = useState<EndView | null>(null);
@@ -316,11 +317,27 @@ function Handle({ end, work, cols, gridCol, colAt, draw, reveal }: { end: End; w
   );
 }
 
-/** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button. */
+/**
+ * The chosen row's two handles: one instance for the row while it is chosen (decision 31), with one sender for its
+ * place (both ends feed it), tried on first as the panel's changes are (useTryEdit.ts).
+ */
+function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+  const send = useEditSender(work.subject, (_k, text) => work.onLine(text));
+  return (
+    <>
+      {(['left', 'right'] as const).map((end) => (
+        <Handle key={end} end={end} work={work} send={send} {...rest} />
+      ))}
+    </>
+  );
+}
+
+/** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button; its own sender for the row's look. */
 function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const send = useEditSender(work.subject, (_k, text) => work.onLine(text));
   return (
     <div className={styles.tools} data-row-tools>
-      <SettingValue server={work.percent} send={(v: number, phase: Phase) => work.send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} identity={work.identity}>
+      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
         {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
       </SettingValue>
       <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
@@ -733,7 +750,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                               </div>
                             );
                           })}
-                          {w && (['left', 'right'] as const).map((end) => <Handle key={end} end={end} work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />)}
+                          {w && <Handles work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />}
                         </div>
                       </div>
                       <div className={styles.pill} />

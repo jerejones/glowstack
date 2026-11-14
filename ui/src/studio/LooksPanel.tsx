@@ -8,8 +8,20 @@
 // ending above its footer under a fade. Click a look to try it on; drag
 // one onto the house to choose where as you drop it. Nothing here changes
 // the lights: trying on is this screen's own.
+//
+// Managing looks at a desk (D3c): each look has a menu with the phone's
+// actions (Manage looks, app/manage.ts): Rename, Duplicate, Favorite, and
+// Delete or Restore original (a config look has neither until it is
+// changed here, and says why). Each changes the library only, never the
+// lights, and is one step for Undo; Delete and Restore ask first
+// (app/LookDialogs.tsx).
 
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { act } from '../api/client.ts';
+import { AskDialog, RenameDialog, said } from '../app/LookDialogs.tsx';
+import { wherePlaces } from '../app/manage.ts';
+import { Menu } from '../kit/Overlays.tsx';
+import { manageActions, manageLabel } from './manageMenu.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks.ts';
@@ -49,7 +61,14 @@ function Seen({ url }: { url: string }) {
   return <span ref={ref}>{seen ? <LookRibbon of={{ url }} width={64} height={34} round={false} /> : <Ribbon colors={[[255, 217, 168]]} width={64} height={34} round={false} off />}</span>;
 }
 
-const Item = memo(function Item({ look, on, disabled, onTry }: { look: LibraryLook; on: boolean; disabled: string | null; onTry: (l: LibraryLook) => void }) {
+/** manageLook is a press of the manage menu's Duplicate or Favorite: one completed action on the library, no light. */
+function manageLook(look: LibraryLook, id: string): Promise<string | null> {
+  if (id === 'duplicate') return act('looks.duplicate', { look: look.id }).outcome.then(said);
+  return act('looks.favorite', { look: look.id, favorite: !look.favorite }).outcome.then(said);
+}
+
+const Item = memo(function Item({ look, on, where, disabled, onTry, onDialog }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void }) {
+  const [error, setError] = useState<string | null>(null);
   const drag = (e: DragEvent) => {
     e.dataTransfer.setData(LOOK_DRAG, look.id);
     e.dataTransfer.setData('text/plain', look.name);
@@ -57,7 +76,30 @@ const Item = memo(function Item({ look, on, disabled, onTry }: { look: LibraryLo
   };
   return (
     <li className={styles.item} draggable={disabled === null} onDragStart={drag} data-look={look.id}>
-      <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
+      <div className={styles.itemRow}>
+        <span className={styles.itemMain}>
+          <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled} reasonElsewhere onPress={() => onTry(look)} />
+        </span>
+        <span className={styles.itemMenu} data-manage-menu>
+          <Menu
+            label={manageLabel(look.name)}
+            title={look.name}
+            actions={manageActions(look, where)}
+            changesLights
+            reasonElsewhere
+            onAction={(id) => {
+              setError(null);
+              if (id === 'rename' || id === 'delete' || id === 'restore') onDialog(id, look);
+              else void manageLook(look, id).then(setError);
+            }}
+          />
+        </span>
+      </div>
+      {error && (
+        <p className={cx(text.m, styles.error)} role="alert">
+          {error}
+        </p>
+      )}
     </li>
   );
 });
@@ -70,6 +112,7 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
   const filter = chosen ?? defaultFilter(looks);
   const on = new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean));
   const list = pick(looks, filter, '');
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete' | 'restore'; look: LibraryLook } | null>(null);
   // The studio's chips: Build your own is the phone's Looks tab's until the desk has a way to name a new look.
   const row = chips(looks, 0).map((c) => (c.key === 'all' ? { ...c, label: WORDS.allN(looks.length) } : c));
 
@@ -96,7 +139,7 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} onTry={onTry} />
+                <Item key={l.id} look={l} on={on.has(l.id)} where={wherePlaces(l.id, house?.looks)} disabled={disabled} onTry={onTry} onDialog={(kind, look) => setDialog({ kind, look })} />
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
@@ -111,6 +154,8 @@ export const LooksPanel = memo(function LooksPanel({ forName, onTry, disabled }:
           </div>
         </>
       )}
+      {dialog?.kind === 'rename' && <RenameDialog look={dialog.look} onDone={() => setDialog(null)} />}
+      {(dialog?.kind === 'delete' || dialog?.kind === 'restore') && <AskDialog kind={dialog.kind} look={dialog.look} on={wherePlaces(dialog.look.id, house?.looks)} onDone={() => setDialog(null)} />}
     </section>
   );
 });
