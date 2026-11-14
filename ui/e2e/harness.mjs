@@ -760,9 +760,46 @@ export async function commandAnswer(page, name, form, { times = 1 } = {}) {
   return intercept(page, new RegExp(`/api/ui/v1/do/${name.replace(/\./g, '\\.')}$`), form, times);
 }
 
+/**
+ * ARRIVAL_MS is how long a held or faked command may take to reach its route once a case awaits its arrival: what
+ * sends it is the page's (a screen committed, a press made), so a case whose prerequisite never happened fails here,
+ * named, rather than holding the machine's one end-to-end slot until the runner's limit (K2b review 1, M4).
+ */
+export const ARRIVAL_MS = 20_000;
+
+/**
+ * within is a browser case's bounded wait (K2b review 1, M4: an await in a browser case always has a bound that fails
+ * and names what it waited for): promise, or a failure after ms naming what and what the page showed then (its
+ * address, whether it can act, its try-on, the start of its main text), which says which prerequisite was unmet.
+ * page.evaluate runs with the page's clock stopped, so it reads inside paused too.
+ */
+export async function within(page, what, promise, ms = ARRIVAL_MS) {
+  let timer;
+  const late = new Promise((_, no) => {
+    timer = setTimeout(async () => {
+      const showed = await page
+        .evaluate(() => ({
+          at: location.pathname + location.search,
+          ready: typeof window.glowstack?.ready === 'function' ? window.glowstack.ready() : null,
+          tryon: window.glowstack?.mine?.()?.tryon ?? null,
+          main: (document.querySelector('main')?.innerText ?? document.body.innerText).slice(0, 160),
+        }))
+        .catch((e) => `(the page could not be read: ${e.message})`);
+      no(new Error(`${what}: not within ${ms / 1000} s; the page then: ${JSON.stringify(showed)}`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function intercept(page, pattern, form, times) {
   let first;
-  const arrived = new Promise((ok) => (first = ok));
+  const came = new Promise((ok) => (first = ok));
+  // Bounded where it is awaited (a thenable: the bound starts when a case waits on it, not when the route is set).
+  const arrived = { then: (ok, bad) => within(page, `the request ${pattern} reaching the test`, came).then(ok, bad) };
   const held = [];
   let releasing = null;
   const handler = async (route) => {
