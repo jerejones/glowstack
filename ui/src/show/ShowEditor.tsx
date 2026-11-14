@@ -41,7 +41,9 @@ import { useTopic } from '../api/useTopic.ts';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
-import { useLock } from '../app/lock.ts';
+import type { Outcome } from '../api/commands.ts';
+import { pressesWithin } from '../kit/press.ts';
+import { lockedFor, useLock } from '../app/lock.ts';
 import { navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
 import { Heading, Message } from '../app/Screens.tsx';
@@ -59,9 +61,9 @@ import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
 import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
-import { baseOf, undoShow, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
+import { baseOf, editsUnsettled, undoShow, useEditsUnsettled, useRootPresses, useShowCapped, useShowLine, useShowPresses } from './send.ts';
 import { Subject } from '../kit/subject.ts';
-import { changedIn, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
+import { changedIn, joinNames, putOnGate, saveExpect, saveHeld, type ClosureView } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowsOf, zoomStep, type RowDef } from './timeline.ts';
@@ -393,11 +395,22 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const root = viewOf(rootId) ?? draft;
   const closureOf = (show: string): ClosureView | null => viewOf(show);
   const changed = changedIn(root, closureOf);
+  // Save never gets ahead of this screen's own work (review 2, M1): while an edit is on its way or a drag is held it
+  // waits, saying why; at the press it asks again, and names the closure as last drawn (a ref: the press may have
+  // gone down on an earlier render), so what it keeps is what the person sees.
+  const unsettled = useEditsUnsettled();
+  const editorRef = useRef<HTMLDivElement>(null);
+  const shownRef = useRef({ changed, root });
+  shownRef.current = { changed, root };
   const save = {
     words: changed.length ? W.saves(joinNames(changed.map((v) => v.name))) : null,
-    run: (name?: string) => {
+    held: saveHeld({ lock: null, unsettled, pressing: false }, W.waitToSave),
+    run: (name?: string): Promise<Outcome> => {
+      const why = saveHeld({ lock: lockedFor(), unsettled: editsUnsettled(), pressing: !!editorRef.current && pressesWithin(editorRef.current) }, W.waitToSave);
+      if (why) return Promise.resolve({ kind: 'refused', code: 'wait', text: why });
+      const { changed: now, root: r } = shownRef.current;
       // Save as a new show names the opened show too, changed or not.
-      const shown = name && !changed.some((v) => v.show === rootId) ? [...changed, root] : changed;
+      const shown = name && !now.some((v) => v.show === rootId) ? [...now, r] : now;
       return rootPresses.save(saveExpect(shown), name).then((o) => {
         // Kept as a new show: the editor goes to it. An ordinary save keeps the editor where it is.
         if (o.kind === 'done' && name && o.reply.look) navigate(pathTo('show', { show: routeOf(o.reply.look) }), { replace: true });
@@ -447,7 +460,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const speeds = [0.5, 1, 2];
 
   return (
-    <div className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
+    <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
       <Heading className={styles.hide}>{title}</Heading>
       {slots.trail && createPortal(<Trail steps={steps} names={names} name={draft.name} status={status} />, slots.trail)}
       {slots.undo && createPortal(<ShowUndo editing={editing} reason={reason} />, slots.undo)}

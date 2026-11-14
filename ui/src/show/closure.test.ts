@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changedIn, closure, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
+import { changedIn, closure, joinNames, putOnGate, saveExpect, saveHeld, type ClosureView } from './closure.ts';
 
 const view = (show: string, o: Partial<ClosureView> = {}): ClosureView => ({
   show, name: show[0]?.toUpperCase() + show.slice(1), version: `r-${show}`, draft: false, changed: false, unsaved: false,
@@ -45,5 +45,18 @@ test('Put on: only by the engine\'s condition on the root, naming its saved vers
     ['it can\'t be drawn', view('outer', { problem: { text: 'It has no cues yet.' } }), { ok: false, why: { kind: 'problem', text: 'It has no cues yet.' } }],
   ] as const) {
     assert.deepEqual(putOnGate(root, (s) => (s === 'inner' ? inner : null)), want, name);
+  }
+});
+
+test('Save waits for this screen\'s own work (review 2, M1): an edit unanswered, a released value in a sender, a drag still held; the lock says its own why', () => {
+  const W = 'wait';
+  for (const [name, at, want] of [
+    ['settled', { lock: null, unsettled: false, pressing: false }, null],
+    ['an edit sent and unanswered, or a released value waiting in its sender', { lock: null, unsettled: true, pressing: false }, W],
+    ['a cue\'s drag not yet released (nothing sent yet)', { lock: null, unsettled: false, pressing: true }, W],
+    ['both', { lock: null, unsettled: true, pressing: true }, W],
+    ['locked: the lock\'s reason, first', { lock: 'Throwing away…', unsettled: true, pressing: true }, 'Throwing away…'],
+  ] as const) {
+    assert.equal(saveHeld(at, W), want, name);
   }
 });

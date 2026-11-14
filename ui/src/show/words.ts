@@ -53,6 +53,8 @@ export const SHOW_WORDS = {
   copies: "This screen's copies of shows",
   throwAway: 'Throw away',
   giveName: 'Give the new show a name first.',
+  /** Save waits for this screen's own last change (review 2, M1). */
+  waitToSave: 'Your last change is still on its way. Save when it has arrived.',
   newFirst: 'Save it first, with a name: the house plays only a saved show.',
   save: 'Save',
   saveNew: 'Save as a new show',

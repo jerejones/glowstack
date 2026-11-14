@@ -271,7 +271,9 @@ type End = 'loop' | 'hold' | 'stop';
 export interface SaveProps {
   /** "Saves Harvest and Ember", or null when nothing of the closure is changed. */
   words: string | null;
-  /** Save (no name), or Save as a new show (a name). */
+  /** Why Save and Save as wait for this screen's own last change (review 2, M1), or null. */
+  held: string | null;
+  /** Save (no name), or Save as a new show (a name): refused `wait` when, at the press, it must still wait. */
   run: (name?: string) => Promise<Outcome>;
 }
 
@@ -287,13 +289,20 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
   const [busy, setBusy] = useState(false);
   useEffect(() => setName(null), [draft.name]);
   const end: End = draft.loop ? 'loop' : draft.hold ? 'hold' : 'stop';
+  // A press that found, at its release, an edit still on its way: said under the button pressed, until it settles.
+  const [waited, setWaited] = useState<'save' | 'new' | null>(null);
+  useEffect(() => {
+    if (!save.held) setWaited(null);
+  }, [save.held]);
   const press = (n?: string) => {
     setBusy(true);
     void save.run(n).then((o) => {
       setBusy(false);
       if (o.kind === 'done') setAsNew('');
+      setWaited(o.kind === 'refused' && o.code === 'wait' ? (n ? 'new' : 'save') : null);
     });
   };
+  const saveOff = reason ?? save.held;
   const fresh = draft.source === 'new';
   const status = fresh && !draft.draft ? W.newShow : draft.gone ? W.gone : draft.moved ? W.changedElsewhere : draft.unsaved ? W.notSaved : W.saved;
   const sp = useShowPresses(baseOf(draft));
@@ -351,7 +360,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
         <div className={styles.actions}>
           {/* Save while something of the opened show's closure is changed; else the status says it is saved. */}
           {!fresh && !draft.gone && save.words && (
-            <Button tone="gray" size="md" icon="save" busy={busy} disabled={reason} onPress={() => press()}>
+            <Button tone="gray" size="md" icon="save" busy={busy} disabled={saveOff} error={waited === 'save' ? W.waitToSave : null} onPress={() => press()}>
               {save.words}
             </Button>
           )}
@@ -363,7 +372,7 @@ export function ShowPanel({ draft, reason, save, discard }: { draft: ShowView; r
             }}
           >
             <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={reason} error={nameless ? W.giveName : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
+            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={saveOff} reasonElsewhere={!!save.held && !fresh && !draft.gone && !!save.words} error={nameless ? W.giveName : waited === 'new' ? W.waitToSave : null} onPress={() => (asNew.trim() ? press(asNew.trim()) : setNameless(true))}>
               {W.saveNew}
             </Button>
           </form>

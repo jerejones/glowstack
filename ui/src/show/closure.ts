@@ -53,6 +53,18 @@ export function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * saveHeld is why Save and Save as a new show wait, or null (review 2, M1): Save keeps the closure as shown, so it
+ * waits while an end of this screen's work holds the lock (its reason), and while an edit of this screen is on its
+ * way (sent and unanswered, or a released value waiting in a drag's sender) or a drag is still held (a press
+ * claimed in the editor, not yet released), so it never gets ahead of the person's last action. Nothing is
+ * queued to save later: once they settle, Save is pressed again, naming the closure then shown.
+ */
+export function saveHeld({ lock, unsettled, pressing }: { lock: string | null; unsettled: boolean; pressing: boolean }, wait: string): string | null {
+  if (lock) return lock;
+  return unsettled || pressing ? wait : null;
+}
+
 export type PutOnGate = { ok: true; show: string; expect: string } | { ok: false; why: PutOnWhy };
 export type PutOnWhy = { kind: 'new' } | { kind: 'unsaved'; names: string[] } | { kind: 'moved' } | { kind: 'problem'; text: string } | { kind: 'unsaved-unknown' };
 

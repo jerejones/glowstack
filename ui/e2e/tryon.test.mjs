@@ -3206,14 +3206,35 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal((await view(innerId)).changed, true, 'the inner show is changed');
       await page.keyboard.press('Escape'); // nothing chosen: back out to the show around
       await page.waitForURL((u) => u.pathname.endsWith('/shows/night-market') && !u.searchParams.get('in'));
-      v = (await editing()).version;
-      await page.locator(`[data-show-part=cue][data-cue="${outerKey}"]`).focus();
-      await page.keyboard.press('ArrowRight');
-      await changedFrom(v);
-      await page.keyboard.press('Escape');
+      // Review 2, M1: Save never gets ahead of this screen's own last change. The outer cue's step is held unanswered
+      // (the server has it; its answer has not come): Save and Save as wait, saying why, and the form's Enter sends
+      // nothing; once it is answered, Save keeps the step with the rest.
+      const outerAt = (await view('night-market')).cues.find((c) => c.key === outerKey).at;
+      const saveBtn = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+      // From the press to the release with the page's clock stopped, so the step stays unanswered however long the
+      // read takes (the harness's rule for a held answer).
+      await paused(page, async () => {
+        const step = await commandAnswer(page, 'show.cue.change', { hold: true });
+        await page.locator(`[data-show-part=cue][data-cue="${outerKey}"]`).focus();
+        await page.keyboard.press('ArrowRight');
+        await step.arrived;
+        await page.keyboard.press('Escape');
+        await saveBtn.waitFor();
+        from = sent.length;
+        assert.ok(await saveBtn.isDisabled(), 'Save waits while the step is unanswered');
+        assert.ok(await page.getByRole('button', { name: 'Save as a new show' }).isDisabled(), 'and Save as a new show');
+        assert.equal((await page.locator('[data-panel=show]').innerText()).match(/Your last change is still on its way/g)?.length, 1, 'said once, why');
+        await page.getByLabel('The new show’s name').fill('Ahead of its step');
+        await page.getByLabel('The new show’s name').press('Enter');
+        // The press found the step still on its way, and said so under the button pressed.
+        await page.waitForFunction(() => (document.querySelector('[data-panel=show]')?.textContent?.match(/Your last change is still on its way/g)?.length ?? 0) >= 2, null, { timeout: 5000 });
+        assert.deepEqual(names(from), [], 'nothing saved while the step is on its way');
+        await page.getByLabel('The new show’s name').fill('');
+        await step.release();
+      }, { live: true });
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 5000 });
       assert.ok(await page.getByRole('button', { name: 'Put the show on the house' }).isDisabled(), 'Put on waits while shows have changes');
       from = sent.length;
-      const saveBtn = page.locator('[data-panel=show] button', { hasText: /^Saves / });
       assert.match(await saveBtn.innerText(), /^Saves Night market and /);
       await saveBtn.click();
       // The two shows of this closure kept; almanac's copy, changed above and outside it, is left as it was.
@@ -3222,6 +3243,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(names(from), ['show.save']);
       assert.deepEqual(sent.at(-1).body.expect.map((e) => e.show).sort(), ['night-market', innerId].sort(), 'Save named both changed shows');
       assert.equal(sent.at(-1).body.show, 'night-market');
+      assert.equal((await view('night-market')).cues.find((c) => c.key === outerKey).at, Math.round((outerAt + 1) * 10) / 10, 'the step held during the wait is kept');
       await page.getByRole('button', { name: 'Put the show on the house' }).waitFor();
       await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
       assert.equal((await layers()).length, before, 'saving changes no light');
