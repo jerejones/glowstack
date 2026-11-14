@@ -57,6 +57,10 @@ export const SENDER_HOOKS: Record<string, string> = {
   'src/phone/settings/useTryScreen.ts useTryScreen': "a try-on's sentence, from its settings screens: tryon.change {item}",
   'src/studio/useTryEdit.ts useEditSender': "the studio's panel: tryon.change {edit} for a look on the house and its edit, {item} for a new look",
   'src/workshop/useMoveSender.ts useMoveSender': "a row of the Places tree: place.move {place} for the row's place, from its grip's drop and its menu's Move up and Move down",
+  'src/show/send.ts useCueSender': "the show editor's cue (subjects show and cue): show.cue.change of its times, a drag's end",
+  'src/show/send.ts useCueSettingsSender': "the show editor's cue panel (subjects show and cue): show.cue.change of its pattern's settings, a gesture's end",
+  'src/show/send.ts useActSender': "the show editor's act (subjects show and act): show.act.change of its times, a drag's end",
+  'src/show/send.ts useScrubSender': "the show editor's playhead (subject show): rehearse of the show in view, paced, its end once",
 };
 
 /** createSender's callers that are not sender hooks: the factory a hook calls, and the exceptions, each with why. */
@@ -91,6 +95,13 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/DeskSchedule.tsx timed t.id': "a row of the Schedule's list: its timed look (its switch)",
   'src/workshop/TimedPanel.tsx timed ":new"': "the Schedule's panel for a new timed look (schedule.save with no timed look)",
   'src/workshop/TimedPanel.tsx timed t.id': "the Schedule's panel: the timed look chosen (its Save, switch and Remove)",
+  'src/show/ShowEditor.tsx root opened(steps, id)': "the show the editor was opened for: the outermost of the trail, or the show in view (what Save keeps and Put on puts on)",
+  'src/show/ShowEditor.tsx show id': "the show in view: the route's (\":new\", at /shows/:new)",
+  'src/show/ShowEditor.tsx cue chosenCue.key': "the chosen cue's panel: the cue's key (it carries its revision)",
+  'src/show/ShowEditor.tsx act chosenAct.key': "the chosen act's panel: the act's key",
+  'src/show/ShowEditor.tsx show v.show': "a copy listed under the cap's refusal: its show (its Throw away)",
+  'src/show/Timeline.tsx cue b.key': "a cue on the timeline: its key (its drags, its handles, its keys)",
+  'src/show/Timeline.tsx act b.key': "an act on the timeline: its key (its drags and keys)",
   'src/studio/Stack.tsx edit w.rowKey': "the stack's chosen row's own parts (WP9): its brightness strip and its handles, each one instance for the look the row shows (kind edit with the look's id, as the panel's)",
   'src/studio/Stack.tsx edit work.rowKey': "the chosen row's menu, open (WP9): its Take off, Take off here, Take off on a zone and Put back here name the look of the row it was opened on",
   'src/studio/LooksPanel.tsx library l.id': "a look in the studio's Looks panel (WP9): its manage menu's Duplicate and Favorite",
@@ -219,6 +230,7 @@ const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropT
  */
 export const COMMANDS: Record<string, string> = {
   'src/workshop/TimedPanel.tsx schedule.locate Locate': "where the house is: one location for the site, named by nothing; the fields typed are what it sets",
+  'src/show/send.ts show.undo undoShow': "the show editor's Undo names no show: the session's one list of steps across every show, by the version of the list shown (decision 32); the server undoes exactly that step or refuses",
   'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
   'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",
   'src/app/useSeed.ts tryon.start useSeed': 'a start from the route: the look, pattern or edit the link names, once, as the screen opens; no control is pressed',

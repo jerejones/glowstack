@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, ConflictSettle, ControllerMarkOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -89,6 +89,21 @@ export interface CommandArgs {
   'schedule.switch': ScheduleSwitch;
   'schedule.remove': ScheduleRemove;
   'schedule.locate': ScheduleLocate;
+  // The show editor (WP20, decision 32): this session's changes to shows, its one undo list, the library's save,
+  // its rehearsal slot, none of which reaches the house, and show.put_on, which does (decision 19).
+  'show.set': ShowSet;
+  'show.cue.add': ShowCueAdd;
+  'show.cue.change': ShowCueChange;
+  'show.cue.move': ShowCueMove;
+  'show.cue.remove': ShowPart;
+  'show.act.add': ShowActAdd;
+  'show.act.change': ShowActChange;
+  'show.act.remove': ShowPart;
+  'show.undo': ShowUndo;
+  'show.discard': ShowDiscard;
+  'show.save': ShowSave;
+  'show.put_on': ShowPutOn;
+  rehearse: Rehearse;
 }
 
 export type Outcome =

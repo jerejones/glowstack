@@ -95,6 +95,21 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'app/lock.ts tryon.add addTryOn': 'a press: a look chosen in Looks for "Try another look with it" adds a sentence to the try-on',
   'workshop/MarkSwitch.tsx controller.mark_off mark': "a press: the Expected to be off switch keeps a note for Glowstack in places.yaml; it switches nothing, sends nothing to a controller and changes no light (E5.5)",
   'app/lock.ts tryon.drop dropTryOn': "a press: a sentence's X takes it out of the try-on",
+  'show/send.ts show.discard discard': "a press: Throw away the changes to one show, an end of this session's work on it held as one (decision 32), a step of the editor's undo; no light changes",
+  'show/send.ts show.cue.add addCue': "a press: a look pressed in the editor's Looks (Enter or a click) is a new cue of the draft at the playhead; no light changes",
+  'show/send.ts show.cue.add dropLook': "a drop: a look dragged from Looks by the browser's own drag and dropped on a row of the timeline is one completed action at the drop (decision 29's addendum), a new cue of the draft; it has no steps, and a drag ended any other way sends nothing",
+  'show/send.ts show.cue.remove remove': "a press: the cue panel's Take it out of the show; this screen's copy only",
+  'show/send.ts show.cue.remove removeCue': "a press: Delete on a cue, or the panel's Take it out of the show; the draft only",
+  'show/send.ts show.cue.change change': "a press: a cue's time typed and set by Enter, or a choice of its place or See-through, in the panel; the draft only",
+  'show/send.ts show.cue.move move': "a press: Alt and Up or Down on a cue, or the panel's Up a layer and Down a layer, moves the cue one layer; the draft only",
+  'show/send.ts show.act.add addAct': "a press: the timeline's + Act adds an act at the playhead; the draft only",
+  'show/send.ts show.act.change change': "a press: an act's name, start or length typed and set by Enter; the draft only",
+  'show/send.ts show.act.remove remove': "a press: the act panel's Take the act out; the draft only",
+  'show/send.ts show.set setShow': "a press: one of the show's own settings in its panel; the draft only",
+  'show/send.ts show.undo undoShow': "a press: the editor's Undo, or its Ctrl Z: the newest step of its one list, naming the list's version shown (decision 19); no light changes",
+  'show/send.ts show.save save': "a press: Save (every changed show of the opened show's closure, each as shown) or Save as a new show; keeps them in Looks and changes no light",
+  'show/send.ts rehearse transport': "a press of the transport: play, pause, step by act, loop, speed; this screen's rehearsal only",
+  'show/send.ts show.put_on putOn': "a press: Put the show on the house, the editor's one warm button, naming the saved show's version shown (decision 19)",
 };
 
 /**

@@ -135,8 +135,9 @@
   overflow-y: auto;
 }
 
-/* The studio is laid out to the window: nothing of it scrolls the page. */
-.main[data-studio-main] {
+/* The studio and the show editor are laid out to the window: nothing of them scrolls the page. */
+.main[data-studio-main],
+.main[data-editor-main] {
   overflow: hidden;
   display: flex;
   flex-direction: column;
