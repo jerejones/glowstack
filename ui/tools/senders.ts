@@ -179,7 +179,8 @@ export const SENDER_EXPORTS = new Set(['createSender', 'under']);
  * firedProblems (decision 34; K2d review 1, S1): nothing subscribes to fired commands. Whose write a value is, the
  * server says (StateMessage.touched). What a subscription needs is a value the sender exports for others to call: so
  * the sender's value exports are SENDER_EXPORTS and nothing else (a function, a const, a let, a class, an export
- * list, a default: any other is refused, whatever it is named); its types are free. And nothing under src/ names
+ * list, a default, export * and export * as, a namespace, an enum: any other is refused, whatever it is named); its
+ * interfaces and type aliases are free. And nothing under src/ names
  * onFired. What this does not check: a subscription built elsewhere from a sender's own options (its outcome), which
  * tells the caller of its own command only.
  */
@@ -200,10 +201,16 @@ export function firedProblems(files: ReadonlyMap<string, Tree>): string[] {
       } else if (st.kind === SyntaxKind.VariableStatement && exported(st)) {
         for (const d of list(field(st, 'declarationList'), 'declarations')) refuse(d, idText(field(d, 'name')) ?? '?');
       } else if (st.kind === SyntaxKind.ExportDeclaration && !(st as unknown as { isTypeOnly?: boolean }).isTypeOnly) {
-        for (const e of list(field(st, 'exportClause'), 'elements')) if (!(e as unknown as { isTypeOnly?: boolean }).isTypeOnly && !SENDER_EXPORTS.has(idText(field(e, 'name')) ?? '')) refuse(e, idText(field(e, 'name')) ?? '?');
-        if (!field(st, 'exportClause')) refuse(st, 'export *');
+        const clause = field(st, 'exportClause');
+        // export * as fired from …: a namespace of values, none of them read (K2d review 3, S1).
+        if (clause?.kind === SyntaxKind.NamespaceExport) refuse(st, `export * as ${idText(field(clause, 'name')) ?? '?'}`);
+        for (const e of list(clause, 'elements')) if (!(e as unknown as { isTypeOnly?: boolean }).isTypeOnly && !SENDER_EXPORTS.has(idText(field(e, 'name')) ?? '')) refuse(e, idText(field(e, 'name')) ?? '?');
+        if (!clause) refuse(st, 'export *');
       } else if (st.kind === SyntaxKind.ExportAssignment) {
         refuse(st, 'export default');
+      } else if (exported(st) && st.kind !== SyntaxKind.InterfaceDeclaration && st.kind !== SyntaxKind.TypeAliasDeclaration) {
+        // Any other exported declaration may carry values (a namespace, an enum, whatever comes next): fail-closed.
+        refuse(st, idText(field(st, 'name')) ?? 'an export');
       }
     }
   }

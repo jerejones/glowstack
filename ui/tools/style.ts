@@ -64,7 +64,7 @@
 // Run by scripts/check.sh. Also checks that the page's theme color and the
 // web manifest's colors are the page background, --bg.
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseColor, resolve, rootTokens } from './tokens.ts';
 import { barProblems, COMPLETED_ACTIONS, firedProblems, senderProblems } from './senders.ts';
 import { pointerProblems } from './pointers.ts';
@@ -1227,8 +1227,84 @@ export const DEFERRING_CALLS = new Set([
   'useEffect', 'useLayoutEffect', 'useInsertionEffect', 'useCallback', 'useImperativeHandle',
   'setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask', 'addEventListener', 'removeEventListener',
   'then', 'catch', 'finally', 'subscribe', 'createSender', 'createLive', 'createSetting', 'createLoads', 'derive',
+  // useGated's report (and a gate's): it keeps the handler in the record published at commit, run by events only.
+  'report',
 ]);
-export function renderWriteProblems(file: string, t: Tree): string[] {
+/**
+ * The kit's own objects' methods a render may call (K2e, FX2's review: createSetting's shown() wrote known, in the
+ * render, unseen: the rule read a component's body, not the method its render called). A render's call of a method
+ * of an object a create… factory makes (src/kit, src/api, src/app: factoryMethods) must be listed here, and each
+ * listed method writes nothing outside itself (renderReadProblems): no name it did not declare, no member, no ++.
+ * What it calls is not followed: a listed method calls only what writes nothing, by reading.
+ */
+export const RENDER_READS: Record<string, string> = {
+  seen: "a control's first gesture state, a new object the instance keeps (kit/gestures.ts; useGated, seen.current ??=)",
+  idle: "whether a sender has nothing waiting (api/sender.ts)",
+  shown: "a setting's value to show, from what it holds and the server's (kit/setting.ts)",
+  value: "a live value's last value sent and not yet answered (api/live.ts)",
+  failed: "a live value's last refusal (api/live.ts)",
+  render: "the press record's own record for this render, which nothing reads until its commit (kit/committed.ts)",
+};
+
+/** factoryMethods: the methods of the objects a file's create… factories make, by name, with their nodes. */
+export function factoryMethods(t: Tree): { name: string; fn: Node }[] {
+  const K = SyntaxKind;
+  const out: { name: string; fn: Node }[] = [];
+  if (!/^src\/(kit|api|app)\//.test(t.file)) return out;
+  const fnKinds = new Set([K.ArrowFunction, K.FunctionExpression, K.MethodDeclaration, K.GetAccessor]);
+  for (const d of topLevel(t)) {
+    if (d.kind !== 'function' || !/^create[A-Z]/.test(d.name)) continue;
+    for (const n of within(t, d.node)) {
+      if (n.kind !== K.ObjectLiteralExpression) continue;
+      for (const p of list(n, 'properties')) {
+        const name = keyName(field(p, 'name'));
+        if (!name) continue;
+        if (p.kind === K.MethodDeclaration || p.kind === K.GetAccessor) out.push({ name, fn: p });
+        else if (p.kind === K.PropertyAssignment) {
+          const v = unwrap(field(p, 'initializer'));
+          if (v && fnKinds.has(v.kind)) out.push({ name, fn: v });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** renderReadProblems: each listed render read writes nothing outside itself, and each is a factory's method. */
+export function renderReadProblems(trees: ReadonlyMap<string, Tree>, reads: Record<string, string> = RENDER_READS): string[] {
+  const K = SyntaxKind;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of trees.values()) {
+    for (const m of factoryMethods(t)) {
+      if (reads[m.name] === undefined) continue;
+      seen.add(m.name);
+      const mine = (id: Node) => {
+        const d = t.decl(id);
+        return !!d && d.pos >= m.fn.pos && d.end <= m.fn.end;
+      };
+      for (const n of within(t, m.fn)) {
+        let target: Node | null = null;
+        if (n.kind === K.BinaryExpression) {
+          const op = field(n, 'operatorToken')?.kind ?? 0;
+          if (op >= K.FirstAssignment && op <= K.LastAssignment) target = unwrap(field(n, 'left')) ?? null;
+        } else if (n.kind === K.PrefixUnaryExpression || n.kind === K.PostfixUnaryExpression) {
+          const op = (n as unknown as { operator: number }).operator;
+          if (op === K.PlusPlusToken || op === K.MinusMinusToken) target = unwrap(field(n, 'operand')) ?? null;
+        } else if (n.kind === K.DeleteExpression) target = unwrap(field(n, 'expression')) ?? null;
+        if (!target) continue;
+        let base: Node | undefined = target;
+        while (base && (base.kind === K.PropertyAccessExpression || base.kind === K.ElementAccessExpression)) base = unwrap(field(base, 'expression'));
+        if (target.kind === K.Identifier ? !mine(target) : !(base?.kind === K.Identifier && mine(base)))
+          out.push(`${t.file}:${t.line(n)}: ${m.name}: ${textOf(t, target)} is written in a method a render calls (RENDER_READS): it writes nothing outside itself; publish it at the commit (a layout effect) instead`);
+      }
+    }
+  }
+  for (const name of Object.keys(reads)) if (!seen.has(name)) out.push(`tools/style.ts: RENDER_READS lists ${name}, which no create… factory's object has: take it out`);
+  return out;
+}
+
+export function renderWriteProblems(file: string, t: Tree, methods: ReadonlySet<string> = new Set()): string[] {
   const K = SyntaxKind;
   const out: string[] = [];
   const fnKinds = new Set([K.ArrowFunction, K.FunctionExpression, K.FunctionDeclaration, K.MethodDeclaration, K.GetAccessor, K.SetAccessor, K.Constructor]);
@@ -1242,27 +1318,41 @@ export function renderWriteProblems(file: string, t: Tree): string[] {
     }
   }
   /**
-   * ownLocal: a member written on an object the same function made, not by a hook (const ctx = canvas.getContext;
+   * ownLocal: a member written on an object the same function made, not by a hook (const ctx = canvas.getContext();
    * const f = (…) => …, then f.idle =): nothing an event reaches holds it before it is returned. A hook's value (a
-   * ref, a memo, a state) persists across renders and is not one.
+   * ref, a memo, a state) persists across renders and is not one. Made is proven, not taken from a declaration (K2d
+   * review 3, S1): the const's initializer is an object or array written there, a new, a function, or a call of
+   * something that is no hook (useRef, React.useRef, any …useX); a name (const alias = ref), a member (ref.current), a
+   * parameter or anything else is not made there.
    */
+  const fnOf = (n: Node) => { for (let a = n.parent; a; a = a.parent) if (fnKinds.has(a.kind)) return a; return null; };
+  const isHook = (callee: Node | null | undefined): boolean => {
+    const c = unwrap(callee ?? undefined);
+    const name = c?.kind === K.Identifier ? idText(c) : c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
+    return !!name && /^use[A-Z]/.test(name);
+  };
   const ownLocal = (left: Node): boolean => {
     let base = unwrap(field(left, 'expression'));
     while (base && (base.kind === K.PropertyAccessExpression || base.kind === K.ElementAccessExpression)) base = unwrap(field(base, 'expression'));
     if (base?.kind !== K.Identifier) return false;
     const d = t.decl(base);
-    if (d?.kind !== K.VariableDeclaration) return false;
+    if (d?.kind !== K.VariableDeclaration || field(d, 'name')?.kind !== K.Identifier) return false;
     const init = unwrap(field(d, 'initializer'));
-    if (init?.kind === K.CallExpression) {
-      const c = unwrap(field(init, 'expression'));
-      if (c?.kind === K.Identifier && /^use[A-Z]/.test(idText(c) ?? '')) return false;
-    }
+    if (!init) return false;
+    const made =
+      init.kind === K.ObjectLiteralExpression || init.kind === K.ArrayLiteralExpression || init.kind === K.NewExpression || fnKinds.has(init.kind) ||
+      (init.kind === K.CallExpression && !isHook(field(init, 'expression')));
     // declared in the same function the write is in
-    const fnOf = (n: Node) => { for (let a = n.parent; a; a = a.parent) if (fnKinds.has(a.kind)) return a; return null; };
-    return fnOf(d) === fnOf(left);
+    return made && fnOf(d) === fnOf(left);
   };
-  /** Whether a nested function runs later (an event, an effect, a stored callback), never during the render. */
-  const later = (f: Node): boolean => {
+  /**
+   * Whether a nested function runs later (an event, an effect, a stored callback), never during the render. A stored
+   * function is later unless the render runs it (K2d review 3, S1: const write = () => {…}; write()): a use of its
+   * name called, or handed to a call that is not a deferring one (xs.map(write), useMemo(write)), where the render
+   * runs is the render's. inRender is the component's own question, asked of each use.
+   */
+  const visiting = new Set<Node>();
+  const later = (f: Node, inRender: (n: Node) => boolean): boolean => {
     let p = f.parent;
     while (p && p.kind === K.ParenthesizedExpression) p = p.parent;
     if (!p) return false;
@@ -1270,53 +1360,91 @@ export function renderWriteProblems(file: string, t: Tree): string[] {
       const name = textOf(t, field(p.parent, 'name')!);
       return /^on[A-Z]/.test(name) || name === 'ref';
     }
-    if (p.kind === K.VariableDeclaration && field(p, 'initializer') && unwrap(field(p, 'initializer')) === f) return true; // a stored function
-    if (p.kind === K.PropertyAssignment || p.kind === K.ShorthandPropertyAssignment || p.kind === K.MethodDeclaration) return true; // an object's callback
-    if (p.kind === K.CallExpression && list(p, 'arguments').includes(f)) {
-      const c = unwrap(field(p, 'expression'));
-      const name = c?.kind === K.Identifier ? idText(c) : c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
-      // useSyncExternalStore's subscribe runs at commit; its getSnapshot, in the render. A call named on… subscribes.
-      if (name === 'useSyncExternalStore') return list(p, 'arguments')[0] === f;
-      return !!name && (DEFERRING_CALLS.has(name) || /^on[A-Z]/.test(name));
+    if (p.kind === K.VariableDeclaration && field(p, 'initializer') && unwrap(field(p, 'initializer')) === f) {
+      // a stored function: later, unless a use of it runs in the render
+      if (visiting.has(p)) return false; // one that runs itself: fail-closed
+      visiting.add(p);
+      try {
+        const d = p;
+        const own = field(d, 'name');
+        for (const x of t.all) {
+          if (x.kind !== K.Identifier || x === own || t.decl(x) !== d) continue;
+          let u = x.parent;
+          while (u && u.kind === K.ParenthesizedExpression) u = u.parent;
+          if (u?.kind !== K.CallExpression) continue;
+          const called = unwrap(field(u, 'expression')) === x;
+          const handed = !called && list(u, 'arguments').includes(x) && !deferring(u);
+          if ((called || handed) && inRender(u)) return false;
+        }
+      } finally {
+        visiting.delete(p);
+      }
+      return true;
     }
+    if (p.kind === K.PropertyAssignment || p.kind === K.ShorthandPropertyAssignment || p.kind === K.MethodDeclaration) return true; // an object's callback
+    if (p.kind === K.CallExpression && list(p, 'arguments').includes(f)) return deferring(p, f);
     return false; // a JSX child, a .map's row, useMemo's, a state's initializer: run in the render
   };
+  /** Whether a call runs its function argument (arg, or any) later: a deferring call, or one named on… (it subscribes). */
+  function deferring(call: Node, arg?: Node): boolean {
+    const c = unwrap(field(call, 'expression'));
+    const name = c?.kind === K.Identifier ? idText(c) : c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
+    // useSyncExternalStore's subscribe runs at commit; its getSnapshot, in the render.
+    if (name === 'useSyncExternalStore') return arg !== undefined && list(call, 'arguments')[0] === arg;
+    return !!name && (DEFERRING_CALLS.has(name) || /^on[A-Z]/.test(name));
+  }
   // The components and hooks to read: a top-level function declaration; a const bound to a function; and a
   // component wrapped in memo or forwardRef (React.memo, React.forwardRef, in any nesting), bound by a const, an
   // assignment (X = memo(…)) or a default export (FX2's merge: memo(function X…) was never read). A component-named
   // const wrapped in any other call is a problem: fail-closed.
   const WRAPPERS = /^(React\.)?(memo|forwardRef)$/;
   const LOADERS = /^((React\.)?lazy|later)$/;
-  const unwrapped = (e: Node | undefined): Node | null => {
+  /**
+   * What a binding's value is, read through the known wrappers: the function to read (fn); a function under a call
+   * the rule does not know (unknown: its callee), and whether that call sits inside a known wrapper (then it is a
+   * component's, whatever the binding is named); or null (no function under it, or a module loader's).
+   */
+  type Wrapped = { fn: Node } | { unknown: string; inside: boolean } | null;
+  const unwrapped = (e: Node | undefined, inside = false): Wrapped => {
     const x = unwrap(e);
     if (!x) return null;
-    if (fnKinds.has(x.kind)) return x;
-    if (x.kind === K.CallExpression && WRAPPERS.test(textOf(t, field(x, 'expression')!))) return unwrapped(list(x, 'arguments')[0]);
-    return null;
+    if (fnKinds.has(x.kind)) return { fn: x };
+    if (x.kind !== K.CallExpression) return null;
+    const callee = textOf(t, field(x, 'expression')!);
+    if (WRAPPERS.test(callee)) return unwrapped(list(x, 'arguments')[0], true);
+    if (LOADERS.test(callee)) return null;
+    // Any other call given a function, or given a wrapped one (observer(memo(…))), wraps it unread.
+    return list(x, 'arguments').some((a) => unwrapped(a) !== null) ? { unknown: callee, inside } : null;
   };
   const readers: { name: string; fn: Node; at: Node }[] = [];
+  const refuseWrapper = (at: Node, name: string, callee: string) =>
+    out.push(`${file}:${t.line(at)}: ${name}: a component wrapped in ${callee} is not read for render writes: only memo and forwardRef are (decision 34): unwrap it, or add the wrapper to renderWriteProblems with why`);
+  /**
+   * One binding: read its function, or refuse an unknown wrapper on a component: a PascalCase name (a component's;
+   * ALL_CAPS is a constant's), a default export, or one inside memo or forwardRef (K2d review 3, S1: memo(observer(…))
+   * and export default observer(…) reached no refusal).
+   */
+  const bindOne = (name: string, value: Node | undefined, at: Node, component: boolean) => {
+    const w = unwrapped(value);
+    if (!w) return;
+    if ('fn' in w) readers.push({ name, fn: w.fn, at });
+    else if (component || w.inside) refuseWrapper(at, name, w.unknown);
+  };
+  const componentName = (name: string) => /^[A-Z][A-Za-z0-9]*[a-z]/.test(name);
   for (const d of topLevel(t)) {
-    if (d.kind === 'function') {
-      readers.push({ name: d.name, fn: d.node, at: d.node });
-      continue;
-    }
-    const init = unwrap(field(d.node, 'initializer'));
-    const fn = unwrapped(init);
-    if (fn) readers.push({ name: d.name, fn, at: d.node });
-    // A PascalCase const (a component's name; ALL_CAPS is a constant's) bound to another call given a function, unless
-    // the call loads a module (lazy, later: the component it loads is read in its own file).
-    else if (/^[A-Z][A-Za-z0-9]*[a-z]/.test(d.name) && init?.kind === K.CallExpression && !LOADERS.test(textOf(t, field(init, 'expression')!)) && list(init, 'arguments').some((a) => { const k = unwrap(a)?.kind; return k !== undefined && fnKinds.has(k); }))
-      out.push(`${file}:${t.line(d.node)}: ${d.name}: a component wrapped in ${textOf(t, field(init, 'expression')!)} is not read for render writes: only memo and forwardRef are (decision 34): unwrap it, or add the wrapper to renderWriteProblems with why`);
+    if (d.kind === 'function') readers.push({ name: d.name, fn: d.node, at: d.node });
+    else bindOne(d.name, field(d.node, 'initializer'), d.node, componentName(d.name));
   }
   for (const st of list(t.sf, 'statements')) {
     const assigned = st.kind === K.ExpressionStatement ? unwrap(field(st, 'expression')) : null;
     if (assigned?.kind === K.BinaryExpression && field(assigned, 'operatorToken')?.kind === K.EqualsToken && unwrap(field(assigned, 'left'))?.kind === K.Identifier) {
-      const fn = unwrapped(field(assigned, 'right'));
-      if (fn) readers.push({ name: idText(unwrap(field(assigned, 'left'))) ?? '', fn, at: st });
+      const name = idText(unwrap(field(assigned, 'left'))) ?? '';
+      bindOne(name, field(assigned, 'right'), st, componentName(name));
     }
     if (st.kind === K.ExportAssignment) {
-      const fn = unwrapped(field(st, 'expression'));
-      if (fn) readers.push({ name: idText(field(fn, 'name')) ?? 'Default', fn, at: st });
+      const w = unwrapped(field(st, 'expression'));
+      const name = w && 'fn' in w ? (idText(field(w.fn, 'name')) ?? 'Default') : 'Default';
+      bindOne(name, field(st, 'expression'), st, true);
     }
   }
   for (const d of readers) {
@@ -1325,7 +1453,7 @@ export function renderWriteProblems(file: string, t: Tree): string[] {
     const inRender = (n: Node) => {
       for (let a = n.parent; a; a = a.parent) {
         if (a === fn) return true;
-        if (fnKinds.has(a.kind) && later(a)) return false;
+        if (fnKinds.has(a.kind) && later(a, inRender)) return false;
       }
       return false;
     };
@@ -1356,6 +1484,16 @@ export function renderWriteProblems(file: string, t: Tree): string[] {
       } else if (n.kind === K.CallExpression) {
         const callee = textOf(t, field(n, 'expression')!);
         if (RENDER_MUTATORS.has(callee)) out.push(`${file}:${t.line(n)}: ${d.name}: ${callee} is called in the render: a render writes nothing an event can reach (decision 34): call it in the layout effect that publishes the record`);
+        const c = unwrap(field(n, 'expression'));
+        const m = c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
+        // Directly in the render's own body (a call inside a function it makes is that function's to answer for).
+        const direct = (() => { for (let a = n.parent; a && a !== fn; a = a.parent) if (fnKinds.has(a.kind)) return false; return true; })();
+        // A name imported from outside src/kit, src/api and src/app (a words table: W.start) is no factory's object.
+        const recv = c?.kind === K.PropertyAccessExpression ? unwrap(field(c, 'expression')) : null;
+        const imp = recv?.kind === K.Identifier ? t.importOf(recv) : null;
+        const foreign = !!imp && !/^src\/(kit|api|app)\//.test(join(dirname(file), imp.from));
+        if (m && direct && !foreign && methods.has(m) && RENDER_READS[m] === undefined)
+          out.push(`${file}:${t.line(n)}: ${d.name}: ${callee} is called in the render, and ${m} is a method of the kit's own objects (a create… factory's): list it in RENDER_READS (tools/style.ts) if it writes nothing, or call it from an event or an effect`);
       }
     }
   }
@@ -1661,9 +1799,12 @@ function main(ui: string): number {
   const kitFiles = scripts.filter(([f]) => f.startsWith('src/kit/') && f.endsWith('.tsx'));
   const gated = new Set(kitFiles.flatMap(([f, t]) => [...gatedComponents(t, trees.get(f))]));
   const own = new Set(kitFiles.flatMap(([f, t]) => [...kitComponents(t, trees.get(f))]));
+  // The methods of the kit's own objects, by name: a render calls only those listed in RENDER_READS (K2e).
+  const methods = new Set([...trees.values()].flatMap((t) => factoryMethods(t).map((m) => m.name)));
+  problems.push(...renderReadProblems(trees));
   for (const [f, text] of texts) {
     if (!f.endsWith('.css')) {
-      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...renderWriteProblems(f, trees.get(f) ?? parseTree(f, text)));
+      problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...renderWriteProblems(f, trees.get(f) ?? parseTree(f, text), methods));
       continue;
     }
     problems.push(...grammarProblems(f, text));
