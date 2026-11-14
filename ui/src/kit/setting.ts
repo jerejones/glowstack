@@ -124,6 +124,9 @@ let gens = 0;
 /** A generation for a binding made outside press.ts (a typed gesture's own). */
 const ownGen = () => --gens;
 
+/** How long a completed step's value is shown while the server's has not moved: about a command's deadline. */
+const GIVEN_MS = 5000;
+
 /**
  * createSetting makes a setting. opts is read at each call, so its owner
  * can hand its newest send.
@@ -137,6 +140,16 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
   let known: T | undefined;
   // Typing's send, fixed at its first value, as a press's is at its claim.
   let typing: ((v: T, phase: Phase) => void) | null = null;
+  // A completed step's value, shown until the server's value moves from what it was at the step (S50: ten quick
+  // arrow presses moved a look's brightness 1%, each stepping from the server's value, not yet moved, instead of
+  // from the one the person had just made). If it never moves (the step refused or lost), the server's is shown
+  // again after a while: never a value the server will not come to, for long.
+  let given: { value: T; from: T | undefined; t: ReturnType<typeof setTimeout> } | null = null;
+  const forget = () => {
+    if (!given) return;
+    clearTimeout(given.t);
+    given = null;
+  };
   const subs = new Set<() => void>();
   let version = 0;
   const tell = () => {
@@ -153,6 +166,7 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
    * its key), then the binding ends, then the subscribers are told.
    */
   const abandon = (later: (tell: () => void) => void = (t) => t()) => {
+    forget();
     const was = h;
     const send = gesture ?? typing ?? ((v: T, p: Phase) => opts().send?.(v, p));
     set(IDLE);
@@ -167,10 +181,18 @@ export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
       return h.active;
     },
     shown: (server) => {
+      if (given && !h.active && !Object.is(server, given.from)) forget();
       known = server;
+      if (given && !h.active) return given.value;
       return shown(h, server);
     },
     complete(v) {
+      forget();
+      const t = setTimeout(() => {
+        given = null;
+        tell();
+      }, GIVEN_MS);
+      given = { value: v, from: known, t };
       opts().send?.(v, true);
       tell();
     },

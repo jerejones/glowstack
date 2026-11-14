@@ -2487,6 +2487,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         return { over: icon && word ? icon.getBoundingClientRect().bottom <= word.top + 1 : false, inside: c ? c.top >= r.top && c.right <= r.right : true };
       }));
       assert.ok(tiles.length >= 6 && tiles.every((t) => t.over && t.inside), `every tile one way, its check inside: ${JSON.stringify(tiles)}`);
+      // S50 (FX2): ten quick arrow presses on a look's brightness, while the screen turns to trying it on, are ten steps.
+      const bright8 = page.locator('[data-panel="settings"] input[type=range]').first();
+      const from8 = Number(await bright8.inputValue());
+      await bright8.focus();
+      for (let i = 0; i < 10; i++) await page.keyboard.press(from8 > 50 ? 'ArrowLeft' : 'ArrowRight', { delay: 0 });
+      const want8 = (from8 > 50 ? from8 - 10 : from8 + 10) / 100;
+      await within(page, 'ten presses, ten steps', page.waitForFunction((w) => Math.abs((window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === 'busy-08')?.brightness - w) < 0.001, want8));
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
       // S31 (FX2): choosing where: zones with their places under them, narrowed by typing.
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/place');
       const findPlace = page.locator('[data-place-choice]').getByLabel('Find a place');

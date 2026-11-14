@@ -124,3 +124,23 @@ test("leaving a typed field when no typing is under way ends nothing: a press's 
   b.give(5, true);
   assert.deepEqual(sent, [[5, true]], "the press's end still goes");
 });
+
+// S50 (FX2): a completed step's value is what the control shows until the server's value moves, so the next key
+// steps from it; once the server moves (to it, or anywhere) the server's is shown; if it never moves, after a while.
+test('a completed step is shown until the server moves (S50)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent: unknown[] = [];
+  const s = createSetting<number>(() => ({ send: (v) => sent.push(v) }));
+  assert.equal(s.shown(100), 100);
+  s.complete(99);
+  assert.equal(s.shown(100), 99, 'the server has not moved: the step is shown');
+  s.complete(98);
+  assert.equal(s.shown(100), 98, 'the next step from the one shown');
+  assert.equal(s.shown(99), 99, 'the server moved: its value');
+  assert.equal(s.shown(100), 100, 'and from then on');
+  s.complete(50);
+  assert.equal(s.shown(100), 50);
+  t.mock.timers.tick(5000);
+  assert.equal(s.shown(100), 100, 'never moved (refused, lost): the server again, after a while');
+  assert.deepEqual(sent, [99, 98, 50]);
+});
