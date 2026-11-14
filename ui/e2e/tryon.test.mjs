@@ -3523,6 +3523,48 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'the newest step at the house', until(async () => (await layer(id)).params.brightness === 0.46, 'the step from 47 is what the house holds'));
       await within(page, 'shown as the house has it', until(async () => (await bright.inputValue()) === '46', 'the strip at 46'));
 
+      // FX2 review 3, R3-B1: a dimmer (useLive, Dimmers) shows another hand's write at once and its next key steps from
+      // it: the released value and the completed value end alike. Every dimmer.set answer held, the clock stopped:
+      // another hand writes inside the run (97 after 100 to 95), and then outside it (40 after 96 to 91).
+      {
+        const other = async (level) => {
+          const r = await fetch(`${gs.url}/api/ui/v1/do/dimmer.set`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ zone: 'shed', level }) });
+          assert.equal(r.status, 200, `another hand's dimmer.set: ${r.status}`);
+          return (await r.json()).v;
+        };
+        const dimmerLevels = [];
+        page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/do/dimmer.set')) dimmerLevels.push(JSON.parse(r.postData() ?? '{}').level); });
+        await other(1);
+        await goto(page, `${gs.url}/v2/dimmers`);
+        const shed = page.getByRole('slider', { name: 'Shed dimmer' });
+        await within(page, "the shed's dimmer at 100", until(async () => (await shed.inputValue()) === '100', 'the dimmer at 100'));
+        const runOf = async (from, steps, foreign, shown) => {
+          const held = await commandAnswer(page, 'dimmer.set', { hold: true }, { times: 0 });
+          try {
+            await paused(page, async () => {
+              await shed.focus();
+              for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowLeft');
+              await within(page, 'the first step at the server, its answer held', held.arrived);
+              await within(page, `${steps} steps shown`, until(async () => (await shed.inputValue()) === String(from - steps), `the dimmer at ${from - steps}`));
+              const at = await other(foreign / 100);
+              await within(page, "another hand's write arrived", page.waitForFunction((x) => window.glowstack.v() >= x, at));
+              await within(page, `another hand's ${foreign} shown`, until(async () => (await shed.inputValue()) === String(foreign), `the dimmer at ${foreign}`));
+              await page.keyboard.press('ArrowLeft');
+              await within(page, `the next key steps from ${foreign}`, until(async () => (await shed.inputValue()) === String(shown), `the dimmer at ${shown}`));
+              await within(page, 'the held answers', held.release());
+            }, { live: true });
+          } finally {
+            held.stop();
+          }
+          await within(page, `${shown}% the last level sent`, until(async () => dimmerLevels.at(-1) === shown / 100, `the last dimmer.set at ${shown / 100}`));
+          await within(page, `${shown}% shown as the house holds it`, until(async () => (await shed.inputValue()) === String(shown), `the dimmer at ${shown}`));
+        };
+        await runOf(100, 5, 97, 96);
+        await runOf(96, 5, 40, 39);
+        await other(1);
+        await page.keyboard.press('Escape');
+      }
+
       // Put mine back names the conflict shown (R2).
       const solid = (await api('POST', '/api/v1/layers', { effect: 'solid', target: 'porch', params: { color: '#ff0000' } })).id;
       await goto(page, `${gs.url}/v2/look/${solid}`);

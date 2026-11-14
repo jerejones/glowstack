@@ -22,7 +22,9 @@
 //     left to send, so the
 //     control shows the server's value, and the answer is kept for the
 //     screen to say at the control. An abandoned gesture shows the
-//     server's value at once.
+//     server's value at once. Another hand's write of the value drops it
+//     at once (forget; useLive hears it from the state messages): it is
+//     not the truth any more.
 //
 // While the gesture is in progress the control shows its own value: that
 // is its setting's (kit/setting.ts), as for every control. Pure, so
@@ -57,6 +59,13 @@ export interface Live {
   failed(): Outcome | null;
   /** The store moved: drop the released value once it holds the last one sent. */
   check(): void;
+  /**
+   * Another hand wrote this value (a state message says so, decision 34): the released value is not the truth any
+   * more, so it is dropped now and the server's is shown, and a next key steps from it (FX2 review 3, R3-B1: the
+   * released value outlived another screen's write, and the next key stepped from it, over that write). The
+   * sending goes on as ever: what is in flight or waiting is the sender's.
+   */
+  forget(): void;
 }
 
 export function createLive(o: LiveOptions): Live {
@@ -112,5 +121,10 @@ export function createLive(o: LiveOptions): Live {
     value: () => released,
     failed: () => failed,
     check: settle,
+    forget() {
+      if (released === null) return;
+      released = null;
+      o.changed();
+    },
   };
 }
