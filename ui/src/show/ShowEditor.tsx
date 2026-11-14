@@ -211,7 +211,13 @@ function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly Show
 
 export default function ShowEditor({ title, match }: { title: string; match: Match }) {
   const mine = useMine();
-  const shows = useWorkshopTopic('shows');
+  // The library's shows. A new socket's first message has only the default topics, so between a reconnect and the
+  // watch that names this one it is missing: the editor keeps drawing what it last had (the gate marks it stale),
+  // rather than falling back to its loading shape and losing what is open.
+  const fresh = useWorkshopTopic('shows');
+  const lastShows = useRef(fresh);
+  if (fresh !== undefined) lastShows.current = fresh;
+  const shows = fresh ?? lastShows.current;
   const library = useTopic('looks');
   const site = useSite();
   const lights = useLights();

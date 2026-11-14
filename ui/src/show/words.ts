@@ -61,7 +61,7 @@ export const SHOW_WORDS = {
   gone: 'No longer in Looks: save it as a new show to keep it',
   name: 'Name',
   newName: 'The new show’s name',
-  newShow: 'A new show',
+  newShow: 'New show',
   undoWhat: (what: string) => `Undo: ${what}`,
   nothingToUndo: 'Nothing to undo',
   notFound: 'There is no show by that name.',

@@ -21,19 +21,23 @@
 import type { ShowSaveShown, ShowView } from '../api/types.gen.ts';
 
 /** The fields of a view these rules read. */
-export type ClosureView = Pick<ShowView, 'show' | 'name' | 'version' | 'draft' | 'unsaved' | 'saved' | 'drawn' | 'problem' | 'contains' | 'source'>;
+export type ClosureView = Pick<ShowView, 'show' | 'name' | 'version' | 'draft' | 'changed' | 'unsaved' | 'saved' | 'drawn' | 'problem' | 'contains' | 'source'>;
 
 /** closure is the root's id and every show inside it, at any depth, as its view lists them. */
 export function closure(root: ClosureView): string[] {
   return [root.show, ...(root.contains ?? []).filter((s) => s !== root.show)];
 }
 
-/** changedIn is every view of the closure this screen has changed (a draft), in the closure's order. */
+/**
+ * changedIn is every view of the closure with changes of its own not kept (a copy with `changed`), in the
+ * closure's order. A copy with nothing changed (made by a change that moved nothing, or undone back to the saved
+ * show) is not one: Save does not name it.
+ */
 export function changedIn(root: ClosureView, viewOf: (show: string) => ClosureView | null): ClosureView[] {
   const out: ClosureView[] = [];
   for (const id of closure(root)) {
     const v = viewOf(id);
-    if (v?.draft) out.push(v);
+    if (v?.draft && v.changed) out.push(v);
   }
   return out;
 }

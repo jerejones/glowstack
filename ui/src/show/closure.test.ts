@@ -7,29 +7,35 @@ import assert from 'node:assert/strict';
 import { changedIn, closure, joinNames, putOnGate, saveExpect, type ClosureView } from './closure.ts';
 
 const view = (show: string, o: Partial<ClosureView> = {}): ClosureView => ({
-  show, name: show[0]?.toUpperCase() + show.slice(1), version: `r-${show}`, draft: false, unsaved: false,
+  show, name: show[0]?.toUpperCase() + show.slice(1), version: `r-${show}`, draft: false, changed: false, unsaved: false,
   saved: { version: `v-${show}`, revision: `r-${show}`, name: show }, drawn: `v-${show}`, problem: null, contains: [], source: 'saved', ...o,
 });
 
 test('the closure: the root and every show inside it; Save names each changed one as shown', () => {
-  const root = view('outer', { contains: ['middle', 'inner'], draft: true, version: 's7', unsaved: true });
-  const views: Record<string, ClosureView> = { outer: root, middle: view('middle'), inner: view('inner', { draft: true, version: 's9', unsaved: true }), other: view('other', { draft: true }) };
+  const root = view('outer', { contains: ['middle', 'inner', 'clean'], draft: true, changed: true, version: 's7', unsaved: true });
+  const views: Record<string, ClosureView> = {
+    outer: root,
+    middle: view('middle'),
+    inner: view('inner', { draft: true, changed: true, version: 's9', unsaved: true }),
+    clean: view('clean', { draft: true, version: 's3' }), // a copy with nothing changed: not named
+    other: view('other', { draft: true, changed: true }),
+  };
   const of = (s: string) => views[s] ?? null;
-  assert.deepEqual(closure(root), ['outer', 'middle', 'inner']);
-  assert.deepEqual(changedIn(root, of).map((v) => v.show), ['outer', 'inner'], 'a changed show outside the closure is not saved with it');
+  assert.deepEqual(closure(root), ['outer', 'middle', 'inner', 'clean']);
+  assert.deepEqual(changedIn(root, of).map((v) => v.show), ['outer', 'inner'], 'a changed show outside the closure, and a clean copy inside it, are not saved with it');
   assert.deepEqual(saveExpect(changedIn(root, of)), [
     { show: 'outer', version: 's7', saved: 'r-outer' },
     { show: 'inner', version: 's9', saved: 'r-inner' },
   ]);
   // A new show: no saved revision.
-  assert.deepEqual(saveExpect([view(':new', { saved: null, draft: true, version: 's1', source: 'new' })]), [{ show: ':new', version: 's1', saved: '' }]);
+  assert.deepEqual(saveExpect([view(':new', { saved: null, draft: true, changed: true, version: 's1', source: 'new' })]), [{ show: ':new', version: 's1', saved: '' }]);
   assert.equal(joinNames(['A']), 'A');
   assert.equal(joinNames(['A', 'B']), 'A and B');
   assert.equal(joinNames(['A', 'B', 'C']), 'A, B and C');
 });
 
 test('Put on: only by the engine\'s condition on the root, naming its saved version, never an inner show\'s', () => {
-  const inner = view('inner', { draft: true, version: 's9', unsaved: true });
+  const inner = view('inner', { draft: true, changed: true, version: 's9', unsaved: true });
   for (const [name, root, want] of [
     ['saved and drawn as saved', view('outer', { contains: ['inner'] }), { ok: true, show: 'outer', expect: 'v-outer' }],
     ['a new show', view(':new', { saved: null, source: 'new', drawn: '' }), { ok: false, why: { kind: 'new' } }],
