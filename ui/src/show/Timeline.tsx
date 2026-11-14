@@ -119,7 +119,7 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
   // it goes (keyed by both, so another cue or another show is another instance).
   const sender = useCueSender(base);
   const presses = useCuePresses(base);
-  const setting = useSetting<CueDragValue>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  const setting = useSetting<CueDragValue>(server, { things: [], release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const t = setting.value;
   const end = endOf(t, cue.end > cue.at ? cue.end : span);
   // While a drag holds times of its own the cue is drawn at them, in its lane.
@@ -253,7 +253,7 @@ function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoos
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
   // One subject for this instance's life: this act of this show, keyed by both (decision 31).
   const sender = useActSender(base);
-  const setting = useSetting<ActTimes>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  const setting = useSetting<ActTimes>(server, { things: [], release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const end = act.end > act.at ? act.end : span;
   const t = setting.value;
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
@@ -417,7 +417,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
 
   // The playhead: its scrub (a press on the ruler or on the playhead: Ruler and Playhead) and its keys.
   const origin = () => (lanes.current?.getBoundingClientRect().left ?? 0);
-  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
+  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { things: [], inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
   const scrubCtx = { origin, pps, span };
   // The row under a pointer, read from the rows as drawn now (they scroll); the top of a row's first lane; the cue a
   // layer up or down in the show's order (bottom first): the "before" show.cue.move takes ("" is the top).

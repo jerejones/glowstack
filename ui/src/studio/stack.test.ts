@@ -128,6 +128,10 @@ test('minutes left, the strip’s column, and the pills', () => {
   assert.equal(minutesLeft(null, 0), null);
   assert.equal(minutesLeft(new Date(9 * 60000 - 1).toISOString(), 0), '9 min left');
   assert.equal(minutesLeft(new Date(-1).toISOString(), 0), null);
+  // S14: ten minutes asked, read ten seconds late on a clock that is itself a little behind the server's: never 11.
+  assert.equal(minutesLeft(new Date(600_000).toISOString(), -10_000), '10 min left');
+  assert.equal(minutesLeft(new Date(600_000).toISOString(), 0), '10 min left');
+  assert.equal(minutesLeft(new Date(3_600_000).toISOString(), -10_000), '1 h left');
   const { cols } = columnsOf(site);
   assert.equal(columnOfStrip(cols, 3), 4);
   assert.equal(columnOfStrip(cols, 9), -1);
@@ -152,3 +156,94 @@ test('a look dropped on a strip goes on the smallest named place that holds the 
   assert.equal(placeFor({ strips }, 9), null, 'no such strip');
 });
 
+
+// S9: the heading while trying on names the place a new look goes on and what is on there now; "everything" only of a
+// look on every place; an edit is said to change in its place. From the bars: shares a column means under it.
+test('the try-on heading names its place and what it goes on top of there (S9)', async () => {
+  const { tryLine } = await import('./stack.ts');
+  const { WORDS } = await import('./words.ts');
+  const cell = (m: string) => ({ mark: m, part: false }) as never;
+  const row = (key: string, name: string, place: string, section: 'try' | 'house', marks: string[], edit = false) =>
+    ({ key, id: section === 'house' ? key : null, name, place, section, edit: edit ? ({} as never) : null, cells: marks.map(cell) }) as never;
+  const ember = row('h1', 'Ember', 'Shed', 'house', ['lit', 'lit', 'empty', 'empty']);
+  const tide = row('h2', 'Tide breath', 'Fence', 'house', ['empty', 'empty', 'lit', 'covered']);
+  const rows: [string, never[], string][] = [
+    ['everything', [row('t', 'White', 'Everything', 'try', ['lit', 'lit', 'lit', 'hatched']), ember], 'White will go on top of everything and cover it.'],
+    ['one place, over one look', [row('t', 'White', 'Porch', 'try', ['empty', 'lit', 'empty', 'empty']), ember, tide], 'White will go on Porch, on top of Ember there.'],
+    ['nothing there', [row('t', 'White', 'Gate', 'try', ['empty', 'empty', 'empty', 'empty']), ember], 'White will go on Gate, where nothing else is on.'],
+    ['over two, a gap not counted', [row('t', 'White', 'Shed and Fence', 'try', ['lit', 'gap', 'empty', 'lit']), ember, tide], 'White will go on Shed and Fence, on top of Ember and Tide breath there.'],
+    ['a new look and an edit', [row('t', 'White', 'Porch', 'try', ['empty', 'lit', 'empty', 'empty']), row('h1', 'Ember', 'Shed', 'house', ['lit', 'lit', 'empty', 'empty'], true)], 'White will go on Porch, on top of Ember there. Ember will change in its place.'],
+  ];
+  for (const [name, rs, want] of rows) assert.equal(tryLine(rs as never, WORDS.tryLine), want, name);
+});
+
+// S8, S22: a column puts out the house's dimmer times its zone's; a swatch is drawn in proportion above a floor; the
+// Dimmers button names a zone that is off or lower than the house.
+test('what a column puts out, how strongly a swatch is drawn, and what Dimmers says (S8, S22)', async () => {
+  const { outputOf, swatchLevel, dimmersSay, SWATCH_FLOOR } = await import('./stack.ts');
+  const d = { house: { level: 0.8 }, zones: [{ zone: 'shed', name: 'Shed', level: 0 }, { zone: 'tower', name: 'Tower', level: 0.5 }, { zone: 'porch', name: 'Porch', level: 1 }] };
+  assert.equal(outputOf({ zone: 'shed' }, d), 0);
+  assert.equal(outputOf({ zone: 'tower' }, d), 0.4);
+  assert.equal(outputOf({ zone: 'porch' }, d), 0.8);
+  assert.equal(outputOf({ zone: null }, d), 0.8);
+  assert.equal(outputOf({ zone: 'shed' }, null), 1);
+  assert.equal(swatchLevel(1), 1);
+  assert.equal(swatchLevel(0), SWATCH_FLOOR);
+  assert.ok(swatchLevel(0.49) < swatchLevel(1) - 0.3 && swatchLevel(0.49) > SWATCH_FLOOR, 'half reads darker than full, and above the floor');
+  const pct = (l: number) => `${Math.round(l * 100)}%`;
+  const rows: [string, Parameters<typeof dimmersSay>[0], string][] = [
+    ['none', null, 'Dimmers · 100%'],
+    ['all at the house', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 1 }] }, 'Dimmers · 77%'],
+    ['one off', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 0 }] }, 'Dimmers · 77% · Street off'],
+    ['one lower', { house: { level: 0.77 }, zones: [{ zone: 'a', name: 'Street', level: 0.4 }] }, 'Dimmers · 77% · Street 40%'],
+    ['higher is not said', { house: { level: 0.5 }, zones: [{ zone: 'a', name: 'Street', level: 0.9 }] }, 'Dimmers · 50%'],
+    ['two off, two lower', d && { house: { level: 1 }, zones: [{ zone: 'a', name: 'A', level: 0 }, { zone: 'b', name: 'B', level: 0 }, { zone: 'c', name: 'C', level: 0.3 }, { zone: 'd', name: 'D', level: 0.6 }] }, 'Dimmers · 100% · 2 zones off · 2 zones lower'],
+  ];
+  for (const [name, dd, want] of rows) assert.equal(dimmersSay(dd, pct), want, name);
+});
+
+// S1: a row whose look does not show carries its reason and "Why?", chosen or not; a covered look's is the stack's.
+test('a row says why its look does not show (S1)', async () => {
+  const { whyLine } = await import('./stack.ts');
+  const w = { notShowing: (t: string) => `Not showing: ${t}`, notWired: 'Its places are not wired yet', partDark: (t: string, known: boolean) => `${t}: part ${known ? 'dark' : 'unknown'}` };
+  const ns = (step: string, cause: string, text = 'x') => ({ showing: 'none', not_showing: { step, cause, text }, cant_light: null }) as never;
+  // A look that shows in part, some of its lights unable to light (S-F1): its line from cant_light.
+  const part = (step: string, text: string) => ({ showing: 'part', not_showing: null, cant_light: { step, cause: 'not_answering', text } }) as never;
+  assert.deepEqual(whyLine(part('strips', 'A controller is not answering'), w), { words: 'A controller is not answering: part dark', tone: 'warn' });
+  assert.deepEqual(whyLine(part('controllers', 'Not known yet'), w), { words: 'Not known yet: part unknown', tone: 'warn' });
+  assert.equal(whyLine({ showing: 'all', not_showing: null, cant_light: null } as never, w), null);
+  assert.deepEqual(whyLine(ns('dimmers', 'zero', 'Shed is at 0%'), w), { words: 'Not showing: Shed is at 0%', tone: 'warn' });
+  assert.deepEqual(whyLine(ns('strips', 'not_wired'), w), { words: 'Its places are not wired yet', tone: 'plain' });
+  assert.equal(whyLine(ns('look', 'covered'), w), null);
+});
+
+// S12: a cut name keeps its last word whole, so neighbors that differ only at the end stay apart.
+test('a cut place name keeps its start and its last word (S12)', async () => {
+  const { cutName } = await import('./stack.ts');
+  const upTo = (n: number) => (t: string) => t.length <= n;
+  assert.equal(cutName('Shed eave', upTo(20)), 'Shed eave', 'whole when it fits');
+  assert.equal(cutName('Gate path east', upTo(12)), 'Gate p… east');
+  assert.equal(cutName('Gate path west', upTo(12)), 'Gate p… west', 'apart from its neighbor');
+  assert.equal(cutName('Far west fence sections past the cart gate', upTo(20)), 'Far west fence… gate');
+  assert.equal(cutName('Courtyard', upTo(6)), 'Court…', 'one word: its start');
+  assert.equal(cutName('Upper extraordinarily', upTo(10)), 'Upper ext…', 'a last word too long for any start: the start alone');
+});
+
+// S38: a look covered everywhere is on, and hidden, and says under what.
+test('Looks says a look covered everywhere is on and hidden (S38)', async () => {
+  const { onWords } = await import('./stack.ts');
+  const w = { on: 'On the house now', hidden: (u: string) => (u ? `On, hidden under ${u}` : 'On, hidden') };
+  assert.equal(onWords([], w), null);
+  assert.equal(onWords([{ showing: 'all', hidden_by: null }], w), 'On the house now');
+  assert.equal(onWords([{ showing: 'part', hidden_by: [{ id: '2', name: 'Ember' }] }], w), 'On the house now', 'partly hidden still shows');
+  assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }], w), 'On, hidden under Ember');
+  assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }, { showing: 'all', hidden_by: null }], w), 'On the house now', 'one of it shows');
+});
+
+// S46: a quick light is drawn in its own color, never its pattern's default picture; a saved look has none.
+test('a look with no saved picture is drawn in its own color (S46)', async () => {
+  const { ownColor } = await import('./stack.ts');
+  assert.equal(ownColor({ look: '', values: { color: '#ffffff' } }), '#ffffff');
+  assert.equal(ownColor({ look: 'harvest', values: { color: '#ffffff' } }), null);
+  assert.equal(ownColor({ look: '', values: { colors: ['#ff0000'] } }), null);
+});

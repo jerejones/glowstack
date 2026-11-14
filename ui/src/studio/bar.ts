@@ -137,6 +137,8 @@ export function actOf(text: string): Reading['act'] {
   if (w[0] === 'take' && w[1] === 'off') return 'takeOff';
   if (w[0] === 'dim') return 'dim';
   if (w[0] === 'undo') return 'undo';
+  if (w[0] === 'why') return 'why';
+  if (w[0] === 'take' && w.slice(2).includes('off')) return 'takeOff';
   return 'put';
 }
 
@@ -231,6 +233,8 @@ export function sentence(r: Reading): Part[] {
       return [t('Dim '), s(r.place?.kind === 'everything' ? 'the whole house' : (r.place?.name ?? '')), t(' to '), s(`${r.level ?? 0}%`)];
     case 'undo':
       return [t('Undo')];
+    case 'why':
+      return [t('Why is '), r.on || r.place ? s(r.on?.name ?? r.place?.name ?? '') : { text: '…', gap: true }, t(' dark?')];
   }
 }
 
@@ -256,7 +260,17 @@ export function sendOf(r: Reading): Send | null {
       return { name: 'dimmer.set', zone: r.place?.dimmer ?? '', level: (r.level ?? 0) / 100 };
     case 'undo':
       return { name: 'undo' };
+    case 'why':
+      return null; // it opens the light path: a screen, not a command (whyOf)
   }
+}
+
+/** whyOf is what a "why" reading opens (S1): the light path of the look on the house, else of the place. */
+export function whyOf(r: Reading): { kind: 'look'; id: string } | { kind: 'place'; id: string } | null {
+  if (r.act !== 'why') return null;
+  if (r.on) return { kind: 'look', id: r.on.id };
+  if (r.place) return { kind: 'place', id: r.place.id };
+  return null;
 }
 
 /** buttonWords is what the bar's button says: the whole act (D4: "Enter does what the panel's button says"). */
@@ -270,6 +284,8 @@ export function buttonWords(r: Reading, undoText: string | null): string {
       return `Dim ${r.place?.kind === 'everything' ? 'the whole house' : r.place?.name} to ${r.level}%`;
     case 'undo':
       return undoText ? `Undo: ${undoText}` : 'Nothing to undo';
+    case 'why':
+      return `Why is ${r.on?.name ?? r.place?.name ?? ''} dark?`;
   }
 }
 

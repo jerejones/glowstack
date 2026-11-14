@@ -119,6 +119,22 @@
   flex: none;
 }
 
+/* The chosen place's lights not all showing (S1): one line under the title, with Why? to its light path. */
+.placeWhy {
+  margin: 0;
+  padding: 0 var(--space-20) var(--space-8);
+  color: var(--t2);
+}
+
+.whyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+}
+
 /* A show's button that opens it in the show editor, beside its row's manage menu (WP20). */
 .edit {
   flex: none;

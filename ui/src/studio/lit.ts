@@ -13,6 +13,8 @@ import type { Site, StripState } from '../api/types.gen.ts';
 import { count } from '../words.ts';
 
 export interface LitCount {
+  /** The strips seen lit in this frame, by id (S1: a chosen place says how many of its strips are dark). */
+  litIds: ReadonlySet<string>;
   strips: number;
   ofStrips: number;
   lights: number;
@@ -43,10 +45,39 @@ export function litCount(rgb: Uint8Array, ranges: readonly (readonly [number, nu
       }
     }
   }
-  return { strips: litStrip.size, ofStrips: all.length, lights, ofLights: site.lights };
+  return { litIds: new Set([...litStrip].map((i) => (strips[i] as (typeof strips)[number]).id)), strips: litStrip.size, ofStrips: all.length, lights, ofLights: site.lights };
+}
+
+/**
+ * placeDark is a chosen place's one line when its lights are not all showing (S1), in decision 20's words: what was
+ * measured lit in the frame, and of the rest how many cannot light (not wired yet, or marked for repair or
+ * replacing) and how many are dark. Null when every strip of it is lit, or with no frame to read (unknown: never
+ * a value carried from before). first is the first strip it says is dark, for its light path.
+ */
+export function placeDark(stripIdx: readonly number[], site: Pick<Site, 'strips'>, lit: ReadonlySet<string> | null, states?: readonly StripState[] | null): { words: string; first: string } | null {
+  if (!lit) return null;
+  const state = new Map((states ?? []).map((x) => [x.id, x]));
+  const own = [...new Set(stripIdx)].map((i) => site.strips?.[i]).filter((s): s is NonNullable<typeof s> => !!s && !s.unassigned && s.last >= s.first);
+  if (own.length === 0) return null;
+  const cant = own.filter((s) => (state.get(s.id)?.condition ?? s.condition) !== 'working');
+  const dark = own.filter((s) => !lit.has(s.id) && !cant.includes(s));
+  if (cant.length === 0 && dark.length === 0) return null;
+  const n = own.length;
+  const parts: string[] = [];
+  const strips = (k: number) => (k === 1 ? 'strip' : 'strips');
+  if (dark.length > 0) {
+    const all = dark.length === n;
+    parts.push(all ? (n === 1 ? 'its strip is dark' : `all ${count(n)} of its strips are dark`) : `${count(dark.length)} of its ${count(n)} strips ${dark.length === 1 ? 'is' : 'are'} dark`);
+  }
+  if (cant.length > 0) {
+    const all = cant.length === n;
+    parts.push(all ? (n === 1 ? "its strip can't light yet" : `all ${count(n)} of its strips can't light yet`) : dark.length > 0 ? `${count(cant.length)} ${strips(cant.length)} can't light yet` : `${count(cant.length)} of its ${count(n)} strips can't light yet`);
+  }
+  const words = parts.join(', and ');
+  return { words: words.charAt(0).toUpperCase() + words.slice(1) + '.', first: (dark[0] ?? cant[0] as (typeof own)[number]).id };
 }
 
 /** litWords writes a count the design's way. */
-export function litWords(c: LitCount): string {
+export function litWords(c: Omit<LitCount, 'litIds'>): string {
   return `${count(c.strips)} of ${count(c.ofStrips)} strips lit · ${count(c.lights)} of ${count(c.ofLights)} lights`;
 }

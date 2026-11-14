@@ -36,9 +36,38 @@ export function undone(text: string, now: number): Undoing {
   return { ...IDLE, done: { text, until: now + UNDONE_MS } };
 }
 
-/** undoneText is "Undone: {what}" while a done undo is still being said at now, else null; a press then does nothing. */
-export function undoneText(u: Undoing, now: number): string | null {
-  return u.done && now < u.done.until ? WORDS.undone(u.done.text) : null;
+/**
+ * The words of one of the two buttons: Undo, and the desk's Redo (decision 33), which asks first, is refused and is
+ * said done as Undo is, in its own words.
+ */
+export interface StepWords {
+  /** The command a press sends. */
+  command: 'undo' | 'redo';
+  what: (what: string) => string;
+  done: (what: string) => string;
+  anyway: string;
+  unconfirmed: string;
+  /** The refusal that says there is nothing left: the button goes away, so it says nothing. */
+  nothing: string;
+}
+
+export const UNDO_WORDS: StepWords = { command: 'undo', what: WORDS.undoWhat, done: WORDS.undone, anyway: WORDS.undoAnyway, unconfirmed: WORDS.undoUnconfirmed, nothing: 'nothing_to_undo' };
+export const REDO_WORDS: StepWords = { command: 'redo', what: WORDS.redoWhat, done: WORDS.redone, anyway: WORDS.redoAnyway, unconfirmed: WORDS.redoUnconfirmed, nothing: 'nothing_to_redo' };
+
+/** undoneText is "Undone: {what}" (or "Redone: …") while a done press is still being said at now, else null; a press then does nothing. */
+export function undoneText(u: Undoing, now: number, w: StepWords = UNDO_WORDS): string | null {
+  return u.done && now < u.done.until ? w.done(u.done.text) : null;
+}
+
+/**
+ * doneWords is what a done press says it did, in the label's full form (E-words): an undo, the step it took back
+ * as the button showed it at the press; a redo, the step the reply puts on the undo list, which is said as what the
+ * redo did (F5a.12b), so an inexact redo says the values it applied, not the original command's. Where the reply
+ * has none, what the button said.
+ */
+export function doneWords(w: StepWords, out: Outcome, pressed: string): string {
+  if (w.command === 'redo' && out.kind === 'done' && out.reply.undo_full) return out.reply.undo_full;
+  return pressed;
 }
 
 /** undoCommand is what a press sends: the step shown at the press, confirmed or not; nothing when there is no step to name. */
@@ -47,12 +76,12 @@ export function undoCommand(step: string | null, confirm: boolean): { args: { st
   return { args: { step }, opts: confirm ? { confirm: true } : {} };
 }
 
-/** answered is what an answer to the undo of step leaves on the button; `text` is what the button said it would undo, and now the screen's clock. */
-export function answered(step: string, out: Outcome, text = '', now = 0): Undoing {
-  if (out.kind === 'refused' && out.code === 'needs_confirm') return { ...IDLE, ask: { text: out.text, fix: out.fix ?? WORDS.undoAnyway, step } };
+/** answered is what an answer to the undo (or redo) of step leaves on the button; `text` is what it is said to have done (doneWords), and now the screen's clock. */
+export function answered(step: string, out: Outcome, text = '', now = 0, w: StepWords = UNDO_WORDS): Undoing {
+  if (out.kind === 'refused' && out.code === 'needs_confirm') return { ...IDLE, ask: { text: out.text, fix: out.fix ?? w.anyway, step } };
   if (out.kind === 'refused' && out.code === 'changed') return { ...IDLE, changed: step };
-  if (out.kind === 'refused' && out.code !== 'nothing_to_undo') return { ...IDLE, error: out.fix ? `${out.text} ${out.fix}` : out.text };
-  if (out.kind === 'unconfirmed') return { ...IDLE, error: WORDS.undoUnconfirmed };
+  if (out.kind === 'refused' && out.code !== w.nothing) return { ...IDLE, error: out.fix ? `${out.text} ${out.fix}` : out.text };
+  if (out.kind === 'unconfirmed') return { ...IDLE, error: w.unconfirmed };
   return out.kind === 'done' && text ? undone(text, now) : IDLE;
 }
 

@@ -5,7 +5,8 @@
 // The settings panel's open setting, place or time as an address (review
 // 1, S3): the address says what is open, so a reload or a link opens it,
 // and Back closes it. A chosen row's use the phone's own routes
-// (look/:look/setting?name=…&band=…, look/:look/place); a try-on's are
+// (look/:look/setting?name=…&band=…, look/:look/place, look/:look/time:
+// S6, S18); a try-on's are
 // try/place, try/time and try?setting=…&band=…. The studio keeps the two
 // in step (Studio.tsx): from the address when it changes, to it when the
 // panel opens or closes one.
@@ -23,10 +24,13 @@ export function baseOf(m: Match | null): SubBase | null {
     case 'look':
     case 'look-setting':
     case 'look-place':
+    case 'look-time':
       return m.params.look ? { kind: 'look', look: m.params.look } : null;
     case 'try':
     case 'try-place':
     case 'try-time':
+    case 'try-more':
+    case 'try-setting':
       return { kind: 'try' };
   }
   return null;
@@ -48,14 +52,18 @@ export function subOf(m: Match | null): Sub | null {
     case 'try-place':
       return { kind: 'place' };
     case 'try-time':
+    case 'look-time':
       return { kind: 'time' };
     case 'try':
       return m.query.setting ? { kind: 'setting', key: m.query.setting, band: bandOf(m.query.band) } : null;
+    // The phone's addresses for a try-on's settings, at a desk (S10): the panel's own (try?setting=…, or its top).
+    case 'try-setting':
+      return m.query.name ? { kind: 'setting', key: m.query.name, band: bandOf(m.query.band) } : null;
   }
   return null;
 }
 
-/** pathOfSub is the address of sub on base, or null where it has none (a chosen row's time: an edit keeps its own). */
+/** pathOfSub is the address of sub on base: a chosen row's look's own routes, or the try-on's. */
 export function pathOfSub(sub: Sub | null, base: SubBase): string | null {
   const band = (b: number | null): Record<string, string> => (b === null ? {} : { band: String(b) });
   if (base.kind === 'look') {
@@ -63,7 +71,7 @@ export function pathOfSub(sub: Sub | null, base: SubBase): string | null {
     if (sub === null) return pathTo('look', look);
     if (sub.kind === 'setting') return pathTo('look-setting', look, { name: sub.key, ...band(sub.band) });
     if (sub.kind === 'place') return pathTo('look-place', look);
-    return null;
+    return pathTo('look-time', look);
   }
   if (sub === null) return pathTo('try');
   if (sub.kind === 'setting') return pathTo('try', {}, { setting: sub.key, ...band(sub.band) });

@@ -26,7 +26,7 @@ import { NEW_SHOW, showPath } from '../show/route.ts';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn, takeOff } from './actions.ts';
-import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, type Item } from './bar.ts';
+import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, whyOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
@@ -36,9 +36,9 @@ import { useUndo } from '../api/client.ts';
 import { overLine } from '../app/tryon.ts';
 import { changing } from './tryEdit.ts';
 import { useMine } from '../api/mine.ts';
-import type { LibraryLook } from '../api/types.gen.ts';
+import type { LibraryLook, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { pressUndo } from '../app/UndoButton.tsx';
+import { pressRedo, pressUndo } from '../app/UndoButton.tsx';
 import { clearEdits, useEdits } from '../app/edits.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import { useLights } from '../app/LightsGate.tsx';
@@ -46,6 +46,8 @@ import { addTryOn, leave, lockedFor, useLock } from '../app/lock.ts';
 import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
 import { closeTo, hrefFor, navigate } from '../app/router.ts';
 import { pathTo, type Match } from '../app/routes.ts';
+import { Link } from '../app/Link.tsx';
+import { serverNow } from '../api/serverClock.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSeed } from '../app/useSeed.ts';
@@ -54,8 +56,8 @@ import { useSite } from '../app/useSite.ts';
 import { HoldChip } from '../kit/HoldChip.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { Icon } from '../kit/Icon.tsx';
-import { holdHint } from './keys.ts';
-import { litCount, litWords } from './lit.ts';
+import { holdHint, putOnReady } from './keys.ts';
+import { litCount, litWords, placeDark } from './lit.ts';
 import { LOOK_DRAG, LooksPanel } from './LooksPanel.tsx';
 import { Panel } from './Panel.tsx';
 import { Stack } from './Stack.tsx';
@@ -75,15 +77,29 @@ import { useClaim } from '../app/claim.ts';
 import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
+import { sendsInView } from './sendsSeen.ts';
+import { SendsAsk } from './SendsAsk.tsx';
 import { afterTakeOff } from './tookOff.ts';
 import { LightCard } from './LightCard.tsx';
+import { Sends } from './Sends.tsx';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 /** The routes that choose a look's row: its settings open in the panel. */
-const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'eyes-up']);
+// A look's own addresses choose its row, so they show its panel and never another look's (S6).
+const ROW_ROUTES = new Set(['look', 'look-more', 'look-setting', 'look-place', 'look-time', 'eyes-up']);
 
+
+/** keyboardHome puts the keyboard on the stack when it is on nothing (S55): a row (the look's, else the top), else the names. */
+function keyboardHome(look: string | null): void {
+  const a = document.activeElement;
+  if (a && a !== document.body) return;
+  const row =
+    (look ? document.querySelector<HTMLElement>(`[data-stack] [data-row="${CSS.escape(look)}"]`) : null) ??
+    document.querySelector<HTMLElement>('[data-stack] [data-row-line] [data-row]');
+  (row ?? document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]'))?.focus();
+}
 
 export default function Studio({ match, title }: { match: Match; title: string }) {
   const mine = useMine();
@@ -102,12 +118,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [lit, setLit] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
+  const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
+  // The server's time, for what is left of a look's time (S14): ten seconds old at most, so it never says more than asked.
+  const [now, setNow] = useState(() => serverNow());
   const dimmers = useTopic('dimmers');
   const undo = useUndo();
   const slot = useContext(BarSlot);
   const [barBusy, setBarBusy] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
+  // Enter pressed on a tie, counted, so the bar says again what to press (S17).
+  const [tieNudge, setTieNudge] = useState(0);
   const stage = useRef<StageAPI | null>(null);
   // The house's overlay and what the picture can be asked, for the panel's travel handles (D6): state, so the panel draws them once there is a picture.
   const [overlay, setOverlay] = useState<HTMLElement | null>(null);
@@ -121,7 +142,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }, [lights.live]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => setNow(serverNow()), 10_000);
     return () => clearInterval(t);
   }, []);
 
@@ -156,7 +177,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
   // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
   // the strips it names.
-  const whyQuery = match.route.name === 'why-look' ? `look=${encodeURIComponent(match.params.look ?? '')}` : match.route.name === 'why-strip' ? `strip=${encodeURIComponent(match.params.strip ?? '')}` : null;
+  const whyQuery =
+    match.route.name === 'why-look'
+      ? `look=${encodeURIComponent(match.params.look ?? '')}`
+      : match.route.name === 'why-strip'
+        ? `strip=${encodeURIComponent(match.params.strip ?? '')}`
+        : match.route.name === 'why-place'
+          ? `place=${encodeURIComponent(match.params.place ?? '')}`
+          : null;
   const whyGone = match.route.name === 'why-look' && house !== undefined && !(house.looks ?? []).some((l) => l.id === match.params.look);
   const claimNow = useClaim(whyGone ? null : whyQuery);
   const claim = whyGone ? ({ kind: 'gone' } as const) : claimNow;
@@ -183,6 +211,14 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (to !== null && hrefFor(to) !== location.href.split('#')[0]) navigate(to);
   }, [st.sub]);
 
+  // S10: the phone's addresses that have no screen of their own at a desk open the studio where their work is done:
+  // a try-on's More settings scrolls the panel to the look's settings; Places puts the keyboard on the stack's place
+  // names (the stack's one stop); Manage looks titles Looks for managing (LooksPanel).
+  const routeName = match.route.name;
+  useEffect(() => {
+    if (routeName === 'try-more') document.querySelector<HTMLElement>('[data-panel="settings"] [data-own-settings]')?.scrollIntoView({ block: 'start' });
+    if (routeName === 'house-places') document.querySelector<HTMLElement>('[data-stack-names] [data-stop][tabindex="0"]')?.focus();
+  }, [routeName, model !== null, subject !== null]);
   // A setting open in the panel belongs to its look: another look, and it closes (unless the address opens one). A look
   // that is on is the same subject before and after its first change makes its edit (decision 28): keyed by its id, so
   // an open setting stays open through that change.
@@ -209,6 +245,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const walking = st.walk !== null && st.where === 'house';
   // "Try another look with it" open counts as the panel's sub for Escape: the innermost thing, closed first.
   const context = { waiting: waiting || edits.pending, canPutOn, pending: edits.pending, sub: st.sub !== null || st.adding, chosen: chosenID !== null, walking, place: forPlace !== null };
+  // Put on by a key: everything waiting goes (decision 30), seen first, whole (M2): with no list of it wholly in view,
+  // its question shows the list, and only its own Put on sends.
+  const sendOrAsk = (t: TryOn) => (sendsInView() ? putOn(t, false) : studio.setAskSends(true));
+  // The question closes when nothing waits any more (put on from elsewhere, discarded).
+  useEffect(() => {
+    if (st.askSends && !waiting) studio.setAskSends(false);
+  }, [st.askSends, waiting]);
   const [notDone, setNotDone] = useState(false);
   useEffect(() => setNotDone(false), [waiting, put.kind]);
 
@@ -265,7 +308,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const cmd = useMemo(() => (names ? barModel(bar, names) : null), [bar, names]);
   const reading = cmd && 'reading' in cmd.result ? cmd.result.reading : null;
   const barAct = reading?.act ?? actOf(bar.text);
-  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.text) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : 'Undo';
+  const barWords = !cmd || cmd.result.kind === 'empty' ? null : reading && cmd.result.kind === 'resolved' ? buttonWords(reading, undo.label) : barAct === 'put' ? WORDS.putOnHouse : barAct === 'takeOff' ? 'Take off' : barAct === 'dim' ? 'Dim' : barAct === 'why' ? WORDS.whyDark : 'Undo';
   // The bar's try-on (decision 30): one sender, made here, once; a step at each change of what the bar wants tried on
   // while it is open and the link is live (so a link come back sends the reading again, as a new press).
   const barTry = useMemo(() => createBarTry(), []);
@@ -300,8 +343,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     ? null
     : cmd.result.kind === 'invalid'
       ? cmd.result.line
-      : cmd.result.kind === 'incomplete' || cmd.result.kind === 'ambiguous'
-        ? cmd.result.ask
+      : cmd.result.kind === 'ambiguous'
+        ? WORDS.tieWhy(cmd.items[cmd.hi]?.name ?? null)
+        : cmd.result.kind === 'incomplete'
+          ? cmd.result.ask
         : barAct === 'undo' && !undo.step
           ? WORDS.nothingToUndo
           : barAct === 'put' && !gate.ok
@@ -314,14 +359,22 @@ export default function Studio({ match, title }: { match: Match; title: string }
     // What it goes on top of, two names at most and then a count: the stack below names them all (review 1, S1).
     const under = onTop(reading.place.spans, (house?.looks ?? []).map((l) => ({ name: l.name, spans: l.place.spans })));
     barNotes.push(under.length > 2 ? WORDS.onTopOfMany(under[0] as string, under.length - 1, reading.place.name) : overLine(under.map((name) => ({ id: '', name, place: '' })), reading.place.name));
-    const others = items.filter((l) => !l.bar);
-    if (others.length > 0 && reading.look) barNotes.push(WORDS.withTryOn(others.map((l) => l.name).join(', ')));
   }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
   // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
   // The opening a Put on was pressed in, or 0: its outcome finishes only that opening, and sends nothing (review 2, M1).
   const barPut = useRef(0);
+  // After a Put on (the panel's, the bar's, Enter, Ctrl Enter) or a bar's act, the keyboard is never left on the page
+  // (S55): if what had it went away, it goes to the row that changed, the chosen row's, else the top row, where a look
+  // put on goes; with no row, to the stack's place names.
+  const wasPut = useRef(put.kind);
+  useEffect(() => {
+    const was = wasPut.current;
+    wasPut.current = put.kind;
+    if (!(was === 'putting' || was === 'checking') || put.kind !== 'idle') return;
+    requestAnimationFrame(() => keyboardHome(chosenID));
+  }, [put.kind]);
   useEffect(() => {
     if (!barPut.current) return;
     const pressed = barPut.current;
@@ -335,14 +388,33 @@ export default function Studio({ match, title }: { match: Match; title: string }
     }
   }, [put.kind]);
   const runBar = () => {
+    // Enter on a tie does nothing, and says so (S17): the line above the button is said again, and the highlighted
+    // row shows it is the one Tab takes. Decision 30 keeps Enter from completing a word.
+    if (cmd?.result.kind === 'ambiguous') {
+      setTieNudge((n) => n + 1);
+      return;
+    }
     if (!cmd || cmd.result.kind !== 'resolved' || !lights.live) return;
     if (barAct === 'put') {
       // The studio's ordinary Put on of the try-on shown, behind the gate: a press before it opens does nothing, and is not kept.
       if (!gate.ok || !shown) return;
       forget();
       setBarError(null);
+      if (!sendsInView()) {
+        studio.setAskSends(true);
+        return;
+      }
       barPut.current = bar.opening;
       putOn(shown, false);
+      return;
+    }
+    // "why": the light path opens in the panel at the right, as its address opens it (S1); nothing is sent.
+    const why = whyOf(cmd.result.reading);
+    if (why) {
+      const to = whyPathOf(why);
+      if (!to) return;
+      closeBar(false, true);
+      navigate(to);
       return;
     }
     const send = sendOf(cmd.result.reading);
@@ -355,12 +427,20 @@ export default function Studio({ match, title }: { match: Match; title: string }
       // Its answer finishes only the opening that pressed it, and sends nothing: its reading already set the bar's
       // try-on to none (review 2, M1). A later opening is new work, left alone.
       if (!finishes(pressed, studio.get().bar)) return;
-      if (out === 'none' || out.kind === 'done') closeBar(true, false);
+      if (out === 'none' || out.kind === 'done') {
+        closeBar(true, false);
+        requestAnimationFrame(() => keyboardHome(studio.get().menu?.row ?? null));
+      }
       else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
       else if (out.kind === 'unconfirmed') setBarError(WORDS.barUnconfirmed);
       else setBarError(WORDS.restartedPending);
     });
   };
+  // Where a light path is (S1): a look's, or a place's.
+  function whyPathOf(w: { kind: 'look' | 'place'; id: string }): string | null {
+    if (w.kind === 'look') return pathTo('why-look', { look: w.id });
+    return whyPlacePath(w.id);
+  }
   const thumbOf = (id: string) => library?.looks?.find((l) => l.id === id)?.thumb ?? null;
   // What shows on each place now, for the dots of its row in the bar's list (review 2, N1): the stack's columns and
   // its result row for the house as it is, without what this screen tries on. Built only while the bar is open.
@@ -374,6 +454,16 @@ export default function Studio({ match, title }: { match: Match; title: string }
     const g = site?.groups?.find((x) => x.id === id);
     return (g?.places ?? []).flatMap((m) => stripsOf(m));
   };
+  // A place's light path (FX1's why/place), in the panel at the right as the others are (S1).
+  const whyPlacePath = (id: string): string => pathTo('why-place', { place: id });
+  const everythingId = site?.places?.find((p) => p.everything)?.id ?? 'everything';
+  // A chosen place whose lights are not all showing says so where the choice is shown, with Why? (S1). Measured
+  // from the house's frame; while a try-on is drawn there is none to read, and it says nothing.
+  useEffect(() => {
+    if (waiting) setLitIds(null);
+  }, [waiting]);
+  const placeDarkLine = forPlace && site ? placeDark(stripsOf(forPlace), site, waiting ? null : litIds, strips?.strips) : null;
+  const placeWhy = placeDarkLine && forPlace ? { words: placeDarkLine.words, to: whyPlacePath(forPlace) } : null;
   const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
     const p = names?.places.find((x) => x.id === id);
@@ -415,7 +505,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const menuNow = useMemo(
     () =>
       st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
-        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, id: chosen.id, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: aroundOf(house?.looks ?? [], changing(mine?.tryon?.looks)), site })
+        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, id: chosen.id, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: aroundOf(house?.looks ?? [], changing(mine?.tryon?.looks)), site, onePlace: st.menu.one === true })
         : null,
     [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace, house, mine],
   );
@@ -459,7 +549,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   // The stack is drawn again only when what it shows changes, not on every render of the studio (which follows the
   // keyboard from control to control): its callbacks are stable, each calling the latest of this render's (acts),
   // and the chosen row's parts are made again only when their data change.
-  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu });
+  const acts = useRef({ choosePlace, onBarMenu: (_r: { id: string | null }, _c: number) => {}, tookOff, closeMenu, onWhy: (_p: string) => {} });
   const workSubject = subject ?? (chosen ? ({ kind: 'house', look: chosen } as const) : null);
   const workData = workSubject?.kind === 'item' ? workSubject.item : (workSubject?.look ?? null);
   const work: RowWork | null = useMemo(() =>
@@ -478,6 +568,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
           onMenu: () => studio.setMenu({ at: 'button', row: chosenRow.id as string }),
           onTookOff: (look: string, place: string | null, out: Outcome) => acts.current.tookOff(look, place, out),
           onMenuClose: () => acts.current.closeMenu(),
+          onOnePlace: () => {
+            const m = studio.get().menu;
+            if (m) studio.setMenu({ ...m, one: true });
+          },
         }
       : null,
     // menuNow is made from these and the menu's state.
@@ -491,17 +585,17 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (r.id !== chosenID) navigate(pathTo('look', { look: r.id }));
   };
   useLayoutEffect(() => {
-    acts.current = { choosePlace, onBarMenu, tookOff, closeMenu };
+    acts.current = { choosePlace, onBarMenu, tookOff, closeMenu, onWhy: (p: string) => navigate(whyPlacePath(p)) };
   });
   const stable = useMemo(
     () => ({
       onPlace: (p: string) => acts.current.choosePlace(p),
       onBarMenu: (r: { id: string | null }, col: number) => acts.current.onBarMenu(r, col),
+      onWhy: (place: string) => acts.current.onWhy(place),
     }),
     [],
   );
   const doneAdding = useCallback(() => studio.setAdding(false), []);
-  const routeName = match.route.name;
   const dimmersButton = useCallback(
     (label: string) => <DimmersPopover label={label} open={routeName === 'dimmers'} onOpen={() => navigate(pathTo('dimmers'))} onClose={() => closeTo(home(studio.get().place))} />,
     [routeName],
@@ -541,7 +635,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
       studio.setWalk(step(studio.get().walk, dir, at.points, at.middle));
     },
     choose: () => {
-      const rung = walkStrip?.ladder?.[0];
+      // The nearest named place that holds the strip, as a click on it chooses (S39): never the strip's own id.
+      const rung = walkStrip?.ladder?.find((r) => !r.strip) ?? walkStrip?.ladder?.[0];
       if (rung) choosePlace(rung.place);
     },
     widen: () => choosePlace(forPlace ? wider(forPlace, ladderOf(forPlace)) : null),
@@ -558,11 +653,12 @@ export default function Studio({ match, title }: { match: Match; title: string }
       canvas.dispatchEvent(own);
     },
     putOn: () => {
-      if (shown) putOn(shown, false);
+      if (shown) sendOrAsk(shown);
     },
     // Nothing is done and nothing kept: said only where the key had said it would put on (its cap was showing).
     notNow: () => setNotDone(document.querySelector('[data-put-on] [data-cap="enter"]') !== null),
     undo: () => void pressUndo(),
+    redo: () => void pressRedo(),
     discard: discardTryOn,
     closeSub: () => (studio.get().adding ? studio.setAdding(false) : studio.open(null)),
     unchoose: () => navigate(home(forPlace)),
@@ -634,6 +730,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
               quiet={barQuiet}
               error={barError}
               notes={barNotes}
+              nudge={tieNudge}
+              sends={<Sends tryon={shown} site={site} />}
               dark={barDark}
               thumb={thumbFor}
               placeLine={placeLine}
@@ -645,7 +743,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ) : (
           (!sideOpen || adding) && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} />
+              <LooksPanel forName={forName} manage={routeName === 'looks-manage'} placeWhy={placeWhy} onTry={onTryLook} disabled={lights.live ? null : lights.reason} adding={adding} onDoneAdding={doneAdding} onEdit={editShow} onNew={newShow} />
             </div>
           )
         )}
@@ -656,17 +754,38 @@ export default function Studio({ match, title }: { match: Match; title: string }
               {holding ? WORDS.whatsOnNow : WORDS.tryingOnHere}
             </p>
           )}
+          {/* A chosen place whose lights are not all showing, where the choice is shown when Looks is not (S1, by the
+              picture: a row's panel or the bar is open): its line and Why?, over the picture's corner. */}
+          {placeWhy && forName && (sideOpen || bar.open) && !waiting && (
+            <p className={cx(text.m, styles.placeWhyOver)} data-place-why-over>
+              <span>{WORDS.placeSays(forName, placeWhy.words)}</span>{' '}
+              {placeWhy.to && (
+                <Link to={placeWhy.to} className={cx(styles.whyLink)} aria-label={WORDS.whyOf(forName)}>
+                  {WORDS.why}
+                </Link>
+              )}
+            </p>
+          )}
           <HouseStage
             shell="desktop"
             fill
             show={show}
-            keyBelow={waiting}
+            // Under the picture whenever the settings panel is open, so a first change (the try-on's frame) moves nothing (S19).
+            keyBelow={waiting || sideOpen}
             keyStart={waiting ? <HoldChip cap={cap} onHold={(on) => studio.setHolding(on)} /> : null}
-            onFrame={waiting ? undefined : (rgb, ranges, s) => setLit(litWords(litCount(rgb, ranges, s, strips?.strips)))}
+            onFrame={
+              waiting
+                ? undefined
+                : (rgb, ranges, s) => {
+                    const c = litCount(rgb, ranges, s, strips?.strips);
+                    setLit(litWords(c));
+                    setLitIds((was) => (was && was.size === c.litIds.size && [...c.litIds].every((x) => was.has(x)) ? was : c.litIds));
+                  }
+            }
             keyExtra={
               walkStrip ? (
                 <span className={cx(text.m, styles.count)} data-walk aria-live="polite">
-                  {WORDS.walkOn(walkStrip.name)}
+                  {WORDS.walkOn(walkStrip.ladder?.find((r) => !r.strip)?.name ?? walkStrip.name)}
                 </span>
               ) : !waiting && lit ? (
                 <span className={cx(text.m, styles.count)} data-lit-count>
@@ -675,8 +794,11 @@ export default function Studio({ match, title }: { match: Match; title: string }
               ) : null
             }
             highlight={walkStrip?.place ?? highlight}
-            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
+            // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
+            chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
+            // "Not wired yet" leads to the light path of those strips: the whole house's, which names them (S1).
+            keyLinks={{ not_wired: pathTo('why-place', { place: everythingId }) }}
             // A click on a strip chooses its place, as a click on the place's name over its column does; pressed and held,
             // that light's card (D3a, "pointing at a light for its card"), as the phone's press and hold opens its screen.
             onPick={(e) => {
@@ -747,6 +869,24 @@ export default function Studio({ match, title }: { match: Match; title: string }
         )}
       </div>
       {slot && cmd && createPortal(<BarField bar={bar} model={cmd} onEnter={runBar} />, slot)}
+      {st.askSends && shown && site && (
+        <SendsAsk
+          // Another list is another question, seen again (B2).
+          key={`${shown.version}`}
+          tryon={shown}
+          site={site}
+          held={putOnReady(context) ? null : (lock ?? (edits.pending ? WORDS.waitForChange : WORDS.waitForIt))}
+          putOnWords={WORDS.putOnHouse}
+          onPutOn={() => {
+            studio.setAskSends(false);
+            // Opened by the bar's Enter, the bar's look is in the list: it goes on with the rest, and the bar finishes
+            // as after its own Enter (B3). Cancel sends nothing: the bar and its look stay as they were.
+            if (studio.get().bar.open) barPut.current = bar.opening;
+            putOn(shown, false);
+          }}
+          onCancel={() => studio.setAskSends(false)}
+        />
+      )}
       {model && (
         <Stack
           model={model}
@@ -758,6 +898,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           placeCols={placeCols}
           onPlace={stable.onPlace}
           onBarMenu={stable.onBarMenu}
+          onWhy={stable.onWhy}
           work={work}
           dimmersButton={dimmersButton}
         />

@@ -138,7 +138,7 @@ export function columnsOf(place: string, cols: readonly Pick<Col, 'place'>[], lo
   return cols.flatMap((c, i) => (within(look.spans(c.place) ?? [[0, -1]], p) && (look.spans(c.place) ?? []).length > 0 ? [i] : []));
 }
 
-export type MenuID = 'takeOffHere' | 'takeOffOn' | 'putBack' | 'takeOff';
+export type MenuID = 'takeOffHere' | 'takeOffOn' | 'putBack' | 'takeOff' | 'onePlace' | 'why';
 
 export interface MenuItem {
   id: MenuID;
@@ -200,6 +200,12 @@ const SAY = {
   from: (where: string) => `From ${where}`,
   putBackSays: 'Tried on this screen first: Enter puts it on the house.',
   about: (look: string, place: string) => `${look} on ${place}`,
+  onePlace: 'Take off on one place…',
+  onePlaceSays: 'Choose the place: it stays on the rest.',
+  takeOffAt: (place: string) => `Take off ${place}`,
+  chooseOne: (look: string) => `Take ${look} off one place`,
+  why: 'Why is it dark?',
+  whySays: 'The light path, from the look to the lights.',
 };
 
 /**
@@ -224,12 +230,33 @@ export function rowMenu(a: {
   look: Lookup;
   around: Around;
   site: Pick<Site, 'places'>;
+  /** The second step of "Take off on one place…" (S16): the look's places, each its own Take off. */
+  onePlace?: boolean;
 }): RowMenu {
   const line = (set: PlaceSet, joiner: 'and' | 'commas' = 'and') => placeLine(whereOf(set, a.look), { places: a.site.places, joiner });
   const takeOff: MenuItem = { id: 'takeOff', label: SAY.takeOff, says: SAY.from(line(a.house)) };
+  // The light path is a press away from every row's menu (S1); it says so when the look is lit.
+  const why: MenuItem = { id: 'why', label: SAY.why, says: SAY.whySays };
+  // The look's places, by column, each it can be taken off leaving the rest (S16).
+  const ones = (): MenuItem[] => {
+    const lights = lightsOf(a.house, a.look);
+    const seen = new Set<string>();
+    const out: MenuItem[] = [];
+    a.cols.forEach((c, i) => {
+      if (!a.on[i] || seen.has(c.place)) return;
+      seen.add(c.place);
+      const here = a.look.spans(c.place);
+      if (!here || !meets(lights, here) || within(lights, here)) return;
+      const left = without(a.house, c.place, a.look);
+      if (left) out.push({ id: 'takeOffHere', label: SAY.takeOffAt(a.look.name(c.place)), says: SAY.stays(line(left)), place: c.place });
+    });
+    return out;
+  };
+  if (a.onePlace) return { title: SAY.chooseOne(a.name), items: ones() };
   const p = a.place;
   const ps = p ? a.look.spans(p) : null;
-  if (!p || !ps || ps.length === 0) return { title: a.name, items: [takeOff] };
+  // No place chosen: the whole take-off, and the way to one place when it is on more than one (S16).
+  if (!p || !ps || ps.length === 0) return { title: a.name, items: ones().length > 0 ? [{ id: 'onePlace', label: SAY.onePlace, says: SAY.onePlaceSays }, takeOff, why] : [takeOff, why] };
   const title = SAY.about(a.name, a.look.name(p));
   const pcols = columnsOf(p, a.cols, a.look);
   const s = span(a.on);
@@ -237,22 +264,22 @@ export function rowMenu(a: {
   const gap = s !== null && pcols.length > 0 && pcols.every((i) => i > s.first && i < s.last && !a.on[i]);
   if (gap) {
     const set = withPlace(a.drawn, p, a.look);
-    return { title, items: set ? [{ id: 'putBack', label: SAY.putBack, says: SAY.putBackSays, set }, takeOff] : [takeOff] };
+    return { title, items: set ? [{ id: 'putBack', label: SAY.putBack, says: SAY.putBackSays, set }, takeOff, why] : [takeOff, why] };
   }
   const lights = lightsOf(a.house, a.look);
   const here: Range[] = ps;
   // Not on the chosen place, or on it only: Take off alone.
-  if (!meets(lights, here) || within(lights, here)) return { title, items: [takeOff] };
+  if (!meets(lights, here) || within(lights, here)) return { title, items: [takeOff, why] };
   const left = without(a.house, p, a.look);
-  if (!left) return { title, items: [takeOff] };
+  if (!left) return { title, items: [takeOff, why] };
   const column = a.cols.some((c) => c.place === p);
   if (column) {
     const here = onHere(a.around, a.id, ps);
     const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : [])].join(' ');
-    return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says, place: p }, takeOff] };
+    return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says, place: p }, takeOff, why] };
   }
   // A zone or a group it is partly on: it is taken off every place of it, and its line names where it stays.
-  return { title, items: [{ id: 'takeOffOn', label: SAY.takeOffOn(a.look.name(p)), says: SAY.stays(line(left)), place: p }, takeOff] };
+  return { title, items: [{ id: 'takeOffOn', label: SAY.takeOffOn(a.look.name(p)), says: SAY.stays(line(left)), place: p }, takeOff, why] };
 }
 
 export { setOf };

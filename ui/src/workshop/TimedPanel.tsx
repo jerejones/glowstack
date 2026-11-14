@@ -144,6 +144,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   // now, on that version.
   const set = (p: Partial<Form>) => setTyped((cur) => (cur && state !== 'shown' ? { ...cur, form: { ...cur.form, ...p } } : { form: { ...form, ...p }, base: t }));
   const own = useSetting<number>(Math.round((form.brightness ?? 1) * 100), {
+    things: [], // the form before it is saved: this screen's own
     send: (v, phase) => {
       if (typeof phase === 'boolean') set({ brightness: v / 100 });
     },

@@ -1763,7 +1763,11 @@ Numbered by slice, so slices built side by side never collide.
   `/kit`. Nothing builds a second sheet. The other things that open over
   a screen are `kit/Overlays.tsx`: a menu (React Aria's `MenuTrigger`;
   an action that cannot be done is disabled with its reason as its
-  second line), a tip on pointer-over and focus, the confirmation that
+  second line; K2f: Enter's or Space's first down on one of its lines is
+  the kit's, run there for that key's own gesture, `useGated`'s `keyed`,
+  on the line it went down on, and stopped before the line's own handler,
+  so React Aria's click on itself is never made and a script's click,
+  during a key or after it, stays refused), a tip on pointer-over and focus, the confirmation that
   asks first (a modal; Escape is the way out) and a task screen's top.
   Each draws inside a `GateRegion`, so it goes stale with the screen.
 
@@ -2201,6 +2205,64 @@ Numbered by slice, so slices built side by side never collide.
   `settingKinds`: Seed, and a release-only row ended by a lost capture and
   by the link) and, wired to the house, in `tryon.test.mjs`'s settings
   case.
+- **FX2.1. A completed change is shown until its own command is
+  settled** (FX2, S50; review 1, M1). Ten quick arrow presses stepped
+  each from the server's value, not yet moved, so they moved a look 1%.
+  Now `complete` shows its value in place of the server's until that
+  change's own command is settled, and the next key steps from it. Which
+  command is its own is the commands' fact: `api/commands.ts`'s
+  `collectPresses` gives the ids a send pressed, and `answerOf` the
+  answer of one once it fires (never firing it; a command replaced in
+  its queue never fires, and its waiter lets go). Settled is the store's
+  fact (`api/settle.ts`: done once the state holds the reply's version,
+  or refused, unconfirmed, restarted). Another hand's write is the state
+  message's (decision 34): a write listed with another source, of one of
+  the setting's things (`things`, the server's names, from
+  `kit/members.ts`'s `useValueThings`: `look:<id>/settings/<key>` for a
+  look on the house, none for a try-on's own value, unknown and so any
+  other hand's write without a subject), or a gap, ends the showing at
+  once, so the next key steps from the other hand's value. A gesture
+  beginning, the control going inert, the window's blur, the lost link
+  (`lapse`, `lapseAll`) and unmounting end it too. Nothing compares
+  values, and nothing waits for a time; `shown` changes nothing.
+  `kit/useSetting.ts` gives the store's facts (`storeAnswers`); a setting
+  made without them shows the server's value at once, as before.
+- **FX2.2. What Put on sends is seen before it goes** (S5, S7; review 1,
+  M2). Put on puts on everything waiting (decision 30), and the list of
+  it (`studio/Sends.tsx`, from `sends.ts`) is beside each button that
+  sends it: the settings panel's foot and the command bar's panel. Each
+  list on screen says whether it is wholly in view
+  (`studio/sendsSeen.ts`: every row inside every ancestor that clips it
+  and the window, read by a ResizeObserver and a scroll of what clips
+  it). Every way to send (the button, Enter, Ctrl Enter, the bar's
+  Enter) asks `sendsInView()`; when no list is wholly in view it opens
+  Put on's question (`studio/SendsAsk.tsx`), the list whole, and only its
+  Put on sends. The question fits the window (its list scrolls inside
+  it), and its Put on waits until the list is acknowledged: all of it in
+  view at once, or brought to its end by scrolling or End (`seenToEnd`),
+  a deliberate act on the whole list, not proof that every row was read.
+  Opened by the command bar's Enter, it is the bar's own: the bar's look
+  is in it, and Cancel, Escape or its backdrop leave the bar as it was. The panel's foot shrinks to the room the panel has, its
+  list part first (it scrolls), never its buttons.
+- **FX2.3. A typed field's Enter is the field's press** (review 1, M3).
+  `kit/TextField.tsx`'s `onEnter` with `enterOffer` reports Enter as the
+  field's own action (`report('enter', …, offer)`), judged by its guard
+  and given the offer drawn with it, kept at the key's down; a key's
+  repeat sends nothing more. The studio's typed time (`Panel.tsx`'s
+  `TypedTime`) uses it, with its button's press, both giving one offer:
+  the lifetime parsed and the panel's subject. No form's submit sends a
+  command.
+- **FX2.4. The studio's other additions** (FX2). A time typed in the bar's
+  forms (`studio/typedTime.ts`, the bar's reader with no names) beside
+  the presets; the row menu's "Take off on one place…" with no place
+  chosen (`studio/row.ts`), sending the existing `look.take_off {look,
+  place}`; the bar's `why` act and "take X off Y" (`reader.ts`); a row's
+  line when its look does not show, or shows in part (`stack.ts`'s
+  `whyLine`, from `not_showing` and `cant_light`), and a chosen place's
+  over the picture when Looks is not shown; a result cell dark at 0%
+  opening its place's light path; the desk routes `look-time`,
+  `try-more`, `try-setting` and `why-place` opening the studio in the
+  state that covers them (`studio/subRoute.ts`). None adds a command.
 - **WP5.12. A mouse click is a click.** `arbiter.ts`: a mouse press
   starts a drag only once it has moved more than `SLACK` (4 px); a release
   before that is a tap. A band's drag carries its own middle by how far
