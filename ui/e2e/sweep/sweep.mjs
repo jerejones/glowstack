@@ -491,7 +491,7 @@ export function judgePage(page, want) {
     deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
     noWayOn: want.needs.filter((n) => !page.ways.some((w) => w.path === n.path && (n.words === undefined || w.words === n.words))).map((n) => ({ el: 'a', text: n.words ? `${n.path} saying "${n.words}"` : n.path })),
     // The owner-tools-off gate shown where the route did not ask for it (?tools=off): the screen was not read at all
-    // (the council's measured facts, 2026-11-14: a setting kept on the device read the gate in Calibrate's place).
+    // (FX3b: a setting kept on the device once showed the gate where Calibrate was asked for, and it was read as Calibrate).
     toolsOff: page.toolsOff && !want.toolsOff ? [{ el: 'main', text: 'the owner-tools-off gate, not the screen asked for' }] : [],
   };
 }

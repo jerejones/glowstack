@@ -1053,9 +1053,9 @@ Numbered by slice, so slices built side by side never collide.
       (guarantee 17). Rows: `ungated`.
   25. A screen is read, not the owner-tools-off gate in its place:
       the gate shown on a route that did not ask for it (`?tools=off`)
-      is a finding (FX3b; the council's measured facts of 2026-11-14
-      found a setting kept on the device read the gate in Calibrate's
-      place). Every load starts in a fresh browser context, so no
+      is a finding (FX3b: a setting kept on the device once showed the
+      gate where Calibrate was asked for, and the sweep read the gate as
+      Calibrate's screen). Every load starts in a fresh browser context, so no
       setting is kept from one route to the next. Rows: `toolsGated`.
 
   Not in the table, so not guaranteed: a text color the browser gives in
