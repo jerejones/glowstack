@@ -45,6 +45,7 @@ import { ending, lockedFor } from '../app/lock.ts';
 import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
 import { guarded } from '../studio/tryEdit.ts';
+import { createObligations } from './obligations.ts';
 
 // ---- what a first change names ----
 
@@ -113,11 +114,11 @@ export function clearShowLine(): void {
 // (pressesWithin), asked at Save's press.
 
 let unanswered = 0;
-const editSenders = new Set<Sender>();
+const editSenders = createObligations<Sender>(); // the screen's: a sender stays while its completed work is unanswered
 let unsettledNow = false;
 const unsettledListeners = new Set<() => void>();
 function editsMoved(): void {
-  const now = unanswered > 0 || [...editSenders].some((s) => !s.idle());
+  const now = unanswered > 0 || editSenders.unsettled();
   if (now === unsettledNow) return;
   unsettledNow = now;
   for (const fn of unsettledListeners) fn();
@@ -320,8 +321,8 @@ function useOwn(make: () => Sender, edits = true): Sender {
   useLayoutEffect(() => {
     if (edits) editSenders.add(s);
     return () => {
-      s.leave();
-      editSenders.delete(s);
+      s.leave(); // its unfinished gesture retired; what it completed still goes, and is still waited for
+      if (edits) editSenders.left(s);
       editsMoved();
     };
   }, [s, edits]);

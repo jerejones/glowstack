@@ -3956,8 +3956,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.setViewportSize({ width: 1440, height: 900 });
       await clear('1440 px again');
-      await page.keyboard.press('Escape'); // nothing chosen: back out to the show around
-      await page.waitForURL((u) => u.pathname.endsWith('/shows/night-market') && !u.searchParams.get('in'));
+      // Review 3, M1, inside a show: a step of the show inside, its answer held, and then backed out (nothing chosen,
+      // Escape): the outer show's Save waits for it, and says why; answered, it can be pressed.
+      await paused(page, async () => {
+        const held = await commandAnswer(page, 'show.cue.change', { hold: true });
+        await innerCue.focus();
+        await page.keyboard.press('ArrowLeft');
+        await held.arrived;
+        await page.keyboard.press('Escape'); // back out to the show around
+        await within(page, 'backed out to the show around', page.waitForURL((u) => u.pathname.endsWith('/shows/night-market') && !u.searchParams.get('in'), { timeout: 0 }));
+        const outerSave = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+        await within(page, 'the show around\'s Save', outerSave.waitFor({ timeout: 0 }));
+        assert.ok(await outerSave.isDisabled(), 'the show around\'s Save waits for the step left inside');
+        assert.match(await page.locator('[data-panel=show]').innerText(), /Your last change is still on its way/);
+        await held.release();
+      }, { live: true });
+      await within(page, 'the show around\'s Save, the step answered', page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
       // Review 2, M1: Save never gets ahead of this screen's own last change. The outer cue's step is held unanswered
       // (the server has it; its answer has not come): Save and Save as wait, saying why, and the form's Enter sends
       // nothing; once it is answered, Save keeps the step with the rest.
@@ -3999,6 +4013,46 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: 'Put the show on the house' }).waitFor();
       await page.waitForFunction(() => !document.querySelector('[data-put-show] button')?.disabled);
       assert.equal((await layers()).length, before, 'saving changes no light');
+
+      // Review 3, M1: a cue's pattern setting stepped twice, the first answer held and the second end queued behind it;
+      // the cue let go (Escape), so its panel and its setting's sender's control go. Save still waits for both, saying
+      // why, and the form's Enter sends nothing; both answered, Save keeps the second value (the reviewer's sequence).
+      {
+        await goto(page, `${gs.url}/v2/shows/night-market-act-1`);
+        await within(page, 'the show\'s timeline', page.waitForSelector('[data-cue-box]', { timeout: 0 }));
+        const lanterns = page.locator('[data-show-part=cue][aria-label="lanterns"]');
+        await lanterns.click();
+        const slider = page.locator('[data-cue-settings] input[type=range]').first();
+        await within(page, 'the lanterns cue\'s first slider', slider.waitFor({ timeout: 0 }));
+        const key = await lanterns.getAttribute('data-cue');
+        const saveBtn = page.locator('[data-panel=show] button', { hasText: /^Saves / });
+        from = sent.length;
+        await paused(page, async () => {
+          const first = await commandAnswer(page, 'show.cue.change', { hold: true });
+          await slider.focus();
+          await page.keyboard.press('ArrowRight');
+          await first.arrived;
+          await page.keyboard.press('ArrowRight'); // a second completed change, queued behind the first
+          await page.keyboard.press('Escape'); // the cue let go: its settings and their sender's control go
+          await within(page, 'the show\'s own panel', saveBtn.waitFor({ timeout: 0 }));
+          assert.ok(await saveBtn.isDisabled(), 'Save waits for the settings of a cue let go');
+          assert.match(await page.locator('[data-panel=show]').innerText(), /Your last change is still on its way/);
+          await page.getByLabel('The new show’s name').fill('Ahead of its settings');
+          await page.getByLabel('The new show’s name').press('Enter');
+          await within(page, 'the press saying it waits', page.waitForFunction(() => (document.querySelector('[data-panel=show]')?.textContent?.match(/Your last change is still on its way/g)?.length ?? 0) >= 2, null, { timeout: 0 }));
+          assert.deepEqual(names(from).filter((n) => n === 'show.save'), [], 'nothing saved while the settings are on their way');
+          await page.getByLabel('The new show’s name').fill('');
+          await first.release();
+        }, { live: true });
+        await within(page, 'both changes sent and answered', page.waitForFunction(() => [...document.querySelectorAll('[data-panel=show] button')].find((b) => /^Saves /.test(b.textContent ?? ''))?.disabled === false, null, { timeout: 0 }));
+        const changes = sent.slice(from).filter((c) => c.name === 'show.cue.change');
+        assert.equal(changes.length, 2, 'the two steps');
+        const [k, second] = Object.entries(changes[1].body.settings)[0];
+        await saveBtn.click();
+        await within(page, 'saved', page.waitForFunction(() => !(window.glowstack.mine()?.editing?.shows ?? []).some((x) => x.show === 'night-market-act-1' && x.unsaved), null, { timeout: 0 }));
+        assert.deepEqual(names(from).filter((n) => n !== 'rehearse'), ['show.cue.change', 'show.cue.change', 'show.save'], 'Save after both');
+        assert.deepEqual((await view('night-market-act-1')).cues.find((c) => c.key === key).settings[k], second, 'the second value is kept');
+      }
 
       // Review 2, S4: a show opened inside one that is not there is its own state: what is gone is said once, in the
       // foot, and Put on and Save as wait; nothing is put on or saved for the show in view in its place.
