@@ -47,7 +47,8 @@
   min-width: calc(var(--type-m-line) + 4px);
   padding: 0 var(--space-6);
   transform: translate(-50%, -50%);
-  border: 2px solid var(--screen);
+  /* The ring in the cool line, not in the number's own color: only the number is drawn in it. */
+  border: 2px solid var(--screen-line);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--screen);
