@@ -40,7 +40,7 @@ export function HandleKinds() {
           ))}
           <li className={s.handleCell}>
             <span className={s.handleBox}>
-              <span role="img" aria-label={`${kind === 'pin' ? 'Pin' : 'Turn handle'}: disabled`} aria-disabled="true" className={cx(handles.grip, kind === 'pin' ? handles.pin : handles.turn)} style={vars({ '--x': '50%', '--y': '50%' })} />
+              <span role="img" aria-label={`${kind === 'pin' ? 'Pin' : 'Turn handle'}: disabled`} data-demo="disabled" className={cx(handles.grip, kind === 'pin' ? handles.pin : handles.turn)} style={vars({ '--x': '50%', '--y': '50%' })} />
             </span>
             <span className={text.m}>Disabled: “Wait for your last change to reach the house.”</span>
           </li>

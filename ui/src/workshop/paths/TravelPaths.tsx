@@ -254,7 +254,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           onOverlay={setOverlay}
           overlay={(project) => {
             const el = box.current?.querySelector('canvas');
-            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null };
+            const a: OverlayArgs = { project, position: stage?.position ?? null, box: { w: el?.clientWidth ?? 0, h: el?.clientHeight ?? 0 }, pointed: null, noWords: true };
             const saved = moved && savedAt ? project([[savedAt.x, savedAt.y, savedAt.z]])[0] : null;
             return (
               <>
@@ -269,7 +269,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           }}
         />
         {overlay && stage && (
-          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={set} disabled={lock} speed={null} gen={site.gen} cue={false} />
+          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={set} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
         )}
         <div className={styles.key}>
           {pv ? (

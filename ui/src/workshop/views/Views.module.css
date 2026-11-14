@@ -152,10 +152,11 @@
 }
 
 /* The six views as a row of chips that scrolls sideways, the chosen one in view (p-view-list). */
+/* Room around the chips for the focus ring, which the row's sideways scroll would otherwise clip. */
 .chipRow {
   display: flex;
   gap: var(--space-8);
-  padding: 0 var(--space-16);
+  padding: var(--space-8) var(--space-16);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -186,7 +187,7 @@
 
 .chip[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: calc(-1 * var(--focus-width));
+  outline-offset: var(--focus-offset);
 }
 
 .pathRow {

@@ -236,12 +236,10 @@
   transform: translate(-50%, -50%);
 }
 
-/* A place's name: the box it was placed in (places.ts), whatever its words' own width. */
+/* A place's name: its words' measured width in em (so it follows the text size), and what the pill adds. */
 .namePill {
   box-sizing: border-box;
-  width: var(--w);
-  height: var(--h);
-  overflow: hidden;
+  width: calc(var(--words) + 40px);
 }
 
 .pill[data-behind] {
@@ -385,9 +383,12 @@
 }
 
 .lsPlace {
-  padding: var(--space-4) var(--space-8);
   color: var(--t1);
-  cursor: default;
+}
+
+/* A place's strips, under it. */
+.lsInner .lsName {
+  padding-left: var(--space-16);
 }
 
 /* Stretch */
@@ -577,7 +578,7 @@
 
 .outRows li {
   display: grid;
-  grid-template-columns: 22px 40% minmax(0, 1fr) 62px;
+  grid-template-columns: auto 40% minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-8);
   color: var(--t1);
@@ -586,8 +587,9 @@
 .outNum {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  min-width: 1.6em;
+  height: 1.6em;
+  background: var(--s1);
   border: 1.5px solid var(--t2); /* not text: the output's number's ring */
   border-radius: 50%;
   font-variant-numeric: tabular-nums;

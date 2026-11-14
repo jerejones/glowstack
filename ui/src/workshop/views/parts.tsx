@@ -90,6 +90,8 @@ export interface OverlayArgs {
   pointed: number | null;
   /** Whether this house's camera is the nearer of the two to a point: a place is named once, on that house. */
   nearer?: ((p: Vec) => boolean) | undefined;
+  /** Leave out the start's pin and the words: the page draws the path's own handle and its label (Travel paths). */
+  noWords?: boolean | undefined;
 }
 
 /** A view as the pages draw it. */
@@ -183,19 +185,23 @@ const PILL_H = 26;
 export const pillWidth = (s: string) => Math.round(s.length * 7.4 + 20);
 
 let measurer: CanvasRenderingContext2D | null = null;
+/** The px a name's pill adds to its words: 10 px of padding each side, the 10 px mark and its 6 px gap, 1 px of edge each side, 2 px of slack. */
+const NAME_EXTRA = 40;
+
 /**
- * namePillWidth is a place name's pill as drawn: its words measured in the page's own font (the m style,
- * semibold), its zone's mark, the gap and padding, and its edge. The pill is given this width, so the
- * names are placed by the width they are drawn at (W5b: 8 px apart as drawn).
+ * nameWords measures a place name's words in the page's own font (the m style, semibold): their width in
+ * em of that style, which the pill is drawn at (so the drawn width follows the text size), and the pill's
+ * width and height in px now, which the names are placed by (W5b: 8 px apart as drawn).
  */
-export function namePillWidth(words: string): number {
+export function nameWords(words: string): { em: number; w: number; h: number } {
   if (!measurer) measurer = document.createElement('canvas').getContext('2d');
   const root = getComputedStyle(document.documentElement);
-  const px = parseFloat(root.fontSize) * parseFloat(root.getPropertyValue('--type-m-size'));
+  const rem = parseFloat(root.fontSize) || 16;
+  const px = rem * (parseFloat(root.getPropertyValue('--type-m-size')) || 0.8125);
+  const line = rem * (parseFloat(root.getPropertyValue('--type-m-line')) || 1.125);
   if (measurer) measurer.font = `${root.getPropertyValue('--weight-semibold').trim()} ${px}px ${root.getPropertyValue('--text')}`;
-  const w = measurer ? measurer.measureText(words).width : words.length * 7.4;
-  // 10 px of padding each side, the 10 px mark and its 6 px gap, 1 px of edge each side, and 2 px of slack.
-  return Math.ceil(w + 20 + 16 + 2 + 2);
+  const w = measurer ? measurer.measureText(words).width : words.length * 0.55 * px;
+  return { em: w / px, w: Math.ceil(w + NAME_EXTRA), h: Math.ceil(line + 6) };
 }
 
 // ---- Travel ----
@@ -304,16 +310,14 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
       <ul className={styles.lsRows}>
         {groups
           ? groups.map((g) => (
-              <li key={g.name}>
-                <details>
-                  <summary className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
-                    <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</span>
-                    <span className={styles.track}>{bar(spanOf(g.rows))}</span>
-                    <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
-                    <span />
-                  </summary>
-                  <ul className={styles.lsRows}>{g.rows.map(row)}</ul>
-                </details>
+              <li key={g.name} className={styles.lsGroup}>
+                <div className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
+                  <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</span>
+                  <span className={styles.track}>{bar(spanOf(g.rows))}</span>
+                  <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
+                  <span />
+                </div>
+                <ul className={cx(styles.lsRows, styles.lsInner)}>{g.rows.map(row)}</ul>
               </li>
             ))
           : rows.map(row)}
@@ -360,11 +364,11 @@ function TravelMarks({ pv, a }: { pv: PathView; a: OverlayArgs }) {
   const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
   const pieces = pv.pieces ?? [];
   const ends = a.project(pieces.flatMap((p) => [v(p.from), v(p.to), v(p.mid)]));
-  const ms = marks(pv);
+  const ms = a.noWords ? [] : marks(pv);
   const at = a.project(ms.map((m) => v(m.at)));
   const boxes = ms.map((m, i) => ({ x: at[i]!.x - pillWidth(m.text) / 2, y: at[i]!.y - PILL_H - 8, w: pillWidth(m.text), h: PILL_H, order: m.kind === 'start' ? -1 : i }));
   const keep = keepApart(boxes);
-  const start = pv.start ? a.project([v(pv.start)])[0]! : null;
+  const start = pv.start && !a.noWords ? a.project([v(pv.start)])[0]! : null;
   const lap = pv.lap_line && pv.lap_line.length === 2 ? a.project(pv.lap_line.map(v)) : null;
   const gaps = (pv.gaps ?? []).map((g) => a.project([v(g.from), v(g.to)]));
   const joins = a.project((pv.joins ?? []).map((j) => v(j.at)));
@@ -679,14 +683,15 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
       items.push({ id: `${z.id}/${p.id}`, text: p.name, color: css(colors.zones[z.color - 1]!), shape: z.shape, at });
     }
   }
-  const placed = placeLabels(items.map((i) => ({ id: i.id, w: namePillWidth(i.text), h: PILL_H, anchor: { x: i.at.x, y: i.at.y } })), a.box);
+  const sizes = items.map((i) => nameWords(i.text));
+  const placed = placeLabels(items.map((i, k) => ({ id: i.id, w: sizes[k]!.w, h: sizes[k]!.h, anchor: { x: i.at.x, y: i.at.y } })), a.box);
   return (
     <>
       <svg className={styles.marks} aria-hidden="true">
         {placed.map((p, i) => (p?.line ? <line key={i} x1={p.line.x1} y1={p.line.y1} x2={p.line.x2} y2={p.line.y2} className={styles.nameLine} /> : null))}
       </svg>
       {placed.map((p, i) => (p ? (
-        <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px`, '--w': `${p.w}px`, '--h': `${p.h}px` })}>
+        <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px`, '--words': `${sizes[i]!.em.toFixed(3)}em` })}>
           <ZoneMark color={items[i]!.color} shape={items[i]!.shape} />
           {items[i]!.text}
         </span>

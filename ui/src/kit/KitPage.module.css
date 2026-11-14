@@ -233,6 +233,13 @@
   color: var(--t2);
 }
 
+/* A handle's picture takes no touch and no pointer: it is a picture of a state, not a grip. */
+.handleBox > span,
+.handleBox > svg {
+  touch-action: auto;
+  pointer-events: none;
+}
+
 .handleBox {
   position: relative;
   display: block;

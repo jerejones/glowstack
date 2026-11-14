@@ -90,6 +90,15 @@ export default function DeskViews({ title, view, query }: { title: string; view:
     letGo: () => setOwn({ ...mine, strip: null }),
     endWalk: () => setWalk(null),
   });
+  // The text size changes the place names' widths: an em-sized probe tells the page to place them again.
+  const probe = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const el = probe.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setReady((n) => n + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [site !== null]);
   // Leaving the house ends the walk (the strip the keyboard was on is no longer pointed at).
   useEffect(() => {
     const out = (e: FocusEvent) => {
@@ -190,6 +199,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
         }
       />
       <div className={styles.page}>
+        <span ref={probe} className={styles.emProbe} aria-hidden="true" />
         <header className={styles.top}>
           <div className={styles.name}>
             <span className={text.cap}>View</span>

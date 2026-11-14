@@ -242,3 +242,12 @@
 .cardIdle {
   margin: 0;
 }
+
+/* Ten em wide and nothing else: its size changes with the text size, so the page places the names again. */
+.emProbe {
+  position: absolute;
+  width: 10em;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

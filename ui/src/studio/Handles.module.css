@@ -149,12 +149,14 @@
 }
 
 .grip[aria-disabled='true'],
+.grip[data-demo='disabled'],
 .grip:disabled {
   border-color: var(--line2);
   cursor: default;
 }
 
 .grip[aria-disabled='true']::after,
+.grip[data-demo='disabled']::after,
 .grip:disabled::after {
   background: var(--line2);
 }
