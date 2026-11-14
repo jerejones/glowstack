@@ -71,8 +71,8 @@ import { Twin } from './Twin.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { onScreen, parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { parseLed, usesWhite } from '../kit/ledColor.ts';
+import { cellForm, colorsOfOwn, cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -122,8 +122,15 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
   switch (mark) {
     case 'covered':
       return (
-        <span className={cx(styles.swatch, styles.covered)}>
+        <span className={cx(styles.swatch, styles.covered, styles.dotted)}>
           <Ribbon colors={[WARM, [255, 160, 60]]} width={22} height={12} round={false} />
+        </span>
+      );
+    case 'level':
+      return (
+        <span className={cx(styles.swatch, styles.levelSwatch)}>
+          <Ribbon colors={[WARM]} width={22} height={12} round={false} />
+          <span className={styles.levelBar} style={vars({ '--level': '0.5' })} />
         </span>
       );
     case 'notWired':
@@ -147,6 +154,7 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
 
 const KEY_WORDS: Record<KeyMark, string> = {
   covered: WORDS.keyCovered,
+  level: WORDS.keyLevel,
   notWired: WORDS.keyNotWired,
   tryingOn: WORDS.keyTrying,
   gap: WORDS.keyGap,
@@ -156,13 +164,16 @@ const KEY_WORDS: Record<KeyMark, string> = {
 /** dimRGB draws colors at a share of their strength (swatchLevel: never under its floor). */
 const dimRGB = (cs: readonly RGB[], k: number): RGB[] => (k >= 1 ? [...cs] : cs.map(([r, g, b]) => [Math.round(r * k), Math.round(g * k), Math.round(b * k)] as const));
 
-function CellPic({ cell, colors, tried, sheer, white = false }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean }) {
+function CellPic({ cell, colors, tried, sheer, white = false, percent = 100 }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean; percent?: number }) {
   if (cell.mark === 'empty') return <span className={styles.empty} />;
   if (cell.mark === 'gap') return <span className={styles.bridge} />;
+  // Covered by its form, dimmed by its own (SB28; stack.ts cellForm): dotted, and a bar as long as its level.
+  const form = cellForm(cell.mark, percent);
   return (
-    <span className={cx(styles.cell, styles[cell.mark], sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark}>
+    <span className={cx(styles.cell, styles[cell.mark], form.dotted && styles.dotted, sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark} {...(form.level !== null ? { 'data-level': Math.round(form.level * 100) } : {})}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={sheer ? 12 : 24} />}
       {white && cell.mark !== 'hatched' && !sheer && <span className={styles.w} data-w>W</span>}
+      {form.level !== null && <span className={styles.levelBar} style={vars({ '--level': String(form.level) })} />}
     </span>
   );
 }
@@ -576,10 +587,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   }, [key.join(',')]);
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
   // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
-  const ownOf = (r: Row): RGB[] | null => {
-    const c = r.color ? parseLed(r.color) : null;
-    return c ? [onScreen(c)] : null;
-  };
+  const ownOf = (r: Row): RGB[] | null => colorsOfOwn(r.color);
   const fullOfRow = new Map(rows.map((r) => [r.key, ownOf(r) ?? colorsOf(colors, r.picture)]));
   // A look whose own color uses the white LED says so on its cells, by the W (S46).
   const whiteOf = new Set(rows.filter((r) => { const c = r.color ? parseLed(r.color) : null; return c !== null && usesWhite(c); }).map((r) => r.key));
@@ -1087,7 +1095,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 ) : removed ? (
                                   <span className={styles.takes} data-mark="takes" />
                                 ) : (
-                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} />
+                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} percent={r.percent} />
                                 )}
                               </div>
                             );

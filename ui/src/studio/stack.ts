@@ -40,6 +40,7 @@ import { timeLeft } from '../app/tonight.ts';
 import { clock } from '../words.ts';
 import { rowOf } from '../kit/seeThrough.ts';
 import { changing } from './tryEdit.ts';
+import { onScreen, parseLed, type RGB as LedRGB } from '../kit/ledColor.ts';
 
 /** A column of the stack: a place, under its zone. */
 export interface Col {
@@ -110,7 +111,7 @@ export interface ResultCell {
 }
 
 /** The marks the stack's key names, in its order, each only when some cell shows it ('dimmed': a place put out at 0%, S8, which the stack adds from the dimmers). */
-export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap' | 'dimmed';
+export type KeyMark = 'covered' | 'level' | 'notWired' | 'tryingOn' | 'gap' | 'dimmed';
 
 export interface Model {
   cols: Col[];
@@ -255,6 +256,21 @@ export function ownColor(l: Pick<TryOnLook, 'look' | 'values'>): string | null {
   return typeof c === 'string' && c !== '' ? c : null;
 }
 
+/**
+ * ownColors is the one way a look with no saved picture is drawn (S46; FX2b, SB29): its own color as the screen shows
+ * it, white LED and all, or null for a look with a saved picture (its sprite draws it). The stack's swatches and the
+ * settings panel's chip and Brightness bar use it, so a quick white light is never drawn in another look's colors.
+ */
+export function ownColors(l: Pick<TryOnLook, 'look' | 'values'>): LedRGB[] | null {
+  return colorsOfOwn(ownColor(l));
+}
+
+/** colorsOfOwn is a look's own color (Row.color, ownColor's) as the screen draws it, or null. */
+export function colorsOfOwn(color: string | null): LedRGB[] | null {
+  const c = color ? parseLed(color) : null;
+  return c ? [onScreen(c)] : null;
+}
+
 /** model builds the stack: columns, rows (the try-on's, then the house's), the result row and the key. */
 export function model(i: Inputs): Model {
   const { cols, zones } = columnsOf(i.site, i.strips);
@@ -359,6 +375,8 @@ export function model(i: Inputs): Model {
   for (const r of result) marks.add(r.mark);
   const key: KeyMark[] = [];
   if (marks.has('covered')) key.push('covered');
+  // A look below its full level, drawn on a cell (SB28): the level's own mark, named only when one is on the screen.
+  if (rows.some((r) => r.percent < 100 && r.cells.some((x) => cellForm(x.mark, r.percent).level !== null))) key.push('level');
   if (marks.has('hatched')) key.push('notWired');
   if (trying) key.push('tryingOn');
   if (marks.has('gap')) key.push('gap');
@@ -455,6 +473,28 @@ export function outputOf(col: Pick<Col, 'zone'>, d: DimmerLevels | null | undefi
   if (!d) return 1;
   const zone = col.zone ? (d.zones ?? []).find((z) => z.zone === col.zone) : undefined;
   return d.house.level * (zone ? zone.level : 1);
+}
+
+/** What a row's cell is drawn with, besides its colors (FX2b, SB28). */
+export interface CellForm {
+  /** Faded: a newer look covers it (the design's covered cell). */
+  faded: boolean;
+  /** The key's dotted mark on it: covered, told by its form and not by how dark it is. */
+  dotted: boolean;
+  /** Its look's level, 0 to 1, drawn as a bar along its foot when below full; null at full, or where nothing is drawn. */
+  level: number | null;
+}
+
+/**
+ * cellForm is how a row's cell is drawn (SB28): a covered cell is faded with the key's dotted mark; a look below its
+ * full level (a look's own brightness) keeps its level in the swatch's colors and gains a bar along the cell's foot as
+ * long as that level. So a look at half under a low house dimmer is never read as hidden: hidden is dotted, dimmed is
+ * barred. A covered cell at half has both. Nothing is drawn on an empty cell, a gap or a cell not wired.
+ */
+export function cellForm(mark: Mark, percent: number): CellForm {
+  const drawn = mark === 'lit' || mark === 'covered' || mark === 'ghost';
+  const covered = mark === 'covered';
+  return { faded: covered, dotted: covered, level: drawn && percent < 100 ? Math.max(0, percent) / 100 : null };
 }
 
 /** SWATCH_FLOOR is the least a swatch is drawn at, so a look at 1% can still be told from another (S22). */

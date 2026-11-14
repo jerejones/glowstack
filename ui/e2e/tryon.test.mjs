@@ -1771,6 +1771,24 @@ describe('the try-on', { concurrency: 16 }, () => {
         await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
         const white = (await layers())[0];
         assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
+        // FX2b, SB29: its row chosen, the settings panel's chip and its Brightness bar are drawn in the White's own color,
+        // as its row is, not in the colors of the look under it.
+        {
+          await page.locator(`[data-stack] [data-row="${white.id}"]`).click();
+          await within(page, "the White's panel", page.locator(`[data-panel="settings"][data-subject="${white.id}"]`).waitFor());
+          const drawn = await page.evaluate(() => {
+            const p = document.querySelector('[data-panel="settings"]');
+            const strip = p.querySelector('input[type=range]')?.getAttribute('style') ?? '';
+            const chip = [...p.querySelectorAll('[style*="--look"]')].filter((e) => e.tagName !== 'INPUT').map((e) => e.getAttribute('style')).slice(0, 1).join('') || (p.querySelector('canvas') ? 'canvas' : '');
+            return { strip, chip };
+          });
+          const isWhite = (st) => /255,? 255,? 255/.test(st);
+          assert.ok(isWhite(drawn.strip), `the Brightness bar in the White's color: ${JSON.stringify(drawn)}`);
+          assert.ok(isWhite(drawn.chip), `the chip in the White's color: ${JSON.stringify(drawn)}`);
+          await blur();
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+        }
         assert.deepEqual([counted('tryon.put_on', atWhite), counted('quick_light', atWhite)], [1, 0], 'the ordinary Put on');
         assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
         await blur();

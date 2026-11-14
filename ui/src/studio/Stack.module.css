@@ -567,6 +567,32 @@
   opacity: var(--pic-covered-opacity); /* not text: a cell a newer look covers, faded */
 }
 
+/* Covered, told by its form (FX2b, SB28): the key's dotted mark around the faded cell. */
+.dotted {
+  outline: 1.5px dotted var(--t2); /* not text: the covered mark's dots */
+  outline-offset: -1.5px;
+}
+
+/* A look below its full level (SB28): a bar along the cell's foot, as long as its level, over the dimmed swatch. */
+.levelBar {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  width: calc((100% - 4px) * var(--level));
+  height: 3px;
+  border-radius: 2px;
+  background: var(--t1); /* not text: a look's level, as a bar */
+}
+
+/* The bar is the level's own mark: not faded with a covered cell's swatch. */
+.covered > .levelBar {
+  opacity: 1;
+}
+
+.levelSwatch {
+  position: relative;
+}
+
 .hatched {
   background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
   outline: 1px dashed var(--hatch-line);

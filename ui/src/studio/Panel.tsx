@@ -21,6 +21,8 @@
 // the panel's sentence holds still.
 
 import { Twin } from './Twin.tsx';
+import { ownColors } from './stack.ts';
+import { Ribbon } from '../kit/Ribbon.tsx';
 import { ROW_WORDS } from './rowWords.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
@@ -203,7 +205,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const lights = useLights();
   const look = subject.kind === 'item' ? subject.item : subject.look;
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
-  const colors = sprite ? restColors(sprite, 8) : undefined;
+  // A look with no saved picture (a quick light) in its own color, as the stack draws it (SB29), never its pattern's.
+  const ownLed = ownColors(look);
+  const colors = ownLed ?? (sprite ? restColors(sprite, 8) : undefined);
   const pattern = site.patterns?.find((p) => p.id === look.pattern);
   const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
   const perMeter = look.pitch ? 1 / look.pitch : null;
@@ -389,7 +393,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         <div className={styles.sentence} data-sentence>
           <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
           <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
-            <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />
+            {ownLed ? <Ribbon colors={ownLed} width={22} height={22} /> : <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />}
             <span className={styles.lookWords}>{look.name}</span>
           </span>
           <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
