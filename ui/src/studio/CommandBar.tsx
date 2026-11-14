@@ -107,8 +107,10 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
   // its list, so moving into it closes nothing and sends no "none"; its Put on and Cancel say what becomes of it.
   useEffect(() => {
     if (!bar.open) return;
+    // While the question is open its modal covers the page, so every pointer and focus is the question's (FX2 review 3,
+    // R3-B3): its backdrop dismisses it as Cancel does, and the bar keeps its look. A later click outside closes the bar.
     const inside = (t: EventTarget | null) =>
-      t instanceof Element && (t.closest('[data-command-bar], [data-command-panel]') !== null || t.closest('[role="dialog"], [role="alertdialog"]')?.querySelector('[data-sends-ask]') != null);
+      t instanceof Element && (t.closest('[data-command-bar], [data-command-panel]') !== null || document.querySelector('[data-sends-ask]') !== null);
     const away = (e: Event) => {
       if (!inside(e.target)) closeBar(false);
     };
