@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Site } from '../api/types.gen.ts';
-import { lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import { setupLine, lateWords, LATE_MEANS, shareWords, solid, stateLineFor, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -219,4 +219,13 @@ test('FX3a, WS2: a late count says its share of what was sent and whether it mat
   const card = needCard(h.needs[0]!, h, SITE, NOW);
   assert.deepEqual([card.title, card.detail, card.to], ['Porch\'s frames are late', '900 late, 23% of 4,000 sent · more than is normal · about the last hour', 'workshop/health/frames?row=porch']);
   assert.equal(detail('frames', h, SITE, NOW).rows[0]!.value?.held, true, 'its row is marked as the need');
+});
+
+test('FX3a, WS26: under "Nothing needs you.", what is still to set up, opening its list; nothing when nothing is', () => {
+  const notWired = { ...HEALTH, strips: [{ condition: 'not_wired' as const, strips: [4, 5, 6], lights: 300 }] };
+  assert.deepEqual(setupLine(notWired), { text: 'Still to set up: 3 strips not wired yet', to: 'workshop/health/strips?row=not_wired' });
+  const noFigures = { ...notWired, controllers: [{ ...porch, power: { ...porch.power!, known: false } }] };
+  assert.equal(setupLine(noFigures)?.text, 'Still to set up: 3 strips not wired yet · no power figures in the config files');
+  assert.deepEqual(setupLine({ ...noFigures, strips: [] }), { text: 'Still to set up: no power figures in the config files', to: 'workshop/health/power' });
+  assert.equal(setupLine({ ...HEALTH, strips: [] }), null);
 });

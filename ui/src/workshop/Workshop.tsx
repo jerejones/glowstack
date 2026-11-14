@@ -28,7 +28,7 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import { ListRow } from '../kit/ListRow.tsx';
-import { age, amps, clock, controllersTile, framesTile, needCard, powerTile, rowFor, stripsTile, type Health } from './health.ts';
+import { age, amps, clock, controllersTile, framesTile, needCard, powerTile, rowFor, setupLine, stripsTile, type Health } from './health.ts';
 import type { MinuteFrames } from '../api/types.gen.ts';
 import { StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
@@ -187,7 +187,20 @@ function CantReach({ since, health, now }: { since: number | null; health: Healt
 }
 
 export function NeedCards({ health, now, site }: { health: Health; now: number; site: ReturnType<typeof useSite> }) {
-  if (health.needs.length === 0) return <p className={cx(text.b, styles.nothing)} data-needs="0">{SAY.nothing}</p>;
+  if (health.needs.length === 0) {
+    // The design's line, and under it, quiet, what is still to set up: not a need, never amber (FX3a, WS26).
+    const setup = setupLine(health);
+    return (
+      <>
+        <p className={cx(text.b, styles.nothing)} data-needs="0">{SAY.nothing}</p>
+        {setup && (
+          <Link to={setup.to} className={cx(text.m, styles.setup)} data-setup>
+            {setup.text}
+          </Link>
+        )}
+      </>
+    );
+  }
   return (
     <ul className={styles.needs} data-needs={health.needs.length}>
       {health.needs.map((nd, i) => {
@@ -234,13 +247,13 @@ export function Workshop() {
         <Shape kind="list" />
       ) : (
         <>
-          <section className={styles.section} aria-labelledby="needs">
+          {/* "Nothing needs you." is said once: the line itself, with no hidden heading repeating it (WS55). */}
+          <section className={styles.section} aria-labelledby={health.needs.length > 0 ? 'needs' : undefined}>
             {health.needs.length > 0 && (
               <h2 id="needs" className={cx(text.cap, styles.label)}>
                 {SAY.needs(health.needs.length)}
               </h2>
             )}
-            {health.needs.length === 0 && <h2 id="needs" className={styles.hiddenLabel}>{SAY.nothing}</h2>}
             <NeedCards health={health} now={now} site={site} />
           </section>
           <section className={styles.section}>

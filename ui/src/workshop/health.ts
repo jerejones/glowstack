@@ -226,6 +226,19 @@ export function rowFor(tile: Tile, row: string | null): string {
   return `workshop/health/${tile}${row ? `?row=${encodeURIComponent(row)}` : ''}`;
 }
 
+/**
+ * setupLine is what is still to set up, said under "Nothing needs you." so that line is read as "no fault" and not as
+ * "nothing left to do" (FX3a, WS26): strips not wired yet, and a config with no power figures. Null when nothing is
+ * left. It opens the detail that lists it: the Strips detail on "Not wired yet", or Power.
+ */
+export function setupLine(h: Health): { text: string; to: string } | null {
+  const notWired = h.strips.find((s) => s.condition === 'not_wired')?.strips.length ?? 0;
+  const noFigures = h.controllers.length > 0 && h.controllers.every((c) => !(c.power ?? c.last?.power)?.known);
+  const parts = [notWired > 0 ? `${plural(notWired, 'strip', 'strips')} not wired yet` : null, noFigures ? 'no power figures in the config files' : null].filter(Boolean);
+  if (parts.length === 0) return null;
+  return { text: `Still to set up: ${parts.join(' · ')}`, to: notWired > 0 ? rowFor('strips', 'not_wired') : rowFor('power', null) };
+}
+
 export function needCard(need: Need, h: Health, site: Site | null, now: number): NeedCard {
   const c = h.controllers.find((x) => x.id === need.controller);
   let detail = '';

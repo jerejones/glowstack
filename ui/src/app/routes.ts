@@ -216,6 +216,8 @@ export function heading(m: Match, shell: Shell): string {
   }
   if (m.route.name === 'health') {
     const tile = tileOf(m.params.tile ?? '');
+    // At a desk, Controllers is Health's first screen itself: one title at each of its addresses (FX3a, WS53).
+    if (tile === 'controllers' && shell === 'desktop') return 'Health';
     if (tile) return TILE_NAMES[tile];
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;
