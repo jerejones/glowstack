@@ -18,8 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atRest } from '../sweep/inspect.mjs';
 import { WIDTHS, parallel } from '../sweep/sweep.mjs';
-import { goto } from '../navigate.mjs';
-import { fixedNowOf } from '../sweep/sweep.mjs';
+import { loadRoute } from '../sweep/sweep.mjs';
 
 /**
  * The page's clock in every shot: Date and its kin always say this time,
@@ -82,18 +81,18 @@ export async function takeShots(browser, base, routes, out, { mount = '/v2/', la
   const jobs = routes.flatMap((route) => widths.map((w) => async () => {
     const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch, reducedMotion: 'reduce' });
     await ctx.clock.setFixedTime(new Date(SHOT_TIME));
-    const fixed = fixedNowOf(route); // the Schedule's fixed now (WP18b), as the sweep gives it
-    if (fixed.now) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixed.now);
     const page = await ctx.newPage();
     const file = join(String(w.width), slug(route, mount) + '.png');
     const shot = { route, width: w.width, file };
     try {
-      await goto(page, base + fixed.route, { waitUntil: 'load', timeout: 20_000 });
-      // once the page says it is ready, as the sweep waits (inspect.mjs, atRest); its clock is fixed, so not on its frames.
-      // The wait is Playwright's own, as every other wait in these tests: it only stops a page that never gets there.
-      // The sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is
-      // at rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
-      await page.waitForFunction(atRest, null, { polling: 50 });
+      // Loaded as the sweep loads it (loadRoute: the fixed now, the route's own commands answered, T-seed), once the
+      // page says it is ready (inspect.mjs, atRest); its clock is fixed, so not on its frames. The wait is
+      // Playwright's own, as every other wait in these tests: it only stops a page that never gets there. The
+      // sweep's readyCapMs is a judgment (a screen not settled by then is a finding), not a shot's: alone /v2/ is at
+      // rest 0.2 to 1.3 s after load, but beside the whole step, the GPU at its peak, a shot took over 8 s.
+      const loaded = await loadRoute(page, base, route, { rest: (p) => p.waitForFunction(atRest, null, { polling: 50 }) });
+      // A page that never came to rest is no shot of the screen: it fails with what the wait said (K2d review 3, S2).
+      if (!loaded.rested) throw new Error(loaded.why ?? 'not at rest');
       mkdirSync(dirname(join(out, file)), { recursive: true });
       await page.screenshot({ path: join(out, file), fullPage: true, animations: 'disabled', caret: 'hide', mask: [page.locator(VOLATILE)], maskColor: '#808080' });
     } catch (e) {

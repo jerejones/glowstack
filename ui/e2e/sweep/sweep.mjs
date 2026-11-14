@@ -20,6 +20,7 @@ import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
 import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 import { goto } from '../navigate.mjs';
+import { loadCommands } from '../harness.mjs';
 import { checkpoint } from '../progress.mjs';
 
 /**
@@ -312,6 +313,38 @@ export function fixedNowOf(listed) {
 }
 
 /**
+ * loadRoute is the one way the sweep, its motion pass and the shots open a route: the fixed now its page is given
+ * (fixedNowOf, WP18b), set before it loads; the load; then, once the page says it is at rest (rest: atRest, the
+ * caller's wait), the route's own commands answered (T-seed: a link's try-on sends tryon.start as the screen opens,
+ * and until it is answered the screen is in its lock's window, what waits for it drawn disabled; harness.mjs,
+ * loadCommands), bounded and named, and at rest again. It returns { rested, commands }: whether the page came to
+ * rest (and, when it did not, why: what the rest wait said), and the commands the load sent (the routes that send one: /try?look=…&on=…, ?pattern=, ?edit=, ?add=,
+ * ?swap=; at a desk and on a phone). To read the lock's window on purpose (FX1b), a case holds the seed's answer
+ * (commandAnswer, before loadRoute) and passes held: true: loadRoute then returns at rest without waiting for it.
+ */
+export async function loadRoute(page, base, listed, { rest = (p) => p.waitForFunction(atRest, null, { timeout: T.readyCapMs }), held = false, timeout = 20_000 } = {}) {
+  const { route, now } = fixedNowOf(listed);
+  if (now) await page.context().addInitScript((n) => { window.__glowstackNow = n; }, now);
+  // What the rest wait said when it failed is kept (why), so a caller that cannot use an unready page (the shots)
+  // fails with it (K2d review 3, S2). The listener for the route's own commands is let go on every way out: held, a
+  // failed rest, a failed load (loadCommands' stop).
+  let why = null;
+  const atRestNow = () => Promise.resolve(rest(page)).then(() => true, (e) => ((why = String(e?.message ?? e).split('\n')[0]), false));
+  const own = loadCommands(page);
+  try {
+    await goto(page, base + route, { waitUntil: 'load', timeout });
+    const rested = await atRestNow();
+    if (!rested || held) return { rested, commands: own.names(), ...(rested ? {} : { why }) };
+    const commands = await own.answered();
+    if (!commands.length) return { rested, commands };
+    const again = await atRestNow();
+    return { rested: again, commands, ...(again ? {} : { why }) };
+  } finally {
+    own.stop();
+  }
+}
+
+/**
  * measureLoad loads one route at one width and measures it in every
  * setting, each with its own focus walk, once it says it is at rest
  * (atRest). With boot, the page is
@@ -323,7 +356,7 @@ export function fixedNowOf(listed) {
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null, hold = null }) {
-  const { route, now: fixedNow } = fixedNowOf(listed);
+  const { route } = fixedNowOf(listed); // the path its expectations are kept under (K2d review 3, M4)
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -336,7 +369,6 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
       if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
     }, boot.text);
   }
-  if (fixedNow) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixedNow);
   const page = await ctx.newPage();
   const errors = [];
   const fonts = [];
@@ -376,26 +408,26 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
   };
   try {
     // A held state (FX1b): hold(page, route), before the page loads, holds the answer to a command of the page's own
-    // (harness.mjs, commandAnswer) and resolves once the page shows its waiting; each screen then says whether it was
-    // still waiting when measured (held), so a reader knows it read the held state and not the one after it.
+    // (harness.mjs, commandAnswer) and resolves once the page shows its waiting; the load then returns at rest without
+    // waiting for that answer (loadRoute's held), and each screen says whether it was still waiting when measured
+    // (held), so a reader knows it read the held state and not the one after it.
     const waitHeld = hold ? await hold(page, route) : null;
-    await goto(page, base + route, { waitUntil: 'load', timeout: 20_000 });
-    if (waitHeld) await waitHeld();
     // Until the page says it is ready (atRest: its fonts, its first state and
-    // a ping answered, its house drawn, no animation under way), then until
-    // its structure holds still, within a bound: a screen measured before it
-    // has rendered is incomplete, never clean.
+    // a ping answered, its house drawn, no animation under way) and its own
+    // commands are answered (loadRoute), then until its structure holds still,
+    // within a bound: a screen measured before it has rendered is incomplete,
+    // never clean.
+    const loaded = await loadRoute(page, base, listed, { held: Boolean(hold) });
+    if (waitHeld) await waitHeld();
+    let rested = loaded.rested;
+    if (loaded.commands.length) entry.commands = loaded.commands;
     // A prepared state (FX1b): the caller puts the page in it through the server (a change made by the page's own
-    // session) before it is measured, and waits for what it put there; reach is then read on every screen.
-    if (prepare) await prepare(page, route);
-    // A route that sends a command of its own (a try-on's seed) is read once it is answered, never in between (FX1b:
-    // a held Put on read by chance in its seed's window), and then at rest, so what the answer set moving has ended.
-    // The wait is bounded and named when it is not met.
-    const answered = hold ? true : await page.waitForFunction(() => (window.glowstack?.unanswered?.() ?? 0) === 0, null, { timeout: T.readyCapMs }).then(() => true, () => false);
-    const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
-    const shown = !rested ? { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` }
-      : !answered ? { ready: false, why: `a command of the page's own still unanswered after ${T.readyCapMs} ms` }
-      : await page.evaluate(ready, T);
+    // session) before it is measured, and waits for what it put there; then at rest again. reach is read on every screen.
+    if (prepare) {
+      await prepare(page, route);
+      rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
+    }
+    const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
     // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
     // this load's width (before any setting or edge changes it), each counted by Playwright's own role and
     // accessible-name locator, never by reading attributes (review 10, finding 5). Keyed "role" or "role:name".

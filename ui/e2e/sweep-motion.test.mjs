@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chrome, playwright, goto } from './harness.mjs';
 import { inspect, ready, THRESHOLDS as T } from './sweep/inspect.mjs';
-import { judgeContrast } from './sweep/sweep.mjs';
+import { judgeContrast, loadRoute } from './sweep/sweep.mjs';
 
 // Every text's pixels are read here, those whose styles alone decide them
 // too (sweep.mjs, SWEEP_VERIFY_STYLES): what is proved is that reading them
@@ -165,8 +165,8 @@ async function measure(browser, path, w) {
   const ctx = await browser.newContext({ viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch });
   const p = await ctx.newPage();
   try {
-    await goto(p, base + path, { waitUntil: 'load' });
-    await p.evaluate(ready, T);
+    // Loaded as the sweep loads a route (loadRoute: its fixed now, its own commands answered, T-seed).
+    await loadRoute(p, base, path, { rest: (pg) => pg.evaluate(ready, T) });
     const out = [];
     for (const motion of ['no-preference', 'reduce']) {
       await p.emulateMedia({ reducedMotion: motion });
