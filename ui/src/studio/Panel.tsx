@@ -419,7 +419,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       {/* Close, at the top right of the panel's head whatever the length of the sentence, and there whether or not an
           edit waits (S19, S21): what waits stays waiting, and Discard is in the foot. */}
-      {isEdit && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+      {/* Close in a place of its own (FX2b, SB14): the settings scroll under its corner of the panel, which is drawn
+          over them, so nothing is ever drawn under it. */}
+      {isEdit && (
+        <div className={styles.closeCorner}>
+          <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />
+        </div>
+      )}
       <div ref={scrollRef} className={styles.scroll} onScroll={measureMore} data-panel-scroll>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
         <Reasoned reason={controlsWait} block lineId={lockLine}>

@@ -66,11 +66,19 @@
   overflow-wrap: anywhere;
 }
 
-.closeBtn {
+/* Close's corner (SB14): the panel's own surface, over what scrolls, the button inside it. */
+.closeCorner {
   position: absolute;
-  top: var(--space-8);
-  right: var(--space-8);
+  top: 0;
+  right: 0;
   z-index: 1;
+  padding: var(--space-8);
+  border-bottom-left-radius: var(--radius-14);
+  background: var(--panel);
+}
+
+.closeBtn {
+  display: flex;
 }
 
 .panel:has(.closeBtn) .sentence {

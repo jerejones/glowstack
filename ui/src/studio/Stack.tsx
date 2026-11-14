@@ -72,7 +72,7 @@ import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
 import { parseLed, usesWhite } from '../kit/ledColor.ts';
-import { cellForm, colorsOfOwn, cutName, mostOf, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { cellForm, colorsOfOwn, cutName, mostOf, SHY, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';
 import { navigate } from '../app/router.ts';
@@ -256,7 +256,8 @@ function FitName({ name, onTip }: { name: string; onTip: (t: NameTip | null) => 
     if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, [name]);
-  const cut = shown !== name;
+  // Broken with a hyphen is whole (SB10); only a name with letters left out is cut, with its tip.
+  const cut = shown.replaceAll(SHY, '') !== name;
   const show = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
     onTip({ name, x: r.left + r.width / 2, y: r.top });

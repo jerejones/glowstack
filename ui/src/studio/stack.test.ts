@@ -269,3 +269,30 @@ test('FX2b, SB23: the look that shows on most of the house, by the result row; t
   assert.equal(mostOf(rows, [{ row: 'a' }, { row: 'b' }, { row: null }]), 'Newer', 'a tie: the newer');
   assert.equal(mostOf(rows, [{ row: null }]), null);
 });
+
+// FX2b, SB10: a name that would fit at the header's height is read whole: a one-word name is broken with a hyphen into
+// the lines above it, and a short two-word name keeps its first word, before anything is cut.
+test('a place name is broken with a hyphen before it is cut (SB10)', async () => {
+  const { cutName, SHY } = await import('./stack.ts');
+  // A column `w` letters wide and three lines high: words wrap at spaces, and at a soft hyphen (which draws a "-").
+  const lines = (w: number, n = 3) => (t: string) => {
+    const pieces = t.split(' ').flatMap((word) => {
+      const parts = word.split(SHY);
+      return parts.map((p, i) => (i < parts.length - 1 ? `${p}-` : p));
+    });
+    let count = 1;
+    let at = 0;
+    for (const p of pieces) {
+      if (p.length > w) return false;
+      if (at === 0) at = p.length;
+      else if (at + 1 + p.length <= w) at += 1 + p.length;
+      else [count, at] = [count + 1, p.length];
+    }
+    return count <= n;
+  };
+  assert.equal(cutName('Windmill', lines(6)), `Wind${SHY}mill`, 'one word: whole, on two lines');
+  assert.equal(cutName('Timber pergola', lines(6)), `Timber per${SHY}gola`, 'a short two-word name keeps its first word');
+  assert.equal(cutName('Shed eave', lines(6)), 'Shed eave', 'whole when it fits');
+  assert.equal(cutName('Greenhouse path', lines(6)), `Green${SHY}house path`, 'whole on three lines');
+  assert.equal(cutName('Far west fence sections past the cart gate', lines(8)), 'Far west fence se… gate', 'a name too long for three lines is still cut, its last word whole');
+});

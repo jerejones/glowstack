@@ -553,6 +553,11 @@ export function whyLine(l: Pick<HouseLook, 'showing' | 'not_showing' | 'cant_lig
  */
 export function cutName(name: string, fits: (text: string) => boolean): string {
   if (fits(name)) return name;
+  // Read whole first (FX2b, SB10): a word too wide for the column is broken with a hyphen at the place nearest its
+  // middle that fits (a soft hyphen: drawn only where the line breaks), so a one-word name takes the empty lines above
+  // it, and a short two-word name keeps its first word, before anything is cut.
+  const whole = hyphenated(name, fits);
+  if (whole !== null) return whole;
   const words = name.trim().split(/\s+/);
   const last = words.length > 1 ? (words[words.length - 1] as string) : '';
   const head = last ? name.slice(0, name.length - last.length).trimEnd() : name;
@@ -573,6 +578,32 @@ export function cutName(name: string, fits: (text: string) => boolean): string {
   }
   const end = (k: number) => `${name.slice(0, k).trimEnd()}…`;
   return end(longest(end, name.length - 1));
+}
+
+/** A soft hyphen: a place a word may break, drawn as a hyphen only where it does. */
+export const SHY = '\u00AD';
+
+/**
+ * hyphenated is a name with each word that does not fit the column alone broken by a soft hyphen at the place nearest
+ * its middle where both halves do (at least 3 letters each side), when the name then fits; null when it does not.
+ */
+function hyphenated(name: string, fits: (text: string) => boolean): string | null {
+  const words = name.trim().split(/\s+/);
+  let changed = false;
+  const out = words.map((w) => {
+    if (w.length < 6 || fits(w)) return w;
+    const ks = [...Array(w.length - 5).keys()].map((i) => i + 3).sort((a, b) => Math.abs(a - w.length / 2) - Math.abs(b - w.length / 2));
+    for (const k of ks) {
+      const broken = `${w.slice(0, k)}${SHY}${w.slice(k)}`;
+      if (fits(broken)) {
+        changed = true;
+        return broken;
+      }
+    }
+    return w;
+  });
+  const t = out.join(' ');
+  return changed && fits(t) ? t : null;
 }
 
 /**

@@ -87,7 +87,7 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
   };
   return (
     <>
-      <Button tone="quiet" size="sm" icon="sun" trail="right" buttonRef={button} className={styles.button} opens="dialog" onPress={onOpen}>
+      <Button tone="quiet" size="sm" icon="dimmer" trail="right" buttonRef={button} className={styles.button} opens="dialog" onPress={onOpen}>
         {label}
       </Button>
       {createPortal(

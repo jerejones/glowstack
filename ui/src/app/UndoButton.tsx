@@ -20,13 +20,14 @@
 // row (data-undo) there while it has something to say. The same buttons,
 // presses, offers and questions as the desk's.
 
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { useMine } from '../api/mine.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useSite } from './useSite.ts';
 import { Button } from '../kit/Button.tsx';
+import { ShareReason } from '../kit/control.tsx';
 import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, doneWords, fitLabel, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneShort, undoneText, type StepWords, type Undoing } from './undoing.ts';
@@ -120,6 +121,8 @@ interface StepProps extends UndoButtonProps {
 
 function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false, onSaying }: StepProps) {
   const [busy, setBusy] = useState(false);
+  const [tip, setTip] = useState(false);
+  const tipId = useId();
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
   const [u, setU] = useState<Undoing>(IDLE);
   const lights = useLights();
@@ -179,6 +182,8 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
     };
   });
   if (!label && !restarted && !said) return null;
+  // Why it cannot be pressed now (SB13): the link's reason first (a reconnect), then a restart's.
+  const why = !lights.live ? lights.reason : said || (label && step) ? null : WORDS.restartedUndo;
   // The button says the label; its tip and its name say the full form, which begins with the label's words.
   const words = said ?? (label ? w.what(label) : null);
   const whole = said ?? (full ? w.what(full) : words);
@@ -226,7 +231,20 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
     );
   }
   return (
-    <div className={cx(styles.wrap, !short && className)} data-step-button={w.command}>
+    <div
+      className={cx(styles.wrap, !short && className)}
+      data-step-button={w.command}
+      data-tip={tip || undefined}
+      // Its tip while the pointer is over it, or the keyboard is on it; gone when either leaves (FX2b, SB12): a pointer
+      // leaving takes it away even with the keyboard still there, so it never stays over a panel.
+      onPointerEnter={() => setTip(true)}
+      onPointerLeave={() => setTip(false)}
+      onFocus={(e) => setTip(e.target.matches(':focus-visible'))}
+      onBlur={() => setTip(false)}
+    >
+      {/* Disabled in place (FX2b, SB13): in the top bar its reason is on its tip and in its spoken description (the
+          tip's line, shared), never a paragraph under it that would grow the bar. Short (the phone's), as before. */}
+      <ShareReason id={short ? undefined : tipId}>
       <Button
         tone="quiet"
         size={short ? 'lg' : size}
@@ -236,6 +254,7 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
         busy={busy}
         error={undoLine(u, step)}
         changesLights
+        reasonElsewhere={!short}
         disabled={said || (label && step) ? null : WORDS.restartedUndo}
         // The step shown is the press's offer, kept at its down (decision 34; FX2 review 2, B4): a release attempts the
         // step pressed, which the server may refuse ("changed"), never one offered since.
@@ -244,13 +263,15 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
           if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
         }}
       >
-        {words ?? WORDS.nothingToUndo}
+        <FittedLine text={words ?? WORDS.nothingToUndo} />
       </Button>
+      </ShareReason>
       {/* Its words in full, under it, while the pointer is over it or the keyboard is on it (FX2, S11): the button is
-          one line, cut, and says them whole only to assistive technology. */}
-      {!short && whole && (
-        <span className={styles.full} aria-hidden="true" data-undo-full>
-          {whole}
+          one line, cut, and says them whole only to assistive technology. Disabled, its reason (SB13), which it is
+          described by. */}
+      {!short && (why || whole) && (
+        <span id={tipId} className={styles.full} aria-hidden={why ? undefined : 'true'} data-undo-full data-undo-why={why ? '' : undefined}>
+          {why ?? whole}
         </span>
       )}
       {ask && (
@@ -275,13 +296,48 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
   );
 }
 
-/** The names a label can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and the places'. */
-function useNames(): string[] {
+/**
+ * FittedLine is a top-bar step's words on its one line (FX2b, SB11): whole while they fit, else cut in the middle of a
+ * look's name (fitLabel, given the looks' names only), never in the act or the place, a tenth at a time as the cascade
+ * lays it out; past the names' shortest, the line's own ellipsis. A new width or text size starts again.
+ */
+function FittedLine({ text }: { text: string }) {
+  const names = useNames(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const [budget, setBudget] = useState(Infinity);
+  useLayoutEffect(() => setBudget(Infinity), [text]);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (!e || e.scrollWidth <= e.clientWidth + 1) return;
+    if (fitLabel(text, names, budget) !== fitLabel(text, names, 0)) setBudget((b) => Math.floor(Math.min(b, text.length) * 0.92));
+  });
+  useEffect(() => {
+    const e = ref.current;
+    if (!e || typeof ResizeObserver === 'undefined') return;
+    let w = e.clientWidth;
+    const o = new ResizeObserver(() => {
+      if (e.clientWidth !== w) {
+        w = e.clientWidth;
+        setBudget(Infinity);
+      }
+    });
+    o.observe(e);
+    return () => o.disconnect();
+  }, []);
+  return (
+    <span ref={ref} className={styles.stepWords} data-step-words>
+      {fitLabel(text, names, budget)}
+    </span>
+  );
+}
+
+/** The names a label can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and, unless `places` is false, the places'. */
+function useNames(places = true): string[] {
   const house = useTopic('house');
   const library = useTopic('looks');
   const mine = useMine();
   const site = useSite();
-  return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(site?.places ?? []).map((p) => p.name)];
+  return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(places ? (site?.places ?? []).map((p) => p.name) : [])];
 }
 
 /**

@@ -1105,7 +1105,11 @@ describe('the try-on', { concurrency: 16 }, () => {
           for (const st of said.steps) {
             assert.ok(st.h <= 48, `${what}: ${st.kind} is one line: ${JSON.stringify(st)}`);
             assert.equal(st.tip, st.name, `${what}: ${st.kind}'s tip says its whole name`);
-            assert.ok(st.name.startsWith(st.shown.replace(/…$/, '')) || st.cut, `${what}: what shows is the start of its words: ${JSON.stringify(st)}`);
+            // What shows is its words, cut in a look's name if anywhere (FX2b, SB11): its pieces in order in its name.
+            const pieces = st.shown.split('…').map((x) => x.trim()).filter(Boolean);
+            let from = 0;
+            const inOrder = pieces.every((x) => { const at = st.name.indexOf(x, from); if (at < 0) return false; from = at + x.length; return true; });
+            assert.ok((inOrder && st.name.startsWith(pieces[0] ?? '')) || st.cut, `${what}: what shows is its words, its act first: ${JSON.stringify(st)}`);
           }
         };
         await page.setViewportSize({ width: 1024, height: 768 });
@@ -1130,6 +1134,8 @@ describe('the try-on', { concurrency: 16 }, () => {
           const tipBox = await page.locator('header [data-step-button="undo"] [data-undo-full]').evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; });
           assert.ok(tipBox.left >= 0 && tipBox.right <= 1024, `the tip on the screen: ${JSON.stringify(tipBox)}`);
           await page.mouse.move(600, 400);
+          // FX2b, SB12: the pointer gone, the tip is gone, never left over the panel.
+          await within(page, "Undo's tip gone with the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('header [data-step-button="undo"] [data-undo-full]')).visibility === 'hidden'));
           // Another hand changes the look: the undo is not exact, and asks first.
           const on = (await layers()).find((l) => l.preset === 'quiet-blue' && !before.includes(l.id));
           const other = await fetch(`${gs.url}/api/ui/v1/do/look.change`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ look: on.id, settings: { brightness: 0.35 } }) });
@@ -4771,6 +4777,51 @@ describe('the try-on', { concurrency: 16 }, () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  // FX2b, SB13 (S11's read, in a state it did not reach): during a reconnect the top bar keeps its height and every
+  // control its place; Undo and Redo are disabled in place, their reason on their tip and in their spoken description,
+  // never a paragraph under each. The link dropped through the harness (socketSwitch), with Undo and Redo both showing.
+  d1.test('FX2b SB13: the top bar keeps its height and its controls their places during a reconnect', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const link = await socketSwitch(ctx);
+    try {
+      const page = await ctx.newPage();
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      // Undo and Redo both: a look taken off, then that undone (Redo offers the take-off again).
+      const top = (await layers())[0].id;
+      await page.evaluate((id) => window.glowstack.send('look.take_off', { look: id }), top);
+      await within(page, 'Undo offers the take-off', page.waitForFunction(() => /^Undo: /.test(document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '')));
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.keyboard.press('Control+z');
+      await within(page, 'Redo shows', page.locator('header [data-step-button="redo"] button').waitFor());
+      await within(page, 'live again after the undo', page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true'));
+      const bar = () => page.evaluate(() => {
+        const h = document.querySelector('header');
+        const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+        return JSON.stringify({ h: Math.round(h.getBoundingClientRect().height), controls: [...h.querySelectorAll('button, input, a')].map(r) });
+      });
+      const before = await bar();
+      await link.down();
+      await within(page, 'the link dropped', page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'false'));
+      assert.equal(await bar(), before, 'the top bar the same height, every control in its place');
+      // Disabled in place, the reason on its tip and in its description.
+      const undo = page.locator('header [data-step-button="undo"] button');
+      assert.equal(await undo.isDisabled(), true, 'Undo disabled while the link is down');
+      const described = await undo.evaluate((b) => (b.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
+      assert.ok(described.trim().length > 0, `its reason is its description: ${JSON.stringify(described)}`);
+      await page.locator('header [data-step-button="undo"]').hover();
+      await within(page, "Undo's reason on its tip", page.waitForFunction(() => {
+        const t = document.querySelector('header [data-step-button="undo"] [data-undo-full]');
+        return !!t && t.hasAttribute('data-undo-why') && getComputedStyle(t).visibility === 'visible';
+      }));
+      link.up();
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await live(page);
+    } finally {
+      await ctx.close();
     }
   });
 
