@@ -7,9 +7,9 @@
 // for the word the caret is in, names fixed by Tab that follow an edit,
 // the reading's sentence, what Enter will send, and the 0% line.
 //
-// Nothing here sends anything. Typing sends nothing (decision 27): the
-// bar shows the whole action, and Enter, a completed action, sends it
-// once (studio/actions.ts, runCommand).
+// Nothing here sends anything: the bar's try-on is the studio's
+// (decision 30; barTry.ts, useBarTry.ts), and Take off, Dim and Undo are
+// one command at Enter (studio/actions.ts, runCommand).
 
 import type { Dimmers, HouseLook, LibraryLook, RaisedDimmer, Site } from '../api/types.gen.ts';
 import { fit, read, type Kind, type LookName, type Names, type OnLook, type PlaceName, type Pin, type Reading, type Result } from './reader.ts';

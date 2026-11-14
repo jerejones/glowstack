@@ -2973,23 +2973,40 @@ Numbered by slice, so slices built side by side never collide.
   a small word. Its table is `reader.test.ts`, every sentence the mockup
   reviews tried, put in the large fictional site's names, then this
   slice's own collisions (93 rows). A strip cannot be typed.
-- **WP10.2. Typing sends nothing; Enter is one completed action**
-  (decision 27). The panel says the whole action before the button can
-  be pressed. `studio/actions.ts`'s `runCommand` is the only sender, each
-  of its commands listed in `tools/senders.ts`'s `COMPLETED_ACTIONS`: a
-  look is tried on (`tryon.start`, or `tryon.add` beside a try-on already
-  open) and then put on by `app/putting.ts`'s `putOn`, which names the
-  version the start answered with (decision 19), so one Undo takes it
-  off; a quick light is `quick_light` (an `until` becomes minutes from
-  the press); Take off is `look.take_off`, at one place when one is
-  typed; Dim is `dimmer.set`; Undo presses the top bar's Undo, which
-  asks when it must. **Departure:** the design shows the reading as a
-  try-on on the house while typing; that would send while typing, so the
-  bar instead lights the typed place as a chosen place is, and its panel
-  says what the look goes on top of. The rest of the bar's rules
-  (the list for the caret's word, a name fixed by Tab moving with edits,
-  the sentence, what Enter sends, the 0% line) are `studio/bar.ts`'s,
-  tested in `bar.test.ts`.
+- **WP10.2. The bar's try-on is one slot, set whole; Enter is the
+  ordinary Put on** (decision 30). Each screen's try-on has at most one
+  look of the bar's, with a fixed item (`b`). `tryon.bar` sets it whole
+  (a saved look or a quick light on a place, with its settings and
+  lifetime) or to none; one handler, one transaction, not on Undo; the
+  item is built by the builder `tryon.add` uses (`newLayer`, `shape`) or,
+  for a quick light, from `quickLayer`, which `quick_light` puts on too;
+  it replaces the bar's item in place or is appended, never touching
+  another, the cap counted only on insert. It is ordered as a whole by
+  seq: a press below the bar's last (`tryon/b`, also marked by
+  `tryon.drop` of it) or below the try-on's mark (a Discard, a Put on, a
+  replacing start, decision 28) is skipped. None records its seq even with
+  nothing there. A reading that cannot be tried on (a look that is gone, a
+  place that lights nothing, the try-on full) answers done with `why`,
+  removes the bar's look and keeps the order; malformed arguments refuse
+  and record nothing. The item publishes `bar` and the `seq` that wrote
+  it. On the client (`studio/barTry.ts`, `useBarTry.ts`) what the bar
+  wants tried on is a pure function of what it reads (a tie: its
+  highlighted candidate; anything not a look to put on: none), sent by one
+  instance of the one sender made by the studio, key `bar`, each change a
+  paced step; closing cancels the unsent steps in the same task and sends
+  one completed none. Enter, the button and Ctrl Enter in the bar are the
+  studio's ordinary Put on (`putOn`, naming the version shown) behind
+  `barGate`: the reading resolved, the slot written by the bar's newest
+  press, the bar's sender idle, nothing waiting unanswered, no Put on
+  unanswered, the link live. The bar closes on the Put on's own outcome.
+  Take off is `look.take_off`, Dim `dimmer.set`, Undo the top bar's Undo:
+  one command each at Enter (`studio/actions.ts`, `runCommand`). An older
+  clear arriving after a newer set (WP8 review 5) removes the bar's look;
+  the gate then finds no slot written by the newest press and Enter stays
+  disabled (`TestBarAnOlderClearArrivingAfterANewerSetRemovesIt…`). A look
+  left by a lost "none" or a reload is an ordinary private item; opening
+  the bar overwrites it. `tools/senders.ts`'s `barProblems` holds the
+  sends.
 - **WP10.3. The bar lives in the top bar, its reading in the studio.**
   The shell gives the studio its slot element (`studio/barSlot.ts`) and
   the studio draws the field there with a portal, so one component holds

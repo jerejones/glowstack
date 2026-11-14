@@ -6,9 +6,10 @@
 // anywhere, and, while it is open, its panel where Looks was, so nothing
 // is drawn over the house. What was typed is read on every key (reader.ts)
 // and the panel says the whole action, or what is missing, or which name
-// is meant, or what word fits nothing. Typing sends nothing (decision 27):
-// Enter, or the panel's button, is one completed action, sent once
-// (actions.ts, runCommand), and only when the reading is resolved.
+// is meant, or what word fits nothing. The look it reads is tried on as
+// it is typed (decision 30; the studio's useBarTry.ts), and Enter, or the
+// panel's button, is the studio's Put on of what is shown (barTry.ts's
+// gate); Take off, Dim and Undo are one command at Enter (actions.ts).
 //
 // Keys in the field are the field's (keys.ts, rule 1): Enter and Ctrl
 // Enter do what the button says (with nothing typed, what Escape does),
@@ -68,8 +69,14 @@ export function closeBar(giveBack: boolean, sendNone = true): void {
   const to = returnTo;
   returnTo = null;
   if (giveBack) {
-    if (to && to.isConnected && !to.closest('[data-command-bar], [data-command-panel]')) to.focus();
-    else (document.activeElement as HTMLElement | null)?.blur();
+    // The keyboard leaves the bar now; it goes back to where it was once that is drawn again (the settings panel steps
+    // aside while the bar is open, so it is shown only after this close is drawn).
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now.closest('[data-command-bar], [data-command-panel]')) now.blur();
+    if (to && !to.closest('[data-command-bar], [data-command-panel]')) {
+      to.focus();
+      if (document.activeElement !== to) requestAnimationFrame(() => to.isConnected && document.activeElement === document.body && to.focus());
+    }
   }
 }
 

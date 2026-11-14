@@ -1239,40 +1239,132 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
 
-      // WP10, D4: the command bar, from the keyboard alone. The reader and its table are studio/reader.test.ts's;
-      // bar.test.ts holds the list, the names Tab fixes and what Enter sends; keys.test.ts the bar's row of the key
-      // table. This reads that the studio wires them: Ctrl K puts the caret in the bar; a word that fits two names
-      // asks, and the button says why it cannot be pressed; Tab settles it; Ctrl Z there is the field's and sends
-      // nothing; typing sends nothing; Enter sends the reading once, and job E2 is done by typing.
-      await blur();
-      const beforeBar = (await layers()).map((l) => l.id);
-      const sentBefore = sent.length;
-      await page.keyboard.press('Control+k');
-      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
-      await page.keyboard.type('hearth on eave');
-      await page.locator('[data-command-panel] [data-ask]').getByText('Which eave?').waitFor();
-      const barButton = page.locator('[data-command-panel] [data-bar-button] button');
-      assert.equal(await barButton.isDisabled(), true, 'asking: the button cannot be pressed');
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('Tab');
-      await page.waitForFunction(() => /^Put Hearth glow on (Shed|Loft) eave /.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
-      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') !== null), true, 'Tab wrote the name in; the caret stays in the bar');
-      await page.keyboard.press('Control+z');
-      assert.deepEqual(sent.slice(sentBefore), [], 'typing, Enter while asking, Tab and Ctrl Z in the bar sent nothing');
-      await page.keyboard.press('Control+a');
-      await page.keyboard.type('porch white for 10 min');
-      await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
-      assert.equal(await barButton.innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Put on the house Enter');
-      assert.deepEqual(sent.slice(sentBefore), [], 'still nothing sent');
-      await page.keyboard.press('Enter');
-      await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
-      const white = (await layers())[0];
-      assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
-      assert.deepEqual(sent.slice(sentBefore), ['quick_light'], 'one command, once');
-      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
-      await page.keyboard.press('Control+z');
-      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar), 'Ctrl Z took it back');
+      {
+        // WP10, D4, and decision 30: the command bar, from the keyboard alone. The reader and its table are
+        // studio/reader.test.ts's; bar.test.ts holds the list and the names Tab fixes; barTry.test.ts what the bar wants
+        // tried on and Enter's gate; keys.test.ts the bar's rows of the key table; the slot's orders are Go's (bar_test.go).
+        // This reads that the studio wires them: a tie tries on its highlighted candidate and asks; a word that matches
+        // nothing takes only the bar's look away; beside a row's edit, the typed look is tried on with it; a held answer
+        // keeps Enter disabled and a press then is not kept; Enter is one tryon.put_on and no start, and one Undo takes
+        // both back; Escape sends one "none" and leaves the edit; a quick white is tried on and put on by Enter (E2).
+        await blur();
+        const barSent = [];
+        page.on('request', (rq) => { if (rq.url().endsWith('/api/ui/v1/do/tryon.bar')) barSent.push(JSON.parse(rq.postData() ?? '{}')); });
+        const tried = async () => ((await mine())?.tryon?.looks ?? []).filter((l) => !l.gone);
+        const barLook = async () => (await tried()).find((l) => l.bar) ?? null;
+        const counted = (c, from) => sent.slice(from).filter((x) => x === c).length;
+        const barButton = page.locator('[data-command-panel] [data-bar-button] button');
+        const reads = () => page.locator('[data-command-panel] [data-reads]').innerText();
+        const ready = () => page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled; });
+        const beforeBar = await layers();
+        const sentBefore = sent.length;
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('hearth on eave');
+        await page.locator('[data-command-panel] [data-ask]').getByText('Which eave?').waitFor();
+        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && /eave/i.test(l.place?.name ?? '')));
+        assert.equal(await barButton.isDisabled(), true, 'asking: the highlighted candidate is tried on, and the button waits for Tab');
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => /^Put Hearth glow on (Shed|Loft) eave /.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') !== null), true, 'Tab wrote the name in; the caret stays in the bar');
+        await page.keyboard.press('Control+z');
+        assert.deepEqual([...new Set(sent.slice(sentBefore))], ['tryon.bar'], 'typing, Enter while asking, Tab and Ctrl Z in the bar sent the bar\'s try-on and nothing else');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('purpel');
+        await page.locator('[data-command-panel] [data-red]').waitFor();
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+
+        // Beside a row's edit: both are tried on and shown.
+        const editRow = page.locator(`[data-row-name="${second.id}"] button`);
+        await editRow.click();
+        await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
+        const editStrip = page.locator('[data-panel="settings"] input[type=range]').first();
+        await editStrip.focus();
+        await page.keyboard.press(Number(await editStrip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
+        const edited = (await tried()).find((l) => l.edit === second.id);
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('hearth glow on porch');
+        await ready();
+        assert.deepEqual((await tried()).map((l) => [l.edit ? 'edit' : 'bar', l.bar ?? false]), [['edit', false], ['bar', true]], 'the edit, then the bar\'s look');
+        assert.equal(await page.locator('[data-try-frame]').count(), 1, 'the cool frame');
+        assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').isVisible(), 'the try-on under its heading');
+        assert.ok(await page.locator('[data-stack]').getByText('After you put it on').isVisible(), 'the result row');
+        // A held answer keeps Enter disabled, and an Enter then is not kept (paused: the page's clock stops, so no timer
+        // of the product ends the hold; the hold is the answer's, through the harness).
+        const putsBefore = counted('tryon.put_on', 0);
+        const held = await commandAnswer(page, 'tryon.bar', { hold: true });
+        const heldDisabled = await paused(page, async () => {
+          await page.locator('[data-command-bar] input').fill('hearth glow on porch rail');
+          await held.arrived;
+          const disabled = await barButton.isDisabled();
+          await page.keyboard.press('Enter');
+          await held.release();
+          return disabled;
+        }, { live: true });
+        assert.equal(heldDisabled, true, 'Enter waits while the bar\'s reading is unanswered');
+        await page.waitForFunction(() => /Porch rail/.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
+        await ready();
+        assert.equal(counted('tryon.put_on', 0), putsBefore, 'the Enter pressed while it was held put nothing on, and was not kept');
+        assert.match(await reads(), /^Put Hearth glow on Porch rail/);
+        const atEnter = sent.length;
+        await page.keyboard.press('Enter');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the typed look on');
+        const both = await layers();
+        assert.deepEqual([both[0].preset, both[0].target], ['hearth-glow', 'porch-rail'], 'the typed look, on top');
+        assert.notEqual(both.find((l) => l.id === second.id)?.params?.brightness, beforeBar.find((l) => l.id === second.id)?.params?.brightness, 'and the edit, with it');
+        assert.deepEqual([counted('tryon.put_on', atEnter), counted('tryon.start', sentBefore), counted('tryon.add', sentBefore), counted('quick_light', sentBefore)], [1, 0, 0, 0], 'one Put on, no start');
+        void edited;
+        await blur();
+        const bothUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
+        await page.keyboard.press('Control+z');
+        await bothUndone;
+        await until(async () => JSON.stringify((await layers()).map((l) => [l.id, l.params?.brightness])) === JSON.stringify(beforeBar.map((l) => [l.id, l.params?.brightness])), 'one Undo took both back');
+
+        // Escape sends one "none", and the row's edit stays.
+        await editStrip.focus();
+        await page.keyboard.press(Number(await editStrip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('hearth glow');
+        await ready();
+        const atEscape = barSent.length;
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await until(async () => !(await barLook()), 'Escape took the bar\'s look away');
+        assert.deepEqual(barSent.slice(atEscape).map((b) => b.none === true), [true], 'one "none"');
+        assert.ok((await tried()).some((l) => l.edit === second.id), 'the row\'s edit is still tried on');
+        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+        await blur();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+
+        // E2: a quick white is tried on and put on by Enter, as a look is.
+        const atWhite = sent.length;
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('porch white for 10 min');
+        await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
+        await ready();
+        assert.equal((await barLook())?.name, 'White', 'tried on');
+        await page.keyboard.press('Enter');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
+        const white = (await layers())[0];
+        assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
+        assert.deepEqual([counted('tryon.put_on', atWhite), counted('quick_light', atWhite)], [1, 0], 'the ordinary Put on');
+        assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
+        await blur();
+        await page.keyboard.press('Control+z');
+        await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar.map((l) => l.id)), 'Ctrl Z took it back');
+      }
 
       // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
       // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.

@@ -2308,9 +2308,12 @@ pointer and a keyboard.
   move, Tab writes one in), and one button that says what Enter does.
   A word that fits two names asks ("Which eave?") and the button waits
   for Tab, a click or another word; a missing look shows a gap ("Put …
-  on Porch"); a word that fits nothing is a red line saying which. Nothing
-  is sent while typing; Enter sends it once. Escape, or a click outside,
-  closes it.
+  on Porch"); a word that fits nothing is a red line saying which. The
+  look it reads is tried on as you type, on this screen only, beside
+  anything else being tried on; a tie tries on the highlighted name.
+  Enter puts it on as Put on does, everything waiting with it, once the
+  house shows what the bar reads. Escape, or a click outside, closes the
+  bar and takes away only its own look.
 - **The house from the keyboard**: the arrow keys walk the strips,
   Enter chooses the strip's place, Escape widens it a rung at a time.
 - A phone turned sideways keeps the phone; a window 900 px and wider
