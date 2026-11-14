@@ -509,13 +509,21 @@ func (x *run) judgeStep(a any, puts string) (*undoStep, string, *ErrorDetail) {
 			said = append(said, x.u.sayTouch(t))
 		}
 		if x.redoing {
-			puts = "Redo puts back what you undid, over that."
+			return nil, "", redoAsks(said, text)
 		}
 		return nil, "", &ErrorDetail{Code: "needs_confirm",
 			Text: "Since your change, " + joinAnd(uniq(said)) + ". " + puts,
 			Fix:  text + " anyway?"}
 	}
 	return step, text, nil
+}
+
+// redoAsks is what a redo says when it asks first: who changed what it
+// covers since the undo, and what it would put back over that.
+func redoAsks(said []string, text string) *ErrorDetail {
+	return &ErrorDetail{Code: "needs_confirm",
+		Text: "Since your undo, " + joinAnd(uniq(said)) + ". Redo puts back what you undid (" + lowerFirst(text) + ") over that.",
+		Fix:  "Redo it anyway?"}
 }
 
 // judgeStepNoMarks is judgeStep without its marks, for a kind of step that

@@ -507,12 +507,12 @@ func showUndoStep(x *run, step *undoStep, text string) (CommandReply, *ErrorDeta
 			for _, t := range by {
 				said = append(said, x.u.sayTouch(t))
 			}
-			puts := "Undo puts it back as it was before your change."
 			if x.redoing {
-				puts = "Redo puts back what you undid, over that."
+				ask = redoAsks(said, text)
+				return errAsked
 			}
 			ask = &ErrorDetail{Code: "needs_confirm",
-				Text: "Since your change, " + joinAnd(uniq(said)) + ". " + puts,
+				Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
 				Fix:  text + " anyway?"}
 			return errAsked
 		}
