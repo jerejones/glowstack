@@ -153,7 +153,10 @@ export function PhoneShell({ loc }: { loc: Location }) {
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>
-                  <TimeRows key={m.query.item ?? ''} item={m.query.item} />
+                  {/* The sentence resolved (the one named, or the first), its boundary above what is typed (decision 31's addendum, item 2). */}
+                  <TryItem named={m.query.item}>
+                    <TimeRows />
+                  </TryItem>
                 </Suspense>
               </Sheet>
             </Suspense>
@@ -177,7 +180,9 @@ export function PhoneShell({ loc }: { loc: Location }) {
               <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
                   <Suspense fallback={<Shape kind="list" />}>
-                    <StaysOnRows key={id} id={id} />
+                    <Subject kind="look" id={id}>
+                      <StaysOnRows />
+                    </Subject>
                   </Suspense>
                 </Sheet>
               </Suspense>
@@ -284,7 +289,18 @@ export function PhoneShell({ loc }: { loc: Location }) {
           const form = m.route.name === 'try-place' ? 'try' : m.route.name === 'house-places' ? 'tonight' : 'look';
           screen = (
             <Suspense fallback={<Shape kind="list" />}>
-              <PlacePicker key={`${form}:${m.params.look ?? ''}:${m.query.item ?? ''}`} form={form} look={m.params.look} item={m.query.item} />
+              {/* What it moves is a subject (decision 31's addendum): the sentence resolved, or the look on the house. */}
+              {form === 'try' ? (
+                <TryItem named={m.query.item}>
+                  <PlacePicker form="try" />
+                </TryItem>
+              ) : form === 'look' ? (
+                <Subject kind="look" id={m.params.look ?? ''}>
+                  <PlacePicker form="look" />
+                </Subject>
+              ) : (
+                <PlacePicker form="tonight" />
+              )}
             </Suspense>
           );
           break;

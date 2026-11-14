@@ -64,6 +64,15 @@ export function useSubject(who: string): readonly Frame[] {
   return frames;
 }
 
+/**
+ * useSubjectIn is the nearest open subject of one of these kinds, or null: for a component one of whose forms names
+ * no destination (a list of places that only opens one). What it sends to is still only what this returns.
+ */
+export function useSubjectIn(kinds: readonly string[]): Frame | null {
+  const frames = useContext(Open);
+  return (frames ? [...frames].reverse().find((x) => kinds.includes(x.kind)) : undefined) ?? null;
+}
+
 /** useSubjectOf is the nearest open subject of one of these kinds; it throws when there is none. */
 export function useSubjectOf(kinds: readonly string[], who: string): Frame {
   const frames = useContext(Open);

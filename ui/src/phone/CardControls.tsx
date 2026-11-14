@@ -20,6 +20,7 @@
 //   SaveDialog the kit's dialog with one text field and a line saying
 //              where the look will appear. Saving changes no lights.
 
+import { useSubjectOf } from '../kit/subject.ts';
 import { useState } from 'react';
 import { act, press } from '../api/client.ts';
 import type { HouseLook } from '../api/types.gen.ts';
@@ -119,6 +120,8 @@ export function CardMenu({ look, onTakeOff, inCard = false }: { look: HouseLook;
 }
 
 export function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => void }) {
+  // The look open here: its card's boundary (decision 31's addendum, item 1).
+  const { id } = useSubjectOf(['look'], 'SaveDialog');
   const [name, setName] = useState(look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,7 +133,7 @@ export function SaveDialog({ look, onDone }: { look: HouseLook; onDone: () => vo
     }
     if (busy) return;
     setBusy(true);
-    void act('looks.save', { look: look.id, name: n }).outcome.then((out) => {
+    void act('looks.save', { look: id, name: n }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else if (out.kind === 'refused') setError(out.fix ? `${out.text} ${out.fix}` : out.text);

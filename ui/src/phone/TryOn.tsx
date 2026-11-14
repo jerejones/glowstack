@@ -51,7 +51,7 @@ import { Shape } from '../app/Shape.tsx';
 import { LookRibbon, useSprite } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { Subject } from '../kit/subject.ts';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Button } from '../kit/Button.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -84,7 +84,10 @@ export { changeTryOn } from '../app/lock.ts';
  * filled. Choosing one of the first three closes it; the fourth is a time
  * field and the button that sets it.
  */
-export function TimeRows({ item }: { item?: string | undefined }) {
+export function TimeRows() {
+  // Its sentence is the subject open here (TryItem resolved it, decision 31's addendum, item 2): what is typed is
+  // for it, and another sentence is another sheet.
+  const { id: item } = useSubjectOf(['item'], 'TimeRows');
   // Every hook first: the try-on can go while the sheet is open (a restart, another tab), and the
   // sheet then draws its other state, never a different number of hooks (WP7 review 1, R2).
   const shown = useShownTryOn();
@@ -98,6 +101,17 @@ export function TimeRows({ item }: { item?: string | undefined }) {
   const sheet = timeSheet(shown?.looks, item, lost.name);
   if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
   if (sheet.kind === 'none') return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
+  if (sheet.kind === 'gone')
+    return (
+      <div className={styles.sheetBody}>
+        <p className={cx(text.b)} role="status">
+          {WORDS.tryOnGone}
+        </p>
+        <Link to="try" className={cx(text.b)}>
+          {WORDS.backToTryOn}
+        </Link>
+      </div>
+    );
   const { look, chosen } = sheet;
   // The field holds the house's reading of the end, the same it sends back: confirming it unchanged keeps that clock
   // reading, and the server resolves its next occurrence as it answers (tomorrow's once its clock has passed it).
@@ -113,7 +127,7 @@ export function TimeRows({ item }: { item?: string | undefined }) {
     }
     setWhy(null);
     // The time the person chose, as they chose it: the server says which moment that is.
-    if (changeTryOn(partOf('time', look.item), { item: look.item, lifetime: { at: hhmm } })) closeTo(pathTo('try'));
+    if (changeTryOn(partOf('time', item), { item, lifetime: { at: hhmm } })) closeTo(pathTo('try'));
   };
   return (
     <div className={styles.sheetBody}>
@@ -129,7 +143,7 @@ export function TimeRows({ item }: { item?: string | undefined }) {
             return;
           }
           const t = TIMES.find((x) => x.key === k);
-          if (changeTryOn(partOf('time', look.item), { item: look.item, lifetime: t?.lifetime ?? {} })) closeTo(pathTo('try'));
+          if (changeTryOn(partOf('time', item), { item, lifetime: t?.lifetime ?? {} })) closeTo(pathTo('try'));
         }}
       />
       <form
@@ -236,7 +250,8 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
   const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
   const bright = useBrightness(look, lock !== null);
   const [saving, setSaving] = useState<'new' | 'replace' | null>(null);
-  const item = look.item;
+  // Its item, from its boundary (decision 31's addendum, item 1): the one its parts and its X name.
+  const { id: item } = useSubjectOf(['item'], 'Sentence');
   const where = placeLine(look.place, { places: site?.places ?? null });
   const cannotLight = conditionLine(unlit(look.place.spans, site?.strips));
   const colors = sprite ? restColors(sprite, 8) : undefined;
@@ -335,6 +350,7 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
  * own settings (the build's decision 17).
  */
 function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOnLook; version: string; held: string | null; replace: { id: string; name: string } | null; onDone: () => void }) {
+  const { id: item } = useSubjectOf(['item'], 'SaveTryOnDialog');
   const [name, setName] = useState(replace ? replace.name : look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -348,7 +364,7 @@ function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOn
     setError(null);
     if (held) return; // what it would save is still changing (the button says so)
     // It names the try-on as shown (decision 19): one changed since is refused, and nothing is saved.
-    void act('looks.save', replace ? { item: look.item, replace: replace.id, name: n, expect: version } : { item: look.item, name: n, expect: version }).outcome.then((out) => {
+    void act('looks.save', replace ? { item, replace: replace.id, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);

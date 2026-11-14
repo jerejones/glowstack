@@ -122,7 +122,6 @@ export const COMPUTED: Record<string, string> = {
   'src/kit/KitSettings.tsx': "/kit's demo of the settings: a value under its setting's key, data the demo page shows",
   'src/phone/Adjust.tsx': "a stepper's value under its setting's key (row.key), sent as a completed change: data",
   'src/phone/EyesUp.tsx': "the rate's value under its setting's key: data",
-  'src/phone/Place.tsx': "a look's take-off line under its id: text",
   'src/phone/settings/useLookEdit.ts': "a refused change's line under its setting's key: text",
   'src/phone/settings/useTryScreen.ts': "a refused change's line under its setting's key: text",
   'src/app/check.ts': "a place's name under its key: text",

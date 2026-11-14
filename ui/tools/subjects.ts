@@ -15,14 +15,32 @@
 //   (3) Every <Subject> site is listed in SUBJECTS, by file, kind and the
 //       id it is given as written, with what that id is; a site not listed
 //       fails until it is, and a listing with no site is stale.
+//   (5) A command a component sends (act, press or pressAct, and the try-on's
+//       changeTryOn, dropTryOn and addTryOn) names its destination from its
+//       subject (decision 31's addendum, item 1): the function it is in (the
+//       outermost one, the component or the hook) asks for its subject
+//       (useSubjectOf, useSubjectIn), and the call's arguments use the value
+//       that returned, a name bound from it, or a name derived from one; a
+//       press given to useLive uses the id useLive gives it (its third
+//       parameter). A command that names nothing that can change under a
+//       mounted instance is listed in COMMANDS with why. The same flow is
+//       asked of a sender hook's createSender (review 1, S1): its press uses
+//       the subject's value, and no parameter of the hook carries an id under
+//       any name the rule can read (a destructured property is read by its
+//       property's name, not only by the name it is bound to).
 //   (4) No row of a list in the kit is keyed by its map's index alone: a
 //       row with something in it that can hold a press (a component, or a
 //       handler) is keyed by the list's shape (kit/members.ts's memberKey).
 //       A plain element with no handler and no component inside (a band's
 //       span drawn on the strip) holds nothing, and may.
 //
-// What it cannot check: that an id given to a boundary is the right one.
-// That is what SUBJECTS's listing, read by a person, is for.
+// What it cannot check: that an id given to a boundary is the right one
+// (SUBJECTS's listing, read by a person, is for that); a destination reached
+// through a function the rule does not follow (a helper given the id, an
+// object built elsewhere and passed whole), or a name derived from the
+// subject that is then rebound to something else; that a call it accepts
+// sends only the subject's id (an argument that uses the subject's id and
+// another destination besides is accepted).
 
 import { field, idText, isFunction, keyName, list, str, SyntaxKind, textOf, unwrap, type Node, type Tree } from './ast.ts';
 
@@ -52,11 +70,39 @@ export const SUBJECTS: Record<string, string> = {
   'src/phone/DashCard.tsx look l.id': 'a card on the dashboard card: its look',
   'src/phone/Dimmers.tsx zone r.zone': "a dimmer's row: its zone",
   'src/studio/Studio.tsx {...panelSubject(subject)}': "the studio's panel: kind edit with the look's id for a look on the house and its edit alike (decision 28's first-change drag keeps its instance), kind item with a new look's item (the bar's leftover too)",
+  'src/phone/ManageLooks.tsx library l.id': "a row of Manage looks: its look in the library (its star and its Duplicate)",
+  'src/phone/ManageLooks.tsx library dialog.look.id': 'a rename, delete or restore dialog: the look it was opened on',
+  'src/phone/PhoneShell.tsx look m.params.look ?? \'\'': "a look's place picker (look/:look/place): the route's look",
+  'src/phone/Place.tsx place place': "a place's or a light's screen, below its house picture (kept, P5): the place resolved (the one asked for, or the light's strip's); its quick lights, Take off here and its light field",
+  'src/phone/Place.tsx look r.id': "a look shown on a place: its Take off here (inside the place's subject)",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };
 
 const ID_PARAMS = /^(id|item|look|zone|edit|named|subject|target)$/;
+
+/** The calls that send a command, read by (5). */
+const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropTryOn', 'addTryOn']);
+
+/**
+ * The commands that name nothing that can change under a mounted instance, by file, command and the outermost
+ * function: each with why (decision 31's addendum, item 1).
+ */
+export const COMMANDS: Record<string, string> = {
+  'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
+  'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",
+  'src/app/useSeed.ts tryon.start useSeed': 'a start from the route: the look, pattern or edit the link names, once, as the screen opens; no control is pressed',
+  'src/app/useSeed.ts addTryOn useSeed': "a link's 'try another look with it': what the link names, once; no control",
+  'src/app/useSeed.ts changeTryOn useSeed': "a link's swap: the sentence the link names, or the first, once; no control",
+  'src/phone/Tonight.tsx look.take_off useTakeOff': "Tonight's take-offs (SENDER_EXCEPTIONS): completed presses, each naming the look of the keyed card pressed",
+  'src/phone/Why.tsx dimmer.set Step': "Why is it dark's raise: the zones this step shows at 0%, read at the press, one undo group; the screen is keyed by its path",
+  'src/studio/actions.ts tryon.start startTryOn': 'a look pressed or dropped in the studio: the look and place of that press or drop, named at it; no instance holds them',
+  'src/studio/actions.ts look.take_off runCommand': "the command bar's Take off: what the bar resolved at Enter, named then; the bar holds one slot (decision 30)",
+  'src/studio/actions.ts dimmer.set runCommand': "the command bar's dimmer: the zone the bar resolved at Enter, named then",
+  'src/studio/actions.ts tryon.drop dropBarLook': "the command bar's leftover dropped: its one slot's fixed item (BAR_ITEM)",
+  'src/studio/useBarTry.ts tryon.bar dropBarTry': "the command bar's slot cleared: its one slot (decision 30)",
+  'src/studio/useBarTry.ts tryon.bar createBarTry': "the command bar's reading, paced: its one slot (decision 30), SENDER_EXCEPTIONS",
+};
 
 /** The name of the function a node is inside (a declaration, or a const bound to an arrow), or null. */
 function enclosing(n: Node): { name: string; fn: Node } | null {
@@ -72,16 +118,71 @@ const calleeOf = (call: Node): string | null => {
   return c?.kind === K.Identifier ? idText(c) : c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
 };
 
-/** The names a parameter binds, destructuring included. */
+/** The names a parameter binds, destructuring included, and the names of the properties it destructures. */
 function bound(p: Node): string[] {
   const name = field(p, 'name');
   if (!name) return [];
   if (name.kind === K.Identifier) return [idText(name) ?? ''];
-  return list(name, 'elements').flatMap((e) => [idText(field(e, 'name')) ?? keyName(field(e, 'propertyName')) ?? '']);
+  return list(name, 'elements').flatMap((e) => [idText(field(e, 'name')) ?? '', keyName(field(e, 'propertyName')) ?? ''].filter(Boolean));
 }
 
-export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<string, string> = SENDER_HOOKS, exceptions: Record<string, string> = SENDER_EXCEPTIONS, subjects: Record<string, string> = SUBJECTS): string[] {
+/** The outermost named function a node is in (the component or hook), or null. */
+function outermost(n: Node): { name: string; fn: Node } | null {
+  let out: { name: string; fn: Node } | null = null;
+  for (let a: Node | undefined = n; a; ) {
+    const e = enclosing(a);
+    if (!e) break;
+    out = e;
+    a = e.fn;
+  }
+  return out;
+}
+
+/** The names a function binds from its subject (useSubjectOf, useSubjectIn, useSubject), and every name derived from one. */
+function subjectNames(t: Tree, fn: Node): Set<string> {
+  const names = new Set<string>();
+  const all = walk(fn);
+  for (const n of all) {
+    if (n.kind !== K.VariableDeclaration) continue;
+    const init = unwrap(field(n, 'initializer'));
+    if (init?.kind === K.CallExpression && /^useSubject(Of|In)?$/.test(calleeOf(init) ?? '')) for (const b of bindingNames(field(n, 'name'))) names.add(b);
+  }
+  // A press given to useLive: its third parameter is the subject's id (useLive gives it).
+  for (const n of all) {
+    if (n.kind !== K.CallExpression || calleeOf(n) !== 'useLive') continue;
+    const press = list(n, 'arguments')[2];
+    const third = press && isFunction(unwrap(press)) ? list(unwrap(press)!, 'parameters')[2] : undefined;
+    if (third) for (const b of bindingNames(field(third, 'name'))) names.add(b);
+  }
+  // Derived: a name whose initializer uses one.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const n of all) {
+      if (n.kind !== K.VariableDeclaration) continue;
+      const init = field(n, 'initializer');
+      if (!init || !uses(t, init, names)) continue;
+      for (const b of bindingNames(field(n, 'name'))) if (!names.has(b)) (names.add(b), (grew = true));
+    }
+  }
+  return names;
+}
+
+/** The names a binding pattern (or a name) binds. */
+function bindingNames(name: Node | undefined): string[] {
+  if (!name) return [];
+  if (name.kind === K.Identifier) return [idText(name) ?? ''];
+  return list(name, 'elements').flatMap((e) => bindingNames(field(e, 'name')));
+}
+
+/** Whether an expression uses any of these names (as an identifier). */
+function uses(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
+  if (names.size === 0) return false;
+  return [e, ...walk(e)].some((x) => x.kind === K.Identifier && names.has(idText(x) ?? '') && !(x.parent?.kind === K.PropertyAccessExpression && field(x.parent, 'name') === x));
+}
+
+export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<string, string> = SENDER_HOOKS, exceptions: Record<string, string> = SENDER_EXCEPTIONS, subjects: Record<string, string> = SUBJECTS, commands: Record<string, string> = COMMANDS): string[] {
   const problems: string[] = [];
+  const usedCommands = new Set<string>();
   const usedHooks = new Set<string>();
   const usedSubjects = new Set<string>();
   const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
@@ -96,6 +197,7 @@ export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<
           usedHooks.add(key);
           const asks = e && e.fn !== null ? walk(e.fn).some((x) => x.kind === K.CallExpression && /^useSubject(Of)?$/.test(calleeOf(x) ?? '')) : false;
           if (!asks) at(t, n, `${e?.name}: a sender hook that does not ask for its subject (useSubjectOf, kit/subject.ts; decision 31)`);
+          else if (e && !uses(t, n, subjectNames(t, e.fn))) at(t, n, `${e.name}: its sender's press does not name the subject it asked for: name its destination from useSubjectOf's value (decision 31; review 1, S1)`);
           const params = e ? list(e.fn, 'parameters').flatMap(bound).filter((p) => ID_PARAMS.test(p)) : [];
           if (params.length) at(t, n, `${e?.name}: a sender hook that takes its destination as a parameter (${params.join(', ')}): take it from its subject (decision 31)`);
         } else if (exceptions[key] !== undefined) usedHooks.add(key);
@@ -112,6 +214,17 @@ export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<
           const params = list(e!.fn, 'parameters').flatMap(bound).filter((p) => ID_PARAMS.test(p));
           if (params.length) at(t, n, `useLive: takes its destination as a parameter (${params.join(', ')}): take it from its subject (decision 31)`);
         }
+      }
+      // (5) a command a component sends
+      if (n.kind === K.CallExpression && unwrap(field(n, 'expression'))?.kind === K.Identifier && COMMAND_CALLS.has(calleeOf(n) ?? '') && !/^src\/api\//.test(t.file) && !t.file.endsWith('/lock.ts')) {
+        const c = calleeOf(n) ?? '';
+        const first = list(n, 'arguments')[0];
+        const command = c === 'act' || c === 'press' || c === 'pressAct' ? (str(first) ?? '*') : c;
+        if (c === 'press' && command === '*') continue; // not the transport's press (a reducer's, a drag's)
+        const o = outermost(n);
+        const key = `${t.file} ${command} ${o?.name ?? '?'}`;
+        if (commands[key] !== undefined) usedCommands.add(key);
+        else if (!o || !uses(t, n, subjectNames(t, o.fn))) at(t, n, `${command} in ${o?.name ?? 'a function this rule cannot name'}: a command names its destination from its subject (useSubjectOf; decision 31's addendum, item 1), or is listed in COMMANDS (tools/subjects.ts) with why it names nothing that can change under it`);
       }
       // (3) a <Subject> site
       if ((n.kind === K.JsxOpeningElement || n.kind === K.JsxSelfClosingElement) && idText(field(n, 'tagName')) === 'Subject' && t.file !== 'src/kit/subject.ts') {
@@ -144,6 +257,7 @@ export function subjectProblems(files: ReadonlyMap<string, Tree>, hooks: Record<
     }
   }
   for (const k of [...Object.keys(hooks), ...Object.keys(exceptions)]) if (!usedHooks.has(k)) problems.push(`tools/subjects.ts: ${k} is listed, and makes no sender: take it out`);
+  for (const k of Object.keys(commands)) if (!usedCommands.has(k)) problems.push(`tools/subjects.ts: COMMANDS lists ${k}, and no such command is sent there: take it out`);
   for (const k of Object.keys(subjects)) if (!usedSubjects.has(k)) problems.push(`tools/subjects.ts: SUBJECTS lists ${k}, and no such site opens a subject: take it out`);
   return problems;
 }

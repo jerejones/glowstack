@@ -1684,14 +1684,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       }, [library[0].id, library[1].id]);
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
       const [ia, ib] = await page.evaluate(() => window.glowstack.mine().tryon.looks.map((l) => l.item));
-      const ids = { look: [la, lb], place: places, pixel: [String(strips[0].first), String(strips[1].first)], strip: [strips[0].id, strips[1].id], item: [ia, ib] };
-      // The phone's routes with an id, but those it does not build (a placeholder, no control), the desk's jobs, and
-      // a place's and a light's screen: they own no destination (their presses are completed, each naming the place
-      // it shows), and a tap on the house there chooses another place on the same screen, its picture kept (WP4's
-      // P5, house.test.mjs; decision 31 keeps the house's drawing out of what remounts).
-      const NOT_BUILT = new Set(['health', 'view', 'place', 'light']);
+      // Two lights on strips of two places, so the light's screen resolves two places.
+      const otherPlace = strips.find((x) => x.place !== strips[0].place);
+      const ids = { look: [la, lb], place: places, pixel: [String(strips[0].first), String(otherPlace.first)], strip: [strips[0].id, strips[1].id], item: [ia, ib] };
+      // The phone's routes with an id, but those it does not build (a placeholder, no control) and the desk's jobs. A
+      // place's and a light's screen keep their house picture across a change of place (P5): what is read there is
+      // the part that owns the actions, under the place's subject (decision 31's addendum, item 1).
+      const NOT_BUILT = new Set(['health', 'view']);
       const walked = ROUTES.filter((r) => r.phone && r.phone !== 'deskJob' && !r.bare && !NOT_BUILT.has(r.name) && (Object.keys(r.params ?? {}).length > 0 || (r.query ?? []).includes('item')));
-      assert.ok(walked.length >= 11, `routes walked: ${walked.map((r) => r.name)}`);
+      assert.ok(walked.length >= 14, `routes walked: ${walked.map((r) => r.name)}`);
       const pathFor = (r, which) => {
         let p = r.path;
         for (const [name] of Object.entries(r.params ?? {})) p = p.replace(`:${name}`, ids[name === 'look' ? 'look' : name][which]);
@@ -1717,7 +1718,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const control = () => page.evaluateHandle(() => {
         const root = document.querySelector('dialog[open], [role="dialog"]') ?? document.querySelector('main');
         if (!root) return null;
-        return root.querySelector('[role="slider"], [role="radio"], input, [role="switch"]') ?? [...root.querySelectorAll('button, a[href]')].at(-1) ?? null;
+        const part = root.querySelector('[data-place-actions]') ?? root; // a place's: the part that owns its actions
+        return part.querySelector('[role="slider"], [role="radio"], input, [role="switch"]') ?? [...part.querySelectorAll('button, a[href]')].at(-1) ?? null;
       });
       const nameOf = {};
       for (const which of [0, 1]) {
@@ -1750,6 +1752,47 @@ describe('the try-on', { concurrency: 16 }, () => {
         if (subjectName && !(await main()).includes(subjectName)) problems.push(`${r.name}: ${b} by history does not name ${subjectName}`);
       }
       assert.deepEqual(problems, [], `the walk over ${walked.map((r) => r.name).join(', ')}`);
+
+      // K2 review 1, M1, the reviewer's schedule: Space held on a place's White, the address changed to another place,
+      // Space let go: the button was the first place's, and nothing is sent to the second (nor to the first once its
+      // button is gone).
+      const sentTo = [];
+      const onSent = (r) => r.method() === 'POST' && /\/do\/(quick_light|tryon\.change)$/.test(r.url()) && sentTo.push({ url: r.url().split('/').pop(), body: JSON.parse(r.postData()) });
+      page.on('request', onSent);
+      const placeName = (id) => siteDoc.places?.find((p) => p.id === id)?.name ?? strips.find((x) => x.place === id)?.name ?? id;
+      await goto(page, `${url}/v2/place/${places[0]}`);
+      await live(page);
+      const white = page.getByRole('button', { name: `White on ${placeName(places[0])}` });
+      await white.focus();
+      const whiteEl = await white.elementHandle();
+      await page.keyboard.down('Space');
+      await page.evaluate((to) => {
+        history.pushState(null, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `/v2/place/${places[1]}`);
+      await page.getByRole('button', { name: `White on ${placeName(places[1])}` }).waitFor();
+      assert.equal(await whiteEl.evaluate((e) => e.isConnected), false, "the first place's White is gone once the second place is shown");
+      await page.keyboard.up('Space');
+      // K2 review 1, M2, the reviewer's schedule: For how long with no item named (the first sentence, resolved), a time
+      // typed for it, the first sentence dropped, then Until then: the sheet is the second sentence's now, a new one,
+      // and the time typed for the first is sent to nobody.
+      await goto(page, `${url}/v2/try/time`);
+      await live(page);
+      const field = page.getByLabel(/^Until/).first();
+      await field.waitFor();
+      await field.fill('23:47');
+      const fieldEl = await field.elementHandle();
+      await page.evaluate((i) => window.glowstack.send('tryon.drop', { item: i }), ia);
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
+      await page.waitForFunction((el) => !el.isConnected, fieldEl);
+      await page.getByRole('button', { name: 'Until then' }).click();
+      // The page's own request after what came before it: the end of a read of what the page sent.
+      const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2-sheets'));
+      await mark;
+      page.off('request', onSent);
+      assert.deepEqual(sentTo.filter((x) => x.url === 'quick_light'), [], `the held White sent nothing: ${JSON.stringify(sentTo)}`);
+      assert.deepEqual(sentTo.filter((x) => x.url === 'tryon.change' && x.body.lifetime?.at === '23:47'), [], `the time typed for the first sentence went nowhere: ${JSON.stringify(sentTo)}`);
 
       // Review 8's schedule: a press held on Adjust of one look, the route changed to another by history, the press's
       // move and lift, then a fresh press on the other look's control. Which side of the change a command is on is the

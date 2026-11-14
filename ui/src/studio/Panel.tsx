@@ -89,7 +89,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
   // edit (its start, its place and time, its values), and the controls' path.
   const lines = useLines();
-  const edit = useTryEdit(subject, lines.line);
+  const edit = useTryEdit(lines.line);
   const set = useEditSender(lines.line);
   const shown = shownOf(subject);
   const put = usePutting();

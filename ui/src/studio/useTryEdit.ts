@@ -17,7 +17,7 @@
 //   - Every setting's change goes through the one sender (api/sender.ts;
 //     tryEdit.ts guards it): a drag paced, its end sent once, an abandoned
 //     gesture's unsent steps retired, the panel's leaving retiring what was
-//     not sent. The place and the time are one press each (changeEdit).
+//     not sent. The place and the time are one press each (useTryEdit's change).
 //     The sender is keyed by the look's id, so the gesture that makes the
 //     edit keeps its queue when the edit appears.
 //   - Each command is tracked with the try-on's other changes
@@ -55,11 +55,6 @@ export interface Change {
 
 /** What a change names: a look on the house (its edit, made by the change if none) or a new look's item. */
 type Target = { edit: string } | { item: string };
-
-/** changeEdit sets the place or the time: one press, a choice in the panel's list. */
-function changeEdit(target: Target, c: Change): Promise<Outcome> {
-  return track('settings', act('tryon.change', { ...target, ...c }).outcome);
-}
 
 /** Lines: the line under a control whose change was not done, by what it was for ("blend+opacity", "brightness", "place", "time"). */
 export interface Lines {
@@ -143,14 +138,16 @@ export interface TryEdit {
 }
 
 /** useTryEdit is the panel's subject's presses: its place and its time. */
-export function useTryEdit(subject: Subject | null, line: Lines['line']): TryEdit {
-  const target = targetOf(subject);
+export function useTryEdit(line: Lines['line']): TryEdit {
+  // Its destination is the panel's subject, open here (decision 31's addendum, item 1), as useEditSender's.
+  const open = useSubjectOf(['edit', 'item'], 'useTryEdit');
   const change = (c: Change, key: 'place' | 'time') => {
     const why = lockedFor();
     if (why) return line(key, WORDS.notChanged(why));
-    if (!target) return;
     forget();
-    void changeEdit(target, c).then((out) => line(key, says(out)));
+    // The place or the time: one press, a choice in the panel's list, tracked with the try-on's other changes.
+    const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
+    void track('settings', act('tryon.change', { ...target, ...c }).outcome).then((out) => line(key, says(out)));
   };
   return { change };
 }
