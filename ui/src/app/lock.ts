@@ -50,6 +50,7 @@ import type { RaisedDimmer, TryOnChange, TryOnLookSet } from '../api/types.gen.t
 import { WORDS } from './tryWords.ts';
 import { refuse, track, type Part } from './edits.ts';
 import { forget, frozen, putting, subscribePutting } from './putting.ts';
+import { abandonEverywhere } from '../kit/press.ts';
 
 let ends = 0;
 const endListeners = new Set<() => void>();
@@ -71,6 +72,9 @@ export function definite(out: Outcome): boolean {
  * outcome that does not say when it was pressed counts from now, which is no earlier.
  */
 export function ending(outcome: Promise<Outcome>): Promise<Outcome> {
+  // At the hold's source (WP7 review 7, N3): every gesture under way ends now, as the link's loss ends them, so
+  // nothing of one begun before the end is sent after it, a step already waiting in a queue included.
+  abandonEverywhere();
   const called = clock.now();
   ends++;
   for (const fn of endListeners) fn();

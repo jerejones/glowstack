@@ -23,7 +23,7 @@ import { createContext, Suspense, useContext, useEffect, useRef, useState, type 
 import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct, useUndo } from '../api/client.ts';
-import { createSender, type Sender } from '../api/sender.ts';
+import { createSender, under, type Sender } from '../api/sender.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -130,7 +130,10 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
   const swipe = useSetting<boolean>(false, {
     release: true,
     send: (away, phase) => {
-      if (phase === true && away) report(onAway)();
+      // The swipe's end is a completed press of Take off, as the menu's is: sent with no Lease (api/sender.ts), so the
+      // take-off sender, whose key this gesture never claimed, takes it (review 7, M1: a gesture's value goes only
+      // from the Lease that claimed its key).
+      if (phase === true && away) under(null, () => report(onAway)());
     },
   });
   return (

@@ -2860,11 +2860,26 @@ Numbered by slice, so slices built side by side never collide.
     `SettingEditor` as `disabled`), so they are inert: the render that
     shows the lock voids every permit (`gestures.draw`), a press under
     way ends at the next thing it is given, and at that render's commit
-    if nothing comes first (P6.3's ending at commit). It is not ended
-    at the lock's own source (`ending()`, a Put on's press); between that
-    and the render a step that reaches `guarded` is made the gesture's
-    cancel, so nothing of it is sent. The phone's try-on settings
-    screens take the same lock as `disabled` (`useTryScreen`'s `lock`).
+    if nothing comes first (P6.3's ending at commit). Before that, the
+    lock's own source ends every gesture under way (review 7, N3):
+    `ending()`, and a Put on's press (`putOn`), call the kit's
+    `abandonEverywhere`, as the link's loss does, so a press ends in the
+    task of the end's press, and what it left waiting in a queue (a step
+    behind the one in flight) is retired then; only a command already in
+    flight when the end was pressed can still be answered after. The
+    phone's try-on settings screens take the same lock as `disabled`
+    (`useTryScreen`'s `lock`).
+  - **A drag ends when the panel turns to another look** (review 7,
+    M1). The panel's settings know their subject (`SettingTarget`, given
+    `subjectKey`, the key its sender is made by: the look's id for a look
+    on the house and for its edit alike). A press's binding sends to the
+    send it was given at its claim, never a later render's; another
+    subject voids it in the render that shows that subject, and its
+    commit retires it; the sender takes a gesture's value only from the
+    Lease that claimed that key there. So a drag begun on one row, with
+    another row chosen by a click or by Enter while its pointer is down,
+    sends nothing to the second look, which shows its own value (the
+    desk case reads both).
   Each command is tracked with the
   try-on's other changes, the first one's too, so Put on waits for them
   and then names the try-on's version (decision 19); M1's rule is
@@ -3473,6 +3488,23 @@ Numbered by slice, so slices built side by side never collide.
       render.
     - Unmount: at commit, in a layout effect's cleanup (the control is
       gone; nothing of it can be delivered before).
+    - A change of what a setting changes (review 7, M1; `identify`,
+      called by `useSetting` in the render from `SettingTarget` or its
+      `identity`): at the render. What the setting holds is let go there,
+      sending nothing; the press whose binding it was is no longer live,
+      so its next delivery ends it, its timers do not run, and the
+      sender drops its paced and waiting steps; at commit, `settle()`
+      sends the old destination its cancel. A press's destination is
+      fixed at its claim: its binding sends to the send its consumer gave
+      then.
+    - A try-on's lock (an end of this screen's work, a Put on): at its
+      source, as the link's loss (`abandonEverywhere`, review 7, N3).
+    - The screen's sender leaving (`leave()`): at its call. It revokes
+      every Lease holding a key there, so those gestures give it nothing
+      more, and their presses end at their next event.
+    - An ending from inside the claim (review 7, S1): the claim asks the
+      press again after each binding; ended, or a binding refused,
+      everything bound is let go and the press is not claimed.
   - Tests: the owner's table (`kit/press.test.ts`) on plain EventTargets,
     a recording adapter and the real sender with its answers held: every
     stage (down unclaimed; claimed, nothing recognized; values given with
@@ -3486,14 +3518,22 @@ Numbered by slice, so slices built side by side never collide.
     (`rangeGesture.test.ts`, `arbiter.test.ts`, `swipe.test.ts`,
     `eyesup.test.ts`, `pressRepeat.test.ts`), and the setting's
     (`setting.test.ts`). The source check (`tools/pointers.ts`, in the style
-    rules) holds the structure by absence: a pointer's later events and the
-    window's blur are heard only in the owner's files and in listed views
-    that import nothing that sends (the house's orbit); every other
-    pointerdown handler claims; the adapter a claim names comes from a
-    module with no React, nothing that sends, no listener and no timer;
-    and what it cannot read fails (an event named by an expression, an
-    `on…` property assigned, a computed handler name, a handler set as an
-    attribute; review 6, M2). Every guard of the owner and the setting is
+    rules) holds the structure by absence, closed by construction (review
+    7, M2): outside the owner's files and the listed views, (a) no name
+    that can carry a pointer's later event or the window's blur is
+    written (as an attribute, a key, a member, a binding, or a string,
+    whatever it is given to), and (b) no property is given a name that is
+    not written literally when what it is given may be a function (a
+    computed key, `el[expr] =`, a listener or attribute named by an
+    expression, `Reflect.set` or `defineProperty` without a literal name;
+    `Object.assign`, `fromEntries` and the rest of `Reflect` are not
+    called). Files whose computed keys carry data the rule cannot show to
+    be plain are listed with a reason (`COMPUTED`), as are the studio's
+    key dispatcher, whose blur ends a held key (`KEYS`), and the command
+    bar, whose document pointerdown closes it (`OUTSIDE`); a stale listing
+    fails. Every other pointerdown handler claims; the adapter a claim
+    names comes from a module with no React, nothing that sends, no
+    listener and no timer. Every guard of the owner and the setting is
     held by a cell of its own: planted out alone, each fails one (the
     report lists them).
 - **P6.1. The first load** is watched, not a limit (decision 23). The
