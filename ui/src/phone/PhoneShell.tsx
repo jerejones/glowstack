@@ -16,7 +16,6 @@ import { Subject } from '../kit/subject.ts';
 import { TryItem } from './settings/TryItem.tsx';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
-import { useMine } from '../api/mine.ts';
 import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
@@ -91,7 +90,6 @@ function NotLoaded() {
 export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const house = useTopic('house');
-  const mine = useMine();
   const page = usePage(loc, 'phone');
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   // A visit to a look's settings ends when the screen leaves them (one undo step each).
@@ -177,11 +175,12 @@ export function PhoneShell({ loc }: { loc: Location }) {
           tabs = false;
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
-              <TryOnScreen query={{}} />
+              <TryOnScreen query={{}} under />
             </Suspense>
           );
-          // With nothing tried on, the try-on's own empty state alone, said once: no sheet over it (FX1b, P15).
-          sheet = (mine?.tryon?.looks ?? []).length === 0 && mine !== undefined ? null : (
+          // With nothing tried on the sheet says so, once, with the way to the looks; the try-on under it draws only its
+          // top, not its own empty state again (FX1b, P15).
+          sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>

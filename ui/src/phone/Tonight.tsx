@@ -367,7 +367,7 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
-        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
+        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-see-all>
           <Icon name="looks" size={22} />
           {WORDS.seeAllLooks}
         </Link>
@@ -501,7 +501,8 @@ function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: numbe
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const stage = el.querySelector('section[data-house]');
-      const card = el.querySelector('ol li[data-look]');
+      // The newest card, or with nothing on the way to the looks (FX1b, P9): what must end above the tab bar.
+      const card = el.querySelector('ol li[data-look]') ?? el.querySelector('[data-see-all]');
       const bar = document.querySelector('nav[data-tabs]');
       if (!stage || !card) {
         setHeight(undefined);

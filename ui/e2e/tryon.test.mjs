@@ -2784,10 +2784,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       const undoPosts = [];
       const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
       page.on('request', onUndo);
-      // Undo's row keeps its height and the button its one line, Undo and Undone alike (FX1, D9).
-      const undoRow = page.locator('[data-undo-row]');
+      // Undo's row keeps its height, Undo and Undone alike (FX1, D9), its words whole (FX1b, P4: wrapped, never cut).
+      const undoRow = page.locator('[data-undo]');
       const rowAt = await undoRow.evaluate((e) => e.getBoundingClientRect().height);
-      assert.ok((await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => b.getBoundingClientRect().height)) <= 48, 'Undo is one line');
+      assert.ok(await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1)), 'Undo\'s words are whole');
       await paused(page, async () => {
         await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
         const doneButton = page.getByRole('button', { name: /^Undone: / });

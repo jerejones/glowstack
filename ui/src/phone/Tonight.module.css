@@ -286,7 +286,11 @@
 
 /* Each wider than a third of the screen, so a name breaks between words, never one word a line (FX1b, P36). */
 .tiles > li {
-  flex: 0 0 148px;
+  flex: 0 0 136px;
+}
+
+.tiles .tileThumb {
+  aspect-ratio: 4 / 3;
 }
 
 .tile {

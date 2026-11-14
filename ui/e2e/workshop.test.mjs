@@ -338,7 +338,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // yet (decision 20), and the card says so; the card asks again as the house's measured figures move on.
       await page.waitForFunction(() => /Showing now\nNone of its lights is lit\n/.test(document.querySelector('[data-strip="porch-rail-west"]')?.innerText ?? ''));
       const words = await card.innerText();
-      assert.match(words, /Showing now\nNone of its lights is lit\n[^\n]*Dimmers: the whole house is at 0%/);
+      assert.match(words, /Showing now\nNone of its lights is lit\nIt's dark because the whole house is at 0%/); // the plain first sentence (FX1b, P11)
       assert.doesNotMatch(words, /Hearth glow, at|at 100%|sending it/);
       assert.deepEqual(errors, []);
     } finally {

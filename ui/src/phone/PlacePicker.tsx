@@ -248,7 +248,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         // The try-on's one empty state, with the way to the looks (FX1b, P15).
         <div className={styles.none}>
           <p className={cx(text.b)}>{WORDS.nothingTriedOn}</p>
-          <Link to={pathTo('looks')} className={cx(text.b)}>
+          <Link to={pathTo('looks')} className={cx(text.b, tryStyles.seeAll)}>
             {WORDS.seeAllLooks}
           </Link>
         </div>

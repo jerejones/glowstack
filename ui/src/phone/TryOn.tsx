@@ -101,7 +101,16 @@ export function TimeRows() {
   const siteZone = useTopic('server')?.zone || null;
   const sheet = timeSheet(shown?.looks, item, lost.name);
   if (sheet.kind === 'lost') return <p className={cx(text.b, styles.sheetBody)} role="status">{WORDS.tryOnLostNamed(sheet.name)}</p>;
-  if (sheet.kind === 'none') return <p className={cx(text.b, styles.sheetBody)}>{WORDS.nothingTriedOn}</p>;
+  if (sheet.kind === 'none')
+    return (
+      <div className={styles.sheetBody}>
+        <p className={cx(text.b)}>{WORDS.nothingTriedOn}</p>
+        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
+          <Icon name="looks" />
+          {WORDS.seeAllLooks}
+        </Link>
+      </div>
+    );
   if (sheet.kind === 'gone')
     return (
       <div className={styles.sheetBody}>
@@ -388,7 +397,8 @@ function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOn
   );
 }
 
-export function TryOnScreen({ query }: { query: Record<string, string> }) {
+/** `under`: drawn under a sheet of its own (the time sheet), which says what there is to say when nothing is tried on (FX1b, P15). */
+export function TryOnScreen({ query, under = false }: { query: Record<string, string>; under?: boolean }) {
   const mine = useMine();
   const server = useTopic('server');
   const link = useLink();
@@ -433,6 +443,10 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         </Reasoned>
       </div>
     );
+  }
+
+  if ((!tryon || looks.length === 0) && under) {
+    return <div className={styles.screen}>{top}</div>;
   }
 
   if (!tryon || looks.length === 0) {
