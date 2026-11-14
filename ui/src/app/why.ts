@@ -55,7 +55,13 @@ export function placeLine(claim: Claim): PlaceLine {
  * (FX1, D11): a lit thing is not asked why it is dark, a partly lit one is
  * asked about its part, and one whose light is not known says so.
  */
-export function whyHeading(name: string, shows: Why['shows']): string {
+export function whyHeading(name: string, w: Pick<Why, 'shows' | 'lit' | 'first' | 'steps'> | Why['shows']): string {
+  const shows = typeof w === 'string' ? w : w.shows;
+  // A confirmed cause (no look, a dimmer, the power limit) that is the first step stopping the light, with nothing
+  // lit: the lights are dark, and the heading says so, whatever share of the rest cannot light yet or is not
+  // measured (FX1b, P3; decision 20). "Not known" heads the screen only with nothing confirmed stopping them.
+  const confirmed = typeof w !== 'string' && w.first >= 0 && ['look', 'dimmers', 'power'].includes(w.steps?.[w.first]?.step ?? '') && w.steps?.[w.first]?.status === 'blocking';
+  if (confirmed && typeof w !== 'string' && w.lit === 0) return `Why is ${name} dark?`;
   switch (shows) {
     case 'all':
       return `${name} is lit`;

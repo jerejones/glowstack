@@ -64,7 +64,7 @@ export function WhyScreen({ look, strip, place }: { look?: string | undefined; s
       alive = false;
     };
   }, [fonts, got.kind]);
-  useTitle(got.kind === 'ok' ? whyHeading(got.why.name, got.why.shows) : got.kind === 'gone' ? LOOK_GONE : null);
+  useTitle(got.kind === 'ok' ? whyHeading(got.why.name, got.why) : got.kind === 'gone' ? LOOK_GONE : null);
   const close = (
     <div className={cx(styles.top)}>
       <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
@@ -103,7 +103,7 @@ export function WhyScreen({ look, strip, place }: { look?: string | undefined; s
         </div>
       ) : (
         <div className={cx(styles.body)} aria-busy={fonts ? undefined : true}>
-          <Heading className={cx(text.d2, styles.title)}>{whyHeading(w.name, w.shows)}</Heading>
+          <Heading className={cx(text.d2, styles.title)}>{whyHeading(w.name, w)}</Heading>
           <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
             {w.says}
           </p>
