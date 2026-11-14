@@ -795,7 +795,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 </div>
               ))}
               {cols.map((c, ci) => (
-                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)}>
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} data-band={placeCols.includes(ci) ? ci : undefined} onPointerEnter={() => hover(ci)}>
                   <button
                     type="button"
                     className={styles.nameButton}
@@ -900,6 +900,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 key={ci}
                                 className={cx(styles.slot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)}
                                 style={vars({ '--gc': String(gridCol(ci)) })}
+                                data-band={placeCols.includes(ci) ? ci : undefined}
                                 aria-hidden="true"
                                 onPointerEnter={() => hover(ci)}
                                 onClick={() => r.section === 'house' && onChoose(r)}
@@ -938,6 +939,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 </RowTag>,
               ];
             })}
+            {/* The chosen place's band from the last row down to the result row, one unbroken band (S65). */}
+            <div className={cx(styles.line, styles.filler)} aria-hidden="true">
+              <div className={styles.names} />
+              <div className={styles.pill} />
+              <div className={styles.win} data-win>
+                <div className={styles.cols}>
+                  {placeCols.map((ci) => (
+                    <div key={ci} className={cx(styles.slot, styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-band={ci} />
+                  ))}
+                </div>
+              </div>
+              <div className={styles.pill} />
+            </div>
           </div>
         </div>
         <div className={cx(styles.line, styles.result)}>
@@ -955,6 +969,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                     key={ci}
                     className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, (cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0)) && styles.resWhy)}
                     style={vars({ '--gc': String(gridCol(ci)) })}
+                    data-band={placeCols.includes(ci) ? ci : undefined}
                     onPointerEnter={() => hover(ci)}
                     // A place dark here, hatched or at 0%, opens its light path (S1); the keyboard's way is the place's line.
                     onClick={cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0) ? () => cols[ci] && onWhy(cols[ci].place) : undefined}

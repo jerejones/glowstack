@@ -343,12 +343,28 @@
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding-bottom: var(--space-4);
+  min-height: 100%;
 }
 
+/* The room between rows is inside each row, so the chosen place's band runs on through it (S65, S37). */
 .rows .names {
-  padding: 1px var(--space-8);
+  padding: 2.5px var(--space-8);
+}
+
+.rows .cols {
+  height: 100%;
+}
+
+/* The bar stays level with the row's first line however tall the row grows (a long name, its why, its tools). */
+.rows .slot {
+  align-items: flex-start;
+  padding-top: 3px;
+}
+
+/* Under the last row, down to the result row: the chosen place's band goes on through the empty room. */
+.filler {
+  flex: 1 1 auto;
+  min-height: var(--space-4);
 }
 
 .section {

@@ -2589,6 +2589,23 @@ describe('the try-on', { concurrency: 16 }, () => {
       const placeWhy = page.locator('[data-panel="looks"] [data-place-why]');
       await within(page, "the chosen shed's line", placeWhy.waitFor());
       assert.match(await placeWhy.innerText(), /strips? (is|are) dark.* Why\?$/, 'how many are dark, measured');
+      // S65, S37 (FX2): the chosen place's band is one unbroken band from its name down to the result row, in each column.
+      const gaps = await page.evaluate(() => {
+        const by = new Map();
+        for (const e of document.querySelectorAll('[data-stack] [data-band]')) {
+          const r = e.getBoundingClientRect();
+          if (r.height === 0) continue;
+          const k = e.getAttribute('data-band');
+          by.set(k, [...(by.get(k) ?? []), [r.top, r.bottom]]);
+        }
+        const out = [];
+        for (const [k, rs] of by) {
+          rs.sort((a, b) => a[0] - b[0]);
+          for (let i = 1; i < rs.length; i++) if (rs[i][0] - rs[i - 1][1] > 1.5) out.push([k, rs[i - 1][1], rs[i][0]]);
+        }
+        return { columns: by.size, gaps: out };
+      });
+      assert.ok(gaps.columns > 0 && gaps.gaps.length === 0, `one band per chosen column, unbroken: ${JSON.stringify(gaps)}`);
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks'); // the place let go
       await page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]'));
       await choose('busy-09');
