@@ -821,6 +821,11 @@ func travelDuplicate(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	x.change("tname/"+id, name, "")
+	for i := len(x.undo) - 1; i >= 0; i-- {
+		if v := x.undo[i].value; v != nil && v.key == "travel/"+id {
+			v.made = "copied from " + t.Name // what its label says of it
+		}
+	}
 	x.travelsText = fmt.Sprintf("%s copied %s as %s", x.by.Name(), t.Name, name)
 	return CommandReply{IDs: []string{id}, Text: x.travelsText}, nil
 }
@@ -858,6 +863,7 @@ func travelMove(x *run, a any) (CommandReply, *ErrorDetail) {
 		where = "before " + travelName(x.u.app.Current().Config, c.Before)
 	}
 	x.change("order/travel", order, "Move "+t.Name+" back")
+	x.movedIs("order/travel", t.ID)
 	x.travelsText = fmt.Sprintf("%s moved %s %s", x.by.Name(), t.Name, where)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }

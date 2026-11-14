@@ -765,6 +765,16 @@ type StateMessage struct {
 	// message or an earlier one already hold their effect. The first
 	// message has none: there is no replay.
 	Changes []Change `json:"changes"`
+	// Touched are the writes made since the socket's last message, oldest
+	// first, each as decision 18's marking point saw it, with the lock
+	// held: who made it and the things it touched (decision 34). A write
+	// is listed no later than the message whose topics first hold it, and
+	// an equal value written is still listed. The first message has none.
+	Touched []Touch `json:"touched"`
+	// Gap is set when writes since the socket's last message were dropped
+	// from the hub's record (it keeps the last keepChanges): a screen
+	// takes every list it holds as changed by another hand.
+	Gap bool `json:"gap,omitempty"`
 }
 
 // Topics are the state's named parts. A message holds the ones watched
@@ -999,6 +1009,21 @@ type Change struct {
 	// white on Everything"), with places named as the site document names
 	// them (app.PlaceWord): never an id.
 	Text string `json:"text"`
+}
+
+// Touch is one write, as decision 18's marking point saw it (decision 34):
+// a screen tells its own from another hand's by By.Screen, never by
+// comparing values.
+type Touch struct {
+	// V is the state version it was listed at.
+	V  uint64 `json:"v"`
+	By Source `json:"by"`
+	// Things are what it touched, named as the marks name them
+	// ("look:<id>/<key>", "look:<id>/*", "dimmer:<zone>", a places name).
+	Things []string `json:"things"`
+	// Seq is the seq of the session's command that made it, when a
+	// session's command made it.
+	Seq uint64 `json:"seq,omitempty"`
 }
 
 // Source is who made a change.
@@ -1576,6 +1601,17 @@ type CommandReply struct {
 	// there is nothing, and always without a session.
 	Redo     *string `json:"redo,omitempty"`
 	RedoStep *string `json:"redo_step,omitempty"`
+	// UndoLabel and UndoFull are the newest undo step said in the
+	// design's form, what was done: the label for the button ("Warm
+	// white put on"), and the full form, with where, for the line once it
+	// is done ("Warm white put on Porch"). RedoLabel and RedoFull are the
+	// newest redo entry's, what the redo will apply. Each reads after
+	// "Undo:", "Undone:", "Redo:" and "Redone:" (E-words, rule 1). Left out
+	// when there is nothing.
+	UndoLabel *string `json:"undo_label,omitempty"`
+	UndoFull  *string `json:"undo_full,omitempty"`
+	RedoLabel *string `json:"redo_label,omitempty"`
+	RedoFull  *string `json:"redo_full,omitempty"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -2037,6 +2073,13 @@ type Mine struct {
 	// first.
 	Redo     *string `json:"redo"`
 	RedoStep *string `json:"redo_step"`
+	// UndoLabel and UndoFull, RedoLabel and RedoFull are the newest undo
+	// step and redo entry in the design's form, as on a command's reply
+	// (E-words, rule 1). Null when there is nothing.
+	UndoLabel *string `json:"undo_label"`
+	UndoFull  *string `json:"undo_full"`
+	RedoLabel *string `json:"redo_label"`
+	RedoFull  *string `json:"redo_full"`
 	// Conflict is a look this screen changed in its newest step that
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.

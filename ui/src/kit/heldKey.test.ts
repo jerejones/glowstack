@@ -79,3 +79,27 @@ test('listenHeld: on another control, after A to B to A, a repeat is stopped bef
   stop();
   assert.equal(key('keydown', 'ArrowLeft', true), false, 'stopped listening');
 });
+
+// K2c review 1, N1: a key dispatcher on the window runs before the kit's document rule (listenHeld), so one that keeps
+// its own record must tell it when focus moves, or a repeat after a focus change reaches the dispatcher's actions.
+// Every file under src/ that makes a record (createHeldKeys) and is not heldKey.ts itself calls its moved() from a
+// focus listener. The unlanded show dispatcher of WP20 (v2-wp20 3a774a1f: window keydown and keyup, no focus) is the
+// shape it refuses.
+export function heldWithoutMoved(source: string): boolean {
+  if (!/createHeldKeys\s*[<(]/.test(source)) return false;
+  return !/\.moved\(\)/.test(source) || !/addEventListener\(\s*['"]focus(in)?['"]/.test(source);
+}
+
+test('every key dispatcher with its own held-key record tells it when focus moves (K2c review 1, N1)', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const src = new URL('../', import.meta.url).pathname;
+  const files = readdirSync(src, { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f) && f !== join('kit', 'heldKey.ts'));
+  const makers = files.filter((f) => /createHeldKeys\s*[<(]/.test(readFileSync(join(src, f), 'utf8')));
+  assert.ok(makers.includes(join('studio', 'useKeys.ts')), `the studio's dispatcher is read: ${makers.join(', ')}`);
+  assert.deepEqual(makers.filter((f) => heldWithoutMoved(readFileSync(join(src, f), 'utf8'))), []);
+  // The shape refused: a dispatcher's record on the window's keydown and keyup, with no focus listener.
+  const unlanded = "const held = createHeldKeys<Element | null>();\nwindow.addEventListener('keydown', down, true);\nwindow.addEventListener('keyup', up, true);";
+  assert.equal(heldWithoutMoved(unlanded), true);
+  assert.equal(heldWithoutMoved(`${unlanded}\nwindow.addEventListener('focusin', () => held.moved(), true);`), false);
+});

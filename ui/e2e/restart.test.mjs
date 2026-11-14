@@ -26,7 +26,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, within, goto, leave } from './harness.mjs';
+import { ROOT, VIEWPORTS, chrome, planAborted, planBlobs, playwright, socketSwitch, startGlowstack, watch, within, goto, leave, until } from './harness.mjs';
 import { appliedDrawnInPage } from './houseDrawn.mjs';
 
 // On the small site (examples/fictional): the house must draw (its plan does), and nothing else needs size.
@@ -44,14 +44,6 @@ after(async () => {
   await browser?.close();
 });
 
-const until = async (fn, what, ms = 15_000) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await fn()) return;
-    await new Promise((ok) => setTimeout(ok, 200));
-  }
-  assert.fail(`timed out: ${what}`);
-};
 const live = (page, timeout = 20_000) =>
   page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout });
 

@@ -144,6 +144,28 @@ function objectsOf(e: Node | undefined): Node[] {
 }
 
 /**
+ * Whether a const's object may change after it is made (K2c review 1, S1: extra.look = prop): every use of its name
+ * must be a spread or a member read; any other use (a member written, the name handed to a function or anywhere
+ * else) may change it, so its object is not read.
+ */
+function mutable(t: Tree, d: Node): boolean {
+  const own = field(d, 'name');
+  for (const x of t.all) {
+    if (x.kind !== K.Identifier || x === own || t.decl(x) !== d) continue;
+    const p = x.parent;
+    if (p?.kind === K.SpreadAssignment) continue;
+    if (p?.kind === K.PropertyAccessExpression && field(p, 'expression') === x) {
+      const up_ = p.parent;
+      const written = up_?.kind === K.BinaryExpression && field(up_, 'left') === p && (field(up_, 'operatorToken')?.kind ?? 0) >= K.FirstAssignment && (field(up_, 'operatorToken')?.kind ?? 0) <= K.LastAssignment;
+      const counted = up_?.kind === K.PrefixUnaryExpression || up_?.kind === K.PostfixUnaryExpression || up_?.kind === K.DeleteExpression;
+      if (!written && !counted && up_?.kind !== K.CallExpression) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
  * The object literals a spread carries, when the rule can read them: written there (or a choice between two), or a
  * const name whose initializer is; null when it cannot.
  */
@@ -155,7 +177,7 @@ function spreadObjects(t: Tree, e: Node | undefined): Node[] | null {
     const d = t.decl(x);
     const list_ = d?.parent;
     const isConst = list_?.kind === K.VariableDeclarationList && ((list_ as unknown as { flags: number }).flags & 2) !== 0;
-    if (d?.kind === K.VariableDeclaration && isConst) {
+    if (d?.kind === K.VariableDeclaration && isConst && !mutable(t, d)) {
       const from = objectsOf(field(d, 'initializer'));
       if (from.length) return from;
     }
@@ -215,10 +237,21 @@ function destinationsFromSubject(t: Tree, call: Node, command: string, names: Re
   return true;
 }
 
-/** uses, for a property's value: a shorthand's name is a use. */
+/**
+ * Whether a destination's value is the subject's, as far as it can be proven (K2c review 1, S1: fails closed): a
+ * subject name (a shorthand's too), a member of one (open.id), or a choice whose two branches both are. A call, a
+ * choice with another value in it, or anything else is not proven, whatever it uses.
+ */
 function usesValue(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
-  if (e.kind === K.Identifier && e.parent?.kind === K.ShorthandPropertyAssignment) return names.has(idText(e) ?? '');
-  return uses(t, e, names);
+  const x = unwrap(e);
+  if (!x) return false;
+  if (x.kind === K.Identifier) return names.has(idText(x) ?? '');
+  if (x.kind === K.PropertyAccessExpression) {
+    const base = unwrap(field(x, 'expression'));
+    return base?.kind === K.Identifier && names.has(idText(base) ?? '');
+  }
+  if (x.kind === K.ConditionalExpression) return usesValue(t, field(x, 'whenTrue')!, names) && usesValue(t, field(x, 'whenFalse')!, names);
+  return false;
 }
 
 /** The calls that send a command, read by (5). */

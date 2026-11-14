@@ -8,7 +8,7 @@ import { createStore } from './store.ts';
 import type { Change, StateMessage } from './types.gen.ts';
 
 const house = (ids: string[]) => ({ looks: ids.map((id) => ({ id })) }) as unknown as NonNullable<StateMessage['topics']['house']>;
-const msg = (m: Partial<StateMessage>): StateMessage => ({ type: 'state', v: 1, gen: 0, epoch: 1, topics: {}, changes: [], ...m });
+const msg = (m: Partial<StateMessage>): StateMessage => ({ type: 'state', v: 1, gen: 0, epoch: 1, topics: {}, changes: [], touched: [], ...m });
 
 test('the first message replaces everything; the store is Checking until the socket counts a pong', () => {
   const s = createStore();

@@ -18,7 +18,7 @@
 // different subject is a different instance, and this one's unmount lapses
 // what it holds (its layout cleanup below).
 
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { createSetting, type Setting, type SettingOptions } from './setting.ts';
 import { useSubject } from './subject.ts';
 
@@ -34,24 +34,33 @@ export type HeldSetting<T> = Setting<T> & { readonly value: T };
 
 export function useSetting<T>(server: T, opts: SettingHookOptions<T> = {}): HeldSetting<T> {
   useSubject('useSetting');
+  // Its options, as the render committed last gave them (decision 34): what an event of the setting reads.
   const o = useRef(opts);
-  o.current = opts;
+  useLayoutEffect(() => {
+    o.current = opts;
+  });
   const made = useRef<{ setting: Setting<T>; held: { value: T } & Setting<T> } | null>(null);
-  if (!made.current) {
+  made.current ??= (() => {
     const setting = createSetting<T>(() => o.current);
-    // One object for the screen's whole life (a claim binds it), whose value is the latest render's.
+    // One object for the screen's whole life (a claim binds it), whose value is the committed render's.
     const held = Object.create(setting, { value: { value: server, writable: true } }) as { value: T } & Setting<T>;
-    made.current = { setting, held };
-  }
+    return { setting, held };
+  })();
   const { setting, held } = made.current;
   useSyncExternalStore(setting.subscribe, () => setting.version, () => setting.version);
-  held.value = setting.shown(server);
+  // What this render shows: its own view of the one held object (a claim through it binds the same setting), whose
+  // value is this render's; the held object's own value is the committed render's, published at commit.
+  const shown = setting.shown(server);
+  useLayoutEffect(() => {
+    held.value = shown;
+  });
+  const view = useMemo(() => Object.create(held, { value: { value: shown, enumerable: true } }) as HeldSetting<T>, [held, shown]);
   const inert = opts.inert === true;
   useLayoutEffect(() => {
     if (inert) setting.lapse();
   }, [inert, setting]);
   useLayoutEffect(() => () => setting.lapse(), [setting]);
-  return held;
+  return view;
 }
 
 /** SettingValue gives a part of a screen that is not its own component the same hook, as a render prop. */

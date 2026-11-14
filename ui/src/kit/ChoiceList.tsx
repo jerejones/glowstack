@@ -52,7 +52,7 @@ export function ChoiceList({ label, rows, value, onChange, demo, ...gate }: Choi
           disallowEmptySelection
           selectedKeys={[value]}
           isDisabled={isDisabled}
-          // Reported in the render: a choice runs the handler shown when it went down (shown.ts).
+          // Reported in the render: a choice runs the handler committed at its event, with the option it pressed (committed.ts).
           onSelectionChange={report('change', (keys: Set<Key>) => {
             const [k] = keys;
             if (k !== undefined) onChange?.(String(k));

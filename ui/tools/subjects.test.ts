@@ -113,3 +113,21 @@ test('K2c, S1: an id through a helper, a spread that may overwrite a destination
   assert.equal(check(control('const go = (c: boolean) => act("look.take_off", { look: id, ...(c ? { for: 1 } : {}) })'), {}, {}), '', 'a choice of objects written there is read: no destination in it');
   assert.match(check(control('const args = { look: id }; const go = () => act("look.take_off", args)'), {}, {}), refused, 'an argument not written as an object');
 });
+
+// K2d, after K2c review 1, S1 (reviewer-plants.ts): a destination's value is proven or refused.
+test('K2d, S1: a destination given by a call, a choice with another value, or an object changed after it is made is refused', () => {
+  const ACT = "import { act } from '../api/client.ts';\nimport { useSubjectOf } from '../kit/subject.ts';\n";
+  const control = (body: string) => ({ 'src/phone/Test.tsx': `${ACT}export function Control({ prop }: { prop: string }) { const { id } = useSubjectOf(['look'], 'Control'); const open = useSubjectOf(['look'], 'Control'); ${body}; return null; }` });
+  const refused = /look.take_off in Control/;
+  // The reviewer's three.
+  assert.match(check(control('const through = (x: string) => prop; const go = () => act("look.take_off", { look: through(id) })'), {}, {}), refused, 'a call');
+  assert.match(check(control('const go = () => act("look.take_off", { look: prop ? prop : id })'), {}, {}), refused, 'a choice with another value');
+  assert.match(check(control('const extra = { look: id }; extra.look = prop; const go = () => act("look.take_off", { ...extra })'), {}, {}), refused, 'an object written after it is made');
+  // And their kin: an object handed to a function (which may change it), a member counted, a template.
+  assert.match(check(control('const extra = { look: id }; Object.assign(extra, { look: prop }); const go = () => act("look.take_off", { ...extra })'), {}, {}), refused, 'an object handed to a function');
+  assert.match(check(control('const go = () => act("look.take_off", { look: `${id}` })'), {}, {}), refused, 'a template');
+  // Proven: a subject name, a member of one, a choice of two of them, an object only spread.
+  assert.equal(check(control('const go = () => act("look.take_off", { look: open.id })'), {}, {}), '', 'a member of a subject');
+  assert.equal(check(control('const go = (c: boolean) => act("look.take_off", { look: c ? id : open.id })'), {}, {}), '', 'a choice of two subject values');
+  assert.equal(check(control('const extra = { look: id }; const go = () => act("look.take_off", { ...extra })'), {}, {}), '', 'an object only spread');
+});

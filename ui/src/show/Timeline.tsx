@@ -132,7 +132,8 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
   const y = setting.active && t.place !== cue.place ? (laneTop(t.place) ?? box.y) : box.y;
   // Its button: the cue as drawn, reaching out to HIT_W when it is narrower (review 2, S2; timeline.ts lays lanes out by it).
   const reach = reachOf(x, w);
-  const choose = report('choose', () => onChoose(cue.key));
+  // Its offer is the cue it shows (decision 34): a press chooses that cue, whatever is drawn here by the release.
+  const choose = report('choose', (key: string) => onChoose(key), cue.key);
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
     register(cue.key, (el, e) => {
@@ -196,7 +197,7 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
             claim(e, { adapter: cueAdapter, ctx: ctx('move'), settings: [setting] });
           }}
           onClick={() => choose()}
-          onDoubleClick={report('open', () => cue.is_show && onOpen(cue))}
+          onDoubleClick={report('open', (c: typeof cue) => c.is_show && onOpen(c), cue)}
         >
           {label.text !== null && (
             <span className={cx(text.m, styles.plate)} data-plate>
@@ -258,7 +259,8 @@ function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoos
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
   const x = setting.active ? Math.round(t.at * pps) : box.x;
   const w = setting.active ? Math.max(Math.round((tEnd - t.at) * pps), 1) : box.w;
-  const choose = report('choose', () => onChoose(act.key));
+  // Its offer is the act it shows (decision 34).
+  const choose = report('choose', (key: string) => onChoose(key), act.key);
   const ctx = (edge: ActEdge) => ({ edge, from: setting.value, end, limit: span, pps });
   useEffect(() => {
     register(act.key, (el, e) => {
@@ -440,16 +442,18 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     if (dir > 0) return i + 1 >= order.length ? null : (order[i + 2] ?? '');
     return i <= 0 ? null : (order[i - 1] as string);
   };
-  keysRef.current = {
-    nudge(el, e) {
-      const key = el.getAttribute('data-cue') ?? el.getAttribute('data-act');
-      if (key) nudgers.current.get(key)?.(el, e);
-    },
-    seek(dt) {
-      const at = Math.min(Math.max(Math.round((timeNow() + dt) * 10) / 10, 0), span);
-      scrubSetting.complete({ at });
-    },
-  };
+  useLayoutEffect(() => {
+    keysRef.current = {
+      nudge(el, e) {
+        const key = el.getAttribute('data-cue') ?? el.getAttribute('data-act');
+        if (key) nudgers.current.get(key)?.(el, e);
+      },
+      seek(dt) {
+        const at = Math.min(Math.max(Math.round((timeNow() + dt) * 10) / 10, 0), span);
+        scrubSetting.complete({ at });
+      },
+    };
+  });
 
   // The playhead is drawn each frame from the rehearsal clock (a moment held by a scrub while it lasts), never through React.
   const scrubbing = scrubSetting.active;
