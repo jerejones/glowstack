@@ -25,7 +25,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { discardTryOn, runCommand, startTryOn } from './actions.ts';
-import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, sendOf, type Item } from './bar.ts';
+import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, placeShows, sendOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
 import { barGate, desired, finishes } from './barTry.ts';
@@ -309,6 +309,19 @@ export default function Studio({ match, title }: { match: Match; title: string }
     });
   };
   const thumbOf = (id: string) => library?.looks?.find((l) => l.id === id)?.thumb ?? null;
+  // What shows on each place now, for the dots of its row in the bar's list (review 2, N1): the stack's columns and
+  // its result row for the house as it is, without what this screen tries on. Built only while the bar is open.
+  const nowModel = useMemo(
+    () => (bar.open && site && house ? stackModel({ site, strips: strips?.strips, house: house.looks ?? [], tryon: null, now }) : null),
+    [bar.open, site, house, strips, now],
+  );
+  const stripsOf = (id: string): number[] => {
+    const p = site?.places?.find((x) => x.id === id);
+    if (p) return [...(p.strips ?? []), ...(p.partial ?? [])];
+    const g = site?.groups?.find((x) => x.id === id);
+    return (g?.places ?? []).flatMap((m) => stripsOf(m));
+  };
+  const placeDots = (id: string) => (nowModel ? placeShows(stripsOf(id), nowModel.cols, nowModel.result) : { picture: null, hatched: false });
   const placeLine = (id: string) => {
     const p = names?.places.find((x) => x.id === id);
     if (!p) return '';
@@ -421,6 +434,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               dark={barDark}
               thumb={thumbFor}
               placeLine={placeLine}
+              placeDots={placeDots}
               lookLine={lookLine}
               onPress={runBar}
             />

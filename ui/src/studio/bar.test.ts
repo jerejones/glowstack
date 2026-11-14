@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
+import { barModel, buttonWords, darkFor, listFor, movePins, namesOf, onTop, placeShows, sendOf, sentence, untilOf, wordAt, writeIn } from './bar.ts';
 import { read, type Pin } from './reader.ts';
 
 const SITE = {
@@ -183,4 +183,21 @@ test('a word read as a time, a level or a small word gets no list', () => {
     assert.equal(listFor(text, text.length, NAMES, read(text, NAMES)), null, text);
   }
   assert.ok(listFor('purpel he', 9, NAMES, read('purpel he', NAMES)), 'a red line still lists what its word starts');
+});
+
+test('a place\'s dots: the look showing on its first column that shows one; hatched when none of it is wired', () => {
+  const cols = [
+    { strips: [0, 1], unwired: false },
+    { strips: [2], unwired: false },
+    { strips: [3], unwired: true },
+  ];
+  const result = [
+    { mark: 'empty', picture: null },
+    { mark: 'lit', picture: { look: 'hearth-glow' } },
+    { mark: 'hatched', picture: { look: 'amber-tide' } },
+  ];
+  assert.deepEqual(placeShows([0, 1, 2], cols, result), { picture: { look: 'hearth-glow' }, hatched: false });
+  assert.deepEqual(placeShows([0], cols, result), { picture: null, hatched: false }, 'nothing on it');
+  assert.deepEqual(placeShows([3], cols, result), { picture: null, hatched: true }, 'not wired yet');
+  assert.deepEqual(placeShows([9], cols, result), { picture: null, hatched: false }, 'no column of it');
 });

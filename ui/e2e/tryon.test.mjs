@@ -1500,6 +1500,13 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
         await page.keyboard.type('hearth on e');
         await page.locator('[data-command-panel] [role=option]').nth(3).waitFor();
+        if (w === 1440) {
+          // Review 2, N1: each place's row has the dots of what shows there now, hatched where it is not wired yet
+          // (placeShows is bar.test.ts's): on the busy site a lit place and a place not wired yet are among these.
+          const dots = await page.locator('[data-command-panel] [role=option] [data-dots]').evaluateAll((es) => es.map((e) => e.getAttribute('data-dots')));
+          assert.equal(dots.length, await page.locator('[data-command-panel] [role=option]').count(), 'every place row has its dots');
+          assert.ok(dots.includes('lit') && dots.includes('hatched'), `lit and hatched among ${dots}`);
+        }
         for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
         await page.waitForFunction(() => document.querySelectorAll('[data-command-panel] [role=option]')[3]?.getAttribute('aria-selected') === 'true');
         const list = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {

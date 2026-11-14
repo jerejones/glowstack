@@ -346,3 +346,20 @@ export function barModel(bar: { text: string; pins: readonly Pin[]; caret: numbe
   }
   return { result: pinned, list, items, hi };
 }
+
+/**
+ * placeShows is what a place's row in the bar's list draws (the design's "the dots of what is showing there now,
+ * hatched when it is not wired yet"), from the stack's columns and its result row as the house is now: the look that
+ * shows on the first of the place's columns that shows one, or hatched when every column of it is not wired yet, or
+ * nothing when nothing is on it.
+ */
+export function placeShows<P>(strips: readonly number[], cols: readonly { strips: readonly number[]; unwired: boolean }[], result: readonly { mark: string; picture: P | null }[]): { picture: P | null; hatched: boolean } {
+  const mine = new Set(strips);
+  const at = cols.map((c, i) => (c.strips.some((s) => mine.has(s)) ? i : -1)).filter((i) => i >= 0);
+  if (at.length === 0) return { picture: null, hatched: false };
+  for (const i of at) {
+    const r = result[i];
+    if (r && (r.mark === 'lit' || r.mark === 'ghost') && r.picture !== null) return { picture: r.picture, hatched: false };
+  }
+  return { picture: null, hatched: at.every((i) => cols[i]?.unwired) };
+}

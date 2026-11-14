@@ -19,6 +19,7 @@
 // the bar's own (whereOf: 'menu'): its rows keep the caret in the field.
 
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { ThumbOf } from '../api/thumbs.ts';
 import type { RaisedDimmer } from '../api/types.gen.ts';
 import { raise } from '../app/lock.ts';
 import { LookRibbon } from '../app/Thumb.tsx';
@@ -249,9 +250,20 @@ export interface BarPanelProps {
   thumb: (id: string) => string | null;
   /** Each place's line in the list ("A group · 1,612 lights"). */
   placeLine: (id: string) => string;
+  /** What shows on each place now: its row's dots (a look's picture, or hatched when it is not wired yet). */
+  placeDots: (id: string) => { picture: ThumbOf | null; hatched: boolean };
   /** Each look's line in the list. */
   lookLine: (item: Item) => string;
   onPress: () => void;
+}
+
+/** A place's dots in the list: what shows there now, hatched when it is not wired yet, off when nothing is on it. */
+function PlaceDots({ shows }: { shows: { picture: ThumbOf | null; hatched: boolean } }) {
+  return (
+    <span className={styles.pic} data-dots={shows.hatched ? 'hatched' : shows.picture ? 'lit' : 'off'}>
+      {shows.hatched ? <span className={styles.hatch} /> : <LookRibbon of={shows.picture} width={48} height={30} round={false} off={!shows.picture} />}
+    </span>
+  );
 }
 
 function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
@@ -269,7 +281,7 @@ function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
 }
 
 /** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
-export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, lookLine, onPress }: BarPanelProps) {
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
   const r = model.result;
   const reading: Reading | null = 'reading' in r ? r.reading : null;
   const list = model.list;
@@ -293,10 +305,12 @@ export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, not
         requestAnimationFrame(() => input?.setSelectionRange(w.caret, w.caret));
       }}
     >
-      {item.kind !== 'place' && (
+      {item.kind !== 'place' ? (
         <span className={styles.pic}>
           <LookRibbon of={thumb(item.id) ? { url: thumb(item.id) as string } : null} width={48} height={30} round={false} />
         </span>
+      ) : (
+        <PlaceDots shows={placeDots(item.id)} />
       )}
       <span className={styles.words}>
         <span className={cx(text.m, styles.name)}>{item.name}</span>

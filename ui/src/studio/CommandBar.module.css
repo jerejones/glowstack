@@ -201,6 +201,16 @@
   display: flex;
 }
 
+/* A place not wired yet: hatched, as the stack draws it. */
+.hatch {
+  width: 48px;
+  height: 30px;
+  border-radius: var(--radius-10);
+  background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
 .words {
   min-width: 0;
   display: flex;
