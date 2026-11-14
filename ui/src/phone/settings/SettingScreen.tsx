@@ -20,7 +20,7 @@
 // Changes go to the house as they are made (useLookEdit).
 
 import { DARK } from '../../kit/ledColor.ts';
-import { HeldValue, type Phase } from '../../kit/useHeldValue.ts';
+import { SettingValue, type Phase } from '../../kit/useSetting.ts';
 import { useState } from 'react';
 import { navigate } from '../../app/router.ts';
 import { settingTitle } from '../../app/routes.ts';
@@ -86,9 +86,9 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
   switch (row.kind) {
     case 'color': {
       body = (
-        <HeldValue server={v.kind === 'text' ? v.value : DARK} send={set}>
-          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
-        </HeldValue>
+        <SettingValue server={v.kind === 'text' ? v.value : DARK} send={set}>
+          {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
+        </SettingValue>
       );
       break;
     }
@@ -101,26 +101,25 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
       const write = (b: typeof bands) => (widths && r ? writeBands(b, perMeter, r.form) : b.map((x) => x.color));
       if (bandAt !== null && bands[bandAt]) {
         body = (
-          <HeldValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
-            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} onChange={h.move} onChangeEnd={h.end} onChangeCancel={h.cancel} {...common} />}
-          </HeldValue>
+          <SettingValue server={bands[bandAt].color} send={(c: string, phase: Phase) => set(write(setColor(bands, bandAt, c)), phase)}>
+            {(h) => <ColorEditor value={h.value} strip={<Ribbon colors={[onScreenColor(h.value)]} height={30} fill />} setting={h} {...common} />}
+          </SettingValue>
         );
         break;
       }
       body = (
-        <HeldValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
+        <SettingValue server={bands} send={(b: typeof bands, phase: Phase) => set(write(b), phase)}>
           {(h) => (
             <Bands
               bands={h.value}
               widths={widths}
               perMeter={perMeter}
-              onChange={(b, end) => (end ? h.end(b) : h.move(b))}
-              onChangeCancel={h.cancel}
+              setting={h}
               onRecolor={(i) => navigate(at.setting(name, i))}
               {...common}
             />
           )}
-        </HeldValue>
+        </SettingValue>
       );
       break;
     }
@@ -162,18 +161,17 @@ function SettingBody({ d, subject, name, band }: { d: LookScreen | TryScreen; su
       const prefix = row.key.slice(0, -'see-through'.length);
       body =
         v.kind === 'seeThrough' ? (
-          <HeldValue server={{ blend: v.blend, opacity: v.opacity }} send={(w: { blend: string; opacity: number }, phase: Phase) => d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
+          <SettingValue server={{ blend: v.blend, opacity: v.opacity }} send={(w: { blend: string; opacity: number }, phase: Phase) => d.set({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }, phase)}>
             {(h) => (
               <SeeThrough
                 blend={h.value.blend}
                 opacity={h.value.opacity}
                 reading={d.reading(prefix)}
-                onChange={(w, end) => (end ? h.end(w) : h.move(w))}
-                onChangeCancel={h.cancel}
+                setting={h}
                 {...common}
               />
             )}
-          </HeldValue>
+          </SettingValue>
         ) : null;
       break;
     }

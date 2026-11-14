@@ -22,7 +22,7 @@
 // anywhere on the screen.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useHeldValue } from '../kit/useHeldValue.ts';
+import { useSetting } from '../kit/useSetting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { useTopic } from '../api/useTopic.ts';
 import { restColors } from '../api/thumbs.ts';
@@ -32,10 +32,10 @@ import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { useSprite } from '../app/Thumb.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
-import { Guarded, useGated, type Report } from '../kit/control.tsx';
+import { Guarded, useGated } from '../kit/control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
-import { axisOf, brightnessAt, problemLine, mainRate, rateAt, rateLine, rateValue, rateWords, stepRate, writeRateValue, type MainRate } from './eyesup.ts';
+import { eyesAdapter, problemLine, mainRate, rateLine, rateValue, rateWords, stepRate, writeRateValue } from './eyesup.ts';
 import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
@@ -95,20 +95,6 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
   );
 }
 
-/** What a drag began with: where, and the values then. */
-interface Grip {
-  pointer: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  bright: number;
-  rate: number | null;
-  axis: 'x' | 'y' | null;
-  /** The kit guard's report for this gesture, taken when it began (F6.12): it acts only while that gesture's permit holds. */
-  report: Report;
-}
-
 function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: boolean }) {
   // The whole surface is one control through the kit's guard: a gesture's right to act is decided when it
   // starts, and none acts while the surface is inert (the link not live), the one predicate for it.
@@ -118,15 +104,15 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
   const practice = useTopic('server')?.practice ?? false;
   const sprite = useSprite(thumbFor(look, library?.looks));
   const rate = d.site ? mainRate(look.main, d.schema) : null;
-  // What each shows, and what each sends: the gesture's one owner (kit/gesture.ts, through useHeldValue) shows
-  // the server's value except during its own gesture, sends its steps (a rate that goes only on release, its
-  // end alone), and retires what waits when the gesture is abandoned by any route: the link lost, the window
-  // blurred, the screen left, or Undo's question open (inert).
-  const hb = useHeldValue(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
+  // What each shows, and what each sends (kit/setting.ts): the server's value except during a press's own
+  // values, its steps sent (a rate that goes only on release, its end alone), and what waits retired when the
+  // press ends by any route (press.ts): the link lost, the window blurred, the screen left, or Undo's
+  // question open (inert).
+  const hb = useSetting(Math.round(Number(d.values.brightness ?? look.brightness) * 100), {
     send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
     inert: asking,
   });
-  const hr = useHeldValue<number | null>(rate ? rateValue(rate, d.values, d.schema) : null, {
+  const hr = useSetting<number | null>(rate ? rateValue(rate, d.values, d.schema) : null, {
     send: (x, end) => {
       if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
     },
@@ -135,91 +121,37 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
   });
   const bright = hb.value;
   const rateNow = hr.value;
-  const grip = useRef<Grip | null>(null);
   // A press that became a drag is a drag: the button it began on does not also step.
   const dragged = useRef(false);
   const shownRate = rateNow;
 
-  const setBright = (pct: number, end: boolean) => (end ? hb.end(pct) : hb.move(pct));
-  const setRate = (_r: MainRate, x: number, end: boolean) => (end ? hr.end(x) : hr.move(x));
-
   const live = !gate.inert;
-  // The link went while a finger was down: the drag ends, and nothing more is sent.
-  // Inert (the link lost, or a question open): a drag under way ends, nothing more is sent, and the
-  // values are the server's again.
-  useEffect(() => {
-    if (!live) grip.current = null;
-  }, [live]);
+  const latest = useRef({ bright, rate: rateNow, meta: rate });
+  latest.current = { bright, rate: rateNow, meta: rate };
 
-  /**
-   * The grip's pointer is the guard's from its pointerdown (decision 27's addendum; WP8 review 3, M1): asked
-   * on every event, one the guard no longer holds (the window blurred, the system cancelled it, the surface
-   * inert) is over, before its axis was decided as much as after: the grip is cleared and both values are
-   * cancelled, and nothing of that pointer is sent.
-   */
-  const over = () => {
-    const g = grip.current;
-    if (!g || gate.holds(g.pointer)) return;
-    grip.current = null;
-    hb.cancel();
-    hr.cancel();
-  };
-
-  const move = (e: PointerEvent<HTMLDivElement>, end: boolean) => {
-    over();
-    const g = grip.current;
-    if (!g || e.pointerId !== g.pointer) return; // none, or another pointer's: it takes nothing from this grip
-    const dx = e.clientX - g.x;
-    const dy = e.clientY - g.y;
-    if (!g.axis) {
-      g.axis = axisOf(dx, dy);
-      // Decided: the drag keeps the finger wherever it goes, and is no button's press.
-      if (g.axis) {
-        dragged.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }
-    }
-    if (g.axis === 'y') g.report(() => setBright(brightnessAt(g.bright, -dy / g.h), end))();
-    else if (g.axis === 'x' && rate && g.rate !== null) {
-      const r0 = g.rate;
-      g.report(() => setRate(rate, rateAt(rate, r0, dx / g.w), end))();
-    }
-    if (end) grip.current = null;
-  };
-
+  // The surface's press (press.ts, decision 29): claimed as it goes down, in the capture phase (an arrow
+  // button, React Aria's, stops its pointerdown from bubbling), anywhere on it, the arrows included: nothing
+  // needs aiming, and a press on an arrow that moves is a drag. It feeds both settings, and ends both
+  // however it ends; the surface has no move, up or cancel handler of its own.
   const surface = {
-    // In the capture phase: an arrow button (React Aria) stops its pointerdown from bubbling.
     onPointerDownCapture: (e: PointerEvent<HTMLDivElement>) => {
       // Only the surface's own: a dialog's touches reach it through React's tree from elsewhere in the page.
       if (!own(e)) return;
-      over();
-      // The same pointer down again: it lifted where the surface did not see, so that grip is over.
-      if (grip.current?.pointer === e.pointerId) {
-        grip.current = null;
-        hb.cancel();
-        hr.cancel();
-      }
-      if (!live || grip.current || e.button > 0 || !gate.holds(e.pointerId)) return;
-      // Anywhere, the arrows included: nothing needs aiming. A press on an arrow that moves is a drag.
       dragged.current = false;
-      const r = e.currentTarget.getBoundingClientRect();
-      grip.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, w: Math.max(1, r.width), h: Math.max(1, r.height), bright, rate: rateNow, axis: null, report: gate.take() };
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      if (live) move(e, false);
-    },
-    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
-      if (live) move(e, true);
-      else grip.current = null;
-    },
-    onPointerCancel: (e: PointerEvent<HTMLDivElement>) => {
-      // The system took the touch: the drag is abandoned, never committed (WP6 review 2, M1). The grip is
-      // cleared and both values are cancelled: nothing more is sent, and the house's values show.
-      const g = grip.current;
-      if (!g || e.pointerId !== g.pointer) return;
-      grip.current = null;
-      hb.cancel();
-      hr.cancel();
+      const el = e.currentTarget;
+      gate.claim(e, {
+        adapter: eyesAdapter,
+        ctx: {
+          start: () => {
+            const r = el.getBoundingClientRect();
+            return { w: r.width, h: r.height, ...latest.current };
+          },
+        },
+        settings: [hb, hr],
+        view: (v) => {
+          if (v === 'dragged') dragged.current = true;
+        },
+      });
     },
   };
 
@@ -229,8 +161,8 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
       dragged.current = false;
       return;
     }
-    if (what === 'up' || what === 'down') setBright(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))), true);
-    else if (rate && shownRate !== null) setRate(rate, stepRate(rate, shownRate, what === 'right' ? 1 : -1), true);
+    if (what === 'up' || what === 'down') hb.complete(Math.min(100, Math.max(0, bright + (what === 'up' ? 5 : -5))));
+    else if (rate && shownRate !== null) hr.complete(stepRate(rate, shownRate, what === 'right' ? 1 : -1));
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!own(e)) return;

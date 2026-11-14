@@ -25,13 +25,13 @@
 //     server's value at once.
 //
 // While the gesture is in progress the control shows its own value: that
-// is the gesture owner's (kit/gesture.ts), as for every control. Pure, so
+// is its setting's (kit/setting.ts), as for every control. Pure, so
 // node --test runs it (live.test.ts).
 
 import type { Outcome, Pressed } from './commands.ts';
 import type { PacedOptions } from './paced.ts';
 import { createSender } from './sender.ts';
-import type { Phase } from '../kit/gesture.ts';
+import type { Phase } from '../kit/setting.ts';
 
 export interface LiveOptions {
   /** Press a value, in an undo group. */

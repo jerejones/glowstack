@@ -26,15 +26,19 @@
 // repeats while held. Keys step on each press, and a held key repeats by
 // itself.
 //
-// A press and its hold are a gesture like any other (decision 27): besides
-// its own end, it stops on every ending the gesture's owner knows (WP6
-// review 3, R3-M3), and nothing more steps until a fresh press begins:
+// A pointer's press and its hold are a press like any other (press.ts,
+// decision 29): its timer is the press's, so besides its own end it stops
+// on every ending the owner knows (WP6 review 3, R3-M3), and nothing more
+// steps until a fresh press begins:
 //
-//   - the window blurred (heard while the press lasts, through the
-//     owner's watchEnds, at once);
-//   - the control disabled or inert: the link lost, Undo's question open,
-//     a limit reached (the button may never see its press end then);
+//   - the window blurred, the system cancelled the pointer, the link lost
+//     (the owner ends the press, and its timer, at once);
+//   - the control disabled or inert: Undo's question open, a limit reached
+//     (the button may never see its press end then);
 //   - the control gone (unmounted).
+//
+// A step of a press after its ending is refused by its permit (the guard
+// voids it on the blur and the cancel).
 //
 // Each tick is a completed step (decision 27, addendum, item 2): a whole
 // change the person held the button through and saw, as each repeat of a
@@ -78,27 +82,22 @@ export interface PressRepeat<P> {
 
 /**
  * createPressRepeat makes one button's press rule. step(permit) steps once
- * with the permit of its press; take() takes a new press's permit. ends(fn)
- * listens, while a press lasts, for the endings that come from outside the
- * button (the window blurred), calls fn on one, and returns the way to stop.
+ * with the permit of its press; take() takes a new press's permit. clock is
+ * the press's own (press.ts's timer, in the page): the endings that come
+ * from outside the button (the window blurred, the link lost, the button
+ * inert or gone) end the press, and its timer with it.
  */
-export function createPressRepeat<P>(step: (permit: P) => void, take: () => P, clock: RepeatClock, ends: (abandon: () => void) => () => void = () => () => {}): PressRepeat<P> {
+export function createPressRepeat<P>(step: (permit: P) => void, take: () => P, clock: RepeatClock): PressRepeat<P> {
   let timer: unknown = null;
   let stepped = false;
   let claimed = false;
   let held: P | null = null;
-  let unwatch: (() => void) | null = null;
-  const unlisten = () => {
-    unwatch?.();
-    unwatch = null;
-  };
   const go = () => {
     if (held !== null) step(held);
   };
   const stop = () => {
     if (timer !== null) clock.clearTimeout(timer);
     timer = null;
-    unlisten();
   };
   // Any ending but the press's own: no more steps, and the press's permit is void, so nothing of
   // it steps late (a tap's press after the blur); a fresh press begins again.
@@ -121,7 +120,6 @@ export function createPressRepeat<P>(step: (permit: P) => void, take: () => P, c
       claimed = false;
       stepped = false;
       held = take();
-      unwatch = ends(abandon);
       if (pointerType === 'keyboard' || pointerType === 'virtual') return; // keys step on press, and repeat by themselves
       if (pointerType === 'mouse') {
         stepped = true;

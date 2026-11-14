@@ -38,20 +38,12 @@
 // again: a new gesture is needed. There are no timers and no "is it
 // disabled now?" checks.
 //
-// **A pointer's gesture is the one owner of its candidate, from its
-// pointerdown** (decision 27's addendum; WP7 review 3 and WP8 review 3,
-// M1). A control's adapter (the range's grip, the pointer drag, the card's
-// swipe, Eyes up's surface) may keep a pointer's id, where it went down and
-// whether it has been recognized yet, but everything it reports goes
-// through the guard (useGated's report or take), which judges it against
-// this gesture on every report. So whatever ends the gesture ends the
-// candidate, before it was recognized as much as after: the window blurred
-// (every pointer gesture still pressed), the system cancelled that pointer,
-// the control inert or the link lost (draw), the control gone (it reports
-// nothing). Each voids the gesture's permit in the same task, for the rest
-// of its life: no move, lift or tap of that pointer reports anything, until
-// a new pointerdown starts a new gesture. listenTo is the one wiring of the
-// page's events to them (control.tsx), which the probes use too.
+// A pointer's candidate, its values and its endings are not the guard's:
+// they are the press's (press.ts, decision 29). The guard decides only
+// whether a gesture may act, and a press asks it once, when a control
+// claims it. A window blur, and a pointer's system cancel, void the permit
+// of every pointer gesture still pressed, for the rest of its life, so a
+// button's press or a click that lands after one does not act.
 
 /**
  * inert is the one test of whether a control may act now: disabled for a
@@ -119,13 +111,6 @@ export interface Gestures {
   seen(inert: boolean): Seen;
   /** draw notes a control's inertness each time it is drawn. */
   draw(c: Seen, inert: boolean): void;
-  /**
-   * holds says whether pointer id's gesture is c's candidate still alive: it went down on c with a permit,
-   * is still pressed (or is lifting: its lift is the event being handled), and nothing has ended it (a
-   * blur, a system cancel, c inert). An adapter asks it on every pointer event; a pointer it does not
-   * hold is not its own, or is over (it changes nothing).
-   */
-  holds(pointerId: number, c: Seen): boolean;
   /** permitted says whether g holds a permit on c now (it changes nothing). */
   permitted(g: Gesture | null, c: Seen): boolean;
   /** judge is permitted, and when it is, the refusals since the last accepted action are forgotten. */
@@ -242,10 +227,6 @@ export function createGestures(): Gestures {
       if (!inert && c.inert) c.since = started; // able again: only gestures from now on
       c.inert = inert;
     },
-    holds(pointerId, c) {
-      const g = pointers.get(pointerId);
-      return !!g && (pressed.has(g) || g === current) && permitted(g, c);
-    },
     permitted,
     judge,
     downOn(c, onUnavailablePart) {
@@ -296,10 +277,9 @@ export interface PageEvents {
 type Fields = Partial<{ pointerId: number; button: number; key: string; repeat: boolean; detail: number }>;
 
 /**
- * listenTo feeds a page's events to g: the one wiring (control.tsx, for the page; the probes, with plain
- * EventTargets). The window's blur is heard here, from the first pointerdown on, whatever any control
- * has recognized: it is what ends a pointer's gesture when nothing else does. textField says whether a
- * focusin's target is a text field. It returns the way to stop listening.
+ * listenTo feeds a page's events to g (control.tsx, for the page; gestures.test.ts, with plain
+ * EventTargets). textField says whether a focusin's target is a text field. It returns the way to stop
+ * listening.
  */
 export function listenTo(g: Gestures, { doc, win }: PageEvents, textField: (t: EventTarget | null) => boolean = () => false): () => void {
   const capture = { capture: true };

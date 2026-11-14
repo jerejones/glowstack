@@ -335,3 +335,8 @@
 .contents {
   display: contents;
 }
+
+/* A held step's own element: it claims the press as it goes down (press.ts), and takes no room. */
+.hold {
+  display: contents;
+}

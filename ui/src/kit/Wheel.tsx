@@ -23,8 +23,10 @@
 // with nothing on, and the thumb goes flat.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { usePointerDrag, type Point } from './usePointerDrag.ts';
-import { colorName, fromWheel, type RGB, type WheelPoint } from './ledColor.ts';
+import { usePointerDrag } from './usePointerDrag.ts';
+import type { Point } from './arbiter.ts';
+import type { Setting } from './setting.ts';
+import { colorName, fromWheel, type WheelPoint } from './ledColor.ts';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
@@ -33,12 +35,8 @@ import { cx } from '../styles/cx.ts';
 
 export interface WheelProps extends Gated {
   value: WheelPoint;
-  /** Every movement of a drag, and every key's step. */
-  onChange?: (p: WheelPoint, rgb: RGB) => void;
-  /** Once, when a drag ends or a key's step is made. */
-  onChangeEnd?: (p: WheelPoint, rgb: RGB) => void;
-  /** The drag was abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): a press's points, delivered by the press, and a key's step, a completed change. */
+  setting?: Setting<WheelPoint> | undefined;
   /** The drawn size in px; the phone's is 264. */
   size?: number;
   demo?: Demo | undefined;
@@ -62,8 +60,8 @@ export function pointAt(dx: number, dy: number): WheelPoint {
 const wrap = (h: number) => ((h % 360) + 360) % 360;
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264, demo, ...gate }: WheelProps) {
-  const { isDisabled, reason, report, holds, guard } = useGated(gate);
+export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps) {
+  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   const canvas = useRef<HTMLCanvasElement>(null);
   const disc = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -103,12 +101,6 @@ export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264
   const rgb = fromWheel(value);
   const name = colorName(rgb);
 
-  const set = (p: WheelPoint, end: boolean) => {
-    const c = fromWheel(p);
-    report(onChange)(p, c);
-    if (end) report(onChangeEnd)(p, c);
-  };
-
   const at = (p: Point): WheelPoint => {
     const box = disc.current!.getBoundingClientRect();
     const half = box.width / 2;
@@ -116,24 +108,19 @@ export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264
   };
   // The browser decides a touch (usePointerDrag): a finger that starts up or
   // down scrolls the sheet and changes nothing; a tap picks the color under
-  // it; a finger that starts sideways, or a mouse, drags the thumb.
+  // it; a finger that starts sideways, or a mouse, drags the thumb. What each
+  // gives the setting is the press's to carry out.
   const drag = usePointerDrag({
-    disabled: isDisabled,
-    holds,
-    onStart: (p) => {
-      setDragging(true);
-      set(at(p), false);
-    },
-    onMove: (p) => set(at(p), false),
-    onEnd: (p) => {
-      setDragging(false);
-      set(at(p), true);
-    },
-    onTap: (p) => set(at(p), true),
-    // Abandoned: nothing is committed; the gesture's owner drops what it held, in this task (decision 27).
-    onCancel: () => {
-      setDragging(false);
-      onChangeCancel?.();
+    claim,
+    touched,
+    settings: setting ? [setting] : [],
+    view: (v) => setDragging(v === 'dragging'),
+    ended: () => setDragging(false),
+    act: (a, p) => {
+      const v = at(p);
+      if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, { do: 'give', value: v, end: false }] };
+      if (a === 'move') return { effects: [{ do: 'give', value: v, end: false }] };
+      return { effects: [{ do: 'view', view: 'still' }, { do: 'give', value: v, end: true }] }; // the end of a drag, or a tap
     },
   });
 
@@ -169,7 +156,8 @@ export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264
     }
     if (!next) return;
     e.preventDefault();
-    set(next, true);
+    const step = next;
+    report(() => setting?.complete(step))();
   };
 
   // Where the thumb sits, from the center, as a fraction of the radius.
@@ -188,19 +176,6 @@ export function Wheel({ value, onChange, onChangeEnd, onChangeCancel, size = 264
           data-drag
           style={vars({ '--size': `${size}px`, '--x': tx, '--y': ty, '--c': cssColor(...rgb) })}
           onPointerDown={drag.onPointerDown}
-          onPointerMove={drag.onPointerMove}
-          onPointerUp={(e) => {
-            drag.onPointerUp(e);
-            setDragging(false);
-          }}
-          onLostPointerCapture={(e) => {
-            drag.onLostPointerCapture(e);
-            setDragging(false);
-          }}
-          onPointerCancel={(e) => {
-            drag.onPointerCancel(e);
-            setDragging(false);
-          }}
         >
           <canvas ref={canvas} className={styles.dots} aria-hidden="true" />
           <div

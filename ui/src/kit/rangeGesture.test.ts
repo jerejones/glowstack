@@ -113,3 +113,25 @@ test('another pointer\'s events are not this gesture\'s', () => {
 test('a key\'s step (the input\'s change event) is a whole change: one end with its value', () => {
   assert.deepEqual(run([{ type: 'key', value: 79 }]).effects, [{ do: 'end', value: 79 }]);
 });
+
+// The rule as the press's adapter (rangeAdapter, decision 29): its next state and its effects, directly.
+import { rangeAdapter } from './rangeGesture.ts';
+
+test("the adapter: a mouse press gives the value under it at once and drags; its lift ends it", () => {
+  const ctx = { at: (x: number) => x };
+  const [s, fx] = rangeAdapter.down({ x: 30, y: 0, kind: 'mouse', button: 0 }, ctx)!;
+  assert.deepEqual(fx, [{ do: 'focus' }, { do: 'capture' }, { do: 'prevent' }, { do: 'view', view: { dragging: true } }, { do: 'give', value: 30, end: false }]);
+  const [m, mfx] = rangeAdapter.on(s, { type: 'move', x: 70, y: 0 }, ctx);
+  assert.deepEqual(mfx, [{ do: 'give', value: 70, end: false }]);
+  assert.deepEqual(rangeAdapter.on(m, { type: 'up', x: 70, y: 0, inside: true }, ctx)[1], [{ do: 'view', view: { dragging: false } }, { do: 'give', value: 70, end: true }]);
+  assert.equal(rangeAdapter.down({ x: 30, y: 0, kind: 'mouse', button: 2 }, ctx), null, 'a right button is no gesture');
+});
+
+test('the adapter: a touch gives nothing until the browser has decided; a tap gives the value where it lifts, and ends it', () => {
+  const ctx = { at: (x: number) => x };
+  let [s, fx] = rangeAdapter.down({ x: 30, y: 0, kind: 'touch', button: 0 }, ctx)!;
+  assert.deepEqual(fx, []);
+  [s, fx] = rangeAdapter.on(s, { type: 'move', x: 60, y: 0 }, ctx);
+  assert.deepEqual(fx, [], 'undecided');
+  assert.deepEqual(rangeAdapter.on(s, { type: 'up', x: 42, y: 0, inside: true }, ctx)[1], [{ do: 'focus' }, { do: 'give', value: 42, end: false }, { do: 'give', value: 42, end: true }]);
+});

@@ -8,8 +8,8 @@
 // closes, it shows the server's value again at once. So no local value
 // outlives its gesture, a cancelled or refused gesture snaps back, and a
 // change from elsewhere always shows unless a gesture is in progress on
-// that very control. Pure, so node --test runs it; useHeldValue.ts is the
-// hook every setting control takes its value from.
+// that very control. Pure, so node --test runs it; setting.ts holds it for
+// every setting a control feeds.
 
 export interface Held<T> {
   /** The value the gesture in progress has reached; meaningful only while active. */

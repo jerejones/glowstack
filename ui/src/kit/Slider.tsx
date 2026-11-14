@@ -16,16 +16,18 @@
 // phone); its focus ring goes around the whole slider as painted, track
 // and thumb together, 3 px out, never around the row (F6.5).
 //
-// Reporting: onChange runs on every movement, cheaply, with the new
-// number; onChangeEnd once when a drag ends or a key's step does. The
-// slider holds no value of its own: the screen passes `value` back. What a
-// screen sends while a slider moves real lights (one command in flight, at
-// most 30 a second, the last value on release) is F6.5's.
+// Its values go to the setting the screen gives it (`setting`, setting.ts):
+// a press's steps and end, delivered by the press (press.ts), and a key's
+// step as a completed change. The slider holds no value of its own: the
+// screen passes `value` back. What a screen sends while a slider moves
+// real lights (one command in flight, at most 30 a second, the last value
+// on release) is the one sender's (api/sender.ts).
 
 import { useId, type ReactNode } from 'react';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { filled } from './range.ts';
 import { useRangeInput } from './rangeInput.ts';
+import type { Setting } from './setting.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Slider.module.css';
 import { cx } from '../styles/cx.ts';
@@ -35,10 +37,8 @@ export interface RangeProps extends Gated {
   min?: number;
   max?: number;
   step?: number;
-  onChange?: (value: number) => void;
-  onChangeEnd?: (value: number) => void;
-  /** A system gesture took the drag: nothing it reached is committed (rangeInput.ts). */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): a press's values, and a key's step. */
+  setting?: Setting<number> | undefined;
   demo?: Demo | undefined;
 }
 
@@ -57,10 +57,10 @@ export interface SliderProps extends RangeProps {
   aside?: ReactNode;
 }
 
-export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, onChange, onChangeEnd, onChangeCancel, demo, ...gate }: SliderProps) {
-  const { isDisabled, reason, report, holds, guard } = useGated(gate);
+export function Slider({ label, valueText, spoken, value, min = 0, max = 100, step = 1, signed = false, ends, aside, setting, demo, ...gate }: SliderProps) {
+  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   const id = useId();
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, holds, disabled: isDisabled, onChange, onChangeEnd, onChangeCancel });
+  const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
   const fill = filled(value, min, max, signed);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -89,7 +89,7 @@ export function Slider({ label, valueText, spoken, value, min = 0, max = 100, st
             aria-valuetext={spoken ?? valueText}
             data-track="slider"
             style={vars({ '--lo': fill.lo, '--hi': fill.hi, '--zero': fill.zero })}
-            onChange={(e) => report(onChange)(Number(e.currentTarget.value))}
+            onChange={(e) => onInput(Number(e.currentTarget.value))}
             {...defined({ 'aria-describedby': describedBy })}
             {...(dragging ? { 'data-dragging': '' } : {})}
             {...demoAttrs(demo)}

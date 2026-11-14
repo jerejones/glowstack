@@ -18,11 +18,14 @@
 // own data-hovered, data-pressed and data-focus-visible. Screens never pass
 // it.
 
-import { createContext, useCallback, useContext, useId, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useLights } from '../app/LightsGate.tsx';
 import styles from './control.module.css';
 import { cx } from '../styles/cx.ts';
 import { createGestures, inert, listenTo, reasonOff, type Seen } from './gestures.ts';
+import { createPresses, type ClaimSpec, type Presses } from './press.ts';
+import { store } from '../api/store.ts';
+import { linkReader } from '../api/connection.ts';
 
 /** A state /kit draws on purpose. */
 export type Demo = 'hover' | 'pressed' | 'focus';
@@ -40,12 +43,6 @@ export interface Gated {
   /** Shown but not changeable: inert. */
   readOnly?: boolean | undefined;
 }
-
-/**
- * Holds says whether a pointer is this control's candidate, still alive (gestures.ts's holds): the one
- * question every adapter that keeps a pointer asks on each of its events (decision 27's addendum).
- */
-export type Holds = (pointerId: number) => boolean;
 
 /** A function that wraps a control's callback so it reports only with a live permit (useGated). */
 export type Report = <A extends unknown[]>(fn: ((...a: A) => void) | undefined) => (...a: A) => void;
@@ -94,23 +91,36 @@ function looksUnavailable(e: Element): boolean {
 
 const gestures = createGestures();
 let listening = false;
+/** The page's one owner of every pointer (press.ts, decision 29): made with the guard, before any control takes input. */
+let presses: Presses | null = null;
 
 function listen() {
   if (listening || typeof document === 'undefined') return;
   listening = true;
-  // The window's blur included: it voids every pointer gesture still pressed, recognized or not (gestures.ts).
   listenTo(gestures, { doc: document, win: window }, (t) => t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range'));
+  const owner = createPresses({ doc: document, win: window });
+  presses = owner;
+  // The link lost ends every press and every value held, at the store's change, before anything is drawn.
+  const link = linkReader(store);
+  let open = link().kind === 'open';
+  store.subscribe(() => {
+    const now = link().kind === 'open';
+    if (open && !now) owner.abandonAll();
+    open = now;
+  });
 }
+
+/** What a control claims a press with (press.ts's ClaimSpec): the element defaults to the one the pointer went down on. */
+export type Claim = <S, C>(e: { pointerId: number; currentTarget: EventTarget | null; preventDefault(): void }, spec: ClaimSpec<S, C>) => boolean;
 
 /**
  * useGated says whether a control is disabled now and the reason to show,
- * and gives the control its guard (F6 reviews 2 to 7). The guard's pointer
- * gesture is the one owner of a pointer's candidate, from its pointerdown
- * (gestures.ts): `holds(id)` says whether it is still this control's and
- * alive; a blur, a system cancel or the control inert ends it in the same
- * task, before or after the adapter has recognized anything. Whether a
- * gesture may act is decided when it starts, for that gesture only, and
- * never revised upward (gestures.ts).
+ * and gives the control its guard (F6 reviews 2 to 7). Whether a gesture
+ * may act is decided when it starts, for that gesture only, and never
+ * revised upward (gestures.ts). A pointer's gesture is a press (press.ts,
+ * decision 29): `claim` takes it, with this control's permit, for the
+ * control's adapter and the settings it feeds; the press ends when the
+ * control goes inert or away.
  *
  * - `report(fn)` is the one way a control reports a change (onChange,
  *   onChangeEnd, onPress, onAction, onApply). It calls fn only if the
@@ -129,7 +139,21 @@ function listen() {
  * A control inside that stays usable while this one is inert (a typed
  * number's Cancel) is marked `data-stays-live`, and its clicks are its own.
  */
-export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): { isDisabled: boolean; inert: boolean; reason: string | null; why: string | null; report: Report; take: () => Report; holds: Holds; guard: GuardProps } {
+export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): {
+  isDisabled: boolean;
+  inert: boolean;
+  reason: string | null;
+  why: string | null;
+  report: Report;
+  take: () => Report;
+  /** Claim the press of this pointerdown for an adapter and the settings it feeds (press.ts): it needs this control's permit. */
+  claim: Claim;
+  /** A touchmove on the control's element: delivered to its live press. */
+  touched: () => void;
+  /** A timer of the control's live press, stopped when it ends (a held stepper's): its stop, or null. */
+  timer: (fn: () => void, ms: number) => (() => void) | null;
+  guard: GuardProps;
+} {
   listen();
   const lights = useLights();
   const why = reasonOff(disabled, changesLights, lights);
@@ -164,7 +188,18 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const report = useCallback<Report>((fn) => (...a) => {
     if (gestures.judge(gestures.current, seen.current as Seen)) fn?.(...a);
   }, []);
-  const holds = useCallback<Holds>((pointerId) => gestures.holds(pointerId, seen.current as Seen), []);
+  // The control's press ends when the control goes inert or away. Seen at commit: a prop that makes it
+  // inert (disabled, busy, a question open) is a render's, and the press ends before the control can be used again.
+  useLayoutEffect(() => {
+    if (off) presses?.abandonOn(seen.current as Seen);
+  }, [off]);
+  useLayoutEffect(() => () => presses?.abandonOn(seen.current as Seen), []);
+  const claim = useCallback<Claim>(
+    (e, spec) => !!presses && presses.claim(e.pointerId, seen.current as Seen, gestures.permitted(gestures.current, seen.current as Seen), { ...spec, el: spec.el ?? (e.currentTarget as Element | null) }, e),
+    [],
+  );
+  const touched = useCallback(() => presses?.touchmove(seen.current as Seen), []);
+  const timer = useCallback((fn: () => void, ms: number) => presses?.timer(seen.current as Seen, fn, ms) ?? null, []);
   const take = useCallback((): Report => {
     const g = gestures.current;
     return (fn) => (...a) => {
@@ -178,7 +213,9 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
     why,
     report,
     take,
-    holds,
+    claim,
+    touched,
+    timer,
     guard: { ...guard, ...(changesLights ? { 'data-gated': '' as const } : {}), ...(off ? { 'data-inert': '' as const } : {}) },
   };
 }

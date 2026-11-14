@@ -32,7 +32,7 @@ import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { useHeldValue } from '../kit/useHeldValue.ts';
+import { useSetting } from '../kit/useSetting.ts';
 import { useSprite } from '../app/Thumb.tsx';
 import { restColors } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
@@ -240,7 +240,7 @@ function Conflict({ id }: { id: string }) {
 /**
  * Brightness, the largest control, and the power limit's line under it
  * when the supply holds the look back. It shows the server's value except
- * during its own gesture (useHeldValue, WP5.11), and sends as every
+ * during its own gesture (useSetting, WP5.11), and sends as every
  * setting here does (useLookEdit: paced, the end at once, in the visit's
  * step).
  */
@@ -250,9 +250,9 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
   const sprite = useSprite(thumbFor(look, library?.looks));
   const mine = power?.looks?.find((p) => p.id === look.id);
   const now = Number(d.values.brightness ?? look.brightness);
-  // The gesture's one owner (kit/gesture.ts through useHeldValue) sends its steps and its end, and retires what
+  // Its setting (kit/useSetting.ts), fed by the press the strip claims (kit/press.ts), sends its steps and its end, and retires what
   // waits when it is abandoned by any route (a lost link, a blur, leaving), as every setting's row does.
-  const h = useHeldValue(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
+  const h = useSetting(Math.round((Number.isFinite(now) ? now : look.brightness) * 100), { send: (n: number, end) => d.set({ brightness: n / 100 }, end) });
   const error = d.errors.brightness;
   return (
     <section className={styles.section} aria-label={WORDS.brightnessOf(look.name)}>
@@ -265,9 +265,7 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         limited={Boolean(mine?.held)}
         shows={mine?.held ? `the house shows ${Math.round(mine.delivered * 100)}%` : undefined}
         changesLights
-        onChange={h.move}
-        onChangeEnd={(v) => h.end(v)}
-        onChangeCancel={h.cancel}
+        setting={h}
         aside={
           <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}

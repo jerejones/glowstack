@@ -18,7 +18,7 @@ import type { Outcome } from '../../api/commands.ts';
 import { pressAct } from '../../api/client.ts';
 import { createSender, type Sender, type Values } from '../../api/sender.ts';
 import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
-import type { Phase } from '../../kit/gesture.ts';
+import type { Phase } from '../../kit/setting.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
 import { lockedFor } from '../lock.ts';
 import { forget, useShownTryOn } from '../putting.ts';

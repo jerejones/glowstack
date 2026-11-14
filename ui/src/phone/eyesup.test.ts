@@ -99,3 +99,26 @@ test('the large line says what did not take: brightness first, then the rate; no
   assert.equal(problemLine({ color: 'Refused.' }, 'speed'), null);
   assert.equal(problemLine({ speed: 'Refused.' }, null), null);
 });
+
+// The surface as the press's adapter (eyesAdapter, decision 29): its next state and its effects, directly. Its
+// endings (a blur, a cancel, the question opening) are the owner's table (kit/press.test.ts).
+import { eyesAdapter } from './eyesup.ts';
+
+test('the adapter: nothing until the drag has gone far enough to say its axis; then captured, marked a drag, and each value to its setting', () => {
+  const meta = mainRate(['speed'], CHASE)!;
+  const ctx = { start: () => ({ w: 400, h: 800, bright: 50, rate: 1, meta }) };
+  let [s, fx] = eyesAdapter.down({ x: 200, y: 400, kind: 'touch', button: 0 }, ctx)!;
+  assert.deepEqual(fx, []);
+  [s, fx] = eyesAdapter.on(s, { type: 'move', x: 200, y: 395 }, ctx);
+  assert.deepEqual(fx, [], 'under 10 px: no axis yet, no value');
+  [s, fx] = eyesAdapter.on(s, { type: 'move', x: 200, y: 320 }, ctx);
+  assert.deepEqual(fx, [{ do: 'capture' }, { do: 'view', view: 'dragged' }, { do: 'give', to: 0, value: 60, end: false }], 'up 80 of 800: brightness 50 → 60');
+  [s, fx] = eyesAdapter.on(s, { type: 'move', x: 300, y: 320 }, ctx);
+  assert.deepEqual(fx, [{ do: 'give', to: 0, value: 60, end: false }], 'the axis is kept');
+  assert.deepEqual(eyesAdapter.on(s, { type: 'up', x: 300, y: 240, inside: true }, ctx)[1], [{ do: 'give', to: 0, value: 70, end: true }]);
+  // Sideways: the speed, its setting 1.
+  let [x] = eyesAdapter.down({ x: 200, y: 400, kind: 'touch', button: 0 }, ctx)!;
+  [x, fx] = eyesAdapter.on(x, { type: 'move', x: 240, y: 400 }, ctx);
+  assert.deepEqual(fx.map((f) => (f.do === 'give' ? f.to : f.do)), ['capture', 'view', 1]);
+  assert.equal(eyesAdapter.down({ x: 0, y: 0, kind: 'mouse', button: 2 }, ctx), null, 'a right button is no drag');
+});

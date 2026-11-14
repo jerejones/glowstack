@@ -23,14 +23,15 @@
 //     in flight. An end the person let go of still goes; a command already
 //     fired is not undone; abandoning sends nothing.
 //
-// The boundary. A control reports its move, end and cancel only to the
-// gesture's owner (kit/gesture.ts, through kit/useHeldValue.ts), and the
-// owner gives this sender a step (false), the end (true) or 'cancel'. Every
-// ending but a release reaches it as 'cancel' in the same task as the
-// event: a system cancel (pointercancel, a range's or a drag's cancel), the
-// link lost or the control inert (Undo's question open), the window
-// blurred, the control gone. Only a pointer's release waits a turn, so the
-// control's own end handler runs first. A screen going calls leave().
+// The boundary. A control's values reach this sender only through its
+// setting (kit/setting.ts), which a press the control claims feeds
+// (kit/press.ts, decision 29): a step (false), the end (true) or 'cancel'.
+// Every ending but a release reaches it as 'cancel' in the same task as the
+// event, by the press's one ending: a system cancel (pointercancel, a
+// range's or a drag's abandonment), the link lost or the control inert
+// (Undo's question open), the window blurred, the control gone, the same
+// pointer down again. A pointer's release gives the adapter its last word
+// first, in the same listener. A screen going calls leave().
 // Tonight's swipe is such a gesture, release-only (phone/Tonight.tsx). The
 // source check (tools/senders.ts) holds the boundary: the transport is
 // called by its own name, nothing under src/ sends a command from a gesture
@@ -93,7 +94,7 @@
 
 import { paced, type Paced, type PacedOptions } from './paced.ts';
 import { newest, type Newest, type Outcome, type Pressed } from './commands.ts';
-import type { Phase } from '../kit/gesture.ts';
+import type { Phase } from '../kit/setting.ts';
 
 export type Values = Record<string, unknown>;
 

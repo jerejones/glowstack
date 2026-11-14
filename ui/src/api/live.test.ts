@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLive } from './live.ts';
 import type { Outcome, Pressed } from './commands.ts';
-import { createGesture } from '../kit/gesture.ts';
+import { createSetting, FEED, type Binding, type SettingOptions } from '../kit/setting.ts';
 
 /** A fake server: each fired press waits until answered by hand. The pacing clock stands still unless moved. */
 function rig() {
@@ -47,8 +47,8 @@ function rig() {
       cancel: (h) => void timers.splice(timers.indexOf(h as (typeof timers)[number]), 1),
     },
   });
-  // The control's gesture, as useLive gives it: steps and the end through the owner, which sends to live.
-  const g = createGesture<number>(() => ({ send: live.send }));
+  // The control's setting, as useLive gives it: a press's steps and its end, which send to live.
+  const g = held(() => ({ send: live.send }));
   const settle = () => new Promise((r) => setTimeout(r, 0));
   const done = async (i: number, at: number) => {
     sent[i]!.answer({ kind: 'done', reply: { v: at, text: '', ids: [], undo: null } as never });
@@ -62,6 +62,40 @@ function rig() {
     }
   };
   return { live, g, sent, done, settle, advance, setV: (x: number) => (v = x) };
+}
+
+/**
+ * held is a setting (kit/setting.ts) as a press's control feeds it: each press binds it anew; its steps,
+ * its end (which ends that press), its abandonment; an end with no press under way is a completed change
+ * (a key's step).
+ */
+function held(opts: () => SettingOptions<number>) {
+  const s = createSetting<number>(opts);
+  let b: Binding<number> | null = null;
+  let gen = 0;
+  const bound = () => (b ??= s[FEED].bind(++gen)!);
+  return {
+    get active() {
+      return s.active;
+    },
+    shown: (v: number) => s.shown(v),
+    move: (v: number) => bound().give(v, false),
+    end: (v: number) => {
+      if (!b) return s.complete(v);
+      b.give(v, true);
+      b.lapse('release');
+      b = null;
+    },
+    cancel: () => {
+      b?.lapse('abandon');
+      b = null;
+    },
+    lapse: () => {
+      b?.lapse('abandon');
+      b = null;
+    },
+    down: () => {},
+  };
 }
 
 test('a drag sends one value at a time, the newest waiting, all in one group', async () => {

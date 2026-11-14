@@ -13,12 +13,12 @@
 //     abandoned gestures and leaving are the sender's, tested there.
 //   - It holds no copy of the house's values: `values` is the house's. A
 //     control shows its own gesture's value only while that gesture is in
-//     progress (kit/gesture.ts). A refused or unconfirmed change leaves a
+//     progress (kit/setting.ts). A refused or unconfirmed change leaves a
 //     line saying why at the control that made it.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Outcome } from '../../api/commands.ts';
-import type { Phase } from '../../kit/gesture.ts';
+import type { Phase } from '../../kit/setting.ts';
 import { visitGroup } from './visit.ts';
 import { press } from '../../api/client.ts';
 import type { HouseLook } from '../../api/types.gen.ts';

@@ -29,7 +29,10 @@
 // without the stepper or the handles, each color drawn the same width.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { usePointerDrag, type Point } from './usePointerDrag.ts';
+import { usePointerDrag } from './usePointerDrag.ts';
+import type { Point } from './arbiter.ts';
+import type { Effect } from './press.ts';
+import type { Setting } from './setting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
 import { Icon } from './Icon.tsx';
@@ -75,15 +78,18 @@ interface StripProps extends Gated {
   onChoose?: (i: number) => void;
   /** A tap on the band already chosen. */
   onOpen?: (i: number) => void;
-  /** Every movement of a handle or a drag; `end` once when it is let go. */
-  onChange?: (bands: Band[], chosen: number, end: boolean) => void;
-  /** A drag abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): the bands as a press on a handle or the chosen band moves them; a key's step, a completed change. */
+  setting?: Setting<Band[]> | undefined;
+  /** The chosen band's place after a move. */
+  onMoved?: (at: number) => void;
   demo?: Demo | undefined;
 }
 
-export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onChange, onChangeCancel, demo, ...gate }: StripProps) {
-  const { isDisabled, reason, report, holds, guard } = useGated(gate);
+export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, setting, onMoved, demo, ...gate }: StripProps) {
+  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
+  // What a press reads when it acts: the bands and the chosen band as drawn now.
+  const now = useRef({ bands, chosen });
+  now.current = { bands, chosen };
   const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
   const sum = widths ? total(bands) : n;
@@ -108,43 +114,43 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
   };
   const c = chosen !== null && !isDisabled ? chosen : null;
 
-  // A gesture's start: the bands as they were, where the pointer began, the band it moves.
-  const start = useRef<{ bands: Band[]; x: number; i: number; moved?: boolean } | null>(null);
+  // A gesture's start (the bands as they were, where the pointer began, the band it moves) is kept in its
+  // press (press.ts), not here: a new press starts from its own.
+  type Start = { bands: Band[]; x: number; i: number; moved?: boolean };
+  const settings = setting ? [setting] : [];
+  const drawn = (v: unknown) => {
+    const w = v as { tap?: number; moved?: number };
+    if (w.moved !== undefined) report(onMoved)(w.moved);
+    if (w.tap !== undefined) {
+      const i = w.tap;
+      if (i === now.current.chosen) report(onOpen)(i);
+      else report(onChoose)(i);
+    }
+  };
 
   // The bands: a tap chooses a band, or opens the color of the one chosen;
   // a sideways drag of the chosen band moves it past its neighbors. A
   // finger that starts up or down scrolls (usePointerDrag).
-  const strip = usePointerDrag({
-    disabled: isDisabled,
-    holds,
-    onTap: (p) => {
-      const i = bandAt(p.x);
-      if (i === chosen) report(onOpen)(i);
-      else report(onChoose)(i);
-    },
-    onStart: (_p, from) => {
-      // From where the pointer went down, so the click's slack is not lost from the drag.
-      const i = bandAt(from.x);
-      start.current = i === chosen ? { bands: [...bands], x: from.x, i, moved: false } : null;
-    },
-    onMove: (p) => {
-      const d = start.current;
-      if (!d) return;
+  const strip = usePointerDrag<Start>({
+    claim,
+    touched,
+    settings,
+    view: drawn,
+    act: (a, p, from, d) => {
+      if (a === 'tap') return { effects: [{ do: 'view', view: { tap: bandAt(p.x) } }] };
+      if (a === 'start') {
+        // From where the pointer went down, so the click's slack is not lost from the drag.
+        const i = bandAt(from.x);
+        return { effects: [], data: i === now.current.chosen ? { bands: [...now.current.bands], x: from.x, i, moved: false } : undefined };
+      }
+      if (!d) return { effects: [] };
       const [b, at] = placed(d, p.x);
-      if (at === d.i && !d.moved) return; // not past a neighbor yet: no new order
-      d.moved = true;
-      report(onChange)(b, at, false);
-    },
-    onEnd: (p) => {
-      const d = start.current;
-      start.current = null;
-      if (!d || !d.moved) return; // it never left its place: nothing to write
-      report(onChange)(...placed(d, p.x), true);
-    },
-    // Abandoned: nothing is written; the gesture's owner drops what it held, in this task (decision 27).
-    onCancel: () => {
-      start.current = null;
-      onChangeCancel?.();
+      if (a === 'move') {
+        if (at === d.i && !d.moved) return { effects: [] }; // not past a neighbor yet: no new order
+        return { effects: [{ do: 'view', view: { moved: at } }, { do: 'give', value: b, end: false }], data: { ...d, moved: true } };
+      }
+      if (!d.moved) return { effects: [] }; // it never left its place: nothing to write
+      return { effects: [{ do: 'view', view: { moved: at } }, { do: 'give', value: b, end: true }] };
     },
   });
   /**
@@ -170,27 +176,22 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
 
   // A handle moves the edge on its side of the chosen band, by whole lights.
   const handle = (side: 'left' | 'right') => ({
-    disabled: isDisabled,
-    holds,
-    onStart: (_p: Point, from: Point) => {
-      start.current = chosen === null ? null : { bands: [...bands], x: from.x, i: chosen };
-    },
-    onMove: (p: Point) => {
-      const d = start.current;
-      if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, false);
-    },
-    onEnd: (p: Point) => {
-      const d = start.current;
-      start.current = null;
-      if (d) report(onChange)(moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight())), d.i, true);
-    },
-    onCancel: () => {
-      start.current = null;
-      onChangeCancel?.();
+    claim,
+    touched,
+    settings,
+    view: drawn,
+    act: (a: 'start' | 'move' | 'end' | 'tap', p: Point, from: Point, d: Start | undefined): { effects: Effect[]; data?: Start | undefined } => {
+      if (a === 'start') {
+        const c = now.current.chosen;
+        return { effects: [], data: c === null ? undefined : { bands: [...now.current.bands], x: from.x, i: c } };
+      }
+      if (!d || a === 'tap') return { effects: [] };
+      const b = moveEdge(d.bands, d.i, side, Math.round((p.x - d.x) / perLight()));
+      return { effects: [{ do: 'view', view: { moved: d.i } }, { do: 'give', value: b, end: a === 'end' }] };
     },
   });
-  const left = usePointerDrag(handle('left'));
-  const right = usePointerDrag(handle('right'));
+  const left = usePointerDrag<Start>(handle('left'));
+  const right = usePointerDrag<Start>(handle('right'));
 
   const key = (side: 'left' | 'right') => (e: KeyboardEvent) => {
     if (chosen === null) return;
@@ -198,7 +199,8 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
     const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? step : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -step : 0;
     if (!delta) return;
     e.preventDefault();
-    report(onChange)(moveEdge(bands, chosen, side, delta), chosen, true);
+    const next = moveEdge(bands, chosen, side, delta);
+    report(() => setting?.complete(next))();
   };
 
   // The handles stay in the page while the strip is disabled (last known), unseen and out of reach,
@@ -214,10 +216,6 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
             className={styles.bands}
             aria-hidden="true"
             onPointerDown={strip.onPointerDown}
-            onPointerMove={strip.onPointerMove}
-            onPointerUp={strip.onPointerUp}
-            onPointerCancel={strip.onPointerCancel}
-            onLostPointerCapture={strip.onLostPointerCapture}
           >
             {bands.map((b, i) => {
               const rgb = isDisabled ? null : shown(b.color);
@@ -253,10 +251,6 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, onC
                   aria-orientation="horizontal"
                   onKeyDown={key(side)}
                   onPointerDown={d.onPointerDown}
-                  onPointerMove={d.onPointerMove}
-                  onPointerUp={d.onPointerUp}
-                  onPointerCancel={d.onPointerCancel}
-                  onLostPointerCapture={d.onLostPointerCapture}
                   {...defined({ 'aria-describedby': describedBy })}
                   {...demoAttrs(side === 'right' ? demo : undefined)}
                 >
@@ -381,10 +375,8 @@ export interface BandsProps extends Gated {
   bands: readonly Band[];
   widths?: boolean;
   perMeter: number;
-  /** Every change; `end` false while a handle or a band is being dragged. */
-  onChange?: (bands: Band[], end: boolean) => void;
-  /** A drag abandoned: the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): a press's moves on the strip, and every change in the rows, completed. */
+  setting?: Setting<Band[]> | undefined;
   /** Change color: the screen opens Color for band i. */
   onRecolor?: (i: number) => void;
   /** Change color opens a dialog (on /kit), not a screen. */
@@ -397,7 +389,7 @@ export interface BandsProps extends Gated {
 }
 
 /** The bands screen's body: the repeat and the strip, pinned, then the rows. */
-export function Bands({ bands, widths = true, perMeter, onChange, onChangeCancel, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
+export function Bands({ bands, widths = true, perMeter, setting, onRecolor, recolorOpens, top, initialOpen = null, demo, ...gate }: BandsProps) {
   const [open, setOpen] = useState<number | null>(initialOpen);
   const n = bands.length;
   const o = open !== null && open < n ? open : null;
@@ -419,11 +411,8 @@ export function Bands({ bands, widths = true, perMeter, onChange, onChangeCancel
           demo={demo}
           onChoose={setOpen}
           onOpen={(i) => onRecolor?.(i)}
-          onChange={(b, at, end) => {
-            setOpen(at);
-            onChange?.(b, end);
-          }}
-          onChangeCancel={onChangeCancel}
+          setting={setting}
+          onMoved={setOpen}
           {...gate}
         />
       </div>
@@ -437,7 +426,7 @@ export function Bands({ bands, widths = true, perMeter, onChange, onChangeCancel
         recolorOpens={recolorOpens}
         onChange={(b, at) => {
           setOpen(at);
-          onChange?.(b, true);
+          setting?.complete(b);
         }}
         {...gate}
       />

@@ -21,7 +21,11 @@
 // (`far`): a release before that is a tap, never a drag (review 2, R2);
 // once it has, it is a drag. A cancel after a drag started abandons it
 // ('cancel', never 'end': nothing it reached is committed; WP6 review 2,
-// M1). Pure, so node --test runs it; usePointerDrag.ts wires it.
+// M1). Pure, so node --test runs it; dragAdapter (below) is it as the
+// press's adapter (kit/press.ts, decision 29), and usePointerDrag.ts
+// claims the press with it.
+
+import type { Adapter, Effect as PressEffect } from './press.ts';
 
 export type Kind = 'mouse' | 'touch' | 'pen';
 
@@ -60,72 +64,70 @@ export function step(s: State, e: Event): [State, Action] {
   }
 }
 
-/** A drag's pointer and its state: the pointer the control keeps (null when none), and the rule's state for it. */
-export interface Drag {
-  readonly pointer: number | null;
-  readonly state: State;
-}
-
-export const FREE: Drag = { pointer: null, state: IDLE };
-
-/** A pointer event on the control, as dragEvent takes it. disabled: the control is disabled now. */
-export type PointerEv =
-  | { type: 'down'; id: number; kind: Kind; button: number; disabled: boolean }
-  | { type: 'touchmove' }
-  | { type: 'move'; id: number; far: boolean }
-  | { type: 'up'; id: number }
-  | { type: 'cancel'; id: number }
-  /** The pointer's capture was lost: the gesture is over and reports nothing more. */
-  | { type: 'lost'; id: number };
+/** How far a mouse may move, pressed, and still be a click (CSS pixels). */
+export const SLACK = 4;
 
 /**
- * dragEvent is the drag's answer to one pointer event: the drag after it, and what to do (in order). The
- * pointer is the guard's from its pointerdown (holds; decision 27's addendum, WP8 review 3, M1): before
- * anything else, a pointer the drag keeps that the guard no longer holds is over (a blur, a system
- * cancel, the control inert), in its slack or before the browser decided as much as mid-drag. It is
- * forgotten, and a drag that had begun is abandoned ('cancel', never an end). The drag keeps its
- * pointer's identity (WP7 review 4, N1): another pointer's events take nothing from it, and a second
- * pointer's down, while the first is held, is no gesture.
+ * A drag's state in its press (press.ts): the rule's phase, where the pointer went down (its own down,
+ * so a new press has a new origin), where it is now, its kind, and what its control kept when the drag
+ * began (Bands: the bands as they were, and the band it moves).
  */
-export function dragEvent(d: Drag, e: PointerEv, holds: (pointerId: number) => boolean): [Drag, Action[]] {
-  const out: Action[] = [];
-  let { pointer, state } = d;
-  // The pointer kept is over: the guard no longer holds it, or it goes down again (so it lifted where the control did not see).
-  if (pointer !== null && (!holds(pointer) || (e.type === 'down' && e.id === pointer))) {
-    if (state.phase === 'dragging') out.push('cancel');
-    pointer = null;
-    state = IDLE;
-  }
-  const run = (ev: Event, release: boolean) => {
-    const [next, a] = step(state, ev);
-    state = next;
-    if (release) pointer = null;
-    if (a !== 'none') out.push(a);
+export interface DragState<D> {
+  readonly phase: State;
+  readonly kind: Kind;
+  readonly from: Point;
+  readonly last: Point;
+  readonly data: D | undefined;
+}
+
+/** A point on the page. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * What a drag's control gives its adapter: act, read when called, says what an action of the rule at a
+ * point does (the values it gives its setting, what it draws), from the point the drag went down at and
+ * what it keeps; it may keep something new (a start's data). It sends nothing itself: its effects are
+ * the press's to carry out.
+ */
+export interface DragCtx<D> {
+  act(a: Exclude<Action, 'none' | 'cancel'>, p: Point, from: Point, data: D | undefined): { effects: PressEffect[]; data?: D | undefined };
+}
+
+/**
+ * dragAdapter is the pointer-drag rule (step, above) as the press's adapter (decision 29): the wheel, the
+ * dial and the bands. A mouse's right button is no drag; a mouse's press prevents text selection; a drag
+ * that begins captures the pointer.
+ */
+export function dragAdapter<D>(): Adapter<DragState<D>, DragCtx<D>> {
+  const run = (s: DragState<D>, e: Event, p: Point, ctx: DragCtx<D>): [DragState<D>, PressEffect[]] => {
+    const [phase, a] = step(s.phase, e);
+    let next: DragState<D> = { ...s, phase, last: p };
+    if (a === 'none' || a === 'cancel') return [next, []];
+    const out: PressEffect[] = a === 'start' ? [{ do: 'capture' }] : [];
+    const r = ctx.act(a, p, s.from, s.data);
+    if ('data' in r) next = { ...next, data: r.data };
+    return [next, [...out, ...r.effects]];
   };
-  switch (e.type) {
-    case 'down':
-      if (e.button !== 0 || e.disabled || pointer !== null || !holds(e.id)) break;
-      pointer = e.id;
-      run({ type: 'down', kind: e.kind }, false);
-      break;
-    case 'touchmove':
-      if (pointer !== null) run(e, false);
-      break;
-    case 'move':
-      if (pointer === e.id) run({ type: 'move', far: e.far }, false);
-      break;
-    case 'up':
-      if (pointer === e.id) run({ type: 'up' }, true);
-      break;
-    case 'cancel':
-      if (pointer === e.id) run({ type: 'cancel' }, true);
-      break;
-    case 'lost':
-      if (pointer === e.id) {
-        pointer = null;
-        state = IDLE;
-      }
-      break;
-  }
-  return [{ pointer, state }, out];
+  return {
+    down(d) {
+      if (d.button !== 0) return null;
+      const kind = d.kind;
+      const [phase] = step(IDLE, { type: 'down', kind });
+      const at = { x: d.x, y: d.y };
+      return [{ phase, kind, from: at, last: at, data: undefined }, kind === 'mouse' ? [{ do: 'prevent' }] : []];
+    },
+    on(s, e, ctx) {
+      if (e.type === 'touchmove') return run(s, { type: 'touchmove' }, s.last, ctx);
+      const p = { x: e.x, y: e.y };
+      // Let go off the control before any drag began: no tap there (a release the control never saw).
+      if (e.type === 'up' && !e.inside && s.phase.phase !== 'dragging') return [{ ...s, phase: IDLE, last: p }, []];
+      if (e.type === 'up') return run(s, { type: 'up' }, p, ctx);
+      // A mouse's click allows a few pixels of tremble before it is a drag, from where this press went down.
+      const far = Math.hypot(p.x - s.from.x, p.y - s.from.y) > SLACK;
+      return run(s, { type: 'move', far }, p, ctx);
+    },
+  };
 }

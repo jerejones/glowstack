@@ -18,16 +18,18 @@
 //     the strip; one line says what it means. At 0% both the W by the name
 //     and that line are gone.
 //
-// The value is the engine's ("#ff0000/1a", ledColor.ts). onChange runs on
-// every movement (a drag of the wheel or the strip), onChangeEnd once at
-// the end of each change; a press of a swatch is both.
+// The value is the engine's ("#ff0000/1a", ledColor.ts). It feeds one
+// setting (setting.ts): a press on the wheel or the strip gives each
+// movement and then the end, each through a setting of its part made whole;
+// a press of a swatch is one completed change.
 
-import { useRef, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { Wheel } from './Wheel.tsx';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Swatches, WMark, type Swatch } from './Settings.tsx';
 import { colorWords, formatLed, fromWheel, onScreen, parseLed, toWheel, usesWhite, WARM, warmPercent, withWarm, type LedColor, type RGB, type WheelPoint, led } from './ledColor.ts';
 import type { Demo, Gated } from './control.tsx';
+import { derive, type Setting } from './setting.ts';
 import styles from './ColorEditor.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -76,10 +78,11 @@ export function wordsFor(c: LedColor, swatches: readonly ColorSwatch[] = SWATCHE
 
 export interface ColorEditorProps extends Gated {
   value: string;
-  onChange?: (value: string) => void;
-  onChangeEnd?: (value: string) => void;
-  /** A drag of the wheel or the warm-white strip abandoned: the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /**
+   * What it feeds (setting.ts): the wheel's and the warm-white strip's presses give the whole color, each
+   * through a setting of its own part; a swatch, a key's step and a typed color are completed changes.
+   */
+  setting?: Setting<string> | undefined;
   /** Above the words: the look playing in this color (the screen's). */
   strip?: ReactNode;
   /** The wheel's drawn size. */
@@ -88,7 +91,7 @@ export interface ColorEditorProps extends Gated {
   demo?: Demo | undefined;
 }
 
-export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
+export function ColorEditor({ value, setting, strip, wheelSize = 264, demo, ...gate }: ColorEditorProps) {
   const c = parseLed(value) ?? { rgb: [0, 0, 0] as RGB, w: null };
   // The wheel's point is the value's, never a copy of its own (WP5 review 3): it shows what
   // `value` says, which is the server's except while a gesture holds it. The one thing kept is
@@ -97,11 +100,23 @@ export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, stri
   const at = toWheel(c.rgb);
   if (at.sat > 0) hue.current = at.hue;
   const point: WheelPoint = at.sat > 0 ? at : { hue: hue.current, sat: 0 };
-  const send = (next: LedColor, end: boolean) => {
-    const v = formatLed(next);
-    onChange?.(v);
-    if (end) onChangeEnd?.(v);
-  };
+  // The color as drawn now, which a part's value is put into (its white channel, its hue).
+  const now = useRef(c);
+  now.current = c;
+  // The parts' settings: a point of the wheel, and the warm white's percent, each made whole.
+  const parts = useMemo(
+    () =>
+      setting
+        ? {
+            wheel: derive<string, WheelPoint>(setting, (p) => {
+              if (p.sat > 0) hue.current = p.hue;
+              return formatLed({ rgb: fromWheel(p), w: now.current.w });
+            }),
+            warm: derive<string, number>(setting, (n) => formatLed(withWarm(now.current, n))),
+          }
+        : null,
+    [setting],
+  );
   const pct = warmPercent(c);
   const words = wordsFor(c);
   const white = usesWhite(c);
@@ -119,7 +134,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, stri
           const sw = SWATCHES.find((s) => s.id === id);
           const v = sw && parseLed(sw.value);
           if (!v) return;
-          send(sw.id === 'warm' ? v : { rgb: v.rgb, w: c.w }, true);
+          setting?.complete(formatLed(sw.id === 'warm' ? v : { rgb: v.rgb, w: c.w }));
         }}
         {...gate}
       />
@@ -127,15 +142,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, stri
         size={wheelSize}
         value={point}
         demo={demo}
-        onChange={(p, rgb) => {
-          if (p.sat > 0) hue.current = p.hue;
-          send({ rgb, w: c.w }, false);
-        }}
-        onChangeEnd={(p, rgb) => {
-          if (p.sat > 0) hue.current = p.hue;
-          send({ rgb, w: c.w }, true);
-        }}
-        onChangeCancel={onChangeCancel}
+        setting={parts?.wheel}
         {...gate}
       />
       <div className={styles.warm}>
@@ -151,9 +158,7 @@ export function ColorEditor({ value, onChange, onChangeEnd, onChangeCancel, stri
             value={pct}
             colors={[WARM]}
             noSun
-            onChange={(n) => send(withWarm(c, n), false)}
-            onChangeEnd={(n) => send(withWarm(c, n), true)}
-            onChangeCancel={onChangeCancel}
+            setting={parts?.warm}
             {...gate}
           />
           </div>

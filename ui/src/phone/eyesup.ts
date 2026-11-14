@@ -22,6 +22,7 @@
 // every other one goes as it moves.
 
 import type { Setting } from '../api/types.gen.ts';
+import type { Adapter, Effect } from '../kit/press.ts';
 import { read, releaseOnly, rowFor, scale, speedScale, type Row } from '../kit/settings.ts';
 import { round, writeDuration, writeRate, writeSpeed } from '../kit/quantity.ts';
 
@@ -164,3 +165,52 @@ export function rateLine(r: MainRate, x: number): string {
 export function problemLine(errors: Readonly<Record<string, string>>, rateKey: string | null): string | null {
   return errors.brightness ?? (rateKey === null ? undefined : errors[rateKey]) ?? null;
 }
+
+/** What Eyes up's surface gives its adapter, read when the press begins: its size, the values it starts from, and its speed, if any. */
+export interface EyesCtx {
+  start: () => { w: number; h: number; bright: number; rate: number | null; meta: MainRate | null };
+}
+
+/** A drag on the surface, in its press: where it began, the values then, and its axis once decided. */
+export interface EyesDrag {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  bright: number;
+  rate: number | null;
+  meta: MainRate | null;
+  axis: 'x' | 'y' | null;
+}
+
+/**
+ * eyesAdapter is Eyes up's surface as the press's adapter (press.ts, decision 29): one press feeds two
+ * settings, brightness (0, up and down) and speed (1, side to side), chosen once the drag has gone far
+ * enough to say which (axisOf); both end with the press, before the axis is decided as much as after.
+ * A drag that is decided captures the pointer and is no arrow's press ('dragged', drawn by the screen).
+ */
+export const eyesAdapter: Adapter<EyesDrag, EyesCtx> = {
+  down(d, ctx) {
+    if (d.button > 0) return null;
+    const s = ctx.start();
+    return [{ x: d.x, y: d.y, w: Math.max(1, s.w), h: Math.max(1, s.h), bright: s.bright, rate: s.rate, meta: s.meta, axis: null }, []];
+  },
+  on(g, e) {
+    if (e.type === 'touchmove') return [g, []];
+    const end = e.type === 'up';
+    const dx = e.x - g.x;
+    const dy = e.y - g.y;
+    const out: Effect[] = [];
+    let s = g;
+    if (!s.axis) {
+      const axis = axisOf(dx, dy);
+      if (axis) {
+        s = { ...s, axis };
+        out.push({ do: 'capture' }, { do: 'view', view: 'dragged' });
+      }
+    }
+    if (s.axis === 'y') out.push({ do: 'give', to: 0, value: brightnessAt(s.bright, -dy / s.h), end });
+    else if (s.axis === 'x' && s.meta && s.rate !== null) out.push({ do: 'give', to: 1, value: rateAt(s.meta, s.rate, dx / s.w), end });
+    return [s, out];
+  },
+};

@@ -8,9 +8,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSwipeTouch, down, inert, lift, move, type Down } from './swipe.ts';
-import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
-import { probePage } from '../kit/pointerProbe.ts';
+import { down, inert, lift, move, swipeAdapter, type Down, type SwipeCtx } from './swipe.ts';
+import type { Effect } from '../kit/press.ts';
 
 const touch = (over: Partial<Down> = {}): Down => ({ id: 1, x: 200, y: 300, mouse: false, owned: false, inert: false, ...over });
 /** drag runs a touch from its start through (x, y) points, and says whether its lift at the last takes the look off a 360 px card. */
@@ -60,131 +59,48 @@ test('another pointer\'s events do not move or lift this one\'s swipe', () => {
   assert.equal(lift(move(s, 1, 100, 300).swipe, 9, 20, 360), false);
 });
 
-/**
- * swiper is Tonight's Swipeable without React: the swipe's own touch handling (createSwipeTouch, the one
- * Swipeable uses) on a probe page (kit/pointerProbe.ts: the guard's gestures, wired as control.tsx wires
- * the page), with the card's guard and the gesture's owner. The owner hears the routes that end it
- * (watchEnds, its pointer's only) while it is active, attached after each event as useHeldValue's effect
- * is, never inside it: what ends a touch in the same task as its pointerdown is the guard's to hear
- * (decision 27 and its addendum; WP6 review 4, R4-M1; WP7 review 3, M2; WP7 review 4).
- */
-function swiper() {
-  const page = probePage();
-  const card = page.control();
-  const { doc, win } = page;
-  const sent: [boolean, Phase][] = [];
-  let away = 0;
-  let stop: (() => void) | null = null;
-  // useHeldValue's effect on active, run after the event: listening while the gesture is under way.
-  const effects = () => {
-    if (g.active && !stop) stop = watchEnds({ doc, win, pointer: true, later: () => {}, id: () => g.pointerId }, g.lapse);
-    else if (!g.active && stop) {
-      stop();
-      stop = null;
-    }
+// The swipe's adapter (swipeAdapter): its next state and its effects, directly. Its endings in a press (a
+// blur or a cancel before or after it has begun, a second pointer, the same pointer down again) are the
+// owner's table (kit/press.test.ts): an adapter keeps no pointer of its own and is never asked again
+// once its press has ended.
+
+const ctx = (over: Partial<SwipeCtx> = {}): SwipeCtx => ({ owned: false, width: () => 360, ...over });
+const at = (x: number, y = 300) => ({ x, y });
+const dn = (x: number, kind: 'touch' | 'mouse' = 'touch') => ({ x, y: 300, kind, button: 0 });
+
+test('the adapter takes a touch on the card, never a mouse, a part that owns its touches, or the screen\'s left edge', () => {
+  assert.ok(swipeAdapter.down(dn(200), ctx()));
+  assert.equal(swipeAdapter.down(dn(200, 'mouse'), ctx()), null);
+  assert.equal(swipeAdapter.down(dn(200), ctx({ owned: true })), null);
+  assert.equal(swipeAdapter.down(dn(10), ctx()), null);
+});
+
+test('a swipe begins past 12 px to the left: the pointer is captured and the card drawn aside; then it follows', () => {
+  let [s] = swipeAdapter.down(dn(300), ctx())!;
+  let fx: Effect[];
+  [s, fx] = swipeAdapter.on(s, { type: 'move', ...at(295) }, ctx());
+  assert.deepEqual(fx, [], 'not yet a swipe');
+  [s, fx] = swipeAdapter.on(s, { type: 'move', ...at(280) }, ctx());
+  assert.deepEqual(fx, [{ do: 'capture' }, { do: 'view', view: { dx: -20 } }]);
+  [s, fx] = swipeAdapter.on(s, { type: 'move', ...at(200) }, ctx());
+  assert.deepEqual(fx, [{ do: 'view', view: { dx: -100 } }]);
+});
+
+test('a touch that goes up or down first is a scroll: the press is given up', () => {
+  const [s] = swipeAdapter.down(dn(300), ctx())!;
+  const [, fx] = swipeAdapter.on(s, { type: 'move', ...at(298, 320) }, ctx());
+  assert.deepEqual(fx, [{ do: 'abandon' }]);
+});
+
+test("the lift is its one value: away past 40% of the card's width, not away short of it; a lift with no swipe is not away", () => {
+  const swiped = (to: number) => {
+    let [s] = swipeAdapter.down(dn(300), ctx())!;
+    [s] = swipeAdapter.on(s, { type: 'move', ...at(280) }, ctx());
+    [s] = swipeAdapter.on(s, { type: 'move', ...at(to) }, ctx());
+    return swipeAdapter.on(s, { type: 'up', inside: true, ...at(to) }, ctx())[1];
   };
-  const g = createGesture<boolean>(() => ({
-    release: true,
-    send: (v, p) => {
-      sent.push([v, p]);
-      if (p === 'cancel') t.drop();
-      else if (p && v) card.report(() => away++)();
-    },
-  }));
-  doc.addEventListener('pointerdown', (e) => g.down((e as Event & { pointerId: number }).pointerId), true); // useHeldValue's
-  const t = createSwipeTouch(g, () => {}, card.holds);
-  return {
-    page,
-    card,
-    doc,
-    win,
-    sent,
-    away: () => away,
-    down(x: number, id = 1) {
-      page.down(card, id, () => t.down(touch({ x, id })));
-      effects();
-    },
-    move(x: number, y = 300, id = 1) {
-      page.move(id, () => t.move(id, x, y));
-      effects();
-    },
-    lift(x: number, id = 1) {
-      page.up(card, id, () => t.lift(id, x, 360));
-      effects();
-    },
-    cancel(id = 1) {
-      page.cancel(card, id, () => t.cancel(id));
-      effects();
-    },
-  };
-}
-
-test('a touch the window blurs before it has begun to swipe is over: moved past the threshold and lifted, it takes nothing off (review 3, M2)', () => {
-  const w = swiper();
-  w.down(300);
-  w.win.dispatchEvent(new Event('blur'));
-  for (const x of [280, 220, 150, 60]) w.move(x);
-  w.lift(60);
-  assert.equal(w.away(), 0);
-  assert.deepEqual(w.sent, [[false, 'cancel']], 'nothing but the abandonment');
-  // A new touch is a new gesture: it can take the look off.
-  w.down(300);
-  for (const x of [280, 150]) w.move(x);
-  w.lift(140);
-  assert.equal(w.away(), 1);
-});
-
-test('a touch given up as a scroll is over at the owner; a tap takes nothing off and leaves nothing waiting', () => {
-  const sc = swiper();
-  sc.down(300);
-  sc.move(298, 330);
-  sc.win.dispatchEvent(new Event('blur'));
-  for (const x of [220, 150]) sc.move(x);
-  sc.lift(140);
-  assert.equal(sc.away(), 0);
-  const tap = swiper();
-  tap.down(300);
-  tap.lift(300);
-  assert.equal(tap.away(), 0);
-  assert.deepEqual(tap.sent, [[false, true]], 'the tap is a completed release that takes nothing off');
-});
-
-test('a swipe past the threshold, then the window blurs: the swipe is void, and the lift takes nothing off (review 4, R4-M1)', () => {
-  const w = swiper();
-  w.down(300);
-  for (const x of [280, 220, 150]) w.move(x);
-  w.win.dispatchEvent(new Event('blur'));
-  w.lift(140);
-  assert.equal(w.away(), 0);
-  assert.deepEqual(w.sent, [[false, 'cancel']], 'nothing but the abandonment');
-});
-
-test('a system cancel mid-swipe is the same; an ordinary swipe still takes the look off, once', () => {
-  const c = swiper();
-  c.down(300);
-  for (const x of [280, 150]) c.move(x);
-  c.cancel();
-  c.lift(140);
-  assert.equal(c.away(), 0);
-  const o = swiper();
-  o.down(300);
-  for (const x of [280, 220, 150]) o.move(x);
-  o.lift(140);
-  assert.equal(o.away(), 1);
-  const short = swiper();
-  short.down(300);
-  for (const x of [280, 250]) short.move(x);
-  short.lift(250);
-  assert.equal(short.away(), 0, 'a swipe let go short of the threshold takes nothing off');
-});
-
-test("another pointer's lift neither ends nor completes the swipe: pointer 1 past the threshold, pointer 2 up, pointer 1 up takes the look off once (review 4, N1)", () => {
-  const w = swiper();
-  w.down(300, 1);
-  for (const x of [280, 150, 100]) w.move(x, 300, 1);
-  w.down(250, 2);
-  w.lift(250, 2);
-  w.lift(100, 1);
-  assert.equal(w.away(), 1);
-  assert.ok(!w.sent.some(([, p]) => p === 'cancel'), `nothing abandoned: ${JSON.stringify(w.sent)}`);
+  assert.deepEqual(swiped(140), [{ do: 'give', value: true, end: true }]);
+  assert.deepEqual(swiped(250), [{ do: 'give', value: false, end: true }]);
+  const [s] = swipeAdapter.down(dn(300), ctx())!;
+  assert.deepEqual(swipeAdapter.on(s, { type: 'up', inside: true, ...at(100) }, ctx())[1], [{ do: 'give', value: false, end: true }], 'a lift far left with no move: no swipe began');
 });

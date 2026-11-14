@@ -53,9 +53,9 @@ export interface BrightnessStripProps extends RangeProps {
   aside?: ReactNode;
 }
 
-export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, aside, onChange, onChangeEnd, onChangeCancel, demo, ...gate }: BrightnessStripProps) {
-  const { isDisabled, reason, report, holds, guard } = useGated(gate);
-  const { inputRef, gripProps, dragging } = useRangeInput({ min, max, step, report, holds, disabled: isDisabled, onChange, onChangeEnd, onChangeCancel });
+export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, colors, size = 'card', heading, limited = false, shows, noSun = false, noNumber = false, aside, setting, demo, ...gate }: BrightnessStripProps) {
+  const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
+  const { inputRef, gripProps, dragging, onInput } = useRangeInput({ min, max, step, claim, touched, report, setting });
   const pct = Math.round(value);
   const spoken = spokenPercent(pct, limited, shows);
   const number = (
@@ -80,7 +80,7 @@ export function BrightnessStrip({ label, value, min = 0, max = 100, step = 1, co
         aria-valuetext={spoken}
         data-track="strip"
         style={vars({ '--at': fraction(value, min, max), ...(colors?.length ? { '--look': lookGradient(colors) } : {}) })}
-        onChange={(e) => report(onChange)(Number(e.currentTarget.value))}
+        onChange={(e) => onInput(Number(e.currentTarget.value))}
         {...(describedBy ? { 'aria-describedby': describedBy } : {})}
         {...(dragging ? { 'data-dragging': '' } : {})}
         {...demoAttrs(demo)}

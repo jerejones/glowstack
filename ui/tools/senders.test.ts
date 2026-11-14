@@ -69,7 +69,7 @@ test("review 4's plants, each of which passed before (R4-M3), fail", () => {
 
 // R4-M1's shape: a listed action given, through a prop, to a control that is a gesture is reached.
 test('a listed action handed to a gesture control through a prop, or through an object of props, is reached', () => {
-  const swipe = `export function Swipe({ onAway }: { onAway: () => void }) { const h = useHeldValue(false, { send: (v, p) => p === true && v && onAway() }); return null; }`;
+  const swipe = `export function Swipe({ onAway }: { onAway: () => void }) { const h = useSetting(false, { send: (v, p) => p === true && v && onAway() }); return null; }`;
   const actions = { 'phone/Card.tsx look.take_off takeOff': 'a press' };
   fails({ 'src/kit/Swipe.tsx': swipe, 'src/phone/Card.tsx': `import { act } from '../api/client.ts'; import { Swipe } from '../kit/Swipe.tsx';
 export function Card({ id }: { id: string }) { const takeOff = () => act('look.take_off', { look: id }); return <Swipe onAway={takeOff} />; }` }, /takeOff sends look\.take_off, listed as a completed action, but the gesture's handler at \S+ reaches it/, actions);

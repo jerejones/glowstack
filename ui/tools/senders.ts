@@ -20,9 +20,10 @@
 //     file, its command and the function it is called in.
 // (b) A completed action is not a gesture's. Its call is a problem when it
 //     lies in, or is reachable from, a gesture's handler: the arguments of
-//     the gesture owner's hooks and of press-and-repeat (createGesture,
-//     useHeldValue, createPressRepeat, usePressRepeat, usePointerDrag,
-//     useRangeInput, watchEnds), and the on… attributes of a gesture
+//     a setting's hooks, the press's claim and press-and-repeat
+//     (useSetting, createSetting, claim, createPressRepeat,
+//     usePressRepeat, usePointerDrag, useRangeInput: decision 29), and the
+//     on… attributes of a gesture
 //     control (a component that calls one of those, takes an end, or draws
 //     one) or of a native element's pointer and touch events. Reachable
 //     follows names to what they are bound to, across files: a function's
@@ -88,7 +89,7 @@ const COMMANDS = 'src/api/commands.ts';
 const SENDER = 'src/api/sender.ts';
 const SENDS = new Set(['act', 'press', 'pressAct', 'send']);
 const ENTRIES: Record<string, string> = { createSender: SENDER, useLive: 'src/app/useLive.ts' };
-const GESTURE_HOOKS = new Set(['createGesture', 'useHeldValue', 'createPressRepeat', 'usePressRepeat', 'usePointerDrag', 'useRangeInput', 'watchEnds']);
+const GESTURE_HOOKS = new Set(['useSetting', 'createSetting', 'createPressRepeat', 'usePressRepeat', 'usePointerDrag', 'useRangeInput', 'claim']);
 const NATIVE_GESTURE = /^on(Pointer|Touch)/;
 const CANCELS = /^(onChangeCancel|onCancel)$/;
 const UTILITY = new Set(['Omit', 'Pick', 'Partial', 'Readonly', 'Required']);

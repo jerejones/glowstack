@@ -13,7 +13,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Newest, Outcome, Pressed } from './commands.ts';
 import { createSender, type Values } from './sender.ts';
-import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
+import { createSetting, FEED, type Binding, type Phase, type SettingOptions } from '../kit/setting.ts';
+import { createPresses, type Adapter } from '../kit/press.ts';
 import { IDLE as RANGE_IDLE, rangeStep, type RangeEvent } from '../kit/rangeGesture.ts';
 import { createPressRepeat, HOLD_MS, REPEAT_MS } from '../kit/pressRepeat.ts';
 
@@ -72,6 +73,40 @@ function queued() {
     for (let i = 0; i < 3; i++) await Promise.resolve();
   };
   return { s, fired, answer, advance: c.advance };
+}
+
+/**
+ * held is a setting (kit/setting.ts) as a press's control feeds it: each press binds it anew; its steps,
+ * its end (which ends that press), its abandonment; an end with no press under way is a completed change
+ * (a key's step).
+ */
+function held(opts: () => SettingOptions<number>) {
+  const s = createSetting<number>(opts);
+  let b: Binding<number> | null = null;
+  let gen = 0;
+  const bound = () => (b ??= s[FEED].bind(++gen)!);
+  return {
+    get active() {
+      return s.active;
+    },
+    shown: (v: number) => s.shown(v),
+    move: (v: number) => bound().give(v, false),
+    end: (v: number) => {
+      if (!b) return s.complete(v);
+      b.give(v, true);
+      b.lapse('release');
+      b = null;
+    },
+    cancel: () => {
+      b?.lapse('abandon');
+      b = null;
+    },
+    lapse: () => {
+      b?.lapse('abandon');
+      b = null;
+    },
+    down: () => {},
+  };
 }
 
 test('a drag: the first step at once, the rest paced, the end at once in place of a held step', () => {
@@ -223,11 +258,11 @@ test('that end survives a later gesture abandoned before the reply', async () =>
 });
 
 /**
- * drive feeds a range's events through its rule (rangeGesture.ts) to a control's gesture (gesture.ts), as
- * rangeInput.ts and useHeldValue do: change is a step, end the end, cancel the abandonment.
+ * drive feeds a range's events through its rule (rangeGesture.ts) to a control's setting (setting.ts), as
+ * the press does: change is a step, end the end, cancel the abandonment.
  */
 function drive(events: RangeEvent[], send: (v: number, phase: Phase) => void, release: boolean) {
-  const g = createGesture<number>(() => ({ send, release }));
+  const g = held(() => ({ send, release }));
   let st = RANGE_IDLE;
   for (const e of events) {
     const [next, effects] = rangeStep(st, e, (x) => x);
@@ -244,7 +279,7 @@ const touch = (rest: RangeEvent[]): RangeEvent[] => [{ type: 'down', id: 1, poin
 // Review 2, M1: a touch the system cancels after the slider owned it is abandoned all the way to the queue.
 test('a system cancel after the slider owned the touch sends nothing more: a paced setting\'s waiting step is retired (review 2, M1)', async () => {
   const { s, fired, answer, advance } = queued();
-  const g = createGesture<number>(() => ({ send: (v, p) => s.set({ speed: v }, p), release: false }));
+  const g = held(() => ({ send: (v, p) => s.set({ speed: v }, p), release: false }));
   let st = RANGE_IDLE;
   const step = (e: RangeEvent) => {
     const [next, effects] = rangeStep(st, e, (x) => x);
@@ -341,25 +376,29 @@ for (const [state, row] of Object.entries(TABLE) as [State, Record<Ending, [numb
 }
 
 // WP6 review 3, R3-M1, the reviewer's probe: two steps, the second waiting behind the first in flight;
-// the system cancels the pointer; the reply to the first comes before anything else runs. The owner hears
-// the pointercancel in the same task, so the waiting step was retired before the reply: nothing more fires.
-// (Before decision 27 the lapse waited a turn, and the reply sent the waiting step first.)
+// the system cancels the pointer (or the window blurs); the reply to the first comes before anything else
+// runs. The press (kit/press.ts) hears the ending in the same task and ends its setting, so the waiting
+// step was retired before the reply: nothing more fires. The control itself says nothing (a wheel).
 test('a system cancel reaches the sender before any answer can run: the waiting step is never sent (review 3, R3-M1)', async () => {
   for (const ending of ['pointercancel', 'blur'] as const) {
     const q = queued();
-    const g = createGesture<number>(() => ({ send: (n, p) => q.s.set({ angle: n }, p) }));
     const doc = new EventTarget();
     const win = new EventTarget();
-    const late: (() => void)[] = [];
-    g.move(20); // in flight
+    const presses = createPresses({ doc, win });
+    const setting = createSetting<number>(() => ({ send: (n, p) => q.s.set({ angle: n }, p) }));
+    const adapter: Adapter<null, null> = { down: () => [null, []], on: (st, e) => [st, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []] };
+    const fire = (type: string, x = 0) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', buttons: 1, clientX: x, clientY: 0 }));
+    fire('pointerdown');
+    assert.ok(presses.claim(1, {}, true, { adapter, ctx: null, settings: [setting] }));
+    fire('pointermove', 20); // in flight
     q.advance(40);
-    g.move(80); // waits behind it
-    watchEnds({ doc, win, pointer: true, later: (fn) => void late.push(fn) }, g.lapse);
-    (ending === 'blur' ? win : doc).dispatchEvent(new Event(ending)); // the control itself says nothing (a wheel, before the fix)
+    fire('pointermove', 80); // waits behind it
+    if (ending === 'blur') win.dispatchEvent(new Event('blur'));
+    else fire('pointercancel');
     await q.answer(); // the reply, before any later turn
-    late.forEach((fn) => fn());
     await q.answer();
     assert.deepEqual(q.fired, [{ angle: 20 }], `${ending}: only the step sent before it`);
+    presses.stop();
   }
 });
 
@@ -389,19 +428,23 @@ test('a held stepper: a tick waiting behind the one in flight is sent after the 
     now = end;
   };
   let width = 20;
-  const ends: { blur: (() => void) | null } = { blur: null };
+  // The hold's press (kit/press.ts): its timer is the press's, on the test's clock; the window's blur ends it.
+  const doc = new EventTarget();
+  const win = new EventTarget();
+  const presses = createPresses({ doc, win, clock });
+  const token = {};
+  doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }));
+  assert.ok(presses.claim(1, token, true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }));
   // Each tick is a whole value, handed to the sender as an end (Bands' rows: onChange(b, true)).
-  const m = createPressRepeat<number>(
-    () => q.s.set({ width: ++width }, true),
-    () => 1,
-    clock,
-    (abandon) => ((ends.blur = abandon), () => void (ends.blur = null)),
-  );
+  const m = createPressRepeat<number>(() => q.s.set({ width: ++width }, true), () => 1, {
+    setTimeout: (fn, ms) => presses.timer(token, fn, ms),
+    clearTimeout: (t) => (t as (() => void) | null)?.(),
+  });
   m.pressStart('mouse'); // 21: fires
   run(HOLD_MS); // 22: waits behind 21
   q.advance(HOLD_MS);
   assert.deepEqual(q.fired, [{ width: 21 }], 'one in flight, the next waiting');
-  ends.blur?.(); // the window blurs: the hold stops
+  win.dispatchEvent(new Event('blur')); // the window blurs: the press ends, and its hold's timer with it
   run(10 * REPEAT_MS);
   await q.answer();
   await q.answer();

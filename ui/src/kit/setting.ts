@@ -1,0 +1,225 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// A setting: what a control shows and what it sends, for one value the
+// house holds (decision 29). It is the value's side of a gesture, with no
+// pointer in it: the press that drives it (press.ts) binds it when a
+// control claims the press, gives it the values the control's adapter
+// produces, and lapses it when the press ends. Nothing else can give it a
+// pointer's value: the binding is reached only through FEED, which only
+// press.ts uses (the source rule holds that).
+//
+// What it shows is heldValue.ts's rule: the server's value, except while a
+// gesture holds one of its own; when the gesture ends, by any route, the
+// server's value again at once.
+//
+// What it sends goes through the send its consumer gives (the one sender,
+// api/sender.ts, behind it), with the phase of each value: a step (false;
+// not sent for a setting that goes only on release), the end (true), or
+// the gesture abandoned ('cancel': the sender retires what it has not
+// sent). A lapse tells the send before it tells any subscriber, so nothing
+// drawn in between can see a value the queue still holds.
+//
+// Three kinds of change reach it:
+//
+//   a press's     bound at the claim (bind), given values (give), lapsed
+//                 by the press's one ending. One live binding at a time:
+//                 a second press cannot bind it while one is live, and a
+//                 binding that has ended is inert (its gives and lapses do
+//                 nothing), so an old press cannot end a newer one's value
+//   typed         a typed field's: each valid value a step (type), ended
+//                 by leaving the field (typed(true)) or abandoned
+//                 (typed('cancel')); the window's blur and the lost link
+//                 abandon it too (press.ts's endings)
+//   completed     one whole change with no gesture held (complete): a key's
+//                 step on the native input, a value typed and applied, a
+//                 choice
+//
+// Pure, so node --test runs it; useSetting.ts is the hook a screen makes
+// one with.
+
+import { IDLE, shown, step, type Held } from './heldValue.ts';
+
+/** What a send is: a step of the gesture (false), its end (true), or its abandonment ('cancel', nothing more is sent). */
+export type Phase = boolean | 'cancel';
+
+export interface SettingOptions<T> {
+  send?: ((v: T, phase: Phase) => void) | undefined;
+  /** The setting goes to the house only when the gesture ends. */
+  release?: boolean | undefined;
+}
+
+/** The press side of a setting: what press.ts binds and gives. Not for controls. */
+export interface Feed<T> {
+  /** Bind it to the press of generation gen: the binding, or null when one is live already. */
+  bind(gen: number): Binding<T> | null;
+}
+
+/** One press's binding of a setting. Inert once ended. */
+export interface Binding<T> {
+  readonly gen: number;
+  /** A value of the press: a step (false) or its end (true). */
+  give(v: T, end: boolean): void;
+  /** The press ended: released (what it ended is sent already), or abandoned (what it holds is retired). Ends the binding. */
+  lapse(how: 'release' | 'abandon'): void;
+}
+
+/** The key press.ts reaches a setting's feed by. Only press.ts imports it (tools/pointers.ts). */
+export const FEED: unique symbol = Symbol('feed');
+
+export interface Setting<T> {
+  /** A gesture holds a value of its own (a press's, or a typed one). */
+  readonly active: boolean;
+  /** What to show, given the server's value. */
+  shown(server: T): T;
+  /** One whole change with no gesture held: sent as an end. */
+  complete(v: T): void;
+  /** A typed field's: a valid value typed (a step); typed(true) ends it with the last, typed('cancel') abandons it. */
+  type(v: T): void;
+  typed(how: true | 'cancel'): void;
+  /** Told when what it shows may have changed (after the send is told). */
+  subscribe(fn: () => void): () => void;
+  /** A number that changes whenever it tells its subscribers (React's snapshot). */
+  readonly version: number;
+  /** Abandon whatever it holds (a press's binding, or typing): the window blurred, the link lost, it went inert or away. */
+  lapse(): void;
+  readonly [FEED]: Feed<T>;
+}
+
+/** The settings that hold a value now: what the window's blur and the lost link abandon (press.ts). */
+const holding = new Set<Setting<unknown>>();
+
+/** lapseAll abandons every setting that holds a value: called by press.ts's endings for every press and every typed value. */
+export function lapseAll(): void {
+  for (const s of [...holding]) s.lapse();
+}
+
+let gens = 0;
+/** A generation for a binding made outside press.ts (a typed gesture's own). */
+const ownGen = () => --gens;
+
+/**
+ * createSetting makes a setting. opts is read at each call, so its owner
+ * can hand its newest send.
+ */
+export function createSetting<T>(opts: () => SettingOptions<T>): Setting<T> {
+  let h: Held<T> = IDLE;
+  let bound: number | null = null; // the generation of the live binding, if any
+  const subs = new Set<() => void>();
+  let version = 0;
+  const tell = () => {
+    version++;
+    for (const fn of [...subs]) fn();
+  };
+  const set = (next: Held<T>) => {
+    h = next;
+    if (h.active) holding.add(self as Setting<unknown>);
+    else holding.delete(self as Setting<unknown>);
+  };
+  /** end abandons what is held: the send is told first ('cancel'), then the subscribers. */
+  const abandon = () => {
+    const was = h;
+    bound = null;
+    set(IDLE);
+    if (was.active) opts().send?.(was.local as T, 'cancel');
+    tell();
+  };
+  const self: Setting<T> = {
+    get active() {
+      return h.active;
+    },
+    shown: (server) => shown(h, server),
+    complete(v) {
+      opts().send?.(v, true);
+      tell();
+    },
+    type(v) {
+      if (bound !== null && bound > 0) return; // a press holds it: typing is not this gesture
+      bound = bound ?? ownGen();
+      set(step(h, { type: 'move', value: v }));
+      if (!opts().release) opts().send?.(v, false);
+      tell();
+    },
+    typed(how) {
+      if (bound === null || bound > 0) return;
+      if (how === 'cancel') return abandon();
+      const was = h;
+      bound = null;
+      set(IDLE);
+      if (was.active) opts().send?.(was.local as T, true);
+      tell();
+    },
+    subscribe(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    get version() {
+      return version;
+    },
+    lapse() {
+      if (bound !== null || h.active) abandon();
+    },
+    [FEED]: {
+      bind(gen) {
+        if (bound !== null) return null; // one live binding: a press, or typing
+        bound = gen;
+        const live = () => bound === gen;
+        return {
+          gen,
+          give(v, end) {
+            if (!live()) return; // an ended binding is inert
+            if (end) {
+              set(IDLE);
+              opts().send?.(v, true);
+            } else {
+              set(step(h, { type: 'move', value: v }));
+              if (!opts().release) opts().send?.(v, false);
+            }
+            tell();
+          },
+          lapse(how) {
+            if (!live()) return;
+            if (how === 'release' && !h.active) {
+              bound = null;
+              tell();
+              return;
+            }
+            abandon(); // abandoned, or released with a value still held and never ended: nothing of it is committed
+          },
+        };
+      },
+    },
+  };
+  return self;
+}
+
+/**
+ * derive is a setting of a part of another (the color wheel's point of a
+ * color, the warm strip's percent of it): put makes the whole from the
+ * part and the whole as it is now. Its press binds the whole: one press at
+ * a time for all of its parts.
+ */
+export function derive<T, U>(whole: Setting<T>, put: (part: U) => T): Setting<U> {
+  return {
+    get active() {
+      return whole.active;
+    },
+    shown: (server) => server,
+    complete: (v) => whole.complete(put(v)),
+    type: (v) => whole.type(put(v)),
+    typed: (how) => whole.typed(how),
+    subscribe: (fn) => whole.subscribe(fn),
+    get version() {
+      return whole.version;
+    },
+    lapse: () => whole.lapse(),
+    [FEED]: {
+      bind(gen) {
+        const b = whole[FEED].bind(gen);
+        if (!b) return null;
+        return { gen, give: (v, end) => b.give(put(v), end), lapse: b.lapse };
+      },
+    },
+  };
+}

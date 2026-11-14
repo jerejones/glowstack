@@ -24,12 +24,12 @@ import { Ribbon } from './Ribbon.tsx';
 import { SeeThrough } from './SeeThrough.tsx';
 import { NumberEditor } from './Settings.tsx';
 import { ListEditor, SettingsColumn } from './SettingsColumn.tsx';
-import type { Phase } from './gesture.ts';
+import type { Phase } from './setting.ts';
 import { Sheet } from './Sheet.tsx';
 import { Slider } from './Slider.tsx';
 import { Skeleton } from './Parts.tsx';
 import { Switch } from './Switch.tsx';
-import { heard, Section, States } from './KitParts.tsx';
+import { Fed, heard, Section, States } from './KitParts.tsx';
 import { fromColors, readBands, writeBands, type Band } from './bands.ts';
 import { read, seconds, sections, type Row } from './settings.ts';
 import s from './KitPage.module.css';
@@ -73,7 +73,9 @@ export function ColorKinds() {
     <Section id="kit-color" title="Color and palette" intro="The swatches, the wheel behind them and warm white, with the color in words. Around the wheel is the hue; toward the middle is paler. It is one stop for the keyboard: left and right go around, up and down go out and in. A palette list puts favorites first; its stars are beside the rows, not in them.">
       <div className={s.example}>
         <h3 className={s.name}>Color</h3>
-        <ColorEditor value={color} onChange={heard(setColor)} strip={<ColorStrip value={color} />} changesLights />
+        <Fed value={color} set={setColor}>
+          {(f) => <ColorEditor value={f.value} setting={f} strip={<ColorStrip value={f.value} />} changesLights />}
+        </Fed>
       </div>
       <States
         name="The wheel"
@@ -132,12 +134,16 @@ export function BandKinds() {
   return (
     <Section id="kit-bands" title="Bands" intro="One repeat as a strip. Only the band being edited shows its two handles, and each handle's 44 px box reaches away from the band. A tap chooses a band; a tap on the chosen band opens its color; dragging its middle moves it. The rows below do everything the strip does, by pressing.">
       <div className={s.example}>
-        <Bands bands={bands} perMeter={60} onChange={heard((b) => setBands(b))} onRecolor={heard(setRecolor)} recolorOpens="dialog" changesLights />
+        <Fed value={bands} set={setBands}>
+          {(f) => <Bands bands={f.value} perMeter={60} setting={f} onRecolor={heard(setRecolor)} recolorOpens="dialog" changesLights />}
+        </Fed>
       </div>
       {recolor !== null && bands[recolor] && (
         <Sheet title="Color" onClose={() => setRecolor(null)}>
           <div className={s.sheetBody}>
-            <ColorEditor value={bands[recolor].color} wheelSize={240} onChange={heard((c) => setBands(bands.map((b, i) => (i === recolor ? { ...b, color: c } : b))))} changesLights />
+            <Fed value={bands[recolor].color} set={(c) => setBands(bands.map((b, i) => (i === recolor ? { ...b, color: c } : b)))}>
+              {(f) => <ColorEditor value={f.value} wheelSize={240} setting={f} changesLights />}
+            </Fed>
           </div>
         </Sheet>
       )}
@@ -182,11 +188,11 @@ export function OtherKinds() {
     <Section id="kit-other-kinds" title="Angle, durations, rates, numbers, one of several" intro="An angle is a dial, with what 0° points at; tapping its number types it. A duration, a rate or a density is a slider with the unit spelled out. One of up to four is segments; more than four is a row that opens the list.">
       <div className={s.example}>
         <h3 className={s.name}>Direction</h3>
-        <Dial label="Direction" value={angle} zero="0° points at the shed" onChange={heard(setAngle)} changesLights />
-        <Slider label="Fades in over" valueText={seconds(life)} value={life} min={0} max={30} step={0.1} onChange={heard(setLife)} changesLights />
-        <Slider label="Sparkles" valueText={`${rate} per meter, each second`} value={rate} min={0} max={30} step={1} onChange={heard(setRate)} changesLights />
-        <Slider label="Glow inside" valueText={`${glow}%`} spoken={`${glow} percent`} value={glow} min={0} max={100} onChange={heard(setGlow)} changesLights />
-        <Slider label="Comets" valueText={String(count)} value={count} min={0} max={10} onChange={heard(setCount)} changesLights />
+        <Fed value={angle} set={setAngle}>{(f) => <Dial label="Direction" value={f.value} zero="0° points at the shed" setting={f} changesLights />}</Fed>
+        <Fed value={life} set={setLife}>{(f) => <Slider label="Fades in over" valueText={seconds(f.value)} value={f.value} min={0} max={30} step={0.1} setting={f} changesLights />}</Fed>
+        <Fed value={rate} set={setRate}>{(f) => <Slider label="Sparkles" valueText={`${f.value} per meter, each second`} value={f.value} min={0} max={30} step={1} setting={f} changesLights />}</Fed>
+        <Fed value={glow} set={setGlow}>{(f) => <Slider label="Glow inside" valueText={`${f.value}%`} spoken={`${f.value} percent`} value={f.value} min={0} max={100} setting={f} changesLights />}</Fed>
+        <Fed value={count} set={setCount}>{(f) => <Slider label="Comets" valueText={String(f.value)} value={f.value} min={0} max={10} setting={f} changesLights />}</Fed>
         <Switch label="Bounces at the ends" on={bounce} onChange={heard(setBounce)} changesLights />
         <p className={text.h}>Edges</p>
         <Choice label="Edges" options={[{ id: 'hard', label: 'Hard' }, { id: 'soft', label: 'Soft' }]} value={edge} onChange={heard(setEdge)} changesLights />
@@ -229,7 +235,7 @@ export function SeeThroughKinds() {
   return (
     <Section id="kit-see-through" title="See-through" intro="How a look combines with what is underneath: the only control for it. Off covers what is underneath for every pattern. Under the list, for every choice but Off, one slider sets how strongly this look is applied.">
       <div className={s.example}>
-        <SeeThrough blend={w.blend} opacity={w.opacity} reading={{ leavesGaps: true }} onChange={heard((x) => setW(x))} changesLights />
+        <Fed value={w} set={setW}>{(f) => <SeeThrough blend={f.value.blend} opacity={f.value.opacity} reading={{ leavesGaps: true }} setting={f} changesLights />}</Fed>
         <p className={text.m} data-testid="see-through-written">
           Writes blend {w.blend}, opacity {w.opacity}
         </p>
@@ -325,7 +331,11 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
   const v = read(row, values, schema, 60);
   switch (row.kind) {
     case 'color':
-      return <ColorEditor value={v.kind === 'text' ? v.value : DARK} wheelSize={240} onChange={heard((c) => onSet({ [row.key]: c }))} changesLights />;
+      return (
+        <Fed value={v.kind === 'text' ? v.value : DARK} set={(c) => onSet({ [row.key]: c })}>
+          {(f) => <ColorEditor value={f.value} wheelSize={240} setting={f} changesLights />}
+        </Fed>
+      );
     case 'palette':
       return (
         <PaletteList
@@ -350,17 +360,18 @@ function Opened({ row, site, patternID, values, schema, favorites, onFavorites, 
       const r = widths ? readBands(raw, 60) : null;
       const bands = r?.bands ?? fromColors(raw) ?? [];
       return (
-        <Bands
-          bands={bands}
-          widths={widths}
-          perMeter={60}
-          onChange={heard((b) => onSet({ [row.key]: widths && r ? writeBands(b, 60, r.form) : b.map((x) => x.color) }))}
-         changesLights />
+        <Fed value={bands} set={(b) => onSet({ [row.key]: widths && r ? writeBands(b, 60, r.form) : b.map((x) => x.color) })}>
+          {(f) => <Bands bands={f.value} widths={widths} perMeter={60} setting={f} changesLights />}
+        </Fed>
       );
     }
     case 'seeThrough': {
       const prefix = row.key.slice(0, -'see-through'.length);
-      return v.kind === 'seeThrough' ? <SeeThrough blend={v.blend} opacity={v.opacity} reading={{ leavesGaps: null }} onChange={heard((w) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity }))} changesLights /> : null;
+      return v.kind === 'seeThrough' ? (
+        <Fed value={{ blend: v.blend, opacity: v.opacity }} set={(w) => onSet({ [prefix + 'blend']: w.blend, [prefix + 'opacity']: w.opacity })}>
+          {(f) => <SeeThrough blend={f.value.blend} opacity={f.value.opacity} reading={{ leavesGaps: null }} setting={f} changesLights />}
+        </Fed>
+      ) : null;
     }
     case 'choices':
       return <ChoiceList label={row.label} rows={(row.options ?? []).map((o) => ({ id: o.id, name: o.label, says: o.says }))} value={v.kind === 'text' ? v.value : ''} onChange={heard((id) => onSet({ [row.key]: id }))} changesLights />;

@@ -37,7 +37,7 @@ import { Button } from '../kit/Button.tsx';
 import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
-import { useHeldValue } from '../kit/useHeldValue.ts';
+import { useSetting } from '../kit/useSetting.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
@@ -48,7 +48,7 @@ import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
-import { createSwipeTouch, type SwipeTouch } from './swipe.ts';
+import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
 import { tagText } from './others.ts';
@@ -110,52 +110,28 @@ export interface Acts {
  *   and links: `[data-own-touch]`) is never a swipe; one that starts on
  *   the rest of the card is a swipe only once it has gone left, and is
  *   given up for good as soon as it goes up or down (a scroll).
- * - It needs a permit from its own gesture (useGated, placed on the
- *   Guarded around the card): a touch that starts while the link is not
- *   live gets none, and losing the link voids the permit of a swipe under
- *   way and cancels it; lifting the finger after the link is back takes
- *   nothing off. The controls inside keep their own gates and clicks
- *   (data-stays-live).
+ * - The touch is a press (kit/press.ts, decision 29), claimed with the
+ *   card's permit (useGated, placed on the Guarded around the card): a
+ *   touch that starts while the link is not live is not claimed, and
+ *   losing the link ends a press under way; lifting the finger after the
+ *   link is back takes nothing off. The controls inside claim their own
+ *   touches first, and keep their own gates and clicks (data-stays-live).
  */
 function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const { inert, report, holds, guard } = useGated({ changesLights: true });
-  const holdsRef = useRef(holds);
-  holdsRef.current = holds;
-  // The swipe is a gesture under the one owner (decision 27; WP6 review 4, R4-M1; WP7 review 3, M2),
-  // release-only: it shows the card drawn aside and sends nothing until the finger lifts past the
-  // threshold. A touch that may become a swipe is the owner's from touch-down (swipe.ts's
-  // createSwipeTouch), so every other ending (a system cancel, the window blurred, the link lost or the
-  // card inert, the card gone) reaches it at once through the owner, before or after it has begun to
-  // swipe, and drops it; a later move or lift of that touch does nothing.
-  const swipe = useHeldValue<boolean>(false, {
+  const { report, claim, guard } = useGated({ changesLights: true });
+  // The swipe's setting, release-only (decision 27): it sends nothing until the finger lifts, and then its
+  // one value takes the look off only when away. The touch is a press (press.ts, decision 29), the card's
+  // from its pointerdown, before it has become a swipe: every other ending (a system cancel, the window
+  // blurred, the link lost or the card inert, the card gone) ends it and its setting at once, and a later
+  // move or lift of that touch reaches nothing. The strip and the controls inside claim their own touches
+  // first; the card claims what is left.
+  const swipe = useSetting<boolean>(false, {
     release: true,
-    inert,
     send: (away, phase) => {
-      if (phase === 'cancel') touch.current?.drop();
-      else if (phase && away) report(onAway)();
+      if (phase === true && away) report(onAway)();
     },
   });
-  // The owner as this render has it (its gesture is the same one throughout; active is this render's).
-  const owner = useRef(swipe);
-  owner.current = swipe;
-  const touch = useRef<SwipeTouch | null>(null);
-  touch.current ??= createSwipeTouch(
-    {
-      get active() {
-        return owner.current.active;
-      },
-      move: (v) => owner.current.move(v),
-      end: (v) => owner.current.end(v),
-      cancel: () => owner.current.cancel(),
-    },
-    setDx,
-    (id) => holdsRef.current(id),
-  );
-  // Inert while a touch is under way: it is over, and nothing comes of it.
-  useEffect(() => {
-    touch.current?.inert(inert);
-  }, [inert]);
   return (
     <Guarded guard={guard}>
       <div
@@ -163,16 +139,16 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
         data-swiping={dx < 0 || undefined}
         data-pulse={pulse || undefined}
         onPointerDown={(e: PointerEvent<HTMLElement>) => {
+          const el = e.currentTarget;
           const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
-          touch.current?.down({ id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', owned, inert });
+          claim(e, {
+            adapter: swipeAdapter,
+            ctx: { owned, width: () => el.getBoundingClientRect().width },
+            settings: [swipe],
+            view: (v) => setDx((v as SwipeView).dx),
+            ended: () => setDx(0),
+          });
         }}
-        onPointerMove={(e: PointerEvent<HTMLElement>) => {
-          if (touch.current?.move(e.pointerId, e.clientX, e.clientY)) e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerUp={(e: PointerEvent<HTMLElement>) => {
-          touch.current?.lift(e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
-        }}
-        onPointerCancel={(e: PointerEvent<HTMLElement>) => touch.current?.cancel(e.pointerId)}
       >
         {dx < 0 && (
           <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">

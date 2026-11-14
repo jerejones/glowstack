@@ -3,9 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // A card's swipe to the left takes its look off (P4a; WP4 review 1, M1 and
-// M2). The rule is here, as a state machine of a touch's events; Tonight's
-// useSwipe feeds it the pointer's events and the kit's guard (inert, and
-// the permit its report checks at the lift).
+// M2). The rule is here, as a state machine of a touch's events, and as
+// the press's adapter (swipeAdapter, below): the press owns the touch from
+// its pointerdown and feeds it the pointer's events (kit/press.ts,
+// decision 29); the kit's guard gives the claim its permit, and the take
+// off's report checks it at the lift.
 //
 //   - One touch is one thing, decided once: a touch that starts on a part
 //     that owns its touches (the brightness strip, the menu: data-own-touch)
@@ -16,6 +18,8 @@
 //     which it becomes inert, is over: nothing comes of it at its lift, even
 //     if the link is back by then.
 //   - At the lift, a swipe past a share of the card's width takes it off.
+
+import type { Adapter, Effect } from '../kit/press.ts';
 
 /** How far a card is swiped before it is taken off: a share of its width. */
 export const SWIPE_SHARE = 0.4;
@@ -67,102 +71,37 @@ export function inert(s: Swipe, isInert: boolean): Swipe {
   return isInert ? null : s;
 }
 
-/** The swipe's owner (kit/gesture.ts through useHeldValue, release-only): what createSwipeTouch tells it. */
-export interface SwipeOwner {
-  readonly active: boolean;
-  move(v: boolean): void;
-  end(v?: boolean): void;
-  cancel(): void;
+/** What the card gives the swipe's adapter: whether the touch began on a part that owns its touches, and the card's width, read when it lifts. */
+export interface SwipeCtx {
+  owned: boolean;
+  width: () => number;
 }
 
-/** One card's touch, as its pointer events give it: the rule above, under the owner from touch-down. */
-export interface SwipeTouch {
-  /** A pointer went down on the card (Down describes it). */
-  down(d: Down): void;
-  /** It moved; true when the swipe began at this move (the card then captures the pointer). */
-  move(id: number, x: number, y: number): boolean;
-  /** It lifted at x on a card width wide. */
-  lift(id: number, x: number, width: number): void;
-  /** The system cancelled pointer id. */
-  cancel(id: number): void;
-  /** The owner abandoned it (its send's 'cancel': a blur, the link lost or inert, the card gone): forget it. */
-  drop(): void;
-  /** The card may not act now (useGated's inert). */
-  inert(isInert: boolean): void;
+/** What the swipe asks the card to draw: how far it is drawn to the left (0 or less). */
+export interface SwipeView {
+  dx: number;
 }
 
 /**
- * createSwipeTouch connects the rule to the swipe's owner (decision 27; WP7 review 3, M2). The touch's
- * pointer is the guard's from its pointerdown (holds, useGated; decision 27's addendum): asked on every
- * event, a pointer the guard no longer holds is over (a blur, a system cancel, the card inert), and the
- * touch is forgotten and abandoned at the owner before anything else is done with it. The touch keeps its
- * pointer's identity (WP7 review 4, N1): another pointer's down, move, lift or cancel takes nothing from
- * it, neither ending nor completing it. A touch that
- * may become a swipe is the owner's from the moment it goes down, before it has gone left far enough to
- * be one: the owner's gesture is under way (release-only, nothing sent) from touch-down. So every
- * ending the owner hears (the window blurred, a system cancel, the link lost or the card inert, the
- * card gone) ends that touch too, whether or not it had begun to swipe, and its later moves and lift
- * do nothing: the owner takes nothing from that pointer until a new one goes down. A touch the rule
- * gives up (a scroll) is abandoned at the owner. Only a lift past the threshold of a swipe still under
- * way is an end with away: one completed release, sent once.
- *
- * show is how far the card is drawn to the left (0 or less).
+ * swipeAdapter is the swipe's rule as the press's adapter (press.ts, decision 29; WP7 review 3, M2): the
+ * touch is the press's from its pointerdown, before it has gone left far enough to be a swipe, so every
+ * ending the press has (the window blurred, a system cancel, the link lost or the card inert, the card
+ * gone, the same pointer down again) ends it, and a later move or lift of that pointer reaches nothing.
+ * A touch the rule gives up (a scroll) is given up at the press. Its one value is its lift: away or not,
+ * given once to the card's release-only setting, which takes the look off only when away.
  */
-export function createSwipeTouch(owner: SwipeOwner, show: (dx: number) => void, holds: (pointerId: number) => boolean): SwipeTouch {
-  let s: Swipe = null;
-  const forget = () => {
-    s = null;
-    show(0);
-  };
-  /** alive: the touch's pointer is still the guard's; if not, it is over: forgotten, and abandoned at the owner. */
-  const alive = () => {
-    if (s && !holds(s.id)) {
-      forget();
-      owner.cancel();
-    }
-    return s !== null;
-  };
-  return {
-    down(d) {
-      // The same pointer down again: it lifted where the card did not see, so that touch is over (the owner
-      // takes this touch as its gesture: its pointer is this one).
-      if (s && s.id === d.id) forget();
-      if (alive()) return; // a second pointer while the first is the card's: the first keeps it
-      s = down(d);
-      if (s && !holds(s.id)) s = null; // no permit: no touch at all
-      if (s) owner.move(false); // under the owner from touch-down: nothing is sent until the lift
-    },
-    move(id, x, y) {
-      if (!alive() || s?.id !== id) return false; // over, or another pointer's
-      const was = s;
-      const m = move(s, id, x, y);
-      s = m.swipe;
-      if (was && !s) {
-        // The rule gave the touch up (a scroll): it is over at the owner too.
-        show(0);
-        owner.cancel();
-        return false;
-      }
-      if (m.began) owner.move(false);
-      if (s?.on) show(m.dx);
-      return m.began;
-    },
-    lift(id, x, width) {
-      if (!alive() || s?.id !== id) return; // over, or another pointer's lift: it takes nothing from this touch
-      const away = lift(s, id, x, width);
-      forget();
-      // Only a touch still the owner's ends: one it dropped is over, and its lift does nothing.
-      if (owner.active) owner.end(away);
-    },
-    cancel(id) {
-      if (s?.id !== id) return; // another pointer's
-      forget();
-      owner.cancel();
-    },
-    drop: forget,
-    inert(isInert) {
-      s = inert(s, isInert);
-      if (isInert) show(0);
-    },
-  };
-}
+export const swipeAdapter: Adapter<NonNullable<Swipe>, SwipeCtx> = {
+  down(d, ctx) {
+    const s = down({ id: 0, x: d.x, y: d.y, mouse: d.kind === 'mouse', owned: ctx.owned, inert: false });
+    return s ? [s, []] : null;
+  },
+  on(s, e, ctx) {
+    if (e.type === 'touchmove') return [s, []];
+    if (e.type === 'up') return [s, [{ do: 'give', value: lift(s, 0, e.x, ctx.width()), end: true }]];
+    const m = move(s, 0, e.x, e.y);
+    if (!m.swipe) return [s, [{ do: 'abandon' }]]; // a scroll: the swipe is over
+    const fx: Effect[] = m.began ? [{ do: 'capture' }] : [];
+    if (m.swipe.on) fx.push({ do: 'view', view: { dx: m.dx } satisfies SwipeView });
+    return [m.swipe, fx];
+  },
+};

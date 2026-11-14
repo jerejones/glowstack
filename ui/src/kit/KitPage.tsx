@@ -39,9 +39,10 @@ import { Length, NumberEditor, Seed, Stepper, Swatches, Token, TravelTiles, WMar
 import type { IconName } from './Icon.tsx';
 import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
+import type { Setting } from './setting.ts';
 import { Specimen } from '../styles/Specimen.tsx';
 import { Heading } from '../app/Screens.tsx';
-import { heard, Section, States } from './KitParts.tsx';
+import { Fed, heard, Section, States } from './KitParts.tsx';
 import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
@@ -222,13 +223,13 @@ const LAGOON: readonly RGB[] = [
 ];
 
 /** A look's card as Tonight draws it, around the brightness strip. */
-function LookCard({ value, onChange, demo, disabled }: { value: number; onChange?: (v: number) => void; demo?: Demo; disabled?: string }) {
+function LookCard({ value, setting, demo, disabled }: { value: number; setting?: Setting<number>; demo?: Demo; disabled?: string }) {
   return (
     <Card compact className={s.lookCard}>
       <p className={s.cardTop}>
         <span className={s.cardName}>Hearth glow</span> <span className={s.cardOn}>on Porch</span>
       </p>
-      <BrightnessStrip label="Brightness of Hearth glow" value={value} colors={EMBER} noSun demo={demo} disabled={disabled} changesLights {...(onChange ? { onChange } : {})} />
+      <BrightnessStrip label="Brightness of Hearth glow" value={value} colors={EMBER} noSun demo={demo} disabled={disabled} changesLights setting={setting} />
     </Card>
   );
 }
@@ -248,7 +249,7 @@ function Sliders() {
         name="Brightness strip"
         sub="A look card"
         cells={[
-          { state: 'rest', children: <LookCard value={card} onChange={heard(setCard)} /> },
+          { state: 'rest', children: <Fed value={card} set={setCard}>{(f) => <LookCard value={f.value} setting={f} />}</Fed> },
           { state: 'hover', children: <LookCard value={80} demo="hover" /> },
           { state: 'pressed', note: 'Dragging: the number follows', children: <LookCard value={64} demo="pressed" /> },
           { state: 'focus', children: <LookCard value={80} demo="focus" /> },
@@ -259,8 +260,12 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>The large strip, and a dimmer’s</h3>
         <p className={text.m}>Adjust’s strip is 44 px tall with the number large. A dimmer has no look behind it, so its strip is warm white. The bolt says the power supply is holding the lights back.</p>
-        <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={big} colors={LAGOON} limited={big > 66} changesLights onChange={heard(setBig)} onChangeEnd={heard((v) => setEnded(`Let go at ${v}%.`))} onChangeCancel={heard(() => setEnded('Taken by the system: nothing set.'))} />
-        <BrightnessStrip label="The whole house dimmer" value={dimmer} changesLights onChange={heard(setDimmer)} />
+        <Fed value={big} set={setBig} end={(v) => setEnded(`Let go at ${v}%.`)} cancel={() => setEnded('Abandoned: nothing set.')}>
+          {(f) => <BrightnessStrip label="Brightness of Plum dusk" heading="Brightness" size="big" value={f.value} colors={LAGOON} limited={f.value > 66} changesLights setting={f} />}
+        </Fed>
+        <Fed value={dimmer} set={setDimmer}>
+          {(f) => <BrightnessStrip label="The whole house dimmer" value={f.value} changesLights setting={f} />}
+        </Fed>
         <p className={text.m} aria-live="polite">
           {ended ?? 'Each strip reports every movement as it is dragged, and once more when it is let go.'}
         </p>
@@ -269,7 +274,7 @@ function Sliders() {
         name="Slider"
         sub="Fraction, number, duration"
         cells={[
-          { state: 'rest', children: <Slider label="Fades in over" valueText={`${fade} ${fade === 1 ? 'second' : 'seconds'}`} value={fade} min={0} max={10} step={0.5} changesLights onChange={heard(setFade)} /> },
+          { state: 'rest', children: <Fed value={fade} set={setFade}>{(f) => <Slider label="Fades in over" valueText={`${f.value} ${f.value === 1 ? 'second' : 'seconds'}`} value={f.value} min={0} max={10} step={0.5} changesLights setting={f} />}</Fed> },
           { state: 'hover', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="hover" /> },
           { state: 'pressed', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="pressed" /> },
           { state: 'focus', children: <Slider label="Fades in over" valueText="2 seconds" value={2} max={10} demo="focus" /> },
@@ -279,8 +284,12 @@ function Sliders() {
       <div className={s.example}>
         <h3 className={s.name}>Speed, and rate</h3>
         <p className={text.m}>Speed has a zero mark in the middle and is filled from zero to the thumb; its ends are real directions. A rate puts its unit in the value.</p>
-        <Slider label="Speed" valueText={toward(speed)} spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])} value={speed} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights onChange={heard(setSpeed)} />
-        <Slider label="Sparkles" valueText={`${sparkles} per meter, each second`} value={sparkles} min={1} max={20} changesLights onChange={heard(setSparkles)} />
+        <Fed value={speed} set={setSpeed}>
+          {(f) => <Slider label="Speed" valueText={toward(f.value)} spoken={spokenSpeed(f.value, ['toward the gate', 'toward the shed'])} value={f.value} min={-2} max={2} step={0.1} signed ends={['Toward the gate', 'Stopped', 'Toward the shed']} changesLights setting={f} />}
+        </Fed>
+        <Fed value={sparkles} set={setSparkles}>
+          {(f) => <Slider label="Sparkles" valueText={`${f.value} per meter, each second`} value={f.value} min={1} max={20} changesLights setting={f} />}
+        </Fed>
       </div>
     </Section>
   );
@@ -675,7 +684,9 @@ function Kinds() {
       />
       <div className={s.example}>
         <h3 className={s.name}>Length, in three units</h3>
-        <Length label="Palette repeats every" meters={span} min={0.5} max={20} perMeter={60} unit={unit} onUnit={heard(setUnit)} changesLights onChange={heard(setSpan)} />
+        <Fed value={span} set={setSpan}>
+          {(f) => <Length label="Palette repeats every" meters={f.value} min={0.5} max={20} perMeter={60} unit={unit} onUnit={heard(setUnit)} changesLights setting={f} />}
+        </Fed>
       </div>
       <States
         name="Length"
@@ -753,38 +764,26 @@ function Sheets() {
             <p className={text.m} aria-live="polite" data-testid="sheet-counts">
               Moved {moved} {moved === 1 ? 'time' : 'times'} · let go {letGo} {letGo === 1 ? 'time' : 'times'}
             </p>
-            <Slider
-              label="Speed"
-              valueText={speed === 0 ? 'Stopped' : `${Math.abs(speed).toFixed(1)} m/s, toward the ${speed < 0 ? 'gate' : 'shed'}`}
-              spoken={spokenSpeed(speed, ['toward the gate', 'toward the shed'])}
-              value={speed}
-              min={-2}
-              max={2}
-              step={0.1}
-              signed
-              ends={['Toward the gate', 'Stopped', 'Toward the shed']}
-              onChange={heard((v) => {
-                setSpeed(v);
-                setMoved((n) => n + 1);
-              })}
-              onChangeEnd={heard(() => setLetGo((n) => n + 1))}
-              // /kit keeps no value of its own: an abandoned drag has nothing to drop.
-              onChangeCancel={heard(() => undefined)}
-            />
-            <BrightnessStrip
-              label="Brightness of Hearth glow, in the sheet"
-              heading="Brightness"
-              size="big"
-              value={level}
-              colors={EMBER}
-              onChange={heard((v) => {
-                setLevel(v);
-                setMoved((n) => n + 1);
-              })}
-              onChangeEnd={heard(() => setLetGo((n) => n + 1))}
-              // /kit keeps no value of its own: an abandoned drag has nothing to drop.
-              onChangeCancel={heard(() => undefined)}
-            />
+            {/* /kit keeps no value of its own: an abandoned drag has nothing to drop. */}
+            <Fed value={speed} set={setSpeed} move={() => setMoved((n) => n + 1)} end={() => setLetGo((n) => n + 1)}>
+              {(f) => (
+                <Slider
+                  label="Speed"
+                  valueText={f.value === 0 ? 'Stopped' : `${Math.abs(f.value).toFixed(1)} m/s, toward the ${f.value < 0 ? 'gate' : 'shed'}`}
+                  spoken={spokenSpeed(f.value, ['toward the gate', 'toward the shed'])}
+                  value={f.value}
+                  min={-2}
+                  max={2}
+                  step={0.1}
+                  signed
+                  ends={['Toward the gate', 'Stopped', 'Toward the shed']}
+                  setting={f}
+                />
+              )}
+            </Fed>
+            <Fed value={level} set={setLevel} move={() => setMoved((n) => n + 1)} end={() => setLetGo((n) => n + 1)}>
+              {(f) => <BrightnessStrip label="Brightness of Hearth glow, in the sheet" heading="Brightness" size="big" value={f.value} colors={EMBER} setting={f} />}
+            </Fed>
             <Stepper
               label="Band width, in the sheet"
               value={band}

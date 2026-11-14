@@ -27,7 +27,7 @@
 //   WMark        the W: this color uses the white LED, which a screen can
 //                only approximate.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Key } from 'react-aria-components';
 import { Button as AriaButton, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Button, ButtonRow } from './Button.tsx';
@@ -35,9 +35,9 @@ import { Choice } from './Choice.tsx';
 import { Icon, TRAVELS, type IconName } from './Icon.tsx';
 import { Slider } from './Slider.tsx';
 import { TextField } from './TextField.tsx';
-import { useHeldValue } from './useHeldValue.ts';
-import { watchEnds } from './gesture.ts';
-import { defined, demoAttrs, Guarded, Reasoned, useGated, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
+import { useSetting } from './useSetting.ts';
+import type { Setting } from './setting.ts';
+import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Report } from './control.tsx';
 import { inUnits, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_WORD, UNITS, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
@@ -45,6 +45,7 @@ import { vars } from '../styles/vars.ts';
 import styles from './Settings.module.css';
 import { cx } from '../styles/cx.ts';
 import { createPressRepeat, type PressRepeat } from './pressRepeat.ts';
+import { holdAdapter } from './hold.ts';
 
 function single(onChange: ((id: string) => void) | undefined) {
   return (keys: Set<Key>) => {
@@ -165,20 +166,21 @@ export function Swatches({ swatches, value, onChange, onMore, demo, ...gate }: G
 /**
  * usePressRepeat: a press steps once, and holding it steps again and
  * again. The rule is pressRepeat.ts's; this hands it React Aria's press
- * events and the button's own touch events, on the page's clock.
+ * events and the button's own touch events. A pointer's press is the
+ * press owner's (press.ts, decision 29): the button's guard claims it as
+ * it goes down, before React Aria sees it, and the hold's timer is that
+ * press's, so whatever ends the press (the window blurred, the system
+ * cancelled it, the link lost, the button inert or gone) stops the hold.
+ * A key's press has no pointer and no timer: keys repeat by themselves.
  */
-function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report) {
+function usePressRepeat(step: (report: Report) => void, disabled: boolean, take: () => Report, gate: { claim: Claim; timer: (fn: () => void, ms: number) => (() => void) | null }) {
   const latest = useRef(step);
   latest.current = step;
   const machine = useRef<PressRepeat<Report> | null>(null);
-  machine.current ??= createPressRepeat<Report>(
-    (r) => latest.current(r),
-    take,
-    { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) },
-    // The owner's endings from outside the button (gesture.ts): the window blurred, at once. The
-    // press's own pointer endings are React Aria's press end.
-    (abandon) => watchEnds({ doc: document, win: window, later: (fn) => setTimeout(fn, 0), pointer: false }, abandon),
-  );
+  machine.current ??= createPressRepeat<Report>((r) => latest.current(r), take, {
+    setTimeout: (fn, ms) => gate.timer(fn, ms),
+    clearTimeout: (t) => (t as (() => void) | null)?.(),
+  });
   const m = machine.current;
   useEffect(() => () => m.disabled(), [m]);
   useEffect(() => {
@@ -208,6 +210,17 @@ function usePressRepeat(step: (report: Report) => void, disabled: boolean, take:
   );
   return {
     ref: button,
+    /** The guard's capture handler, with the claim: the button's press is the owner's from its pointerdown. */
+    hold: (e: PointerEvent<HTMLElement>) =>
+      gate.claim(e, {
+        adapter: holdAdapter,
+        ctx: null,
+        // Every ending but its own lift (the window blurred, the system cancelled it, the link lost, the button
+        // inert or gone) abandons the hold: no more steps, and the press's own late end steps nothing.
+        ended: (how) => {
+          if (how === 'abandon') m.disabled();
+        },
+      }),
     onPressStart: (e: { pointerType: string }) => m.pressStart(e.pointerType),
     onPressEnd: () => m.pressEnd(),
     // A completed press: a key, or a tap that did not become a hold or a scroll.
@@ -304,8 +317,8 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
   // stepper is, so a press begun on a minus at its least never steps, whatever the value becomes before it ends.
   const lessGate = useGated({ disabled: why ?? lessWhy });
   const moreGate = useGated({ disabled: why ?? moreWhy });
-  const less = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take);
-  const more = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take);
+  const { hold: lessHold, ...less } = usePressRepeat((r) => r(onChange)(Math.max(min, value - 1)), lessGate.inert, lessGate.take, lessGate);
+  const { hold: moreHold, ...more } = usePressRepeat((r) => r(onChange)(Math.min(max, value + 1)), moreGate.inert, moreGate.take, moreGate);
   if (typing)
     return (
       <Guarded guard={guard}>
@@ -328,17 +341,21 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
       {(describedBy) => (
         <div className={cx(styles.stepper, isDisabled && styles.off)} role="group" aria-label={label} {...defined({ 'aria-describedby': describedBy })}>
           <Guarded guard={lessGate.guard}>
-            <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
-              <Icon name="minus" />
-            </AriaButton>
+            <span className={styles.hold} onPointerDownCapture={lessHold}>
+              <AriaButton className={cx(styles.step)} aria-label={`One less: ${words(value - 1)}`} isDisabled={isDisabled || atMin} {...defined({ 'aria-describedby': atMin || isDisabled ? describedBy : undefined })} {...less}>
+                <Icon name="minus" />
+              </AriaButton>
+            </span>
           </Guarded>
           <AriaButton ref={trigger} className={cx(styles.stepValue)} aria-label={`${words(value)}. Type a number`} data-opens="editor" isDisabled={isDisabled} {...defined({ 'aria-describedby': isDisabled ? describedBy : undefined })} {...demoAttrs(demo === 'focus' ? demo : undefined)} onPress={() => setTyping(true)}>
             {words(value)}
           </AriaButton>
           <Guarded guard={moreGate.guard}>
-            <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
-              <Icon name="plus" />
-            </AriaButton>
+            <span className={styles.hold} onPointerDownCapture={moreHold}>
+              <AriaButton className={cx(styles.step)} aria-label={`One more: ${words(value + 1)}`} isDisabled={isDisabled || atMax} {...defined({ 'aria-describedby': atMax || isDisabled ? describedBy : undefined })} {...demoAttrs(demo !== 'focus' ? demo : undefined)} {...more}>
+                <Icon name="plus" />
+              </AriaButton>
+            </span>
           </Guarded>
         </div>
       )}
@@ -348,7 +365,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
 
 /**
  * Seed: the number and Shuffle. What is typed is a gesture, held by
- * useHeldValue like every setting's (WP5 review 3, M2): the field shows the
+ * its setting like every setting's (useSetting; WP5 review 3, M2): the field shows the
  * typed number while the field is being typed in, and the server's value
  * otherwise. Each valid number is a step (`onChange(n, false)`); leaving the
  * field ends it, sending the last valid number (`true`), or abandoning it
@@ -360,8 +377,7 @@ export function Stepper({ label, value, min = 1, max = Infinity, words, minReaso
 export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: number; onChange?: (seed: number, end?: boolean) => void; onCancel?: (seed: number) => void }) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const valid = (t: string) => seedOf(t) !== null;
-  const held = useHeldValue<string>(String(value), {
-    pointer: false,
+  const held = useSetting<string>(String(value), {
     inert: isDisabled,
     send: (t, phase) => {
       // The ended gesture's own cancel sends nothing, so it reaches the sender inert too (review 3, M2).
@@ -378,8 +394,8 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
-        <div className={cx(styles.seed)} onBlur={() => held.active && (valid(held.value) ? held.end() : held.cancel())}>
-          <TextField label="Seed" showLabel numeric value={typed} error={error} disabled={reason} reasonElsewhere onChange={(t) => held.move(t)} />
+        <div className={cx(styles.seed)} onBlur={() => held.active && held.typed(valid(held.value) ? true : 'cancel')}>
+          <TextField label="Seed" showLabel numeric value={typed} error={error} disabled={reason} reasonElsewhere onChange={(t) => held.type(t)} />
           <Button size="md" icon="shuffle" block disabled={reason} reasonElsewhere onPress={() => report(onChange)(Math.floor(Math.random() * 65536), true)}>
             Shuffle
           </Button>
@@ -390,8 +406,8 @@ export function Seed({ value, onChange, onCancel, ...gate }: Gated & { value: nu
 }
 
 /** `demo` (/kit only) draws a state on the slider. */
-/** `onChangeEnd` is once at the end of each change: a drag let go, a key's step, a typed length applied. */
-export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChange, onChangeEnd, onChangeCancel, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; onChange?: (m: number) => void; onChangeEnd?: ((m: number) => void) | undefined; onChangeCancel?: (() => void) | undefined; demo?: Demo | undefined }) {
+/** Its setting takes a press's steps and end, a key's step and a typed length applied, each a completed change. */
+export function Length({ label, meters, min, max, perMeter, unit, onUnit, setting, demo, ...gate }: Gated & { label: string; meters: number; min: number; max: number; perMeter: number; unit: Unit; onUnit?: (u: Unit) => void; setting?: Setting<number> | undefined; demo?: Demo | undefined }) {
   const { isDisabled, reason, why, report, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const trigger = useReturnFocus(typing);
@@ -403,7 +419,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} onChange={report(onChange)} onChangeEnd={report(onChangeEnd)} onChangeCancel={onChangeCancel} demo={demo} {...shared} />
+          <Slider label={label} valueText={`${all.m} · ${all.ft} · ${all.lights}`} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}
@@ -413,8 +429,7 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, onChan
               lineElsewhere
               read={(t) => readLength(t, unit, perMeter, min, max)}
               onApply={report((m: number) => {
-                onChange?.(m);
-                onChangeEnd?.(m);
+                setting?.complete(m);
                 setTyping(false);
               })}
               onCancel={() => setTyping(false)}

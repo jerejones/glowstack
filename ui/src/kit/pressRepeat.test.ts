@@ -48,13 +48,10 @@ function button() {
   const clock = fakeClock();
   let permits = 0;
   const steps: number[] = [];
-  // The endings from outside the button (the window blurred), as the owner's watchEnds delivers them.
-  let abandon: (() => void) | null = null;
-  const m = createPressRepeat<number>((p) => steps.push(p), () => ++permits, clock, (fn) => {
-    abandon = fn;
-    return () => void (abandon = null);
-  });
-  return { m, clock, steps, blur: () => abandon?.(), listening: () => abandon !== null };
+  const m = createPressRepeat<number>((p) => steps.push(p), () => ++permits, clock);
+  // The endings from outside the button (the window blurred, the link lost): the press ends, and its claim
+  // abandons the hold (Settings.tsx's usePressRepeat, through press.ts's ended); the press's timer stops.
+  return { m, clock, steps, blur: () => m.disabled() };
 }
 
 test('the design\'s figures: a hold is claimed at 450 ms, and repeats every 80 ms', () => {
@@ -164,7 +161,7 @@ test('every step carries the permit of the press it belongs to, taken when that 
 
 // WP6 review 3, R3-M3: a press and its hold are a gesture, and stop on every ending the owner knows.
 test('a hold established with the mouse stops when the window blurs, and steps nothing more until a fresh press', () => {
-  const { m, clock, steps, blur, listening } = button();
+  const { m, clock, steps, blur } = button();
   m.pressStart('mouse'); // steps at once
   clock.run(HOLD_MS + REPEAT_MS); // the hold is claimed and repeats
   const before = steps.length;
@@ -173,7 +170,6 @@ test('a hold established with the mouse stops when the window blurs, and steps n
   clock.run(10 * REPEAT_MS);
   assert.equal(steps.length, before, 'no step after the blur');
   assert.equal(clock.pending, 0);
-  assert.equal(listening(), false, 'nothing left listening');
   m.pressEnd(); // React Aria's press end, late
   m.press();
   assert.equal(steps.length, before, 'nor from the press ending late');
@@ -204,12 +200,11 @@ test('the control made inert (the link lost, Undo\'s question) mid-hold stops it
   assert.equal(m.permit, null);
 });
 
-test('an ordinary hold still repeats until its own press end, and stops listening then', () => {
-  const { m, clock, steps, listening } = button();
+test('an ordinary hold still repeats until its own press end, and stops then', () => {
+  const { m, clock, steps } = button();
   m.pressStart('mouse');
-  assert.equal(listening(), true);
   clock.run(HOLD_MS + 3 * REPEAT_MS);
   m.pressEnd();
-  assert.equal(listening(), false);
+  assert.equal(clock.pending, 0);
   assert.equal(steps.length, 5, 'the press, the hold, three repeats');
 });

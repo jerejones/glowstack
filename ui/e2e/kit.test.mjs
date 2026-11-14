@@ -1477,7 +1477,7 @@ describe('the controls kit', () => {
     const where = `at ${width} px, "${name}" by ${p.kind === 'mouse' ? 'the mouse' : 'a finger'}`;
     const range = page.getByRole('slider', { name, exact: true }).first();
     const strip = name === 'Brightness of Plum dusk';
-    const letGo = () => page.getByText(/Let go at|Each strip reports/).first().innerText();
+    const letGo = () => page.getByText(/Let go at|Each strip reports|Abandoned: nothing set/).first().innerText();
     await listen(page);
     await range.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await presented(page);

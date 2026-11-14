@@ -13,26 +13,25 @@
 // choice the house refused, moves the row to what the house has, and the
 // amount then writes that blend (reconcile; review 1, M5).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChoiceList } from './ChoiceList.tsx';
 import { Slider } from './Slider.tsx';
 import { amount, choose, LEAST, reconcile, rowOf, ROWS, type Reading, type Row, type Written } from './seeThrough.ts';
 import type { Demo, Gated } from './control.tsx';
+import { derive, type Setting } from './setting.ts';
 import styles from './SeeThrough.module.css';
 
 export interface SeeThroughProps extends Gated {
   blend: string;
   opacity: number;
   reading: Reading;
-  /** A choice is one change (end true); the slider changes as it moves and ends once. */
-  onChange?: (w: Written, end: boolean) => void;
-  /** The slider's drag abandoned: the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): a choice is one completed change; the slider's press changes it as it moves and ends once. */
+  setting?: Setting<{ blend: string; opacity: number }> | undefined;
   label?: string;
   demo?: { id: string; state: Demo } | undefined;
 }
 
-export function SeeThrough({ blend, opacity, reading, onChange, onChangeCancel, label = 'See-through', demo, ...gate }: SeeThroughProps) {
+export function SeeThrough({ blend, opacity, reading, setting, label = 'See-through', demo, ...gate }: SeeThroughProps) {
   const [chosen, setChosen] = useState<Row>(() => rowOf(blend, opacity, reading));
   // The row is the person's while the house agrees with it; when the house
   // has another blend (another screen, or this choice refused) it is the
@@ -42,6 +41,10 @@ export function SeeThrough({ blend, opacity, reading, onChange, onChangeCancel, 
     if (row !== chosen) setChosen(row);
   }, [row, chosen]);
   const pct = Math.round(Math.max(LEAST, Math.min(1, opacity)) * 100);
+  // The slider's setting: its percent, written as the row chosen now (the slider is drawn only for one that is not off).
+  const rowNow = useRef(row);
+  rowNow.current = row;
+  const amountOf = useMemo(() => (setting ? derive<{ blend: string; opacity: number }, number>(setting, (v) => amount(rowNow.current as Exclude<Row, 'off'>, v / 100)) : undefined), [setting]);
   return (
     <div className={styles.list}>
       <ChoiceList
@@ -53,7 +56,7 @@ export function SeeThrough({ blend, opacity, reading, onChange, onChangeCancel, 
           const to = id as Row;
           const w = choose(row, opacity, to);
           setChosen(to);
-          onChange?.(w, true);
+          setting?.complete(w);
         }}
         {...gate}
       />
@@ -65,9 +68,7 @@ export function SeeThrough({ blend, opacity, reading, onChange, onChangeCancel, 
           value={pct}
           min={LEAST * 100}
           max={100}
-          onChange={(v) => onChange?.(amount(row, v / 100), false)}
-          onChangeEnd={(v) => onChange?.(amount(row, v / 100), true)}
-          onChangeCancel={onChangeCancel}
+          setting={amountOf}
           {...gate}
         />
       )}

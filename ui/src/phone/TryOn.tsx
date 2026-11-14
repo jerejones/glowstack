@@ -337,7 +337,7 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
         <div className={styles.part}>
           <span className={cx(text.d2, styles.word)}>{WORDS.sAt}</span>
           <span className={styles.strip} data-part="bright" data-value={bright.value}>
-            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={lock} reasonElsewhere onChange={bright.set} onChangeEnd={bright.end} onChangeCancel={bright.cancel} />
+            <BrightnessStrip label={WORDS.brightnessOf(look.name)} value={bright.value} colors={colors} changesLights disabled={lock} reasonElsewhere setting={bright.setting} />
           </span>
           <PartLine error={said.error(partOf('bright', item))} />
         </div>

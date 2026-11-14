@@ -1,0 +1,348 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The one owner of a pointer (decision 29). The contract:
+//
+// A PRESS is one pointer from its pointerdown to its end, made by the
+// document's capture pointerdown, one per pointer id, at module level and
+// outside React. Its listeners (the document's capture pointerdown, move,
+// up, cancel and lostpointercapture, and the window's blur) are installed
+// once, before any control can take input. A press holds the pointer's
+// identity (its id and a generation no other press shares), where it went
+// down and where it is now, whether it is over, its claim, and its timers.
+// Nothing else in the kit stores a pointer id.
+//
+// A CLAIM is a control taking a press, in its own onPointerDown (the
+// browser has done the targeting): the control gives its adapter, the
+// adapter's context (the control's geometry and mapping, read when called),
+// and the settings it feeds. The owner refuses a claim on a press that is
+// over or already claimed, on a control with no permit (the guard's,
+// gestures.ts), on a control that already has a live claim, or when the
+// adapter says the pointer is not its gesture. Each setting is BOUND at the
+// claim, before any value: ending the press reaches the setting, and the
+// sender behind it, whether or not a value has been given. A setting has
+// one live binding at a time (setting.ts), so a second press cannot feed it
+// while the first lives, and a binding that has ended is inert: an old
+// press cannot end a newer one's value on the same setting.
+//
+// DELIVERY: the owner's listeners look the press up and call its adapter,
+// a pure reducer from (state, event) to (state, effects), whose state lives
+// in the claim. Controls have no move, up, cancel or lost-capture handler.
+// The owner carries out the effects: a value given to a setting, the
+// pointer captured, the default prevented, focus, what the control draws,
+// or the gesture abandoned. After each effect, which can run application
+// code, it checks that the press is still live before the next.
+//
+// The ONE ENDING is finish(press, how), idempotent. On the pointer's own
+// release the adapter is given the up first (its last word, which may end
+// the value); then, for every ending, the press is marked over and leaves
+// the map, its timers stop, its claim is dropped, and every setting it fed
+// is lapsed (a value never ended is retired: the sender is told 'cancel'
+// before anything is drawn), and last the control is told. It is called for:
+//
+//   the pointer's own pointerup           release
+//   its pointercancel                     abandon
+//   its lostpointercapture while it lives abandon (after its up, it is gone)
+//   a mouse move with no button down      abandon (a release never seen)
+//   a pointerdown with the same id        abandon, then a new press
+//   the window's blur                     abandon, every press; and every
+//                                         setting holding a typed value
+//   the link lost                         abandon, every press; and every
+//                                         setting holding a value (from the
+//                                         connection's store, as it changes)
+//   the claimant inert or unmounted       abandon (useGated, at commit)
+//
+// Correctness never waits on a passive effect, a timer or a later pointer
+// event. Keys and typed fields have no press: a key's step is a completed
+// change (setting.ts's complete), a typed field holds its own value.
+
+import { lapseAll, FEED, type Binding, type Setting } from './setting.ts';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export type Kind = 'mouse' | 'touch' | 'pen';
+
+/** What a claim's adapter starts from: the press's own pointerdown. */
+export interface Down extends Point {
+  kind: Kind;
+  button: number;
+}
+
+/**
+ * A pointer event of a claimed press, delivered by the owner. touchmove: the browser has decided whether
+ * the touch is its scroll. An up's inside: it landed on the claimed element, or on the element the owner
+ * captured the pointer on; a release elsewhere (a mouse let go off the control before any drag began) is
+ * not the control's tap.
+ */
+export type PressEvent = { type: 'move'; x: number; y: number } | { type: 'up'; x: number; y: number; inside: boolean } | { type: 'touchmove' };
+
+/** What an adapter asks the owner to do. */
+export type Effect =
+  /** A value for the claim's setting `to` (0 when absent): a step, or the end. */
+  | { do: 'give'; to?: number; value: unknown; end: boolean }
+  /** The gesture is given up (a scroll): finish(press, 'abandon'). */
+  | { do: 'abandon' }
+  | { do: 'capture' }
+  | { do: 'prevent' }
+  | { do: 'focus' }
+  /** What the control draws (dragging, how far a card is drawn aside, a band chosen): the control's view callback. */
+  | { do: 'view'; view: unknown };
+
+/** An adapter: a pure reducer. down is null when the pointer is not its gesture (a mouse's right button, a part that owns its touches). */
+export interface Adapter<S, C> {
+  down(d: Down, ctx: C): [S, Effect[]] | null;
+  on(state: S, e: PressEvent, ctx: C): [S, Effect[]];
+}
+
+/** What a control claims a press with. */
+export interface ClaimSpec<S, C> {
+  adapter: Adapter<S, C>;
+  ctx: C;
+  /** The settings it feeds: bound now, lapsed when the press ends. */
+  settings?: readonly Setting<any>[] | undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** The element the pointer is captured on. */
+  el?: Element | null | undefined;
+  /** The control's own drawing of a view effect. */
+  view?: ((v: unknown) => void) | undefined;
+  focus?: (() => void) | undefined;
+  /** Told last, when the press has ended (to draw it ended). */
+  ended?: ((how: How) => void) | undefined;
+}
+
+export type How = 'release' | 'abandon';
+
+interface Claim {
+  token: object;
+  adapter: Adapter<unknown, unknown>;
+  ctx: unknown;
+  state: unknown;
+  bound: Binding<unknown>[];
+  spec: ClaimSpec<unknown, unknown>;
+}
+
+interface Press {
+  readonly id: number;
+  readonly gen: number;
+  readonly kind: Kind;
+  readonly button: number;
+  down: Point;
+  last: Point;
+  over: boolean;
+  claim: Claim | null;
+  timers: Set<unknown>;
+  /** The element the owner captured the pointer on, once it has (its loss, while the press lives, abandons it). */
+  captured: EventTarget | null;
+}
+
+/** The page's events the owner hears, and its clock for a claim's timers. */
+export interface PressSources {
+  doc: EventTarget;
+  win: EventTarget;
+  clock?: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(t: unknown): void } | undefined;
+}
+
+export interface Presses {
+  /**
+   * claim: the control (token) takes the press of pointerId for spec, if it may (permitted: the guard's
+   * permit for this pointer on this control). dom: the pointerdown event, for an adapter's prevent.
+   */
+  claim<S, C>(pointerId: number, token: object, permitted: boolean, spec: ClaimSpec<S, C>, dom?: { preventDefault(): void }): boolean;
+  /** A touchmove on the control's element (it has no pointer id): delivered to the control's live press. */
+  touchmove(token: object): void;
+  /** The control went inert, or away: its press ends, abandoned. */
+  abandonOn(token: object): void;
+  /** The link is lost: every press ends, abandoned, and every setting holding a value lapses. */
+  abandonAll(): void;
+  /** A timer of the control's live press (a held stepper's): stopped when the press ends. Its own stop, or null when there is no live press. */
+  timer(token: object, fn: () => void, ms: number): (() => void) | null;
+  /** Whether the control has a live press (a hold's touch is its own until it lifts). */
+  holding(token: object): boolean;
+  /** Stop listening (tests). */
+  stop(): void;
+}
+
+type PtrEvent = Event & { pointerId?: number; pointerType?: string; button?: number; buttons?: number; clientX?: number; clientY?: number };
+const kindOf = (t: string | undefined): Kind => (t === 'mouse' ? 'mouse' : t === 'pen' ? 'pen' : 'touch');
+
+export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) } }: PressSources): Presses {
+  const byId = new Map<number, Press>();
+  const byToken = new Map<object, Press>();
+  let gens = 0;
+
+  // over is the one gate: an ended press stays where it is found (until the next pointerdown sweeps it
+  // away), and nothing reaches its adapter, its settings or its timers once it is set.
+  const finish = (p: Press, how: How) => {
+    if (p.over) return;
+    p.over = true;
+    for (const t of p.timers) clock.clearTimeout(t);
+    p.timers.clear();
+    const c = p.claim;
+    if (!c) return;
+    // The settings first: each retires what it has not sent, and tells the sender before it draws.
+    for (const b of c.bound) b.lapse(how);
+    c.spec.ended?.(how);
+  };
+
+  const live = (p: Press, gen: number) => !p.over && p.gen === gen;
+
+  const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
+    const gen = p.gen;
+    for (const f of effects) {
+      if (!live(p, gen)) return; // an effect before this one ended the press: nothing more of it
+      const c = p.claim;
+      if (!c) return;
+      switch (f.do) {
+        case 'give':
+          c.bound[f.to ?? 0]?.give(f.value, f.end);
+          break;
+        case 'abandon':
+          finish(p, 'abandon');
+          return;
+        case 'capture':
+          try {
+            const el = c.spec.el as (Element & { setPointerCapture?: (id: number) => void }) | null | undefined;
+            el?.setPointerCapture?.(p.id);
+            if (el) p.captured = el;
+          } catch {
+            // A pointer the browser no longer has: its cancel or up follows.
+          }
+          break;
+        case 'prevent':
+          dom?.preventDefault();
+          break;
+        case 'focus':
+          c.spec.focus?.();
+          break;
+        case 'view':
+          c.spec.view?.(f.view);
+          break;
+      }
+    }
+  };
+
+  const deliver = (p: Press, e: PressEvent, dom?: { preventDefault(): void }) => {
+    const c = p.claim;
+    if (!c || p.over) return;
+    const [state, effects] = c.adapter.on(c.state, e, c.ctx);
+    c.state = state;
+    apply(p, effects, dom);
+  };
+
+  const at = (e: PtrEvent): Point => ({ x: e.clientX ?? 0, y: e.clientY ?? 0 });
+
+  const down = (e: Event) => {
+    const ev = e as PtrEvent;
+    const id = ev.pointerId ?? 0;
+    const old = byId.get(id);
+    if (old) finish(old, 'abandon'); // the same pointer down again: its lift was never seen
+    for (const [k, q] of byId) if (q.over) byId.delete(k);
+    for (const [k, q] of byToken) if (q.over) byToken.delete(k);
+    const p: Press = { id, gen: ++gens, kind: kindOf(ev.pointerType), button: ev.button ?? 0, down: at(ev), last: at(ev), over: false, claim: null, timers: new Set(), captured: null };
+    byId.set(id, p);
+  };
+  const move = (e: Event) => {
+    const ev = e as PtrEvent;
+    const p = byId.get(ev.pointerId ?? 0);
+    if (!p) return;
+    if (p.kind === 'mouse' && ev.buttons === 0) return finish(p, 'abandon'); // a release the page never saw
+    p.last = at(ev);
+    deliver(p, { type: 'move', ...p.last }, ev);
+  };
+  const up = (e: Event) => {
+    const ev = e as PtrEvent;
+    const p = byId.get(ev.pointerId ?? 0);
+    if (!p) return;
+    p.last = at(ev);
+    const el = p.claim?.spec.el as (Node & { contains?: (n: Node) => boolean }) | null | undefined;
+    const target = e.target as Node | null;
+    const inside = (p.captured !== null && target === p.captured) || (!!el && !!target && (el === target || !!el.contains?.(target)));
+    deliver(p, { type: 'up', ...p.last, inside }, ev); // its last word
+    finish(p, 'release');
+  };
+  const cancel = (e: Event) => {
+    const p = byId.get((e as PtrEvent).pointerId ?? 0);
+    if (p) finish(p, 'abandon');
+  };
+  // Only the capture the owner took, lost while the press lives: a browser's implicit capture of a touch,
+  // moved to the control's element when the owner captures it there, is not an ending.
+  const lost = (e: Event) => {
+    const p = byId.get((e as PtrEvent).pointerId ?? 0);
+    if (p && p.captured !== null && e.target === p.captured) finish(p, 'abandon');
+  };
+  const blur = () => {
+    for (const p of [...byId.values()]) finish(p, 'abandon');
+    lapseAll();
+  };
+  const capture = { capture: true };
+  doc.addEventListener('pointerdown', down, capture);
+  doc.addEventListener('pointermove', move, capture);
+  doc.addEventListener('pointerup', up, capture);
+  doc.addEventListener('pointercancel', cancel, capture);
+  doc.addEventListener('lostpointercapture', lost, capture);
+  win.addEventListener('blur', blur);
+
+  return {
+    claim(pointerId, token, permitted, spec, dom) {
+      const p = byId.get(pointerId);
+      if (!p || p.over || p.claim || !permitted) return false;
+      const held = byToken.get(token);
+      if (held && !held.over) return false; // a second pointer takes nothing from the first
+      const started = spec.adapter.down({ ...p.down, kind: p.kind, button: p.button }, spec.ctx);
+      if (!started) return false;
+      const bound: Binding<unknown>[] = [];
+      for (const s of spec.settings ?? []) {
+        const b = s[FEED].bind(p.gen);
+        if (!b) {
+          for (const x of bound) x.lapse('release'); // nothing given: ends the bindings and sends nothing
+          return false;
+        }
+        bound.push(b as Binding<unknown>);
+      }
+      p.claim = { token, adapter: spec.adapter as Adapter<unknown, unknown>, ctx: spec.ctx, state: started[0], bound, spec: spec as ClaimSpec<unknown, unknown> };
+      byToken.set(token, p);
+      apply(p, started[1], dom);
+      return true;
+    },
+    touchmove(token) {
+      const p = byToken.get(token);
+      if (p) deliver(p, { type: 'touchmove' });
+    },
+    abandonOn(token) {
+      const p = byToken.get(token);
+      if (p) finish(p, 'abandon');
+    },
+    abandonAll() {
+      for (const p of [...byId.values()]) finish(p, 'abandon');
+      lapseAll();
+    },
+    timer(token, fn, ms) {
+      const p = byToken.get(token);
+      if (!p || p.over) return null;
+      const gen = p.gen;
+      const t = clock.setTimeout(() => {
+        p.timers.delete(t);
+        if (live(p, gen)) fn();
+      }, ms);
+      p.timers.add(t);
+      return () => {
+        if (p.timers.delete(t)) clock.clearTimeout(t);
+      };
+    },
+    holding(token) {
+      const p = byToken.get(token);
+      return !!p && !p.over;
+    },
+    stop() {
+      doc.removeEventListener('pointerdown', down, capture);
+      doc.removeEventListener('pointermove', move, capture);
+      doc.removeEventListener('pointerup', up, capture);
+      doc.removeEventListener('pointercancel', cancel, capture);
+      doc.removeEventListener('lostpointercapture', lost, capture);
+      win.removeEventListener('blur', blur);
+    },
+  };
+}

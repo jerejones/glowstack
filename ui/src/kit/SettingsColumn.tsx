@@ -22,7 +22,7 @@
 // A row that opens a sheet calls onOpen with its row.
 
 import { useRef, useState } from 'react';
-import { useHeldValue, type Phase } from './useHeldValue.ts';
+import { useSetting, type Phase } from './useSetting.ts';
 import type { Palette, Setting, Travel } from '../api/types.gen.ts';
 import { BrightnessStrip } from './BrightnessStrip.tsx';
 import { Button } from './Button.tsx';
@@ -200,16 +200,16 @@ type Bounds = { min: number; max: number };
 type RowProps = { row: Row; v: ReturnType<typeof read>; set: (value: unknown, end: Phase) => void; release: boolean; g: Gated };
 
 /**
- * useGesture is a slider row's gesture: useHeldValue owns it (what is
- * shown, what is sent, and how every route ends it; WP5 reviews 2 and 3),
- * and the row's scale is held for its length (steady; review 1, M1). For a
- * setting that goes only on release, its steps are shown and not sent.
+ * useGesture is a slider row's setting (useSetting: what is shown and what
+ * is sent; a press the control claims feeds it, press.ts), and the row's
+ * scale is held for its length (steady; review 1, M1). For a setting that
+ * goes only on release, its steps are shown and not sent.
  */
 function useGesture(fresh: Bounds, server: number, release: boolean, send: (x: number, end: Phase) => void, inert: boolean) {
-  const h = useHeldValue(server, { send, release, inert });
+  const setting = useSetting(server, { send, release, inert });
   const held = useRef<Bounds | null>(null);
-  held.current = steady(held.current, fresh, h.value, h.active);
-  return { bounds: held.current, value: h.value, move: h.move, end: (x: number) => h.end(x), cancel: h.cancel };
+  held.current = steady(held.current, fresh, setting.value, setting.active);
+  return { bounds: held.current, value: setting.value, setting };
 }
 
 function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?: string | undefined }) {
@@ -218,7 +218,7 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
   return (
     <div className={styles.stack}>
       <p className={cx(text.h, styles.name)}>{row.label}</p>
-      <Dial label={row.label} value={gesture.value} zero={zero} onChange={gesture.move} onChangeEnd={gesture.end} onChangeCancel={gesture.cancel} {...g} />
+      <Dial label={row.label} value={gesture.value} zero={zero} setting={gesture.setting} {...g} />
     </div>
   );
 }
@@ -226,7 +226,7 @@ function AngleRow({ row, v, set, zero, g }: Omit<RowProps, 'release'> & { zero?:
 function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
   const pct = v.kind === 'number' ? Math.round(v.value * 100) : 100;
   const gesture = useGesture({ min: 0, max: 100 }, pct, false, (n, end) => set(n / 100, end), !!g.disabled);
-  return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} onChange={gesture.move} onChangeEnd={gesture.end} onChangeCancel={gesture.cancel} {...g} />;
+  return <BrightnessStrip label={row.label} heading={row.label} size="big" value={gesture.value} setting={gesture.setting} {...g} />;
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
@@ -243,9 +243,7 @@ function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter:
         perMeter={perMeter}
         unit={unit}
         onUnit={setUnit}
-        onChange={gesture.move}
-        onChangeEnd={gesture.end}
-        onChangeCancel={gesture.cancel}
+        setting={gesture.setting}
         {...g}
       />
       {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}
@@ -271,9 +269,7 @@ function SpeedRow({ row, v, set, release, g }: RowProps) {
       valueText={words(shown)}
       spoken={spokenSpeed(Math.round(shown * 100) / 100, ['backward', 'forward'])}
       ends={['Backward', 'Stopped', 'Forward']}
-      onChange={gesture.move}
-      onChangeEnd={gesture.end}
-      onChangeCancel={gesture.cancel}
+      setting={gesture.setting}
       {...g}
     />
   );
@@ -317,9 +313,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
         step={step}
         valueText={words}
         spoken={unset && shown === value ? words : (sc.spoken?.(shown) ?? words)}
-        onChange={gesture.move}
-        onChangeEnd={gesture.end}
-        onChangeCancel={gesture.cancel}
+        setting={gesture.setting}
         {...g}
       />
       {row.says && <p className={cx(text.m, styles.says)}>{row.says}</p>}

@@ -74,9 +74,7 @@ export function CardStrip({ look, of }: { look: HouseLook; of: ThumbOf | null })
         changesLights
         // Off while the link is not live: the reconnecting bar says why once, not on every card.
         reasonElsewhere
-        onChange={live.set}
-        onChangeEnd={live.end}
-        onChangeCancel={live.cancel}
+        setting={live.setting}
       />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">

@@ -23,6 +23,8 @@
 // answered with 'cancel', never with 'end', so nothing it reached is
 // committed; the control's owner of the value cancels it.
 
+import type { Adapter, Effect } from './press.ts';
+
 export type Pointer = 'mouse' | 'touch' | 'pen' | string;
 
 export type RangeEvent =
@@ -49,9 +51,9 @@ export type RangeEffect =
   | { do: 'dragging'; on: boolean }
   /** onChange, with the value under the pointer. */
   | { do: 'change'; value: number }
-  /** onChangeEnd, once, with the last value. */
+  /** The end, once, with the last value. */
   | { do: 'end'; value: number }
-  /** onChangeCancel: the drag was abandoned; what it reported is not committed (WP6 review 2, M1). */
+  /** The drag was abandoned; what it reported is not committed (WP6 review 2, M1): the press abandoned. */
   | { do: 'cancel' };
 
 export interface RangeState {
@@ -169,29 +171,47 @@ export function rangeStep(s: RangeState, e: RangeEvent, valueAt: (x: number) => 
   return [{ owner, touch, last, dragging }, out];
 }
 
-/**
- * rangeEvent is rangeStep with the guard asked first (decision 27's addendum; WP8 review 3, M1). The
- * slider's pointer is the guard's from its pointerdown: on every pointer event, a pointer the slider keeps
- * that the guard no longer holds is over (a blur, a system cancel, the slider inert), before or after the
- * browser decided the touch. It is forgotten as a cancel of that pointer: a drag it had reported is
- * abandoned, never committed; an undecided touch reported nothing, and nothing is undone. Its move or lift
- * then reports nothing, and a tap needs a new pointerdown. A pointer the guard does not hold at its
- * pointerdown starts no gesture, and a second pointer while the first is held takes nothing from it
- * (WP7 review 4, N1).
- */
-export function rangeEvent(s: RangeState, e: RangeEvent, holds: (pointerId: number) => boolean, valueAt: (x: number) => number | null): [RangeState, RangeEffect[]] {
-  const out: RangeEffect[] = [];
-  let state = s;
-  const run = (ev: RangeEvent) => {
-    const [next, effects] = rangeStep(state, ev, valueAt);
-    state = next;
-    out.push(...effects);
-  };
-  const pointerEvent = e.type === 'down' || e.type === 'move' || e.type === 'up' || e.type === 'cancel';
-  // The pointer kept is over: the guard no longer holds it, or it goes down again (so it lifted where the slider did not see).
-  const over = state.owner !== null && (!holds(state.owner) || (e.type === 'down' && e.id === state.owner));
-  if (pointerEvent && over && state.owner !== null) run({ type: 'cancel', id: state.owner, pointer: state.touch ? 'touch' : 'mouse' });
-  if (e.type === 'down') run({ ...e, disabled: e.disabled || !holds(e.id), held: state.owner !== null });
-  else run(e);
-  return [state, out];
+/** What the range adapter is given by its control: the value under a point, read when called (null when off the page). */
+export interface RangeCtx {
+  at: (x: number) => number | null;
 }
+
+/** What the range adapter asks its control to draw: a drag under way, or not. */
+export interface RangeView {
+  dragging: boolean;
+}
+
+const effectsOf = (fx: readonly RangeEffect[]): Effect[] =>
+  fx.map((f): Effect => {
+    switch (f.do) {
+      case 'change':
+        return { do: 'give', value: f.value, end: false };
+      case 'end':
+        return { do: 'give', value: f.value, end: true };
+      case 'cancel':
+        return { do: 'abandon' };
+      case 'dragging':
+        return { do: 'view', view: { dragging: f.on } satisfies RangeView };
+      default:
+        return f;
+    }
+  });
+
+/**
+ * rangeAdapter is the range's rule as the press's adapter (press.ts, decision 29): rangeStep, its state
+ * kept in the press. The press is one pointer from its down to its end, so its id is the press's own
+ * (0 here). Its value goes to the setting the control claimed the press with; its abandonment (the
+ * browser's scroll after the slider owned the touch) is the press's.
+ */
+export const rangeAdapter: Adapter<RangeState, RangeCtx> = {
+  down(d, ctx) {
+    const [s, fx] = rangeStep(IDLE, { type: 'down', id: 0, pointer: d.kind, button: d.button, x: d.x, disabled: false }, ctx.at);
+    return s.owner === null ? null : [s, effectsOf(fx)];
+  },
+  on(s, e, ctx) {
+    const pointer = s.touch ? 'touch' : 'mouse';
+    const ev: RangeEvent = e.type === 'touchmove' ? { type: 'touchmove' } : { type: e.type, id: 0, pointer, x: e.x };
+    const [next, fx] = rangeStep(s, ev, ctx.at);
+    return [next, effectsOf(fx)];
+  },
+};

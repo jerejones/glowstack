@@ -5,6 +5,7 @@
 // The frame /kit draws each control in: a section with its intro, and a
 // control in its states, a cell per state.
 
+import { SettingValue, type HeldSetting, type Phase } from './useSetting.ts';
 import type { ReactNode } from 'react';
 import s from './KitPage.module.css';
 import text from '../styles/type.module.css';
@@ -70,4 +71,39 @@ export function heard<A extends unknown[]>(fn: ((...a: A) => void) | undefined) 
     document.dispatchEvent(new Event('kit-heard'));
     fn?.(...a);
   };
+}
+
+/** What a /kit demo does with each value its control's setting sends: the page's own state, and its counters. */
+export interface KitHandlers<T> {
+  /** Every value that is not abandoned: the page keeps it (its state). */
+  set?: ((v: T) => void) | undefined;
+  /** A step of a press (not its end). */
+  move?: ((v: T) => void) | undefined;
+  /** The end of a press, or a completed change (a key's step, a typed value). */
+  end?: ((v: T) => void) | undefined;
+  /** A press abandoned: nothing of it is the page's. */
+  cancel?: (() => void) | undefined;
+}
+
+/**
+ * kitSend is a /kit demo's setting's send (setting.ts): each value that reaches the page dispatches
+ * 'kit-heard' first, as heard does, so the kit's tests observe what reached the consumer.
+ */
+export function kitSend<T>(h: KitHandlers<T>) {
+  return (v: T, phase: Phase) => {
+    document.dispatchEvent(new Event('kit-heard'));
+    if (phase === 'cancel') return h.cancel?.();
+    h.set?.(v);
+    if (phase === true) h.end?.(v);
+    else h.move?.(v);
+  };
+}
+
+/** Fed holds a /kit demo control's setting for it (useSetting), as a render prop: value is the page's own. */
+export function Fed<T>({ value, children, ...h }: KitHandlers<T> & { value: T; children: (s: HeldSetting<T>) => ReactNode }): ReactNode {
+  return (
+    <SettingValue server={value} send={kitSend(h)}>
+      {children}
+    </SettingValue>
+  );
 }

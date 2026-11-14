@@ -18,7 +18,9 @@
 // (the link lost) is the same, with the gate's reason.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { usePointerDrag, type Point } from './usePointerDrag.ts';
+import { usePointerDrag } from './usePointerDrag.ts';
+import type { Point } from './arbiter.ts';
+import type { Setting } from './setting.ts';
 import { Button as AriaButton } from 'react-aria-components';
 import { NumberEditor } from './Settings.tsx';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
@@ -31,10 +33,8 @@ export interface DialProps extends Gated {
   label: string;
   /** Degrees, 0 to 359. */
   value: number;
-  onChange?: (deg: number) => void;
-  onChangeEnd?: (deg: number) => void;
-  /** The drag was abandoned (a system cancel): the gesture's owner drops what it held, and nothing is sent. */
-  onChangeCancel?: (() => void) | undefined;
+  /** What it feeds (setting.ts): a press's angles, delivered by the press; a key's step and a typed angle, completed changes. */
+  setting?: Setting<number> | undefined;
   /** What 0° points at on this house: "0° points at the back yard". */
   zero?: string | undefined;
   demo?: Demo | undefined;
@@ -49,8 +49,8 @@ export function angleAt(dx: number, dy: number): number {
 
 const TICKS = Array.from({ length: 12 }, (_, i) => i * 30);
 
-export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero, demo, ...gate }: DialProps) {
-  const { isDisabled, reason, why, report, holds, guard } = useGated(gate);
+export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) {
+  const { isDisabled, reason, why, report, claim, touched, guard } = useGated(gate);
   const [typing, setTyping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const face = useRef<HTMLDivElement>(null);
@@ -70,28 +70,16 @@ export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero
   // down scrolls and turns nothing; a tap turns the dial to it; a finger
   // that starts sideways, or a mouse, turns it as it goes.
   const drag = usePointerDrag({
-    disabled: isDisabled,
-    holds,
-    onStart: (p) => {
-      setDragging(true);
-      report(onChange)(at(p));
-    },
-    onMove: (p) => report(onChange)(at(p)),
-    onEnd: (p) => {
-      setDragging(false);
-      const a = at(p);
-      report(onChange)(a);
-      report(onChangeEnd)(a);
-    },
-    onTap: (p) => {
-      const a = at(p);
-      report(onChange)(a);
-      report(onChangeEnd)(a);
-    },
-    // Abandoned: nothing is committed; the gesture's owner drops what it held, in this task (decision 27).
-    onCancel: () => {
-      setDragging(false);
-      onChangeCancel?.();
+    claim,
+    touched,
+    settings: setting ? [setting] : [],
+    view: (v) => setDragging(v === 'dragging'),
+    ended: () => setDragging(false),
+    act: (a, p) => {
+      const v = at(p);
+      if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, { do: 'give', value: v, end: false }] };
+      if (a === 'move') return { effects: [{ do: 'give', value: v, end: false }] };
+      return { effects: [{ do: 'view', view: 'still' }, { do: 'give', value: v, end: true }] }; // the end of a turn, or a tap
     },
   });
 
@@ -100,8 +88,7 @@ export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero
     const next = e.key === 'Home' ? 0 : step !== undefined ? wrap(deg + step) : null;
     if (next === null) return;
     e.preventDefault();
-    report(onChange)(next);
-    report(onChangeEnd)(next);
+    report(() => setting?.complete(next))();
   };
 
   if (typing)
@@ -118,8 +105,7 @@ export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero
           return { value: n };
         }}
         onApply={report((n: number) => {
-          onChange?.(n);
-          onChangeEnd?.(n);
+          setting?.complete(n);
           setTyping(false);
         })}
         onCancel={() => setTyping(false)}
@@ -142,19 +128,6 @@ export function Dial({ label, value, onChange, onChangeEnd, onChangeCancel, zero
             onPointerDown={(e) => {
               if ((e.target as Element).closest('button')) return; // the number types it
               drag.onPointerDown(e);
-            }}
-            onPointerMove={drag.onPointerMove}
-            onPointerUp={(e) => {
-              drag.onPointerUp(e);
-              setDragging(false);
-            }}
-            onLostPointerCapture={(e) => {
-            drag.onLostPointerCapture(e);
-            setDragging(false);
-          }}
-            onPointerCancel={(e) => {
-              drag.onPointerCancel(e);
-              setDragging(false);
             }}
           >
             <svg className={styles.face} viewBox="0 0 100 100" aria-hidden="true">
