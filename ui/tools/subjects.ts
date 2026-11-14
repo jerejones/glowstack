@@ -194,9 +194,8 @@ function spreadObjects(t: Tree, e: Node | undefined): Node[] | null {
  * destination would come from.
  */
 function destinationsFromSubject(t: Tree, call: Node, command: string, names: ReadonlySet<string>): boolean {
-  if (!uses(t, call, names)) return false;
   const keys = DESTINATIONS[command];
-  if (!keys) return true;
+  if (!keys) return uses(t, call, names) || list(call, 'arguments').flatMap((a) => objectsOf(a)).some((o) => carriesProven(t, o, names));
   const c = calleeOf(call);
   const at = c === 'act' || c === 'press' || c === 'pressAct' || c === 'changeTryOn' ? 1 : 0;
   const values = list(call, 'arguments')[at];
@@ -230,12 +229,14 @@ function destinationsFromSubject(t: Tree, call: Node, command: string, names: Re
     }
     return true;
   };
+  let named = false;
   for (const o of os) {
     const state = { seen: false, unread: false };
     if (!read(o, state)) return false;
     if (state.unread && !state.seen) return false; // its destination would come only from what it cannot read
+    named ||= state.seen;
   }
-  return true;
+  return named; // some destination, each one proven
 }
 
 /**
@@ -252,7 +253,46 @@ function usesValue(t: Tree, e: Node, names: ReadonlySet<string>): boolean {
     return base?.kind === K.Identifier && names.has(idText(base) ?? '');
   }
   if (x.kind === K.ConditionalExpression) return usesValue(t, field(x, 'whenTrue')!, names) && usesValue(t, field(x, 'whenFalse')!, names);
+  // A template whose every part is the subject's (`e${open.id}`): a function of the subject alone. One with another
+  // value in it (`${prop}${id}`) is not.
+  if (x.kind === K.TemplateExpression) return list(x, 'templateSpans').every((sp) => usesValue(t, field(sp, 'expression')!, names));
+  // null and '' name nothing (a choice of the subject's or none).
+  if (x.kind === K.NullKeyword) return true;
+  if ((x.kind === K.StringLiteral || x.kind === K.NoSubstitutionTemplateLiteral) && str(x) === '') return true;
+  // a ?? b: either side's value; both must be the subject's (or nothing).
+  if (x.kind === K.BinaryExpression && field(x, 'operatorToken')?.kind === K.QuestionQuestionToken) return usesValue(t, field(x, 'left')!, names) && usesValue(t, field(x, 'right')!, names);
   return false;
+}
+
+/** carriesProven: whether an object a command carries (or reads through a spread) has a property whose value is proven. */
+function carriesProven(t: Tree, o: Node, names: ReadonlySet<string>): boolean {
+  return list(o, 'properties').some((p) => {
+    if (p.kind === K.SpreadAssignment) return (spreadObjects(t, field(p, 'expression')) ?? []).some((io) => carriesProven(t, io, names));
+    if (p.kind === K.ShorthandPropertyAssignment) return names.has(idText(field(p, 'name')) ?? '');
+    const v = p.kind === K.PropertyAssignment ? field(p, 'initializer') : undefined;
+    return !!v && usesValue(t, v, names);
+  });
+}
+
+/**
+ * provenObject: an object written there (or a choice of two) whose every property's value is proven (usesValue), with
+ * no spread, under a const nothing changes (mutable): { edit: open.id }. One with another value in it
+ * ({ id, wrong: prop }) is not, so a member read from it is no subject's.
+ */
+function provenObject(t: Tree, decl: Node, init: Node, names: ReadonlySet<string>): boolean {
+  const os = objectsOf(init);
+  if (os.length === 0) return false;
+  const list_ = decl.parent;
+  const isConst = list_?.kind === K.VariableDeclarationList && ((list_ as unknown as { flags: number }).flags & 2) !== 0;
+  if (!isConst || mutable(t, decl)) return false;
+  return os.every((o) =>
+    list(o, 'properties').every((p) => {
+      if (p.kind === K.ShorthandPropertyAssignment) return names.has(idText(field(p, 'name')) ?? '');
+      if (p.kind !== K.PropertyAssignment) return false;
+      const v = field(p, 'initializer');
+      return !!v && usesValue(t, v, names);
+    }),
+  );
 }
 
 /** The calls that send a command, read by (5). */
@@ -346,15 +386,20 @@ function subjectNames(t: Tree, fn: Node): Set<string> {
     if (left?.kind === K.Identifier) reassigned.add(idText(left) ?? '');
   }
   for (const r of reassigned) names.delete(r);
-  // Derived: a name whose initializer uses one and calls nothing (a helper given the id may return anything: K2b
-  // review 1, S1, fails closed), never a reassigned name.
+  // Derived, by the same proof a destination's value takes (usesValue; K2d review 1, S1): a name whose initializer is a
+  // subject name, a member of one, or a choice of two of those; or the names destructured from a subject's own object
+  // (const { id } = open). Anything else is no subject's, whatever it uses: a template, an object built with another
+  // value (const both = { id, wrong: prop }; both.wrong), a choice with another value, a call. Never a reassigned name.
   for (let grew = true; grew; ) {
     grew = false;
     for (const n of all) {
       if (n.kind !== K.VariableDeclaration) continue;
       const init = field(n, 'initializer');
-      if (!init || !uses(t, init, names) || callsIn(init)) continue;
-      for (const b of bindingNames(field(n, 'name'))) if (!names.has(b) && !reassigned.has(b)) (names.add(b), (grew = true));
+      const bind = field(n, 'name');
+      if (!init || !bind) continue;
+      const fromSubject = bind.kind === K.Identifier ? usesValue(t, init, names) || provenObject(t, n, init, names) : (() => { const x = unwrap(init); return x?.kind === K.Identifier && names.has(idText(x) ?? ''); })();
+      if (!fromSubject) continue;
+      for (const b of bindingNames(bind)) if (!names.has(b) && !reassigned.has(b)) (names.add(b), (grew = true));
     }
   }
   return names;
