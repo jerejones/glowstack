@@ -17,6 +17,7 @@ import { useEffect, useRef } from 'react';
 import { keyFor, whereOf, type Action, type Context, type FocusFacts, type Key, type Where } from './keys.ts';
 import { studio } from './state.ts';
 import { escapePress } from '../kit/press.ts';
+import { createHeldKeys } from '../kit/heldKey.ts';
 
 /** What the screen does for each action the table can name; 'native' and the hold are the dispatcher's own. */
 export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, (e: KeyboardEvent) => void>;
@@ -82,8 +83,16 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       else if (a === 'holdEnd') studio.setHolding(false);
       else act.current[a](e);
     };
+    const held = createHeldKeys<Element | null>();
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || passOn.has(e)) return;
+      // A held key belongs to the subject it went down on (kit/heldKey.ts): a repeat after the keyboard moved does
+      // nothing, the control's own action included, until the key is let go.
+      if (!held.down(e.key, e.repeat, document.activeElement)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const key = keyOf(e);
       if (!key) return;
       // Escape's first rule, the same in every desk screen (kit/press.ts, escapePress): a drag in progress is the
@@ -103,6 +112,7 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       run(keyFor(key, where, c), e);
     };
     const up = (e: KeyboardEvent) => {
+      held.up(e.key);
       if (e.key !== ' ') return;
       run(keyFor('SpaceUp', whereNow(), now()), e);
     };
