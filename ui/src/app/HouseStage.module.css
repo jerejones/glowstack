@@ -317,3 +317,12 @@
   white-space: normal;
   text-align: center;
 }
+
+/* A key entry that leads to its light path (FX2, S1): the words underlined, a 24 px target. */
+.keyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: inherit;
+  text-decoration: underline;
+}

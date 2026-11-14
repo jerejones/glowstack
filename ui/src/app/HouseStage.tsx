@@ -28,6 +28,7 @@ import { keyBreaks } from './keyRows.ts';
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useLink } from '../api/connection.ts';
+import { Link } from './Link.tsx';
 import { feed, takes, type FeedShow } from '../api/feed.ts';
 import { GenChanged, loadGeometry, loadScene, loadSite } from '../api/site.ts';
 import { store } from '../api/store.ts';
@@ -217,6 +218,8 @@ export interface HouseStageProps {
   highlight?: string | null;
   /** What the keys on the picture do, for its spoken name, where a screen gives them other meanings (the studio's walk, D5). */
   keysLabel?: string | undefined;
+  /** A key entry that leads somewhere: the desk's "Not wired yet" to the light path of those strips (FX2, S1). */
+  keyLinks?: Partial<Record<KeyEntry, string>> | undefined;
   /** Told the strip under the pointer, or null. */
   onHoverStrip?: (strip: number | null) => void;
   /** Given what the screen may ask of the picture, once it can answer (null when it no longer can). */
@@ -237,7 +240,7 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -676,7 +679,13 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
                 {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
                 <li className={cx(text.m, styles.entry)}>
                   <KeyMark entry={k} />
-                  {WORDS.keys[k]}
+                  {keyLinks?.[k] ? (
+                    <Link to={keyLinks[k] as string} className={cx(styles.keyLink)}>
+                      {WORDS.keys[k]}
+                    </Link>
+                  ) : (
+                    WORDS.keys[k]
+                  )}
                 </li>
               </Fragment>
             ))}

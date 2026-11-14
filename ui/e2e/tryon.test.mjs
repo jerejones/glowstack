@@ -2778,6 +2778,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       const placeWhy = page.locator('[data-panel="looks"] [data-place-why]');
       await within(page, "the chosen shed's line", placeWhy.waitFor());
       assert.match(await placeWhy.innerText(), /strips? (is|are) dark.* Why\?$/, 'how many are dark, measured');
+      // Its Why? opens the place's own light path (FX1's why/place) in the panel; and the key's "Not wired yet" opens the
+      // whole house's, which names those strips (S1).
+      await placeWhy.getByRole('link', { name: /^Why is / }).click();
+      await within(page, "the shed's light path in the panel", page.locator('[data-panel="why"] [data-step]').first().waitFor());
+      assert.match(new URL(page.url()).pathname, /\/why\/place\//);
+      await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
+      await page.getByRole('link', { name: /^Not wired yet/ }).click();
+      await within(page, "the whole house's light path from the key", page.waitForFunction(() => /\/why\/place\//.test(location.pathname) && document.querySelector('[data-panel="why"] [data-step]')));
+      await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
       // S65, S37 (FX2): the chosen place's band is one unbroken band from its name down to the result row, in each column.
       const gaps = await page.evaluate(() => {
         const by = new Map();

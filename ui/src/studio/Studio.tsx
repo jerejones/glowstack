@@ -442,6 +442,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
   // A place's light path (FX1's why/place), in the panel at the right as the others are (S1).
   const whyPlacePath = (id: string): string => pathTo('why-place', { place: id });
+  const everythingId = site?.places?.find((p) => p.everything)?.id ?? 'everything';
   // A chosen place whose lights are not all showing says so where the choice is shown, with Why? (S1). Measured
   // from the house's frame; while a try-on is drawn there is none to read, and it says nothing.
   useEffect(() => {
@@ -768,6 +769,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
             // While the keyboard walks the strips, the strip it is on is outlined as a chosen place is (S63).
             chosen={whyQuery ? (outline.length > 0 ? outline : null) : walkStrip ? walkStrip.place : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
+            // "Not wired yet" leads to the light path of those strips: the whole house's, which names them (S1).
+            keyLinks={{ not_wired: pathTo('why-place', { place: everythingId }) }}
             // A click on a strip chooses its place, as a click on the place's name over its column does; pressed and held,
             // that light's card (D3a, "pointing at a light for its card"), as the phone's press and hold opens its screen.
             onPick={(e) => {
