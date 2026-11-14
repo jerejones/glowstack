@@ -234,6 +234,7 @@ export interface TravelSave {
   version?: string;
   item?: string;
   expect?: string;
+  ends?: string;
 }
 
 export interface TravelRename {
@@ -244,6 +245,7 @@ export interface TravelRename {
 export interface TravelID {
   travel: string;
   version?: string;
+  ends?: string;
 }
 
 export interface TravelDuplicate {
@@ -260,6 +262,41 @@ export interface TravelPath {
   pieces: TravelPiece[] | null;
   gaps: TravelGap[] | null;
   gen: number;
+}
+
+export interface PathView {
+  gen: number;
+  travel: string;
+  kind: 'flow' | 'axis' | 'radial' | 'route' | 'angular';
+  laps: boolean;
+  lap: number;
+  from: number;
+  to: number;
+  levels: string;
+  steps: string;
+  strips: PathStrip[] | null;
+  unreached: number[] | null;
+  pieces: PathPiece[] | null;
+  start: Point | null;
+  lap_line?: Point[];
+  direction?: Point;
+  near: TravelLight | null;
+  far: TravelLight | null;
+  end?: TravelLight;
+  gaps: TravelGap[] | null;
+  joins: PathJoin[] | null;
+  meters: number[];
+  length: number;
+  even: boolean;
+}
+
+export interface TravelDraft {
+  travel: string;
+  def: Record<string, unknown> | null;
+}
+
+export interface TravelDiscard {
+  travel: string;
 }
 
 export interface TryOnLookSet {
@@ -801,6 +838,38 @@ export interface TravelGap {
   length: number;
 }
 
+export interface PathStrip {
+  strip: number;
+  ranges: number[][] | null;
+  stretch: number[];
+  runs: 'with' | 'against' | 'both' | 'together';
+}
+
+export interface PathPiece {
+  strip: number;
+  from: Point;
+  to: Point;
+  mid: Point;
+  arrow: boolean;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface TravelLight {
+  light: number;
+  at: Point | null;
+  distance: number;
+}
+
+export interface PathJoin {
+  at: Point;
+  distance: number;
+}
+
 export interface TimedLookDraft {
   look: string;
   place: string;
@@ -901,12 +970,6 @@ export interface Rung {
   lights: number;
 }
 
-export interface Point {
-  x: number;
-  y: number;
-  z: number;
-}
-
 export interface ControllerOutput {
   output: number;
   start: number;
@@ -995,6 +1058,7 @@ export interface Power {
 export interface Mine {
   tryon: TryOn | null;
   editing?: ShowEditing;
+  paths?: PathDraft[];
   rehearsal?: RehearsalState;
   undo: string | null;
   undo_step: string | null;
@@ -1251,12 +1315,6 @@ export interface TravelPoint {
   at: Point | null;
 }
 
-export interface TravelLight {
-  light: number;
-  at: Point | null;
-  distance: number;
-}
-
 export interface HouseLook {
   id: string;
   name: string;
@@ -1388,6 +1446,13 @@ export interface ShowEditing {
   shows: ShowView[] | null;
 }
 
+export interface PathDraft {
+  travel: string;
+  def: Record<string, unknown> | null;
+  base: string;
+  seq: number;
+}
+
 export interface RehearsalState {
   show: string;
   too_many?: string;
@@ -1411,12 +1476,15 @@ export interface ControllerDraw {
   max_ma: number;
   held: boolean;
   outputs: OutputDraw[] | null;
+  strips: StripDraw[] | null;
 }
 
 export interface ControllerFrames {
   fps: number;
   max: number;
   dropped: number;
+  late: number;
+  late_hour: number;
 }
 
 export interface LastFigures {
@@ -1620,6 +1688,12 @@ export interface OutputDraw {
   drawn_ma: number;
   max_ma: number;
   held: boolean;
+  full_ma: number;
+}
+
+export interface StripDraw {
+  strip: number;
+  drawn_ma: number;
 }
 
 export interface PlaceRef {

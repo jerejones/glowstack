@@ -27,6 +27,7 @@ type ControllerHealth struct {
 	Packets       uint64    `json:"packets"`
 	Bytes         uint64    `json:"bytes"`
 	Coalesced     uint64    `json:"coalesced"`
+	Late          uint64    `json:"late"`
 	LastSendError string    `json:"last_send_error,omitempty"`
 	ErrorAt       time.Time `json:"last_send_error_at,omitzero"`
 }

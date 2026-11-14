@@ -81,6 +81,12 @@ type pipe struct {
 	residual  []float32    // dither error per wire channel
 	pixMA     []float32    // per global pixel: channel current at full scale, mA
 	lastT     float64
+	// Per strip (a layout run), for the estimate of what each strip draws
+	// (WP16): each pixel's run (or -1), and the current its pixels draw
+	// after limiting this frame, without idle current (runIdle).
+	pixRun   []int32
+	runDrawn []float64
+	runIdle  []float64
 }
 
 // meter estimates the current of one output or one controller total.
@@ -104,6 +110,21 @@ type PowerReport struct {
 	Scale       float64
 	Outputs     []MeterReport // every configured output
 	Controllers []MeterReport // every controller's total
+	// Strips are each strip's estimate (WP16): the same figure as an
+	// output's, worked out from what its own lights show, summed over
+	// them, with their idle current. In the layout's run order.
+	Strips []StripReport
+}
+
+// StripReport is one strip's estimated current: what its lights draw
+// after power limiting, with their idle current, by the same estimate as
+// its output's (so it is an estimate, never a measurement at the supply).
+// Known is false when its controller has no LED current set.
+type StripReport struct {
+	Run        string
+	Controller string
+	DrawnMA    float64
+	Known      bool
 }
 
 // MeterReport is one output's or controller's estimate.
@@ -220,6 +241,20 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 		}
 		p.wireBase[ci+1] = p.wireBase[ci] + c.Pixels*ch
 	}
+	p.pixRun = make([]int32, n)
+	for g := range p.pixRun {
+		p.pixRun[g] = -1
+	}
+	p.runDrawn = make([]float64, len(l.Runs))
+	p.runIdle = make([]float64, len(l.Runs))
+	for ri, r := range l.Runs {
+		c := l.Controllers[r.Controller]
+		lo, hi := min(r.First, r.Last), max(r.First, r.Last)
+		for k := lo; k <= hi && k < c.Pixels; k++ {
+			p.pixRun[int(c.Base)+k] = int32(ri)
+		}
+		p.runIdle[ri] = float64(p.ctlMA[r.Controller][4]) * float64(r.Count)
+	}
 	p.wire = make([]float32, p.wireBase[len(l.Controllers)])
 	p.residual = make([]float32, len(p.wire))
 	for i := range p.residual {
@@ -238,6 +273,10 @@ func NewPipeline(l *layout.Layout, cfg *config.Config) (*Pipeline, error) {
 	}
 	for i := range p.scales.Scale {
 		p.scales.Scale[i] = 1
+	}
+	for _, r := range l.Runs {
+		c := l.Controllers[r.Controller]
+		p.report.Strips = append(p.report.Strips, StripReport{Run: r.ID, Controller: c.ID, Known: c.Config.Power.KnowsCurrent()})
 	}
 	for _, m := range p.meters {
 		c := l.Controllers[m.ctl]
@@ -361,6 +400,7 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	for i := range p.meters {
 		p.meters[i].varMA, p.meters[i].drawn = 0, 0
 	}
+	clear(p.runDrawn)
 
 	// 1. White handling and current estimate.
 	for ci, c := range p.l.Controllers {
@@ -455,6 +495,9 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 				p.meters[pm[0]].drawn += drawn
 			}
 			p.meters[pm[1]].drawn += drawn
+			if r := p.pixRun[g]; r >= 0 {
+				p.runDrawn[r] += drawn
+			}
 			j := k * ch
 			for x := j; x < j+ch; x++ {
 				v := w[x] * s
@@ -489,6 +532,9 @@ func (p *Pipeline) publish(when time.Time, lowest float64) {
 		r.RequestedMA, r.DrawnMA = m.idle+m.varMA, m.idle+m.drawn
 		r.Need, r.Applied = m.scale, m.minApp
 	}
+	for i := range p.report.Strips {
+		p.report.Strips[i].DrawnMA = p.runIdle[i] + p.runDrawn[i]
+	}
 	copy(p.scales.Scale, p.classK)
 	for i, m := range p.meters {
 		p.scales.Need[i] = float32(m.scale)
@@ -502,6 +548,7 @@ func (p *Pipeline) Power() PowerReport {
 	r := p.report
 	r.Outputs = slices.Clone(r.Outputs)
 	r.Controllers = slices.Clone(r.Controllers)
+	r.Strips = slices.Clone(r.Strips)
 	return r
 }
 

@@ -177,7 +177,7 @@ func (o *Outputs) Report() map[string]Controller {
 	out := make(map[string]Controller, len(stats))
 	for _, s := range stats {
 		out[s.ID] = Controller{Sending: true, Frames: s.Frames, Packets: s.Packets, Bytes: s.Bytes,
-			Errors: s.Errors, Coalesced: s.Coalesced, LastError: s.LastError, LastSendError: s.LastError, ErrorAt: s.ErrorAt}
+			Errors: s.Errors, Coalesced: s.Coalesced, Late: s.Late, LastError: s.LastError, LastSendError: s.LastError, ErrorAt: s.ErrorAt}
 	}
 	for _, h := range o.monitor.Status() {
 		c, ok := out[h.ID]

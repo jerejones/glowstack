@@ -124,6 +124,8 @@ func init() {
 		"travel.restore":      {args: func() any { return &TravelID{} }, run: travelRestore, kept: true, places: true},
 		"travel.duplicate":    {args: func() any { return &TravelDuplicate{} }, run: travelDuplicate, kept: true, places: true},
 		"travel.move":         {args: func() any { return &TravelMove{} }, run: travelMove, kept: true, places: true},
+		"travel.draft":        {args: func() any { return &TravelDraft{} }, run: travelDraft, screen: true, private: true},
+		"travel.discard":      {args: func() any { return &TravelDiscard{} }, run: travelDiscard, screen: true, private: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true, private: true},
 		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true, private: true},
 		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true, private: true},

@@ -190,7 +190,6 @@ func travelPoint(l *layout.Layout, p *config.PointRef) *TravelPoint {
 // needs: by its kind, what to draw and drag, and its two directions in
 // words.
 func travelHandle(cfg *config.Config, l *layout.Layout, id string, mp *layout.Mapping) TravelHandle {
-	h := TravelHandle{Kind: "none"}
 	var f *config.Flow
 	var m *config.Mapping
 	for i := range cfg.Flows {
@@ -207,6 +206,14 @@ func travelHandle(cfg *config.Config, l *layout.Layout, id string, mp *layout.Ma
 		// A built-in (local, index, plan): its kind is the solve's.
 		m = &config.Mapping{ID: id, Kind: mp.Kind}
 	}
+	return handleFor(l, f, m, mp)
+}
+
+// handleFor is the handle of a travel defined as flow f or mapping m (one
+// of the two), solved as mp: travelHandle's, and the Travel view's for a
+// definition not saved (views.go).
+func handleFor(l *layout.Layout, f *config.Flow, m *config.Mapping, mp *layout.Mapping) TravelHandle {
+	h := TravelHandle{Kind: "none"}
 	switch {
 	case f != nil:
 		h.Kind, h.Forward, h.Backward = "path", "Away from the start", "Toward the start"
@@ -605,6 +612,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		if bad := x.tryOnTravel(c.Item, c.Expect, id, st); bad != nil {
 			return CommandReply{}, bad
 		}
+		x.endDraft(c.Ends)
 		x.travelsText = fmt.Sprintf("%s saved the travel %s", x.by.Name(), name)
 		return CommandReply{IDs: []string{id}, Text: x.travelsText}, nil
 	}
@@ -626,6 +634,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 			return CommandReply{}, bad
 		}
+		x.endDraft(c.Ends)
 		return CommandReply{IDs: []string{t.ID}, Text: t.Name + " is already that."}, nil
 	}
 	if bad := x.askFirst(t.ID, "Save, and change them", "Saving changes how they move."); bad != nil {
@@ -643,6 +652,7 @@ func travelSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad := x.tryOnTravel(c.Item, c.Expect, t.ID, st); bad != nil {
 		return CommandReply{}, bad
 	}
+	x.endDraft(c.Ends)
 	x.travelsText = fmt.Sprintf("%s saved %s", x.by.Name(), t.Name)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }
@@ -758,6 +768,7 @@ func travelDelete(x *run, a any) (CommandReply, *ErrorDetail) {
 	if order := x.valueOf("order/travel").([]string); slices.Contains(order, t.ID) {
 		x.change("order/travel", slices.DeleteFunc(slices.Clone(order), func(id string) bool { return id == t.ID }), "")
 	}
+	x.endDraft(c.Ends)
 	x.travelsText = fmt.Sprintf("%s deleted the travel %s", x.by.Name(), t.Name)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }
@@ -781,6 +792,7 @@ func travelRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	x.change("travel/"+t.ID, travelDef{}, "Change "+t.Name+" back as it was here")
+	x.endDraft(c.Ends)
 	x.travelsText = fmt.Sprintf("%s restored %s as the config files have it", x.by.Name(), t.Name)
 	return CommandReply{IDs: []string{t.ID}, Text: x.travelsText}, nil
 }

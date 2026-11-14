@@ -34,6 +34,20 @@ func testLayout(cs ...config.Controller) *layout.Layout {
 	return l
 }
 
+// withRuns cuts each controller of l into strips (runs) of size lights.
+func withRuns(l *layout.Layout, size int) {
+	for ci, c := range l.Controllers {
+		for k := 0; k < c.Pixels; k += size {
+			n := min(size, c.Pixels-k)
+			ri := int32(len(l.Runs))
+			l.Runs = append(l.Runs, layout.Run{ID: fmt.Sprintf("%s-%d", c.ID, k/size), Controller: ci, First: k, Last: k + n - 1, Step: 1, Count: n})
+			for j := k; j < k+n; j++ {
+				l.Pixels[int(c.Base)+j].Run = ri
+			}
+		}
+	}
+}
+
 func settings(group string, release time.Duration, dither bool) *config.Config {
 	r := units.Duration(release)
 	return &config.Config{Settings: config.Settings{Power: config.PowerPolicy{Group: group, Release: &r}, Dither: &dither}}
@@ -328,6 +342,8 @@ func BenchmarkPipeline(b *testing.B) {
 		cs = append(cs, c)
 	}
 	l := testLayout(cs...)
+	// Strips of 250 lights, ten to a controller, so the per-strip estimate (WP16) is paid for every light.
+	withRuns(l, 250)
 	p, err := NewPipeline(l, settings(GroupGlobal, time.Second, true))
 	if err != nil {
 		b.Fatal(err)
@@ -453,5 +469,68 @@ func TestLightScales(t *testing.T) {
 				t.Errorf("not a copy, or not the latest frame")
 			}
 		})
+	}
+}
+
+// TestStripEstimate holds the per-strip estimate (WP16): a strip's figure
+// is the same estimate as its output's, summed over its own lights after
+// the limit, with their idle current. Shed's output 1 (lights 0 to 9,
+// limited to 100 mA) is cut into two strips of 4 and 6 lights; output 2
+// is one strip; yard's lights 0 to 4 are a strip and 5 to 9 none.
+func TestStripEstimate(t *testing.T) {
+	l := twoControllers()
+	l.Controllers[0].Config.Power.LedMA.Idle = 1
+	runs := []struct {
+		id          string
+		ctl, lo, hi int
+	}{{"a", 0, 0, 3}, {"b", 0, 4, 9}, {"c", 0, 10, 19}, {"d", 1, 0, 4}}
+	for _, r := range runs {
+		ri := int32(len(l.Runs))
+		l.Runs = append(l.Runs, layout.Run{ID: r.id, Controller: r.ctl, First: r.lo, Last: r.hi, Step: 1, Count: r.hi - r.lo + 1})
+		for k := r.lo; k <= r.hi; k++ {
+			l.Pixels[int(l.Controllers[r.ctl].Base)+k].Run = ri
+		}
+	}
+	for i := range l.Pixels {
+		if l.Pixels[i].Controller == 1 && l.Pixels[i].Index > 4 {
+			l.Pixels[i].Run = -1
+		}
+	}
+	p, err := NewPipeline(l, settings(GroupGlobal, 0, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := render.NewBuffer(len(l.Pixels))
+	fill(buf, color.Color{R: 1, A: 1}) // 10 mA a light at full
+	run(t, p, l, buf, 1, 1)
+	r := p.Power()
+	if len(r.Strips) != 4 {
+		t.Fatalf("strips %+v", r.Strips)
+	}
+	byID := map[string]StripReport{}
+	for _, s := range r.Strips {
+		byID[s.Run] = s
+	}
+	out1 := r.Outputs[0] // shed output 1: 100 mA asked, 10 idle; limited to 100
+	scale := (100.0 - 10) / 100
+	for _, tc := range []struct {
+		run  string
+		want float64
+	}{
+		{"a", 4*1 + 4*10*scale}, // its four lights' share of output 1, after the limit, and their idle current
+		{"b", 6*1 + 6*10*scale},
+		{"c", 10*1 + 10*10*scale}, // output 2 shares output 1's limit by the global group
+		{"d", 5 * 10},             // yard: no idle current, no limit
+	} {
+		if got := byID[tc.run].DrawnMA; math.Abs(got-tc.want) > 1e-6 {
+			t.Errorf("strip %s draws %.3f mA, want %.3f", tc.run, got, tc.want)
+		}
+	}
+	// The two strips of output 1 add up to its figure: the same estimate, cut by strip.
+	if sum := byID["a"].DrawnMA + byID["b"].DrawnMA; math.Abs(sum-out1.DrawnMA) > 1e-6 {
+		t.Errorf("strips a and b draw %.3f mA together, output 1 %.3f", sum, out1.DrawnMA)
+	}
+	if !byID["a"].Known || byID["a"].Controller != "shed" {
+		t.Errorf("strip a: %+v", byID["a"])
 	}
 }
