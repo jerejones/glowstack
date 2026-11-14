@@ -50,3 +50,48 @@ func TestTheHouseSaysWhichVersionOfAShowIsOn(t *testing.T) {
 		}
 	}
 }
+
+// FX4, T2's reproduction (Opus's case, on the fictional site): save a new
+// show, open another, and press the editor's Undo until the first show's
+// steps run. Read from the engine, not the screen: the library's copy of the
+// first show must stay whole (decision 32: an undo after a save makes the
+// show changed again, never silently undoing the library's write).
+func TestUndoPastASaveLeavesTheLibrarysCopyWhole(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional/data", data)
+	r := newRig(t, rigOptions{manual: true, clock: clock.NewManual(time.Unix(1_790_000_000, 0)), data: data})
+	sc := r.screen("")
+	sc.newShowCalled("Lamp walk")
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#0000ff"}})).must(t)
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "at": 5.0, "settings": map[string]any{"color": "#00ff00"}})).must(t)
+	id := sc.do("show.save", "", sc.saving(newShow, "Lamp walk")).must(t).Look
+	libCues := func() int {
+		for _, s := range r.a.Current().Config.ShowsInEffect() {
+			if s.ID == id {
+				return len(s.Cues)
+			}
+		}
+		return -1
+	}
+	if n := libCues(); n != 2 {
+		t.Fatalf("saved with %d cues, want 2", n)
+	}
+	// "Open" another show: looking sends nothing. Then Undo, as the header offers it, until nothing is left.
+	for i := 0; i < 10; i++ {
+		out := sc.do("show.undo", "", map[string]any{"expect": sc.undoShown()})
+		if out.err.Code != "" {
+			t.Logf("undo %d: %s (%s)", i+1, out.err.Code, out.err.Text)
+			break
+		}
+		st := sc.draft(id)
+		cues := -1
+		if st != nil {
+			cues = len(st.spec.Cues)
+		}
+		t.Logf("undo %d: %q; the session's copy of %s has %d cues (unsaved %v); the library's has %d", i+1, out.reply.Text, id, cues, st != nil && unsaved(showsByID(r.a.Current().Config.ShowsInEffect()), st), libCues())
+		if n := libCues(); n != 2 {
+			t.Fatalf("undo %d changed the library's copy: %d cues", i+1, n)
+		}
+	}
+}
