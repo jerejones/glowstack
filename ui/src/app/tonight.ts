@@ -103,14 +103,28 @@ export function cardForm(l: { showing: string; not_showing: { step: string; caus
  * leaves, in decision 20's words: dark for a strip that cannot light, not
  * known for a controller that does not answer. Null when no look has it.
  */
-export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; text: string } | null }[] | null | undefined): { look: string; says: string } | null {
+export function partDark(looks: readonly { id: string; name: string; cant_light?: { step: string; cause?: string; text: string } | null }[] | null | undefined): { look: string; says: string; mark: 'not_wired' | 'repair' | 'replace' | 'unanswered' } | null {
   const l = (looks ?? []).find((x) => x.cant_light);
   if (!l?.cant_light) return null;
   const leaves = l.cant_light.step === 'strips' ? `so part of ${l.name} stays dark` : `so what part of ${l.name} shows is not known`;
-  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.` };
+  // The key's own mark for what the line says (FX1b, P18).
+  const cause = l.cant_light.cause;
+  const mark = l.cant_light.step !== 'strips' ? 'unanswered' : cause === 'repair' || cause === 'replace' ? cause : 'not_wired';
+  return { look: l.id, says: `${l.cant_light.text}, ${leaves}.`, mark };
 }
 
 /** spansMeet says whether two places, as their spans, share any light. */
 export function spansMeet(a: readonly (readonly [number, number])[] | null | undefined, b: readonly (readonly [number, number])[] | null | undefined): boolean {
   return (a ?? []).some(([lo, hi]) => (b ?? []).some(([p, q]) => lo <= q && hi >= p));
+}
+
+/**
+ * fitStage is the height Tonight gives the picture (FX1b, P8, P38): as tall
+ * as `most`, but short enough that the newest card ends `gap` above the tab
+ * bar on the first screen, never under `least` (120 px: FX1b review 1, S1, the busy house at 100% text). All in px, in the page's
+ * own coordinates: where the picture starts, how much stands between its
+ * bottom and the newest card's, and where the tab bar starts.
+ */
+export function fitStage(m: { stageTop: number; below: number; barTop: number }, least = 120, most = 260, gap = 8): number {
+  return Math.round(Math.max(least, Math.min(most, m.barTop - gap - m.stageTop - m.below)));
 }

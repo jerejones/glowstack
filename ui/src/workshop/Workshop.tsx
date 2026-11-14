@@ -18,7 +18,8 @@ import { useLink } from '../api/connection.ts';
 import { useWorkshopTopic } from '../api/useTopic.ts';
 import { workshopLine } from './calibrate/cal.ts';
 import { tryNow } from '../api/retry.ts';
-import { setDevice } from '../app/device.ts';
+import { hideTools } from '../app/device.ts';
+import { WORDS } from '../words.ts';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -54,7 +55,8 @@ export const SAY = {
   deskSays: 'Open Glowstack on a computer to change these.',
   thisPhone: 'This phone',
   hide: 'Hide owner tools on this phone',
-  hideSays: 'Only this phone. Tonight and Looks stay; This phone, at the foot of Tonight, brings the Workshop back.',
+  // Where This phone is, from the one phrase Tonight's header is named by (FX1b, WS47).
+  hideSays: `Only this phone. Tonight and Looks stay; This phone, ${WORDS.thisPhoneWhere}, brings the Workshop back.`,
   cant: 'Can’t reach Glowstack',
   cantSays: (at: string) => `This phone lost it at ${at}, so it can’t tell what the lights are doing now. They normally keep showing the last thing they were sent.`,
   retrying: 'Trying again by itself',
@@ -290,7 +292,8 @@ export function Workshop() {
           picture={<Icon name="eye" />}
           arrow={false}
           onPress={() => {
-            setDevice({ tools: false });
+            // One tap, then Tonight says what happened and where to bring them back, with an Undo (FX1b, WS48).
+            hideTools();
             navigate('', { replace: true });
           }}
         />

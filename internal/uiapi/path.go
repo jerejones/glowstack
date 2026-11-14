@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -48,6 +49,9 @@ type pathHouse struct {
 	master float64
 	zones  []zoneAt // the zones at 0%
 	strips []StripState
+	// answered is when each controller (by id) last answered a check, from
+	// the same health the strips' Answers come from (FX1b, P12).
+	answered map[string]time.Time
 	// win is the record's window of samples (claim); use are the samples
 	// it reads: those that drew the stack as it is, else the newest.
 	// powerDark marks the lights no sample of use sent lit and some sample
@@ -87,6 +91,7 @@ func (u *ui) pathNow(g *genData) *pathHouse {
 		}
 	}
 	h.strips = u.strips().Strips
+	h.answered = u.lastAnswered()
 	h.win = u.measured.Window(g.view.Gen)
 	// The samples drawn at this version, and only those: before the first
 	// after a change there are none, and what the lights do is not known
@@ -687,13 +692,40 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	case h.practice:
 		c.Text = claim.Practice
 	default:
-		c.Text = listOf(ctls, "controllers") + " " + map[bool]string{true: "is", false: "are"}[len(ctls) == 1] + " answering."
-		if h.anyUnknown(r) {
-			// Fine only when measured fine: a controller not checked yet is its own state,
-			// never a tick (FX1, D4).
-			c.Status = "not_checked"
-			c.Text = listOf(ctls, "controllers") + ": not checked yet."
+		// Each controller from the one source every light path reads (the strips' health), answering ones with when
+		// they last answered, so one controller reads the same through a look, a place and a strip (FX1b, P12).
+		var yes, unchecked []string
+		var oldest time.Time
+		for i, ct := range h.site.Controllers {
+			if !r.ctl[i] {
+				continue
+			}
+			if h.controllerChecked(i) {
+				yes = append(yes, ct.Name)
+				if t, ok := h.answered[ct.ID]; ok && (oldest.IsZero() || t.Before(oldest)) {
+					oldest = t
+				}
+			} else {
+				unchecked = append(unchecked, ct.Name)
+			}
 		}
+		var parts []string
+		if len(yes) > 0 {
+			parts = append(parts, listOf(yes, "controllers")+" "+map[bool]string{true: "is", false: "are"}[len(yes) == 1]+" answering"+h.whenAnswered(oldest)+".")
+		}
+		if len(unchecked) > 0 {
+			// Fine only when measured fine: a controller not checked yet is its own state, never a tick (FX1, D4), said
+			// in a household's words: not measured, whether it is what stops the light, and that nothing is to be done
+			// (FX1b, P31; decision 20: no guess of what a check would find).
+			c.Status = "not_checked"
+			one := len(unchecked) == 1
+			parts = append(parts, listOf(unchecked, "controllers")+": not checked yet. Glowstack hasn't heard from "+map[bool]string{true: "it", false: "them"}[one]+" since it started, so whether "+map[bool]string{true: "its", false: "their"}[one]+" lights show is not known.")
+			if r.stopped[stepLook]+r.stopped[stepDimmers]+r.stopped[stepPower]+r.stopped[stepStrips] > 0 {
+				parts = append(parts, "That isn't what stops the light here.")
+			}
+			parts = append(parts, "There is nothing to do: Glowstack checks by itself.")
+		}
+		c.Text = strings.Join(parts, " ")
 	}
 	out = append(out, c)
 	// Strips.
@@ -881,6 +913,32 @@ func (h *pathHouse) stripOf(p int32) int32 {
 		return -1
 	}
 	return h.x.strip[p]
+}
+
+// controllerChecked reports whether every strip of controller i on the
+// site has an answer from it (Answers is set).
+func (h *pathHouse) controllerChecked(i int) bool {
+	for k, st := range h.site.Strips {
+		if st.Controller == i && k < len(h.strips) && h.strips[k].Answers == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// whenAnswered says when an answer was measured, after "is answering": " (it answered 12 s ago)"; "" when not known.
+func (h *pathHouse) whenAnswered(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := h.u.app.Clock.Now().Sub(t)
+	switch {
+	case d < 5*time.Second:
+		return " (it answered just now)"
+	case d < time.Minute:
+		return " (it answered " + claim.Count(int(d.Seconds())) + " s ago)"
+	}
+	return " (it answered " + claim.Count(int(d.Minutes())) + " min ago)"
 }
 
 // zoneFactor is one zone's dimmer, as the dimmer step names it.

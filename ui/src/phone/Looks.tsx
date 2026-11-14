@@ -14,7 +14,7 @@
 // screen changes the lights, so nothing here waits for the connection.
 
 import { useMemo, useState } from 'react';
-import { GridList, GridListItem } from 'react-aria-components';
+import { ListBox, ListBoxItem } from 'react-aria-components';
 import type { Pattern } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { useMine } from '../api/mine.ts';
@@ -55,7 +55,7 @@ function LookTile({ look, on, swap }: { look: Described; on: string | undefined;
   const line = howItMoves(look);
   const to = pathTo('try', {}, { look: look.id, ...(on ? { on } : {}), ...swap });
   return (
-    <GridListItem id={look.id} href={to} textValue={look.name} className={cx(styles.tile)} aria-label={`${WORDS.tryOnLook(look.name)}${look.favorite ? `, ${WORDS.favorite}` : ''}`}>
+    <ListBoxItem id={look.id} href={to} textValue={look.name} className={cx(styles.tile)} aria-label={`${WORDS.tryOnLook(look.name)}${look.favorite ? `, ${WORDS.favorite}` : ''}`}>
         <span className={styles.thumb}>
           <LookThumb of={{ url: look.thumb }} />
           {look.favorite && (
@@ -71,20 +71,20 @@ function LookTile({ look, on, swap }: { look: Described; on: string | undefined;
             {line.words}
           </span>
         )}
-    </GridListItem>
+    </ListBoxItem>
   );
 }
 
 function PatternTile({ pattern, on, swap }: { pattern: Pattern; on: string | undefined; swap: Record<string, string> }) {
   const to = pathTo('try', {}, { pattern: pattern.id, ...(on ? { on } : {}), ...swap });
   return (
-    <GridListItem id={`pattern:${pattern.id}`} href={to} textValue={pattern.name} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(pattern.name)}>
+    <ListBoxItem id={`pattern:${pattern.id}`} href={to} textValue={pattern.name} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(pattern.name)}>
         <span className={styles.thumb}>
           <LookThumb of={{ pattern: pattern.id }} />
         </span>
         <span className={cx(text.b, styles.name)}>{pattern.name}</span>
         <span className={cx(text.m, styles.line)}>{WORDS.rawPattern}</span>
-    </GridListItem>
+    </ListBoxItem>
   );
 }
 
@@ -153,11 +153,12 @@ export function Looks({ forPlace, add = false, swap: swapItem }: { forPlace: str
           {empty ? (
             <NoMatch filter={filter} query={query} total={looks.length} onWider={() => setChosen({ kind: 'all' })} onClear={() => setQuery('')} onBuild={() => setChosen({ kind: 'build' })} />
           ) : (
-            // One Tab stop for the wall: the arrow keys move from look to look in it (React Aria's grid list),
-            // Enter opens the one with focus, and Tab goes on past it.
-            <GridList layout="grid" className={cx(styles.grid)} aria-label={WORDS.looks}>
+            // One Tab stop for the wall: the arrow keys move from look to look in it (React Aria's list box, in a grid),
+            // Enter opens the one with focus, and Tab goes on past it. Announced as one list of looks, two side by side
+            // two items of it, never one-cell rows (FX1b, P44).
+            <ListBox layout="grid" className={cx(styles.grid)} aria-label={WORDS.looks}>
               {filter.kind === 'build' ? pats.map((p) => <PatternTile key={p.id} pattern={p} on={forPlace} swap={swap} />) : list.map((l) => <LookTile key={l.id} look={l} on={forPlace} swap={swap} />)}
-            </GridList>
+            </ListBox>
           )}
         </>
       )}

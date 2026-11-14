@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SRC = new URL('../src/', import.meta.url).pathname;
-const QUOTED = ['(above)', 'As the site sets it', 'comes from the config files', 'Why is this not known?', 'Type it in meters'];
+const QUOTED = ['(above)', 'As the site sets it', 'comes from the config files', 'Why is this not known?', 'Type it in meters', 'The light stops at', "can't light yet"];
 
 test('the words the council quoted as wrong are not shown (FX1, D11, D15)', () => {
   const found: string[] = [];

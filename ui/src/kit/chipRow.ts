@@ -26,17 +26,23 @@ export function stepOf(shown: number, dir: 1 | -1): number {
 /**
  * startFor is where a row scrolls to show its chosen chip (FX1, D26): at
  * the start of a chip, never mid-word, the first chip whose start leaves
- * the chosen one whole and clear of the fade at the right, so the row
- * shows as much as it can before it. chips are each chip's start and end
+ * the chosen one whole and clear of the fades, so the row shows as much as
+ * it can before it. A row scrolled from its start fades at its left edge
+ * too (ChipRow's --fade-l): the chosen chip then starts past that fade, so
+ * its words are never under it (FX1b: a chosen place's name, dark on its
+ * light rung, read on the faded edge). chips are each chip's start and end
  * in the row's own coordinates (as offsetLeft gives them); shown the row's
- * width; fade the fade at its right edge.
+ * width; fade the fade at its right edge, left the one at its left.
  */
-export function startFor(chips: readonly { start: number; end: number }[], chosen: number, shown: number, fade: number): number {
+export function startFor(chips: readonly { start: number; end: number }[], chosen: number, shown: number, fade: number, left = 44): number {
   const c = chips[chosen];
   if (!c) return 0;
-  for (let j = 0; j <= chosen; j++) {
+  if (c.end <= shown - fade) return 0;
+  for (let j = 1; j < chosen; j++) {
     const s = (chips[j] as { start: number }).start;
-    if (c.end - s <= shown - fade) return j === 0 ? 0 : s;
+    if (c.start - s >= left && c.end - s <= shown - fade) return s;
   }
-  return c.start;
+  // No chip's start leaves room for both fades: the chosen one starts just past the left fade, what is before it in
+  // the fade (the cut chip at the edge, as the row's design has it).
+  return Math.max(0, c.start - left);
 }

@@ -16,6 +16,7 @@ import { Subject } from '../kit/subject.ts';
 import { TryItem } from './settings/TryItem.tsx';
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
+import { useMine } from '../api/mine.ts';
 import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
@@ -96,6 +97,8 @@ function NotLoaded() {
 export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const house = useTopic('house');
+  // This screen's try-on, for the time address: with nothing tried on it is the try-on's one empty state (below).
+  const mine = useMine();
   const page = usePage(loc, 'phone');
   const device = useDevice();
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
@@ -178,14 +181,27 @@ export function PhoneShell({ loc }: { loc: Location }) {
         break;
       case 'sheet': {
         const under = parentMatch(m);
-        if (under?.route.name === 'try') {
-          // A sheet over the try-on (the time sheet): the try-on stays under it, with no tab bar.
+        if (under?.route.name === 'try' && mine !== undefined && !mine?.tryon?.looks?.length) {
+          // Nothing tried on: the time address is the try-on's one empty state, with the way to the looks, and no sheet
+          // over it (FX1b review 1, S3).
           tabs = false;
           screen = (
             <Suspense fallback={<Shape kind="task" />}>
               <TryOnScreen query={{}} />
             </Suspense>
           );
+          break;
+        }
+        if (under?.route.name === 'try') {
+          // A sheet over the try-on (the time sheet): the try-on stays under it, with no tab bar.
+          tabs = false;
+          screen = (
+            <Suspense fallback={<Shape kind="task" />}>
+              <TryOnScreen query={{}} under />
+            </Suspense>
+          );
+          // With nothing tried on the sheet says so, once, with the way to the looks; the try-on under it draws only its
+          // top, not its own empty state again (FX1b, P15).
           sheet = (
             <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
@@ -251,7 +267,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
         );
         sheet = (
           <Suspense fallback={<Waiting />}>
-            <Sheet title={page.heading} onClose={close}>
+            <Sheet title={page.heading} icon={m.route.name === 'dimmers' ? 'dimmer' : undefined} onClose={close}>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
                   <Dimmers />

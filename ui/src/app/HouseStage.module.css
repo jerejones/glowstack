@@ -14,7 +14,7 @@
 
 .stage {
   position: relative;
-  height: 260px;
+  height: var(--stage-h, 260px);
   min-width: 0;
 }
 
@@ -210,49 +210,17 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
-  color: var(--t2);
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
   white-space: nowrap;
 }
 
-.mark {
-  flex: none;
-  width: 32px; /* large enough to read outdoors at night (FX1, D37) */
-  height: 16px;
-  fill: none;
-  stroke-linecap: round;
-}
 
-.lit {
-  fill: var(--lit);
-}
 
-.off {
-  fill: var(--off-dot);
-}
 
-.tried {
-  fill: var(--screen);
-}
 
-.dash {
-  stroke: var(--blueprint);
-  stroke-width: 1.6;
-}
 
-.tickWarn {
-  stroke: var(--warn);
-  stroke-width: 2;
-}
 
-.tickBad {
-  stroke: var(--bad);
-  stroke-width: 2;
-}
 
-.ring {
-  stroke: var(--warn);
-  stroke-width: 1.25;
-}
 
 /* No picture: the places, listed, with why. */
 .fallback {
