@@ -387,6 +387,26 @@ export default function DeskPlaces({ title }: { title: string }) {
           <section className={styles.treePanel} aria-label="The places">
             <div ref={treeBox} className={styles.tree} data-tree data-epoch={epoch} data-fenced={fenced || undefined}>
               {fenced && <Unread failed={load.failed} retry={load.retry} />}
+              {/* The group being made or changed stays in view while places are added (FX3c, WS45): docked at the
+                  head of the tree's box, the tree scrolling under it beneath a fade. Outside every list, so no remount
+                  of a list takes its name, its chips or the keyboard. */}
+              {editing && (
+                <div className={styles.editorDock} data-editor-dock>
+                  {editingGone ? (
+                    <Subject kind="group" id=":new">
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
+                    </Subject>
+                  ) : editingNew ? (
+                    <Subject kind="group" id=":new">
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                    </Subject>
+                  ) : (
+                    <Subject kind="group" id={editing.group}>
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                    </Subject>
+                  )}
+                </div>
+              )}
               {orphans.map(([id, d]) => (
                 <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
                   <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>
@@ -402,26 +422,8 @@ export default function DeskPlaces({ title }: { title: string }) {
                   </Button>
                 )}
               </div>
-              {editingGone && (
-                <Subject kind="group" id=":new">
-                  <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
-                </Subject>
-              )}
-              {editingNew && (
-                <Subject kind="group" id=":new">
-                  <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
-                </Subject>
-              )}
               {tree.groups.length === 0 && !editingNew && <p className={cx(text.b, styles.empty)}>{PLACES.noGroups}</p>}
-              <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups">
-                {(row) =>
-                  editing && editing.group === row.id ? (
-                    <Subject kind="group" id={row.id}>
-                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
-                    </Subject>
-                  ) : null
-                }
-              </RowList>
+              <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups" />
               <h2 className={cx(text.cap, styles.heading)}>{PLACES.zones}</h2>
               {tree.zones.length === 0 && <p className={cx(text.b, styles.empty)}>{PLACES.noPlaces}</p>}
               <RowList rows={tree.zones} ctx={ctx} depth={0} label="Zones" />

@@ -1830,8 +1830,10 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
   // FX3c on the large fictional site. WS4 and WS46: a zone's mark (its color and its shape) on the Places page is the
-  // Places view's, read from both pages' drawn marks. One page of each; the reads are the elements' styles.
-  test('FX3c: one zone mark on Places and in the Places view', { skip }, async () => {
+  // Places view's, read from both pages' drawn marks. WS45: while a group is made its editor stays in view with the
+  // tree scrolled under it, and every row that cannot be added says why in its own line. WS68: the light counts keep
+  // one right edge while places are added. One page of each; the reads are the elements' boxes and styles.
+  test('FX3c: one zone mark on Places and in the Places view; the group editor stays in view and every row says why', { skip }, async () => {
     const places = await open(DESK, 'workshop/places');
     const view = await open(DESK, 'workshop/views/places');
     try {
@@ -1846,6 +1848,24 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // The tree's zone rows carry the same mark.
       assert.deepEqual(await markOf(page, '[data-kind="zone"] [data-shape]'), { shape: keys[0].shape, ink: keys[0].ink });
 
+      // WS45 and WS68: a new group, the tree scrolled to its end under the editor.
+      await page.getByRole('button', { name: 'New group' }).click();
+      const dock = page.locator('[data-editor-dock]');
+      await within(page, 'the docked editor', dock.waitFor());
+      const tree = page.locator('[data-tree]');
+      await tree.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await within(page, 'the tree scrolled to its end', page.waitForFunction(() => { const t = document.querySelector('[data-tree]'); return !!t && t.scrollTop > 0 && t.scrollTop + t.clientHeight >= t.scrollHeight - 2; }));
+      const [tb, eb] = [await tree.boundingBox(), await dock.locator('[data-group-editor]').boundingBox()];
+      assert.ok(eb.y >= tb.y - 1 && eb.y + eb.height <= tb.y + tb.height, `the editor in view with the tree scrolled: tree ${JSON.stringify(tb)}, editor ${JSON.stringify(eb)}`);
+      assert.equal(await dock.getByRole('textbox', { name: 'Name' }).isVisible(), true);
+      // Every row says what it is in the group: Add, In the group, or why it cannot be added.
+      const silent = await page.locator('[data-move-row], [data-row]').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > div') && !r.querySelector(':scope > div [class*="end"] button') && !r.querySelector(':scope > p [data-join-why]')).map((r) => r.getAttribute('data-row')));
+      assert.deepEqual(silent, [], 'no row simply lacks Add');
+      assert.ok(await page.locator('[data-join-why]').filter({ hasText: 'A group is not added to a group' }).count() > 0);
+      // Lights keep one right edge, whatever the row's end says.
+      const rights = await page.locator('[data-kind="zone"] > div [class*="lights"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
+      assert.equal(rights.length, 1, `the zones' light counts at one right edge: ${rights}`);
+      await dock.getByRole('button', { name: 'Cancel' }).click();
       assert.deepEqual(places.errors, []);
       assert.deepEqual(view.errors, []);
     } finally {

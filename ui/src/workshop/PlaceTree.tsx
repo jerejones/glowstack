@@ -33,7 +33,7 @@ import { WholeList } from '../kit/WholeList.tsx';
 import { ZoneMark } from './views/parts.tsx';
 import type { Shape } from './views/places.ts';
 import { useSetting } from '../kit/useSetting.ts';
-import { alsoLine, alsoOf, alsoProblem, deleteQuestion, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
+import { alsoLine, alsoOf, alsoProblem, deleteQuestion, joinReason, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { failed, useMoveSender, type Move } from './useMoveSender.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
@@ -207,7 +207,9 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   };
   const menu = menuOf(row, tree, REORDER, ctx.fenced);
   const inGroup = editing?.places.includes(id) ?? false;
-  const canJoin = row.kind === 'zone' || row.kind === 'place';
+  // While a group is made, a row that cannot be added says why in its second line (FX3c, WS45).
+  const joinWhy = editing ? (row.id === editing.group ? 'Being changed above' : joinReason(site, row, editing.places)) : null;
+  const canJoin = (row.kind === 'zone' || row.kind === 'place') && !joinWhy;
   const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
   // Renamed on another screen while the field is open: the field stays and says so, and Save, pressed with that
   // shown, names the name shown now. Reordered on another screen: the text typed stays, and the field says so.
@@ -252,7 +254,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
           {row.notWired && <span className={cx(text.m, styles.notWired)}>{PLACES.notWired}</span>}
         </AriaButton>
         <span className={cx(text.m, text.num, styles.lights)}>{lightsLine(row)}</span>
-        <span className={styles.end}>
+        <span className={cx(styles.end, editing && styles.endJoin)}>
           {editing && canJoin ? (
             <Button tone={inGroup ? 'gray' : 'quiet'} size="sm" icon={inGroup ? 'check' : 'plus'} label={inGroup ? `Take ${row.name} out of the group` : `Add ${row.name} to the group`} disabled={off}
               onPress={() => ctx.setEditing({ ...editing, places: inGroup ? editing.places.filter((p) => p !== id) : [...editing.places, id] })}>
@@ -263,8 +265,9 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
           ) : null}
         </span>
       </div>
-      {(row.line || row.fromConfig || row.renamed || row.also.length > 0) && (
+      {(row.line || row.fromConfig || row.renamed || row.also.length > 0 || joinWhy) && (
         <p className={cx(text.m, styles.second)} style={vars({ '--depth': depth })}>
+          {joinWhy && <span className={styles.joinWhy} data-join-why={id}>{joinWhy}</span>}
           {row.fromConfig && <span className={cx(text.m, styles.tag)}>{PLACES.fromConfig}</span>}
           {row.renamed && <span className={cx(text.m, styles.tag)}>{PLACES.changedHere}</span>}
           {row.line && <span>{row.line}</span>}

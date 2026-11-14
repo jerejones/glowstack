@@ -509,3 +509,26 @@ export function markOfPlace(site: Site, marks: ReadonlyMap<string, ZoneMarkOf>, 
   const place = zone ? site.zones?.find((z) => z.id === zone)?.place : undefined;
   return place ? (marks.get(place) ?? null) : null;
 }
+
+/**
+ * joinReason is why a row of the tree cannot be added to the group being made, said in the row (FX3c, WS45), or
+ * null when it can be (its Add, or "In the group"). No row simply lacks the button: a strip's place is added, not
+ * the strip; a place already in through its zone says so; a group and Everything are not places of a group.
+ */
+export function joinReason(site: Site, row: Pick<Row, 'kind' | 'id'>, places: readonly string[]): string | null {
+  switch (row.kind) {
+    case 'strip':
+      return 'Its place is added, not the strip';
+    case 'group':
+      return 'A group is not added to a group';
+    case 'everything':
+      return 'Everything is every place';
+  }
+  if (places.includes(row.id)) return null;
+  const zones = row.kind === 'place' ? (site.places?.find((p) => p.id === row.id)?.zones ?? []) : [];
+  const through = zones.some((z) => {
+    const place = site.zones?.find((x) => x.id === z)?.place;
+    return !!place && place !== row.id && places.includes(place);
+  });
+  return through ? 'In the group through its zone' : null;
+}

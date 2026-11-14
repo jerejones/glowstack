@@ -308,3 +308,15 @@ test('WS4, WS46: a zone has one color and one shape on the Places page and in th
   const turned = zoneMarksOf({ ...site, zones: [zones[1]!, zones[0]!, ...zones.slice(2)] } as unknown as Site);
   assert.deepEqual(turned.get('zone-1'), zoneMark(0));
 });
+
+test('WS45: every row that cannot be added to the group being made says why, in its own words', async () => {
+  const { joinReason } = await import('./places.ts');
+  const site = { zones: [{ id: 'z1', place: 'zone-1' }], places: [{ id: 'col-1', zones: ['z1'] }, { id: 'loose', zones: [] }] } as unknown as Site;
+  assert.equal(joinReason(site, { kind: 'strip', id: 'strip-1' }, []), 'Its place is added, not the strip');
+  assert.equal(joinReason(site, { kind: 'group', id: 'group:a' }, []), 'A group is not added to a group');
+  assert.equal(joinReason(site, { kind: 'everything', id: 'everything' }, []), 'Everything is every place');
+  assert.equal(joinReason(site, { kind: 'place', id: 'col-1' }, []), null, 'a place can be added');
+  assert.equal(joinReason(site, { kind: 'place', id: 'col-1' }, ['zone-1']), 'In the group through its zone');
+  assert.equal(joinReason(site, { kind: 'place', id: 'col-1' }, ['zone-1', 'col-1']), null, 'in itself: In the group');
+  assert.equal(joinReason(site, { kind: 'zone', id: 'zone-1' }, []), null, 'a zone can be added');
+});

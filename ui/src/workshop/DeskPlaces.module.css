@@ -268,6 +268,29 @@ h2.heading {
   min-width: 44px;
 }
 
+/* While a group is made, "Add" and "In the group" have a column of one width, so the light counts keep their right
+   edge (FX3c, WS68). */
+.endJoin {
+  width: 136px;
+}
+
+/* The group's editor, docked at the head of the tree's box while places are added (FX3c, WS45): it stays, and the
+   tree scrolls under it beneath a fade. */
+.editorDock {
+  position: sticky;
+  top: calc(-1 * var(--space-12));
+  z-index: 2;
+  margin: calc(-1 * var(--space-12)) calc(-1 * var(--space-12)) 0;
+  padding: var(--space-12) var(--space-12) var(--space-16);
+  background: linear-gradient(to bottom, var(--s1) calc(100% - var(--space-16)), transparent); /* not text: the fade under the docked editor */
+}
+
+/* Why a row cannot be added to the group being made (WS45), first on its second line. */
+.joinWhy {
+  color: var(--t2);
+  font-style: italic;
+}
+
 .second {
   display: flex;
   flex-wrap: wrap;
