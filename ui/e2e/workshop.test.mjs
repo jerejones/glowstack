@@ -1829,4 +1829,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await other.ctx.close();
     }
   });
+  // FX3c on the large fictional site. WS4 and WS46: a zone's mark (its color and its shape) on the Places page is the
+  // Places view's, read from both pages' drawn marks. One page of each; the reads are the elements' styles.
+  test('FX3c: one zone mark on Places and in the Places view', { skip }, async () => {
+    const places = await open(DESK, 'workshop/places');
+    const view = await open(DESK, 'workshop/views/places');
+    try {
+      const { page } = places;
+      const markOf = (p, sel) => p.locator(sel).first().evaluate((e) => ({ shape: e.getAttribute('data-shape'), ink: getComputedStyle(e).getPropertyValue('--ink').trim() }));
+      await within(page, 'the Places key', page.locator('ul[aria-label="Zones on the house"] [data-shape]').first().waitFor());
+      await within(view.page, 'the Places view’s cards', view.page.locator('[data-zone] [data-shape]').first().waitFor());
+      const keys = await page.locator('ul[aria-label="Zones on the house"] li').evaluateAll((els) => els.map((li) => { const m = li.querySelector('[data-shape]'); return { name: li.textContent?.trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
+      const cards = await view.page.locator('[data-zone]').evaluateAll((els) => els.map((c) => { const m = c.querySelector('[data-shape]'); return { name: c.querySelector('h2')?.firstChild?.parentElement?.textContent?.replace(/\s*\d[\d,]* strips?.*$/, '').trim(), shape: m?.getAttribute('data-shape'), ink: m ? getComputedStyle(m).getPropertyValue('--ink').trim() : null }; }));
+      assert.ok(keys.length >= 2 && keys.length === cards.length, `as many zones on both: ${keys.length}, ${cards.length}`);
+      for (let i = 0; i < keys.length; i++) assert.deepEqual({ shape: keys[i].shape, ink: keys[i].ink }, { shape: cards[i].shape, ink: cards[i].ink }, `zone ${i + 1}: one mark on both screens`);
+      // The tree's zone rows carry the same mark.
+      assert.deepEqual(await markOf(page, '[data-kind="zone"] [data-shape]'), { shape: keys[0].shape, ink: keys[0].ink });
+
+      assert.deepEqual(places.errors, []);
+      assert.deepEqual(view.errors, []);
+    } finally {
+      await places.ctx.close();
+      await view.ctx.close();
+    }
+  });
+
 });

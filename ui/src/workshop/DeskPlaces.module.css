@@ -56,14 +56,6 @@
   gap: var(--space-6);
 }
 
-.swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-pill);
-  background: var(--swatch);
-}
-
 .body {
   display: grid;
   grid-template-columns: minmax(480px, 1fr) minmax(0, 1fr);

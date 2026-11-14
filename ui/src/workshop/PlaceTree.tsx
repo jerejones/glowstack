@@ -30,6 +30,8 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { WholeList } from '../kit/WholeList.tsx';
+import { ZoneMark } from './views/parts.tsx';
+import type { Shape } from './views/places.ts';
 import { useSetting } from '../kit/useSetting.ts';
 import { alsoLine, alsoOf, alsoProblem, deleteQuestion, dropAt, lightsLine, listThings, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { failed, useMoveSender, type Move } from './useMoveSender.ts';
@@ -73,8 +75,8 @@ export interface TreeContext {
   toggle: (key: string) => void;
   editing: GroupEdit | null;
   setEditing: (e: GroupEdit | null) => void;
-  /** A zone's swatch: its color in the house's picture, by zone place id. */
-  swatch: (id: string) => string | null;
+  /** A zone's mark, its color and shape as the Places view draws it, by zone place id (FX3c, WS4 and WS46). */
+  mark: (id: string) => { color: string; shape: Shape } | null;
   /** Names being typed, by place id (they outlive a row's remount), and setting one (null: none). */
   renames: ReadonlyMap<string, RenameDraft>;
   setRename: (id: string, draft: RenameDraft | null) => void;
@@ -230,7 +232,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
     answered(act('place.also', { place: id, also: others, expect: row.also }).outcome, () => ctx.setOther(id, null));
   };
   const chosen = ctx.chosen === row.key;
-  const swatch = row.kind === 'zone' ? ctx.swatch(row.id) : null;
+  const zoneMark = row.kind === 'zone' ? ctx.mark(row.id) : null;
   const opens = row.children.length > 0;
   const isOpen = ctx.open.has(row.key);
   return (
@@ -245,7 +247,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
           <span className={styles.noArrow} />
         )}
         <AriaButton className={cx(styles.name)} aria-pressed={chosen} onPress={() => ctx.choose(row)} data-name={row.id}>
-          {swatch && <span className={styles.swatch} style={vars({ '--swatch': swatch })} aria-hidden="true" />}
+          {zoneMark && <ZoneMark {...zoneMark} />}
           <span className={cx(row.kind === 'zone' || row.kind === 'everything' ? text.h : text.b, styles.nameWords)}>{row.name}</span>
           {row.notWired && <span className={cx(text.m, styles.notWired)}>{PLACES.notWired}</span>}
         </AriaButton>

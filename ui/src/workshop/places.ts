@@ -19,6 +19,7 @@
 
 import type { Group, Place, Site, TimedLook } from '../api/types.gen.ts';
 import { joinNames } from '../app/placeLine.ts';
+import { zonesOf, type Shape } from './views/places.ts';
 
 /** The longest name a place takes, in characters (the server's maxPlaceName). */
 export const MAX_NAME = 40;
@@ -477,4 +478,34 @@ export const FENCED = 'The order changed on another screen; this list is being r
 /** treeThings is every list's things the page shows (listThings), for the notice that fences a reorder. */
 export function treeThings(site: Site, tree: Pick<Tree, 'lists'>): string[] {
   return [...new Set(Object.entries(tree.lists).flatMap(([l, ids]) => listThings(site, l, ids)))];
+}
+
+/** A zone's mark as the Places view draws it: its color (1 to 8, the --v-z tokens) and its shape. */
+export interface ZoneMarkOf {
+  color: number;
+  shape: Shape;
+}
+
+/**
+ * zoneMarksOf is each zone's mark by the zone's place id, the Places view's own (views/places.ts: zonesOf and its
+ * zoneMark, the zones in the stack's order), so a zone has one color and one shape on the Places page and in the
+ * Places view, and a zone reordered here changes on both at once (FX3c, WS4 and WS46).
+ */
+export function zoneMarksOf(site: Site): Map<string, ZoneMarkOf> {
+  const byId = new Map(zonesOf(site).map((z) => [z.id, { color: z.color, shape: z.shape }]));
+  const out = new Map<string, ZoneMarkOf>();
+  for (const z of site.zones ?? []) {
+    const m = byId.get(z.id);
+    if (m) out.set(z.place, m);
+  }
+  return out;
+}
+
+/** markOfPlace is the mark a place's name carries on the house: its own if it is a zone, else its first zone's. */
+export function markOfPlace(site: Site, marks: ReadonlyMap<string, ZoneMarkOf>, id: string): ZoneMarkOf | null {
+  const own = marks.get(id);
+  if (own) return own;
+  const zone = site.places?.find((p) => p.id === id)?.zones?.[0];
+  const place = zone ? site.zones?.find((z) => z.id === zone)?.place : undefined;
+  return place ? (marks.get(place) ?? null) : null;
 }

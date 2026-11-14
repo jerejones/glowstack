@@ -290,3 +290,21 @@ test('WP18c: every real group command another screen makes ends what is under wa
     if (what === 'places' || what === 'rename') assert.equal(foreign(touch, false, others, 'Desk A'), false, `${what}: no write of groups that do not show it`);
   }
 });
+
+// FX3c, WS4 and WS46: the n-th zone's mark on the Places page is the Places view's (its color and its shape), for
+// every zone the design covers, through the ninth (where the colors start again and the shapes shift by one); a
+// place named on the house carries its zone's.
+test('WS4, WS46: a zone has one color and one shape on the Places page and in the Places view', async () => {
+  const { zoneMarksOf, markOfPlace } = await import('./places.ts');
+  const { zoneMark } = await import('./views/places.ts');
+  const zones = Array.from({ length: 10 }, (_, i) => ({ id: `z${i}`, name: `Zone ${i}`, place: `zone-${i}`, strips: [i], columns: [{ place: `col-${i}`, name: `Column ${i}`, strips: [i] }] }));
+  const site = { zones, strips: zones.map((_, i) => ({ place: `col-${i}`, zone: `z${i}`, first: i * 10, last: i * 10 + 9, lights: 10 })), places: [{ id: 'col-3', zones: ['z3'] }] } as unknown as Site;
+  const marks = zoneMarksOf(site);
+  for (let i = 0; i < 10; i++) assert.deepEqual(marks.get(`zone-${i}`), zoneMark(i), `zone ${i + 1}`);
+  assert.deepEqual(markOfPlace(site, marks, 'col-3'), zoneMark(3), 'a place in a zone: its zone’s mark');
+  assert.deepEqual(markOfPlace(site, marks, 'zone-8'), zoneMark(8), 'a zone: its own');
+  assert.equal(markOfPlace(site, marks, 'nowhere'), null);
+  // Reordered: the zones' order is the stack's, so the first zone now has the first mark.
+  const turned = zoneMarksOf({ ...site, zones: [zones[1]!, zones[0]!, ...zones.slice(2)] } as unknown as Site);
+  assert.deepEqual(turned.get('zone-1'), zoneMark(0));
+});

@@ -39,10 +39,11 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
+import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree, markOfPlace, zoneMarksOf, type ZoneMarkOf } from './places.ts';
 import { RowList, useTreeFocus, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
-import { wireColors } from './views/useWiring.ts';
+import { viewColors, ZoneMark } from './views/parts.tsx';
+import { zoneColors as viewZoneColors, zonesOf, type Shape as MarkShape } from './views/places.ts';
 import { SideList } from './WorkshopPage.tsx';
 import styles from './DeskPlaces.module.css';
 import desk from './Desk.module.css';
@@ -52,22 +53,15 @@ import { vars } from '../styles/vars.ts';
 
 type RGB = readonly [number, number, number];
 
-/** zoneColors gives each zone a color in the stack's order (the views' colors, one a zone), by the zone's place id. */
-function zoneColors(site: Site, colors: readonly RGB[]): Map<string, RGB> {
-  const out = new Map<string, RGB>();
-  (site.zones ?? []).forEach((z, i) => {
-    const c = colors[i % colors.length];
-    if (c) out.set(z.place, c);
-  });
-  return out;
-}
-
-/** inksFor draws each strip in its zone's color, stepped down when something is chosen and the strip is not in it. */
-function inksFor(site: Site, byZone: Map<string, RGB>, shown: readonly (readonly [number, number])[] | null): (Ink | null)[] {
-  const zonePlace = new Map((site.zones ?? []).map((z) => [z.id, z.place]));
+/**
+ * inksFor draws each strip in its zone's ink as the Places view draws it (FX3c, WS4: the view's zoneColors over its
+ * zones, and its --v-z colors; never a controller's), stepped down when something is chosen and the strip is not in it.
+ */
+function inksFor(site: Site, colors: readonly RGB[], shown: readonly (readonly [number, number])[] | null): (Ink | null)[] {
+  const byStrip = viewZoneColors(site, zonesOf(site));
   const inShown = (first: number, last: number) => !shown || shown.some(([a, b]) => first <= b && last >= a);
-  return (site.strips ?? []).map((s) => {
-    const rgb = byZone.get(zonePlace.get(s.zone) ?? '');
+  return (site.strips ?? []).map((s, k) => {
+    const rgb = byStrip[k] ? colors[byStrip[k]! - 1] : undefined;
     return rgb ? { rgb, dim: !inShown(s.first, s.last) } : null;
   });
 }
@@ -92,7 +86,7 @@ function middleOf(spans: readonly (readonly [number, number])[]): number | null 
  * at the middle of its longest run of lights, placed by the renderer's projection on every camera move. A name
  * whose light is behind the picture's edge, or has no known position, is not written on that side.
  */
-function Names({ site, ids, project, position }: { site: Site; ids: readonly string[]; project: (points: readonly Vec[]) => ScreenPoint[]; position: ((pixel: number) => Vec | null) | null }) {
+function Names({ site, ids, project, position, mark }: { site: Site; ids: readonly string[]; project: (points: readonly Vec[]) => ScreenPoint[]; position: ((pixel: number) => Vec | null) | null; mark: (id: string) => { color: string; shape: MarkShape } | null }) {
   if (!position) return null;
   const at = ids.map((id) => {
     const m = middleOf(spansOf(site, id));
@@ -104,7 +98,7 @@ function Names({ site, ids, project, position }: { site: Site; ids: readonly str
       {at.map((x, i) => {
         const p = seen[i];
         if (!p?.visible) return null;
-        return <NameOn key={x.id} id={x.id} name={nameOf(site, x.id)} x={p.x} y={p.y} />;
+        return <NameOn key={x.id} id={x.id} name={nameOf(site, x.id)} x={p.x} y={p.y} mark={mark(x.id)} />;
       })}
     </>
   );
@@ -114,7 +108,7 @@ function Names({ site, ids, project, position }: { site: Site; ids: readonly str
  * One name on the house, kept inside its picture (review 2, R2-S1): centered over its light where it fits, else
  * moved along until its whole pill is inside, read again at every placement (each camera move draws it again).
  */
-function NameOn({ id, name, x, y }: { id: string; name: string; x: number; y: number }) {
+function NameOn({ id, name, x, y, mark }: { id: string; name: string; x: number; y: number; mark: { color: string; shape: MarkShape } | null }) {
   const el = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const label = el.current;
@@ -128,7 +122,7 @@ function NameOn({ id, name, x, y }: { id: string; name: string; x: number; y: nu
   });
   return (
     <span ref={el} className={cx(text.m, styles.nameOn)} style={vars({ '--x': `${x}px`, '--y': `${y}px` })} data-name-on={id}>
-      <span className={styles.nameDot} aria-hidden="true" />
+      {mark ? <ZoneMark {...mark} /> : <span className={styles.nameDot} aria-hidden="true" />}
       {name}
     </span>
   );
@@ -241,8 +235,9 @@ export default function DeskPlaces({ title }: { title: string }) {
   const { site } = load;
   const schedule = useWorkshopTopic('schedule');
   const tree = useMemo(() => (site ? treeOf(site) : null), [site]);
-  const colors = useMemo(() => wireColors(), []);
-  const byZone = useMemo(() => (site ? zoneColors(site, colors) : new Map<string, RGB>()), [site, colors]);
+  // The Places view's zone inks (FX3c, WS4): its tokens, read as the renderer takes them.
+  const colors = useMemo(() => viewColors().zones, []);
+  const marks = useMemo(() => (site ? zoneMarksOf(site) : new Map<string, ZoneMarkOf>()), [site]);
   const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
   const [open, setOpen] = useState<Set<string> | null>(null);
   const [editing, setEditing] = useState<GroupEdit | null>(null);
@@ -287,10 +282,12 @@ export default function DeskPlaces({ title }: { title: string }) {
   // Every zone open at first; a place of several strips closed.
   const opened = open ?? new Set(tree.zones.map((z) => z.key));
   const shown = editing ? union(editing.places.map((p) => spansOf(site, p))) : chosen ? spansOf(site, chosen.id) : null;
-  const ink = inksFor(site, byZone, shown && shown.length > 0 ? shown : null);
-  const swatch = (id: string) => {
-    const c = byZone.get(id);
-    return c ? cssColor(c[0], c[1], c[2]) : null;
+  const ink = inksFor(site, colors, shown && shown.length > 0 ? shown : null);
+  // A zone's mark, its color and shape (WS46: color never tells zones apart alone), by the zone's place id.
+  const mark = (id: string) => {
+    const m = marks.get(id);
+    const c = m ? colors[m.color - 1] : undefined;
+    return m && c ? { color: cssColor(c[0], c[1], c[2]), shape: m.shape } : null;
   };
   const ctx: TreeContext = {
     site,
@@ -310,7 +307,7 @@ export default function DeskPlaces({ title }: { title: string }) {
       setEditing(e);
       if (e) setChosen(null);
     },
-    swatch,
+    mark,
     renames,
     setRename: (id, d) =>
       setRenames((m) => {
@@ -361,7 +358,7 @@ export default function DeskPlaces({ title }: { title: string }) {
       <HouseStage shell="desktop" show="view" ink={ink} side={side} chosen={shown && shown.length > 0 ? shown : null} keyLine={false} fill
         keysLabel="Click a strip to choose its place. Ctrl and an arrow turn the picture." onPick={(e) => pick(e.strip)}
         onReady={(api) => setStages((m) => (side === 'front' ? { ...m, front: api } : { ...m, back: api }))}
-        overlay={(project) => <Names site={site} ids={named} project={project} position={stages[side]?.position ?? null} />} />
+        overlay={(project) => <Names site={site} ids={named} project={project} position={stages[side]?.position ?? null} mark={(id) => { const m = markOfPlace(site, marks, id); const c = m ? colors[m.color - 1] : undefined; return m && c ? { color: cssColor(c[0], c[1], c[2]), shape: m.shape } : null; }} />} />
     </figure>
   );
   const editingNew = editing && editing.group === '';
@@ -380,7 +377,7 @@ export default function DeskPlaces({ title }: { title: string }) {
           <ul className={styles.key} aria-label="Zones on the house">
             {(site.zones ?? []).map((z) => (
               <li key={z.id} className={cx(text.m)}>
-                <span className={styles.swatch} style={vars({ '--swatch': swatch(z.place) ?? 'transparent' })} aria-hidden="true" />
+                {mark(z.place) && <ZoneMark {...mark(z.place)!} />}
                 {nameOf(site, z.place)}
               </li>
             ))}
