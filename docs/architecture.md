@@ -5323,24 +5323,35 @@ layer owns.
   (WP19b review 2, M2); a command puts its state in only while the config
   it built on is still the one there is.
 
-  **What a show command holds the house's locks for** (the ruling on
-  WP19b review 2's M1). Every command's handler runs inside `App.Change`,
-  with the dimmers' lock and the stack's transaction held, and so does a
-  private command's: a show edit validates the changed show as the
-  session has it (`asHad`: the closure built, `Engine.Check`) and builds
-  the rehearsal's next state (`slotFor`: built, checked, re-anchored) in
-  there; a `rehearse` reads and seeks the slot there; the commit only
-  swaps pointers. On the 30-act fictional show that is about 3.9 ms for an
-  edit with a rehearsal of it, of which about 2.5 ms is the rehearsal's
-  build (medians of five, `BenchmarkShowEditHoldsTheHouse`'s and
-  `BenchmarkReview2MeasuredSlotHold`'s held-ns/op, at load 18 to 21), and
-  the frame loop can wait that long. It never waits on a disk, nor on the
-  slot (no lock), but it can wait on locks of the house's engine that a
-  rehearsal's reader shares with it: `Engine.copyMu`, held while a show
-  is built from a layer's own copy (`effects.BuildShows`), `inlineMu`
-  (inline mappings solved) and `placeMu` (places that are sets), each for
-  one such build by another goroutine. Taking private commands out of the
-  house's transaction is package E-private's (decision 32's ruling). A screen's
+  **What a private command holds** (package E-private, from the ruling
+  on WP19b review 2's M1). A command that changes only its session's own
+  state is private: `show.set`, `show.cue.*`, `show.act.*`, `show.undo`,
+  `show.discard`, `rehearse`, and `tryon.start`, `tryon.add`,
+  `tryon.change`, `tryon.drop`, `tryon.clear`, `tryon.bar`. It takes
+  none of the house's locks and not the command lock: every command of a
+  session takes that session's lock first (`session.cmd`), a private one
+  alone, every other then the command lock, so two commands of one
+  session never run at once, a private command never waits on another
+  session's commands or makes them wait, and none waits holding the
+  command lock for its own session. It runs on one reading of the stack
+  taken at its start (`run.house`, a copy made under the stack's lock,
+  about 3 to 4 microseconds on the large fictional site) and on the config
+  published when it reads it; what it makes carries what it was built on
+  (a try-on's edit, the house look's revision, so the next reading
+  brings it up to date; a rehearsal's state, its config, so the next read
+  builds it again), and its commit, under its session's lock, checks the
+  deadline and the session's life and swaps its values in. Its builds use
+  an engine of their own (`privEngine`: the house's made again on the same
+  config, with its own caches of shows built from copies, inline mappings
+  and places that are sets, one more set of them in memory), never the
+  house's, whose locks (`copyMu`, `inlineMu`, `placeMu`) the frame loop
+  and every house command take. Measured on the large fictional site
+  (medians of five, `BenchmarkPrivateShowEdit`,
+  `BenchmarkPrivateTryOnChange`): a show edit of the 30-act show, with a
+  rehearsal of it, held the house's locks 3.79 ms when it ran in
+  `App.Change` and now 0; a try-on's change of a look on the house, 21 µs
+  and now 0. `tryon.put_on` and `show.put_on` change the house and stay
+  in its transaction, comparing the versions as they always have. A screen's
   frames are named by its watch: `mine` is the house with its try-on and
   never a draft or a rehearsal; `rehearsal` with `of` is that show, on
   the slot's clock when the slot is of it, else paused at 0:00, drawn

@@ -31,8 +31,8 @@ import (
 // values, inside the command transaction, at once or not at all. It asks
 // first when anyone else changed what the step covers since (marks.go).
 //
-// A session's steps, like its applied seqs, belong to the command lock:
-// only a command reads or changes them.
+// A session's steps, like its applied seqs, belong to the session's lock
+// (session.cmd): only its commands read or change them.
 
 // maxSteps is how far back a screen's undo goes (plan decision 9).
 const maxSteps = 20

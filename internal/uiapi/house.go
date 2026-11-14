@@ -211,13 +211,16 @@ func (x *run) trimEdit(look, place string) *ErrorDetail {
 	if !t.has() {
 		return nil
 	}
-	st := x.u.synced(t, t.load(), x.house())
+	// The house's engine: take-off is a house command, in the house's transaction, and holds this session's lock, so
+	// no private command of the screen runs meanwhile; what is staged goes through putTry (E-private), checked on the
+	// config there is when it is put in place.
+	eng := x.eng()
+	st := x.u.synced(eng, t, t.load(), x.house())
 	i := slices.IndexFunc(st.items, func(it tryItem) bool { return it.edit == look && !it.gone })
 	if i < 0 || !st.items[i].set["place"] {
 		return nil
 	}
 	it := st.items[i]
-	eng := x.u.app.Current().Engine
 	var on []string
 	for _, id := range x.u.expand([]string{place}) {
 		if n, _, err := eng.Showing(&it.layer, id); err == nil && n > 0 {
@@ -227,7 +230,7 @@ func (x *run) trimEdit(look, place string) *ErrorDetail {
 	if len(on) == 0 {
 		return nil
 	}
-	l, err := x.u.changed(t, it.layer, func(l *stack.Layer) {
+	l, err := x.u.changed(eng, t, it.layer, func(l *stack.Layer) {
 		l.TakeOffArea(on...)
 		litFirst(eng, l)
 	})

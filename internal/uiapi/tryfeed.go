@@ -13,8 +13,10 @@ import (
 
 	"github.com/jerejones/glowstack/internal/app"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/frames"
+	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -153,6 +155,10 @@ func (f *tryFeeds) assign() {
 			ctx, stop := context.WithCancel(f.ctx)
 			d := newTryDraw(f.u, s, f.wants[s].of)
 			d.stop = stop
+			// Its ticker is armed here, before the watch's answer goes out
+			// (assign runs as the socket takes the watch), so a clock a test
+			// moves after that answer always moves it.
+			d.tick = f.u.timers.Every(time.Second / frameFPS)
 			f.drawing[s] = d
 			go d.run(ctx)
 			told = append(told, s)
@@ -232,6 +238,7 @@ type tryDraw struct {
 	s    *session
 	of   string
 	stop context.CancelFunc
+	tick clock.Every // its frame ticker, armed by assign
 	// still is the rehearsal of show of drawn while the session's
 	// rehearsal is of another show (or none): at 0:00, paused.
 	still *rehearsal
@@ -251,7 +258,13 @@ func newTryDraw(u *ui, s *session, of string) *tryDraw { return &tryDraw{u: u, s
 // run draws at the screens' frame rate until ctx is done. A frame that
 // takes longer than the period makes the next one later, never queued.
 func (d *tryDraw) run(ctx context.Context) {
-	t := d.u.timers.Every(time.Second / frameFPS)
+	if hook := d.u.hooks.drawerStarting.Load(); hook != nil {
+		(*hook)()
+	}
+	t := d.tick
+	if t == nil { // a drawer made outside assign (benchmarks)
+		t = d.u.timers.Every(time.Second / frameFPS)
+	}
 	defer t.Stop()
 	for {
 		if fr := d.frame(); fr != nil {
@@ -373,4 +386,62 @@ func tryActive(u *ui, s *session, t *tryOn, now time.Time, dst []stack.Active) (
 		dst = append(dst, stack.Active{Layer: l, Fade: 1})
 	}
 	return dst, true
+}
+
+// privEngines is the engine every private builder uses (E-private): a
+// private command's checks and anchors, a try-on's or a rehearsal's
+// layers made for its topic or its frames. It is the house's engine made
+// again on the same config, layout, mappings and palettes, with caches of
+// its own (shows built from copies, inline mappings, places that are
+// sets), so a private build never holds a lock of the house's engine,
+// which the frame loop and every house command use. It is made again when
+// the house's engine, config or mappings are replaced. Its cost is one more set of
+// those caches.
+type privEngines struct {
+	mu   sync.Mutex // held only to read or replace the pointers below
+	base *engine.Engine
+	cfg  *config.Config
+	ms   *layout.Mappings
+	view app.View // the view it was made on, with it as its engine
+}
+
+// privEngine is the private builders' engine for the house as it is now.
+func (u *ui) privEngine() *engine.Engine { return u.privCurrent().Engine }
+
+// privCurrent is the published view as it is now with the private
+// builders' engine in place of the house's: what a private builder reads
+// its config, layout, palettes and engine from, all one view (E-private
+// review 1, S1).
+func (u *ui) privCurrent() app.View {
+	v := u.app.Current()
+	p := &u.priv
+	p.mu.Lock()
+	if p.view.Engine != nil && p.base == v.Engine && p.cfg == v.Config && p.ms == v.Mappings && p.view.Gen == v.Gen {
+		pv := p.view
+		p.mu.Unlock()
+		return pv
+	}
+	p.mu.Unlock()
+	// Made outside the lock: two builders may each make one, and the last
+	// is kept; both are right.
+	e := engine.New(v.Config, v.Layout, v.Mappings, u.app.Effects, v.Palettes)
+	e.OnError = func(id string, err error) { u.log.Debug("a private look can't be drawn", "look", id, "err", err) }
+	pv := v
+	pv.Engine = e
+	p.mu.Lock()
+	p.base, p.cfg, p.ms, p.view = v.Engine, v.Config, v.Mappings, pv
+	p.mu.Unlock()
+	return pv
+}
+
+// eng is the engine a command builds with: the house's inside the house
+// transaction (a put on, a raise), else the private builders' (E-private).
+func (x *run) eng() *engine.Engine {
+	if x.h != nil {
+		return x.u.app.Current().Engine
+	}
+	if hook := x.u.hooks.privateBuilding.Load(); hook != nil {
+		(*hook)()
+	}
+	return x.u.privEngine()
 }

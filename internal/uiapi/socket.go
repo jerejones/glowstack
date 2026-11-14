@@ -481,11 +481,13 @@ func (c *conn) write(ctx context.Context) error {
 			c.inFlight.Store(0)
 		}
 		var wait time.Duration
+		var asOf time.Time // the moment wait was worked out at
 		if fr != nil && c.inFlight.Load() == 0 {
 			var due bool
 			// Paced by the app's clock, the time frames are stamped with
 			// (the real one, but for tests).
-			due, wait = pace.Due(fr, u.app.Clock.Now())
+			asOf = u.app.Clock.Now()
+			due, wait = pace.Due(fr, asOf)
 			if due {
 				buf = frames.Encode(buf[:0], fr, sub.ranges)
 				pace.Sent(fr, u.app.Clock.Now(), sub.fps)
@@ -507,12 +509,18 @@ func (c *conn) write(ctx context.Context) error {
 				continue
 			}
 		}
-		// The next frame's time, on the app's clock, as the pacing is.
+		// The next frame's time, on the app's clock, as the pacing is: set
+		// at the moment it is due (asOf + wait), so a clock that moved
+		// while it was worked out, past that moment, fires it at once, and
+		// never a whole wait later (a manual clock moved by a test before
+		// this timer was armed; the frame barrier relies on it).
 		var wake chan struct{}
 		var timer clock.Timer
 		if wait > 0 {
-			w := make(chan struct{})
-			wake, timer = w, u.timers.AfterFunc(wait, func() { close(w) })
+			if hook := u.hooks.pacing.Load(); hook != nil {
+				(*hook)()
+			}
+			wake, timer = dueTimer(u.timers, u.app.Clock, asOf.Add(wait))
 		}
 		var done error
 		select {
@@ -532,6 +540,14 @@ func (c *conn) write(ctx context.Context) error {
 			return done
 		}
 	}
+}
+
+// dueTimer is a timer on timers that closes wake at the moment due, on
+// clock: at once, if clock is already past it (a clock moved while the
+// wait was worked out; the frame barrier relies on it).
+func dueTimer(timers clock.Timers, c clock.Source, due time.Time) (wake chan struct{}, t clock.Timer) {
+	w := make(chan struct{})
+	return w, timers.AfterFunc(due.Sub(c.Now()), func() { close(w) })
 }
 
 // subscribe sets the socket's frames from a watch.
