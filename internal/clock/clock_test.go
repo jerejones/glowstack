@@ -92,6 +92,36 @@ func TestTickerSkipsWhenLate(t *testing.T) {
 	}
 }
 
+// lateFirst is a wall clock whose every deadline has passed, and whose
+// wait reports the deadline reached even when ctx is done too: the
+// system pacer's select picks either when both are ready, as they are
+// when a late frame's fn ended the context (T-hang: caught once under
+// load, a sixth frame after the fifth cancelled).
+type lateFirst struct{ fakePacer }
+
+func (p *lateFirst) wait(context.Context, time.Time) error { return nil }
+
+// TestTickerStopsWhenFnEndsTheContext: Run calls fn until ctx is done,
+// and not again once fn has ended it, whatever the wait reports.
+func TestTickerStopsWhenFnEndsTheContext(t *testing.T) {
+	tk := NewTicker(200, Real{})
+	tk.wall = &lateFirst{fakePacer{t: t0}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	n := 0
+	err := tk.Run(ctx, func(Frame) {
+		if n++; n == 5 {
+			cancel()
+		}
+		if n > 50 {
+			t.Fatal("Run went on after its context ended")
+		}
+	})
+	if n != 5 || err != context.Canceled {
+		t.Errorf("%d frames, Run returned %v; want 5 frames and %v", n, err, context.Canceled)
+	}
+}
+
 // TestTickerPacesInRealTime is a loose check of the system pacer.
 func TestTickerPacesInRealTime(t *testing.T) {
 	tk := NewTicker(200, Real{})
