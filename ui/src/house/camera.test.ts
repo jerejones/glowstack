@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './geometry.ts';
-import { center, DEFAULT_FOV, FILL, fitDistance, merge, planView, poseFor, thinning, type Vec } from './camera.ts';
+import { center, DEFAULT_DIRECTION, DEFAULT_FOV, FILL, fitDistance, framePose, merge, planView, poseFor, thinning, type Vec } from './camera.ts';
 
 const box: Box = [-10, -2, 0, 10, 2, 6];
 
@@ -80,4 +80,26 @@ test('the other side: the eye turned half round, looking at the middle of the ho
   assert.ok(dir[1]! > 0 && dir[2]! > 0, 'from the other side, still above');
   assert.ok(Math.abs(len - fitDistance([...box] as never, [10, 5, 3], dir as never, 35, 1.6)) < 1e-9, 'as far back as fits the whole house');
   assert.equal(p.fov, 35);
+});
+
+test('framePose frames a box along the site camera\'s direction, or from its from toward its to, else the default (WP17 review 5, S3)', () => {
+  const box: [number, number, number, number, number, number] = [0, 0, 0, 2, 2, 2];
+  const along = (p: { from: number[]; to: number[] }) => {
+    const d = [p.from[0]! - p.to[0]!, p.from[1]! - p.to[1]!, p.from[2]! - p.to[2]!];
+    const l = Math.hypot(...d);
+    return d.map((x) => Math.round((x / l) * 1000) / 1000);
+  };
+  const unit = (v: number[]) => {
+    const l = Math.hypot(...v);
+    return v.map((x) => Math.round((x / l) * 1000) / 1000);
+  };
+  // Its direction, as given.
+  assert.deepEqual(along(framePose({ direction: [0, -1, 0], fov: 0 }, box, 1.5)), [0, -1, 0]);
+  // From its from toward its to: the same line, fitted to the box (not the camera's own place).
+  const p = framePose({ from: [10, 0, 1], to: [0, 0, 1], fov: 50 }, box, 1.5);
+  assert.deepEqual(along(p), [1, 0, 0]);
+  assert.equal(p.fov, 50);
+  assert.deepEqual(p.to, [1, 1, 1]);
+  // No camera: the default direction.
+  assert.deepEqual(along(framePose(null, box, 1.5)), unit(DEFAULT_DIRECTION));
 });

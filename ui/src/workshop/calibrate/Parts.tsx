@@ -12,7 +12,8 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button as AriaButton } from 'react-aria-components';
-import { HouseStage } from '../../app/HouseStage.tsx';
+import { HouseStage, type StageAPI } from '../../app/HouseStage.tsx';
+import { useCommitted } from '../../kit/committed.ts';
 import type { Box } from '../../house/geometry.ts';
 import { boxOf, CAL_THINGS } from './cal.ts';
 import { failure, useLive } from '../../app/useLive.ts';
@@ -138,15 +139,28 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
   const st = site?.strips?.find((x) => x.id === run);
   const corners = (s.strip?.corners ?? []).filter((c) => c.source === 'measured' && c.node !== s.target?.node);
   const markAt = st && light ? light - 1 + st.first : null;
-  const [pos, setPos] = useState<{ position: (pixel: number) => [number, number, number] | null; frame: (box: Box) => void } | null>(null);
-  // The picture is framed on the strip being measured (N2), once the picture can say where its lights are, and again
-  // when the strip changes; the person can still turn it.
+  const [pos, setPos] = useState<Pick<StageAPI, 'position' | 'frame' | 'geometry' | 'onMove'> | null>(null);
+  // The picture is framed on the strip being measured (N2; review 5, S3) when its geometry is shown (the first, and
+  // each one a reload brings) and when the strip changes, never on a move of the camera: the person can still turn it.
+  // The picture is ready before its geometry is; its commit tells onMove, as a turn or a resize does, so a move is
+  // framed only when the geometry or the strip is not the one framed last.
   const span = st ? `${st.first}-${st.last}` : '';
+  const now = useCommitted({ st });
+  const framed = useRef<{ geometry: unknown; span: string } | null>(null);
   useEffect(() => {
-    if (!pos || !st) return;
-    const box = boxOf(st.first, st.last, pos.position);
-    if (box) pos.frame(box);
-  }, [pos, span]);
+    if (!pos) return;
+    const frame = () => {
+      const strip = now().st;
+      const geometry = pos.geometry();
+      if (!strip || !geometry) return;
+      const was = framed.current;
+      if (was && was.geometry === geometry && was.span === span) return;
+      const box = boxOf(strip.first, strip.last, pos.position);
+      if (box && pos.frame(box)) framed.current = { geometry, span };
+    };
+    frame();
+    return pos.onMove(frame);
+  }, [pos, span, now]);
   return (
     <div className={cx(styles.locator, shell === 'desktop' && styles.deskLocator)} data-locator data-calibrate-locator>
       <HouseStage
@@ -160,7 +174,7 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
           const st = e.strip !== null ? site?.strips?.[e.strip] : undefined;
           if (st && !e.hold) onStrip(st.id);
         } : undefined}
-        onReady={(api) => setPos(api ? { position: (p) => api.position(p) as [number, number, number] | null, frame: (b) => api.frame(b) } : null)}
+        onReady={(api) => setPos(api ? { position: (p) => api.position(p), frame: (b) => api.frame(b), geometry: () => api.geometry(), onMove: (fn) => api.onMove(fn) } : null)}
         overlay={(project) => {
           if (!st || !pos) return null;
           const pts = [...corners.map((c) => st.first + c.light - 1), ...(markAt !== null ? [markAt] : [])].map((p) => pos.position(p));
