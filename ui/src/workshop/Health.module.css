@@ -12,6 +12,7 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-20) var(--space-16) var(--space-12);
@@ -42,7 +43,8 @@
 }
 
 .titles {
-  flex: 1;
+  /* The title keeps its words whole: at large text the figure moves under it rather than split it (review 2, N2). */
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -50,11 +52,12 @@
 
 .title {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .figure {
   flex: none;
+  margin-left: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
