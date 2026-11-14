@@ -9,8 +9,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
+	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -318,6 +321,29 @@ func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 	} {
 		sc.do(c.name, "", c.fields).must(t)
 		sc.do("undo", "", nil).must(t)
+	}
+	// The undos above leave what they took off fading out, and the frame
+	// loop drops each when its fade ends, which moves the house's version
+	// (stack.FrameVersion). Put on below names the try-on's version as the
+	// test reads it: wait for a frame with nothing fading out first, so no
+	// fade ends between that reading and Put on. Waited on frames, not on
+	// time.
+	settled := make(chan struct{}, 1)
+	r.a.OnFrame(func(clock.Frame, *render.Buffer) {
+		for _, l := range r.a.Observed().Active {
+			if l.Removing {
+				return
+			}
+		}
+		select {
+		case settled <- struct{}{}:
+		default:
+		}
+	})
+	select {
+	case <-settled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("what the undos took off never finished fading out")
 	}
 	// The try-on's and the library's commands too.
 	try := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
