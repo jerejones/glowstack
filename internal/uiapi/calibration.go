@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
-	"github.com/jerejones/glowstack/internal/journal"
 )
 
 // Calibration (slice E6): the cal.* commands drive the one calibration
@@ -117,20 +116,6 @@ func (c *CalPass) expected() *calibrate.Expect    { return c.Expect }
 func (c *CalPhoto) expected() *calibrate.Expect   { return c.Expect }
 func (c *CalAt) expected() *calibrate.Expect      { return c.Expect }
 
-// calScreenLeft is one screen no longer showing Calibrate; when it was the
-// last, the session stops lighting, on a goroutine of its own, since a
-// call may be waiting for a save on a disk and a socket never waits on one.
-func (u *ui) calScreenLeft() {
-	if u.hub.calScreens.Add(-1) == 0 {
-		go u.calLeft()
-	}
-}
-
-// calLeft is the last screen showing Calibrate gone (WatchMessage.Calibrating):
-// the session stops lighting, by the server's doing.
-func (u *ui) calLeft() {
-	_, _ = u.cal.As(calibrate.Call{By: journal.Calibration}).Left()
-}
 
 // calCommands are the cal.* commands, added to the table.
 func calCommands() map[string]command {

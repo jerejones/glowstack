@@ -391,7 +391,6 @@ export interface WatchMessage {
   type: 'watch';
   topics: string[] | null;
   frames: FrameWatch | null;
-  calibrating?: boolean;
 }
 
 export interface AckMessage {

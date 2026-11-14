@@ -400,8 +400,8 @@ and the real lights together:
   for photographing a whole face at once.
 - **The new UI's Calibrate** (Workshop, phone and desk) walks the points in
   walking order. It arrives idle; "Start · lights the real house" is the one
-  press that lights anything, and the light goes off when the last screen
-  showing Calibrate leaves it (or after ten minutes untouched). Phone and
+  press that lights anything, and the light goes off with the X (Stop
+  calibrating at a desk), or ten minutes after the last touch. Phone and
   desk are one session. See `docs/architecture.md`, WP17.
 - **Other features** use the same flow: run ends, gap lengths (entered by
   hand), dead pixels, link points between floors.

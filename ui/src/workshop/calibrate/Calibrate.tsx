@@ -12,10 +12,11 @@
 // is the server's and every screen's, so another screen shows the same
 // point and its presses move this one on at once.
 //
-// While it lights, the screen keeps the phone awake (a wake lock), and the
-// X stops it (nothing is lit; nothing measured is lost). Leaving, a closed
-// tab, a reload or a lost link stop it too, by the server's doing (the
-// watch says this screen shows Calibrate; api/calibrating.ts).
+// While it lights, the screen keeps the phone awake (a wake lock). The
+// light ends in three ways only: the X (Stop calibrating at a desk), at
+// once; ten minutes after the last touch on any screen of the session, by
+// the server's clock; and a server restart. A closed tab or a lost link
+// ends nothing: the next screen to arrive finds it lighting and says so.
 
 import { useEffect, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';

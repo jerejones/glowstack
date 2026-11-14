@@ -2009,12 +2009,6 @@ type WatchMessage struct {
 	Topics []string `json:"topics"`
 	// Frames replace the frame subscription; null sends no frames.
 	Frames *FrameWatch `json:"frames"`
-	// Calibrating says the screen shows Calibrate now (WP17): while a
-	// session lights, the screens showing Calibrate hold it, and when the
-	// last of them leaves it (or its socket ends: a closed tab, a reload, a
-	// lost link) the server stops it, so the house is back as it was
-	// before Start by the server's doing, with nothing sent by the client.
-	Calibrating bool `json:"calibrating,omitempty"`
 }
 
 // FrameWatch asks for frames.

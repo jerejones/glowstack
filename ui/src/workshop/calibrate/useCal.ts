@@ -4,18 +4,14 @@
 
 // What every Calibrate screen reads: the calibration topic (watched while
 // one is open), whether the server is in practice mode, and a clock for the
-// last minute's line. Opening one sends nothing: it watches the topic and
-// says, in the socket's watch, that this screen shows Calibrate (the server
-// holds a lit session for it, and stops it when the last such screen
-// leaves; api/calibrating.ts).
+// last minute's line. Opening one sends nothing.
 
 import { useEffect, useState } from 'react';
-import { useCalibrating, useWorkshopTopic } from '../../api/useTopic.ts';
+import { useWorkshopTopic } from '../../api/useTopic.ts';
 import { serverNow } from '../../api/serverClock.ts';
 import type { Session } from './cal.ts';
 
 export function useCal(): { s: Session | null; practice: boolean } {
-  useCalibrating();
   const t = useWorkshopTopic('calibration');
   return { s: t?.session ?? null, practice: t?.practice ?? false };
 }

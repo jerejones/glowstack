@@ -453,17 +453,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'the line says it was skipped', phone.page.locator('[data-done]', { hasText: 'skipped' }).waitFor());
         }
 
-        // Leaving: the phone goes to another page, the desk closes. The server stops the light; nothing is sent.
+        // Leaving ends nothing (review 1's ruling): the phone goes to another page, sending nothing, and the session
+        // still lights; the desk's Stop calibrating ends it at once.
         const sends = phoneSent.length;
         await goto(phone.page, `${gs.url}/v2/workshop`);
-        assert.equal((await cal()).lighting, true, 'one screen left; the desk still shows Calibrate');
         assert.equal(phoneSent.length, sends, 'leaving sends nothing');
+        assert.equal((await cal()).lighting, true, 'leaving ends nothing');
+        await desk.page.getByRole('button', { name: 'Stop calibrating' }).click();
+        await until(async () => !(await cal()).lighting, 'Stop calibrating ended the light');
       } finally {
         await desk.ctx.close();
       }
-      await until(async () => !(await cal()).lighting, 'the session stopped when the last screen left');
-      st = await cal();
-      assert.match(st.done.text, /last screen left/);
       assert.deepEqual([...phone.errors], []);
     } finally {
       await phone.ctx.close();

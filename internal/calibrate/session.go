@@ -873,31 +873,6 @@ func (o Op) Stop() (State, error) {
 	})
 }
 
-// Left is the session's last screen gone: the screen API's own stop, when
-// no screen shows Calibrate any more (it left the page, its tab closed or
-// reloaded, its link was lost). What was lit goes off, as with Stop, by the
-// server's doing; nothing measured is lost. A session that is idle is left
-// as it is.
-func (o Op) Left() (State, error) {
-	m := o.m
-	return o.doFree(func() error {
-		if !m.lighting {
-			return nil
-		}
-		if err := o.check(); err != nil {
-			return err
-		}
-		m.idle()
-		m.endPass()
-		if forbidden(m.target) {
-			m.target, m.plan, m.origin, m.back = nil, nil, "", nil
-		}
-		m.message = "stopped: no screen is showing Calibrate; nothing is lit"
-		m.setDone(o, "Calibrate stopped when its last screen left it; nothing measured was lost", false)
-		return nil
-	})
-}
-
 // Touch is "Keep going": it starts the lease again.
 func (o Op) Touch() (State, error) {
 	return o.do(func() error {

@@ -55,10 +55,6 @@ type hub struct {
 	// healthWatchers counts the sockets watching health (E5.1): the reread
 	// reads it only while one does.
 	healthWatchers atomic.Int64
-	// calScreens counts the sockets whose screen shows Calibrate
-	// (WatchMessage.Calibrating); when it falls to none, a lighting
-	// session stops (ui.calScreenLeft).
-	calScreens atomic.Int64
 	// published, when set (tests), is told of each new v with the topics
 	// that changed at it, as they now stand. It runs under the hub's lock,
 	// so it must only take note.

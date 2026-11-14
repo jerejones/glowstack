@@ -172,36 +172,6 @@ func TestAHandEditIsNeverWrittenOver(t *testing.T) {
 	}
 }
 
-// The last screen leaving stops a session that lights (Left), and leaves
-// one that is idle as it is; nothing measured is lost.
-func TestTheLastScreenLeavingStopsTheLight(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, exampleDir+"/data", nil)
-	f.atZero()
-	op := f.m.As(screenA)
-	f.ok(op.Aim(eaveMid, AimOptions{}))
-	f.ok(op.Start(nil))
-	f.frame()
-	if f.dark() {
-		t.Fatal("started, yet nothing lit")
-	}
-	st := f.ok(f.m.As(Call{By: screenB.By}).Left())
-	f.frame()
-	if st.Lighting || !f.dark() || st.Done == nil || !strings.Contains(st.Done.Text, "last screen left") {
-		t.Fatalf("after the last screen left: lighting %v, dark %v, line %v", st.Lighting, f.dark(), st.Done)
-	}
-	if st.Target == nil || !sameTarget(*st.Target, eaveMid) {
-		t.Fatalf("the target was not kept: %v", st.Target)
-	}
-	before := f.whole()
-	if st, err := f.m.As(screenB).Left(); err != nil || st.Changed {
-		t.Fatalf("Left on an idle session: changed %v, %v", st.Changed, err)
-	}
-	if f.whole() != before {
-		t.Fatal("Left on an idle session changed it")
-	}
-}
-
 // A screen names its point by its subject's key (PointOf); a press whose
 // point is no longer the session's is refused "changed". A strip's end
 // opened from a corner returns there on "No change" (Skip), saving nothing.

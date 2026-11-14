@@ -5102,20 +5102,15 @@ button and sends nothing), `workshop/calibrate/strips`,
   sends no command. The start screen's warm button, "Start · lights the
   real house" (or "Start at {strip}, corner {n} · …"), sends `cal.start`
   naming the point it shows and that it showed the session idle.
-- **WP17.2. The screens showing Calibrate hold its light; the server ends
-  it.** A screen showing a Calibrate route says so in its socket's watch
-  (`WatchMessage.calibrating`, `api/calibrating.ts`), not by a command.
-  The hub counts those sockets; when the count falls to none (the last
-  screen went to another page, its tab closed or reloaded, its link was
-  lost and the keep-alive ended the socket) it calls the session's `Left`,
-  which stops a lit session: the layers come off and the strips show what
-  their looks and the dimmers give, exactly as after Stop. A server restart
-  keeps no session. Nothing measured is lost. A stop that arrives after a
-  new screen has pressed Start (a race of microseconds, or behind a save on
-  a slow disk) can only turn the light off, never on. The old API
-  (`glowctl cal`) holds no watch: its session ends by its own `End` or the
-  ten-minute lease, as before; but when a screen that showed it leaves, it
-  stops.
+- **WP17.2. How the light ends** (the orchestrator's correction of the
+  launch, after review 1; the design's "It stops by itself"). In three
+  ways only: the X, or Stop calibrating at a desk, at once; ten minutes
+  after the last touch on any screen of the session, by the server's clock
+  (in the last minute the screens say "Calibrate stops in N s" with Keep
+  going); and a server restart (the overlays are not persisted). A closed
+  tab, a reload or a lost link ends nothing: the session goes on, and the
+  next screen to arrive finds it lighting and says so in its warm line.
+  Ending the light never waits on a disk or on another call (WP17.9).
 - **WP17.3. A press names what its screen showed** (decision 19). Every
   `cal.*` command takes `expect` (`calibrate.Expect`): the point (as
   `point`, the screen's subject id, read by `calibrate.PointOf`, or as
@@ -5163,14 +5158,14 @@ What each command lights, and what puts the house back:
 
 | Command | Press | Lights | Back as before |
 |---|---|---|---|
-| `cal.start` | the warm Start | the ruler on the point's strip (outside the dimmers) | Stop, the lease, the last screen leaving |
+| `cal.start` | the warm Start | the ruler on the point's strip (outside the dimmers) | Stop, the lease, a restart |
 | `cal.set` | the pad, the arrows at a desk | moves the ruler's mark | as above |
 | `cal.confirm` | It's on the corner / It's the last light / That's the gap | a 0.4 s flash at the saved light, then the next point's ruler | as above |
 | `cal.skip`, `cal.dark` | Skip, Something is in the way, No change, The whole strip is dark | the next point's ruler (or none) | as above |
 | `cal.out` | That light is out / works after all | nothing new (the mark becomes a dark spot) | as above |
 | `cal.aim` | Strip ends early; a list tap while lit | moves the ruler (only while lit) | as above |
 | `cal.restore`, `cal.undo`, `cal.back`, `cal.pass` | the config's figure again; Undo; Back; Measure all again | nothing new | as above |
-| `cal.photo` | Wall photo mode, its scope, its brightness | blocks of 100 on the strip, zone or Everything | Turn the blocks off, Stop, the lease, the last screen leaving |
+| `cal.photo` | Wall photo mode, its scope, its brightness | blocks of 100 on the strip, zone or Everything | Turn the blocks off, Stop, the lease, a restart |
 | `cal.stop`, `cal.keep` | the X / Stop calibrating; Keep going | nothing | Stop is the putting back |
 
 ### Places kept by the app (slice E7)

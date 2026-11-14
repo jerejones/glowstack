@@ -8,21 +8,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { store as appStore, type Snapshot, type Store } from './store.ts';
 import type { TopicWants, WorkshopTopic } from './topics.ts';
-import type { Holds } from './calibrating.ts';
 import type { Topics, WorkshopTopics } from './types.gen.ts';
 
 let wants: TopicWants | null = null;
-let calHolds: Holds | null = null;
 
-/** provideCalibrating gives useCalibrating the app's record of whether the screen shows Calibrate (main.tsx). */
-export function provideCalibrating(h: Holds): void {
-  calHolds = h;
-}
-
-/** useCalibrating says, while the component is mounted, that this screen shows Calibrate (api/calibrating.ts). */
-export function useCalibrating(): void {
-  useEffect(() => calHolds?.hold(), []);
-}
 
 /** provideTopicWants gives the hooks the app's record of wanted topics (main.tsx). */
 export function provideTopicWants(w: TopicWants): void {
