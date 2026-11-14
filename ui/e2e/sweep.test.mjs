@@ -9,7 +9,8 @@
 // 1279, 1280, 1920), through measure.js's checks and the sweep's own
 // (ui/e2e/sweep/inspect.mjs). Any finding fails it, and the failure is the
 // report: each finding once, with the widths and settings it was seen at.
-// And from what each load requested and first drew: no three.js on the show editor's page, and the phone's
+// And from what each load requested and first drew: three.js on the show editor's page only in the house's
+// chunk, for its two pictures at a desk, and none at a phone's width; and the phone's
 // one navigation named Tabs on Tonight at each phone width it loads.
 //
 //   SWEEP_ROUTES=look/*,looks   only these routes (scripts/routes.sh's paths,
@@ -70,8 +71,10 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const text = report(result);
   console.log(text);
   assert.equal(findings(result).length, 0, '\n' + text);
-  // three.js comes only with the house (the deleted shells case): no load of the show editor's page, at any
-  // width, requests a script the build's inventory places three.js in. The inventory is tools/chunks.ts's,
+  // three.js comes only with the house (the deleted shells case). The show editor draws two houses at a desk
+  // (WP20, T1: both pictures draw the show's rehearsal), so there its page requests the house's chunk and no
+  // other script the build's inventory places three.js in; below a desk's width it draws no picture and
+  // requests none. The inventory is tools/chunks.ts's,
   // run in every check: it reads every script the build emitted, at any depth and with any script extension,
   // fails on one it cannot classify, and holds that a script bearing three.js (the deleted case's markers) is
   // at threeHome and nowhere else (review 10, finding 3). Here each requested script's path from the mount
@@ -84,9 +87,11 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const three = [];
   for (const l of editor) {
     if (l.width >= 900 && !l.scripts.some((s) => named(fromMount(s).split('/').pop(), 'ShowEditor'))) three.push(`${l.route} at ${l.width} px: no ShowEditor chunk among ${l.scripts.length} scripts`);
-    for (const s of l.scripts) if (threeHome(fromMount(s))) three.push(`${l.route} at ${l.width} px: ${s}, where the build's inventory places three.js`);
+    const homes = l.scripts.filter((s) => threeHome(fromMount(s)));
+    if (l.width < 900) for (const s of homes) three.push(`${l.route} at ${l.width} px: ${s}, where the build's inventory places three.js, with no picture drawn`);
+    if (l.width >= 900 && !homes.length) three.push(`${l.route} at ${l.width} px: no house chunk among ${l.scripts.length} scripts, with two pictures to draw`);
   }
-  assert.deepEqual(three, [], 'no three.js on the show editor\'s page');
+  assert.deepEqual(three, [], 'three.js on the show editor\'s page only in the house\'s chunk, and only at a desk');
   // The phone's one navigation landmark named Tabs, on Tonight as each fresh load at a phone's width first drew
   // it (the deleted shells case loaded at each width; review 9, finding 1). The sweep loads at 390 and 768; 320
   // and 899 are its edges, reached by resizing a load, so a fresh mount there is not read (the ledger says so).

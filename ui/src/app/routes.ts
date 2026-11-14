@@ -106,7 +106,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'why-place', path: 'why/place/:place', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { place: 'place' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
-  { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, phoneShape: 'list', deskShape: 'editor' },
+  { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, query: ['in'], optional: ['in'], phoneShape: 'list', deskShape: 'editor' },
   { name: 'workshop', path: 'workshop', title: 'Workshop', deskTitle: 'Health', phone: 'tab', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', phoneShape: 'picture', deskShape: 'workshop' },

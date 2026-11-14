@@ -11,7 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { chrome, goto, leave, playwright, watch } from './harness.mjs';
+import { chrome, goto, leave, playwright, watch, within } from './harness.mjs';
 
 describe('a test\'s own page loads', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -21,7 +21,8 @@ describe('a test\'s own page loads', { concurrency: 1 }, () => {
   // resolves once the server has one.
   const held = new Map();
   const waiting = new Map();
-  const seen = (path) => (held.has(path) ? Promise.resolve() : new Promise((ok) => waiting.set(path, ok)));
+  // Bounded (WP20 review 2, M3): a request the page never made fails the case, naming it.
+  const seen = (path) => within(null, `the page's request for ${path}, held at the server`, held.has(path) ? Promise.resolve() : new Promise((ok) => waiting.set(path, ok)));
   // The old page's first request after the next document was asked for
   // is held (lateFrom: the navigation has begun); the others answered at
   // once, so held requests never fill the browser's connections.
