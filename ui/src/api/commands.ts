@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CommandReply, PlaceAlso, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Redo, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CommandReply, PlaceAlso, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Redo, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowSave, ShowRedo, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -102,6 +102,7 @@ export interface CommandArgs {
   'show.act.change': ShowActChange;
   'show.act.remove': ShowPart;
   'show.undo': ShowUndo;
+  'show.redo': ShowRedo;
   'show.discard': ShowDiscard;
   'show.save': ShowSave;
   'show.put_on': ShowPutOn;
