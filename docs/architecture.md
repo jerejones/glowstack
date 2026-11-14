@@ -3114,7 +3114,15 @@ Numbered by slice, so slices built side by side never collide.
   offered. The handles are a press adapter (`studio/barEnd.ts`, decision
   29); a drag's setting goes to the house only on release, through the
   edit's sender, as `tryon.change {edit, place}`, tried on first. A handle
-  let go where it began sends nothing.
+  let go where it began sends nothing. The row's place is a list written
+  whole (decision 31's addendum; `kit/members.ts`'s `useWholeList`): while
+  a handle is held (a pointer's press, an arrow key down on it), a place
+  from the server the handles did not send ends every interaction on them,
+  sending nothing, and draws them again on it, so a held arrow's repeats
+  are over (`kit/heldKey.ts`) and the keyboard goes back on the same end;
+  the next press starts from the new place (review 1, M1). While the lock
+  disables them, the row's strip and handles are described by a line drawn
+  in the row (K2b, item 8).
 - **WP9.3. Take off here keeps this screen's edit, less that place**
   (`internal/uiapi/house.go`, `trimEdit`): `look.take_off` with a place also
   takes the place out of this session's edit of the look when the edit

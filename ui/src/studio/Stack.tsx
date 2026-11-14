@@ -46,7 +46,7 @@ import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
-import { Guarded, useGated } from '../kit/control.tsx';
+import { Guarded, Reasoned, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { AnchoredMenu } from '../kit/Overlays.tsx';
 import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
@@ -265,7 +265,7 @@ interface Drag {
  * (barEnd.ts's adapter) whose release tries the change on. Its setting
  * goes to the house only on release, through the panel's sender.
  */
-function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
   const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
@@ -304,6 +304,7 @@ function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: 
       aria-valuenow={at}
       aria-valuetext={cols[at]?.name ?? ''}
       aria-disabled={g.inert || undefined}
+      aria-describedby={work.disabled ? lockLine : undefined}
       className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
@@ -337,7 +338,7 @@ function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: 
  * and the keyboard is put back on the same end (WP9 review 1, M1). The next press starts from the new place. The
  * row stays chosen, and what else waits on this screen is not touched.
  */
-function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
   // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
   // old one's leave() would revoke a drag's lease under it.
   const onLine = work.onLine;
@@ -382,15 +383,20 @@ function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridC
 }
 
 /** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button; its own sender for the row's look. */
-function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
+function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null>; lockLine: string }) {
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const send = useEditSender(line);
   return (
     <div className={styles.tools} data-row-tools>
+      {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
+      <Reasoned reason={work.disabled} block lineId={lockLine}>
+        {() => (
       <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
         {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
       </SettingValue>
+        )}
+      </Reasoned>
       <IconButton icon="more" label={WORDS.menuFor(work.name)} buttonRef={buttonRef} onPress={work.onMenu} />
     </div>
   );
@@ -454,6 +460,7 @@ function RowTag({ id, children }: { id: string | null; children: (m: { tag: stri
 
 export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
+  const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
   const dimmers = useTopic('dimmers');
   const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
@@ -790,7 +797,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>
-                              <ChosenTools work={w} buttonRef={menuButton} />
+                              <ChosenTools work={w} buttonRef={menuButton} lockLine={lockLine} />
                             </Subject>
                           )}
                         </div>
@@ -834,7 +841,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                           })}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>
-                              <Handles work={w} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />
+                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />
                             </Subject>
                           )}
                         </div>
