@@ -46,7 +46,10 @@ func (a *App) Current() View {
 // published until fn returns, and reports whether it ran: when another
 // was published since cfg was read (a library write, a reload), fn does
 // not run. fn is given the view as Current has it, and must not call
-// Current or anything that takes the config's lock.
+// Current or anything that takes the config's lock. The frame path reads
+// its view under the same lock, and a publication waiting behind fn holds
+// later frame reads until fn returns: fn does memory work only, never a
+// build, a file or a wait.
 func (a *App) WhileConfig(cfg *config.Config, fn func(View)) bool {
 	a.rlockConfig()
 	defer a.mu.RUnlock()

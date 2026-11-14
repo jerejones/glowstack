@@ -222,3 +222,57 @@ func TestEShowPrivateChangesListNoTouch(t *testing.T) {
 		t.Fatal("a save listed no write")
 	}
 }
+
+// Review 2, M3: the reviewer's schedule, kept as written (with gofmt): a
+// first change renaming saved quarry undone, another screen renaming it
+// and saving, the redo: the undo step it returns says what the redo did.
+func TestAstraSecondReturnedUndoMustDescribeRedo(t *testing.T) {
+	r, sc := eshow(t)
+	sc.do("show.set", "", sc.of("quarry", map[string]any{"name": "Revised"})).must(t)
+	sc.undoIn(t, "quarry")
+	foreign := r.screen("other")
+	foreign.do("show.set", "", foreign.of("quarry", map[string]any{"name": "Elsewhere"})).must(t)
+	foreign.do("show.save", "", foreign.saving("quarry", "")).must(t)
+	o := sc.offers("quarry").Redo
+	if o.Text != "Elsewhere renamed Revised" {
+		t.Fatalf("redo %+v", o)
+	}
+	sc.redoIn(t, "quarry")
+	t.Logf("redo=%q; returned undo=%q", o.Text, sc.offers("quarry").Undo.Text)
+	if got := sc.offers("quarry").Undo.Text; got != o.Text {
+		t.Fatalf("returned undo says %q; redo actually did %q", got, o.Text)
+	}
+	sc.undoIn(t, "quarry")
+	t.Logf("second undo draft=%+v, redo=%+v", sc.draft("quarry"), sc.offers("quarry").Redo)
+}
+
+// Review 2, M3, through another round: each undo's answer says what it
+// did and leaves what it said (no draft, so the library's Elsewhere, never
+// the old snapshot's Quarry); each redo likewise.
+func TestEShowTheReturnedStepThroughAnotherRound(t *testing.T) {
+	r, sc := eshow(t)
+	sc.do("show.set", "", sc.of("quarry", map[string]any{"name": "Revised"})).must(t)
+	sc.offered(t, "quarry", "quarry", "Quarry renamed Revised")
+	sc.undoIn(t, "quarry")
+	foreign := r.screen("other")
+	foreign.do("show.set", "", foreign.of("quarry", map[string]any{"name": "Elsewhere"})).must(t)
+	foreign.do("show.save", "", foreign.saving("quarry", "")).must(t)
+	shown := func() string {
+		if st := sc.draft("quarry"); st != nil {
+			return st.spec.Name
+		}
+		return showsByID(r.a.Current().Config.ShowsInEffect())["quarry"].Name
+	}
+	for round := 0; round < 2; round++ {
+		if rep := sc.redoIn(t, "quarry"); rep.Text != "Redone: Elsewhere renamed Revised" || shown() != "Revised" {
+			t.Fatalf("round %d: the redo did %q, showing %q", round, rep.Text, shown())
+		}
+		sc.offered(t, "quarry", "quarry", "Elsewhere renamed Revised")
+		if rep := sc.undoIn(t, "quarry"); rep.Text != "Undone: Elsewhere renamed Revised" || shown() != "Elsewhere" || sc.draft("quarry") != nil {
+			t.Fatalf("round %d: the undo did %q, showing %q", round, rep.Text, shown())
+		}
+		if o := sc.offers("quarry").Redo; o == nil || o.Text != "Elsewhere renamed Revised" {
+			t.Fatalf("round %d: the redo offered %+v", round, o)
+		}
+	}
+}

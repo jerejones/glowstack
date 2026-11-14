@@ -220,7 +220,14 @@ func (p *offerPass) pick(in map[string]bool, list editList) *editOffer {
 	if list == undoList {
 		st := p.ed.steps[at]
 		o.put = restored(p.lib, p.cfg, p.ed, st.show, st.before, st.made)
-		o.text = opWords(o.op, o.show, partsOf(st.before), now)
+		// From what the undo will leave to what is there: when it leaves
+		// no draft, what shows is the library's show as it is now, which
+		// may not be the snapshot (WP E-show review 2, M3).
+		left := partsOf(o.put)
+		if o.put == nil {
+			left = p.libraryOf(o.show)
+		}
+		o.text = opWords(o.op, o.show, left, now)
 	} else {
 		re := p.ed.redos[at]
 		o.put = restored(p.lib, p.cfg, p.ed, re.show, re.after, false)
@@ -253,8 +260,18 @@ func (p *offerPass) stateOf(key string) parts {
 	if st := p.ed.drafts[key]; st != nil {
 		return partsOf(st)
 	}
+	return p.libraryOf(key)
+}
+
+// libraryOf is show key as the library has it now, with the keys the
+// shows topic publishes it with; the new show is an empty show called New
+// show, as a first change makes it.
+func (p *offerPass) libraryOf(key string) parts {
 	s, ok := p.lib[key]
 	if !ok {
+		if key == newShow {
+			return parts{spec: config.Show{Name: "New show"}}
+		}
 		return parts{}
 	}
 	cues, acts := libraryKeys(p.lib, key)
@@ -599,8 +616,9 @@ func (o *editOffer) published() *ShowEditOffer {
 }
 
 // opWords is what a change of kind op did to show key, going from one
-// state of it to another: on the undo list, from the step's snapshot to
-// what is there now (what the step did); on the redo list, from what is
+// state of it to another: on the undo list, from what the undo will leave
+// (its snapshot, or the library's show when it leaves no draft) to what is
+// there now (what the step did, as it stands); on the redo list, from what is
 // there now to what the redo puts back (what it will apply). Names are
 // read from the states, the cue or act by its key, so a save as new that
 // renamed the show since is said as it is.

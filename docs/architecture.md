@@ -5789,13 +5789,21 @@ layer owns.
   still the published config, holding the config's read lock across the
   check and the store (`App.WhileConfig`, `run.libRead`); a library write
   or reload in between refuses it `changed`, recording nothing and
-  keeping the entry. A redo of a discard is an end, as the discard was: it
+  keeping the entry. That lock is the one the frame path reads its view
+  under (`RenderFrame` copies the view under `rlockConfig`), and a
+  publication queued behind the commit's read lock holds later frame
+  reads until the commit lets go. So what runs inside `WhileConfig` is
+  memory work only: comparing a pointer, registering marks, swapping the
+  staged values in. Nothing slower ever goes inside it: no build, no
+  file, no wait on another lock or goroutine. A redo of a discard is an end, as the discard was: it
   records the show's mark. An undo is not an end (decision 32, item 3), so
   a change pressed before an undo that left no draft, arriving after it,
   is done and is a step of its own. A step keeps what kind of change it
   was (`editOp`: the kind, the cue's or act's key, the settings), and its
   words are worked out when it is offered, from the two states it goes
-  between: an undo's from its snapshot to what is there, a redo's from
+  between: an undo's from what it will leave (its snapshot, or the
+  library's show as it is now when it leaves no draft) to what is there,
+  a redo's from
   what is there to what it puts back (33's addendum), names read from the
   states, so a save as new that renamed the show is said as it is. Any change of the screen's that is not an undo or a redo
   (an edit of any show, a discard, a save that writes) clears the redo
