@@ -2571,6 +2571,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   d1.test('WP20: the show editor lays out the thirty-act show, its drags and keys change only the draft, and a new show is made, rehearsed, saved, put on and undone', { skip }, async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
+      const link = await socketSwitch(ctx); // to lose the link during a look's drag (review 1, S2)
       const page = await ctx.newPage();
       const sent = [];
       page.on('request', (r) => {
@@ -2685,8 +2686,119 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(names().filter((n) => HOUSE.includes(n)).length, 0, 'nothing of the house was sent');
       assert.equal((await layers()).length, before, 'the house is as it was');
 
-      // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone.
-      await goto(page, `${gs.url}/v2/shows/new`);
+
+      // Review 1, M3: Escape during a cue's drag ends the drag (the owner's first rule of Escape): its release sends nothing.
+      {
+        from = sent.length;
+        const c = page.locator('[data-show-part=cue]').nth(1);
+        const k = await c.getAttribute('data-cue');
+        const at0 = (await draft()).cues.find((x) => x.key === k).at;
+        const r = await c.boundingBox();
+        await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(r.x + r.width / 2 + 60, r.y + r.height / 2, { steps: 4 });
+        await page.keyboard.press('Escape');
+        await page.mouse.move(r.x + r.width / 2 + 90, r.y + r.height / 2, { steps: 2 });
+        await page.mouse.up();
+        // A command that went would be named by now: the next press is answered after it, in order (the editor's line clear).
+        await page.locator('[data-show-part=cue]').first().focus();
+        v = (await draft()).version;
+        await page.keyboard.press('ArrowRight');
+        await settled(v);
+        assert.deepEqual(names(from), ['show.cue.change'], 'Escape ended the drag: only the key that came after was sent');
+        assert.equal((await draft()).cues.find((x) => x.key === k).at, at0, 'the dragged cue did not move');
+      }
+      // Review 1, M4: a held arrow belongs to the cue it went down on: focus moved to another cue, its repeats do nothing.
+      {
+        from = sent.length;
+        const [a, b] = [page.locator('[data-show-part=cue]').nth(2), page.locator('[data-show-part=cue]').nth(3)];
+        const kb = await b.getAttribute('data-cue');
+        const bAt = (await draft()).cues.find((x) => x.key === kb).at;
+        await a.focus();
+        v = (await draft()).version;
+        await page.keyboard.down('ArrowRight');
+        await settled(v);
+        await b.focus();
+        await page.keyboard.down('ArrowRight'); // a repeat: the key is held
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.up('ArrowRight');
+        // A fresh press on B acts, so anything the repeats had sent is ahead of it.
+        v = (await draft()).version;
+        await page.keyboard.press('ArrowRight');
+        await settled(v);
+        assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press on A and the fresh press on B; no repeat');
+        assert.equal((await draft()).cues.find((x) => x.key === kb).at, Math.round((bAt + 1) * 10) / 10, 'B moved once');
+      }
+      // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a
+      // drop outside every row, and a drop while the link is lost.
+      {
+        await page.getByRole('button', { name: 'Looks', exact: true }).click();
+        await page.waitForSelector('[data-panel=looks] [data-look]');
+        from = sent.length;
+        const drag = (where, drop) => page.evaluate(([w, d]) => {
+          const item = document.querySelector('[data-panel=looks] [data-look]');
+          const dt = new DataTransfer();
+          dt.setData('application/x-glowstack-look', item.getAttribute('data-look'));
+          item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+          const target = document.querySelector(w);
+          const r = target.getBoundingClientRect();
+          const at = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + r.height / 2 };
+          target.dispatchEvent(new DragEvent('dragover', at));
+          if (d) target.dispatchEvent(new DragEvent('drop', at));
+          item.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+        }, [where, drop]);
+        await drag('[data-row=shed]', false); // Escape: the browser ends the drag with no drop
+        await drag('[data-ruler]', true); // a drop outside every row
+        await link.down();
+        await page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') !== 'true');
+        await drag('[data-row=shed]', true); // a drop on a row, the link lost
+        link.up();
+        await live(page);
+        // And one drop on a row, live: the one command (so the three before would be ahead of it).
+        const n = (await draft()).cues.length;
+        await drag('[data-row=shed]', true);
+        await page.waitForFunction((m) => window.glowstack.mine()?.show?.cues.length === m + 1, n);
+        assert.deepEqual(names(from), ['show.cue.add'], 'only the drop on a row, live, sent its cue');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      }
+      // Review 1, M5: a show inside a show is named once on its plate, inside its cue, at both widths and on a chosen
+      // cue made narrower while its end is dragged.
+      await goto(page, `${gs.url}/v2/shows/night-market`);
+      await page.locator('[data-open-show] button').click();
+      await page.waitForSelector('[data-cue-box]');
+      const plates = () => page.evaluate(() => [...document.querySelectorAll('[data-cue-box]')].map((e) => {
+        const r = e.getBoundingClientRect();
+        const p = e.querySelector('[data-plate]');
+        const q = p?.getBoundingClientRect();
+        return { key: e.getAttribute('data-cue-box'), text: p?.textContent ?? null, inside: !q || (q.left >= r.left - 0.5 && q.right <= r.right + 0.5) };
+      }));
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        const ps = await plates();
+        assert.deepEqual(ps.filter((p) => !p.inside).map((p) => p.key), [], `${w}×${h}: a plate leaves its cue`);
+        assert.ok(ps.every((p) => p.text === null || (p.text.match(/a show/g) ?? []).length <= 1), `${w}×${h}: "a show" said once: ${ps.map((p) => p.text)}`);
+      }
+      {
+        const first = page.locator('[data-show-part=cue]').first();
+        await first.click();
+        const end = page.locator('[data-show-part=handle][data-edge=end]');
+        const e = await end.boundingBox();
+        const box = await page.locator('[data-cue-box]').first().boundingBox();
+        await page.mouse.move(e.x + e.width / 2, e.y + e.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 60, e.y + e.height / 2, { steps: 6 });
+        const ps = await plates();
+        assert.deepEqual(ps.filter((p) => !p.inside).map((p) => p.key), [], 'a cue made narrower by its drag: its plate stays inside it');
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      // Job O4: a new show, two cues, rehearsed, saved, put on the house, undone; from the studio, by its New show (M6).
+      await goto(page, `${gs.url}/v2/`);
+      await page.getByRole('button', { name: 'New show', exact: true }).click();
+      await page.waitForURL(/\/shows\/new$/);
       await page.locator('[data-open-show] button').click();
       await page.waitForFunction(() => window.glowstack.mine()?.show?.source === 'new');
       await page.waitForSelector('[data-panel=looks] [data-look]');
