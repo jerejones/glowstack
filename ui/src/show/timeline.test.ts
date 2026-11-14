@@ -178,3 +178,12 @@ test('a typed time', async () => {
     assert.equal(parseClock(s), want, s);
   }
 });
+
+test('a new cue is named for its look, the first name free', async () => {
+  const { cueNameFor } = await import('./timeline.ts');
+  assert.equal(cueNameFor('Plum dusk', []), 'Plum dusk');
+  assert.equal(cueNameFor('Plum dusk', ['Plum dusk', 'Plum dusk 2']), 'Plum dusk 3');
+  assert.equal(cueNameFor('St. Elmo', []), 'St Elmo', 'no dot');
+  assert.equal([...cueNameFor('x'.repeat(80), [])].length, 55);
+  assert.equal(cueNameFor('...', []), 'Cue');
+});

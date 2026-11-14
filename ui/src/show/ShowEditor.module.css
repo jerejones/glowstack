@@ -300,3 +300,22 @@
 .openPress {
   display: flex;
 }
+
+/* The editor's Undo, in the house's 228 px place: its words on one line, cut to fit, whole on hover. */
+.undo {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.undo button {
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.undo button > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

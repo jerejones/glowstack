@@ -340,3 +340,15 @@ export function parseClock(s: string): number | null {
   if (parts.length > 1 && parts.slice(1).some((p) => Number(p) >= 60)) return null;
   return Number.isFinite(t) ? Math.round(t * 10) / 10 : null;
 }
+
+/**
+ * cueNameFor is a new cue's name: the look's name, or with " 2", " 3" … the
+ * first that no cue of the show has (the server refuses a name taken, and a
+ * dot; a cue's name is at most 60 characters).
+ */
+export function cueNameFor(look: string, taken: readonly string[]): string {
+  const base = look.replace(/\./g, '').trim().slice(0, 55).trim() || 'Cue';
+  const have = new Set(taken);
+  if (!have.has(base)) return base;
+  for (let n = 2; ; n++) if (!have.has(`${base} ${n}`)) return `${base} ${n}`;
+}

@@ -205,6 +205,9 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 	all := showsByID(u.app.Current().Config.ShowsInEffect())
 	saved := *st
 	saved.from, saved.spec.ID, saved.opened = id, id, effects.ShowVersion(all, id)
+	// Saved as a new show, it has the name it was kept under (WP20): else it
+	// reads as changed from the show it now is at once.
+	saved.spec.Name = spec.Name
 	saved.source = "saved"
 	if _, ok := cfg.ConfigShow(id); ok {
 		saved.source = "config"

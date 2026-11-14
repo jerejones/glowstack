@@ -59,7 +59,7 @@ import { ActPanel, CuePanel, Foot, ShowPanel } from './Panels.tsx';
 import { actAt, showTime } from './playhead.ts';
 import { addAct, addCue, clearShowLine, closeShow, openShow, removeCue, startNewShow, transport, undoShow, useShowLine } from './send.ts';
 import { Timeline, type Chosen, type Draft, type TimelineKeys } from './Timeline.tsx';
-import { clockText, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
+import { clockText, cueNameFor, rowsOf, zoomStep, zooms, type RowDef } from './timeline.ts';
 import { useShowKeys } from './useShowKeys.ts';
 import { SHOW_WORDS as W } from './words.ts';
 import styles from './ShowEditor.module.css';
@@ -117,6 +117,7 @@ function Trail({ around, names, name, status }: { around: readonly string[]; nam
 function ShowUndo({ draft, reason }: { draft: ShowDraft; reason: string | null }) {
   const [busy, setBusy] = useState(false);
   return (
+    <span className={styles.undo} title={draft.undo ? W.undoWhat(draft.undo) : undefined}>
     <Button
       tone="quiet"
       size="sm"
@@ -131,6 +132,7 @@ function ShowUndo({ draft, reason }: { draft: ShowDraft; reason: string | null }
     >
       {draft.undo ? W.undoWhat(draft.undo) : W.nothingToUndo}
     </Button>
+    </span>
   );
 }
 
@@ -286,7 +288,8 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
   const add = (look: LibraryLook, at: number, r: RowDef | undefined) => {
     if (contains(look)) return;
     const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
-    void addCue({ draft: draft.draft, ...what, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' }).then((o) => {
+    const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
+    void addCue({ draft: draft.draft, ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' }).then((o) => {
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
   };
