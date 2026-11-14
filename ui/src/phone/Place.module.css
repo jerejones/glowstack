@@ -5,10 +5,36 @@
 /* A place (p-place): the down arrow and Undo, the house, the ladder, then
  * the place in the order people ask about it. */
 .screen {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
   padding-bottom: var(--space-24);
+  /* A sheet in the design (FX1b, P39): it arrives sliding up, with a sheet's top edge and handle, so its down chevron
+     closes something that reads as a sheet (off under reduced motion: --dur-sheet is 0s). */
+  margin-top: var(--space-8);
+  border-radius: var(--radius-28) var(--radius-28) 0 0;
+  background: var(--s1);
+  border-top: 1px solid var(--line2); /* not text: the sheet's top edge */
+  transition: transform var(--dur-sheet) var(--ease-out);
+}
+
+@starting-style {
+  .screen {
+    transform: translateY(24px);
+  }
+}
+
+.screen::before {
+  content: '';
+  position: absolute;
+  top: var(--space-6);
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: var(--radius-4);
+  background: var(--grab); /* not text: the sheet's grab handle */
 }
 
 .top {

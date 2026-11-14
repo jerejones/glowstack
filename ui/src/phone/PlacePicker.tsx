@@ -175,7 +175,8 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton
-            icon={open === r.id ? 'up' : 'down'}
+            // Its own glyph, never the sheet's Close chevron (FX1b, P39).
+            icon={open === r.id ? 'minus' : 'plus'}
             label={open === r.id ? WORDS.hideStrips(r.name) : WORDS.showStrips(r.name)}
             on={open === r.id}
             onPress={() => setOpen(open === r.id ? null : r.id)}
