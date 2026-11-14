@@ -91,8 +91,8 @@ export interface KitHandlers<T> {
  */
 export function kitSend<T>(h: KitHandlers<T>) {
   return (v: T, phase: Phase) => {
+    if (phase === 'claim') return; // a claim of the key, not a value: nothing reaches the page (it has no sender to bind)
     document.dispatchEvent(new Event('kit-heard'));
-    if (phase === 'claim') return; // a claim of the key: /kit's page has no sender to bind
     if (phase === 'cancel') return h.cancel?.();
     h.set?.(v);
     if (phase === true) h.end?.(v);
