@@ -128,13 +128,14 @@
 
   /* disabled: a quieter surface and a reason underneath, never faded words.
      A control keeps the shape family of its resting form and never gains an outline:
-     - filled when enabled (main button, gray button, chip, favorite, token, tile, a choice of a few): a flat --dis-fill, no ring
+     - filled when enabled (main button, gray button, chip, favorite, token, tile, a choice of a few): a flat --dis-fill, no ring;
+       a button also keeps the --dis-edge hairline, so its pill is still seen (WS20: the fill alone is 1.07 to 1)
      - an outline when enabled (quiet button, pill button, text field): no fill, a --dis-edge hairline
      - neither (a row in a list): neither. A tab is never disabled: moving between pages changes no lights
      The chosen one inside keeps --dis-chosen-fill and its check. The reason line under it is --t2. */
   --dis-fill: #141210; /* 1.07 to 1 against the page */
   --dis-text: #968d82; /* 6.09 to 1 on --bg, 5.72 on --dis-fill. One step under the reason line */
-  --dis-edge: rgba(255, 236, 214, 0.16); /* the hairline of a control that is an outline when enabled. Only those */
+  --dis-edge: rgba(255, 236, 214, 0.16); /* the hairline of a control that is an outline when enabled, and of a disabled button of every kind (WS20) */
   --dis-chosen-fill: #27231f;
   --dis-chosen-text: #b5ab9e; /* its words and its check: 6.89 to 1 on --dis-chosen-fill */
 

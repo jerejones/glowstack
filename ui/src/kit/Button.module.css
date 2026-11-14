@@ -231,11 +231,14 @@
 }
 
 /* Disabled: a quieter surface and the reason under it, never faded words.
- * Filled when enabled: a flat fill, no ring, no glow. An outline when
- * enabled: no fill, a hairline. */
+ * Filled when enabled: a flat fill, no ring, no glow, and the disabled
+ * hairline round it, so the pill is still seen as a button: the fill alone
+ * is 1.07 to 1 against the page, and a disabled Save read as bare text
+ * beside its Cancel (the Workshop's council, WS20). An outline when
+ * enabled: no fill, the same hairline. */
 .btn[data-disabled] {
   background: var(--dis-fill);
-  border-color: transparent;
+  border-color: var(--dis-edge);
   color: var(--dis-text);
   box-shadow: none;
 }
@@ -254,6 +257,9 @@
 .row {
   display: flex;
   flex-wrap: wrap;
+  /* Each at its own height, from the top: a button with its reason under it does not stretch its neighbours to that
+     height, so a pair is one height on one line whichever is disabled (the Workshop's council, WS35). */
+  align-items: flex-start;
   gap: var(--space-8);
 }
 
