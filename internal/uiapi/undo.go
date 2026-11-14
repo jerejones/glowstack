@@ -444,7 +444,7 @@ func (x *run) inverse(step *undoStep, text string, items []undoItem) {
 	case exactInverse(step, items):
 		inv.say = step.did
 	case step.kind == stepOfPlaces || step.kind == stepOfSchedule || step.items[0].show != nil:
-		inv.say = x.asLeft(step)
+		inv.say = x.asLeft(step, items)
 	}
 	if x.redoing {
 		x.pushUndo = inv
@@ -479,7 +479,7 @@ func putsBack(o, inv undoItem) bool {
 	case o.value != nil:
 		return inv.value != nil && sameValue(inv.value.before, o.value.after)
 	case o.lib != nil:
-		return inv.lib != nil && reflect.DeepEqual(inv.lib.before, o.lib.after)
+		return inv.lib != nil && sameLib(inv.lib.before, o.lib.after)
 	case o.show != nil:
 		return inv.show != nil && reflect.DeepEqual(inv.show.before, o.show.after)
 	case o.timed != nil:
@@ -501,12 +501,23 @@ func putsBack(o, inv undoItem) bool {
 	return true
 }
 
-// asLeft is what a kept file's inverse that is not exactly what step did
-// puts back: step's words, and that it is what was there when it was
-// applied, after the changes that marked it ("Renamed Yard to Garden, as
-// it was when you undid it, after B renamed Garden to Lawn"), or only the
-// part its application took back.
-func (x *run) asLeft(step *undoStep) string {
+// sameLib reports whether two entries of a saved look are the same look:
+// the same saved version (by what it shows, wherever it was read from),
+// favorite or not, and original.
+func sameLib(a, b libState) bool {
+	if a.pinned != b.pinned || a.orig != b.orig || (a.saved == nil) != (b.saved == nil) {
+		return false
+	}
+	return a.saved == nil || presetHash(*a.saved) == presetHash(*b.saved)
+}
+
+// asLeft is what a kept file's inverse, items, that is not exactly what
+// step did puts back: step's words, and that it is what was there when it
+// was applied, a name it puts back that step did not leave, and the
+// changes that marked it ("Renamed Yard to Garden, as it was when you
+// undid it: named Lawn, after B renamed Garden"); or only the part its
+// application took back.
+func (x *run) asLeft(step *undoStep, items []undoItem) string {
 	if step.did == "" {
 		return ""
 	}
@@ -518,10 +529,29 @@ func (x *run) asLeft(step *undoStep) string {
 	for _, t := range setBy(step) {
 		said = append(said, x.u.sayTouch(t))
 	}
-	if len(said) == 0 {
-		return step.did + ", only as far as your " + press + " took it back"
+	var names []string
+	for _, o := range step.items {
+		i := slices.IndexFunc(items, func(it undoItem) bool { return it.key() == o.key() })
+		if i < 0 || putsBack(o, items[i]) || items[i].value == nil {
+			continue
+		}
+		v := items[i].value
+		if kind, _, _ := strings.Cut(v.key, "/"); kind == "name" || kind == "tname" {
+			if n, ok := v.before.(string); ok && n != "" {
+				names = append(names, "named "+n)
+			} else if ok {
+				names = append(names, "with no name of its own")
+			}
+		}
 	}
-	return step.did + ", as it was when you " + did + " it, after " + joinAnd(uniq(said))
+	out := step.did + ", as it was when you " + did + " it"
+	if len(names) > 0 {
+		out += ": " + joinAnd(names)
+	}
+	if len(said) == 0 {
+		return out + ", only as far as your " + press + " took it back"
+	}
+	return out + ", after " + joinAnd(uniq(said))
 }
 
 // pushStep puts step, an inverse, on a list as a step of its own: a new

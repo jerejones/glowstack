@@ -740,6 +740,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	site, from := u.siteOf(next)
 	var things []string
 	n := len(x.undo)
+	x.did = didText(x.by, text) // its step's words, before it registers
 	for _, it := range items {
 		things = append(things, it.things()...)
 		x.undo = append(x.undo, undoItem{timed: &it})

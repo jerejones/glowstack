@@ -210,6 +210,12 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// did is what a command that registers inside its write did, without
+	// who: the words its step keeps (undoStep.did), set before its write,
+	// since its reply is made only after (E-redo review 1, S1). A
+	// command registered after it returns needs none: its reply's text is
+	// used.
+	did string
 	// register, for a command outside the house, registers its undo items
 	// and their marks: once, at its write's marking point (the Commit of
 	// app.ShowChange, app.LibraryChange or app.PlacesWrite), with the data
@@ -550,7 +556,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				redos = x.redoAfter(redos)
 			}
 			if !x.noUndo && len(x.undo) > 0 {
-				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo, didText(x.mine, out.Text))
+				did := x.did
+				if did == "" {
+					did = didText(x.mine, out.Text)
+				}
+				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo, did)
 				redos = nil // a change of its own: nothing left to redo (decision 33)
 			}
 			if x.pushUndo != nil {

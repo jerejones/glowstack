@@ -93,6 +93,7 @@ func (x *run) setShow(c app.ShowChange, names []string, check func(*config.Confi
 	}
 	n := len(x.undo)
 	var written []string
+	x.did = didText(x.by, c.Text) // its step's words, before it registers
 	c.Guard = x.guard
 	c.Commit = func(was, now []app.SavedShowEntry) {
 		for i := range now {

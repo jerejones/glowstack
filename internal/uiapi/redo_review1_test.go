@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/config"
 )
 
 // E-redo review 1. A redo says what it will apply, from the inverse it
@@ -129,5 +131,92 @@ func TestARedoOfExactlyASettingSaysTheCommandsWords(t *testing.T) {
 	u := a.do("undo", "", nil).must(t)
 	if got, want := redoSaid(t, a, u), upperFirst(strings.TrimPrefix(did.Text, "Phone 1 ")); got != want {
 		t.Fatalf("redo offered as %q, want the command's %q", got, want)
+	}
+}
+
+// S1: a saved look's, a show's and the schedule's steps register inside
+// their write, before their reply is made. Each keeps its command's words
+// all the same, and its redo, exactly the step, says them.
+func TestAKeptFilesRedoSaysItsCommandsWords(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind, want string
+		do         func(a *screen) CommandReply
+	}{
+		{"library", "Renamed Glitter Sparkles", func(a *screen) CommandReply {
+			return a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
+		}},
+		{"schedule", "Added the timed Aurora drift on Porch", func(a *screen) CommandReply {
+			return a.do("schedule.save", "", map[string]any{"draft": draftOf(timed("", "aurora-drift", "porch", "18:00", "1 h"))}).must(t)
+		}},
+		{"show", "Saved Evening", func(a *screen) CommandReply {
+			a.do("show.set", "", a.of("evening", map[string]any{"speed": 2.0})).must(t)
+			return a.do("show.save", "", a.saving("evening", "")).must(t)
+		}},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			_, _, a := d32(t)
+			did := c.do(a)
+			u := a.do("undo", "", nil).must(t)
+			if got := redoSaid(t, a, u); got != c.want {
+				t.Fatalf("after %q, redo offered as %q, want %q", did.Text, got, c.want)
+			}
+			if d := a.redo(nil).must(t); d.Text != "Phone 1 redid: "+lowerFirst(c.want) {
+				t.Fatalf("redo said %q", d.Text)
+			}
+		})
+	}
+}
+
+// The saved look's own entry edited by hand and reloaded after the undo:
+// the redo asks, and the question says what it would put back over the
+// hand edit; confirmed, it does.
+func TestARedoOfASavedLookOverAHandEditSaysWhatItPutsBack(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t)
+	a.do("undo", "", nil).must(t)
+	orig, _ := r.a.Current().Config.Preset("glitter")
+	p := *orig
+	p.Name = "Hand edit"
+	data, err := config.EncodePresetsFile(&config.PresetsFile{Schema: 1, Presets: []config.Preset{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, r.dataFile(config.SavedPresetsFileName), string(data))
+	if _, err := r.a.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	asked := a.redo(nil)
+	asked.refused(t, "needs_confirm")
+	if want := "Since your undo, the config was reloaded. Redo puts back what you undid (renamed Glitter Sparkles) over that."; asked.err.Text != want {
+		t.Fatalf("asked %q, want %q", asked.err.Text, want)
+	}
+	if cur, _ := r.a.Current().Config.Preset("glitter"); cur.Name != "Hand edit" {
+		t.Fatalf("an unconfirmed redo wrote %q", cur.Name)
+	}
+	a.redo(map[string]any{"confirm": true}).must(t)
+	if cur, _ := r.a.Current().Config.Preset("glitter"); cur.Name != "Sparkles" {
+		t.Fatalf("the confirmed redo left %q", cur.Name)
+	}
+}
+
+// A place renamed by A, then by B; A's confirmed undo puts A's old name
+// back over B's. The redo puts back B's name, which the place had when A
+// undid, and says so: A's words, and what they differ by.
+func TestARedoOfAPlaceOverAnotherHandSaysWhatItPutsBack(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	b := r.screen("B")
+	a.do("place.rename", "", map[string]any{"place": "yard", "name": "Garden"}).must(t)
+	b.do("place.rename", "", map[string]any{"place": "yard", "name": "Lawn"}).must(t)
+	u := a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	got := redoSaid(t, a, u)
+	if want := "Renamed Yard to Garden, as it was when you undid it: named Lawn, after B renamed Garden"; got != want {
+		t.Fatalf("redo offered as %q, want %q", got, want)
+	}
+	a.redo(nil).must(t)
+	if n := r.a.Current().Config.Places.Names["yard"]; n != "Lawn" {
+		t.Fatalf("redo named it %q, want B's Lawn", n)
 	}
 }

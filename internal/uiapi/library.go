@@ -231,6 +231,7 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 // left as they are: each owns the look it was given (decision 17).
 func (x *run) libSet(id string, _, s libState, what journal.What, text string) *ErrorDetail {
 	n := len(x.undo)
+	x.did = didText(x.by, text) // its step's words, before it registers
 	commit := func(was libState) {
 		x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: was, after: s}})
 		x.register()
