@@ -84,6 +84,12 @@
   touch-action: none;
 }
 
+/* The canvas's own box: the stage's whole box. */
+.picture {
+  position: absolute;
+  inset: 0;
+}
+
 /* What a screen draws on the house (the studio's travel handles): over the canvas, exactly; it takes no pointer
    itself, so a press beside what is drawn on it reaches the picture and turns it. */
 .overlay {

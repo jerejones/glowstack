@@ -538,8 +538,12 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       {/* The stage stays in the page under the list, so the renderer keeps
           its canvas and draws there again once a later site loads. */}
       <div className={styles.stage} hidden={view.kind === 'fallback'}>
-        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
-        {/* After the canvas, so what is drawn on it is above the picture: a press on it is its own, one beside it turns the picture. */}
+        {/* The canvas in a box of its own, so what a screen draws over the picture (onOverlay) sits beside a box with no
+            words and no control: words and grips on a picture are the design, not two siblings colliding. */}
+        <div className={styles.picture}>
+          <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+        </div>
+        {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
         {onOverlay && drawn && <div ref={onOverlay} className={styles.overlay} data-house-overlay />}
         {view.kind === 'loading' && (
           <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>

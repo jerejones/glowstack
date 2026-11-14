@@ -229,8 +229,8 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
           {pts.map((p, i) =>
             p ? (
               <g key={i} data-route-point={i + 1}>
-                <circle cx={p.x} cy={p.y} r={9} className={styles.point} />
-                <text x={p.x} y={p.y + 4} textAnchor="middle" className={cx(text.m, styles.number)}>
+                <circle cx={p.x} cy={p.y} r={13} className={styles.point} />
+                <text x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className={cx(text.m, styles.number)}>
                   {i + 1}
                 </text>
               </g>
