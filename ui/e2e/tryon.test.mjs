@@ -1387,6 +1387,42 @@ describe('the try-on', { concurrency: 16 }, () => {
         await dimUndone;
       }
 
+      // Review 2, M2: the bar's sets are under the one hold. A row's edit waits; Discard, its answer held; the bar opened
+      // and a look typed: no tryon.bar goes while the Discard is unanswered; answered, the reading goes once
+      // (useBarTry.ts; its table, useBarTry.test.ts).
+      {
+        const bars = [];
+        page.on('request', (rq) => { if (rq.url().endsWith('/api/ui/v1/do/tryon.bar')) bars.push(JSON.parse(rq.postData() ?? '{}')); });
+        await page.locator(`[data-row-name="${second.id}"] button`).click();
+        await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
+        const strip = page.locator('[data-panel="settings"] input[type=range]').first();
+        await strip.focus();
+        await page.keyboard.press(Number(await strip.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && (l.sets ?? []).length > 0), second.id);
+        const clear = await commandAnswer(page, 'tryon.clear', { hold: true });
+        const whileHeld = await paused(page, async () => {
+          await page.getByRole('button', { name: 'Discard', exact: true }).click();
+          await clear.arrived;
+          const from = bars.length;
+          await page.keyboard.press('Control+k');
+          await page.locator('[data-command-bar] input').fill('hearth glow on porch');
+          await page.clock.runFor(100); // the pacer's gap: had a step been let through, it would go now
+          const during = bars.slice(from);
+          await clear.release();
+          return { during, from };
+        }, { live: true });
+        assert.deepEqual(whileHeld.during, [], 'no bar set while the Discard was unanswered');
+        await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
+        assert.deepEqual(bars.slice(whileHeld.from).map((b) => b.look ?? (b.none ? 'none' : '?')), ['hearth-glow'], 'answered: the reading the bar has, once');
+        assert.ok(!(await mine())?.tryon?.looks?.some((l) => l.edit === second.id), 'the Discard dropped the edit');
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+        await blur();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      }
+
       // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
       // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.
       const dimsBefore = sent.filter((c) => c === 'dimmer.set').length;

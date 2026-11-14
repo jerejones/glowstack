@@ -330,10 +330,11 @@ func TestBarAPutOnPressedBeforeAReplacementIsRefused(t *testing.T) {
 	}
 }
 
-// WP8 review 5's crossing the marks do not cover, for the bar: a Discard pressed, then a key typed while it is
-// unanswered, the Discard arriving after the set. The older clear removes the newer set's look; the slot then holds
-// nothing written by the newest press, so the screen's gate (studio/barTry.ts, barGate) keeps Enter disabled, and
-// nothing unseen can go on: a Put on names the version shown. Chosen over locking the bar behind the clear.
+// What the server does if the crossing the marks do not cover is forced (WP8 review 5): a Discard pressed, then a
+// bar set pressed while it is unanswered, the set arriving first. The older clear removes the newer set's look, and
+// a Put on of the version shown before is refused, so nothing unseen goes on. One screen does not produce this
+// crossing: the bar's sets are under the one hold (app/lock.ts; studio/useBarTry.ts and its table), so no set is
+// sent while an end of the screen's is unanswered, and the reading goes once after it (WP10 review 2, M2).
 func TestBarAnOlderClearArrivingAfterANewerSetRemovesItAndNothingCanGoOn(t *testing.T) {
 	t.Parallel()
 	r, u, sc, _, _ := d28(t)

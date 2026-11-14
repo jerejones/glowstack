@@ -223,6 +223,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
     return () => {
       closeBar(false);
       setBarCloser(null);
+      barTry.dispose();
     };
   }, [barTry]);
   const want = bar.open && cmd ? desired(cmd.result, new Date()) : null;

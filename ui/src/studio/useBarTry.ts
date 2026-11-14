@@ -18,9 +18,11 @@
 // sent that a key or a press did not make.
 
 import { act, pressAct } from '../api/client.ts';
-import { seqOf } from '../api/commands.ts';
+import { seqOf, type Pressed } from '../api/commands.ts';
+import type { PacedOptions } from '../api/paced.ts';
 import { createSender, type Values } from '../api/sender.ts';
 import type { TryOnBar } from '../api/types.gen.ts';
+import { lockedFor, subscribeLock } from '../app/lock.ts';
 import { BAR_KEY, NONE } from './barTry.ts';
 import { WORDS } from './words.ts';
 
@@ -34,10 +36,12 @@ export interface BarTryState {
 }
 
 export interface BarTry {
-  /** The bar reads this now: a step. */
+  /** The bar reads this now: a step, unless an end of this screen's is unanswered (then it goes when it is answered). */
   show(value: TryOnBar): void;
   /** The bar closes: its unsent steps go, and "none" is sent unless a Put on took the look. */
   close(sendNone: boolean): void;
+  /** The studio goes: stop listening to the hold. */
+  dispose(): void;
   get(): BarTryState;
   subscribe(fn: () => void): () => void;
 }
@@ -47,9 +51,35 @@ export function dropBarTry(): void {
   void act('tryon.bar', NONE).outcome;
 }
 
-/** createBarTry makes the bar's sender: the studio makes one, as it mounts. */
-export function createBarTry(): BarTry {
+/** What createBarTry is made with; the defaults are the app's, a test gives its own. */
+export interface BarTryOptions {
+  /** Presses one value as tryon.bar. */
+  press?: ((value: TryOnBar) => Pressed) | undefined;
+  /** Why no set may be sent now (an end of this screen's unanswered: app/lock.ts), or null. */
+  locked?: (() => string | null) | undefined;
+  /** Told, in the same task, when the hold may have begun or ended. */
+  watchLock?: ((fn: () => void) => () => void) | undefined;
+  /** The pacer's clock (api/paced.ts): a test gives its own. */
+  pace?: PacedOptions | undefined;
+}
+
+/**
+ * createBarTry makes the bar's sender: the studio makes one, as it mounts.
+ *
+ * Under the one hold (review 2, M2; decision 28's addendum): while an end of this screen's is unanswered (a Discard,
+ * a replacing start, a Put on), no set is sent. A reading given meanwhile waits, and a step the pacer or the queue
+ * still holds unsent is retired the moment the hold begins (in the same task as the end's press). When the hold
+ * ends, the reading the bar has now is sent once, as a new press, as when the link comes back. So this screen never
+ * has an end and a later set both on their way, and an end pressed before a set never empties it.
+ */
+export function createBarTry(o: BarTryOptions = {}): BarTry {
+  const press = o.press ?? ((v: TryOnBar) => pressAct('tryon.bar', v));
+  const locked = o.locked ?? (() => lockedFor());
+  const watchLock = o.watchLock ?? subscribeLock;
   let state: BarTryState = { newest: 0, failed: null, idle: true };
+  // The reading the bar has now (null: closed), and whether the hold kept it from going.
+  let current: TryOnBar | null = null;
+  let owed = false;
   const listeners = new Set<() => void>();
   const set = (next: Partial<BarTryState>) => {
     const merged = { ...state, ...next };
@@ -59,7 +89,7 @@ export function createBarTry(): BarTry {
   };
   const sender = createSender(
     (values: Values) => {
-      const p = pressAct('tryon.bar', values[BAR_KEY] as TryOnBar);
+      const p = press(values[BAR_KEY] as TryOnBar);
       set({ newest: seqOf(p.id), failed: null });
       return p;
     },
@@ -75,18 +105,42 @@ export function createBarTry(): BarTry {
         if (out.kind === 'done' && out.reply.skipped) failed = null;
         queueMicrotask(() => set({ failed: sender.idle() ? failed : state.failed, idle: sender.idle() }));
       },
+      ...o.pace,
     },
   );
+  const step = (value: TryOnBar) => {
+    sender.set({ [BAR_KEY]: value }, false);
+    set({ idle: sender.idle() });
+  };
+  const offLock = watchLock(() => {
+    if (locked()) {
+      // The hold began: what is not sent yet does not go (it would be pressed after the end).
+      if (!sender.idle()) owed = current !== null;
+      sender.set({ [BAR_KEY]: NONE }, 'cancel');
+      set({ idle: sender.idle() });
+    } else if (owed && current) {
+      owed = false;
+      step(current);
+    }
+  });
   return {
     show(value) {
-      sender.set({ [BAR_KEY]: value }, false);
-      set({ idle: sender.idle() });
+      current = value;
+      if (locked()) {
+        owed = true;
+        return;
+      }
+      owed = false;
+      step(value);
     },
     close(sendNone) {
+      current = null;
+      owed = false;
       sender.set({ [BAR_KEY]: NONE }, 'cancel');
       if (sendNone) dropBarTry();
       set({ idle: sender.idle(), failed: null });
     },
+    dispose: () => offLock(),
     get: () => state,
     subscribe(fn) {
       listeners.add(fn);
