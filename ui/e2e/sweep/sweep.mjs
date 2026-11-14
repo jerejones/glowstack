@@ -97,6 +97,7 @@ export const CHECKS = Object.freeze([
   ['deadLinks', 'Links to a screen that is not built'],
   ['noWayOn', 'Screens without the way on they need'],
   ['outsideGate', 'Outside the gate'],
+  ['toolsOff', 'Screens read as the owner-tools-off gate'],
   ['motion', 'Moving under reduced motion'],
   ['restFonts', 'Font files outside the Latin set'],
 ]);
@@ -489,6 +490,9 @@ export function judgePage(page, want) {
     heading: want.heading === null || page.heading === want.heading || (want.also ?? []).some((a) => page.heading === a.heading) ? [] : [{ el: 'heading', text: page.heading ?? '(none)', want: want.heading }],
     deadLinks: page.links.filter((l) => !want.link(l)).map((l) => ({ el: 'a', text: l })),
     noWayOn: want.needs.filter((n) => !page.ways.some((w) => w.path === n.path && (n.words === undefined || w.words === n.words))).map((n) => ({ el: 'a', text: n.words ? `${n.path} saying "${n.words}"` : n.path })),
+    // The owner-tools-off gate shown where the route did not ask for it (?tools=off): the screen was not read at all
+    // (the council's measured facts, 2026-11-14: a setting kept on the device read the gate in Calibrate's place).
+    toolsOff: page.toolsOff && !want.toolsOff ? [{ el: 'main', text: 'the owner-tools-off gate, not the screen asked for' }] : [],
   };
 }
 
@@ -651,6 +655,7 @@ const DETAIL = {
   deadLinks: (i) => `to ${i.text}`,
   noWayOn: (i) => `no link to ${i.text}`,
   outsideGate: (i) => who(i),
+  toolsOff: (i) => i.text,
   restFonts: (i) => i.text,
 };
 /** The key a finding is grouped by across widths and settings: what and where, without the numbers that move with the text size. */

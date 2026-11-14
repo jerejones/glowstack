@@ -58,6 +58,8 @@ export function appExpect(site, mount = '/v2/', looks = null) {
     return {
       also,
       title: documentTitle(pageTitle(page)),
+      // Only a route that asks for it (?tools=off) may show the owner-tools-off gate (sweep.mjs, judgePage).
+      toolsOff: url.searchParams.get('tools') === 'off',
       heading: kit ? KIT.heading : message ? message.title : page.heading,
       needs: message ? [{ path: mount + message.to, words: message.action }] : [],
       // Counted on each fresh load as first drawn (sweep.mjs, landmarks): the navigation landmarks, and those named Tabs.
