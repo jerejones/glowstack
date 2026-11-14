@@ -71,14 +71,19 @@ export interface TimelineKeys {
   seek(dt: number): void;
 }
 
-/** plateWords is what a cue's plate says, whole: its name, and "a show" after a show's (measured and drawn the same). */
-const plateWords = (c: Pick<ShowViewCue, 'name' | 'is_show'>) => (c.is_show ? `${c.name} ${W.aShow}` : c.name);
+/**
+ * plateWords is what a cue's plate says, whole: its name, and "a show" after a show's, with how much of it plays when
+ * the cue is shorter than the show (FX4, T17); measured and drawn the same.
+ */
+const plateWords = (c: Pick<ShowViewCue, 'name' | 'is_show'>, plays: string | null) => (c.is_show ? `${c.name} ${W.aShow}${plays ? ` · ${plays}` : ''}` : c.name);
 
 /** A cue's times as its drags and keys hold them. */
 const timesOf = (c: ShowViewCue): CueDragValue => ({ at: c.at, for: c.for, fade_in: c.fade_in, fade_out: c.fade_out, place: c.place });
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
 interface CueProps {
+  /** How much of a show placed here plays, when not all of it (FX4, T17; show/cue.ts), or null. */
+  plays: string | null;
   /** After the moment the show around moves on (review 2, S5): its light drawn quiet. */
   quiet?: boolean;
   cue: ShowViewCue;
@@ -112,7 +117,7 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+function CueBlock({ cue, plays, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -158,10 +163,10 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
     });
     return () => register(cue.key, null);
   }, [cue, span, register, setting, rows, row, layer, presses]);
-  const name = cue.is_show ? `${cue.name}, ${W.aShow}` : cue.name;
+  const name = cue.is_show ? `${cue.name}, ${W.aShow}${plays ? `, ${plays}` : ''}` : cue.name;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
-  const label = setting.active ? fit(plateWords(cue), w - 2 * PLATE_PAD, measure) : box.label;
+  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : box.label;
   const tip = label.cut ? name : undefined;
   const showTip = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -204,6 +209,7 @@ function CueBlock({ cue, box, quiet = false, base, pps, span, chosen, reason, re
               {cue.is_show && !label.cut ? (
                 <>
                   {cue.name} <span className={styles.aShow}>{W.aShow}</span>
+                  {plays && <span className={styles.aShow} data-plays>{` · ${plays}`}</span>}
                 </>
               ) : (
                 label.text
@@ -356,9 +362,11 @@ export interface TimelineProps {
   empty?: ReactNode;
   /** Where the show around moves on, inside a show shorter there than this one (review 2, S5): a line, the cues after it quiet. */
   movesOn?: number | null;
+  /** How much of a show placed as a cue plays, when not all of it (FX4, T17), or null. */
+  playsOf?: (cue: ShowViewCue) => string | null;
 }
 
-export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null }: TimelineProps) {
+export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, row, onRow, reason, timeNow, playing, addDropped, onOpen, keysRef, empty, movesOn = null, playsOf = () => null }: TimelineProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const lanes = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -398,10 +406,10 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
         length: draft.length,
         pps,
         measure,
-        cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
+        cues: draft.cues.map((c) => ({ key: c.key, name: plateWords(c, playsOf(c)), at: c.at, end: c.end, fadeIn: c.fade_in, fadeOut: c.fade_out, place: c.place })),
         acts: draft.acts.map((a) => ({ key: a.key, name: a.name, at: a.at, end: a.end })),
       }),
-    [rows, site, draft, pps, measure],
+    [rows, site, draft, pps, measure, playsOf],
   );
 
   const base = baseOf(draft);
@@ -540,7 +548,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
                 return c ? (
                   // One instance per cue (decision 31): its own subject, sender, setting and handles.
                   <Subject key={b.key} kind="cue" id={b.key}>
-                    <Cue cue={c} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
+                    <Cue cue={c} plays={playsOf(c)} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
                   </Subject>
                 ) : null;
               })}

@@ -187,3 +187,12 @@
   flex-direction: column;
   gap: var(--space-6);
 }
+
+/* How much of a show placed here plays, under Lasts (FX4, T17). */
+.plays {
+  margin: 0;
+  padding: var(--space-4) 18px var(--space-6);
+  border-bottom: 1px solid var(--line); /* not text: between lines */
+  color: var(--t2);
+  text-align: right;
+}

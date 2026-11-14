@@ -230,10 +230,12 @@ export interface CuePanelProps {
   onRemoved: () => void;
   /** Back to the show's own panel (FX4, T24). */
   onBack: () => void;
+  /** How much of the show this cue places plays, when not all of it (FX4, T17), or null. */
+  plays?: string | null;
 }
 
 /** The chosen cue's settings. */
-export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onBack }: CuePanelProps) {
+export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onBack, plays = null }: CuePanelProps) {
   const whereId = useId();
   const seeId = useId();
   const cp = useCuePresses(baseOf(draft));
@@ -275,6 +277,11 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved, onB
         <Line name={W.lasts}>
           <TimeField label={W.lasts} value={cue.for > 0 ? cue.for : Math.max(cue.end - cue.at, 0)} disabled={reason} onSet={(t) => change({ for: t })} />
         </Line>
+        {plays && (
+          <p className={cx(text.m, styles.plays)} data-plays>
+            {plays}
+          </p>
+        )}
         {/* Its end, set directly: changing it changes the length (FX4, T25); one change, one step. */}
         <Line name={W.endsAt}>
           <TimeField label={W.endsAt} value={cue.end} disabled={reason} onSet={(t) => t > cue.at && change({ for: Math.round((t - cue.at) * 10) / 10 })} />

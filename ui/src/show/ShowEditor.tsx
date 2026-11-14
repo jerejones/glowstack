@@ -65,6 +65,7 @@ import { baseOf, editsUnsettled, redoStep, undoStep, useEditsSent, useEditsUnset
 import { Subject } from '../kit/subject.ts';
 import { changedIn, joinNames, openedOf, putOnGate, saveExpect, saveHeld, type ClosureView, type PutOnGate } from './closure.ts';
 import { AroundRow } from './AroundRow.tsx';
+import { firstLength, playsOf } from './cue.ts';
 import { inRowOf, movesOnOf } from './around.ts';
 import { Timeline, type Chosen, type View, type TimelineKeys } from './Timeline.tsx';
 import { clockText, cueNameFor, rowOf, rowsOf, spanOf, zooms, zoomStep, type RowDef } from './timeline.ts';
@@ -447,6 +448,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   }, [linkLive, now]);
   const playing = clock.playing;
 
+  // A show's own length, as this screen draws it (its changes here, else the library's).
+  const showLength = useCallback((sid: string): number | null => viewOf(sid)?.length ?? library?.shows?.find((s) => s.id === sid)?.length ?? null, [viewOf, library]);
+  // Stable while the shows are, so the timeline's layout is not made again for nothing.
+  const playsFor = useCallback((c: ShowViewCue): string | null => (c.is_show ? playsOf(c, showLength(c.pattern)) : null), [showLength]);
   const libLook = (lookId: string): LibraryLook | null => library?.looks?.find((l) => l.id === lookId) ?? null;
   const contains = (l: LibraryLook): string | null => {
     if (!l.show) return null;
@@ -461,7 +466,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
     if (contains(look)) return;
     const what = look.show && look.pattern === look.id ? { pattern: look.pattern } : { look: look.id };
     const name = cueNameFor(look.name, draft.cues.map((c) => c.name));
-    const args = { ...what, name, at: Math.round(at * 10) / 10, for: NEW_CUE, place: r?.place ?? '' };
+    // A show placed in a show plays all of itself at first (FX4, T17), when it has a length of its own.
+    const args = { ...what, name, at: Math.round(at * 10) / 10, for: firstLength(look.show ? showLength(look.pattern) : null, NEW_CUE), place: r?.place ?? '' };
     void (dropped ? presses.dropLook(args) : presses.addCue(args)).then((o) => {
       if (o.kind === 'done' && o.reply.item) setChosen({ kind: 'cue', key: o.reply.item });
     });
@@ -655,7 +661,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             <div className={styles.settings}>
               {chosenCue && site ? (
                 <Subject kind="cue" id={chosenCue.key}>
-                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} />
+                  <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} onBack={() => setChosen(null)} plays={playsFor(chosenCue)} />
                 </Subject>
               ) : chosenAct ? (
                 <Subject kind="act" id={chosenAct.key}>
@@ -742,6 +748,7 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <Timeline
             draft={draft}
             movesOn={around?.movesOn ?? null}
+            playsOf={playsFor}
 
             site={site}
             rows={rows}
