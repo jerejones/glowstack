@@ -214,7 +214,9 @@ export async function fakesUp(fake, said, { deadline = 30_000 } = {}) {
  * as scripts/dev.sh does; without, there is no output. With wled, the
  * zones' WLED devices listen on free loopback ports (the home-automation
  * system's way in; the Schedule's last row reads what it did), which wled()
- * gives by zone; without, they are off. It resolves to { url, stop, … }.
+ * gives by zone; without, they are off. The site's own timed looks are
+ * switched off in the copy unless liveSchedule is set: they start by the
+ * wall clock. It resolves to { url, stop, … }.
  */
 export async function startGlowstack(site = SITE, opts = {}) {
   // fps: the engine's frame rate. A test's server draws one frame a second
@@ -229,6 +231,16 @@ export async function startGlowstack(site = SITE, opts = {}) {
   // listens there (the same port again) instead of on a free one.
   const data = opts.data ?? join(tmp, 'data');
   if (!opts.data && existsSync(join(site, 'data'))) cpSync(join(site, 'data'), data, { recursive: true });
+  // The site's timed looks are switched off in the copy, unless a test asks for them live (liveSchedule): they start
+  // by the wall clock (the large site's at sunset, 18:00, 22:00 in its zone), and one that went on in the middle of a
+  // test changed what that test reads (WP18: a landing run that spanned the site's sunset). A test's own timed looks
+  // (made through the page) are its own.
+  const scheduleFile = join(data, 'schedule.json');
+  if (!opts.data && !opts.liveSchedule && existsSync(scheduleFile)) {
+    const doc = JSON.parse(readFileSync(scheduleFile, 'utf8'));
+    for (const e of doc.entries ?? []) e.on = false;
+    writeFileSync(scheduleFile, JSON.stringify(doc, null, 2) + '\n');
+  }
   let out = ['--output', 'none'];
   let fake = null;
   let base = null;

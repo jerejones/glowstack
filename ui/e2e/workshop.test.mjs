@@ -365,7 +365,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
       await row.getByRole('button', { name: 'Save' }).click();
       await within(studio.page, 'the other screen’s column renamed', col.filter({ hasText: 'Hayloft eave' }).waitFor());
-      await within(page, 'the rename answered, its field closed', row.getByLabel('New name for Loft eave').waitFor({ state: 'detached' }));
+      // The form itself, not its label: the label takes the new name from the topic before the command's answer.
+      await within(page, 'the rename answered, its form closed', page.locator('[data-rename="loft-eave"]').waitFor({ state: 'detached' }));
       // Nothing for which strips make a place: no disabled control anywhere on the page, and the foot says so.
       const disabled = await page.locator('main [aria-disabled="true"], main :disabled').evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 160)));
       assert.deepEqual(disabled, [], 'no control is disabled');
