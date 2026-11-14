@@ -41,7 +41,7 @@
 // its brightness and its place; the cells are hidden from assistive
 // technology.
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Values } from '../api/sender.ts';
 import { tagText } from '../app/others.ts';
 import { useMark } from '../app/useOthers.ts';
@@ -55,7 +55,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import { abandonEverywhere } from '../kit/press.ts';
-import { useKeepFocus, useListThings, useWholeList } from '../kit/members.ts';
+import { useKeepFocus, useListThings, useValueThings, useWholeList } from '../kit/members.ts';
 import { endAdapter, type EndView } from './barEnd.ts';
 import { type Lookup, type PlaceSet } from './placeSet.ts';
 import { endSet, moved, startOf, stepEnd, stops, type End, type MenuItem, type RowMenu } from './row.ts';
@@ -69,7 +69,12 @@ import { StackRow } from '../kit/StackRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
-import { nextZoneStart, pillCounts } from './stack.ts';
+import { onScreen, parseLed, usesWhite } from '../kit/ledColor.ts';
+import { cutName, dimmersSay, nextZoneStart, outputOf, pillCounts, swatchLevel, tryLine, whyLine } from './stack.ts';
+import { Link } from '../app/Link.tsx';
+import { pathTo } from '../app/routes.ts';
+import { navigate } from '../app/router.ts';
+import { WORDS as ROOT } from '../words.ts';
 import { WORDS } from './words.ts';
 import styles from './Stack.module.css';
 import text from '../styles/type.module.css';
@@ -127,6 +132,12 @@ function KeySwatch({ mark }: { mark: KeyMark }) {
       );
     case 'gap':
       return <span className={cx(styles.swatch, styles.bridgeMark)} />;
+    case 'dimmed':
+      return (
+        <span className={cx(styles.swatch, styles.dimmedMark)}>
+          <Icon name="dimmer" size={14} />
+        </span>
+      );
   }
 }
 
@@ -135,20 +146,33 @@ const KEY_WORDS: Record<KeyMark, string> = {
   notWired: WORDS.keyNotWired,
   tryingOn: WORDS.keyTrying,
   gap: WORDS.keyGap,
+  dimmed: WORDS.keyDimmed,
 };
 
-function CellPic({ cell, colors, tried, sheer }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean }) {
+/** dimRGB draws colors at a share of their strength (swatchLevel: never under its floor). */
+const dimRGB = (cs: readonly RGB[], k: number): RGB[] => (k >= 1 ? [...cs] : cs.map(([r, g, b]) => [Math.round(r * k), Math.round(g * k), Math.round(b * k)] as const));
+
+function CellPic({ cell, colors, tried, sheer, white = false }: { cell: Cell; colors: RGB[]; tried: boolean; sheer: boolean; white?: boolean }) {
   if (cell.mark === 'empty') return <span className={styles.empty} />;
   if (cell.mark === 'gap') return <span className={styles.bridge} />;
   return (
     <span className={cx(styles.cell, styles[cell.mark], sheer && styles.sheer, cell.part && styles.part, tried && styles.tryCell)} data-mark={cell.mark}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={sheer ? 12 : 24} />}
+      {white && cell.mark !== 'hatched' && !sheer && <span className={styles.w} data-w>W</span>}
     </span>
   );
 }
 
-function ResultPic({ cell, colors }: { cell: ResultCell; colors: RGB[] }) {
+function ResultPic({ cell, colors, dark }: { cell: ResultCell; colors: RGB[]; dark: boolean }) {
   if (cell.mark === 'empty') return <span className={styles.resEmpty} />;
+  // A place that puts out nothing (its dimmer, or the look's level, at 0%: S8) is dark, with the dimmer's mark, and
+  // the key names it; the look that would show there is still in the cell's outline color, faintly.
+  if (dark && cell.mark !== 'hatched')
+    return (
+      <span className={cx(styles.cell, styles.res, styles.dimmed)} data-mark="dimmed">
+        <Icon name="dimmer" size={18} />
+      </span>
+    );
   return (
     <span className={cx(styles.cell, styles.res, cell.mark === 'hatched' && styles.hatched, cell.mark === 'ghost' && styles.ghost)} data-mark={cell.mark}>
       {cell.mark !== 'hatched' && <Ribbon colors={colors} round={false} fill height={36} />}
@@ -164,9 +188,12 @@ export interface NameTip {
   y: number;
 }
 
+/** How many lines a place's name over its column may take (S12; the design's two left names cut to a few letters). */
+const NAME_LINES = 3;
+
 /**
- * FitName is a place's name over its column: whole when it fits in two
- * lines, else cut to what does, with "…" (never inside a word). Its column's
+ * FitName is a place's name over its column: whole when it fits in three
+ * lines, else cut to what does, keeping its last word (stack.ts cutName). Its column's
  * name is a button (the stack's names, D3a), which assistive technology
  * reads whole; a cut name shows whole above it on focus or under the
  * pointer (tip; WP8 review 1, S1). It is cut here, not by an overflow, so
@@ -185,22 +212,13 @@ function FitName({ name, onTip }: { name: string; onTip: (t: NameTip | null) => 
       probe.classList.add(styles.probe ?? '');
       probe.style.setProperty('--probe-w', `${el.clientWidth}px`);
       el.parentElement?.appendChild(probe);
-      const lines = 2 * (parseFloat(getComputedStyle(el).lineHeight) || 18) + 1;
+      const lines = NAME_LINES * (parseFloat(getComputedStyle(el).lineHeight) || 18) + 1;
       const fits = (t: string) => {
         probe.textContent = t;
         return probe.scrollHeight <= lines && probe.scrollWidth <= probe.clientWidth + 1;
       };
-      let out = name;
-      if (!fits(name)) {
-        let lo = 0;
-        let hi = name.length;
-        while (lo < hi) {
-          const mid = (lo + hi + 1) >> 1;
-          if (fits(name.slice(0, mid).trimEnd() + '…')) lo = mid;
-          else hi = mid - 1;
-        }
-        out = name.slice(0, lo).trimEnd() + '…';
-      }
+      // Three lines, and a cut that keeps the last word, so neighbors differing at the end stay apart (S12).
+      const out = cutName(name, fits);
       probe.remove();
       setShown(out);
     };
@@ -251,6 +269,8 @@ export interface RowWork {
   /** A take-off of the menu's answered: its line, and the row let go when the look is off the house (the screen's). */
   onTookOff: (look: string, place: string | null, out: Outcome) => void;
   onMenuClose: () => void;
+  /** "Take off on one place…": the menu's second step, the look's places (S16). */
+  onOnePlace: () => void;
 }
 
 /** A drag of a handle under way: which end and where it rests now. */
@@ -265,10 +285,11 @@ interface Drag {
  * (barEnd.ts's adapter) whose release tries the change on. Its setting
  * goes to the house only on release, through the panel's sender.
  */
-function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal, tip }: { end: End; work: RowWork; lockLine: string; send: (values: Values, phase: Phase) => void; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
+  const placeThings = useValueThings('place', true);
   const start = startOf(work.on, end);
   const list = stops(work.on, end);
-  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true });
+  const setting = useSetting<PlaceSet>(work.set, { send: (v, phase) => send({ place: v }, phase), release: true, things: placeThings });
   const g = useGated({ changesLights: true, disabled: work.disabled });
   const complete = g.report('complete', (s: PlaceSet) => setting.complete(s));
   const ref = useRef<HTMLSpanElement>(null);
@@ -301,7 +322,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
       ref={ref}
       role="slider"
       tabIndex={g.inert ? -1 : 0}
-      aria-label={name}
+      aria-label={`${name}: ${WORDS.dragEnd}`}
       aria-valuemin={0}
       aria-valuemax={cols.length - 1}
       aria-valuenow={at}
@@ -311,7 +332,14 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
       className={cx(styles.handle, end === 'left' ? styles.handleLeft : styles.handleRight, view?.dragging && styles.dragging)}
       style={vars({ '--gc': String(gridCol(at)) })}
       data-handle={end}
-      onFocus={() => reveal(at)}
+      // What dragging it does: its title under the pointer, the stack's tip on focus, its description spoken (S28).
+      title={WORDS.dragEnd}
+      onFocus={() => {
+        reveal(at);
+        const r = ref.current?.getBoundingClientRect();
+        if (r) tip({ name: WORDS.dragEnd, x: r.left + r.width / 2, y: r.top });
+      }}
+      onBlur={() => tip(null)}
       onKeyDown={key}
       onPointerDown={(e) =>
         g.claim(e, {
@@ -324,7 +352,10 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
           ended: () => setView(null),
         })
       }
-    />
+    >
+      {/* A grip on the handle, and on hover or focus what dragging it does (S28). */}
+      <span className={styles.grip} aria-hidden="true" />
+    </span>
     </Guarded>
   );
 }
@@ -341,7 +372,7 @@ function Handle({ end, work, lockLine, send, cols, gridCol, colAt, draw, reveal 
  * (WP9 review 1, M1). The next press starts from the new place. The row stays chosen, and what else waits on this
  * screen is not touched.
  */
-function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
+function Handles({ work, ...rest }: { work: RowWork; lockLine: string; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void; tip: (t: NameTip | null) => void }) {
   // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
   // old one's leave() would revoke a drag's lease under it.
   const onLine = work.onLine;
@@ -372,12 +403,13 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const send = useEditSender(line);
+  const brightnessThings = useValueThings('brightness');
   return (
     <div className={styles.tools} data-row-tools>
       {/* The lock's reason, drawn here (the panel may be hidden): the strip and the handles are described by it (K2b, item 8). */}
       <Reasoned reason={work.disabled} block lineId={lockLine}>
         {() => (
-      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
+      <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null} things={brightnessThings}>
         {(h) => <BrightnessStrip label={WORDS.brightnessOf(work.name)} value={h.value} noNumber changesLights disabled={work.disabled} reasonElsewhere setting={h} />}
       </SettingValue>
         )}
@@ -391,15 +423,27 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
  * The chosen row's menu, open, under the row's subject (decision 31): its take-offs name the look of that subject, and
  * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
  */
+/** An item's action: its id, and its place where the menu's second step has several of one id (S16). */
+const actionOf = (menu: RowMenu, i: RowMenu['items'][number]) => (menu.items.filter((x) => x.id === i.id).length > 1 ? `${i.id}:${i.place ?? ''}` : i.id);
+
 function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null> }) {
   const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const edit = useTryEdit(line);
   const pick = (which: string) => {
-    const item = menu.items.find((i) => i.id === which);
+    // A second step's items share an id: each is told by its place.
+    const item = menu.items.find((i) => actionOf(menu, i) === which);
     if (!item) return;
+    if (item.id === 'onePlace') {
+      work.onOnePlace();
+      return;
+    }
     work.onMenuClose();
+    if (item.id === 'why') {
+      navigate(pathTo('why-look', { look: id }));
+      return;
+    }
     if (item.id === 'putBack') {
       if (item.set) edit.change({ place: item.set }, 'place');
       return;
@@ -410,7 +454,7 @@ function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anc
     abandonEverywhere();
     void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
-  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: i.id, label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
+  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }
 
 export interface StackProps {
@@ -431,6 +475,8 @@ export interface StackProps {
   work: RowWork | null;
   /** The Dimmers button, at the end of the stack's title (d-studio): it opens the popover. */
   dimmersButton: (label: string) => ReactNode;
+  /** A dark or hatched place in the result row: its light path (S1). */
+  onWhy: (place: string) => void;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -443,11 +489,53 @@ function RowTag({ id, children }: { id: string | null; children: (m: { tag: stri
   return <>{children(useRowMark(id))}</>;
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton }: StackProps) {
+/**
+ * ResultCell is one place in the result row. A place dark there (hatched, or at 0%) opens its light path (S1) by a
+ * press of the cell, reported through the kit with the place as its offer, kept at the down (decision 34; review 2,
+ * S1): a release opens the place pressed, never another drawn there since. The keyboard's way is the place's line.
+ */
+function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, resultPlace, children }: {
+  place: string | null;
+  onWhy: (place: string) => void;
+  className: string;
+  /** Its grid column. */
+  gc: number;
+  band: number | undefined;
+  onHover: () => void;
+  shows: string;
+  out: number;
+  resultPlace: string | undefined;
+  children: ReactNode;
+}) {
+  const { report, guard } = useGated({});
+  const open = report('why', (p: string) => p && onWhy(p), place ?? '');
+  const hovered = report('hover', onHover);
+  return (
+    <Guarded guard={guard}>
+      <div
+        className={className}
+        style={vars({ '--gc': String(gc) })}
+        data-band={band}
+        onPointerEnter={hovered}
+        onClick={place ? open : undefined}
+        title={place ? WORDS.whyDark : undefined}
+        data-result={resultPlace}
+        data-shows={shows}
+        data-out={out}
+      >
+        {children}
+      </div>
+    </Guarded>
+  );
+}
+
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
   const dimmers = useTopic('dimmers');
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: false });
+  const houseTopic = useTopic('house');
+  const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: false, part: '' });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
@@ -473,7 +561,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     return () => ro.disconnect();
   }, [key.join(',')]);
   const colors = useColors(useMemo(() => [...rows.map((r) => r.picture), ...result.flatMap((r) => (r.picture ? [r.picture] : []))], [rows, result]));
-  const colorOfRow = new Map(rows.map((r) => [r.key, colorsOf(colors, r.picture)]));
+  // A row's swatches at its look's own level (S22); the result row's at what each place puts out (S8).
+  const ownOf = (r: Row): RGB[] | null => {
+    const c = r.color ? parseLed(r.color) : null;
+    return c ? [onScreen(c)] : null;
+  };
+  const fullOfRow = new Map(rows.map((r) => [r.key, ownOf(r) ?? colorsOf(colors, r.picture)]));
+  // A look whose own color uses the white LED says so on its cells, by the W (S46).
+  const whiteOf = new Set(rows.filter((r) => { const c = r.color ? parseLed(r.color) : null; return c !== null && usesWhite(c); }).map((r) => r.key));
+  const colorOfRow = new Map(rows.map((r) => [r.key, dimRGB(fullOfRow.get(r.key) ?? [WARM], swatchLevel(r.percent / 100))]));
+  const percentOf = new Map(rows.map((r) => [r.key, r.percent / 100]));
+  const outOf = (ci: number, row: string | null) => (row === null ? 1 : (percentOf.get(row) ?? 1) * (cols[ci] ? outputOf(cols[ci] as Col, dimmers) : 1));
+  const anyDark = result.some((c, ci) => c.mark !== 'empty' && c.mark !== 'hatched' && outOf(ci, c.row) <= 0);
+  const keyShown: KeyMark[] = anyDark ? [...key, 'dimmed'] : key;
 
   // Where each column and zone starts in the columns' window, its width, and where each zone starts.
   const lefts = useMemo(() => {
@@ -503,7 +603,11 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!f || !win) return;
     const p = pillCounts(lefts, COL, at.current, at.current + win.clientWidth);
     const below = b ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : false;
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below ? e : { ...p, below }));
+    // The columns wholly in the window: a name only partly in it is not shown (S12).
+    const from = at.current;
+    const to = at.current + win.clientWidth;
+    const part = lefts.flatMap((l, i) => (l + COL > from + 0.5 && l < to - 0.5 && (l < from - 0.5 || l + COL > to + 0.5) ? [i] : [])).join(',');
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.part === part ? e : { ...p, below, part }));
   }, [lefts]);
   const scrollTo = useCallback(
     (x: number) => {
@@ -524,9 +628,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     const f = frame.current;
     if (!f) return;
-    const ro = new ResizeObserver(() => scrollTo(at.current));
+    const ro = new ResizeObserver(() => {
+      scrollTo(at.current);
+      const k = brought.current;
+      if (k && body.current) bringRef.current(k.key);
+    });
     ro.observe(f);
     if (body.current?.firstElementChild) ro.observe(body.current.firstElementChild);
+    if (body.current) ro.observe(body.current); // the rows' window grows as the studio settles: the brought row stays
     // A window scrolled by the browser itself (a wheel, a trackpad, a scrollbar) takes the others with it.
     const scrolled = (e: Event) => {
       const w = e.target as HTMLElement;
@@ -563,9 +672,15 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       const l = lefts[ci];
       if (!win || l === undefined) return;
       if (l < at.current) scrollTo(l - 8);
-      else if (l + COL > at.current + win.clientWidth) scrollTo(l + COL - win.clientWidth + 8);
+      else if (l + COL > at.current + win.clientWidth) {
+        // Scrolled on from the start, the window gives the pill at its left its room: count it now, or the column
+        // comes in and goes out again under the narrower window.
+        const f = frame.current;
+        const room = edges.before === 0 && f ? parseFloat(getComputedStyle(f).getPropertyValue('--pill-room')) || 0 : 0;
+        scrollTo(l + COL - (win.clientWidth - room) + 8);
+      }
     },
-    [lefts, scrollTo],
+    [lefts, scrollTo, edges.before],
   );
   const firstPlaceCol = placeCols[0];
   useEffect(() => {
@@ -626,15 +741,70 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // A chosen row is scrolled into view, and a row being tried on: once,
   // when it becomes the one, and within the rows only (the page and the
   // studio never move for it).
-  const target = chosen ?? rows.find((r) => r.section === 'try' || r.edit)?.key ?? null;
-  useEffect(() => {
+  // A row that starts waiting is the newest one (S5: everything Put on sends is in view, in the list beside it and here),
+  // so a second look tried on with the first, or the command bar's look beside an edit, comes into view too; and its
+  // bar comes into the columns' window when none of it shows there.
+  // A waiting row is new while its place is: the command bar's one slot keeps its key as the reading moves on.
+  const waitingKeys = rows.filter((r) => r.section === 'try' || r.edit).map((r) => `${r.key}\u0000${r.place}`);
+  const seenWaiting = useRef<readonly string[]>([]);
+  const newest = waitingKeys.filter((k) => !seenWaiting.current.includes(k)).at(-1)?.split('\u0000')[0] ?? null;
+  const [lastNew, setLastNew] = useState<{ key: string; n: number } | null>(null);
+  useLayoutEffect(() => {
+    seenWaiting.current = waitingKeys;
+    if (newest !== null) setLastNew((was) => ({ key: newest, n: (was?.n ?? 0) + 1 }));
+  });
+  // The row last brought in, kept at the top while the rows change size under it (a row's why arrives with the house,
+  // the studio settles); let go with its choice.
+  const brought = useRef<{ key: string; at: number } | null>(null);
+  const [tail, setTail] = useState(0);
+  const tailRef = useRef(0);
+  const bringRef = useRef<(target: string | null) => void>(() => {});
+  const bring = (target: string | null) => {
     const b = body.current;
     const row = target ? b?.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(target)}"]`) : null;
     if (!b || !row) return;
+    // Brought in whole, so no row is left cut under the place names (S33).
     const top = row.offsetTop - b.offsetTop;
-    if (top < b.scrollTop) b.scrollTop = top;
-    else if (top + row.offsetHeight > b.scrollTop + b.clientHeight) b.scrollTop = Math.min(top, top + row.offsetHeight - b.clientHeight);
-  }, [target]);
+    // Only when it is not wholly in view: a row already in view stays where it is, and so do the rows around it (S19:
+    // staging an edit scrolled the other looks out of sight). Brought in, it comes only as far as it must.
+    const seen = top >= b.scrollTop - 1 && top + row.offsetHeight <= b.scrollTop + b.clientHeight + 1;
+    if (!seen) {
+      // Only as far as needed (FX2 review 1, S-F3): above the view, its top to the top; below it, its bottom to the
+      // bottom, then on to the next row's top, so no row is left cut under the names (S33) and the rows that were in
+      // view stay as many as can.
+      let to = top;
+      if (top > b.scrollTop) {
+        to = top + row.offsetHeight - b.clientHeight;
+        const lines = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].map((l) => l.offsetTop - b.offsetTop);
+        to = Math.min(top, lines.find((t) => t >= to - 1) ?? top);
+      }
+      // Near the end the rows cannot scroll that far: they take the room they need under the last row (the chosen
+      // place's band goes on through it), so no row above is left cut under the names.
+      const max = b.scrollHeight - tailRef.current - b.clientHeight;
+      const need = Math.max(0, to - max);
+      tailRef.current = need;
+      setTail(need);
+      (b.firstElementChild as HTMLElement | null)?.style.setProperty('--tail', `${need}px`); // this frame; the state keeps it
+      b.scrollTop = to;
+    }
+    brought.current = target ? { key: target, at: b.scrollTop } : null;
+    const r = rows.find((x) => x.key === target);
+    const win = frame.current?.querySelector<HTMLElement>('[data-win]');
+    if (!r || !win) return;
+    const on = r.cells.flatMap((c, ci) => (c.mark !== 'empty' && c.mark !== 'gap' ? [ci] : []));
+    const shows = on.some((ci) => {
+      const l = lefts[ci];
+      return l !== undefined && l + COL > at.current && l < at.current + win.clientWidth;
+    });
+    if (!shows && on[0] !== undefined) reveal(on[0]);
+  };
+  // Published at the commit, never written in a render (decision 34): the resize observer brings with this commit's rows.
+  useLayoutEffect(() => {
+    bringRef.current = bring;
+  });
+  // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
+  useEffect(() => bring(chosen), [chosen, rows.length > 0]);
+  useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
 
   // The columns' own grid, the same in every window: each column, with a little more room before each zone.
   const template = cols.map((c) => (c.first ? `${ZONE_GAP}px ${COL}px` : `${COL}px`)).join(' ');
@@ -645,11 +815,9 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   };
   const tops = rows.filter((r) => r.section === 'try');
   const title = trying ? WORDS.theStack : WORDS.onTheHouseCount(rows.filter((r) => r.section === 'house').length);
-  const line = trying
-    ? tops.length > 0
-      ? WORDS.willGoOnTop(tops.map((r) => r.name).join(', '))
-      : WORDS.willChange(rows.filter((r) => r.edit).map((r) => r.name).join(', '))
-    : WORDS.stackLine;
+  // With the keyboard on the place names, the heading's line says how to reach the rows (S54: the stack is one Tab stop).
+  const [onNames, setOnNames] = useState(false);
+  const line = onNames ? WORDS.namesKeys : trying ? tryLine(rows, WORDS.tryLine) : WORDS.stackLine;
   const hover = (ci: number | null) => onHot(ci, ci === null ? null : (cols[ci]?.place ?? null));
   const hoverRow = (r: Row | null) => {
     const on = r ? rows.find((x) => x.key === r.key) : null;
@@ -665,13 +833,13 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         <h2 id="stack-title" className={cx(text.cap, styles.heading)}>
           {title}
         </h2>
-        <p className={cx(text.m, styles.explain)} data-shrinks>
+        <p className={cx(text.m, styles.explain, onNames && styles.explainKeys)} data-shrinks data-names-keys={onNames || undefined} aria-live={onNames ? 'polite' : undefined}>
           {line}
         </p>
         <span className={styles.grow} data-grow />
-        {key.length > 0 && (
+        {keyShown.length > 0 && (
           <ul className={styles.key} aria-label={WORDS.stackKey} data-stack-key>
-            {key.map((k) => (
+            {keyShown.map((k) => (
               <li key={k} className={cx(text.m, styles.keyEntry)} data-key={k}>
                 <KeySwatch mark={k} />
                 {KEY_WORDS[k]}
@@ -679,7 +847,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
             ))}
           </ul>
         )}
-        {dimmersButton(WORDS.dimmersLevel(percent(dimmers?.house.level ?? 1)))}
+        {dimmersButton(dimmersSay(dimmers, percent))}
       </header>
       <div
         ref={frame}
@@ -700,7 +868,16 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           </div>
           <div className={styles.win} data-win data-stack-scroller>
             {/* The stack's one Tab stop: the zones' and places' names, in their order, the arrows along them (D3a). */}
-            <div className={cx(styles.cols, styles.head)} data-stack-names role="group" aria-label={WORDS.columnsOf}>
+            <div
+              className={cx(styles.cols, styles.head)}
+              data-stack-names
+              role="group"
+              aria-label={WORDS.columnsOf}
+              onFocus={() => setOnNames(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOnNames(false);
+              }}
+            >
               {zones.map((z) => (
                 <div key={z.id} className={cx(text.cap, styles.zone)} style={vars({ '--gc': `${gridCol(z.from)} / span ${z.span}` })}>
                   <button type="button" className={cx(text.cap, styles.zoneName, place === z.place && styles.chosenName)} tabIndex={stop === `z:${z.id}` ? 0 : -1} data-stop={z.from * 2} data-place={z.place} aria-current={place === z.place || undefined} onFocus={() => reveal(z.from)} onClick={() => onPlace(z.place)}>
@@ -709,7 +886,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 </div>
               ))}
               {cols.map((c, ci) => (
-                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} onPointerEnter={() => hover(ci)}>
+                <div key={c.key} className={cx(styles.colName, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-col={c.place} data-band={placeCols.includes(ci) ? ci : undefined} data-part={edges.part.split(',').includes(String(ci)) || undefined} onPointerEnter={() => hover(ci)}>
                   <button
                     type="button"
                     className={styles.nameButton}
@@ -741,7 +918,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           </div>
         </div>
         <div ref={body} className={styles.body} onScroll={measure} data-stack-rows>
-          <div className={styles.rows}>
+          <div className={styles.rows} style={vars({ '--tail': `${tail}px` })}>
             {rows.length === 0 && <p className={cx(text.b, styles.nothing)}>{WORDS.nothingOnStack}</p>}
             {rows.map((r) => {
               const head =
@@ -781,6 +958,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
+                          {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
+                          {(() => {
+                            const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
+                            const why = l ? whyLine(l, { notShowing: ROOT.notShowing, notWired: WORDS.rowNotWired, partDark: WORDS.rowPartDark }) : null;
+                            return why && l ? (
+                              <p className={cx(text.m, styles.rowWhy, why.tone === 'warn' && styles.rowWhyWarn)} data-row-why={r.key}>
+                                <span>{why.words}</span>{' '}
+                                <Link to={pathTo('why-look', { look: l.id })} className={cx(styles.whyLink)} aria-label={WORDS.whyOf(r.name)}>
+                                  {WORDS.why}
+                                </Link>
+                              </p>
+                            ) : null;
+                          })()}
                           {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>
@@ -801,6 +991,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 key={ci}
                                 className={cx(styles.slot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)}
                                 style={vars({ '--gc': String(gridCol(ci)) })}
+                                data-band={placeCols.includes(ci) ? ci : undefined}
                                 aria-hidden="true"
                                 onPointerEnter={() => hover(ci)}
                                 onClick={() => r.section === 'house' && onChoose(r)}
@@ -821,14 +1012,14 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                                 ) : removed ? (
                                   <span className={styles.takes} data-mark="takes" />
                                 ) : (
-                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} />
+                                  <CellPic cell={cell} colors={colors} tried={tried && cell.mark !== 'empty' && cell.mark !== 'gap'} sheer={r.sheer} white={whiteOf.has(r.key)} />
                                 )}
                               </div>
                             );
                           })}
                           {w && (
                             <Subject kind="edit" id={w.rowKey}>
-                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} />
+                              <Handles work={w} lockLine={lockLine} cols={cols} gridCol={gridCol} colAt={colAt} draw={drawDrag} reveal={reveal} tip={setTip} />
                             </Subject>
                           )}
                         </div>
@@ -839,6 +1030,19 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                 </RowTag>,
               ];
             })}
+            {/* The chosen place's band from the last row down to the result row, one unbroken band (S65). */}
+            <div className={cx(styles.line, styles.filler)} aria-hidden="true">
+              <div className={styles.names} />
+              <div className={styles.pill} />
+              <div className={styles.win} data-win>
+                <div className={styles.cols}>
+                  {placeCols.map((ci) => (
+                    <div key={ci} className={cx(styles.slot, styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} data-band={ci} />
+                  ))}
+                </div>
+              </div>
+              <div className={styles.pill} />
+            </div>
           </div>
         </div>
         <div className={cx(styles.line, styles.result)}>
@@ -848,11 +1052,28 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
           <div className={styles.pill} />
           <div className={styles.win} data-win aria-hidden="true">
             <div className={styles.cols}>
-              {result.map((cell, ci) => (
-                <div key={ci} className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band)} style={vars({ '--gc': String(gridCol(ci)) })} onPointerEnter={() => hover(ci)} data-result={cols[ci]?.place} data-shows={cell.row ?? ''}>
-                  <ResultPic cell={cell} colors={cell.row ? (colorOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM]} />
-                </div>
-              ))}
+              {result.map((cell, ci) => {
+                const out = outOf(ci, cell.row);
+                const full = cell.row ? (fullOfRow.get(cell.row) ?? colorsOf(colors, cell.picture)) : [WARM];
+                const dark = cell.mark === 'hatched' || (cell.mark !== 'empty' && out <= 0);
+                return (
+                  // Keyed by its place: another place there is another cell (S-F4, review 2 S1).
+                  <ResultCell
+                    key={cols[ci]?.place ?? `#${ci}`}
+                    place={dark ? (cols[ci]?.place ?? null) : null}
+                    onWhy={onWhy}
+                    className={cx(styles.resSlot, hot === ci && styles.hot, placeCols.includes(ci) && styles.band, dark && styles.resWhy)}
+                    gc={gridCol(ci)}
+                    band={placeCols.includes(ci) ? ci : undefined}
+                    onHover={() => hover(ci)}
+                    shows={cell.row ?? ''}
+                    out={Math.round(out * 100)}
+                    resultPlace={cols[ci]?.place}
+                  >
+                    <ResultPic cell={cell} colors={dimRGB(full, swatchLevel(out))} dark={out <= 0} />
+                  </ResultCell>
+                );
+              })}
             </div>
           </div>
           <div className={styles.pill} />

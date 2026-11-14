@@ -193,9 +193,18 @@ func calCommands() map[string]command {
 			return op.Out(a.(*CalOut).Works)
 		}),
 		"cal.dark": calCommand(at, func(op calibrate.Op, _ *run, _ any) (calibrate.State, error) { return op.Dark() }),
-		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
+		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, x *run, a any) (calibrate.State, error) {
 			c := a.(*CalRestore)
 			t := c.Target
+			if c.Out != "" && x.s != nil && (c.Expect == nil || c.Expect.Rev == 0) {
+				// A screen's "That light works after all" names the revision
+				// its screen showed (review 5, S1): the light's record found at
+				// its controller and index is the one it saw, never one made
+				// again since. The point and target forms, and the old API,
+				// are as they were.
+				return calibrate.State{}, &calibrate.Error{Status: calibrate.StatusInvalid,
+					Message: "a screen's That light works after all must name the session's revision its screen showed (expect.rev)"}
+			}
 			if c.Out != "" {
 				ctl, idx, ok := strings.Cut(c.Out, ":")
 				i, err := strconv.Atoi(idx)

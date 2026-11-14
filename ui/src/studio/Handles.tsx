@@ -55,6 +55,8 @@ import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
+import { useValueThings } from '../kit/members.ts';
+import { Icon } from '../kit/Icon.tsx';
 
 export interface HandlesProps {
   /** The house's overlay, over its canvas, and what the picture can be asked. */
@@ -71,6 +73,10 @@ export interface HandlesProps {
   speed: string | null;
   /** The site generation shown: a path solved in another is not drawn (review 4, S2). */
   gen: number;
+  /** Whether a roofline's path is drawn as its cue (the studio's); Travel paths draws the Travel view's picture in its place (W6b). */
+  cue?: boolean;
+  /** Whether the handle's words are written beside it (the studio's); Travel paths says them in its key and panel (W6b). */
+  labels?: boolean;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -90,18 +96,20 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen, cue = true, labels = true }: HandlesProps) {
   useMoves(stage);
+  // A try-on's travel: this screen's own (none); a look's on the house, by its name (review 2, B1).
+  const mappingThings = useValueThings('mapping');
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge. It goes with the lens, this render's
   // own (decision 34: a render writes nothing outside itself).
   const g = stage.geometry();
   if (!g) return null;
   const lights: Lights = { count: g.count, positions: g.positions, strip: g.strip };
-  const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight };
+  const lens: Sized = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto), w: el.clientWidth, h: el.clientHeight, back: () => stage.resetView() };
   return (
-    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
+    <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null} things={mappingThings}>
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} cue={cue} labels={labels} />}
     </SettingValue>
   );
 }
@@ -116,11 +124,13 @@ interface DrawnProps {
   disabled: string | null;
   speed: string | null;
   gen: number;
+  cue: boolean;
+  labels: boolean;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen, cue, labels }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -139,7 +149,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
       const start = model.start;
       return (
         <>
-          <RooflinePath def={h.value} lens={lens} gen={gen} />
+          {cue && <RooflinePath def={h.value} lens={lens} gen={gen} />}
           <Grip
             h={h}
             at={start?.at ?? null}
@@ -158,7 +168,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               return id ? withOrigin(h.value, id) : null;
             }}
           />
-          {start?.at && <Label at={start.at} lens={lens} words={label} />}
+          {start?.at && <Label show={labels} at={start.at} lens={lens} words={label} />}
         </>
       );
     }
@@ -182,7 +192,8 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               </marker>
             </defs>
             <polyline points={`${xy(tail)} ${xy(head)}`} className={styles.line} markerEnd="url(#travel-arrowhead)" data-arrow={model.upright ? 'upright' : 'ground'} />
-            <circle cx={tail.x} cy={tail.y} r={6} className={styles.tail} />
+            {/* No mark at the tail: it read as a second grip that turned nothing (S48). The turn grip is at the head; an
+                upright arrow has its switch. */}
           </svg>
           {model.upright ? (
             <Flip h={h} place={switchAt(a.tail, a.head, lens, lens, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
@@ -203,7 +214,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               }}
             />
           )}
-          <Label at={model.upright ? a.label : mid} lens={lens} words={said} />
+          <Label show={labels} at={model.upright ? a.label : mid} lens={lens} words={said} />
         </>
       );
     }
@@ -233,7 +244,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               return c ? withCenter(h.value, c) : null;
             }}
           />
-          {center?.at && <Label at={center.at} lens={lens} words={label} />}
+          {center?.at && <Label show={labels} at={center.at} lens={lens} words={label} />}
         </>
       );
     }
@@ -277,8 +288,8 @@ function pointWords(p: Point | null): string {
   return p.at ? WORDS.atPoint(p.at[0], p.at[1]) : WORDS.notPlaced;
 }
 
-/** A lens with the picture's size, as its render read it. */
-type Sized = Lens & { w: number; h: number };
+/** A lens with the picture's size, as its render read it, and what brings a handle off the picture back: the picture's own view again (S49). */
+type Sized = Lens & { w: number; h: number; back: () => void };
 
 /** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
 const EDGE = 20;
@@ -307,9 +318,9 @@ function placed(at: Vec | null, lens: Sized): { x: string; y: string; shown: boo
 /** How far below the picture's top a label's point must be: the label stands above it (18 px and its own height). */
 const LABEL_TOP = 64;
 
-function Label({ at, lens, words }: { at: Vec; lens: Sized; words: string }) {
+function Label({ show, at, lens, words }: { show: boolean; at: Vec; lens: Sized; words: string }) {
   const p = placed(at, lens);
-  if (!p.shown || parseFloat(p.y) < LABEL_TOP) return null;
+  if (!show || !p.shown || parseFloat(p.y) < LABEL_TOP) return null;
   return (
     <span className={cx(text.m, styles.label)} style={vars({ '--x': p.x, '--y': p.y })} data-handle-label>
       {words}
@@ -407,6 +418,29 @@ interface GripProps {
   keys: (e: KeyboardEvent) => Def | null;
 }
 
+/**
+ * OffPicture is a handle that is off the picture (FX2, S49: from a turned view a travel's pin could be off the screen
+ * with nothing pointing to it): a marker at the picture's edge, pointing toward it, which brings the picture's own
+ * view back, where the handle is in view.
+ */
+function OffPicture({ at, lens, label }: { at: Vec | null; lens: Sized; label: string }) {
+  const box = lens;
+  const s = at ? lens.project(at) : null;
+  if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(box.w) || !Number.isFinite(box.h)) return null;
+  // Behind the camera, a point projects mirrored: point the other way.
+  const dx = (s.visible ? 1 : -1) * (s.x - box.w / 2);
+  const dy = (s.visible ? 1 : -1) * (s.y - box.h / 2);
+  const k = Math.min(Math.abs((box.w / 2 - EDGE - 8) / (dx || 1e-9)), Math.abs((box.h / 2 - EDGE - 8) / (dy || 1e-9)));
+  const x = box.w / 2 + dx * Math.min(1, k);
+  const y = box.h / 2 + dy * Math.min(1, k);
+  const turn = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return (
+    <button type="button" className={cx(styles.off, text.m)} style={vars({ '--x': `${x.toFixed(1)}px`, '--y': `${y.toFixed(1)}px`, '--turn': `${turn.toFixed(0)}deg` })} aria-label={WORDS.offPicture(label)} title={WORDS.offPicture(label)} onClick={() => lens.back()} data-handle-off>
+      <Icon name="right" size={18} className={styles.offArrow} />
+    </button>
+  );
+}
+
 /** A grip: dragged by a pointer (claimed at its own pointer-down), stepped by its keys. */
 function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: GripProps) {
   const { isDisabled, claim, touched, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
@@ -433,7 +467,7 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
     },
   });
   const p = placed(at, lens);
-  if (!p.shown) return null;
+  if (!p.shown) return <OffPicture at={at} lens={lens} label={label} />;
   return (
     <Guarded guard={guard}>
     <div
@@ -462,7 +496,11 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
               complete(next);
             }
       }
-    />
+    >
+      {/* The turn grip says what it does (FX2 review 1, N2): a turning mark, so the head reads as the place to turn the
+          arrow from; the arm is its drawing, not a second grip. */}
+      {kind === 'turn' && <Icon name="retry" size={14} className={styles.turnMark} />}
+    </div>
     </Guarded>
   );
 }

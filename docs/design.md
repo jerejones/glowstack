@@ -2320,9 +2320,18 @@ pointer and a keyboard.
   opens on the right (Looks gives way): the sentence ("Put Quiet blue on
   Everything for until I take it off"), the brightness strip, then every
   setting, scrolling together; a setting that opens a list opens it in
-  the panel, with its own address. At its foot, always in view: on a
-  dark house the line saying it won't show and the raise, then Discard
-  and Put on. An edit to
+  the panel, with its own address. At its foot: on a dark house the line
+  saying it won't show and the raise, what Put on sends (every look
+  waiting, by name and place, a change of a look that is on said as a
+  change), then Discard and Put on, whose buttons are never cut. Put on
+  sends everything waiting, so all of it is seen first: where the panel
+  is too short for the whole list, Put on (its button, Enter, Ctrl Enter
+  or the command bar's Enter) first asks "Put all of this on the house?"
+  with the list, and only that question's Put on sends; where the list is
+  longer than the question, its Put on waits until the list has been
+  brought to its end. A time is
+  chosen from the presets or typed ("45 min", "until 11 pm"), used with
+  Enter or its button. An edit to
   a look that is on is tried on first and shows in its own row, in the
   cool color, with "This screen only · Enter puts it on the house · Esc
   drops it"; Put on applies it without changing its order. **Put on the
@@ -2335,7 +2344,7 @@ pointer and a keyboard.
   | The look travels | Its handle |
   |---|---|
   | Along the roofline | The path along its strips with an arrow on each piece long enough (34 px), the way the pattern moves, and each gap it crosses as a dashed bridge; a pin at its start, which, dragged, snaps to the nearest node. Arrow keys step it from node to node |
-  | Across the property | An arrow on the ground under the house, as long as the lights reach along it, the wave fronts it makes, a turn handle at its head and a label with its heading in degrees and its speed ("Heading 270° · 2 m/s"; the site names no north). Arrow keys turn it 5° (15° with Shift) |
+  | Across the property | An arrow on the ground under the house, as long as the lights reach along it, the wave fronts it makes, a turn handle at its head, marked with a turning arrow, and a label with its heading in degrees and its speed ("Heading 270° · 2 m/s"; the site names no north). Arrow keys turn it 5° (15° with Shift) |
   | Out from a point | A pin, with rings spreading from it; dragged, it snaps to a node within 14 px, else stays where it is let go at its own height. Arrow keys move it 0.5 m (2 m with Shift) the way they point on the screen |
   | Around the house | A pin at the middle, moved as a pin is, and a curved arrow round it, counter-clockwise from where its lap starts |
   | Along a drawn route | Its points, numbered in order (points at one place share one label that reads every step there; a closed route is drawn closed). A strip clicked on the house is added to its end, along itself from its nearer end; from the keyboard, Add a strip chooses one from a list, and Take the last strip off takes one back |
@@ -2802,6 +2811,26 @@ the others' strips down and draws a dotted line from it to where each of
 its strips' data comes in. A strip's card says what feeds it, its output,
 the controller's own light numbers (from 0) and where its data comes in
 in the strip's own numbers (from 1). Nothing in a view changes the lights.
+
+### The other views and Travel paths
+
+Travel shows how a path flows: each strip the path reaches colored by its
+distance along it, darker to lighter, with an arrow on each straight part
+that rises, the pin where it starts, and the distances at its start, end
+and joins; the panel lays the path out straight. Stretch shows where a
+pattern is stretched or squeezed, by color and by how far apart its
+marks are. Measured marks every corner, filled where it was measured.
+Places colors each strip by its zone, each zone with a mark of its own
+shape, and names each place once. Power colors each strip by the current
+its output draws, against one top that real figures can reach, and says
+the figures are worked out from what each light shows. Every figure is
+the engine's; the views draw them. On the phone each view is a list,
+rows inside rows, and switching views keeps the picture's camera.
+
+Travel paths lists the saved paths in the owner's order. Dragging a
+path's handle changes that screen only until Save or Discard; when a look
+uses the path Save asks first and names every look, and when one is on
+the house it says so: that save changes how its light moves at once.
 
 ### Places and Schedule
 

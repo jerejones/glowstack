@@ -20,14 +20,14 @@ function ctl(id: string, name: string, c: Partial<ControllerHealth>): Controller
 const awning = ctl('awning', 'Awning', {
   state: 'not_answering', answers: false, since: at(4), last_answered: at(4), light_unknown: true, can_mark: true,
   strips: [0, 1], working: 2, lights: 3357, board: '0.15.0-fake', host: '192.0.2.109',
-  last: { at: at(4), fps: 20, power: { known: true, drawn_ma: 2500, max_ma: 3000, held: false, outputs: [] } },
+  last: { at: at(4), fps: 20, power: { known: true, drawn_ma: 2500, max_ma: 3000, held: false, outputs: [], strips: [] } },
 });
 const porch = ctl('porch', 'Porch', {
   strips: [2], working: 1, lights: 2040,
-  power: { known: true, drawn_ma: 11000, max_ma: 11000, held: true, outputs: [{ output: 1, drawn_ma: 5500, max_ma: 5500, held: true }, { output: 2, drawn_ma: 5500, max_ma: 8000, held: false }] },
-  frames: { fps: 20, max: 40, dropped: 3 },
+  power: { known: true, drawn_ma: 11000, max_ma: 11000, held: true, outputs: [{ output: 1, drawn_ma: 5500, max_ma: 5500, held: true, full_ma: 0 }, { output: 2, drawn_ma: 5500, max_ma: 8000, held: false, full_ma: 0 }], strips: [] },
+  frames: { fps: 20, max: 40, dropped: 3, late: 5, late_hour: 2 },
 });
-const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [] }, frames: { fps: 20, max: 30, dropped: 0 } });
+const shedHigh = ctl('shed-high', 'Shed high', { state: 'idle', strips: [], power: { known: true, drawn_ma: 0, max_ma: 12500, held: false, outputs: [], strips: [] }, frames: { fps: 20, max: 30, dropped: 0, late: 0, late_hour: 0 } });
 const hoops = ctl('hoops', 'Hoops', { state: 'powered_off', why: 'no_working_strip', answers: false, light_unknown: true, strips: [3], working: 0, notes: ['not_sent'] });
 const tower = ctl('tower-top', 'Tower top', { state: 'powered_off', why: 'expected', answers: false, light_unknown: true, expected: true, can_mark: true, strips: [4], working: 1 });
 
@@ -51,7 +51,7 @@ const strip = (id: string, name: string, condition: string) => ({ id, name, cond
 const SITE = {
   strips: [strip('awning-front', 'Awning front', 'working'), strip('awning-side', 'Awning side', 'working'), strip('porch-rail', 'Porch rail', 'working'),
     strip('hoop-1', 'Hoop 1', 'not_wired'), strip('tower-ring', 'Tower ring', 'working')],
-  controllers: [{ id: 'awning', outputs: [{ output: 1, start: 0, count: 2000 }, { output: 2, start: 2000, count: 1357 }] }],
+  controllers: [{ id: 'awning', outputs: [{ output: 1, start: 0, count: 2000 }, { output: 2, start: 2000, count: 1357 }], strips: [] }],
 } as unknown as Site;
 
 test('figures as a person reads them', () => {
@@ -148,9 +148,10 @@ test('each detail: rows, order, figure, key, last row', () => {
   assert.deepEqual(f.rows.map((r) => [r.id, r.value?.text]), [['porch', '20 a second'], ['shed-high', '20 a second']]);
   assert.deepEqual(f.rows[0]!.lines.map((l) => [l.label, l.value]), [
     ['The most it takes', '40 frames a second'],
-    ['Late frames this hour', 'Not measured for one controller'],
+    ['Late frames, about the last hour', '2'],
+    ['Late means', 'Glowstack was still sending a frame to it when the next was ready. Counted as it sends, not by the controller, over the last 60 whole minutes (fewer since a start) and the minute under way.'],
     ['Replaced by a newer one before sending', '3 since Glowstack started'],
-  ], 'review 1, S5: the asked figure is said not measured, never stood in for');
+  ], 'WP16: the sender counts late frames by controller; review 1, S5 stands for anything not measured');
 
   const p = detail('power', HEALTH, SITE, NOW);
   assert.deepEqual(p.rows.map((r) => r.id), ['porch', 'shed-high'], 'held back first, then by amps');
@@ -169,7 +170,7 @@ test('the row a detail opens on: the address names it, else the only row, else n
 });
 
 test('the wire may send null for an empty list: solid makes every list present', () => {
-  const h = solid({ needs: null, controllers: [{ ...hoops, notes: null, problems: null, strips: null, power: { known: true, drawn_ma: 0, max_ma: 0, held: false, outputs: null } }], unassigned: { strips: null, lights: 0 }, strips: null, frames: { ...HEALTH.frames, hour: null } });
+  const h = solid({ needs: null, controllers: [{ ...hoops, notes: null, problems: null, strips: null, power: { known: true, drawn_ma: 0, max_ma: 0, held: false, outputs: null, strips: null } }], unassigned: { strips: null, lights: 0 }, strips: null, frames: { ...HEALTH.frames, hour: null } });
   assert.deepEqual([h.needs, h.controllers[0]!.notes, h.controllers[0]!.strips, h.controllers[0]!.power!.outputs, h.unassigned.strips, h.strips, h.frames.hour], [[], [], [], [], [], [], []]);
 });
 

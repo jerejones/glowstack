@@ -25,7 +25,7 @@ const every = (fn: (k: Key, w: Where, c: Context, a: Action) => void) => {
 };
 
 /** The actions that change the lights. */
-const HOUSE: readonly Action[] = ['putOn', 'undo', 'nudge'];
+const HOUSE: readonly Action[] = ['putOn', 'undo', 'redo', 'nudge'];
 
 test('no empty cell: every key has a stated result from every place the keyboard can be', () => {
   // The table's own rows and columns, not only the ones this test names: a row added without every key fails here.
@@ -36,7 +36,7 @@ test('no empty cell: every key has a stated result from every place the keyboard
     for (const k of KEYS) assert.ok(row[k] !== undefined, `${k} on ${w} has no stated result`);
     assert.deepEqual(Object.keys(row).sort(), [...KEYS].sort(), `the row ${w} has exactly the table's keys`);
   }
-  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep', 'nudge'];
+  const ACTIONS: readonly Action[] = ['native', 'putOn', 'notNow', 'undo', 'redo', 'discard', 'closeSub', 'unchoose', 'holdStart', 'holdEnd', 'openBar', 'closeBar', 'walk', 'turn', 'choose', 'widen', 'endWalk', 'stackArrow', 'takeOff', 'rowMenu', 'keep', 'nudge'];
   every((k, w, c, a) => assert.ok(ACTIONS.includes(a), `${k} on ${w} with ${JSON.stringify(c)} gives ${String(a)}`));
 });
 
@@ -73,6 +73,7 @@ test('rule 3: a key changes the house only as the warm button would, and only wh
       assert.ok(k === 'Enter' || k === 'CtrlEnter', `${k} put on`);
     }
     if (a === 'undo') assert.equal(k, 'CtrlZ');
+    if (a === 'redo') assert.equal(k, 'Redo');
   });
   // Ctrl Enter does nothing when nothing is waiting.
   for (const w of WHERES) assert.equal(keyFor('CtrlEnter', w, { waiting: false, canPutOn: false, sub: false, chosen: false, holding: false, pending: false, walking: false, place: false }), 'native');
@@ -340,6 +341,17 @@ test('W2b: the house in a view changes nothing; arrows walk, Enter keeps the str
   }
   assert.equal(whereOf({ tag: 'canvas', house: true, view: true }), 'view');
   assert.equal(whereOf({ tag: 'canvas', house: true }), 'house');
+});
+
+// Redo (decision 33): the design's keys name none, so the platform's two (Ctrl Shift Z, Ctrl Y), wherever Ctrl Z is
+// the house's Undo, and the field's or the browser's wherever Ctrl Z is (a field, the bar, a menu, a view); the show
+// editor has no redo, and the house's is not on its screen.
+test("Redo is wherever Undo is, and the field's where Ctrl Z is", () => {
+  every((_k, w, c) => {
+    const undo = keyFor('CtrlZ', w, c);
+    assert.equal(keyFor('Redo', w, c), undo === 'undo' ? 'redo' : 'native', `Redo on ${w}`);
+  });
+  everyShow((_k, w, c) => assert.equal(showKeyFor('Redo', w, c), 'native', `the editor's Redo on ${w}`));
 });
 
 // W8: the house on Calibrate's page at a desk. While Calibrate lights (walking), the arrows move the mark one light;

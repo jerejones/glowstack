@@ -45,7 +45,7 @@ const SAY = {
   steps: 'The light path, from the look to the house',
 };
 
-function Step({ step, at, first }: { step: WhyStep; at: number; first: number }) {
+function Step({ step, at, first, body }: { step: WhyStep; at: number; first: number; body: string | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last step says what came of the others; only a step the light stops at is amber.
@@ -95,17 +95,17 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
           )}
           {step.status === 'not_applicable' && <span className={cx(text.m, styles.na)}>{SAY.notApplicable}</span>}
         </div>
-        {step.text && <p className={cx(text.b, styles.text)}>{step.text}</p>}
+        {step.text && <p className={cx(body, styles.text)}>{step.text}</p>}
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
               <Button tone="warn" size="md" icon="dimmer" changesLights busy={busy} error={error} onPress={raise}>
                 {fix.text}
               </Button>
-              {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}
+              {fix.also && <p className={cx(body, styles.also)}>{fix.also}</p>}
             </div>
           ) : (
-            <p className={cx(text.b, styles.text)}>{fix.text}</p>
+            <p className={cx(body, styles.text)}>{fix.text}</p>
           ))}
       </div>
     </li>
@@ -113,14 +113,14 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
 }
 
 /** WhyPath is the six steps of one answer, the warm line flowing to its break (why.ts's flowTo). */
-export function WhyPath({ why }: { why: Why }) {
+export function WhyPath({ why, dense = false }: { why: Why; /** At a desk, in a panel: the panels' body size (S59). */ dense?: boolean }) {
   const steps = why.steps ?? [];
   // The light flows down the path only on a measured answer.
   const flow = flowTo(why, steps.length);
   return (
     <ol className={cx(styles.path)} aria-label={SAY.steps} data-first={why.first} data-shows={why.shows}>
       {steps.map((s, i) => (
-        <Step key={s.step} step={s} at={i} first={flow} />
+        <Step key={s.step} step={s} at={i} first={flow} body={dense ? text.m : text.b} />
       ))}
     </ol>
   );

@@ -46,6 +46,7 @@ import { lights as lightsWords, spokenSpeed, type Unit } from './units.ts';
 import type { Demo } from './control.tsx';
 import type { Setting } from './setting.ts';
 import { Specimen } from '../styles/Specimen.tsx';
+import { HandleKinds } from './KitHandles.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Fed, heard, Section, States } from './KitParts.tsx';
 import { ColorKinds, BandKinds, OtherKinds, SeeThroughKinds, GeneratedSettings } from './KitSettings.tsx';
@@ -151,7 +152,38 @@ function Buttons() {
         </p>
       </div>
       <Waiting />
+      <HeldThenAble />
     </Section>
+  );
+}
+
+/**
+ * HeldThenAble is a button held (disabled, its reason said) until another
+ * button lets it act: a press on it while held does nothing, and the first
+ * fresh press once it can act counts, once (FX2 review 3, R3-B2: a pointer
+ * down on a disabled button left React Aria's press marked as pressed, and
+ * the first press after it was able did nothing). A press held across the
+ * moment it becomes able does nothing either.
+ */
+function HeldThenAble() {
+  const [able, setAble] = useState(false);
+  const [n, setN] = useState(0);
+  return (
+    <div className={s.example} data-held-then-able>
+      <h3 className={s.name}>A button held until something else is done</h3>
+      <p className={text.m}>Held, a press does nothing. Once it can act, its first press counts.</p>
+      <ButtonRow>
+        <Button size="md" disabled={able ? null : 'Something else comes first'} onPress={heard(() => setN((x) => x + 1))}>
+          Count it
+        </Button>
+        <Button tone="quiet" size="md" onPress={() => setAble((a) => !a)}>
+          {able ? 'Hold it again' : 'Let it act'}
+        </Button>
+      </ButtonRow>
+      <p className={text.m} aria-live="polite" data-held-count={n}>
+        {n === 0 ? 'Not counted yet.' : `Counted ${n === 1 ? 'once' : `${n} times`}.`}
+      </p>
+    </div>
   );
 }
 
@@ -584,6 +616,8 @@ function Notes() {
 
 function Overlays() {
   const [did, setDid] = useState<string | null>(null);
+  // Every action the menu ran, in order, for kit.test.mjs (K2f: once per key, never on the key and its click).
+  const [ran, setRan] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   return (
     <Section id="kit-overlays" title="Menus, tips, asking first, a task screen’s top" intro="A menu says what it is on, then its actions; an action that cannot be done says why on its second line. A tip is shown on pointer-over and on keyboard focus, and is never the only place a thing is said.">
@@ -596,7 +630,10 @@ function Overlays() {
             { id: 'top', label: 'Move to the top', icon: 'layers', says: 'It goes on top of everything' },
             { id: 'off', label: 'Take off', icon: 'x', disabled: 'Nothing is on here' },
           ]}
-          onAction={heard((id) => setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.'))}
+          onAction={heard((id) => {
+            setDid(id === 'save' ? 'Chose “Save as a look”.' : 'Chose “Move to the top”.');
+            setRan((r) => [...r, id]);
+          })}
         />
         <Tip tip="Lanterns drifting past the far cart gate">
           <Button tone="quiet" size="sm">
@@ -607,7 +644,7 @@ function Overlays() {
           Restore original
         </Button>
       </div>
-      <p className={text.m} aria-live="polite">
+      <p className={text.m} aria-live="polite" data-menu-ran={ran.join(' ')}>
         {did ?? 'Open the menu with the button, or Enter on it; the arrows move and Escape closes it.'}
       </p>
       <ConfirmDialog
@@ -906,6 +943,7 @@ function Kit() {
       <Sheets />
       <Cards />
       <Icons />
+      <HandleKinds />
       <Specimen />
       <SubjectKinds />
       <CalibrateKinds />

@@ -14,9 +14,10 @@ import type { Cursor, StripProgress } from '../../api/types.gen.ts';
 import { answers, padLimits, type PadLimits, type Session } from './cal.ts';
 import { AnswerButton, Pad, ProgressPill, StripHead, TileButton } from './Parts.tsx';
 
-/** A made-up corner, for the kit only. */
+/** A made-up corner, for the kit only: the mark on light 140 (its side, 0, is the cursor it names; review 5, S5). */
 const SESSION = {
   lighting: true,
+  side: 0,
   target: { kind: 'anchor', run: 'kit-strip', node: 'kit-corner' },
   cursors: [{ light: 140, dead: false }],
   strip: { name: 'Shed eave', corners: [{ node: 'kit-corner', number: 2, light: 140, index: 139, source: 'measured' }] },
@@ -42,7 +43,7 @@ export function CalibrateKinds() {
   const way = answers(SESSION);
   const works = answers({ ...SESSION, cursors: [{ light: 140, dead: true }] } as unknown as Session)[1]!;
   return (
-    <Section id="kit-calibrate" title="Calibrate" intro="The parts of the tool that lights the house on purpose, at the phone's sizes: every button 56 px or more. The pad's numerals are the second named type exception. A pad button is disabled only at its stop, with the reason under the pad.">
+    <Section id="kit-calibrate" title="Calibrate" intro="The parts of the tool that lights the house on purpose, at the phone's sizes: every button 56 px or more. The pad's numerals are the second named type exception. A pad button is disabled only at its stop, with the reason under the pad. Each part shows the states that apply to it: the progress button and a strip's row only open something, so they have no loading, error or disabled state; an answer and a tile send, so they do.">
       <States
         name="The pad"
         sub="Hold to repeat; one light, or ten"
@@ -67,6 +68,7 @@ export function CalibrateKinds() {
           { state: 'hover', children: <AnswerButton a={way[2]!} shell="phone" demo="hover" /> },
           { state: 'focus', children: <AnswerButton a={way[1]!} shell="phone" demo="focus" /> },
           { state: 'loading', note: 'Its answer on its way', children: <AnswerButton a={way[0]!} shell="phone" busy /> },
+          { state: 'loading', note: 'Its answer: not done', children: <AnswerButton a={way[0]!} shell="phone" error="Calibrate moved on before this press arrived; nothing was done." /> },
           { state: 'disabled', children: <AnswerButton a={way[0]!} shell="phone" disabled="Lost touch with Glowstack" /> },
         ]}
       />
@@ -82,6 +84,7 @@ export function CalibrateKinds() {
           { state: 'hover', children: <TileButton title="Corner 2" sub="Light 140" outlined={false} shell="phone" demo="hover" /> },
           { state: 'focus', children: <TileButton title="Corner 2" sub="Light 140" outlined={false} shell="phone" demo="focus" /> },
           { state: 'loading', note: 'While Calibrate lights: the ruler on its way there', children: <TileButton title="Corner 2" sub="Light 140" outlined={false} shell="phone" busy /> },
+          { state: 'loading', note: 'The ruler not moved there', children: <TileButton title="Corner 2" sub="Light 140" outlined={false} shell="phone" error="Lost touch with Glowstack, so the ruler didn't move." /> },
         ]}
       />
       <States

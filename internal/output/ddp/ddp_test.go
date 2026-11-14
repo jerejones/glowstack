@@ -358,3 +358,50 @@ func TestUnreachableDoesNotBlock(t *testing.T) {
 		t.Error("Send did not report the error")
 	}
 }
+
+// TestLateFrames (WP16): a frame still being sent when the next is ready
+// reached its controller late, and is counted so, by controller. The
+// sender is held after it took the first frame and before it sends it
+// (Sink.Sending); the second frame is handed over meanwhile. The second
+// goes out with nothing behind it, so it is not late.
+func TestLateFrames(t *testing.T) {
+	ctx := t.Context()
+	d, addr := fake(t, ctx, fakewled.Config{Name: "slow", Pixels: 10})
+	_, other := fake(t, ctx, fakewled.Config{Name: "quick", Pixels: 10})
+	s := ddp.New([]ddp.Target{{ID: "slow", Addr: addr}, {ID: "quick", Addr: other}}, ddp.Options{})
+	t.Cleanup(func() { _ = s.Close() })
+	held, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f := func(id string) {
+		if id != "slow" {
+			return
+		}
+		once.Do(func() {
+			close(held)
+			<-release
+		})
+	}
+	s.Sending.Store(&f)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	first, second := solid("slow", 10, 1), solid("slow", 10, 2)
+	sendAll(t, s, []output.Frame{first})
+	<-held
+	quick := solid("quick", 10, 3)
+	sendAll(t, s, []output.Frame{second, quick})
+	close(release)
+	waitFor(t, d, second.Data)
+	s.Close() // every frame counted once its sender has finished
+	st := s.Stats()
+	if st[0].Frames != 2 || st[0].Late != 1 || st[0].Coalesced != 0 {
+		t.Errorf("slow: want 2 sent, 1 late, none coalesced, got %+v", st[0])
+	}
+	if st[1].Late != 0 {
+		t.Errorf("quick: nothing behind its frame, want none late, got %+v", st[1])
+	}
+}

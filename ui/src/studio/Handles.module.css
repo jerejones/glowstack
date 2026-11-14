@@ -61,11 +61,6 @@
   stroke-dasharray: 5 5;
 }
 
-.tail {
-  fill: var(--bg);
-  stroke: var(--screen);
-  stroke-width: 2;
-}
 
 .ring {
   fill: none;
@@ -123,35 +118,47 @@
   background: var(--screen);
 }
 
+/* The turn grip's mark is its turning arrow (N2), not a ring. */
 .turn::after {
-  inset: 8px;
-  background: transparent;
-  border: 2px solid var(--screen);
+  content: none;
 }
 
-.grip:hover {
+.turnMark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--screen);
+  pointer-events: none;
+}
+
+.grip:hover,
+.grip[data-demo='hover'] {
   background: var(--screen-hover);
 }
 
 .grip:active,
+.grip[data-demo='pressed'],
 .grip[data-dragging] {
   background: var(--screen-press);
   cursor: grabbing;
 }
 
 /* Focus is the warm ring, 3 px out (standing difference 9), on the grip's own circle. */
-.grip:focus-visible {
+.grip:focus-visible,
+.grip[data-demo='focus'] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
 
 .grip[aria-disabled='true'],
+.grip[data-demo='disabled'],
 .grip:disabled {
   border-color: var(--line2);
   cursor: default;
 }
 
 .grip[aria-disabled='true']::after,
+.grip[data-demo='disabled']::after,
 .grip:disabled::after {
   background: var(--line2);
 }
@@ -179,4 +186,34 @@
   color: var(--screen);
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* A handle off the picture (S49): a marker at the edge, pointing to it; pressed, the picture's own view comes back. */
+.off {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--screen);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--screen);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.offArrow {
+  transform: rotate(var(--turn));
+}
+
+.off:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }

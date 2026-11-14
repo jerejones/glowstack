@@ -423,6 +423,7 @@ export const BUILT_URLS: Record<string, string> = {
   'src/api/site.ts': 'fetches apiURL(base(), …) only',
   'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
   'src/studio/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
+  'src/workshop/views/usePathView.ts': "fetches apiURL(pageAPIBase(document), 'views/travel?…') only: a path's figures for the Travel and Stretch views and Travel paths (WP16)",
   'src/workshop/DeskSchedule.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/night?date=…') only: another day's page",
   'src/workshop/TimedPanel.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/check') only: what Save is told before it saves",
   'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
@@ -452,6 +453,7 @@ export const KIT_TIMERS: Record<string, string> = {
   'src/kit/Settings.tsx:ms': "the page's clock handed to createPressRepeat: the delays are pressRepeat.ts's, checked there",
   'src/kit/Overlays.tsx:armAfter': "a question's confirm waits this long before it can be pressed (WP6, Eyes up): time to read it and a stray touch's end, not motion drawn",
   'src/kit/press.ts:ms': "a press's own timer (a held stepper's hold and repeats), on the clock it is given: the delays are pressRepeat.ts's, checked there, not motion drawn",
+  'src/kit/setting.ts:GIVEN_MS': "how long a completed step's value is shown while the server's has not moved (FX2, S50): about a command's deadline, a fallback for a step refused or lost, not motion drawn",
 };
 
 /** The one file that asks for reduced motion (styles/motion.ts): what reads it follows it as it changes. */
@@ -465,6 +467,9 @@ export const MOTION_FILE = 'src/styles/motion.ts';
  * once per width, and changes the text size and reduced motion in place).
  */
 export const LAYOUT_READS: Record<string, string> = {
+  'src/workshop/views/parts.tsx': "a place name's width is measured in the root's font size each time the names are placed, which is every render of the view's overlay (each camera move and resize the renderer reports, and each health or calibration update), so it follows the text size (WP16)",
+  'src/workshop/views/DeskViews.tsx': "a view's overlay reads its picture's canvas size when it is drawn, and it is drawn again at every move the renderer reports (HouseStage's overlay, which a ResizeObserver on the canvas drives): where the place names go (WP16)",
+  'src/workshop/paths/TravelPaths.tsx': "the path's overlay reads its picture's canvas size when it is drawn, again at every move the renderer reports (HouseStage's overlay, driven by a ResizeObserver on the canvas) (WP16)",
   'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
   'src/app/HouseCanvas.tsx': 'it reads the canvas at the pointerdown it handles, to put a tap or a hold in the canvas\'s own pixels',
   'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',

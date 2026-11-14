@@ -103,7 +103,7 @@ export function kitSend<T>(h: KitHandlers<T>) {
 /** Fed holds a /kit demo control's setting for it (useSetting), as a render prop: value is the page's own. */
 export function Fed<T>({ value, children, ...h }: KitHandlers<T> & { value: T; children: (s: HeldSetting<T>) => ReactNode }): ReactNode {
   return (
-    <SettingValue server={value} send={kitSend(h)}>
+    <SettingValue server={value} send={kitSend(h)} things={[]}>
       {children}
     </SettingValue>
   );

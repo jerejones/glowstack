@@ -8,7 +8,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/jerejones/glowstack/internal/calibrate"
 	"github.com/jerejones/glowstack/internal/clock"
+	"github.com/jerejones/glowstack/internal/config"
 )
 
 // A Start pressed on an idle view that is no longer the session's is
@@ -582,4 +586,71 @@ func TestAWaitingSendingGivesUpAlone(t *testing.T) {
 	if again := r.send("cal.stop", q, nil); !bytes.Equal(again.raw, one.raw) {
 		t.Errorf("the id sent again: %s, want the first's reply %s", again.raw, one.raw)
 	}
+}
+
+// A screen's "That light works after all" (cal.restore {out}) must name a
+// nonzero revision (WP17 review 5, S1, the reviewer's schedules): with none,
+// or 0, it is refused bad_request and the file is as it was. Named, it is
+// refused "changed" on a view another screen has passed (the light
+// restored and recorded out again, a Stop, the lease running out), and
+// nothing changes; on the view shown now it restores the light. A request
+// with no screen (the old API's form) is as it was.
+func TestAScreensWorksAfterAllNamesARevision(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"recorded-again", "stopped", "lease"} {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		r := newRig(t, rigOptions{quiet: true, live: true, clock: clk})
+		a, b := r.screen("Phone"), r.screen("Desk")
+		a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+		cur := r.cal().State().Cursors[0]
+		key := fmt.Sprintf("%s:%d", cur.Controller, cur.Index)
+		a.do("cal.out", "", nil).must(t)
+		shown := r.cal().State().Rev
+		switch event {
+		case "recorded-again":
+			b.do("cal.restore", "", map[string]any{"out": key, "expect": map[string]any{"rev": shown}}).must(t)
+			b.do("cal.aim", "", map[string]any{"target": eaveMid}).must(t)
+			b.do("cal.set", "", map[string]any{"light": cur.Light}).must(t)
+			b.do("cal.out", "", nil).must(t)
+		case "stopped":
+			b.do("cal.stop", "", nil).must(t)
+		case "lease":
+			clk.Advance(calibrate.Lease + time.Second)
+			if err := r.cal().Keep(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file := filepath.Join(r.a.Config.DataDir, config.AnchorsFileName)
+		before, _ := os.ReadFile(file)
+		step := r.cal().State().UndoStep
+		same := func(what string) {
+			t.Helper()
+			after, _ := os.ReadFile(file)
+			if !bytes.Equal(before, after) || r.cal().State().UndoStep != step {
+				t.Errorf("%s, %s: the file or the session's step changed", event, what)
+			}
+		}
+		for _, expect := range []any{nil, map[string]any{}, map[string]any{"rev": 0}} {
+			got := a.do("cal.restore", "", map[string]any{"out": key, "expect": expect})
+			if got.err.Code != "bad_request" {
+				t.Errorf("%s, expect %v: %d %+v, want bad_request", event, expect, got.status, got.err)
+			}
+			same(fmt.Sprintf("expect %v", expect))
+		}
+		if got := a.do("cal.restore", "", map[string]any{"out": key, "expect": map[string]any{"rev": shown}}); got.err.Code != "changed" {
+			t.Errorf("%s, the old view's revision: %d %+v, want changed", event, got.status, got.err)
+		}
+		same("the old view's revision")
+		a.do("cal.restore", "", map[string]any{"out": key, "expect": map[string]any{"rev": r.cal().State().Rev}}).must(t)
+		if r.cal().State().Lighting && event != "recorded-again" {
+			t.Errorf("%s: That light works after all lit the session", event)
+		}
+	}
+	// With no screen: the old form, no revision, restores as before.
+	r := newRig(t, rigOptions{quiet: true, live: true})
+	a := r.screen("Phone")
+	a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+	cur := r.cal().State().Cursors[0]
+	a.do("cal.out", "", nil).must(t)
+	r.send("cal.restore", CommandRequest{}, map[string]any{"out": fmt.Sprintf("%s:%d", cur.Controller, cur.Index)}).must(t)
 }

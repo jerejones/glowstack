@@ -34,7 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
-import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceAlso, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowRedo, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
+import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceAlso, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowRedo, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Redo, Undo, TravelDiscard, TravelDraft } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
 /**
@@ -57,6 +57,8 @@ export interface CommandArgs {
   'dimmer.raise': DimmerRaise;
   /** step: the reply's undo_step the screen showed at the press (decision 19). */
   undo: Undo;
+  /** step: the reply's redo_step the screen showed at the press (decision 33). */
+  redo: Redo;
   'conflict.settle': ConflictSettle;
   'tryon.start': TryOnLookSet;
   'tryon.add': TryOnLookSet;
@@ -77,6 +79,8 @@ export interface CommandArgs {
   'travel.restore': TravelID;
   'travel.duplicate': TravelDuplicate;
   'travel.move': TravelMove;
+  'travel.draft': TravelDraft;
+  'travel.discard': TravelDiscard;
   /** A note for Glowstack that a controller is expected to be off: it switches nothing and sends nothing (E5.5). */
   'controller.mark_off': ControllerMarkOff;
   /** The places overlay (E7, W6a): a name, an order, a group. They change no light. */
@@ -159,6 +163,67 @@ export interface Sent {
 export interface Pressed {
   id: string;
   fire(): Sent;
+}
+
+// The answers of presses, by id, for one who did not fire them (kit/setting.ts, S50): a completed change shows its
+// value until its own command is answered. Whoever makes a press through a sender (a queue that fires it later, a
+// wrapper that keeps its id) does not hand its Pressed back; so a caller collects the ids pressed while it sends, and
+// asks for the answer of one. Nothing here sends anything, or fires a press early.
+
+/** The ids pressed while collectPresses' fn runs, or null when no one is collecting. */
+let collecting: string[] | null = null;
+/** The outcome of each press fired and not yet answered, and who waits for one not yet fired. */
+const firedOutcomes = new Map<string, Promise<Outcome>>();
+const waitingFor = new Map<string, Set<(out: Promise<Outcome>) => void>>();
+
+/** collectPresses runs fn and gives the ids of the presses it made, in order. */
+export function collectPresses(fn: () => void): string[] {
+  const was = collecting;
+  const ids: string[] = [];
+  collecting = ids;
+  try {
+    fn();
+  } finally {
+    collecting = was;
+  }
+  return ids;
+}
+
+/**
+ * answerOf is the outcome of the press with this id once it is fired (at once, if it has been), and a way to stop
+ * waiting: a press replaced in its queue before it fired never fires, and whoever waits for it lets go (cancel).
+ */
+export function answerOf(id: string): { outcome: Promise<Outcome>; cancel: () => void } {
+  const fired = firedOutcomes.get(id);
+  if (fired) return { outcome: fired, cancel: () => {} };
+  let mine: ((out: Promise<Outcome>) => void) | null = null;
+  const outcome = new Promise<Outcome>((resolve) => {
+    mine = (out) => resolve(out);
+  });
+  const set = waitingFor.get(id) ?? new Set();
+  set.add(mine!);
+  waitingFor.set(id, set);
+  return {
+    outcome,
+    cancel: () => {
+      set.delete(mine!);
+      if (set.size === 0 && waitingFor.get(id) === set) waitingFor.delete(id);
+    },
+  };
+}
+
+/** pressedNow tells the collector of a press made. */
+function pressedNow(id: string): void {
+  collecting?.push(id);
+}
+
+/** firedNow records a press fired, for answerOf, until it is answered. */
+function firedNow(id: string, outcome: Promise<Outcome>): void {
+  firedOutcomes.set(id, outcome);
+  void outcome.then(() => firedOutcomes.delete(id));
+  const set = waitingFor.get(id);
+  waitingFor.delete(id);
+  for (const fn of set ?? []) fn(outcome);
 }
 
 /** What a screen open across a restart was left with, to say (WORDS.restarted…). */
@@ -312,8 +377,15 @@ export function createCommands(o: CommandsOptions): Commands {
     if (boot === null && at.boot) boot = at.boot;
     let sent: Sent | null = null;
     // An id sent before a restart is never sent again.
+    pressedNow(id);
     if (dead.has(id) || (boot !== null && at.boot !== boot)) {
-      return { id, fire: () => (sent ??= { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) }) };
+      return {
+        id,
+        fire: () => {
+          if (!sent) firedNow(id, (sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) }).outcome);
+          return sent;
+        },
+      };
     }
     const body = fresh && JSON.stringify({
       ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh, seq: seqNow, id,
@@ -325,13 +397,14 @@ export function createCommands(o: CommandsOptions): Commands {
       fire() {
         // Pressed before a restart and fired after (a drag's held value):
         // nothing more comes of it.
-        if (!sent && (dead.has(id) || (boot !== null && at.boot !== boot))) {
+        if (sent) return sent;
+        if (dead.has(id) || (boot !== null && at.boot !== boot)) {
           sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) };
-        }
-        if (!sent) {
+        } else {
           if (body) sentIDs.add(id);
           sent = { id, outcome: body ? post(name, id, body, pressed) : Promise.resolve(NOT_SENT) };
         }
+        firedNow(id, sent.outcome);
         return sent;
       },
     };

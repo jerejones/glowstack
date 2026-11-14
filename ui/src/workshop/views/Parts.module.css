@@ -1,0 +1,657 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The five views beside Wiring (d-view-travel, d-view-stretch,
+ * d-view-measured, d-view-places, d-view-power, p-view-list): the key's
+ * marks, what is written over the house, and each view's panel. Every
+ * color of an answer is a --v-* token; color never carries an answer
+ * alone (a shape, a spacing, a word or a figure goes with it). */
+
+/* ---- the key ---- */
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--t2);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.mark {
+  flex: none;
+  display: inline-block;
+}
+
+.ramp {
+  width: 72px;
+  height: 8px;
+  border-radius: var(--radius-4);
+  background: linear-gradient(90deg, var(--v-seq-1), var(--v-seq-2), var(--v-seq-3)); /* not text: the scale's colors */
+}
+
+.line {
+  flex: none;
+  display: inline-block;
+  width: 22px;
+  height: 3px;
+  background: var(--ink, var(--v-seq-2)); /* not text: a strip that has an answer */
+}
+
+.hair {
+  width: 22px;
+  height: 1px;
+  background: var(--v-none); /* not text: a hairline, no answer */
+}
+
+.dash {
+  width: 22px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--blueprint) 0 5px, transparent 5px 9px); /* not text: not wired yet */
+}
+
+.arrow {
+  width: 18px;
+  height: 10px;
+  background: var(--t1); /* not text: the way a pattern travels */
+  clip-path: polygon(0 35%, 60% 35%, 60% 0, 100% 50%, 60% 100%, 60% 65%, 0 65%);
+}
+
+.pin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--t1); /* not text: the pin's ring */
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 7px var(--t1);
+}
+
+.gap {
+  width: 22px;
+  height: 0;
+  border-top: 2px dotted var(--t1); /* not text: a gap crossed in step */
+}
+
+.join {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--t1); /* not text: two strips joined */
+  transform: rotate(45deg);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--v-seq-2); /* not text: a measured corner */
+}
+
+.ring {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--t2); /* not text: an estimated corner */
+}
+
+.pillKey {
+  width: 34px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--t1); /* not text: a figure's pill */
+  background: var(--bg);
+}
+
+.boltKey {
+  color: var(--warn);
+}
+
+.zoneKey {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.zoneMark {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--ink); /* not text: a zone's mark, its color in its shape */
+}
+
+.zoneMark[data-shape='circle'] {
+  border-radius: 50%;
+}
+
+.zoneMark[data-shape='diamond'] {
+  transform: rotate(45deg) scale(0.85);
+}
+
+.zoneMark[data-shape='triangle'] {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.bolt {
+  display: inline-flex;
+  color: var(--warn);
+}
+
+/* ---- over the house ---- */
+.marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.marks .arrow {
+  fill: none;
+  stroke: var(--t1);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gapBow {
+  fill: none;
+  stroke: var(--t1);
+  stroke-width: 1.5;
+  stroke-dasharray: 1.5 4;
+  stroke-linecap: round;
+}
+
+.marks .join {
+  fill: var(--bg);
+  stroke: var(--t1);
+  stroke-width: 1.5;
+}
+
+.lapLine {
+  stroke: var(--t1);
+  stroke-width: 1;
+}
+
+.pinRing {
+  fill: var(--bg);
+  stroke: var(--t1);
+  stroke-width: 2;
+}
+
+.pinDot {
+  fill: var(--t1);
+}
+
+.cornerDot {
+  fill: var(--v-seq-2);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.cornerRing {
+  fill: var(--bg);
+  stroke: var(--t2);
+  stroke-width: 1.5;
+}
+
+.outStart {
+  fill: var(--t1);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.nameLine {
+  stroke: var(--t2);
+  stroke-width: 1;
+}
+
+.pill,
+.namePill {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  width: auto;
+  height: auto;
+  padding: var(--space-2) var(--space-10);
+  border: 1px solid var(--line2); /* not text: the pill's edge */
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pill {
+  transform: translate(-50%, -50%);
+}
+
+/* A place's name: its words' measured width in em (so it follows the text size), and what the pill adds. */
+.namePill {
+  box-sizing: border-box;
+  width: calc(var(--words) + 40px);
+}
+
+.pill[data-behind] {
+  color: var(--t2);
+}
+
+/* ---- the panels ---- */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+.panelTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+  margin: 0;
+  color: var(--t2);
+}
+
+.panelSays {
+  color: var(--t2);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.empty,
+.loading,
+.foot {
+  margin: 0;
+  color: var(--t2);
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+}
+
+.num {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  color: var(--t1);
+  white-space: nowrap;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line2); /* not text: the card's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  min-width: 0;
+}
+
+.sub {
+  margin: 0;
+  color: var(--t2);
+}
+
+/* Travel: the path laid straight */
+.laid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.axis,
+.lsRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) minmax(110px, auto) minmax(110px, auto);
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.axis {
+  color: var(--t2);
+}
+
+.ticks {
+  position: relative;
+  height: 1.4em;
+}
+
+.ticks span {
+  position: absolute;
+  left: var(--at);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.lsRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lsRow {
+  min-height: 24px;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-8);
+}
+
+.lsName {
+  overflow-wrap: anywhere;
+  color: var(--t1);
+}
+
+.track {
+  position: relative;
+  height: 10px;
+}
+
+.bar {
+  position: absolute;
+  left: var(--from);
+  right: calc(100% - var(--to));
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: var(--radius-pill);
+  /* The scale's colors at the bar's two ends. */
+  background: linear-gradient(90deg, var(--c1), var(--c2)); /* not text: a strip's span along the path */
+}
+
+.lsValue {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--t1);
+}
+
+.lsRuns {
+  color: var(--t2);
+}
+
+.lsPlace {
+  color: var(--t1);
+}
+
+/* A place's strips, under it. */
+.lsInner .lsName {
+  padding-left: var(--space-16);
+}
+
+/* Stretch */
+.cards3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-12);
+}
+
+.stack {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.stack span {
+  flex: none;
+  width: var(--share);
+  background: var(--v-ev); /* not text: the share of the path in a step */
+}
+
+.stack span[data-step='0'],
+.stack span[data-step='1'] {
+  background: var(--v-sq); /* not text: squeezed */
+}
+
+.stack span[data-step='3'],
+.stack span[data-step='4'] {
+  background: var(--v-st); /* not text: stretched */
+}
+
+.stepRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepRows li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  color: var(--t2);
+}
+
+.pair {
+  display: inline-flex;
+  gap: var(--space-6);
+}
+
+/* A step's marks: the spacing says how much, the color which way. */
+.dots,
+.dashes {
+  flex: none;
+  display: inline-block;
+  width: 32px;
+  height: 3px;
+  --c: var(--v-ev);
+  --gap: 6px;
+}
+
+.dots {
+  background: radial-gradient(circle, var(--c) 1.4px, transparent 1.6px) 0 50% / var(--gap) 3px repeat-x; /* not text: a wired strip's marks */
+}
+
+.dashes {
+  background: linear-gradient(90deg, var(--c) 60%, transparent 60%) 0 0 / calc(var(--gap) * 1.6) 2px repeat-x; /* not text: a strip not wired yet */
+}
+
+[data-step='0'] {
+  --c: var(--v-sq);
+  --gap: 3px;
+}
+
+[data-step='1'] {
+  --c: var(--v-sq);
+  --gap: 5px;
+}
+
+[data-step='2'] {
+  --c: var(--v-ev);
+  --gap: 8px;
+}
+
+[data-step='3'] {
+  --c: var(--v-st);
+  --gap: 12px;
+}
+
+[data-step='4'] {
+  --c: var(--v-st);
+  --gap: 19px;
+}
+
+/* Measured */
+.pipGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-4) var(--space-24);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pipGrid li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--t1);
+}
+
+.pipGrid li > span:first-child {
+  flex: 0 1 140px;
+  overflow-wrap: anywhere;
+}
+
+.pips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pips i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--t2);
+}
+
+.pips i[data-measured] {
+  background: var(--v-seq-2); /* not text: a measured corner */
+  box-shadow: none;
+}
+
+/* Places */
+.zoneCards,
+.powerCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zoneName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+/* Power */
+.powerCards {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.powerAxis {
+  position: relative;
+  height: 1.4em;
+  margin-left: calc(28px + 40% + var(--space-8));
+  margin-right: 70px;
+  color: var(--t2);
+}
+
+.powerAxis span {
+  position: absolute;
+  left: var(--at);
+  transform: translateX(-50%);
+}
+
+.outRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outRows li {
+  display: grid;
+  grid-template-columns: auto 40% minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--t1);
+}
+
+.outNum {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6em;
+  height: 1.6em;
+  background: var(--s1);
+  border: 1.5px solid var(--t2); /* not text: the output's number's ring */
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+
+.outStrips {
+  overflow-wrap: anywhere;
+}
+
+.outTrack {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+}
+
+.outBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--share);
+  border-radius: var(--radius-pill);
+  background: var(--v-seq-2); /* not text: an output's current on the shared axis */
+}
+
+/* A read of a path's figures that failed: why, then Try again (review 1, S7). */
+.readFailed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+/* A strip's name in a list that points at it on the house, and keeps it (review 1, S4). */
+.pointName {
+  display: inline-flex;
+  align-items: center;
+  /* A target of 24 px or more, the text its own size (review 2, R2-S2). */
+  min-height: 24px;
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  /* The list's own type: its family, size, weight and line, never the shorthand (it resets the tabular numbers). */
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pointName[aria-pressed='true'] {
+  text-decoration: underline;
+}
+
+/* "None of this path shows from the back": over the picture, at its top (review 1, S8). */
+.noneShows {
+  position: absolute;
+  top: var(--space-8);
+  left: var(--space-8);
+  right: var(--space-8);
+  margin: 0;
+  color: var(--t2);
+}

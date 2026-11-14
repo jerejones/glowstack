@@ -151,23 +151,49 @@
   margin: 0;
 }
 
-.chips {
+/* The six views as a row of chips that scrolls sideways, the chosen one in view (p-view-list). */
+/* Room around the chips for the focus ring, which the row's sideways scroll would otherwise clip. */
+.chipRow {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-8);
-  padding: 0 var(--space-16);
+  padding: var(--space-8) var(--space-16);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
   min-height: var(--hit-phone);
   padding: 0 var(--space-16);
   border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.chip[data-hovered] {
+  background: var(--s3);
+}
+
+/* Chosen is a fill with a check (standing difference 9). */
+.chip[aria-current] {
   background: var(--t1);
   color: var(--on-chosen);
-  font-weight: var(--weight-semibold);
+}
+
+.chip[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.pathRow {
+  margin: 0 var(--space-16);
+  border: 1px solid var(--line2); /* not text: the path row's edge */
+  border-radius: var(--radius-16);
 }
 
 .question {
@@ -345,5 +371,12 @@
 .none {
   margin: 0;
   padding: var(--space-8) var(--space-16);
+  color: var(--t2);
+}
+
+/* The phone's words under a view's total: what its figures are (Power; review 1, M5). */
+.note {
+  margin: 0;
+  padding: var(--space-4) var(--space-16) 0;
   color: var(--t2);
 }

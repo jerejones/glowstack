@@ -112,3 +112,14 @@
   background: var(--dis-chosen-fill);
   color: var(--dis-chosen-text);
 }
+
+/* Four choices never leave one alone on a second row (FX2, S57): where four do not fit on one row, two and two. */
+.four {
+  container-type: inline-size;
+}
+
+@container (max-width: 380px) {
+  .four .seg {
+    flex: 1 1 40%;
+  }
+}

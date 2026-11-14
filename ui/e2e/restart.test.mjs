@@ -122,7 +122,7 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     await live(page);
     await page.getByRole('button', { name: /^Porch/ }).waitFor();
     await reach(page, () => page.getByRole('button', { name: /^Put on (the house|\(practice\))$/ }).click({ timeout: 2_000 }), tonight);
-    const undo = page.getByRole('button', { name: /^Undo: Take Warm white off Porch/ });
+    const undo = page.getByRole('button', { name: /^Undo: Warm white put on/ });
     await undo.waitFor();
 
     // Try another on, leave it for Tonight: the cool bar keeps it, and brings it back.

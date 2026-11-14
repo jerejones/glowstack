@@ -18,6 +18,8 @@ test('review 1, S3: what the panel has open is its address, both ways', () => {
     ['look/busy-01/setting?name=see-through', { kind: 'setting', key: 'see-through', band: null }],
     ['look/busy-01/setting?name=colors&band=2', { kind: 'setting', key: 'colors', band: 2 }],
     ['look/busy-01/place', { kind: 'place' }],
+    // S6, S18: a look's time is its own address, opening its time in its own panel.
+    ['look/busy-01/time', { kind: 'time' }],
     ['try', null],
     ['try?setting=palette', { kind: 'setting', key: 'palette', band: null }],
     ['try/place', { kind: 'place' }],
@@ -30,8 +32,11 @@ test('review 1, S3: what the panel has open is its address, both ways', () => {
     assert.ok(base, path);
     assert.equal(pathOfSub(sub, base), path, `${path} round trip`);
   }
-  // A chosen row's time has no address: an edit keeps its own lifetime.
-  assert.equal(pathOfSub({ kind: 'time' }, { kind: 'look', look: 'x' }), null);
+  // S10: the phone's addresses of a try-on's settings open the panel's own: a named setting, or its top.
+  assert.deepEqual(subOf(at('try/setting?name=palette')), { kind: 'setting', key: 'palette', band: null });
+  assert.deepEqual(baseOf(at('try/setting?name=palette')), { kind: 'try' });
+  assert.equal(subOf(at('try/more')), null);
+  assert.deepEqual(baseOf(at('try/more')), { kind: 'try' });
   // Elsewhere the panel's subs have no address; a band that is not one is none.
   assert.equal(baseOf(at('looks')), null);
   assert.deepEqual(subOf(at('look/x/setting?name=colors&band=-1')), { kind: 'setting', key: 'colors', band: null });

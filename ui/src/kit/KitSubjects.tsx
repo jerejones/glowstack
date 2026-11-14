@@ -23,6 +23,7 @@ import { led } from './ledColor.ts';
 import { Subject, useSubject } from './subject.ts';
 import { SettingValue } from './useSetting.ts';
 import { WholeList } from './WholeList.tsx';
+import { Menu } from './Overlays.tsx';
 import type { Attribution } from './members.ts';
 import type { Touch } from '../api/types.gen.ts';
 
@@ -112,7 +113,7 @@ function BandsHarness() {
   return (
     <div data-k2-bands>
       <WholeList setting="bands" things={BANDS} from={kitAttribution}>
-        <SettingValue server={bands} send={(v: Band[], phase) => sender.set({ bands: v }, phase)}>
+        <SettingValue server={bands} things={[]} send={(v: Band[], phase) => sender.set({ bands: v }, phase)}>
           {(h) => <Bands bands={h.value} perMeter={60} setting={h} initialOpen={0} changesLights />}
         </SettingValue>
       </WholeList>
@@ -176,6 +177,41 @@ function AbandonedRender() {
   );
 }
 
+/**
+ * K2f: a kit Menu chosen by the keys, for kit.test.mjs. Each action it runs is recorded (window.__k2fRan);
+ * window.__k2fOff(true) makes it unavailable while it is open, and window.__k2fRemount() draws it again, a new
+ * instance, under a held key.
+ */
+function MenuKeys() {
+  const [off, setOff] = useState(false);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const w = window as unknown as { __k2fOff?: (v: boolean) => void; __k2fRemount?: () => void };
+    w.__k2fOff = setOff;
+    w.__k2fRemount = () => setN((x) => x + 1);
+    return () => {
+      delete w.__k2fOff;
+      delete w.__k2fRemount;
+    };
+  }, []);
+  const ran = (id: string) => ((window as unknown as { __k2fRan?: string[] }).__k2fRan ??= []).push(id);
+  return (
+    <div data-k2f-menu>
+      <Menu
+        key={n}
+        label="Keys for the lantern"
+        actions={[
+          { id: 'one', label: 'First action' },
+          { id: 'two', label: 'Second action' },
+          { id: 'never', label: 'Not now', disabled: 'It cannot be done here' },
+        ]}
+        disabled={off ? 'Unavailable for now' : null}
+        onAction={ran}
+      />
+    </div>
+  );
+}
+
 export function SubjectKinds() {
   const [which, setWhich] = useState('a');
   return (
@@ -190,6 +226,7 @@ export function SubjectKinds() {
       </div>
       <BandsHarness />
       <AbandonedRender />
+      <MenuKeys />
     </Section>
   );
 }

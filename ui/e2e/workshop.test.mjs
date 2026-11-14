@@ -32,10 +32,13 @@ import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
+import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
+import { parseGeometry } from '../src/house/geometry.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -347,6 +350,387 @@ describe('the Workshop', { concurrency: 1 }, () => {
       glowctl('rm', 'e2e-hearth');
     }
   });
+  // WP16: the other five views and Travel paths, one rendered read for each rule their unit tests hold
+  // (views/path.test.ts, views/views.test.ts, paths/paths.test.ts) and for what only a browser decides (the camera
+  // kept across views, the names' gaps as drawn, a tag's size as drawn). Three page loads: a desk, a phone, a desk.
+  test('WP16: each view answers its question with its key, a chip keeps the camera, the phone lists it; Travel paths asks first and names the looks', { skip }, async () => {
+    // Every read is bounded and names its route (review 1, S5).
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
+    // The desk: Travel's key says the scale in the path's words, from the server's figures (path.ts, scaleWords).
+    const desk = await open(DESK, 'workshop/views/travel?path=fence-walk');
+    try {
+      const { page, errors } = desk;
+      const pv = await get('views/travel?path=fence-walk');
+      const key = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
+      await within(page, "Travel's key, once the path's figures are in", key.waitFor());
+      assert.equal(await key.innerText(), scaleWords(pv));
+      // The arrows are placed by the picture's projection: read once the house is drawn.
+      await within(page, 'the house drawn', page.waitForFunction(() => window.glowstack.house()?.state === 'drawn'));
+      await within(page, 'an arrow on the path, once the house is drawn', page.locator('[data-path-arrow]').first().waitFor());
+      // A strip's name in the list points at it as the house does, and a press keeps it (review 1, S4); a place's
+      // strips past eight open on demand.
+      const named = page.locator('[data-point-strip]').first();
+      if (!(await named.count())) await page.locator('[aria-label="The path, laid straight"] [aria-expanded="false"]').first().click();
+      const sid = await named.getAttribute('data-point-strip');
+      // Every name that points, and every disclosure, is 24 px or more to press (review 2, R2-S2).
+      for (const h of await page.locator('[aria-label="The path, laid straight"] button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) assert.ok(h >= 24, `a list control ${h} px tall`);
+      await named.hover();
+      await within(page, "the pointed strip's card", page.locator(`[data-card="${sid}"]`).waitFor());
+      await named.click();
+      assert.equal(await named.getAttribute('aria-pressed'), 'true');
+      await named.click();
+      // Switching views keeps the camera: the back house turned by the keyboard, then the Stretch chip; a point of
+      // the house projects where it did (the same picture, not a new one at its starting camera).
+      await page.locator('[data-side="back"] canvas').focus();
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Control+ArrowRight');
+      const at = () => page.evaluate(() => window.glowstack.house().project([[0, 0, 0], [10, 5, 2]]).map((p) => [Math.round(p.x), Math.round(p.y)]));
+      const turned = await at();
+      await page.locator('[data-view-chip="stretch"]').click();
+      await within(page, "Stretch's address", page.waitForURL(/workshop\/views\/stretch\?path=fence-walk$/));
+      await within(page, "Stretch's key", page.locator('main ul[aria-label="Key"] li[data-key="pair"]').waitFor());
+      assert.deepEqual(await at(), turned, 'the camera kept across the chip');
+      // Places: the names on the front house keep LABEL_GAP from one another, as drawn (places.ts, placeLabels).
+      await page.locator('[data-view-chip="places"]').click();
+      await within(page, 'the place names on the front house', page.locator('[data-side="front"] [data-place-name]').first().waitFor());
+      const boxes = await page.locator('[data-side="front"] [data-place-name]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.placeName, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+      for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+        const apart = a.x + a.w + LABEL_GAP <= b.x + 0.5 || b.x + b.w + LABEL_GAP <= a.x + 0.5 || a.y + a.h + LABEL_GAP <= b.y + 0.5 || b.y + b.h + LABEL_GAP <= a.y + 0.5;
+        assert.ok(apart, `${a.id} and ${b.id} keep ${LABEL_GAP} px: ${JSON.stringify([a, b])}`);
+      }
+      // And each line keeps LABEL_GAP from every other line and every name but its own, as drawn (review 1, S3).
+      const lines = await page.locator('[data-side="front"] [data-place-line]').evaluateAll((els) => els.map((e) => {
+        const o = e.ownerSVGElement.getBoundingClientRect();
+        const n = (k) => Number(e.getAttribute(k));
+        return { id: e.dataset.placeLine, x1: o.x + n('x1'), y1: o.y + n('y1'), x2: o.x + n('x2'), y2: o.y + n('y2') };
+      }));
+      for (const l of lines) {
+        for (const b of boxes) if (b.id !== l.id) assert.ok(boxGap(l, b) >= LABEL_GAP - 0.5, `${l.id}'s line and ${b.id}'s name: ${JSON.stringify([l, b])}`);
+        for (const m of lines) if (m !== l) assert.ok(segGap(l, m) >= LABEL_GAP - 0.5, `${l.id}'s and ${m.id}'s lines`);
+      }
+      // Power: its scale's top is the largest of each output's least limit (power.ts, powerTop): on this site the
+      // west fence's outputs 3 and 4, 6.5 A, under their controller's 20 A and their full draw.
+      await page.locator('[data-view-chip="power"]').click();
+      const scale = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
+      await within(page, "Power's key, once health is in", scale.waitFor());
+      assert.equal(await scale.innerText(), 'Current on the output that feeds it, from 0 A (darker) to 6.5 A (lighter)');
+      // The names that point on Places and Power are 24 px or more to press (review 2, R2-S2).
+      const tall = async (where) => {
+        const hs = await page.locator(`${where} [data-point-strip]`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+        assert.ok(hs.length > 0 && hs.every((h) => h >= 24), `${where}: ${hs.join(', ')} px`);
+      };
+      await tall('[aria-label="Power by controller"]');
+      await page.locator('[data-view-chip="places"]').click();
+      await within(page, "Places' panel", page.locator('[aria-label="Places by zone"]').waitFor());
+      await tall('[aria-label="Places by zone"]');
+      await page.locator('[data-view-chip="power"]').click();
+      await within(page, "Power's key again", scale.waitFor());
+      assert.equal(await page.evaluate(() => window.glowstack.frames()), null, 'a view asks for no frames');
+      // A read of a path's figures that fails says so, with Try again, which reads it again (review 1, S7).
+      const failing = (r) => r.abort();
+      await page.route(/\/api\/ui\/v1\/views\/travel\?/, failing);
+      await goto(page, `${gs.url}/v2/workshop/views/travel?path=around-the-tower`);
+      const failed = page.locator('[aria-label="The path, laid straight"] [data-read-failed]');
+      await within(page, 'the failed read, said', failed.waitFor());
+      await page.unroute(/\/api\/ui\/v1\/views\/travel\?/, failing);
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await within(page, "Travel's key, once read again", key.waitFor());
+      assert.equal(await failed.count(), 0, 'the answer clears the failure');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+    // The phone: Travel's list, a strip across the lap's start as two ranges (W5a, S10), in the server's figures.
+    const phone = await open(PHONE, 'workshop/views/travel?path=around-the-tower');
+    try {
+      const { page, errors } = phone;
+      const pv = await get('views/travel?path=around-the-tower');
+      const two = pv.strips.find((s) => s.ranges.length === 2);
+      const id = (await get('site')).strips[two.strip].id;
+      const row = page.locator(`[data-strip="${id}"] button`).first();
+      await within(page, 'the row of a strip across the lap\'s start', row.waitFor());
+      assert.match(await row.innerText(), new RegExp(rangeWords(two.ranges).replace(/[.]/g, '\\.')));
+      // A tap on the row puts the halo on that strip alone, and its card leads with where it is on the path.
+      await row.click();
+      assert.match(await page.locator(`[data-strip="${id}"]`).innerText(), /On the path\n/);
+      // S2: Power keeps a row for a controller with no figures (awning, stopped from the start), with why.
+      await page.locator('[data-view-chip="power"]').click();
+      await within(page, "awning's row on the phone's Power", page.locator('[data-row="awning"]', { hasText: 'Not answering, and no figures from before' }).waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+    // Travel paths: a move is this screen's (the tag, as drawn at least 13 px, W6b R6); Save asks first and names
+    // every look that uses the path, warm while one is on the house; Discard ends the move. Nothing is saved.
+    const glowctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { encoding: 'utf8' });
+    glowctl('push', '--id', 'e2e-sweep', 'porch-rail', 'hearth-glow', 'mapping=yard-sweep', 'fade_in=0');
+    const paths = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = paths;
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(page, "the path's handle", grip.waitFor());
+      await grip.focus();
+      await page.keyboard.press('ArrowRight');
+      const tag = page.locator('[data-path="yard-sweep"] [data-tag="moved"]');
+      await within(page, 'the row tagged as moved', tag.waitFor());
+      assert.ok(parseFloat(await tag.evaluate((e) => getComputedStyle(e).fontSize)) >= 13, 'the tag is 13 px or more');
+      await within(page, 'the moved chip', page.locator('[data-moved-chip]').waitFor());
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      await within(page, 'Save, once the move is answered', page.waitForFunction(() => {
+        const b = [...document.querySelectorAll('[data-question] button')].find((x) => x.textContent === 'Save');
+        return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+      }));
+      await save.click();
+      const q = page.locator('[data-question="save"]');
+      await within(page, "Save's question", q.waitFor());
+      const on = (await page.evaluate(() => window.glowstack.travelsOn())).filter((x) => x.travels.includes('yard-sweep'));
+      assert.ok(on.length > 0, 'a look on the house travels along Yard sweep (the busy site)');
+      const words = await q.innerText();
+      for (const l of on) assert.ok(words.includes(l.name), `the question names ${l.name}`);
+      assert.match(words, /on the house now, and will change at once/);
+      assert.equal(await q.getByRole('button', { name: 'Save, and change the house' }).count(), 1);
+      await q.getByRole('button', { name: 'Discard' }).click();
+      await within(page, 'the move thrown away', tag.waitFor({ state: 'detached' }));
+      assert.ok(sent.includes('travel.draft') && sent.includes('travel.discard') && !sent.includes('travel.save'), `sent ${sent.join(', ')}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await paths.ctx.close();
+      glowctl('rm', 'e2e-sweep');
+    }
+  });
+
+  // Review 1, M3 and M4: the two schedules in which a move was lost. M3: Save as a new path pressed while this screen's
+  // moves are unanswered waits for them, as Save does, and keeps the last; M4: a path deleted on another screen while
+  // this screen has moved it, its handle held, is said to be deleted (no other path stands in under its address, no
+  // handle), and the move stays, to Save as a new path.
+  test('review 1, M3 and M4: Save as a new path waits for the moves; a path deleted elsewhere keeps this screen\'s move', { skip }, async () => {
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
+    const a = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    const b = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = a;
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(page, "the path's handle", grip.waitFor());
+      // M3: two moves, the first's answer held; Save as a new path's button is held until both are answered.
+      const newButton = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+      const heldThen = await paused(page, async () => {
+        const first = await commandAnswer(page, 'travel.draft', { hold: true });
+        await grip.focus();
+        await page.keyboard.press('ArrowRight');
+        await within(page, 'the first move sent, its answer held', first.arrived);
+        await page.keyboard.press('ArrowRight');
+        await page.getByRole('button', { name: 'Save as a new path', exact: true }).click();
+        await within(page, "Save as a new path's name", newButton.waitFor());
+        const says = await newButton.evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
+        await newButton.click({ force: true }).catch(() => {}); // a press while held does nothing
+        await first.release();
+        return says;
+      }, { live: true });
+      assert.equal(heldThen, true, 'Save as a new path is held while a move is unanswered');
+      assert.ok(!sent.includes('travel.save'), `a held Save as a new path sent: ${sent.join(', ')}`);
+      await within(page, 'Save as a new path, once both moves are answered', page.waitForFunction(() => {
+        const e = document.querySelector('[data-save-as-new] button');
+        return !!e && !e.disabled && e.getAttribute('aria-disabled') !== 'true';
+      }));
+      const last = await page.evaluate(() => window.glowstack.mine().paths.find((d) => d.travel === 'yard-sweep').def);
+      assert.deepEqual(sent.filter((x) => x === 'travel.draft').length, 2, `both moves sent: ${sent.join(', ')}`);
+      const name = await page.locator('[data-save-as-new] input').inputValue();
+      await newButton.click();
+      await within(page, 'the move ended by Save as a new path', page.locator('[data-path="yard-sweep"] [data-tag="moved"]').waitFor({ state: 'detached' }));
+      const kept = (await get('site')).travels.find((t) => t.name === name);
+      assert.deepEqual(kept.def, last, 'the new path is the last move, not the one before it');
+
+      // K2d's foreign write (decision 34): A holds the new path's handle and moves it; B saves the path. A's press ends
+      // there, its handle is drawn again on the saved path, and the rest of the held drag sends nothing.
+      await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
+      await within(page, "the new path's handle", grip.waitFor());
+      const hold = async () => {
+        const box = await grip.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 10, { steps: 4 });
+        return box;
+      };
+      let box = await hold();
+      await within(page, "the held move, this screen's", page.locator(`[data-path="${kept.id}"] [data-tag="moved"]`).waitFor());
+      await within(b.page, 'B: the path in the list', b.page.locator(`[data-path="${kept.id}"]`).waitFor());
+      // B saves it from another node (a definition other than the saved one, so a write the server lists).
+      const other = (await get('site')).nodes.find((n) => n.id !== kept.def.origin).id;
+      const theirs = { ...kept.def, origin: other };
+      const saved = await within(b.page, 'B saves it', b.page.evaluate(([id, v, def]) => window.glowstack.send('travel.save', { travel: id, version: v, def }), [kept.id, kept.version, theirs]));
+      assert.equal(saved.kind, 'done', JSON.stringify(saved));
+      await within(page, "A: saved on another screen, said", page.locator('[data-changed-elsewhere]').waitFor());
+      const before = sent.filter((x) => x === 'travel.draft').length;
+      await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 30, { steps: 4 });
+      await page.mouse.up();
+      assert.equal(sent.filter((x) => x === 'travel.draft').length, before, 'the press held across another hand\'s save sent nothing more');
+
+      // M4: A holds the handle again; B deletes the path.
+      box = await hold();
+      const now = (await get('site')).travels.find((t) => t.id === kept.id);
+      const del = await within(b.page, 'B deletes it', b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [kept.id, now.version]));
+      assert.equal(del.kind, 'done', JSON.stringify(del));
+      await within(page, 'A: the path said to be deleted', page.locator('[data-gone]').waitFor());
+      const moves = sent.filter((x) => x === 'travel.draft').length;
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 20, { steps: 4 });
+      await page.mouse.up();
+      assert.match(page.url(), new RegExp(`path=${kept.id}$`), 'the address still names it');
+      assert.equal(await page.locator('[data-house-overlay] [role="slider"]').count(), 0, 'no handle of another path stands in');
+      assert.equal(await page.locator('[data-gone] h2').innerText(), kept.name);
+      assert.equal(await page.locator(`[data-path="${kept.id}"][data-lost]`).count(), 1, 'the move listed');
+      assert.equal(sent.filter((x) => x === 'travel.draft').length, moves, 'the held press sent nothing after the delete');
+      const moved = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, kept.id);
+      await page.locator('[data-gone]').getByRole('button', { name: 'Save as a new path', exact: true }).click();
+      await page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' }).click();
+      await within(page, 'the kept move opened as its new path', page.waitForURL((u) => u.searchParams.get('path') !== kept.id));
+      const again = (await get('site')).travels.find((t) => t.id === new URL(page.url()).searchParams.get('path'));
+      assert.deepEqual(again.def, moved, "the new path is this screen's move of the deleted one");
+      assert.equal((await page.evaluate(() => window.glowstack.mine().paths ?? [])).length, 0, 'the move ended');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(b.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
+  // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
+  // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be
+  // recovered, and Save as a new path keeps that one; with no earlier move, that nothing was kept.
+  test('review 2, R2-M1: a move held across a delete elsewhere is said as not kept, and Save as a new path waits for it', { skip }, async () => {
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
+    const a = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    const b = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = a;
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(b.page, "B's list", b.page.locator('[data-path="yard-sweep"]').waitFor());
+      // Two paths made here, so B may delete them: one A moves first, one A has not moved.
+      const made = async () => {
+        const r = await within(b.page, 'B duplicates Yard sweep', b.page.evaluate(() => window.glowstack.send('travel.duplicate', { travel: 'yard-sweep' })));
+        assert.equal(r.kind, 'done', JSON.stringify(r));
+        return (await get('site')).travels.find((t) => t.id === r.reply.ids[0]);
+      };
+      const deleted = async (t) => {
+        const r = await within(b.page, `B deletes ${t.id}`, b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [t.id, t.version]));
+        assert.equal(r.kind, 'done', JSON.stringify(r));
+      };
+      const gone = page.locator('[data-gone]');
+      const words = gone.locator('[data-gone-moves]');
+      for (const earlier of [true, false]) {
+        const t = await made();
+        await goto(page, `${gs.url}/v2/workshop/travel?path=${encodeURIComponent(t.id)}`);
+        await within(page, `${t.id}'s handle`, grip.waitFor());
+        await grip.focus();
+        let kept = null;
+        if (earlier) {
+          await page.keyboard.press('ArrowRight');
+          await within(page, 'the first move, kept', page.waitForFunction((id) => !!window.glowstack.mine()?.paths?.find((d) => d.travel === id), t.id));
+          kept = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, t.id);
+        }
+        const heldThen = await paused(page, async () => {
+          const late = await commandAnswer(page, 'travel.draft', { late: true });
+          await page.keyboard.press('ArrowRight');
+          await within(page, 'the late move sent, its request held', late.arrived);
+          await deleted(t);
+          await within(page, 'A: the path said to be deleted', gone.waitFor());
+          const says = await words.innerText();
+          let held = null;
+          if (earlier) {
+            await gone.getByRole('button', { name: 'Save as a new path', exact: true }).click();
+            const button = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+            await within(page, "Save as a new path's name", button.waitFor());
+            held = await button.evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
+          }
+          await late.release();
+          return { says, held };
+        }, { live: true });
+        assert.match(heldThen.says, /^Waiting for the answer to this screen’s last move/, 'while the move is on its way');
+        if (earlier) assert.equal(heldThen.held, true, 'Save as a new path is held while a move is unanswered');
+        await within(page, 'the late move said as not kept', words.filter({ hasText: 'was not kept' }).waitFor());
+        assert.equal(await words.getAttribute('role'), 'alert');
+        if (earlier) {
+          assert.match(await words.innerText(), /Only the last move Glowstack accepted is kept here; Save as a new path keeps that one\.$/);
+          const button = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+          await within(page, 'Save as a new path, once the answer is in', page.waitForFunction(() => {
+            const e = document.querySelector('[data-save-as-new] button');
+            return !!e && !e.disabled && e.getAttribute('aria-disabled') !== 'true';
+          }));
+          await button.click();
+          await within(page, 'the kept move opened as its new path', page.waitForURL((u) => u.searchParams.get('path') !== t.id));
+          const saved = (await get('site')).travels.find((x) => x.id === new URL(page.url()).searchParams.get('path'));
+          assert.deepEqual(saved.def, kept, 'the new path is the last move accepted');
+        } else {
+          assert.match(await words.innerText(), /No move of it was kept, so there is nothing to save\.$/);
+          assert.equal(await gone.getByRole('button', { name: 'Save as a new path' }).count(), 0);
+        }
+      }
+      assert.deepEqual(errors, []);
+      assert.deepEqual(b.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  // Review 1, M5: a controller that stops answering after it answered keeps its last figures, and Power says so
+  // wherever one is read: the desk's card and total (left out of now, said apart), the phone's rows and its words
+  // (worked out, not measured). Its own server: the large site's awning fake answers, then is stopped (fakewled's
+  // --stoppable, SIGUSR1), and Glowstack is asked for a round of checks at once (SIGUSR1 with --loopback), so nothing
+  // waits for the minute's check (its schedule is health_test.go's TestRunChecksAtStartEveryMinuteAndWhenAsked).
+  test('review 1, M5: Power marks every last-known figure as then, and leaves it out of the total of now', { skip }, async () => {
+    const own = await startGlowstack(undefined, { fakes: true });
+    const ctx = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await goto(page, `${own.url}/v2/workshop/views/power`);
+      const card = page.locator('[data-controller="awning"]');
+      await within(page, "awning's card, with its figures", card.locator('h2', { hasText: ' A' }).waitFor());
+      assert.doesNotMatch(await card.innerText(), /then/);
+      await within(null, 'fakewled: awning stopped', own.stopFakes());
+      await within(null, 'glowstack: a round of checks asked for, done', own.checkControllers());
+      // The round found awning down (Glowstack's own word for it), so what follows is the page's to show.
+      assert.match(own.log(), /msg="controller unreachable" controller=awning/, 'the check asked for found awning not answering');
+      await within(page, "awning's card marked then, after the check asked for", card.getByText('Not answering: its figures are its last, from').waitFor());
+      assert.match(await card.locator('h2').innerText(), /then, at \d{1,2}:\d\d [ap]m/);
+      for (const row of await card.locator('[data-output]').allInnerTexts()) assert.match(row, /then, at /, `an output row: ${row}`);
+      // On the house too: awning's figures where its outputs begin, each with its time (review 2, R2-S1).
+      const pills = page.locator('[data-mark="output"]', { hasText: 'then, at' });
+      await within(page, "awning's figures on the house, said as then with their time", pills.first().waitFor());
+      for (const t of await page.locator('[data-mark="output"]', { hasText: 'then' }).allInnerTexts()) assert.match(t, /\d\.\d A then, at \d{1,2}:\d\d [ap]m$/, `a pill: ${t}`);
+      const heading = page.locator('[aria-label="Power by controller"] > h2');
+      assert.match(await heading.locator('[data-total-then]').innerText(), /^Not in it: Awning, not answering, last drew \d+\.\d A, then, at /);
+      const p = await phone.newPage();
+      p.on('pageerror', (e) => errors.push(e.message));
+      await goto(p, `${own.url}/v2/workshop/views/power`);
+      const rows = p.locator('[data-row^="awning/"]');
+      await within(p, "the phone's rows of awning's outputs", rows.first().waitFor());
+      for (const r of await rows.allInnerTexts()) assert.match(r, /not answering: its last figure[\s\S]*then, at /, `a phone row: ${r}`);
+      const notes = await p.locator('[data-view-note]').allInnerTexts();
+      assert.ok(notes.some((n) => /^Not in it: Awning/.test(n)) && notes.includes('Worked out from what each light is showing, not measured at the supply.'), JSON.stringify(notes));
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      await phone.close();
+      await own.stop();
+    }
+  });
 
   // Job O2 (WP17: W3a, W3b, W8; review 1), end to end on the fakes: every way in arrives idle and sends nothing; the
   // warm Start is the first press that lights anything; a mark moved and a corner confirmed move the pattern on the
@@ -442,6 +826,48 @@ describe('the Workshop', { concurrency: 1 }, () => {
       let m = st.cursors[0];
       await until(phone.page, `the ruler's mark at ${m.controller}:${m.index} on the fake`, async () => white(await px(m.controller, m.index)));
       await bothSizes(phone.page, 'the corner');
+
+      // The locator frames the strip being measured on its first load (review 5, S3): another phone opens the walk
+      // with the picture's geometry held, so the picture is ready before it has any; released, the strip fills much
+      // of the canvas, not a sliver of the whole house. Read through the picture's own projection of the strip's
+      // lights (window.glowstack.house(); the positions are the server's table, parsed as the page parses it).
+      {
+        const ctx = await browser.newContext(PHONE);
+        const page = await ctx.newPage();
+        const geometry = await holdAnswer(page, /\/api\/ui\/v1\/geometry\?/); // its answer held (harness.mjs)
+        try {
+          await goto(page, `${gs.url}/v2/workshop/calibrate`);
+          await within(page, 'the corner, its picture waiting for its geometry', page.locator('[data-calibrate="corner"]').waitFor());
+          await within(page, 'the picture asking for its geometry', geometry.arrived);
+          assert.notEqual(await page.evaluate(() => window.glowstack.house()?.state), 'drawn', 'the picture is not drawn while its geometry is held');
+          await geometry.release();
+          const strip = site.strips.find((x) => x.id === first.run);
+          const g = parseGeometry(await (await get(`${gs.url}/api/ui/v1/geometry?gen=${site.gen}`)).arrayBuffer());
+          const lights = [];
+          for (let i = strip.first; i <= strip.last; i++) {
+            const at = [g.positions[i * 3], g.positions[i * 3 + 1], g.positions[i * 3 + 2]];
+            if (!at.some(Number.isNaN)) lights.push(at);
+          }
+          assert.ok(lights.length > 1, `the strip ${strip.id} has lights with known positions`);
+          let share = 0;
+          await until(page, `the strip framed: ${strip.id} across much of the locator`, async () => {
+            share = await page.evaluate((pts) => {
+              const d = window.glowstack.house();
+              const c = document.querySelector('[data-locator] canvas');
+              if (!d || d.state !== 'drawn' || !c) return 0;
+              const seen = d.project(pts).filter((p) => p.visible);
+              if (seen.length < 2) return 0;
+              const xs = seen.map((p) => p.x);
+              const ys = seen.map((p) => p.y);
+              return Math.max((Math.max(...xs) - Math.min(...xs)) / c.clientWidth, (Math.max(...ys) - Math.min(...ys)) / c.clientHeight);
+            }, lights);
+            return share >= 0.4;
+          });
+        } finally {
+          geometry.stop();
+          await ctx.close();
+        }
+      }
       await phone.page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
       const confirm = phone.page.getByRole('button', { name: /^It’s on the corner/ });
       const box = await confirm.boundingBox();
@@ -497,6 +923,43 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await phone.page.getByRole('button', { name: /^Something is in the way/ }).click();
         await within(phone.page, 'back on the walk', phone.page.waitForURL(/workshop\/calibrate$/));
         await within(phone.page, 'the line says it was skipped', phone.page.locator('[data-done]', { hasText: 'skipped' }).waitFor());
+
+        // That light is out, and then works after all from the Strips detail (review 5, S4): the phone records the
+        // light out; the Strips detail lists it on the phone, its button 56 px at both text sizes, and at a desk; the
+        // desk's press takes the record back, and the list goes on both.
+        await phone.page.getByRole('button', { name: 'Can’t see it' }).click();
+        await within(phone.page, 'the answers again', phone.page.locator('dialog[open]').waitFor());
+        await phone.page.getByRole('button', { name: /^That light is out/ }).click();
+        await within(phone.page, 'back on the walk, the light recorded out', phone.page.waitForURL(/workshop\/calibrate$/));
+        await until(phone.page, 'the light recorded out', async () => (await cal()).strips.some((p) => (p.out ?? []).length > 0));
+        {
+          const strips = await opened(PHONE, 'workshop/health/strips');
+          const deskStrips = await opened(DESK, 'workshop/health/strips');
+          try {
+            const phoneOut = strips.page.locator('[data-lights-out]');
+            const deskOut = deskStrips.page.locator('[data-lights-out]');
+            await within(strips.page, 'the phone\'s Strips detail lists the light out', phoneOut.waitFor());
+            await within(deskStrips.page, 'the desk\'s Strips detail lists the light out', deskOut.waitFor());
+            const works = phoneOut.getByRole('button', { name: 'That light works after all' });
+            await works.scrollIntoViewIfNeeded();
+            for (const size of ['', '130%']) {
+              await strips.page.evaluate((f) => (document.documentElement.style.fontSize = f), size);
+              const h = (await works.boundingBox())?.height ?? 0;
+              assert.ok(h >= 56, `the phone's That light works after all is 56 px or more at ${size || '100%'} text: ${h}`);
+            }
+            await strips.page.evaluate(() => (document.documentElement.style.fontSize = ''));
+            assert.deepEqual(strips.sent, [], 'the phone\'s Strips detail sends nothing by opening');
+            await deskOut.getByRole('button', { name: 'That light works after all' }).first().click();
+            await until(deskStrips.page, 'the record taken back', async () => !(await cal()).strips.some((p) => (p.out ?? []).length > 0));
+            await within(deskStrips.page, 'the desk\'s list gone', deskOut.waitFor({ state: 'detached' }));
+            await within(strips.page, 'the phone\'s list gone', phoneOut.waitFor({ state: 'detached' }));
+            assert.deepEqual(deskStrips.sent, ['cal.restore'], 'the desk sent the one restore');
+            assert.equal((await cal()).lighting, true, 'taking the record back leaves the session as it was (lit, on its corner)');
+          } finally {
+            await strips.ctx.close();
+            await deskStrips.ctx.close();
+          }
+        }
 
         // Wall photo mode's controls are Calibrate's buttons too: 56 px at both text sizes; then the blocks go off.
         await phone.page.locator('[data-progress-button]').click();
@@ -570,7 +1033,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
       assert.deepEqual(items, ['Rename', 'Give it other names', 'Add to Way in', 'New group with this']);
       assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
-      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      // Chosen by the keys (K2f: a kit Menu's line acts on Enter's own down; React Aria's own click on it is refused).
+      await page.getByRole('menuitem', { name: 'Rename' }).focus();
+      await page.keyboard.press('Enter');
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
       await row.getByRole('button', { name: 'Save' }).click();
       await within(studio.page, 'the other screen’s column renamed', col.filter({ hasText: 'Hayloft eave' }).waitFor());

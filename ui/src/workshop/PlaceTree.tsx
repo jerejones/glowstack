@@ -89,7 +89,7 @@ export interface TreeContext {
 function Grip({ row, list, order, send, disabled, onLanding }: { row: Row; list: readonly string[]; order: string[]; send: ReturnType<typeof useMoveSender>; disabled: string | null; onLanding: (l: Landing | null) => void }) {
   const { claim, touched, guard, report } = useGated({ disabled });
   const at = useRef<HTMLSpanElement>(null);
-  const setting = useSetting<Move | null>(null, { release: true, send: (v, phase) => send(v, phase) });
+  const setting = useSetting<Move | null>(null, { things: [], release: true, send: (v, phase) => send(v, phase) });
   // The landing line, reported in the render (kit/committed.ts): an inert grip draws none.
   const land = report('landing', onLanding);
   const slotAt = (y: number): number | null => {
@@ -155,7 +155,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const send = useMoveSender(setError);
-  const setting = useSetting<Move | null>(null, { send: (v, phase) => send(v, phase) });
+  const setting = useSetting<Move | null>(null, { things: [], send: (v, phase) => send(v, phase) });
   const { tree, site, editing } = ctx;
   // Its kind's order as this screen shows it now: what a move names (decision 19).
   const order = siblingsOf(site, id) ?? [];

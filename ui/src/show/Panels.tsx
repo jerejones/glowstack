@@ -206,6 +206,7 @@ function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewC
   const s = useCueBrightnessSender(baseOf(draft));
   const shown = Math.round((cue.brightness ?? 1) * 100);
   const setting = useSetting<number>(shown, {
+    things: [], // the show's draft is this session's own (decision 32): no other hand writes it (review 2, B1)
     release: true,
     inert: reason !== null,
     send: (v, phase: Phase) => s.set({ brightness: Math.round(v) / 100 }, phase),

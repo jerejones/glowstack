@@ -237,3 +237,46 @@ test('a guard inside another judges the click on its own, after the outer one ha
   assert.equal(g.clickOn(outer), true);
   assert.equal(g.clickOn(inner), false);
 });
+
+// K2f: a kit Menu runs a line's action for the key's own down (control.tsx, keyed), given its event, so a listener's
+// click inside that down's dispatch (refused, current then unmatched) changes nothing of the key's gesture or permit.
+// K2f review 1, N1: the key's gesture is answered only for that very event, a person's first down, still in its
+// dispatch: a key's name, an old event, a repeat, a script's keydown are no authority.
+test("keyFor: the gesture of the key down being dispatched, for that event only", () => {
+  const { g, c } = rig();
+  const ev = (key: string, o: { repeat?: boolean; trusted?: boolean } = {}) => ({ key, repeat: !!o.repeat, isTrusted: o.trusted ?? true, eventPhase: 1 });
+  const enter = ev('Enter');
+  g.keyDown('Enter', false, enter);
+  const key = g.keyFor(enter);
+  assert.ok(key && key.kind === 'key');
+  assert.equal(clicked(g, c, 'script'), false, "a listener's script click inside the down: refused");
+  assert.equal(g.current?.kind, 'unmatched', 'and it leaves current unmatched');
+  assert.equal(g.keyFor(enter), key, "the key's own gesture is unchanged");
+  assert.equal(g.judge(key, c), true, 'and it holds its permit');
+  // A stale key (the reviewer's lifetime probe): after its up, a blur, another key and a script click, the old event,
+  // its dispatch over, is no one's; nor is a copy of it with its phase.
+  (enter as { eventPhase: number }).eventPhase = 0;
+  g.keyUp('Enter');
+  g.blur();
+  g.keyDown('x', false, ev('x'));
+  clicked(g, c, 'script');
+  assert.equal(g.keyFor(enter), null, 'the old down, its dispatch over');
+  assert.equal(g.keyFor({ ...enter, eventPhase: 1 }), null, 'another event that names the same key');
+  // A repeat, and a script's keydown, are no authority either.
+  const held = ev('Enter');
+  g.keyDown('Enter', false, held);
+  const repeat = ev('Enter', { repeat: true });
+  g.keyDown('Enter', true, repeat);
+  assert.equal(g.keyFor(repeat), null, 'a repeat');
+  assert.equal(g.keyFor(held), null, 'the down before its repeat: not the latest');
+  const scripted = ev('Enter', { trusted: false });
+  g.keyDown('Enter', false, scripted);
+  assert.equal(g.keyFor(scripted), null, "a script's keydown");
+  const fresh = ev('Enter');
+  g.keyDown('Enter', false, fresh);
+  assert.notEqual(g.keyFor(fresh), key, 'a new down is a new gesture');
+  const off = rig(true);
+  const down = ev('Enter');
+  off.g.keyDown('Enter', false, down);
+  assert.equal(off.g.judge(off.g.keyFor(down), off.c), false, 'a key on an inert control has no permit');
+});

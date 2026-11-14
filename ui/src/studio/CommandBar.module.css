@@ -295,3 +295,19 @@
   color: inherit;
   box-shadow: inset 0 0 0 1px currentColor;
 }
+
+/* On a tie, the highlighted row's "Tab": it is the one Tab takes (S17). */
+.takes {
+  margin-left: auto;
+  align-self: center;
+}
+
+/* Said, not shown: a repeat of the button's line for a screen reader. */
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
