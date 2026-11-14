@@ -2385,6 +2385,31 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="fine"]', { timeout: 15_000 });
       await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
 
+      // The row menu says what is on, never what will show (review 1, M3; decision 20): with the house's dimmer at 0%
+      // and a look of this screen's own tried on above every row, Take off here on busy-01 names the look under it
+      // on the house and, apart, the one waiting on this screen; nothing of what shows.
+      assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0%');
+      await page.waitForFunction(() => document.querySelector('[data-stack]')?.textContent?.includes('Dimmers · 0%'));
+      const lib = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets[0].id;
+      const tryOut = await page.evaluate((l) => window.glowstack.send('tryon.start', { look: l, place: { targets: ['everything'], except: [] } }), lib);
+      assert.equal(tryOut.kind, 'done', `a look tried on everywhere: ${JSON.stringify(tryOut)}`);
+      const tryName = (await mine()).tryon.looks[0].name;
+      await page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length > 11); // its row, above the house's
+      await choose('busy-01');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ContextMenu');
+      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
+      const says = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      assert.match(says, /It stays on .+\. (Under it on the house here: .+|No other look on the house is under it here)\. Waiting on this screen here, not on the house: /, `the menu says what is on: ${says}`);
+      assert.ok(says.includes(`not on the house: ${tryName}.`), `the look waiting here is named as this screen's: ${says}`);
+      assert.ok(!says.includes(`on the house here: ${tryName}`), `this screen's look is never named as the house's: ${says}`);
+      assert.ok(!/shows/.test(says), `nothing of what will show: ${says}`);
+      await page.keyboard.press('Escape'); // the menu closed
+      await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+      assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house back at 100%');
+
       // Other hands: another hand's change to the chosen row's look tags its row and takes away neither the choice nor the edit waiting.
       await choose('busy-08');
       await page.locator('[data-row-tools] input[type=range]').focus();

@@ -3108,7 +3108,11 @@ Numbered by slice, so slices built side by side never collide.
   the bar's ends, where a handle may rest (outward anywhere, inward on the
   bar's places, never on a gap or past the other end), the chosen place's
   steps along the bar, and the row's menu (Take off here, Take off on a
-  zone or group, Put back here on a gap, Take off). A change of a look's
+  zone or group, Put back here on a gap, Take off). Take off here's line
+  says what is so (decision 20; review 1, M3): where the look stays, the
+  first look under it on the house there, and apart, what waits on this
+  screen there; never what will show, which a dimmer or a look above can
+  make dark (`onHere`). A change of a look's
   place set is made a place at a time and checked against the lights it
   must give; a change the set cannot say exactly is none, and nothing is
   offered. The handles are a press adapter (`studio/barEnd.ts`, decision

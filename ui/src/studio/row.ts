@@ -155,20 +155,25 @@ export interface RowMenu {
   items: MenuItem[];
 }
 
-/** What the menu needs to know about the rows around it: the look that would show at a column without this one. */
+/** What the menu needs to know about the rows around it: which others are on a column, on the house or on this screen. */
 export interface Around {
-  /** The rows, top first, as the stack draws them. */
-  rows: readonly Pick<Row, 'name' | 'cells' | 'sheer' | 'key'>[];
+  /** The rows, top first, as the stack draws them: this screen's try-on first, then the house's. */
+  rows: readonly Pick<Row, 'name' | 'cells' | 'key' | 'section'>[];
 }
 
-/** showsInstead is the look that would show at a column were this row's not there: the top other row on it, see-through only when nothing else is. */
-export function showsInstead(around: Around, rowKey: string, cols: readonly number[]): string | null {
-  const others = around.rows.filter((r) => r.key !== rowKey);
-  const on = (r: (typeof others)[number]) => cols.some((c) => {
-    const m = r.cells[c]?.mark;
-    return m === 'lit' || m === 'covered' || m === 'ghost';
-  });
-  return (others.find((r) => on(r) && !r.sheer) ?? others.find(on))?.name ?? null;
+/**
+ * onHere is what else is on these columns, as the stack has it now (decision 20: what is so, never what a removal
+ * will light): the first look under this row on the house (the house's rows below it), and the looks waiting on this
+ * screen (the try-on's rows, not on the house). It says nothing of what shows: a dimmer at 0%, or a look above, can
+ * leave a look on a place dark, and only the light path says what is lit (WP9 review 1, M3).
+ */
+export function onHere(around: Around, rowKey: string, cols: readonly number[]): { under: string | null; waiting: string[] } {
+  const on = (r: Around['rows'][number], marks: readonly string[]) => cols.some((c) => marks.includes(r.cells[c]?.mark ?? 'empty'));
+  const house = around.rows.filter((r) => r.section === 'house');
+  const at = house.findIndex((r) => r.key === rowKey);
+  const under = at < 0 ? null : (house.slice(at + 1).find((r) => on(r, ['lit', 'covered', 'hatched']))?.name ?? null);
+  const waiting = around.rows.filter((r) => r.section === 'try' && r.key !== rowKey && on(r, ['lit', 'covered', 'hatched', 'ghost'])).map((r) => r.name);
+  return { under, waiting };
 }
 
 const SAY = {
@@ -177,8 +182,9 @@ const SAY = {
   takeOffOn: (place: string) => `Take off on ${place}`,
   putBack: 'Put back here',
   stays: (where: string) => `It stays on ${where}.`,
-  shows: (name: string) => `${name} shows here.`,
-  nothing: 'Nothing else is on here.',
+  under: (name: string) => `Under it on the house here: ${name}.`,
+  noneUnder: 'No other look on the house is under it here.',
+  waiting: (names: readonly string[]) => `Waiting on this screen here, not on the house: ${names.join(', ')}.`,
   from: (where: string) => `From ${where}`,
   putBackSays: 'Tried on this screen first: Enter puts it on the house.',
   about: (look: string, place: string) => `${look} on ${place}`,
@@ -225,10 +231,11 @@ export function rowMenu(a: {
   if (!meets(lights, here) || within(lights, here)) return { title, items: [takeOff] };
   const left = without(a.house, p, a.look);
   if (!left) return { title, items: [takeOff] };
-  const instead = showsInstead(a.around, a.rowKey, pcols);
   const column = a.cols.some((c) => c.place === p);
   if (column) {
-    return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says: `${SAY.stays(line(left))} ${instead ? SAY.shows(instead) : SAY.nothing}`, place: p }, takeOff] };
+    const here = onHere(a.around, a.rowKey, pcols);
+    const says = [SAY.stays(line(left)), here.under ? SAY.under(here.under) : SAY.noneUnder, ...(here.waiting.length > 0 ? [SAY.waiting(here.waiting)] : [])].join(' ');
+    return { title, items: [{ id: 'takeOffHere', label: SAY.takeOffHere, says, place: p }, takeOff] };
   }
   // A zone or a group it is partly on: it is taken off every place of it, and its line names where it stays.
   return { title, items: [{ id: 'takeOffOn', label: SAY.takeOffOn(a.look.name(p)), says: SAY.stays(line(left)), place: p }, takeOff] };
