@@ -35,9 +35,10 @@ import (
 //
 // The session's editing (drafts and the editor's one undo list, across
 // every show) is an immutable value, replaced whole, as a try-on is: a
-// command builds the next one inside the house transaction, with every
-// check made, and stages it with House.Also, so it is put in place at the
-// commit, after the deadline is checked, or not at all. The house is
+// command builds the next one, with every check made, and stages it
+// (run.also), so it is put in place at the commit, after the deadline is
+// checked, or not at all. The show commands are private (E-private): they
+// run under their session's lock, not the house's. The house is
 // never changed, and no show command but show.save and show.put_on is a
 // step of the screen's own undo.
 //
@@ -216,7 +217,7 @@ func (u *ui) asHad(v app.View, ed *editing, key string) (*stack.ShowCopy, *Error
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be drawn: " + strings.TrimPrefix(errs[0].Error(), ":") + "."}
 	}
 	l := showLayer(cp, u.gens.get(u.app).site.Everything)
-	if err := v.Engine.Check(&l); err != nil {
+	if err := u.privEngine().Check(&l); err != nil {
 		return nil, &ErrorDetail{Code: "bad_request", Text: "That can't be drawn: " + err.Error() + "."}
 	}
 	return cp, nil
@@ -323,6 +324,9 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 	was := d.st
 	next := &draftState{key: was.key, version: draftSerials.Add(1), base: was.base, source: was.source, spec: spec, cues: cues, acts: acts}
 	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, text: undo})
+	if hook := x.u.hooks.privateBuilding.Load(); x.priv && hook != nil {
+		(*hook)()
+	}
 	if _, bad := x.u.asHad(x.u.app.Current(), ed, was.key); bad != nil && bad != &errNoCues {
 		return bad
 	}
@@ -333,18 +337,14 @@ func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, un
 // stageEditing puts ed in place as the session's editing at the command's
 // commit, with the session's rehearsal built for it now, so the commit
 // only swaps finished values in (WP19b review 1, S3). A change of a speed
-// is anchored at the moment the command is made. The build is still the
-// handler's work, inside App.Change with the house's locks held (about
-// 2.5 ms on the 30-act show, BenchmarkReview2MeasuredSlotHold), and the
-// house's engine's caches it shares with a rehearsal's reader
-// (Engine.copyMu, inlineMu, placeMu) can make it wait for one build of
-// theirs; taking it out of the transaction is package E-private's
-// (docs/architecture.md, E9a.2).
+// is anchored at the moment the command is made. A show command is
+// private (E-private): it holds none of the house's locks while it builds,
+// and builds with the private engine (privEngine).
 func (x *run) stageEditing(ed *editing) {
 	s := x.s
 	r, next := x.u.slotFor(s, ed, x.renamed)
 	u := x.u
-	x.h.Also(func() {
+	x.also(func() {
 		s.edit.Store(ed)
 		// Its edit is the newest there is; its config, unless the config
 		// was published again since it was built (a reload, a save), when
@@ -531,7 +531,7 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 		// A rehearsal of the show takes its new setting; rehearse can say
 		// otherwise again.
 		on, s, key := *c.Loop, x.s, st.key
-		x.h.Also(func() {
+		x.also(func() {
 			if r := s.rehearsal.Load(); r != nil && r.show == key {
 				r.loop.Store(on)
 			}

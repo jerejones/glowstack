@@ -69,7 +69,7 @@ func tryOnBar(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{Skipped: true, IDs: []string{barKey}, Text: "A later reading of the command bar was already shown, so that one wasn't."}, nil
 	}
 	t := u.tryOnOf(x.s)
-	st := u.synced(t, t.load(), x.h.Stack.List())
+	st := u.synced(x.eng(), t, t.load(), x.house())
 	i := st.find(barKey)
 	without := func() []tryItem {
 		if i < 0 {
@@ -113,7 +113,7 @@ func tryOnBar(x *run, a any) (CommandReply, *ErrorDetail) {
 		return cannot(&ErrorDetail{Code: "too_many", Text: fmt.Sprintf("A try-on holds at most %d looks.", maxTryLooks), Fix: "Put these on, or drop one first."})
 	}
 	l.ID = barKey
-	l, err := u.layerFor(t, l)
+	l, err := u.layerFor(x.eng(), t, l)
 	if err != nil {
 		return CommandReply{}, x.refused(err)
 	}

@@ -45,17 +45,34 @@ func (c *client) v() uint64 {
 }
 
 // frameFrom waits for a frame from the client that holds ok, after the
-// first skip frames.
+// first skip frames: an event, never a duration (K2b review 1, N1). Each
+// message the client reads wakes it (client.wake, given after the message
+// is kept), so it checks every frame as it arrives, and it ends when one
+// holds, or fails when the socket closes. What it waits for is produced
+// without a wait of its own: a drawer draws its first frame as it starts,
+// and its ticker is armed before the watch is answered; the house's frame
+// is drawn by the test (rig.frame); the socket's pacing timer is set at
+// the moment its frame is due, so a manual clock moved before it was armed
+// fires it at once. It holds no lock while it waits. The test's own
+// timeout (go test -timeout) is the only deadline: reaching it is a
+// deadlock to read from the goroutine dump, not a slow machine.
 func (c *client) frameFrom(skip int, what string, ok func(flags byte, rgb []byte) bool) {
 	c.t.Helper()
-	c.until(5*time.Second, what, func() bool {
+	for {
+		c.mu.Lock()
 		for _, f := range c.frames[min(skip, len(c.frames)):] {
 			if len(f.msg) > frames.HeaderSize && ok(f.msg[1], f.msg[frames.HeaderSize:]) {
-				return true
+				c.mu.Unlock()
+				return
 			}
 		}
-		return false
-	})
+		closed, n := c.closed, len(c.frames)
+		c.mu.Unlock()
+		if closed != nil {
+			c.t.Fatalf("waiting for %s: the socket closed (%v) after %d frames", what, closed, n)
+		}
+		<-c.wake
+	}
 }
 
 func red(rgb []byte) bool  { return rgb[0] > 200 && rgb[1] < 30 && rgb[2] < 30 }
