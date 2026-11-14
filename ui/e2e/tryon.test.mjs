@@ -1046,6 +1046,30 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction(() => !document.querySelector('[data-panel="settings"]'));
       await blur();
       await page.waitForFunction(() => window.glowstack.mine()?.undo);
+      // S11 (FX2, with FX1's one-line Undo): with an undo waiting, at 1024 px and 130% text, the top bar keeps its height
+      // and every control stays on the screen; the Undo's words, cut, show whole under the pointer.
+      {
+        const bar = () => page.evaluate(() => {
+          const h = document.querySelector('header');
+          return { h: Math.round(h.getBoundingClientRect().height), out: [...h.querySelectorAll('button, input, a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length, undo: [...h.querySelectorAll('button')].find((b) => /^Undo/.test(b.getAttribute('aria-label') ?? b.textContent))?.getBoundingClientRect().height ?? null };
+        });
+        const plain = await bar();
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+        try {
+          const narrow = await bar();
+          assert.ok(narrow.undo !== null && narrow.undo <= 48, `Undo is one line: ${JSON.stringify(narrow)}`);
+          assert.equal(narrow.out, 0, `every control of the top bar on the screen: ${JSON.stringify(narrow)}`);
+          await page.locator('header button[aria-label^="Undo"]').hover();
+          await within(page, "the Undo's words whole under the pointer", page.waitForFunction(() => getComputedStyle(document.querySelector('[data-undo-full]')).visibility === 'visible'));
+          await page.mouse.move(600, 400);
+          await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+          assert.equal((await bar()).h, plain.h, 'the top bar keeps its height with the words cut');
+        } finally {
+          await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+          await page.setViewportSize({ width: 1440, height: 900 });
+        }
+      }
       await page.keyboard.press('Control+z');
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
 

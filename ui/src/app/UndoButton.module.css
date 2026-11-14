@@ -18,8 +18,39 @@
 }
 
 .wrap {
+  position: relative;
   display: flex;
   justify-content: flex-end;
   min-width: 0;
   max-width: 100%;
+}
+
+/* Its words in full, under it, on hover (where there is a pointer that hovers) and on keyboard focus (FX2, S11). */
+.full {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  right: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--t1);
+  font-family: var(--text);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.wrap:has(:focus-visible) .full {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .wrap:hover .full {
+    visibility: visible;
+  }
 }

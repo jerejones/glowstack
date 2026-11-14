@@ -123,6 +123,13 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
       >
         {said ?? (undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo)}
       </Button>
+      {/* Its words in full, under it, while the pointer is over it or the keyboard is on it (FX2, S11): the button is
+          one line, cut, and says them whole only to assistive technology. */}
+      {!short && (said || undo.text) && (
+        <span className={styles.full} aria-hidden="true" data-undo-full>
+          {said ?? WORDS.undoWhat(undo.text ?? '')}
+        </span>
+      )}
       {ask && (
         <Suspense fallback={<Waiting />}>
           <ConfirmDialog

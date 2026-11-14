@@ -104,7 +104,7 @@ export function DimmersPopover({ label, open, onOpen, onClose }: { label: string
                 {/* Its own close, as every other panel has (S24). */}
                 <IconButton icon="x" label={WORDS.close} onPress={onClose} />
               </div>
-              <Dimmers />
+              <Dimmers dense />
             </GateRegion>
           </div>
         )}
