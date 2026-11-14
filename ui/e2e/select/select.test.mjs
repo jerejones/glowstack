@@ -1399,6 +1399,11 @@ test('the sweep passes only if it measured every route it had to, and a full run
   assert.match(ok(lines(null), {}).problems.join(), /reported its routes 0 times/);
   assert.match(ok(lines({ ...all, measured: ['/v2/'] }), {}).problems.join(), /measured no screen of \/v2\/kit, \/v2\/looks/);
   assert.match(ok(lines(all), { traced: ['/v2/', '/v2/kit'] }).problems.join(), /no traced page was on \/v2\/looks/);
+  // A route with a fragment (the Schedule's fixed now, #now=; WP18b) is traced as the page it loads.
+  const fixed = ['/v2/', '/v2/workshop/schedule', '/v2/workshop/schedule#now=sunset'];
+  const pinned = { listed: fixed, routes: fixed, measured: fixed };
+  assert.deepEqual(ok(lines(pinned), { full: true, traced: ['/v2/', '/v2/workshop/schedule'] }).problems, []);
+  assert.match(ok(lines(pinned), { traced: ['/v2/'] }).problems.join(), /no traced page was on \/v2\/workshop\/schedule, \/v2\/workshop\/schedule#now=sunset/);
   const one = { listed, routes: ['/v2/kit'], measured: ['/v2/kit'] };
   assert.deepEqual(ok(lines(one), { chosen: ['/v2/kit'] }).problems, [], 'a plan that chose one route');
   assert.match(ok(lines(one), { full: true }).problems.join(), /a full run swept 1 of the 3 routes listed/);
