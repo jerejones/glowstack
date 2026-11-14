@@ -1,0 +1,51 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The key's marks (KeyMark.tsx): one per state, the house's key and Tonight's line alike. */
+
+.mark {
+  flex: none;
+  width: 32px; /* large enough to read outdoors at night (FX1, D37) */
+  height: 16px;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.lit {
+  fill: var(--t1);
+}
+
+/* Lit's glow: neutral, so the key claims no color the lights may not have (FX4, T54). */
+.glow {
+  fill: var(--t1);
+  opacity: 0.28; /* not text: the glow around a mark's dots */
+}
+
+.off {
+  fill: var(--off-dot);
+}
+
+.tried {
+  fill: var(--screen);
+}
+
+.dash {
+  stroke: var(--blueprint);
+  stroke-width: 1.6;
+}
+
+.tickWarn {
+  stroke: var(--warn);
+  stroke-width: 2;
+}
+
+.tickBad {
+  stroke: var(--bad);
+  stroke-width: 2;
+}
+
+.ring {
+  stroke: var(--warn);
+  stroke-width: 1.25;
+}

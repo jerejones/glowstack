@@ -26,7 +26,7 @@ const TABS: Readonly<Record<TabId, { to: string; label: string; icon: IconName }
 export function TabBar({ current }: { current: TabId | undefined }) {
   const device = useDevice();
   return (
-    <nav className={styles.bar} aria-label={WORDS.tabs}>
+    <nav className={styles.bar} aria-label={WORDS.tabs} data-tabs>
       {tabsFor(device).map((id) => ({ id, ...TABS[id] })).map((t) => (
         <Tab key={t.id} to={t.to} label={t.label} icon={t.icon} current={current === t.id} />
       ))}

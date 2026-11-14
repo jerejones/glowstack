@@ -22,12 +22,14 @@ import type { UndoButtonProps } from '../app/UndoButton.tsx';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode, useLayoutEffect } from 'react';
 import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
-import { pressAct, useUndo } from '../api/client.ts';
+import { pressAct } from '../api/client.ts';
+import { useUndoRow } from '../app/undoRow.ts';
 import { createSender, under, type Sender } from '../api/sender.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
+import { KeyMark } from '../app/KeyMark.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
@@ -35,6 +37,7 @@ import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
+import { Notice } from '../kit/Notes.tsx';
 import { Card } from '../kit/Card.tsx';
 import { collapseMs } from '../styles/motion.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
@@ -45,11 +48,12 @@ import { Icon } from '../kit/Icon.tsx';
 import type { ThumbOf } from '../api/thumbs.ts';
 import { pathTo } from '../app/routes.ts';
 import { storedTryFirst } from '../app/deviceStore.ts';
+import { forgetHidden, undoHideTools, useJustHid } from '../app/device.ts';
 import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, fitStage, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -219,11 +223,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
         <div className={cx(styles.own)} data-own-touch data-stays-live>
           <CardStrip look={look} of={of} quiet={Boolean(error)} />
         </div>
-        {error && (
-          <p className={cx(text.m, styles.error)} role="alert">
-            {error}
-          </p>
-        )}
+        {error && <TakeOffFailed error={error} onRetry={takeOff} />}
       </Card>
     </Swipeable>
   );
@@ -252,6 +252,22 @@ function ToAdjust({ look }: { look: HouseLook }) {
     >
       <Icon name="right" size={22} />
     </Link>
+  );
+}
+
+const SAY_TRY_AGAIN = 'Try again';
+
+/** A failed take-off's line, with Try again beside it, as a failed Put on has (FX1b, P42). */
+function TakeOffFailed({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className={cx(styles.failed)}>
+      <p className={cx(text.m, styles.error)} role="alert">
+        {error}
+      </p>
+      <Button tone="quiet" size="sm" changesLights onPress={onRetry}>
+        {SAY_TRY_AGAIN}
+      </Button>
+    </div>
   );
 }
 
@@ -299,11 +315,7 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
           </p>
         )}
       </div>
-      {error && (
-        <p className={cx(text.m, styles.error)} role="alert">
-          {error}
-        </p>
-      )}
+      {error && <TakeOffFailed error={error} onRetry={takeOff} />}
     </Swipeable>
   );
 }
@@ -343,11 +355,19 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
     // Nothing on: the favorites large, then every look.
     return (
       <section className={cx(styles.dark)} aria-labelledby="tonight-favs">
-        <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
-          {row.title}
-        </h2>
-        <ul className={cx(styles.tiles)}>
-          {row.looks.slice(0, 3).map((l) => (
+        {/* The way to every look heads the row, so it is on the first screen whatever stands above it (FX1b, P9). */}
+        <div className={cx(styles.between)}>
+          <h2 id="tonight-favs" className={cx(text.cap, styles.cap)}>
+            {row.title}
+          </h2>
+          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAllHead)} data-see-all>
+            <Icon name="looks" size={18} />
+            {WORDS.seeAllLooks}
+          </Link>
+        </div>
+        {/* Every favorite in one row that scrolls sideways and fades at its right edge (the design's row; FX1b, P9, P22). */}
+        <ul className={cx(styles.tiles)} data-tiles>
+          {row.looks.map((l) => (
             <li key={l.id}>
               <Link to={tryOn(l)} className={cx(styles.tile)} aria-label={WORDS.tryOnLook(l.name)}>
                 <span className={cx(styles.tileThumb)}>
@@ -358,17 +378,6 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
-        {/* Every favorite reachable: those past the three shown are said and led to (FX1, D32). */}
-        {row.looks.length > 3 && (
-          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-more-favorites>
-            <Icon name="star" size={22} />
-            {WORDS.moreFavorites(row.looks.length - 3)}
-          </Link>
-        )}
-        <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
-          <Icon name="looks" size={22} />
-          {WORDS.seeAllLooks}
-        </Link>
         {row.choose && (
           <Link to={pathTo('looks-manage')} className={cx(text.b, styles.seeAll)}>
             <Icon name="star" size={22} />
@@ -488,13 +497,66 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
   return { leaving, errors, takeOff };
 }
 
+/**
+ * useFitStage measures Tonight as the cascade lays it out (a ResizeObserver
+ * on the screen: its content, the text size, the window) and gives the
+ * picture fitStage's height, so the newest card is whole above the tab bar
+ * on the first screen (FX1b, P8, P38). With no card, the picture's own.
+ */
+function useFitStage(): { ref: (e: HTMLDivElement | null) => void; height: number | undefined } {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const stage = el.querySelector('section[data-house]');
+      // The newest card: what must end above the tab bar. With nothing on, the picture keeps its own height (the way
+      // to the looks heads the favorites' row, FX1b, P9).
+      const card = el.querySelector('ol li[data-look]');
+      const bar = document.querySelector('nav[data-tabs]');
+      if (!stage || !card) {
+        setHeight(undefined);
+        return;
+      }
+      const y = window.scrollY;
+      const s = stage.getBoundingClientRect();
+      const inner = stage.firstElementChild?.getBoundingClientRect();
+      const now = inner?.height ?? s.height;
+      const c = card.getBoundingClientRect();
+      const barTop = (bar?.getBoundingClientRect().top ?? window.innerHeight) + y;
+      setHeight(fitStage({ stageTop: s.top + y, below: c.bottom - s.top - now, barTop }));
+    };
+    // The screen fills the window, so its own box rarely resizes: what changes is its parts (the Undo row arriving,
+    // a card added, the text size). Each part is watched, and the list of parts as it changes.
+    const o = new ResizeObserver(measure);
+    const watch = () => {
+      o.disconnect();
+      o.observe(el);
+      for (const c of el.children) o.observe(c);
+      measure();
+    };
+    const parts = new MutationObserver(watch);
+    parts.observe(el, { childList: true });
+    watch();
+    return () => {
+      parts.disconnect();
+      o.disconnect();
+    };
+  }, [el]);
+  return { ref: setEl, height };
+}
+
 export function Tonight() {
-  const undo = useUndo();
-  const seen = useRef(false);
-  const undoSeen = seen.current || Boolean(undo.text || undo.restarted);
-  useLayoutEffect(() => {
-    if (undoSeen) seen.current = true; // kept from its commit (decision 34)
-  });
+  // The Undo row, from its first word on, kept so it can say "Undone" and offer Redo (app/undoRow.ts).
+  const undoSeen = useUndoRow();
+  // Owner tools hidden from the Workshop a moment ago: said for this visit to Tonight (app/device.ts).
+  const justHid = useJustHid();
+  useEffect(() => () => forgetHidden(), []);
+  const undoHide = (
+    <Button tone="quiet" size="sm" icon="undo" onPress={undoHideTools}>
+      {WORDS.undo}
+    </Button>
+  );
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -506,6 +568,7 @@ export function Tonight() {
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
   const dark = partDark(looks);
+  const { ref: screenRef, height: stageHeight } = useFitStage();
 
   let body;
   if (!house) {
@@ -548,11 +611,12 @@ export function Tonight() {
   }
 
   return (
-    <div className={cx(styles.screen)}>
+    <div className={cx(styles.screen)} ref={screenRef}>
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
-          {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). */}
+          {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). Here, at the top
+              of Tonight: WORDS.thisPhoneWhere says so wherever a sentence names its place (FX1b, WS47). */}
           <Link to={pathTo('device')} className={cx(text.b, styles.device)}>
             <Icon name="screens" size={22} />
             {/* Its name in words, as every header control has (FX1, D35). */}
@@ -560,17 +624,25 @@ export function Tonight() {
           </Link>
         </span>
       </header>
-      {/* Undo's own row, its height kept whether or not there is anything to undo (FX1, D9): nothing moves when
-          it comes or goes. Loaded once there is something to undo, then kept, to say "Undone: …" (D14). */}
-      <div className={cx(styles.undoRow)} data-undo-row>
-        {undoSeen ? (
-          <Suspense fallback={<Waiting />}>
-            <UndoButton />
-          </Suspense>
-        ) : null}
-      </div>
+      {justHid && (
+        // Owner tools just hidden here (FX1b, WS48): what happened, where to bring them back, and an Undo.
+        <div className={cx(styles.toolsHidden)}>
+          <Notice tone="cool" icon="eye" live>
+            {WORDS.toolsHidden(WORDS.thisPhoneWhere)}
+          </Notice>
+          {undoHide}
+        </div>
+      )}
+      {/* Undo's own row, under the title, there only while it has something to say (FX1b, P23): loaded once there is
+          something to undo, then kept, to say "Undone: …" (D14) and the server's Redo after it (decision 33). */}
+      {undoSeen ? (
+        <Suspense fallback={<Waiting />}>
+          <UndoButton layout="row" />
+        </Suspense>
+      ) : null}
       <HouseStage
         shell="phone"
+        stageHeight={stageHeight}
         onPick={(e) => {
           if (e.hold) {
             navigate(pathTo('light', { pixel: String(e.pixel) }));
@@ -589,7 +661,7 @@ export function Tonight() {
       {/* A look that is on, part of which cannot show: said once, under the house, leading to its light path (FX1, D27). */}
       {dark && (
         <Link to={pathTo('why-look', { look: dark.look })} className={cx(text.b, styles.partDark)} data-part-dark>
-          <Icon name="stripgap" size={18} />
+          <KeyMark entry={dark.mark} />
           <span>
             {dark.says} <span className={cx(styles.partDarkWhy)}>{WORDS.why}</span>
           </span>

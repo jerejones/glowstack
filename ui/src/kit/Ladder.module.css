@@ -23,7 +23,10 @@
   gap: var(--space-4);
   min-height: var(--hit-phone);
   padding: 0 var(--space-12);
-  border-radius: var(--radius-pill);
+  /* Half its one-line height: a pill on one line; wrapped (a long place's name), a rounded box whose corners stay
+     clear of the words, which a full pill's curve would cut past the padding (FX1b: a chosen rung's name at 130%,
+     its first and last letters on the row's gray, read 1.63 to 1). */
+  border-radius: calc(var(--hit-phone) / 2);
   font-family: var(--text);
   font-weight: var(--weight-semibold);
   font-size: var(--type-b-size);
@@ -39,6 +42,7 @@
 
 :global(html[data-shell='desktop']) .rung {
   min-height: var(--h-chip);
+  border-radius: calc(var(--h-chip) / 2);
   font-size: var(--type-m-size);
   line-height: var(--type-m-line);
 }

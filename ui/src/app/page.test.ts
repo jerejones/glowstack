@@ -125,7 +125,12 @@ test('review 1, S4: a view a later package builds at the desk says so there, wit
   // Review 2, S2: no promise of a view the phone has not built. Every 'later' route is one it has (WP4's
   // screens; This phone, Manage looks and a try-on's settings screens are WP7's).
   assert.equal(notAtDesk('x', 'nowhere').line, 'This view is not built at the desk yet.');
-  for (const r of later) assert.match(notAtDesk('x', r).line, /A phone has it now/, r);
+  for (const r of later.filter((x) => x !== 'device')) assert.match(notAtDesk('x', r).line, /A phone has it now/, r);
+  // FX1b, WS22: This device at a desk says the setting is a phone's and what it does there, never that it is to come.
+  const device = notAtDesk('This device', 'device');
+  assert.ok(!/not built/.test(device.line), device.line);
+  assert.match(device.line, /^Owner tools are a setting of a phone/);
+  assert.equal(device.action, 'Back to the studio');
 });
 
 // WP6's: a look's own screen (Adjust) and Eyes up are named by the look, and once it is gone by that; the

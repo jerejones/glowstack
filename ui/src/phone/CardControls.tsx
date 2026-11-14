@@ -31,6 +31,9 @@ import { useSprite } from '../app/Thumb.tsx';
 import { useLive } from '../app/useLive.ts';
 import { restColors, type ThumbOf } from '../api/thumbs.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { loweredBy } from '../app/dimmers.ts';
+import { useSite } from '../app/useSite.ts';
 import { ConfirmDialog, Menu, type MenuAction } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { WORDS } from '../app/tryWords.ts';
@@ -65,6 +68,10 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
   const sprite = useSprite(of);
   const mine = power?.looks?.find((p) => p.id === look.id);
   const live = useLive(['look'], Math.round(look.brightness * 100), (v, group, id) => press('look.change', { look: id, settings: { brightness: v / 100 } }, { group }), { things: [`look:${look.id}/settings/brightness`] });
+  // Dimmers under 100% that cover it, said beside the look's own number and in its spoken name (FX1b, P35).
+  const dimmers = useTopic('dimmers');
+  const site = useSite();
+  const lowered = loweredBy(look.place.spans, dimmers, (site?.zones ?? []).map((z) => ({ zone: z.id, spans: site?.places?.find((p) => p.id === z.place)?.spans })));
   return (
     <div className={cx(styles.stripRow)}>
       <BrightnessStrip
@@ -77,7 +84,14 @@ export function CardStrip({ look, of, quiet = false }: { look: HouseLook; of: Th
         // Off while the link is not live: the reconnecting bar says why once, not on every card.
         reasonElsewhere
         setting={live.setting}
+        lowered={lowered}
       />
+      {lowered && (
+        <p className={cx(text.m, styles.lowered)} data-lowered>
+          <Icon name="dimmer" size={18} />
+          {lowered}
+        </p>
+      )}
       {live.error && !quiet && (
         <p className={cx(text.m, styles.error)} role="alert">
           {live.error}

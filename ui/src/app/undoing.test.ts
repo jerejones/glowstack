@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../api/commands.ts';
-import { answered, doneWords, REDO_WORDS, UNDO_WORDS, UNDONE_MS, undoneText, IDLE, undoCommand, undoLine } from './undoing.ts';
+import { answered, doneWords, fitLabel, REDO_WORDS, UNDO_WORDS, UNDONE_MS, undoneShort, undoneText, IDLE, undoCommand, undoLine } from './undoing.ts';
 import { WORDS } from './tryWords.ts';
 
 test('a press names the step its words describe, asks to confirm only when told to, and sends nothing with no step', () => {
@@ -40,11 +40,43 @@ test('"changed": "That changed." while the screen still shows the step pressed; 
 });
 
 test('a done undo says what it took back, long enough to read, before the next is offered; a press meanwhile does nothing (FX1, D14)', () => {
-  const u = answered('s1', { kind: 'done', reply: {} } as Outcome, 'Put Ember glow back on Porch', 1000);
-  assert.equal(undoneText(u, 1000), 'Undone: Put Ember glow back on Porch');
-  assert.equal(undoneText(u, 1000 + UNDONE_MS - 1), 'Undone: Put Ember glow back on Porch', 'still said just before it ends');
+  const u = answered('s1', { kind: 'done', reply: {} } as Outcome, 'Ember glow put on Porch', 1000);
+  assert.equal(undoneText(u, 1000), 'Undone: Ember glow put on Porch');
+  assert.equal(undoneText(u, 1000 + UNDONE_MS - 1), 'Undone: Ember glow put on Porch', 'still said just before it ends');
   assert.equal(undoneText(u, 1000 + UNDONE_MS), null, 'then the next older step is offered');
   assert.equal(undoneText(answered('s1', { kind: 'refused', code: 'changed', text: 'No.' } as Outcome, 'x', 1000), 1000), null, 'only a done undo is said done');
+});
+
+test('a long label shortens its names in their middles, the longest first, never the words between them (FX1b, P4; E-words)', () => {
+  const look = 'Slow amber lanterns drifting along each fence after the rain';
+  const place = 'Lantern walk beside the old cedar hedges';
+  const full = `Undone: ${look} on ${place} changed: Brightness 70%`;
+  assert.equal(fitLabel(full, [look, place], 500), full, 'it fits: as it is');
+  // A little over: only the look's name is cut, the place whole.
+  const some = fitLabel(full, [look, place, 'Solid'], full.length - 15);
+  assert.ok(some.length <= full.length - 15, some);
+  assert.match(some, /^Undone: Slow amber.*….*the rain on Lantern walk beside the old cedar hedges changed: Brightness 70%$/, some);
+  // Far over: both cut, each kept to about the same length, the words between them whole.
+  const both = fitLabel(full, [look, place], 80);
+  assert.ok(both.length <= 80, both);
+  assert.match(both, /^Undone: Slow.*….*rain on Lant.*….*hedges changed: Brightness 70%$/, both);
+  // As far as the names go (8 characters each) and no further: the rest wraps.
+  assert.equal(fitLabel(full, [look, place], 10), 'Undone: Slow…rain on Lant…dges changed: Brightness 70%');
+  // A rename holds two places' names: each shortens.
+  const old = 'Far west fence sections past the cart gate';
+  const renamed = fitLabel(`Undo: ${old} renamed ${place}`, [old, place], 60);
+  assert.ok(renamed.length <= 60 && / renamed /.test(renamed) && (renamed.match(/…/g) ?? []).length === 2, renamed);
+  // No name it knows: whole, to wrap.
+  const plain = 'Undo: The whole house set to 100%';
+  assert.equal(fitLabel(plain, ['Solid'], 10), plain, 'no long name to shorten: whole, to wrap');
+});
+
+test('"Undone" keeps the label as its shorter form, for a row too narrow for the full form (E-words)', () => {
+  const u = answered('s1', { kind: 'done', reply: {} } as Outcome, 'Ember glow put on Porch', 1000, UNDO_WORDS, 'Ember glow put on');
+  assert.equal(undoneText(u, 1000), 'Undone: Ember glow put on Porch');
+  assert.equal(undoneShort(u, 1000), 'Undone: Ember glow put on');
+  assert.equal(undoneShort(u, 1000 + UNDONE_MS), null, 'said no longer than the full form');
+  assert.equal(undoneShort(answered('s1', { kind: 'done', reply: {} } as Outcome, 'The whole house set to 70%', 1000, UNDO_WORDS, 'The whole house set to 70%'), 1000), null, 'the same words: no shorter form');
 });
 
 // E-words and decision 33: Undo says the step as what was done, and once done says the step it took back in full;

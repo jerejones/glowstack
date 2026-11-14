@@ -61,7 +61,7 @@
 
 .sub {
   display: block; /* its own line under the name, never small words on the name's baseline (FX1, D33) */
-  color: var(--t2);
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
 }
 
 /* At 0%: who set it, in amber. */

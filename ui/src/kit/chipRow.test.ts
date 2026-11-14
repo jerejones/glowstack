@@ -26,4 +26,9 @@ test('a row scrolls to a chip\'s start to show its chosen one, never mid-word (F
   assert.equal(startFor(chips, 3, 300, 48), 200, 'the first start that leaves the chosen whole: a whole chip at the left');
   assert.equal(startFor(chips, 4, 300, 48), 300);
   assert.equal(startFor([{ start: 0, end: 500 }], 0, 300, 48), 0, 'wider than the row: its own start');
+  // A wide chosen chip (a long place name, wrapped) after another: the row scrolled from its start fades at the left,
+  // so the chosen one starts past that fade, never with its words under it (FX1b).
+  assert.equal(startFor([{ start: 0, end: 90 }, { start: 100, end: 330 }], 1, 300, 48), 56, 'clear of the left fade');
+  assert.equal(startFor([{ start: 0, end: 90 }, { start: 100, end: 330 }], 1, 300, 48, 44) + 44 <= 100, true);
+  assert.equal(startFor(chips, 2, 300, 48), 100, 'the first start that leaves the chosen clear of both fades');
 });

@@ -84,7 +84,7 @@
 }
 
 .on {
-  color: var(--t2);
+  color: var(--t1); /* where a look is carries state: the primary tone (FX1b, P19) */
 }
 
 .bright {
@@ -166,7 +166,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--t2);
+  color: var(--t1); /* a line that carries state reads in the primary tone, outdoors at night (FX1b, P19) */
   overflow-wrap: anywhere;
 }
 
@@ -262,7 +262,7 @@
   outline-offset: var(--focus-offset);
 }
 
-/* Nothing on: the favorites large, three across, then "See all looks". */
+/* Nothing on: the favorites large, in one row that scrolls sideways, "See all looks" at the row's head. */
 .dark {
   margin-top: auto;
   padding: var(--space-24) var(--space-16) var(--space-8);
@@ -274,12 +274,23 @@
 }
 
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   gap: var(--space-10);
-  margin: 0;
-  padding: 0;
+  margin: 0 calc(var(--space-16) * -1);
+  padding: var(--space-4) var(--space-48) var(--space-4) var(--space-16);
   list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--bg) calc(100% - 44px), var(--bg-clear)); /* not text: fades the favorite cut at the row's right edge */
+}
+
+/* Each wider than a third of the screen, so a name breaks between words, never one word a line (FX1b, P36). */
+.tiles > li {
+  flex: 0 0 136px;
+}
+
+.tiles .tileThumb {
+  aspect-ratio: 4 / 3;
 }
 
 .tile {
@@ -645,16 +656,60 @@
   flex-basis: 100%;
   margin: calc(var(--space-6) * -1) 0 var(--space-2);
   padding-left: calc(28px + var(--space-8));
-  color: var(--t2);
+  color: var(--t1); /* FX1b, P19 */
   overflow-wrap: anywhere;
 }
 
-/* Undo's own row under the title, right-aligned, of fixed height: the same place and shape as on a place's
-   screen and Manage looks (FX1, D9). */
-.undoRow {
+
+/* The dimmers that lower a card's look, beside its own number, with the Dimmers' mark (FX1b, P35). */
+.lowered {
   display: flex;
-  justify-content: flex-end;
   align-items: center;
-  min-height: var(--h-btn);
-  padding: 0 var(--space-16);
+  gap: var(--space-6);
+  margin: var(--space-4) 0 0;
+  color: var(--t1);
+}
+
+/* A failed take-off: its line and Try again beside it (FX1b, P42). */
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* "See all looks" at the head of the favorites' row (FX1b, P9): a pill of its own, a thumb's height. */
+.seeAllHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  padding-inline: var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.seeAllHead[data-hovered] {
+  background: var(--s4);
+}
+
+.seeAllHead[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+.seeAllHead[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* The notice that owner tools were just hidden here (FX1b, WS48), under the header. */
+.toolsHidden {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: 0 var(--space-16) var(--space-8);
 }

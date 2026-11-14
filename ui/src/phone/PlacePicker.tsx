@@ -175,7 +175,8 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton
-            icon={open === r.id ? 'up' : 'down'}
+            // Its own glyph, never the sheet's Close chevron (FX1b, P39).
+            icon={open === r.id ? 'minus' : 'plus'}
             label={open === r.id ? WORDS.hideStrips(r.name) : WORDS.showStrips(r.name)}
             on={open === r.id}
             onPress={() => setOpen(open === r.id ? null : r.id)}
@@ -215,26 +216,25 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           {form !== 'tonight' && <p className={cx(text.m, styles.sub)}>{WORDS.choosePlaceSub}</p>}
         </div>
         <span />
+        {/* Which form this is, kept in view with the title and Close wherever the list is scrolled (FX1b, P7): the
+            cool line where a tap changes only this screen's try-on, the warm one where a tap moves real light. */}
+        {form !== 'tonight' && (
+          <div className={cx(styles.formLine, form === 'look' && styles.warm)}>
+            <ContextLine cool={form === 'try'} />
+          </div>
+        )}
       </div>
       {look && (
         <div className={cx(tryStyles.frame, styles.frame)}>
-          <div className={tryStyles.label}>
-            <ContextLine cool />
-          </div>
           <HouseStage shell="phone" show="mine" />
         </div>
       )}
       {form !== 'try' && (
         <div className={styles.frame}>
-          {form === 'look' && (
-            <div className={styles.warm}>
-              <ContextLine />
-            </div>
-          )}
           <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} />
         </div>
       )}
-      <div className={styles.search}>
+      <div className={styles.search} hidden={form === 'try' && mine !== undefined && !look}>
         <TextField label={WORDS.searchPlaces} placeholder={WORDS.searchPlaces} icon="search" value={query} onChange={setQuery} />
       </div>
       {error && (
@@ -245,7 +245,13 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
       {!site || (form === 'try' ? !mine : form === 'look' ? !house : false) ? (
         <Shape kind="list" />
       ) : form === 'try' && !look ? (
-        <p className={cx(text.b, styles.none)}>{WORDS.nothingTriedOn}</p>
+        // The try-on's one empty state, with the way to the looks (FX1b, P15).
+        <div className={styles.none}>
+          <p className={cx(text.b)}>{WORDS.nothingTriedOn}</p>
+          <Link to={pathTo('looks')} className={cx(text.b, tryStyles.seeAll)}>
+            {WORDS.seeAllLooks}
+          </Link>
+        </div>
       ) : form === 'look' && !onHouse ? (
         <div className={styles.none}>
           <p className={cx(text.h)}>{LOOK_GONE}</p>

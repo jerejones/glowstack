@@ -13,14 +13,23 @@
 // {what it did}"; Ctrl Shift Z and Ctrl Y press it (pressRedo). Both say
 // a step in the label's form (E-words): the label on the button, the full
 // form, with where, on its tip and to assistive technology.
+//
+// The phone's form (layout "row", FX1b): Undo and, after an undo, Redo
+// under it, each its own row's button, full width, its words on up to two
+// lines and never cut (Fitted: a long name shortens in its middle), in one
+// row (data-undo) there while it has something to say. The same buttons,
+// presses, offers and questions as the desk's.
 
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
+import { useMine } from '../api/mine.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { useSite } from './useSite.ts';
 import { Button } from '../kit/Button.tsx';
 import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
-import { answered, doneWords, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneText, type StepWords, type Undoing } from './undoing.ts';
+import { answered, doneWords, fitLabel, IDLE, REDO_WORDS, UNDO_WORDS, undoCommand, undoLine, undoneShort, undoneText, type StepWords, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
 import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
@@ -67,10 +76,26 @@ export interface UndoButtonProps {
   size?: 'sm' | 'md';
   onAsking?: (open: boolean) => void;
   armAfter?: number;
+  /**
+   * 'row' is the phone's one form (FX1b): Undo, and after an undo Redo under it, in a row of their own, full width,
+   * each button's words on up to two lines of a fixed height, never cut. 'bar' (the default) is the desk's top bar.
+   */
+  layout?: 'bar' | 'row';
 }
 
-export function UndoButton(props: UndoButtonProps = {}) {
+export function UndoButton({ layout = 'bar', ...props }: UndoButtonProps = {}) {
   const undo = useUndo();
+  // While Undo says "Undone: …" the row is that one line, at Undo's height (FX1, D9); Redo comes under it after.
+  const [undoSaying, setUndoSaying] = useState(false);
+  if (layout === 'row') {
+    // The row is there only while one of its buttons has something to say; each says nothing (null) otherwise.
+    return (
+      <div className={cx(styles.row, props.className)} data-undo>
+        <StepButton {...props} className={undefined} row onSaying={setUndoSaying} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />
+        {!undoSaying && <StepButton {...(props.onAsking ? { onAsking: props.onAsking } : {})} armAfter={props.armAfter ?? 0} row w={REDO_WORDS} label={undo.redo?.label ?? null} full={undo.redo?.full ?? null} step={undo.redo?.step ?? null} restarted={false} />}
+      </div>
+    );
+  }
   return <StepButton {...props} w={UNDO_WORDS} label={undo.label} full={undo.full} step={undo.step} restarted={undo.restarted} />;
 }
 
@@ -87,9 +112,13 @@ interface StepProps extends UndoButtonProps {
   full: string | null;
   step: string | null;
   restarted: boolean;
+  /** The phone's row form (UndoButton's layout "row"). */
+  row?: boolean;
+  /** Told when its "Undone: …" begins and ends being said (the row's Undo: Redo waits under it until then). */
+  onSaying?: (saying: boolean) => void;
 }
 
-function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted }: StepProps) {
+function StepButton({ short = false, className, size = 'sm', onAsking, armAfter = 0, w, label, full, step, restarted, row = false, onSaying }: StepProps) {
   const [busy, setBusy] = useState(false);
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
   const [u, setU] = useState<Undoing>(IDLE);
@@ -120,13 +149,20 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
     const outcome = w.command === 'redo' ? act('redo', sent.args, sent.opts).outcome : act('undo', sent.args, sent.opts).outcome;
     void outcome.then((out) => {
       setBusy(false);
-      setU(answered(sent.args.step, out, doneWords(w, out, pressed), Date.now(), w));
+      // In the row, "Undone" falls back to the label without where when the full form cannot fit (Fitted's or).
+      const short = w.command === 'redo' && out.kind === 'done' ? (out.reply.undo_label ?? label ?? undefined) : (label ?? undefined);
+      setU(answered(sent.args.step, out, doneWords(w, out, pressed), Date.now(), w, short));
     });
   };
   const ask = u.ask;
   // A done press is said, "Undone: …", long enough to read, before the next older step is offered; a press
   // meanwhile does nothing (FX1, D14). The timer only ends the saying: what it says is undoneText's.
   const said = undoneText(u, Date.now(), w);
+  const saying = said !== null;
+  useEffect(() => {
+    onSaying?.(saying);
+  }, [saying, onSaying]);
+  useEffect(() => () => onSaying?.(false), [onSaying]);
   useEffect(() => {
     if (!u.done) return;
     const t = setTimeout(() => setU((x) => (x.done === u.done ? IDLE : x)), Math.max(0, u.done.until - Date.now()));
@@ -146,6 +182,49 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
   // The button says the label; its tip and its name say the full form, which begins with the label's words.
   const words = said ?? (label ? w.what(label) : null);
   const whole = said ?? (full ? w.what(full) : words);
+  if (row) {
+    return (
+      <>
+        <Button
+          tone="quiet"
+          size="md"
+          block
+          className={styles.rowButton}
+          label={whole ?? undefined}
+          icon={said ? 'check' : w.command}
+          busy={busy}
+          error={undoLine(u, step)}
+          changesLights
+          disabled={said || (label && step) ? null : WORDS.restartedUndo}
+          // The step shown is the press's offer, kept at its down (decision 34; FX2 review 2, B4), as below.
+          offer={step ?? ''}
+          onPress={(pressed) => {
+            if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
+          }}
+        >
+          <Fitted text={words ?? WORDS.nothingToUndo} or={said ? undoneShort(u, Date.now(), w) : null} />
+        </Button>
+        {ask && (
+          <Suspense fallback={<Waiting />}>
+            <ConfirmDialog
+              open={ask !== null}
+              title={w.command === 'redo' ? WORDS.redoAskTitle : WORDS.undoAskTitle}
+              confirm={ask?.fix ?? w.anyway}
+              confirmOffer={ask?.step ?? ''}
+              onConfirm={(asked) => {
+                if (typeof asked === 'string' && asked) go(asked, true);
+              }}
+              onCancel={() => setU({ ...u, ask: null })}
+              changesLights
+              armAfter={armAfter}
+            >
+              {ask?.text}
+            </ConfirmDialog>
+          </Suspense>
+        )}
+      </>
+    );
+  }
   return (
     <div className={cx(styles.wrap, !short && className)} data-step-button={w.command}>
       <Button
@@ -193,5 +272,60 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
         </Suspense>
       )}
     </div>
+  );
+}
+
+/** The names a label can hold, from what this screen knows: the looks' (the house's, the library's, its own try-on's) and the places'. */
+function useNames(): string[] {
+  const house = useTopic('house');
+  const library = useTopic('looks');
+  const mine = useMine();
+  const site = useSite();
+  return [...(house?.looks ?? []).map((l) => l.name), ...(library?.looks ?? []).map((l) => l.name), ...(mine?.tryon?.looks ?? []).map((l) => l.name), ...(site?.places ?? []).map((p) => p.name)];
+}
+
+/**
+ * Fitted is one button's words in the row: the whole label while it fits
+ * two lines, else the label with its names (a look's, a place's)
+ * shortened in their middles (fitLabel) until it does. When even its
+ * names at their shortest leave more than two lines, the shorter form
+ * `or` is fitted the same way ("Undone" without where, E-words' label in
+ * place of its full form); past that, the words wrap, whole. The full
+ * words stay the button's spoken name.
+ */
+function Fitted({ text, or }: { text: string; or?: string | null | undefined }) {
+  const names = useNames();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<{ alt: boolean; budget: number }>({ alt: false, budget: Infinity });
+  const words = fit.alt && or ? or : text;
+  // Measured, as the cascade lays it out: a new label starts whole; while its words take more than two lines, the
+  // budget falls by a tenth (its names shortening in their middles, never under 8 characters), then the shorter
+  // form is tried. A new width or text size (a ResizeObserver) starts again.
+  useLayoutEffect(() => setFit({ alt: false, budget: Infinity }), [text, or]);
+  useLayoutEffect(() => {
+    const e = ref.current;
+    if (!e) return;
+    const line = parseFloat(getComputedStyle(e).lineHeight) || 20;
+    if (e.getBoundingClientRect().height <= line * 2 + 1) return;
+    if (fitLabel(words, names, fit.budget) !== fitLabel(words, names, 0)) setFit((f) => ({ ...f, budget: Math.floor(Math.min(f.budget, words.length) * 0.9) }));
+    else if (or && !fit.alt) setFit({ alt: true, budget: Infinity });
+  });
+  useEffect(() => {
+    const e = ref.current;
+    if (!e || typeof ResizeObserver === 'undefined') return;
+    let w = e.clientWidth;
+    const o = new ResizeObserver(() => {
+      if (e.clientWidth !== w) {
+        w = e.clientWidth;
+        setFit({ alt: false, budget: Infinity });
+      }
+    });
+    o.observe(e);
+    return () => o.disconnect();
+  }, []);
+  return (
+    <span ref={ref} className={styles.fit}>
+      {fitLabel(words, names, fit.budget)}
+    </span>
   );
 }

@@ -288,6 +288,23 @@ func (s *Site) listed(id string) bool {
 	return slices.ContainsFunc(s.Places, func(p Place) bool { return p.ID == id })
 }
 
+// lastAnswered is when each controller last answered a check, by id, from
+// the health the strips read (FX1b, P12).
+func (u *ui) lastAnswered() map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, x := range []any{u.app.Sink(), u.app.Stage()} {
+		if h, ok := x.(output.HealthReporter); ok {
+			for id, c := range h.Health() {
+				if c.LastSeen != nil {
+					out[id] = *c.LastSeen
+				}
+			}
+			break
+		}
+	}
+	return out
+}
+
 // strips is each strip's condition and output now.
 func (u *ui) strips() Strips {
 	g := u.gens.get(u.app)
