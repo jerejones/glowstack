@@ -7,8 +7,9 @@
 // pm", the site's date, the zone, a skipped time moved), and the screen
 // says those, formatting nothing in its own zone: the time field holds the
 // same reading it sends back, so confirming an unchanged field keeps the
-// moment. When the phone's zone is not the house's, the words say "house
-// time". Which day it falls on is worked out again from the server's clock
+// moment. When the phone's zone is not the house's, or the house's zone
+// is not named (the server's own, unnamed), the words say "house time".
+// Which day it falls on is worked out again from the server's clock
 // (api/serverClock.ts) in the site's zone, so "tomorrow" becomes "today" at
 // the house's midnight without a new message. Pure, so node --test runs it.
 
@@ -19,17 +20,23 @@ export function siteDate(ms: number, zone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
 }
 
-/** dayOf is the site's day the end falls on, against the server's now: today, tomorrow or later. */
+/** nextDate is the calendar date after date ("2026-11-14" → "2026-11-15"): a day of the calendar, not 24 hours. */
+export function nextDate(date: string): string {
+  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/** dayOf is the site's day the end falls on, against the server's now: today, tomorrow (the site's next calendar date) or later. */
 export function dayOf(e: Pick<WallEnd, 'day' | 'date' | 'zone'>, serverNow: number): WallEnd['day'] {
   if (!e.zone) return e.day; // the server's own unnamed zone: its word, as of the message
   const today = siteDate(serverNow, e.zone);
   if (e.date === today) return 'today';
-  if (e.date === siteDate(serverNow + 24 * 3600_000, e.zone) || e.date === siteDate(serverNow + 25 * 3600_000, e.zone)) return 'tomorrow';
+  if (e.date === nextDate(today)) return 'tomorrow';
   return e.date < today ? 'today' : 'later';
 }
 
-/** houseTime says whether a screen in phoneZone must say the time is the house's. */
-export const houseTime = (e: Pick<WallEnd, 'zone'>, phoneZone: string): boolean => Boolean(e.zone) && e.zone !== phoneZone;
+/** houseTime says whether a screen in phoneZone must say the time is the house's: in another zone, or one not named. */
+export const houseTime = (e: Pick<WallEnd, 'zone'>, phoneZone: string): boolean => !e.zone || e.zone !== phoneZone;
 
 /** endWords is the end as a sentence says it: "11:30 pm", "7:05 am tomorrow", "8:00 pm on Nov 16", with ", house time" when the phone's zone is another. */
 export function endWords(e: WallEnd, phoneZone: string, serverNow: number): string {

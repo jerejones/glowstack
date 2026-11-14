@@ -142,7 +142,8 @@ export function TimeRows({ item }: { item?: string | undefined }) {
   const { look, chosen } = sheet;
   // The field holds the house's reading of the end, the same it sends back: confirming it unchanged keeps the moment.
   const shownAt = at ?? look.ends?.clock ?? '';
-  const elsewhere = look.ends ? houseTime(look.ends, phoneZone()) : siteZone !== null && siteZone !== phoneZone();
+  // Another zone than the house's, or the house's not named: the field's time is said to be the house's.
+  const elsewhere = houseTime(look.ends ?? { zone: siteZone ?? '' }, phoneZone());
   const moved = look.ends ? movedWords(look.ends) : null;
   const setUntil = () => {
     const hhmm = atOf(shownAt);
