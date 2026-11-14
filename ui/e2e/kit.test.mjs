@@ -2015,10 +2015,19 @@ describe('the controls kit', () => {
         await page.clock.runFor(450 + 2 * 80 + 10); // its step, the hold, two repeats
         await page.mouse.up();
       }, { live: true });
+      // Each hold, on the stopped clock: its step at the down, the hold's at HOLD_MS (450), then one every REPEAT_MS
+      // (80): four steps over 620 ms, each one more than the last (K2e review 1, S2: the repeats, not two downs alone).
       const before = (await steps()).length;
-      await hold();
-      await hold();
-      await count(before + 2);
+      const held = async () => {
+        const from = (await steps()).length;
+        const last = (await steps()).at(-1)?.[0];
+        await hold();
+        await count(from + 4);
+        const got = (await steps()).slice(from);
+        assert.deepEqual(got.map(([v]) => v), [last + 1, last + 2, last + 3, last + 4], `a hold of 620 ms on the stopped clock: its step and three repeats, each one more: ${JSON.stringify(got)}`);
+      };
+      await held();
+      await held();
       assert.deepEqual(await groups(before), ten, 'a hold, a release and another hold: the same adjustment');
 
       // Focus leaving the stepper, then a tap: a new adjustment.
@@ -2039,6 +2048,17 @@ describe('the controls kit', () => {
       await page.keyboard.press('Enter');
       await count(at + 2);
       assert.deepEqual(await groups(at), afterFocus, 'Space, Tab and Shift Tab between its parts, Enter: the same adjustment');
+
+      // A typed number committed in the stepper joins its taps (its editor is inside its root; the keys typing it are its
+      // own): the same adjustment.
+      at = (await steps()).length;
+      await part.getByRole('button', { name: /Type a number$/ }).click();
+      const typed = part.getByRole('textbox', { name: 'Lanterns in the row, typed' });
+      await within(page, 'its typed number', typed.waitFor());
+      await typed.fill('20');
+      await page.keyboard.press('Enter');
+      await count(at + 1);
+      assert.deepEqual((await steps()).slice(at), [[20, afterFocus[0]]], 'the typed 20, in the same adjustment');
 
       // Another command this screen sends (an undo, which carries no group): the next tap is a new adjustment.
       at = (await steps()).length;
