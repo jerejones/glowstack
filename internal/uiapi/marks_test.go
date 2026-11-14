@@ -66,12 +66,9 @@ func TestMarksGoWithTheirItems(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	u := r.uiOf()
 	a, b := r.screen("A"), r.screen("B")
-	for i := range maxSteps + 3 {
-		// Two controls in turn, each to a new level, so each change is a
-		// step of its own (E-words, rule 2: changes of one control in a
-		// row are one).
-		a.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.5 + float64(i)/100}).must(t)
-		a.do("dimmer.set", "", map[string]any{"zone": "front", "level": 0.2 + float64(i)/100}).must(t)
+	for range maxSteps + 3 {
+		a.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.5}).must(t)
+		a.do("dimmer.set", "", map[string]any{"zone": "porch", "level": 0.6}).must(t)
 	}
 	b.do("quick_light", "", map[string]any{"place": "porch", "color": "white"}).must(t)
 	if got := u.registered(); got != maxSteps+1 || u.held() != maxSteps+1 {
