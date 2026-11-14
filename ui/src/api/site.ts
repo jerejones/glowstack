@@ -53,11 +53,13 @@ async function fetchSite(gen?: number): Promise<Site> {
  * finished or still on the way, is not reused, and a new one is made. A
  * caller that names neither takes whatever is newest. The answer's own
  * gen says which generation the server was at when it answered, which a
- * caller compares with what it asked for.
+ * caller compares with what it asked for. fresh asks again whatever is
+ * on the way (a request that failed or never answers, retried).
  */
-export function loadSite(gen?: number, boot?: string): Promise<Site> {
+export function loadSite(gen?: number, boot?: string, fresh = false): Promise<Site> {
   const c = current;
-  const fits = c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
+  // fresh (a screen's Retry, WP18c review 1, M3): a new request whatever is on the way, which then is the newest.
+  const fits = !fresh && c !== null && (gen === undefined || c.gen === gen) && (boot === undefined || c.boot === boot);
   if (c && fits) return c.promise;
   const req: Request = { gen, boot, promise: Promise.resolve(null as unknown as Site) };
   req.promise = fetchSite(gen).catch((err: unknown) => {

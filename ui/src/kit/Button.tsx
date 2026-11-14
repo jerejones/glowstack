@@ -91,7 +91,7 @@ export function Button({
   ...gate
 }: ButtonProps) {
   // Busy is inert: a press begun while it waits, or held when it starts waiting, never acts (F6 review 6, M12).
-  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy, pressAdapter: true });
+  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block={block}>
       {(describedBy) => (

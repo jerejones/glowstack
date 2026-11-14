@@ -428,6 +428,23 @@ h2.heading {
   grid-column: 1 / -1;
 }
 
+/* The places being read again, or not read (WP18c review 1, M3): a line and its Retry, at the head of the tree. */
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line); /* not text: the notice's edge */
+  border-radius: var(--radius-14);
+}
+
+.unread p {
+  margin: 0;
+}
+
 /* A place's name on the house (d-places): a pill at its middle, which takes no pointer, so a click reaches the house. */
 .nameOn {
   position: absolute;

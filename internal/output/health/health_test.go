@@ -265,6 +265,24 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 			t.Fatalf("no round of checks %s", what)
 		}
 	}
+	// OnRound is told after each round, before that round's asks are answered (T-power).
+	// The third round is CheckNow's: its watcher waits until the test has published the ask's channel, so its check
+	// that the ask is still open is always made (T-power review 1, N1).
+	var told atomic.Int32
+	var answeredFirst atomic.Bool
+	var pending <-chan struct{}
+	published := make(chan struct{})
+	m.OnRound(func() {
+		if told.Add(1) != 3 {
+			return
+		}
+		<-published
+		select {
+		case <-pending:
+			answeredFirst.Store(true)
+		default:
+		}
+	})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
 	go func() { done <- m.Run(ctx) }()
@@ -282,7 +300,12 @@ func TestRunChecksAtStartEveryMinuteAndWhenAsked(t *testing.T) {
 		t.Fatalf("checks after a minute's tick: %d", n)
 	}
 	answered := m.CheckNow()
+	pending = answered
+	close(published)
 	round("after CheckNow")
+	if told.Load() != 3 || answeredFirst.Load() {
+		t.Fatalf("OnRound told %d times (want a round's 3), the ask answered before it: %v", told.Load(), answeredFirst.Load())
+	}
 	select {
 	case <-answered:
 	default:

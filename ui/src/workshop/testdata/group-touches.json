@@ -1,0 +1,26 @@
+{
+  "delete": [
+    "group:G",
+    "group:G/*",
+    "group:G/name",
+    "name:G",
+    "order:group"
+  ],
+  "make": [
+    "group:G",
+    "group:G/*",
+    "group:G/name",
+    "name:G",
+    "order:group"
+  ],
+  "order": [
+    "order:group"
+  ],
+  "places": [
+    "group:G/places"
+  ],
+  "rename": [
+    "group:G/name",
+    "name:G"
+  ]
+}
