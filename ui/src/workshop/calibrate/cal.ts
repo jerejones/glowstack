@@ -626,3 +626,10 @@ export function boxOf(first: number, last: number, position: (pixel: number) => 
   return [lo[0]! - pad, lo[1]! - pad, lo[2]! - pad, hi[0]! + pad, hi[1]! + pad, hi[2]! + pad];
 }
 
+
+/** lightsOut lists the lights Calibrate recorded as out, strip by strip, for the Strips detail: their key ("controller:index") and words. */
+export function lightsOut(s: Session): { key: string; says: string }[] {
+  const out: { key: string; says: string }[] = [];
+  for (const p of s.strips ?? []) for (const o of p.out ?? []) out.push({ key: `${o.controller}:${o.index}`, says: `Light ${n(o.light)} on ${p.name}` });
+  return out;
+}

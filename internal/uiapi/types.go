@@ -2443,6 +2443,10 @@ type CalOut struct {
 // (the session's target when left out), as a step Undo takes back.
 type CalRestore struct {
 	Target *calibrate.Target `json:"target,omitempty"`
+	// Out is a light recorded as out, "controller:index", in place of
+	// Target: "That light works after all" outside the walk (the Strips
+	// detail), its subject's id.
+	Out string `json:"out,omitempty"`
 	// Point is the point as a screen keys it (calibrate.PointOf), in place
 	// of Target: the screen's subject (decision 31).
 	Point string `json:"point,omitempty"`

@@ -5,6 +5,7 @@
 package calibrate
 
 import (
+	"fmt"
 	"errors"
 	"os"
 	"path/filepath"
@@ -389,5 +390,41 @@ func TestAStartFromBeforeTheLeaseRanOutIsRefused(t *testing.T) {
 	}
 	if f.m.State().Lighting {
 		t.Fatal("the old Start lit")
+	}
+}
+
+// "That light works after all" outside the walk (the Strips detail; WP17,
+// N2): a light recorded as out is listed in its strip's progress, by its
+// number along the strip and its controller index, and the config's figure
+// again for that one light takes the record back, with the step's words.
+func TestALightRecordedOutIsListedAndTakenBackOutsideTheWalk(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	op := f.m.As(screenA)
+	f.ok(op.Aim(eaveMid, AimOptions{}))
+	st := f.ok(op.Start(nil))
+	light, idx, ctl := st.Cursors[0].Light, st.Cursors[0].Index, st.Cursors[0].Controller
+	f.ok(op.Out(false))
+	var out []OutLight
+	for _, p := range f.m.State().Strips {
+		if p.Run == eaveMid.Run {
+			out = p.Out
+		}
+	}
+	if len(out) != 1 || out[0].Light != light || out[0].Index != idx || out[0].Controller != ctl {
+		t.Fatalf("the strip's lights out: %+v, want light %d (%s:%d)", out, light, ctl, idx)
+	}
+	f.ok(op.Stop())
+	st = f.ok(f.m.As(screenB).Forget(&Target{Kind: KindDead, Controller: ctl, Indices: []int{idx}}))
+	if st.Done == nil || st.Done.Text != fmt.Sprintf("Light %s on Shed eave works after all", lightText(light)) {
+		t.Fatalf("the line: %v", st.Done)
+	}
+	for _, p := range st.Strips {
+		if p.Run == eaveMid.Run && len(p.Out) != 0 {
+			t.Fatalf("still listed as out: %+v", p.Out)
+		}
+	}
+	if deadAt(f.app.Current().Layout, ctl, idx) {
+		t.Fatal("the light is still recorded as out")
 	}
 }

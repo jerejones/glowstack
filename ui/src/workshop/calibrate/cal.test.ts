@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, lightsOut, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 
@@ -176,4 +176,10 @@ test('the locator frames the strip being measured: the box round its known light
   const at = (p: number): [number, number, number] | null => (p === 12 ? null : [p, 2 * p, 1]);
   assert.deepEqual(boxOf(10, 14, at), [9, 19, 0, 15, 29, 2]);
   assert.equal(boxOf(12, 12, at), null, 'no light with a known position');
+});
+
+test('the Strips detail lists the lights Calibrate recorded as out, keyed by controller and index (N2)', () => {
+  const s = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1352, controller: 'shed', index: 1450 }] }), strip('fence-w7', 'Fence w7')] });
+  assert.deepEqual(lightsOut(s), [{ key: 'shed:1450', says: 'Light 1,352 on Shed eave' }]);
+  assert.deepEqual(lightsOut(session()), []);
 });

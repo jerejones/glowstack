@@ -761,3 +761,25 @@
 .screen form button {
   min-height: var(--hit-cal);
 }
+
+/* The Strips detail's lights recorded as out (N2). */
+.outs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-16) var(--space-24);
+}
+
+.outRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.outWords {
+  color: var(--t1);
+}

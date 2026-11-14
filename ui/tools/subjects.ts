@@ -106,6 +106,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/studio/Stack.tsx edit work.rowKey': "the chosen row's menu, open (WP9): its Take off, Take off here, Take off on a zone and Put back here name the look of the row it was opened on",
   'src/studio/LooksPanel.tsx library l.id': "a look in the studio's Looks panel (WP9): its manage menu's Duplicate and Favorite",
   'src/studio/LooksPanel.tsx library dialog.look.id': "a rename, delete or restore dialog from the studio's Looks panel (WP9): the look it was opened on",
+  'src/workshop/calibrate/LightsOut.tsx callight r.key': "a light Calibrate recorded as out, in the Strips detail: its controller and index (its That light works after all)",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(aim.target, aim.from)': "the phone's start screen: the point the warm Start lights (the address's, the one the session is aimed at, or the walk's next), and where it was opened from",
   'src/workshop/calibrate/Calibrate.tsx cal pointKey(s.target, back)': "the phone's walk: the point the session is on, and where it was opened from (another point is another screen: a held pad ends)",

@@ -6,6 +6,7 @@ package uiapi
 
 import (
 	"errors"
+	"strconv"
 	"fmt"
 	"strings"
 
@@ -181,6 +182,14 @@ func calCommands() map[string]command {
 		"cal.restore": calCommand(func() any { return &CalRestore{} }, func(op calibrate.Op, _ *run, a any) (calibrate.State, error) {
 			c := a.(*CalRestore)
 			t := c.Target
+			if c.Out != "" {
+				ctl, idx, ok := strings.Cut(c.Out, ":")
+				i, err := strconv.Atoi(idx)
+				if !ok || err != nil || ctl == "" {
+					return calibrate.State{}, badPoint(c.Out)
+				}
+				t = &calibrate.Target{Kind: calibrate.KindDead, Controller: ctl, Indices: []int{i}}
+			}
 			if c.Point != "" {
 				p, ok := point(c.Point)
 				if !ok {

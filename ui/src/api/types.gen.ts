@@ -466,6 +466,7 @@ export interface CalOut {
 
 export interface CalRestore {
   target?: Target;
+  out?: string;
   point?: string;
   expect?: Expect;
 }
@@ -1286,6 +1287,7 @@ export interface StripProgress {
   total: number;
   corners: CornerInfo[] | null;
   end: EndInfo;
+  out?: OutLight[];
 }
 
 export interface GapProgress {
@@ -1606,6 +1608,12 @@ export interface EndInfo {
   light: number;
   config: number;
   source: string;
+}
+
+export interface OutLight {
+  light: number;
+  controller: string;
+  index: number;
 }
 
 export interface PassCorner {

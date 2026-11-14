@@ -1349,6 +1349,12 @@ func (o Op) Forget(t *Target) (State, error) {
 			return refused("pass_pending", "%s is being measured again; finish or stop the pass first", m.stripName(m.pass.run))
 		}
 		done := "Used the config's figure for " + m.targetName(tt) + " again"
+		if tt.Kind == KindDead && len(tt.Indices) == 1 {
+			// "That light works after all", from outside the walk (the Strips detail).
+			if r, ok := runAt(v.Layout, tt.Controller, tt.Indices[0]); ok {
+				done = fmt.Sprintf("Light %s on %s works after all", lightText(tt.Indices[0]-dataStart(r)+1), m.stripName(r.ID))
+			}
+		}
 		err := m.saveStep(o, done, func(ms *measurements) error {
 			found := false
 			switch tt.Kind {

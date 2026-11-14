@@ -126,6 +126,7 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'workshop/calibrate/acts.ts cal.keep keep': "a press: Keep going, in Calibrate's last minute",
   'workshop/calibrate/acts.ts cal.undo undo': "a press: Calibrate's Undo takes back the session's last step, naming the step shown (decision 19)",
   'workshop/calibrate/acts.ts cal.photo photo': "a press: Wall photo mode (from the menu or the desk's panel), or its Light up scope: lights blocks while Calibrate lights",
+  'workshop/calibrate/LightsOut.tsx cal.restore works': "a press: That light works after all, in the Strips detail, takes back the record of the light its row names (a step Calibrate's Undo takes back), naming the revision shown; it lights nothing",
   'workshop/calibrate/acts.ts cal.photo photoOff': "a press: Turn the blocks off: the strips get back what they wore",
 };
 
