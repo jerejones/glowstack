@@ -141,7 +141,7 @@ export default function DeskView({ title, query }: { title: string; query: { con
         <header className={styles.top}>
           <div className={styles.name}>
             <span className={text.cap}>View</span>
-            <Heading className={cx(text.d2, styles.title)}>{title.replace(/^The | view$/g, '')}</Heading>
+            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
           </div>
           <span className={cx(text.m, styles.chip)} aria-current="page">
             <Icon name="check" size={14} />

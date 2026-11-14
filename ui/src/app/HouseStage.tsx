@@ -542,24 +542,36 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
   const drawn = view.kind === 'drawn';
   const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
+  const stage = (
+    <div className={styles.stage} hidden={view.kind === 'fallback'}>
+      <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
+      {view.kind === 'loading' && (
+        <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
+          <HouseOutline />
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>
       {view.kind === 'fallback' && <Fallback why={WHY_WORDS[view.why]} site={view.site} />}
       {/* The stage stays in the page under the list, so the renderer keeps
-          its canvas and draws there again once a later site loads. */}
-      <div className={styles.stage} hidden={view.kind === 'fallback'}>
-        <canvas ref={canvasRef} className={styles.canvas} hidden={!drawn} tabIndex={drawn ? 0 : -1} role="img" aria-label={label} />
-        {overlay && drawn && renderer.kind === 'ready' && (
-          <div className={styles.overlay} data-camera={cameraTick}>
-            {overlay((pts) => renderer.house.project(pts))}
-          </div>
-        )}
-        {view.kind === 'loading' && (
-          <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
-            <HouseOutline />
-          </div>
-        )}
-      </div>
+          its canvas and draws there again once a later site loads. A view's
+          overlay sits beside the stage, not beside the canvas: its marks are
+          over the picture, never a control's siblings. */}
+      {overlay ? (
+        <div className={styles.withOverlay}>
+          {stage}
+          {drawn && renderer.kind === 'ready' && (
+            <div className={styles.overlay} data-camera={cameraTick}>
+              {overlay((pts) => renderer.house.project(pts))}
+            </div>
+          )}
+        </div>
+      ) : (
+        stage
+      )}
       {/* The key line holds its place while the house loads, so the screen under it does not jump when it draws. */}
       {keyLine && (drawn || view.kind === 'loading' || (end && view.kind === 'fallback')) && (
         <div className={styles.keyline}>

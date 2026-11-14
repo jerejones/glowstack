@@ -131,7 +131,7 @@ test('each page has a name in each shell, and the document title says it', () =>
   assert.equal(name('', 'desktop'), 'Studio');
   assert.equal(name('device', 'phone'), 'This phone');
   assert.equal(name('device', 'desktop'), 'This device');
-  assert.equal(name('workshop/views/wiring', 'phone'), 'The Wiring view');
+  assert.equal(name('workshop/views/wiring', 'phone'), 'Wiring');
   assert.equal(name('workshop/views/nope', 'phone'), 'Views');
   assert.equal(name('workshop/views/constructor', 'phone'), 'Views');
   assert.equal(name('workshop/views/__proto__', 'desktop'), 'Views');

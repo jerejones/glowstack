@@ -199,7 +199,8 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // home, 156 px at the right edge (real Tab order and flex layout).
     // (the desk's top bar has no way there: moved as Forward would move it, in the same document)
     await page.evaluate(() => { history.pushState(null, '', 'workshop'); dispatchEvent(new PopStateEvent('popstate')); });
-    await page.locator('main h1').filter({ hasText: 'Workshop' }).waitFor();
+    // The Workshop at a desk opens on Health (W4).
+    await page.locator('main h1').filter({ hasText: 'Health' }).waitFor();
     assert.equal(await page.getByRole('banner').count(), 1);
     assert.equal(await page.getByRole('navigation', { name: 'Tabs' }).count(), 0);
     // The brand's name shows from 1280 px (the deleted shells case): 1440 here, 1280, 1279 and 900 below.

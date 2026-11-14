@@ -38,7 +38,11 @@ export function whyNotReady(doc: Document, house: HouseFacts | null): string | n
   if (doc.querySelector('[data-house="loading"]')) return 'the house is loading';
   if (doc.querySelector('[data-house="drawn"]')) {
     const s = house?.stats?.();
-    if (!s || !s.renders || !(s.framesApplied || s.framesSame) || s.pending) return 'the house has no frame of the server\'s on screen';
+    // A Workshop view draws no frame (W2a): it is on screen once it has drawn its answer.
+    const views = [...doc.querySelectorAll('[data-house="drawn"]')].every((h) => h.getAttribute('data-show') === 'view');
+    if (views) {
+      if (!s || !s.renders || s.pending) return 'the view is not drawn yet';
+    } else if (!s || !s.renders || !(s.framesApplied || s.framesSame) || s.pending) return 'the house has no frame of the server\'s on screen';
   }
   return null;
 }

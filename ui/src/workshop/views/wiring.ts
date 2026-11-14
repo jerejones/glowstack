@@ -211,3 +211,31 @@ export function card(site: Site, strip: number, looks: readonly HouseLook[], hea
   lines.push({ label: 'Showing now', value: s.condition === 'working' ? showingNow(looks, s) : 'Nothing. It cannot light yet' });
   return lines;
 }
+
+/**
+ * apart places badges of a size on screen so that none covers another:
+ * each in turn at its point, or, where that is taken, at the nearest of
+ * the places a badge's width away around it. Points are in the order given
+ * (the controllers' numbers); the result is in the same order.
+ */
+export function apart(points: readonly { x: number; y: number }[], size: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  const free = (x: number, y: number) => out.every((p) => Math.abs(p.x - x) >= size || Math.abs(p.y - y) >= size);
+  for (const p of points) {
+    let at = { x: p.x, y: p.y };
+    if (!free(at.x, at.y)) {
+      search: for (let ring = 1; ring <= 4; ring++) {
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]] as const) {
+          const x = p.x + dx * ring * size;
+          const y = p.y + dy * ring * size;
+          if (free(x, y)) {
+            at = { x, y };
+            break search;
+          }
+        }
+      }
+    }
+    out.push(at);
+  }
+  return out;
+}

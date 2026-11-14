@@ -95,3 +95,15 @@ test('the technical card: Fed by first, its numbers labeled; a strip with no con
   const none = card(SITE, 4, looks, null);
   assert.deepEqual([none[0]!.value, none[0]!.more, none.at(-1)!.value], ['No controller yet', 'No output yet', 'Nothing. It cannot light yet']);
 });
+
+test('badges are kept apart on screen: none covers another, each as near its controller as is free', async () => {
+  const { apart } = await import('./wiring.ts');
+  const placed = apart([{ x: 100, y: 100 }, { x: 105, y: 102 }, { x: 300, y: 300 }, { x: 98, y: 99 }], 30);
+  assert.deepEqual(placed[0], { x: 100, y: 100 });
+  assert.deepEqual(placed[1], { x: 135, y: 102 }, 'taken: a badge to the right');
+  assert.deepEqual(placed[2], { x: 300, y: 300 });
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+    const a = placed[i]!, b = placed[j]!;
+    assert.ok(Math.abs(a.x - b.x) >= 30 || Math.abs(a.y - b.y) >= 30, `${i} and ${j} overlap`);
+  }
+});

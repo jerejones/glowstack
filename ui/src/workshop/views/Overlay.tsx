@@ -12,7 +12,10 @@ import type { ScreenPoint } from '../../house/house.ts';
 import type { Vec } from '../../house/camera.ts';
 import type { Site } from '../../api/types.gen.ts';
 import { Badge } from './Badge.tsx';
-import { dataIn, type WireController } from './wiring.ts';
+import { apart, dataIn, type WireController } from './wiring.ts';
+
+/** A badge's room on screen, a few pixels more than it draws, so no two touch. */
+const ROOM = 30;
 import styles from './Views.module.css';
 import { vars } from '../../styles/vars.ts';
 
@@ -24,7 +27,9 @@ export function WiringOverlay({ site, controllers, chosen, project, position }: 
   position: ((pixel: number) => Vec | null) | null;
 }) {
   const placed = controllers.filter((c) => c.at);
-  const at = project(placed.map((c) => c.at!));
+  const seen = project(placed.map((c) => c.at!));
+  const spots = apart(seen, ROOM);
+  const at = seen.map((p, i) => ({ ...p, ...spots[i]! }));
   const pick = placed.find((c) => c.id === chosen);
   const ins = pick && position ? pick.strips.map((k) => site.strips?.[k]).filter((s) => s !== undefined).map((s) => position(dataIn(s))) : [];
   const inAt = project(ins.filter((p): p is Vec => p !== null));
