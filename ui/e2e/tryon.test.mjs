@@ -1135,7 +1135,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await discarding.release();
         return read;
       }, { live: true });
-      assert.match(whileHeld, /Wait until what you discarded or replaced is gone\./, 'the range says why it waits');
+      assert.match(whileHeld, /Wait a moment: this screen's try-on is being started or discarded\./, 'the range says why it waits');
       await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
       const freshRange = page.locator('[data-panel="settings"] input[type=range]').first();
       await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === false);

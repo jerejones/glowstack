@@ -2878,6 +2878,20 @@ Numbered by slice, so slices built side by side never collide.
     older change must not reach it either.) The `item` form, the phone's,
     reads no mark. `internal/uiapi/decision28_test.go` holds each path
     with explicit seqs on the manual clock.
+  - **The other crossing, held at the screen:** the marks order a change
+    pressed before an end; a change pressed after an end and arriving
+    before it would be emptied by it, and the server cannot tell. So
+    from the press of an end (`tryon.clear`, a replacing `tryon.start`;
+    Put on has its own hold) the screen sends no change (`app/lock.ts`,
+    `ending`), until the end's outcome is definite (done, a refusal the
+    server's handler wrote, nothing sent, a restart) or, unconfirmed
+    (the fetch rejected, an answer that is not JSON, a 5xx, the confirm
+    timer), until `CONFIRM_MS` (5 s) after its press on the page's
+    clock (`Outcome.pressed`). The server admits a command until
+    `commandMaxAge` (4 s) after the pong its stamp names, which came
+    before the press, so by then the end has been done or can never be
+    (review 6, M1). The command itself is not stamped, sent or put off
+    again. `app/lock.test.ts` plays each outcome against the clock.
   - **Tests that hold a command:** a browser test holds the answer,
     never the request (`ui/e2e/harness.mjs`, `commandAnswer` and
     `holdAnswer`: fetched at once, answered on release; a refusal or a

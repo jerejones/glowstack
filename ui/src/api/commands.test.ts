@@ -27,6 +27,7 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
     stamp,
     session: () => ({ session: 'S1', epoch: 3, boot: now.boot }),
     newID: () => 'id' + ++ids,
+    now: () => 7, // the page's clock at every press: an unconfirmed outcome says it
     fetch: (url, init) =>
       new Promise((ok, fail) => {
         const p: Post = {
@@ -118,7 +119,7 @@ test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 });
   assert.equal(r.timer(0).ms, 5000, 'the contract: no answer in 5 s (docs/architecture.md, F5a)');
   r.fire();
-  assert.deepEqual(await sent.outcome, { kind: 'unconfirmed' });
+  assert.deepEqual(await sent.outcome, { kind: 'unconfirmed', pressed: 7 });
   assert.ok(r.post(0).aborted);
   await flush();
   assert.equal(r.posts.length, 1, 'never sent again by itself');
@@ -137,7 +138,7 @@ test('a failed request, a server error or an answer that is not one is unconfirm
   r.post(1).answer(502, { error: { code: 'bad_gateway', text: 'Bad gateway' } });
   const c = r.cmds.send('dimmer.set', { zone: '', level: 1 });
   r.post(2).answer(200, { hello: 1 });
-  for (const s of [a, b, c]) assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  for (const s of [a, b, c]) assert.deepEqual(await s.outcome, { kind: 'unconfirmed', pressed: 7 });
   assert.equal(r.posts.length, 3);
 });
 
@@ -226,7 +227,7 @@ test('an unconfirmed command is still unanswered at a restart', async () => {
   r.cmds.booted('B1');
   const s = r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
   r.fire();
-  assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  assert.deepEqual(await s.outcome, { kind: 'unconfirmed', pressed: 7 });
   r.now.boot = 'B2';
   assert.deepEqual(r.cmds.booted('B2'), { hadUndo: false, hadPending: true });
 });
