@@ -1245,7 +1245,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // asks, and the button says why it cannot be pressed; Tab settles it; Ctrl Z there is the field's and sends
       // nothing; typing sends nothing; Enter sends the reading once, and job E2 is done by typing.
       await blur();
-      const was = (await layers()).map((l) => l.id);
+      const beforeBar = (await layers()).map((l) => l.id);
       const sentBefore = sent.length;
       await page.keyboard.press('Control+k');
       await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
@@ -1265,14 +1265,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await barButton.innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Put on the house Enter');
       assert.deepEqual(sent.slice(sentBefore), [], 'still nothing sent');
       await page.keyboard.press('Enter');
-      await until(async () => (await layers()).length === was.length + 1, 'Enter put the quick light on');
+      await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
       const white = (await layers())[0];
       assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
       assert.deepEqual(sent.slice(sentBefore), ['quick_light'], 'one command, once');
       await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
       await page.keyboard.press('Control+z');
-      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(was), 'Ctrl Z took it back');
+      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar), 'Ctrl Z took it back');
 
       // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
       // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung

@@ -154,7 +154,6 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
   return (
     <div className={styles.field} data-command-bar data-open={bar.open || undefined}>
       <Icon name="search" size={18} className={styles.glass} />
-      <span className={styles.box}>
         <input
           ref={input}
           className={cx(text.m, styles.input)}
@@ -191,7 +190,6 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
             </span>
           </span>
         )}
-      </span>
       <kbd className={cx(text.m, styles.cap)}>{bar.open ? WORDS.esc : WORDS.ctrlK}</kbd>
     </div>
   );
