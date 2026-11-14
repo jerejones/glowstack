@@ -5760,21 +5760,37 @@ layer owns.
   `{step, show, name, text, saved, refused}`; a root with nothing is
   absent. The root is the screen's to name, since looking at a show sends
   nothing (decision 28): publishing every root's offer keeps the server
-  free of any record of which show a screen has open, survives a
-  reconnect with no message, and costs one closure walk per show at each
-  change of the editing (cached with the views). `show.undo {within,
+  free of any record of which show a screen has open and survives a
+  reconnect with no message. It is one `offerPass` per change of the
+  editing or the library (cached with the views): the library and the
+  overlay built once, a scope walk per root, each entry's offer worked out
+  once whichever roots offer it, and its loop check made on the pass's own
+  overlay with one show put in place (about 9 ms and 0.7 MB for 512 shows
+  with 16 drafts of 50 steps, `BenchmarkAstraOffers`). `show.undo {within,
   step}` and `show.redo {within, step}` compute the offer for `within`
   again and refuse `changed` unless it is `step`; `apply` is the one path
   that puts a snapshot back, for both: an undo removes that one step,
   wherever it is, and keeps what it replaced (with whether a draft was
   there) as a redo entry; a redo puts that back and returns the step to
-  the undo list with a new id. A redo's words are the step's, since it
-  puts back exactly what the undo replaced (33's addendum, by
-  construction). Any change of the screen's that is not an undo or a redo
+  the undo list with a new id. The offer was checked on one reading of
+  the library, so the private commit puts it in place only while that is
+  still the published config, holding the config's read lock across the
+  check and the store (`App.WhileConfig`, `run.libRead`); a library write
+  or reload in between refuses it `changed`, recording nothing and
+  keeping the entry. A redo of a discard is an end, as the discard was: it
+  records the show's mark. An undo is not an end (decision 32, item 3), so
+  a change pressed before an undo that left no draft, arriving after it,
+  is done and is a step of its own. A step keeps what kind of change it
+  was (`editOp`: the kind, the cue's or act's key, the settings), and its
+  words are worked out when it is offered, from the two states it goes
+  between: an undo's from its snapshot to what is there, a redo's from
+  what is there to what it puts back (33's addendum), names read from the
+  states, so a save as new that renamed the show is said as it is. Any change of the screen's that is not an undo or a redo
   (an edit of any show, a discard, a save that writes) clears the redo
   list; a save keeps the undo list and marks each step of a show it wrote
   `saved` (past the save). The cap is per show (50 steps of each). A
-  step's words say what was done (`editWords`, a table): "comets
+  step's words say what was done (`editWords`, a table, in the form of
+  F5a.12b's labels): "comets
   moved", "Act Opening added", "Changes thrown away", the show left out
   for the screen to say. Going, for the editor on main until FX4: the
   old `show.undo {expect}` (the newest step of the whole list, through the
