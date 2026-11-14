@@ -2367,6 +2367,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-panel="looks"] [role="group"] button[aria-pressed="true"]').focus();
       await page.keyboard.press('ArrowRight');
       assert.notEqual(await page.evaluate(() => document.activeElement?.textContent), chipStops[0], 'Right moves to the next chip');
+      // S42 (FX2): the palette list names WLED's palettes of the look's colors in words, never with "* ".
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'look/busy-01/setting?name=palette');
+      await within(page, 'the palette list in the panel', page.locator('[data-panel="settings"]').getByText('Its first color', { exact: true }).waitFor());
+      assert.equal(await page.locator('[data-panel="settings"]').getByText(/^\* /).count(), 0, 'no palette named with "* "');
+      await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
+      await page.waitForSelector('[data-panel="looks"]');
 
       const layer = async (id) => (await layers()).find((l) => l.id === id) ?? null;
       const mine = () => page.evaluate(() => window.glowstack.mine());
