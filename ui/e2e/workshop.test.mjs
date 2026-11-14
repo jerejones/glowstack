@@ -711,6 +711,45 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS8: with no power figures, the design's sentence is said once on each screen, in the panel (desk, phone, and
+  // Health's Power detail), with the setting that would supply them; nothing refers to a mark that is not drawn. Its own
+  // server, on a copy of the large site with every controller's led_ma taken out.
+  test('FX3a, WS8: with no power figures, "No figures" is said once a screen, with the setting that supplies them', { skip }, async () => {
+    const site = mkdtempSync(join(tmpdir(), 'glowstack-ws8-'));
+    cpSync(join(ROOT, 'examples/fictional-large'), site, { recursive: true });
+    const ctl = join(site, 'config', 'controllers.yaml');
+    const yaml = readFileSync(ctl, 'utf8');
+    const none = yaml.replace(/^\s*led_ma:.*\n/gm, '');
+    assert.notEqual(none, yaml);
+    writeFileSync(ctl, none);
+    const own = await startGlowstack(site, { fakes: true });
+    const desk = await browser.newContext(DESK);
+    const phone = await browser.newContext(PHONE);
+    try {
+      const errors = [];
+      const sentence = 'No figures: the config files do not say what a light draws';
+      // Case aside: the phone's list label is set in capitals, and innerText gives them.
+      const times = (page) => page.evaluate((s) => (document.querySelector('main')?.innerText ?? '').toLowerCase().split(s.toLowerCase()).length - 1, sentence);
+      for (const [ctx, path, what] of [[desk, 'workshop/views/power', 'the desk\'s Power view'], [phone, 'workshop/views/power', 'the phone\'s Power view'], [desk, 'workshop/health/power', 'the desk\'s Health › Power'], [phone, 'workshop/health/power', 'the phone\'s Health › Power']]) {
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => errors.push(e.message));
+        await goto(page, `${own.url}/v2/${path}`);
+        await within(page, `${what}: the sentence`, page.getByText(sentence, { exact: false }).first().waitFor());
+        assert.equal(await times(page), 1, `${what}: said once`);
+        const words = await page.locator('main').innerText();
+        assert.doesNotMatch(words, /circled number/, `${what}: no mark that is not drawn`);
+        if (path.includes('views')) assert.match(words, /led_ma/, `${what}: the setting named`);
+        await page.close();
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.close();
+      await phone.close();
+      await own.stop();
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

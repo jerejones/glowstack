@@ -27,7 +27,7 @@ import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
 import {
   decode, HOW, keepApart, ramp, TOP, marks, mostSqueezed, mostStretched, oneIs, paintLevels, paintSteps, pathMeters, rangeWords, runsWords, scaleWords, STEP_WORDS, stepMeters,
-  stretchRows, travelRows, type RGB,
+  stretchRows, travelRows, twoLengths, type RGB,
 } from './path.ts';
 import { cornerCount, cornerPips, cornersOf, measuredCounts, measuredInk, measuredTitle, straightLine } from './measured.ts';
 import { inNoPlace, placeLabels, zoneColors, zonesOf, type Shape } from './places.ts';
@@ -289,7 +289,7 @@ export function travelParts(input: ViewInput): ViewParts {
       ) : (
         <>
           <h2 className={cx(text.cap, styles.panelTitle)}>
-            The path, laid straight · {rows.length === 1 ? '1 strip' : `${count(rows.length)} strips`}, {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}
+            The path, laid straight · {rows.length === 1 ? '1 strip' : `${count(rows.length)} strips`} · {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : `${pathMeters(pv.to)} long`}
             <span className={cx(text.m, styles.panelSays)}>Each strip from where the path reaches it to where it leaves it. Strips that overlap light together.</span>
           </h2>
           <LaidStraight pv={pv} site={site} rows={rows} byPlace={many} colors={colors.seq} />
@@ -495,8 +495,9 @@ export function stretchParts(input: ViewInput): ViewParts {
       ) : (
         <div className={styles.cards3}>
           <div className={styles.card}>
-            <h2 className={cx(text.cap, styles.panelTitle)}>The whole path · {homeWhole(pv.length)} of strip</h2>
+            <h2 className={cx(text.cap, styles.panelTitle)}>The strip this path reaches · {twoLengths(pv).strip}</h2>
             <p className={cx(text.m)}>{oneIs(pv)}</p>
+            <p className={cx(text.m)} data-two-lengths>{twoLengths(pv).line}</p>
             <span className={styles.stack} aria-hidden="true">
               {shares.filter((x) => x.share > 0).map((x) => <span key={x.step} data-step={x.step} style={vars({ '--share': `${x.share * 100}%` })} />)}
             </span>
@@ -769,6 +770,15 @@ export function ReadFailed({ text: why, retry }: { text: string; retry: (() => v
 
 const POWER_SAYS = 'Worked out from what each light is showing, not measured at the supply.';
 
+/** The design's sentence when there is nothing to show, said once per screen, in the panel (FX3a, WS8). */
+export const POWER_NONE = 'No figures: the config files do not say what a light draws.';
+
+/** What would supply the figures, in the owner's terms: the setting's own name and where it is set; the app has no control for it (WS8). */
+export const POWER_SETTING = 'A controller’s figures come from its power setting in controllers.yaml: led_ma, the milliamps one light draws on each color and when idle. They are set there, not here.';
+
+/** A controller with no figures, beside others that have them: its own reason, never the panel's sentence again (WS8). */
+export const POWER_NONE_ONE = 'Its config does not say what a light draws';
+
 export function powerParts(input: ViewInput): ViewParts {
   const { site, health, colors, geometry } = input;
   const h = health ?? { controllers: [] };
@@ -801,12 +811,17 @@ export function powerParts(input: ViewInput): ViewParts {
   const panel = (
     <section className={styles.panel} aria-label="Power by controller">
       <h2 className={cx(text.cap, styles.panelTitle)}>
-        Power{lit.some((c) => !drawOf(c)!.then) ? ' now' : ''} · {total.now}
+        {/* With no figures the panel says so once, below; the title does not say it again (WS8). */}
+        {top === null ? 'Power' : <>Power{lit.some((c) => !drawOf(c)!.then) ? ' now' : ''} · {total.now}</>}
         {total.then && <span className={cx(text.m, styles.panelSays)} data-total-then>{total.then}.</span>}
-        <span className={cx(text.m, styles.panelSays)}>{POWER_SAYS} The circled number is the output on its controller.</span>
+        {/* The circled number is said only where output numbers are drawn (WS8). */}
+        <span className={cx(text.m, styles.panelSays)}>{top === null ? POWER_SAYS : `${POWER_SAYS} The circled number is the output on its controller.`}</span>
       </h2>
       {top === null ? (
-        <p className={cx(text.b, styles.empty)}>No figures: the config files do not say what a light draws.</p>
+        <div className={styles.empty} data-power-none>
+          <p className={cx(text.b)}>{POWER_NONE}</p>
+          <p className={cx(text.m)}>{POWER_SETTING}</p>
+        </div>
       ) : (
         <ul className={styles.powerCards}>
           {lit.map((c) => {
@@ -842,7 +857,7 @@ export function powerParts(input: ViewInput): ViewParts {
                 <p key={c.id} className={cx(text.m)}>
                   <span className={text.b}>{c.name}</span>
                   <br />
-                  {c.power && !c.power.known ? 'No figures: the config files do not say what a light draws.' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before'}
+                  {c.power && !c.power.known ? `${POWER_NONE_ONE}.` : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before'}
                 </p>
               ))}
               {notWired > 0 && (
@@ -875,7 +890,7 @@ export function powerParts(input: ViewInput): ViewParts {
     if (!meta || meta.unassigned) continue;
     const ks = (meta.strips ?? []).filter((k) => site.strips?.[k] && site.strips[k]!.condition !== 'not_wired');
     if (ks.length === 0) continue;
-    const why = c.power && !c.power.known ? 'No figures: the config files do not say what a light draws' : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
+    const why = c.power && !c.power.known ? POWER_NONE_ONE : c.state === 'idle' ? 'Answering, nothing drawn' : 'Not answering, and no figures from before';
     phoneRows.push({ id: c.id, strips: ks, name: c.name, sub: why, value: 'No figures', rows: ks.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'No figure' })) });
   }
   const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
@@ -883,7 +898,7 @@ export function powerParts(input: ViewInput): ViewParts {
   return {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
     total: total.now,
-    notes: [...(total.then ? [`${total.then}.`] : []), POWER_SAYS],
+    notes: [...(total.then ? [`${total.then}.`] : []), ...(top === null ? [POWER_SETTING] : []), POWER_SAYS],
     lead: () => ({ move: 'Power' }),
     answered: (site.strips ?? []).map((s, k) => (s.condition !== 'not_wired' && known.has(site.controllers?.[s.controller]?.id ?? '') ? k : -1)).filter((k) => k >= 0),
   };

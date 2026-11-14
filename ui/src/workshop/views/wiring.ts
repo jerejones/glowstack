@@ -214,7 +214,7 @@ export function cornersLine(strip: Pick<SiteStrip, 'id'>, progress: readonly Cor
  */
 export function powerLines(fed: Fed | null, ctl: ControllerHealth | undefined, strip?: number): CardLine[] {
   if (!fed) return [{ label: 'Power', value: 'No output yet' }];
-  if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'No figures: the config files do not say what a light draws' }];
+  if (!ctl?.power?.known) return [{ label: 'Power', value: ctl && ctl.light_unknown ? 'No figure now: its controller is not answering' : 'Not known: its controller’s config does not say what a light draws' }];
   const outs = fed.outputs.map((o) => ({ o, d: ctl.power!.outputs?.find((x) => x.output === o.output) }));
   const amps = (ma: number) => `${(Math.round(ma / 100) / 10).toFixed(1)} A`;
   const outWords = outs.filter((x) => x.d).map((x) => `${amps(x.d!.drawn_ma)} on output ${x.o.output}`).join(', ');
