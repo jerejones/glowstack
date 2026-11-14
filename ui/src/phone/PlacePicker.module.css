@@ -11,11 +11,22 @@
 }
 
 .top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-12) var(--space-16) var(--space-8);
+  background: var(--bg);
+}
+
+/* The form's own line under the title, across the whole top (FX1b, P7). */
+.formLine {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
 }
 
 .title {

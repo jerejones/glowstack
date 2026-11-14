@@ -215,22 +215,21 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
           {form !== 'tonight' && <p className={cx(text.m, styles.sub)}>{WORDS.choosePlaceSub}</p>}
         </div>
         <span />
+        {/* Which form this is, kept in view with the title and Close wherever the list is scrolled (FX1b, P7): the
+            cool line where a tap changes only this screen's try-on, the warm one where a tap moves real light. */}
+        {form !== 'tonight' && (
+          <div className={cx(styles.formLine, form === 'look' && styles.warm)}>
+            <ContextLine cool={form === 'try'} />
+          </div>
+        )}
       </div>
       {look && (
         <div className={cx(tryStyles.frame, styles.frame)}>
-          <div className={tryStyles.label}>
-            <ContextLine cool />
-          </div>
           <HouseStage shell="phone" show="mine" />
         </div>
       )}
       {form !== 'try' && (
         <div className={styles.frame}>
-          {form === 'look' && (
-            <div className={styles.warm}>
-              <ContextLine />
-            </div>
-          )}
           <HouseStage shell="phone" chosen={onHouse?.place.spans ?? null} />
         </div>
       )}

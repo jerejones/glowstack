@@ -26,7 +26,7 @@
 // arrow goes back to Tonight and loses nothing. Widening replaces the
 // history entry, so Back always returns to where the place was opened.
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Light, Site, Strip, Why } from '../api/types.gen.ts';
@@ -275,8 +275,19 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string | null>(null);
 
+  // The control a quick light was pressed on stays in view when the look it put on lengthens the list above it
+  // (FX1b, P40): once the list has the look, the page scrolls only as far as that control needs.
+  const pressedOn = useRef<Element | null>(null);
+  useEffect(() => {
+    const e = pressedOn.current;
+    if (!e) return;
+    pressedOn.current = null;
+    e.scrollIntoView({ block: 'nearest' });
+  }, [rows.length]);
+
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
+    pressedOn.current = document.activeElement;
     setQuick({ busy: color, error: null });
     const sent = act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) });
     void sent.outcome.then((out) => {

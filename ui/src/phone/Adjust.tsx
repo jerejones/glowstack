@@ -153,6 +153,8 @@ function PlaceButton({ look }: { look: HouseLook }) {
     <Guarded guard={g.guard}>
       <AriaButton className={cx(text.m, styles.place)} aria-label={SAY.changePlace(look.name, look.place.name)} onPress={g.report('place', () => navigate(pathTo('look-place', { look: look.id })))}>
         {SAY.on(look.place.name)}
+        {/* A shape and a chevron of its own: where the look is reads as the control that changes it (FX1b, P5). */}
+        <Icon name="right" size={14} className={styles.placeChevron} />
       </AriaButton>
     </Guarded>
   );
