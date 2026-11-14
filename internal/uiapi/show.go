@@ -305,10 +305,10 @@ var errDraftChanged = ErrorDetail{Code: "changed", Text: "The show changed since
 // be drawn, or one with no cues yet), and a step of the editor's undo
 // saying what the change did (editWords): one state, the draft made by the
 // change if it had none. It reports a show that can't be drawn.
-func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, did string) *ErrorDetail {
+func (x *run) changeDraft(d *drafting, spec config.Show, cues, acts []string, did editOp) *ErrorDetail {
 	was := d.st
 	next := &draftState{key: was.key, version: draftSerials.Add(1), base: was.base, source: was.source, spec: spec, cues: cues, acts: acts}
-	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, text: did})
+	ed := d.ed.with(was.key, next, &editStep{show: was.key, before: was, made: d.made, op: did})
 	if hook := x.u.hooks.privateBuilding.Load(); x.priv && hook != nil {
 		(*hook)()
 	}
@@ -509,9 +509,9 @@ func showSet(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(said) == 0 {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
-	did := editWords(wSettings, "", uniq(fields)...)
-	if fields := uniq(fields); len(fields) == 1 && fields[0] == "name" {
-		did = editWords(wName, showName(withID(st.spec, st.key)), spec.Name)
+	did := editOp{kind: wSettings, fields: uniq(fields)}
+	if len(did.fields) == 1 && did.fields[0] == "name" {
+		did = editOp{kind: wName}
 	}
 	if bad := x.changeDraft(d, spec, st.cues, st.acts, did); bad != nil {
 		return CommandReply{}, bad
@@ -669,7 +669,7 @@ func showCueAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	key := newPartKey("c")
 	spec.Cues = slices.Insert(spec.Cues, at, cue)
 	cues := slices.Insert(slices.Clone(st.cues), at, key)
-	if bad := x.changeDraft(d, spec, cues, st.acts, editWords(wCueAdd, name)); bad != nil {
+	if bad := x.changeDraft(d, spec, cues, st.acts, editOp{kind: wCueAdd, part: key}); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added " + name}, nil
@@ -778,9 +778,9 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		// carried to the new one as it is drawn again.
 		x.renamed = &[3]string{st.key, was, cue.Name}
 	}
-	did := editWords(wCueSet, cueWords(*cue))
+	did := editOp{kind: wCueSet, part: c.Cue}
 	if !other {
-		did = editWords(wCueName, was, cueWords(*cue))
+		did.kind = wCueName
 	}
 	if bad := x.changeDraft(d, spec, st.cues, st.acts, did); bad != nil {
 		return CommandReply{}, bad
@@ -828,7 +828,7 @@ func showCueMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if slices.Equal(cues, st.cues) {
 		return CommandReply{IDs: []string{}, Skipped: true, Text: "Nothing changed"}, nil
 	}
-	if bad := x.changeDraft(d, spec, cues, st.acts, editWords(wCueMove, cueWords(cue))); bad != nil {
+	if bad := x.changeDraft(d, spec, cues, st.acts, editOp{kind: wCueMove, part: c.Cue}); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Moved " + cueWords(cue)}, nil
@@ -854,7 +854,7 @@ func showPartRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		name := cueWords(spec.Cues[i])
 		spec.Cues = slices.Delete(spec.Cues, i, i+1)
-		if bad := x.changeDraft(d, spec, slices.Delete(slices.Clone(st.cues), i, i+1), st.acts, editWords(wCueOut, name)); bad != nil {
+		if bad := x.changeDraft(d, spec, slices.Delete(slices.Clone(st.cues), i, i+1), st.acts, editOp{kind: wCueOut, part: c.Cue}); bad != nil {
 			return CommandReply{}, bad
 		}
 		return CommandReply{IDs: []string{}, Item: c.Cue, Text: "Took " + name + " out"}, nil
@@ -865,7 +865,7 @@ func showPartRemove(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	name := spec.Acts[i].Name
 	spec.Acts = slices.Delete(spec.Acts, i, i+1)
-	if bad := x.changeDraft(d, spec, st.cues, slices.Delete(slices.Clone(st.acts), i, i+1), editWords(wActOut, name)); bad != nil {
+	if bad := x.changeDraft(d, spec, st.cues, slices.Delete(slices.Clone(st.acts), i, i+1), editOp{kind: wActOut, part: c.Act}); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: c.Act, Text: "Took the act " + name + " out"}, nil
@@ -930,7 +930,7 @@ func showActAdd(x *run, a any) (CommandReply, *ErrorDetail) {
 	spec.Acts = append(spec.Acts, config.ShowAct{Name: name, At: durText(c.At), For: durText(c.For)})
 	acts := append(slices.Clone(st.acts), key)
 	sortActs(spec.Acts, acts)
-	if bad := x.changeDraft(d, spec, st.cues, acts, editWords(wActAdd, name)); bad != nil {
+	if bad := x.changeDraft(d, spec, st.cues, acts, editOp{kind: wActAdd, part: key}); bad != nil {
 		return CommandReply{}, bad
 	}
 	return CommandReply{IDs: []string{}, Item: key, Text: "Added the act " + name}, nil
@@ -951,7 +951,6 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	spec := cloneShow(st.spec)
 	act := &spec.Acts[i]
-	was := act.Name
 	obj := d.obj + "act/" + c.Act + "/"
 	changed, other := false, false
 	if c.Name != nil && x.inOrder(obj+"name") {
@@ -979,9 +978,9 @@ func showActChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	name := act.Name
 	acts := slices.Clone(st.acts)
 	sortActs(spec.Acts, acts)
-	did := editWords(wActSet, name)
+	did := editOp{kind: wActSet, part: c.Act}
 	if !other {
-		did = editWords(wActName, was, name)
+		did.kind = wActName
 	}
 	if bad := x.changeDraft(d, spec, st.cues, acts, did); bad != nil {
 		return CommandReply{}, bad
@@ -1026,7 +1025,7 @@ func showDiscard(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	x.mark(showMark(c.Show))
 	name := showName(withID(st.spec, c.Show))
-	x.stageEditing(ed.with(c.Show, nil, &editStep{show: c.Show, before: st, text: editWords(wDiscard, name)}))
+	x.stageEditing(ed.with(c.Show, nil, &editStep{show: c.Show, before: st, op: editOp{kind: wDiscard}}))
 	return CommandReply{IDs: []string{}, Item: c.Show, Text: "Threw away the changes to " + name}, nil
 }
 

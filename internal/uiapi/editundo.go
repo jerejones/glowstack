@@ -5,6 +5,7 @@
 package uiapi
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -57,22 +58,34 @@ func stepRef(id uint64) string { return "step-" + strconv.FormatUint(id, 10) }
 // first change: undone, that leaves no draft, unless the draft has been
 // saved since (its base moved), when it leaves a draft of that copy,
 // changed against what was saved. saved says the show was saved after the
-// step: undoing it goes back past the save. text is what the step did
-// (editWords).
+// step: undoing it goes back past the save. op is what kind of change it
+// was, kept as data: its words are worked out from it and the two states
+// it goes between when it is offered (opWords), and a redo of a discard
+// is known from it (never from words).
 type editStep struct {
 	id     uint64
 	show   string
 	before *draftState
 	made   bool
 	saved  bool
-	text   string
+	op     editOp
+}
+
+// editOp is what kind of change a step made (one of the w* kinds), the
+// key of the cue or act it was of, and for a show's settings which ones,
+// said ("length").
+type editOp struct {
+	kind   string
+	part   string
+	fields []string
 }
 
 // editRedo is one entry of the editor's redo list: what an undo of step
 // replaced (after: show's draft as it was; nil when it had none), and the
-// step, which a redo puts back on the undo list with a new id. A redo puts
-// back exactly what the undo replaced, so its words are the step's own:
-// what it will apply is what the step did (decision 33's addendum).
+// step, which a redo puts back on the undo list with a new id. Its words
+// are worked out from what is there and what it will apply (decision 33's
+// addendum), which a save as new can make different from what the step
+// did when it was made.
 type editRedo struct {
 	id    uint64
 	show  string
@@ -110,15 +123,16 @@ func keyOf(id string) string {
 	return id
 }
 
-// editOffer is what Undo or Redo offers for one root (offerOf).
+// editOffer is what Undo or Redo offers for one root (offerPass.pick).
 type editOffer struct {
 	list  editList
 	at    int // its index in its list
 	id    uint64
 	show  string
 	name  string // the show's name as this session has it
-	text  string
+	text  string // what it did (undo) or will apply (redo): opWords
 	saved bool
+	op    editOp
 	// put is what applying it leaves as show's draft (nil for none),
 	// rebound to show; its version is given when it is applied.
 	put *draftState
@@ -128,41 +142,123 @@ type editOffer struct {
 	goTo    string
 }
 
+// offerPass is one reading of what the editor offers, for any number of
+// roots: the library and the overlay are built once, and each entry's
+// offer (its words, what it leaves, its refusal) is worked out once
+// whichever roots offer it (WP E-show review 1, S1). Nothing in it is
+// changed by a pick but its cache.
+type offerPass struct {
+	cfg      *config.Config
+	ed       *editing
+	lib, all map[string]config.Show
+	done     map[uint64]*editOffer // by entry id
+}
+
+func newOfferPass(cfg *config.Config, ed *editing) *offerPass {
+	lib := showsByID(cfg.ShowsInEffect())
+	all := maps.Clone(lib)
+	for key, st := range ed.drafts {
+		spec := st.spec
+		spec.ID = effectID(key)
+		all[spec.ID] = spec
+	}
+	return &offerPass{cfg: cfg, ed: ed, lib: lib, all: all, done: map[uint64]*editOffer{}}
+}
+
 // offerOf is what the editor opened for root offers from list, as ed and
 // the library (cfg) have it: the newest entry whose show is in root's
 // scope (everyShow: the newest), with what applying it would leave and,
-// when it can't be applied, why; nil for nothing. It is the one function
-// that says what Undo and Redo offer (decision 35, item 4).
+// when it can't be applied, why; nil for nothing. It and editOffers are
+// the one selection (offerPass.pick) that says what Undo and Redo offer
+// (decision 35, item 4).
 func offerOf(cfg *config.Config, ed *editing, root string, list editList) *editOffer {
-	all := overlay(cfg, ed)
-	var in map[string]bool
-	if root != everyShow {
-		in = scopeOf(all, root)
+	p := newOfferPass(cfg, ed)
+	return p.pick(p.scope(root), list)
+}
+
+// scope is root's scope (scopeOf), nil for everyShow: every show.
+func (p *offerPass) scope(root string) map[string]bool {
+	if root == everyShow {
+		return nil
 	}
-	o := &editOffer{list: list, at: -1}
+	return scopeOf(p.all, root)
+}
+
+// pick is the newest entry of list whose show is in (nil: any), as an
+// offer; nil for none.
+func (p *offerPass) pick(in map[string]bool, list editList) *editOffer {
+	at := -1
 	if list == undoList {
-		for i := len(ed.steps) - 1; i >= 0; i-- {
-			if st := ed.steps[i]; in == nil || in[st.show] {
-				o.at, o.id, o.show, o.text, o.saved = i, st.id, st.show, st.text, st.saved
-				o.put = restored(cfg, ed, st.show, st.before, st.made)
-				break
+		for i := len(p.ed.steps) - 1; i >= 0 && at < 0; i-- {
+			if in == nil || in[p.ed.steps[i].show] {
+				at = i
 			}
 		}
 	} else {
-		for i := len(ed.redos) - 1; i >= 0; i-- {
-			if re := ed.redos[i]; in == nil || in[re.show] {
-				o.at, o.id, o.show, o.text, o.saved = i, re.id, re.show, re.step.text, re.step.saved
-				o.put = restored(cfg, ed, re.show, re.after, false)
-				break
+		for i := len(p.ed.redos) - 1; i >= 0 && at < 0; i-- {
+			if in == nil || in[p.ed.redos[i].show] {
+				at = i
 			}
 		}
 	}
-	if o.at < 0 {
+	if at < 0 {
 		return nil
 	}
-	o.name = humanShow(all, o.show)
-	o.refused, o.goTo = checkPut(cfg, ed, o)
+	o := &editOffer{list: list, at: at}
+	if list == undoList {
+		st := p.ed.steps[at]
+		o.id, o.show, o.saved, o.op = st.id, st.show, st.saved, st.op
+	} else {
+		re := p.ed.redos[at]
+		o.id, o.show, o.saved, o.op = re.id, re.show, re.step.saved, re.step.op
+	}
+	if done := p.done[o.id]; done != nil {
+		return done
+	}
+	// What is there now: the show's draft, or the library's.
+	now := p.stateOf(o.show)
+	if list == undoList {
+		st := p.ed.steps[at]
+		o.put = restored(p.lib, p.cfg, p.ed, st.show, st.before, st.made)
+		o.text = opWords(o.op, o.show, partsOf(st.before), now)
+	} else {
+		re := p.ed.redos[at]
+		o.put = restored(p.lib, p.cfg, p.ed, re.show, re.after, false)
+		o.text = opWords(o.op, o.show, now, partsOf(re.after))
+	}
+	o.name = humanShow(p.all, o.show)
+	o.refused, o.goTo = p.checkPut(o)
+	p.done[o.id] = o
 	return o
+}
+
+// parts is a show's document as the words read it: its spec, and its
+// cues' and acts' keys.
+type parts struct {
+	spec       config.Show
+	cues, acts []string
+}
+
+// partsOf is st's parts (none for nil).
+func partsOf(st *draftState) parts {
+	if st == nil {
+		return parts{}
+	}
+	return parts{spec: st.spec, cues: st.cues, acts: st.acts}
+}
+
+// stateOf is show key as this session has it now: its draft, else the
+// library's, with the keys the shows topic publishes it with.
+func (p *offerPass) stateOf(key string) parts {
+	if st := p.ed.drafts[key]; st != nil {
+		return partsOf(st)
+	}
+	s, ok := p.lib[key]
+	if !ok {
+		return parts{}
+	}
+	cues, acts := libraryKeys(p.lib, key)
+	return parts{spec: s, cues: cues, acts: acts}
 }
 
 // humanShow is show key's name as all has it.
@@ -181,7 +277,7 @@ func humanShow(all map[string]config.Show, key string) string {
 // snapshot taken before a save as new goes to the new id (WP19b review 1,
 // M2). A made snapshot leaves no draft unless the draft was saved since.
 // Its version is 0 until it is applied.
-func restored(cfg *config.Config, ed *editing, show string, snap *draftState, made bool) *draftState {
+func restored(lib map[string]config.Show, cfg *config.Config, ed *editing, show string, snap *draftState, made bool) *draftState {
 	if snap == nil {
 		return nil
 	}
@@ -197,7 +293,7 @@ func restored(cfg *config.Config, ed *editing, show string, snap *draftState, ma
 		// It saves where it is saved now: what the draft is about stays.
 		back.base, back.source = cur.base, cur.source
 	case back.key != snap.key:
-		back.base, back.source = revision(showsByID(cfg.ShowsInEffect()), show), "saved"
+		back.base, back.source = revision(lib, show), "saved"
 		if _, mine := cfg.ConfigShow(show); mine {
 			back.source = "config"
 		}
@@ -209,26 +305,32 @@ func restored(cfg *config.Config, ed *editing, show string, snap *draftState, ma
 // checked on the result before anything is staged (decision 35, item 3):
 // a draft brought back past the cap, or a show put inside itself. Only
 // the shows' graph is read: a show of this session's that can't be drawn
-// yet vetoes nothing.
-func checkPut(cfg *config.Config, ed *editing, o *editOffer) (*ErrorDetail, string) {
-	if o.put != nil && ed.drafts[o.show] == nil && len(ed.drafts) >= maxDrafts {
+// yet vetoes nothing. The overlay with o applied is the pass's own with
+// o's show put in place for the check and put back after: the pass is one
+// goroutine's, and nothing else reads its map meanwhile.
+func (p *offerPass) checkPut(o *editOffer) (*ErrorDetail, string) {
+	if o.put != nil && p.ed.drafts[o.show] == nil && len(p.ed.drafts) >= maxDrafts {
 		return tooManyDrafts(), ""
 	}
-	drafts := maps.Clone(ed.drafts)
-	if drafts == nil {
-		drafts = map[string]*draftState{}
-	}
-	if o.put == nil {
-		delete(drafts, o.show)
-	} else {
-		drafts[o.show] = o.put
-	}
-	all := overlay(cfg, &editing{drafts: drafts})
 	id := effectID(o.show)
-	s, ok := all[id]
+	s, ok := p.lib[o.show]
+	if o.put != nil {
+		s, ok = o.put.spec, true
+	}
 	if !ok {
 		return nil, ""
 	}
+	s.ID = id
+	all := p.all
+	had, hadOK := all[id]
+	all[id] = s
+	defer func() {
+		if hadOK {
+			all[id] = had
+		} else {
+			delete(all, id)
+		}
+	}()
 	for _, c := range s.Cues {
 		if _, isShow := all[c.Effect]; !isShow || !containsShow(all, c.Effect, id) {
 			continue
@@ -358,7 +460,8 @@ func showRedo(x *run, a any) (CommandReply, *ErrorDetail) {
 // refusal, and the entry stays.
 func (x *run) applyOffer(root, step string, list editList) (CommandReply, *ErrorDetail) {
 	ed := x.s.editingOf()
-	o := offerOf(x.u.app.Current().Config, ed, root, list)
+	cfg := x.u.app.Current().Config
+	o := offerOf(cfg, ed, root, list)
 	switch {
 	case o == nil || stepRef(o.id) != step:
 		return CommandReply{}, &errEditOfferChanged
@@ -440,17 +543,18 @@ func actLabel(name string) string {
 }
 
 // editOffers is what an editor opened for each root offers (the mine
-// topic's ShowEditing.Offers), by offerOf: for every show of the library,
-// every draft, every show a step or a redo entry is of, and the new show;
-// a root with nothing to offer is left out.
+// topic's ShowEditing.Offers), by one offerPass: for every show of the
+// library, every draft, every show a step or a redo entry is of, and the
+// new show; a root with nothing to offer is left out.
 func editOffers(cfg *config.Config, ed *editing) map[string]ShowEditOffers {
 	out := map[string]ShowEditOffers{}
 	if len(ed.steps) == 0 && len(ed.redos) == 0 {
 		return out
 	}
+	p := newOfferPass(cfg, ed)
 	roots := map[string]bool{newShow: true}
-	for _, s := range cfg.ShowsInEffect() {
-		roots[s.ID] = true
+	for id := range p.lib {
+		roots[id] = true
 	}
 	for key := range ed.drafts {
 		roots[key] = true
@@ -462,7 +566,8 @@ func editOffers(cfg *config.Config, ed *editing) map[string]ShowEditOffers {
 		roots[re.show] = true
 	}
 	for root := range roots {
-		o := ShowEditOffers{Undo: offerOf(cfg, ed, root, undoList).published(), Redo: offerOf(cfg, ed, root, redoList).published()}
+		in := p.scope(root)
+		o := ShowEditOffers{Undo: p.pick(in, undoList).published(), Redo: p.pick(in, redoList).published()}
 		if o.Undo != nil || o.Redo != nil {
 			out[root] = o
 		}
@@ -480,4 +585,45 @@ func (o *editOffer) published() *ShowEditOffer {
 		p.Refused = &ShowEditRefusal{Code: o.refused.Code, Text: o.refused.Text, Fix: o.refused.Fix, Show: o.goTo}
 	}
 	return p
+}
+
+// opWords is what a change of kind op did to show key, going from one
+// state of it to another: on the undo list, from the step's snapshot to
+// what is there now (what the step did); on the redo list, from what is
+// there now to what the redo puts back (what it will apply). Names are
+// read from the states, the cue or act by its key, so a save as new that
+// renamed the show since is said as it is.
+func opWords(op editOp, key string, from, to parts) string {
+	show := func(p parts) string { return showName(withID(p.spec, key)) }
+	cue := func(p parts) string {
+		if i := slices.Index(p.cues, op.part); i >= 0 && i < len(p.spec.Cues) {
+			return cueWords(p.spec.Cues[i])
+		}
+		return ""
+	}
+	act := func(p parts) string {
+		if i := slices.Index(p.acts, op.part); i >= 0 && i < len(p.spec.Acts) {
+			return p.spec.Acts[i].Name
+		}
+		return ""
+	}
+	switch op.kind {
+	case wName:
+		return editWords(wName, show(from), show(to))
+	case wSettings:
+		return editWords(wSettings, "", op.fields...)
+	case wDiscard:
+		return editWords(wDiscard, "")
+	case wCueOut:
+		return editWords(op.kind, cmp.Or(cue(from), cue(to), "A cue"))
+	case wCueName:
+		return editWords(op.kind, cue(from), cue(to))
+	case wCueAdd, wCueMove, wCueSet:
+		return editWords(op.kind, cmp.Or(cue(to), cue(from), "A cue"))
+	case wActOut:
+		return editWords(op.kind, cmp.Or(act(from), act(to), "An act"))
+	case wActName:
+		return editWords(op.kind, act(from), act(to))
+	}
+	return editWords(op.kind, cmp.Or(act(to), act(from), "An act"))
 }

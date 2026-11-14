@@ -226,7 +226,7 @@ func BenchmarkShowEditHoldsTheHouse(b *testing.B) {
 			spec := cloneShow(orig.spec)
 			spec.Speed = &speed
 			d := &drafting{ed: s.editingOf(), st: orig, obj: "show/almanac/"}
-			if bad := x.changeDraft(d, spec, orig.cues, orig.acts, "Put its speed back"); bad != nil {
+			if bad := x.changeDraft(d, spec, orig.cues, orig.acts, editOp{kind: wSettings, fields: []string{"speed"}}); bad != nil {
 				b.Fatal(bad.Text)
 			}
 			held += time.Since(start)
