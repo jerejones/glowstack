@@ -18,6 +18,8 @@ import type { ScreenPoint } from '../../house/house.ts';
 import type { Vec } from '../../house/camera.ts';
 import { cssColor, parseColor } from '../../styles/color.ts';
 import { Icon, type IconName } from '../../kit/Icon.tsx';
+import { HOME_UNIT } from '../../kit/units.ts';
+import { count } from '../../words.ts';
 import type { Health } from '../health.ts';
 import type { CardLead } from './wiring.ts';
 import { stripName } from './wiring.ts';
@@ -123,7 +125,7 @@ export interface ViewInput {
   pathError: string | null;
 }
 
-const n = (x: number) => x.toLocaleString('en-US');
+const n = count;
 const css = (c: RGB) => cssColor(c[0], c[1], c[2]);
 
 /** stripInks gives each strip one ink (a not-wired strip's dashed line takes it), or null for none. */
@@ -251,13 +253,13 @@ export function travelParts(input: ViewInput): ViewParts {
       ) : (
         <>
           <h2 className={cx(text.cap, styles.panelTitle)}>
-            The path, laid straight · {rows.length === 1 ? '1 strip' : `${n(rows.length)} strips`}, {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}
+            The path, laid straight · {rows.length === 1 ? '1 strip' : `${count(rows.length)} strips`}, {pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}
             <span className={cx(text.m, styles.panelSays)}>Each strip from where the path reaches it to where it leaves it. Strips that overlap light together.</span>
           </h2>
           <LaidStraight pv={pv} site={site} rows={rows} byPlace={many} colors={colors.seq} />
           {unreached.length > 0 && (
             <p className={cx(text.m, styles.foot)}>
-              Not on this path: {unreached.length === 1 ? stripName(site, unreached[0]!) : `${n(unreached.length)} strips`}. On a strip a path does not reach, a pattern travels along that strip by itself.
+              Not on this path: {unreached.length === 1 ? stripName(site, unreached[0]!) : `${count(unreached.length)} strips`}. On a strip a path does not reach, a pattern travels along that strip by itself.
             </p>
           )}
         </>
@@ -265,7 +267,7 @@ export function travelParts(input: ViewInput): ViewParts {
     </section>
   );
   const phoneRows: PhoneRow[] = rows.map((r) => ({ id: `s${r.strip}`, strips: [r.strip], strip: r.strip, name: stripName(site, r.strip), value: r.value }));
-  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${n(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
+  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${count(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
   return {
     ink, lightInk: levels ? lightInk : null, key, overlay, panel, rows: phoneRows,
     total: !path ? 'No saved paths yet.' : pv ? `${HOW[pv.kind]} · ${pv.laps ? `one lap, ${pathMeters(pv.lap)}` : pathMeters(pv.to)}` : 'Reading the path…',
@@ -278,7 +280,9 @@ export function travelParts(input: ViewInput): ViewParts {
 function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site: Site; rows: ReturnType<typeof travelRows>; byPlace: boolean; colors: readonly [RGB, RGB, RGB] }) {
   const span = pv.to - pv.from || 1;
   const pos = (m: number) => `${((m - pv.from) / span) * 100}%`;
-  const ticks = axisTicks(pv.from, pv.to);
+  // Round marks in the home unit, placed by meters.
+  const k = HOME_UNIT === 'ft' ? 1 / 0.3048 : 1;
+  const ticks = axisTicks(pv.from * k, pv.to * k).map((t) => t / k);
   const at = (m: number) => {
     const c = ramp((m - pv.from) / span, colors);
     return cssColor(c[0], c[1], c[2]);
@@ -300,7 +304,7 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
         <span />
         <span className={styles.ticks}>
           {ticks.map((t) => (
-            <span key={t} style={vars({ '--at': pos(t) })}>{pathMeters(t).replace(' m', '')}</span>
+            <span key={t} style={vars({ '--at': pos(t) })}>{Math.round(t * k).toLocaleString('en-US')}</span>
           ))}
           <span style={vars({ '--at': '100%' })}>{pathMeters(pv.to)}</span>
         </span>
@@ -312,7 +316,7 @@ function LaidStraight({ pv, site, rows, byPlace, colors }: { pv: PathView; site:
           ? groups.map((g) => (
               <li key={g.name} className={styles.lsGroup}>
                 <div className={cx(styles.lsRow, styles.lsPlace)} data-place={g.name}>
-                  <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${g.rows.length} strips`}</span>
+                  <span className={cx(text.b, styles.lsName)}>{g.name} · {g.rows.length === 1 ? '1 strip' : `${count(g.rows.length)} strips`}</span>
                   <span className={styles.track}>{bar(spanOf(g.rows))}</span>
                   <span className={cx(text.m, styles.lsValue)}>{spanOf(g.rows).value}</span>
                   <span />
@@ -471,7 +475,7 @@ export function stretchParts(input: ViewInput): ViewParts {
   );
   const rows = pv ? stretchRows(pv) : [];
   const phoneRows: PhoneRow[] = rows.map((r) => ({ id: `s${r.strip}`, strips: [r.strip], strip: r.strip, name: stripName(site, r.strip), value: r.value }));
-  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${n(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
+  if (unreached.length) phoneRows.push({ id: 'off', strips: [...unreached], name: 'Not on this path', sub: `${count(unreached.length)} strips`, rows: unreached.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not on it' })) });
   return {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
     total: !path ? 'No saved paths yet.' : pv ? oneIs(pv).split('. ')[0]! + '.' : 'Reading the path…',
@@ -571,7 +575,7 @@ export function measuredParts(input: ViewInput): ViewParts {
   const panel = (
     <section className={styles.panel} aria-label="Corners by strip">
       <h2 className={cx(text.cap, styles.panelTitle)}>
-        {measuredTitle(counts)} · {withCorners.length === 1 ? '1 strip has corners' : `${n(withCorners.length)} strips have corners`}
+        {measuredTitle(counts)} · {withCorners.length === 1 ? '1 strip has corners' : `${count(withCorners.length)} strips have corners`}
       </h2>
       {withCorners.length === 0 ? (
         <p className={cx(text.b, styles.empty)}>No strip has a corner: every strip is straight, and sits where the plan puts it, between its two ends.</p>
@@ -629,7 +633,7 @@ export function placesParts(input: ViewInput): ViewParts {
             <h2 className={cx(text.h, styles.zoneName)}>
               <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />
               {z.name}
-              <span className={cx(text.m, styles.num)}>{z.strips.length === 1 ? '1 strip' : `${n(z.strips.length)} strips`} · {n(z.lights)} lights</span>
+              <span className={cx(text.m, styles.num)}>{z.strips.length === 1 ? '1 strip' : `${count(z.strips.length)} strips`} · {count(z.lights)} lights</span>
             </h2>
             <ul className={styles.stepRows}>
               {z.places.map((p) => (
@@ -649,15 +653,15 @@ export function placesParts(input: ViewInput): ViewParts {
     </section>
   );
   const phoneRows: PhoneRow[] = zones.map((z) => ({
-    id: `z${z.id}`, strips: z.strips, name: z.name, value: `${n(z.lights)} lights`, mark: <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />,
+    id: `z${z.id}`, strips: z.strips, name: z.name, value: `${count(z.lights)} lights`, mark: <ZoneMark color={css(colors.zones[z.color - 1]!)} shape={z.shape} />,
     rows: z.places.map((p) => (p.strips.length === 1
-      ? { id: `p${p.id}`, strips: p.strips, strip: p.strips[0]!, name: p.name, value: n(p.lights) }
-      : { id: `p${p.id}`, strips: p.strips, name: p.name, sub: `${n(p.strips.length)} strips`, value: n(p.lights), rows: p.strips.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: n(site.strips?.[k]?.lights ?? 0) })) })),
+      ? { id: `p${p.id}`, strips: p.strips, strip: p.strips[0]!, name: p.name, value: count(p.lights) }
+      : { id: `p${p.id}`, strips: p.strips, name: p.name, sub: `${count(p.strips.length)} strips`, value: count(p.lights), rows: p.strips.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: n(site.strips?.[k]?.lights ?? 0) })) })),
   }));
   if (none.length) phoneRows.push({ id: 'none', strips: none, name: 'In no place', rows: none.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: n(site.strips?.[k]?.lights ?? 0) })) });
   return {
     ink, lightInk: null, key, overlay, panel, rows: phoneRows,
-    total: places === 1 ? '1 place' : `${n(places)} places`,
+    total: places === 1 ? '1 place' : `${count(places)} places`,
     lead: (k) => {
       const s = site.strips?.[k];
       const groups = (site.groups ?? []).filter((g) => (g.places ?? []).some((p) => (s?.ladder ?? []).some((r) => r.place === p)));
@@ -778,7 +782,7 @@ export function powerParts(input: ViewInput): ViewParts {
               ))}
               {notWired > 0 && (
                 <p className={cx(text.m)}>
-                  <span className={text.b}>{notWired === 1 ? '1 strip' : `${n(notWired)} strips`}</span>
+                  <span className={text.b}>{notWired === 1 ? '1 strip' : `${count(notWired)} strips`}</span>
                   <br />
                   No output yet: not wired
                 </p>
@@ -800,7 +804,7 @@ export function powerParts(input: ViewInput): ViewParts {
     }
   }
   const nw = (site.strips ?? []).map((s, k) => (s.condition === 'not_wired' ? k : -1)).filter((k) => k >= 0);
-  if (nw.length) phoneRows.push({ id: 'nowire', strips: nw, name: 'No output yet', sub: `${n(nw.length)} strips`, rows: nw.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not wired' })) });
+  if (nw.length) phoneRows.push({ id: 'nowire', strips: nw, name: 'No output yet', sub: `${count(nw.length)} strips`, rows: nw.map((k) => ({ id: `s${k}`, strips: [k], strip: k, name: stripName(site, k), value: 'Not wired' })) });
   return {
     ink, lightInk, key, overlay, panel, rows: phoneRows,
     total: powerTotal(h),

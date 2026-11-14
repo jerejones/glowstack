@@ -342,3 +342,91 @@ func TestWhyRequests(t *testing.T) {
 
 func darkOf(dark, _ []string) []string       { return dark }
 func unknownOf(_, unknown []string) []string { return unknown }
+
+// TestAFactAboutTheHouseComesBeforeAChoice holds FX1's D6 and D4 on the
+// large site: a look on a strip that is not wired, with another look put on
+// over the whole house, is not "hidden under" it; its amber line and its
+// light path name the strip, and no step advises taking the other look off,
+// which cannot light it. And a step is fine only when it was measured fine:
+// a controller not checked, or a power limit with no sample, is never
+// ticked.
+func TestAFactAboutTheHouseComesBeforeAChoice(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	i := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionNotWired })
+	white, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Strips[i].Place, Effect: "solid", Params: map[string]any{"color": "#ffffff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#00ff00"}}); err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	h, paths := u.houseDetail()
+	k := slices.IndexFunc(h.Looks, func(l HouseLook) bool { return l.ID == white.ID })
+	if ns := h.Looks[k].NotShowing; ns == nil || ns.Step != "strips" || ns.Cause != "not_wired" {
+		t.Errorf("amber line %+v, want the strip not wired, not the look over it", ns)
+	}
+	w, ok := u.whyLookIn(u.gens.get(a), h, paths, white.ID)
+	if !ok {
+		t.Fatal("no light path")
+	}
+	if w.First < 0 || w.Steps[w.First].Step != "strips" {
+		t.Errorf("the first step that stops it is %d (%+v), want strips", w.First, w.Steps)
+	}
+	for _, s := range w.Steps {
+		if s.Fix != nil && strings.Contains(s.Fix.Text, "off there") {
+			t.Errorf("%s advises %q, which cannot light it", s.Step, s.Fix.Text)
+		}
+		if s.Status == "fine" && (strings.Contains(s.Text, "not checked") || strings.Contains(s.Text, "not known")) {
+			t.Errorf("%s is fine and says %q", s.Step, s.Text)
+		}
+	}
+	// Out of practice, with no controller heard from yet: Controllers is not checked, not fine.
+	g := u.gens.get(a)
+	ph := u.pathNow(g)
+	ph.practice = false
+	ph.looks = ph.at(paths)
+	lp := ph.looks[k]
+	res := ph.walk(lp.input(), false)
+	steps := ph.steps(res, lp.lights, ph.lit(lp), WhyStep{Step: "look", Status: "fine"}, lp.id, lp.name, 1, lp.lights)
+	if c := steps[3]; c.Status != "not_checked" || c.Text == "" {
+		t.Errorf("no controller checked yet: controllers %s %q", c.Status, c.Text)
+	}
+}
+
+// TestALookPartlyOnStripsThatCannotLight holds FX1's D27 on the large
+// site: a look on the whole house, some of whose strips are not wired,
+// says that fact in a line Tonight can show; a look on a working strip
+// says nothing.
+func TestALookPartlyOnStripsThatCannotLight(t *testing.T) {
+	t.Parallel()
+	a := newSiteApp(t, "fictional-large")
+	u := mountedUI(t, a)
+	site := siteOf(t, a)
+	j := slices.IndexFunc(site.Strips, func(s Strip) bool { return s.Condition == ConditionWorking })
+	working, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Strips[j].Place, Effect: "solid", Params: map[string]any{"color": "#ffffff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := a.Stack.Push(journal.API, stack.Layer{Target: site.Everything, Effect: "solid", Params: map[string]any{"color": "#00ff00", "opacity": 0.5, "blend": "add"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	measureNow(t, a, u)
+	h := u.house()
+	for _, l := range h.Looks {
+		switch l.ID {
+		case all.ID:
+			if c := l.CantLight; c == nil || c.Step != "strips" || c.Cause != "not_wired" || c.Lights == 0 || !strings.HasSuffix(c.Text, "wired yet") {
+				t.Errorf("the whole house: cant_light %+v", c)
+			}
+		case working.ID:
+			if l.CantLight != nil {
+				t.Errorf("a working strip: cant_light %+v", l.CantLight)
+			}
+		}
+	}
+}

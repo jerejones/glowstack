@@ -78,7 +78,7 @@ export const CONDITION_WORDS: Readonly<Record<Condition, string>> = {
 
 const n = (x: number) => x.toLocaleString('en-US');
 
-/** amps writes a current: "2.4 A", "12 A", "0 A"; a tenth of an amp, no ".0". */
+/** amps writes a current: "2.4 A", "11 A", "0 A"; a tenth of an amp, no ".0". */
 export function amps(ma: number): string {
   const a = Math.round(ma / 100) / 10;
   return `${a.toLocaleString('en-US', { maximumFractionDigits: 1 })} A`;

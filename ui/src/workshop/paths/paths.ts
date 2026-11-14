@@ -17,8 +17,8 @@
 
 import type { House, Library, Site, Travel } from '../../api/types.gen.ts';
 import { HOW, pathMeters } from '../views/path.ts';
+import { count } from '../../words.ts';
 
-const n = (x: number) => x.toLocaleString('en-US');
 
 /** listed are the paths, in the order the owner gives them (the site's order). */
 export function listed(site: Pick<Site, 'travels'>): Travel[] {
@@ -73,8 +73,8 @@ export function reach(t: Pick<Travel, 'kind' | 'handle'>): string | null {
 }
 
 /** inLooks is how many looks use a path: "in 3 looks", "in 1 look", "in no look". */
-export function inLooks(count: number): string {
-  return count === 0 ? 'in no look' : count === 1 ? 'in 1 look' : `in ${n(count)} looks`;
+export function inLooks(uses: number): string {
+  return uses === 0 ? 'in no look' : uses === 1 ? 'in 1 look' : `in ${count(uses)} looks`;
 }
 
 /** rowLine is a row's second line: how it travels. Its third: its length or lap and how many looks use it. */
@@ -127,7 +127,7 @@ export function saveQuestion(kind: string, uses: readonly Use[]): Question | nul
     title: `Save the new ${what}?`,
     text: `${names(named)} ${travels} along this path, and will use the new ${what} from then on.${now}`,
     warm: on.length > 0,
-    yes: on.length > 0 ? 'Save, and change the house' : uses.length === 1 ? `Save, and change ${uses[0]!.name}` : `Save, and change these ${n(uses.length)} looks`,
+    yes: on.length > 0 ? 'Save, and change the house' : uses.length === 1 ? `Save, and change ${uses[0]!.name}` : `Save, and change these ${count(uses.length)} looks`,
   };
 }
 

@@ -1420,6 +1420,19 @@ layer:
   since, it says so first. Changing where a WLED device's look is makes
   it the screen's.
 
+  Redo puts back what this screen's undo took back. What it puts back
+  is what the undo replaced, as it was then, not the original command
+  again: if someone else had changed it in between and the undo was
+  confirmed over that, Redo puts their value back. Its words say what
+  it will apply. They are the original command's own words only when
+  that is exactly what it puts back ("Set Porch to 30%"). Otherwise they
+  name the actual values and places ("Set Porch to 70%", "Move Solid to
+  Shed"), or say whose change it puts back. If someone else changes the
+  same thing after the undo, Redo asks first, as Undo does. This
+  screen's next change of its own leaves nothing to redo; other screens'
+  changes don't. Several undos give several redos, newest first, and a
+  redo can itself be undone. Like undo, it is forgotten at a restart.
+
 - **Try-ons.** A screen can try looks on before putting them on: new
   looks, or a change to a look that is on. A try-on is that screen's
   alone. Its frames show the house with the try-on, ignoring the

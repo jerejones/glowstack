@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dimmerRows, offLine } from './dimmers.ts';
 
-const clock = () => '10:00 pm';
+// The clock reads the line's own moment, in UTC; anything else is a wrong argument.
+const clock = (ms: number) => (ms === Date.parse('2031-02-04T20:17:00Z') ? '8:17 pm' : `not the line's moment: ${ms}`);
 
 test('a dimmer at 0% says who set it and when, or that it is not known', () => {
-  assert.equal(offLine({ by: { kind: 'automation', label: 'Home Assistant' }, at: '2026-11-10T22:00:00Z' }, clock), 'Off · by Home Assistant, 10:00 pm');
+  assert.equal(offLine({ by: { kind: 'automation', label: 'Home Assistant' }, at: '2031-02-04T20:17:00Z' }, clock), 'Off · by Home Assistant, 8:17 pm');
   assert.equal(offLine({ by: null, at: null }, clock), 'Off · who set it is not known');
   assert.equal(offLine({ by: { kind: 'cli', label: 'Command line' }, at: null }, clock), 'Off · by Command line');
 });

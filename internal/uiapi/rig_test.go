@@ -206,15 +206,22 @@ func newRig(t *testing.T, o rigOptions) *rig {
 		}
 	}
 	t.Cleanup(r.stop)
-	actx, acancel := context.WithTimeout(ctx, 10*time.Second)
-	defer acancel()
-	addr, err := srv.ListenAddr(actx)
+	// The server's listener, when it is up: the test's own timeout is the
+	// only deadline (E-redo review 2, M2b).
+	addr, err := srv.ListenAddr(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.url = "http://" + addr.String()
 	if o.manual && !o.keepAlive {
 		r.uiOf().hooks.noKeepAlive.Store(true) // before any socket is opened
+	}
+	if o.manual {
+		// On the test's clock, a command's freshness deadline does not
+		// run on its own either: the command clock stands still, so a
+		// command is never stale because a goroutine was slow (E-redo
+		// review 1, M2). A test of a deadline moves it on with skew.
+		r.uiOf().clock.freeze()
 	}
 	if o.wled {
 		// Each device logs that it listens: read the log at each record.
@@ -335,6 +342,10 @@ type client struct {
 	watchFrames []int
 	ack         bool // acknowledge each frame
 	wake        chan struct{}
+	// keeping, when set, is told of each state message before the client
+	// keeps it, with no lock held: a test holds it there, as a reader
+	// descheduled after the message arrived would be (E-redo review 2, M2b).
+	keeping atomic.Pointer[func(StateMessage)]
 }
 
 type received[T any] struct {
@@ -400,6 +411,11 @@ func dialClientWith(t *testing.T, url string, opts *websocket.DialOptions) (*cli
 				if err := json.Unmarshal(b, &m); err != nil {
 					t.Errorf("state message: %v\n%s", err, b)
 				}
+				if hold := c.keeping.Load(); hold != nil {
+					c.mu.Unlock()
+					(*hold)(m)
+					c.mu.Lock()
+				}
 				c.states = append(c.states, received[StateMessage]{now, m})
 			case "pong":
 				var p PongMessage
@@ -428,31 +444,39 @@ func (c *client) poke() {
 	}
 }
 
+// send writes m to the socket; the test's own timeout is the only deadline.
 func (c *client) send(m any) error {
 	b, _ := json.Marshal(m)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return c.ws.Write(ctx, websocket.MessageText, b)
+	return c.ws.Write(context.Background(), websocket.MessageText, b)
 }
 
-// until waits up to d for ok to hold, checked under the client's lock.
-func (c *client) until(d time.Duration, what string, ok func() bool) {
+// until waits for ok to hold, checked under the client's lock: an event,
+// never a duration (E-redo review 2, M2b, as frameFrom, K2b review 1, N1).
+// Each message the client keeps wakes it (client.wake), and it checks
+// again then. A condition may also read the server's state, which wakes
+// nothing, so it checks again every 20 ms as well: a recheck, not a
+// deadline, since nothing fails when it passes. It fails at once when the
+// socket has closed and ok does not hold (nothing more will come), and
+// holds no lock while it waits. The test's own timeout (go test -timeout)
+// is the only deadline: reaching it is a deadlock to read from the
+// goroutine dump, not a slow machine.
+func (c *client) until(what string, ok func() bool) {
 	c.t.Helper()
-	deadline := time.After(d)
 	for {
 		c.mu.Lock()
-		done := ok()
+		done, closed := ok(), c.closed
 		c.mu.Unlock()
 		if done {
 			return
 		}
+		if closed != nil {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.t.Fatalf("the socket closed waiting for %s; %d states, %d frames, closed %v", what, len(c.states), len(c.frames), c.closed)
+		}
 		select {
 		case <-c.wake:
 		case <-time.After(20 * time.Millisecond):
-		case <-deadline:
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			c.t.Fatalf("waited %v for %s; %d states, %d frames, closed %v", d, what, len(c.states), len(c.frames), c.closed)
 		}
 	}
 }
@@ -460,7 +484,7 @@ func (c *client) until(d time.Duration, what string, ok func() bool) {
 // first waits for the socket's first message.
 func (c *client) first() StateMessage {
 	c.t.Helper()
-	c.until(5*time.Second, "the first state", func() bool { return len(c.states) > 0 })
+	c.until("the first state", func() bool { return len(c.states) > 0 })
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.states[0].msg
@@ -469,9 +493,9 @@ func (c *client) first() StateMessage {
 // closeStatus waits for the socket to close and returns its status.
 func (c *client) closeStatus() (websocket.StatusCode, string) {
 	c.t.Helper()
-	// A ceiling, not a wait: a busy machine can take seconds to refuse 74
-	// sockets in a row (TestDuplicateOverTheLimitEvictsNobody).
-	c.until(15*time.Second, "the socket to close", func() bool { return c.closed != nil })
+	// A busy machine can take seconds to refuse 74 sockets in a row
+	// (TestDuplicateOverTheLimitEvictsNobody): no ceiling but the test's.
+	c.until("the socket to close", func() bool { return c.closed != nil })
 	var ce websocket.CloseError
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -561,7 +585,7 @@ func newSiteAppAt(t *testing.T, dir string) *app.App {
 func (c *client) pongFor(n uint64) PongMessage {
 	c.t.Helper()
 	var p PongMessage
-	c.until(5*time.Second, fmt.Sprintf("the pong to ping %d", n), func() bool {
+	c.until(fmt.Sprintf("the pong to ping %d", n), func() bool {
 		for _, q := range c.pongs {
 			if q.N == n {
 				p = q

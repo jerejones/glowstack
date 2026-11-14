@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -55,7 +54,7 @@ func TestEveryCommandAndItsUndo(t *testing.T) {
 		{"look.change", map[string]any{"look": id, "place": map[string]any{"targets": []string{}}}, "Put Solid back on Porch"},
 		{"look.change", map[string]any{"look": id, "lifetime": map[string]any{"for": "1 h"}}, "Put Solid on Porch back as it was"},
 		{"look.take_off", map[string]any{"look": id}, "Put Solid back on Porch"},
-		{"look.take_off", map[string]any{"look": under, "place": "porch"}, "Put Solid back on Everything"},
+		{"look.take_off", map[string]any{"look": under, "place": "porch"}, "Put Solid back on Porch"}, // the part it came off (FX1, D38)
 		{"look.take_off", map[string]any{"look": under, "place": "everything"}, "Put Solid back on Everything"},
 		{"quick_light", map[string]any{"place": "porch", "color": "white", "for": "10 min"}, "Take White off Porch"},
 		{"quick_light", map[string]any{"place": "shed", "color": "dark"}, "Take Dark off Shed"},
@@ -340,11 +339,7 @@ func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 		default:
 		}
 	})
-	select {
-	case <-settled:
-	case <-time.After(10 * time.Second):
-		t.Fatal("what the undos took off never finished fading out")
-	}
+	<-settled // what the undos took off has faded out: the test's own timeout is the only deadline (E-redo review 2, M2b)
 	// The try-on's and the library's commands too.
 	try := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	sc.do("tryon.change", "", map[string]any{"item": try.Item, "settings": map[string]any{"brightness": 0.5}}).must(t)

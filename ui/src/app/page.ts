@@ -53,6 +53,8 @@ function ownName(m: Match, names: Record<string, string>, site: Named | null, lo
       return names.place ?? null;
     case 'why-strip':
       return names.strip ? whyTitle(names.strip) : null;
+    case 'why-place':
+      return names.place ? whyTitle(names.place) : null;
     case 'light': {
       const p = Number(m.params.pixel);
       const s = site?.strips?.find((x) => x.first !== undefined && x.last !== undefined && p >= x.first && p <= x.last);
@@ -115,7 +117,7 @@ export function notFound(page: Exclude<Page, { kind: 'page' }>, shell: Shell): M
  * The 'later' desk routes the phone has built: at a desk they say a phone has them now (review 2, S2). WP7 built
  * This phone (device), Manage looks and a try-on's settings screens (the desk's panel has its own).
  */
-const ON_PHONE = new Set(['place', 'light', 'house-places', 'dimmers', 'why-look', 'why-strip', 'device', 'looks-manage', 'try-more', 'try-setting']);
+const ON_PHONE = new Set(['place', 'light', 'house-places', 'dimmers', 'why-look', 'why-place', 'why-strip', 'device', 'looks-manage', 'try-more', 'try-setting']);
 
 /** notAtDesk is what a page whose desk view a later package builds says at a desk: its name, that, where it is now if anywhere, and the way back to the studio. */
 export function notAtDesk(title: string, route: string): Message {

@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/journal"
 )
@@ -348,7 +347,7 @@ func TestACommandWithoutASession(t *testing.T) {
 	if h := r.history(); len(h) != 2 || h[0].By != journal.CLI || h[1].By != journal.API {
 		t.Errorf("history %+v", h)
 	}
-	watcher.c.until(5*time.Second, "the change on the screen", func() bool {
+	watcher.c.until("the change on the screen", func() bool {
 		d, _ := last(watcher.c, func(t Topics) *Dimmers { return t.Dimmers })
 		return d != nil && len(d.Zones) > 1 && d.Zones[1].Level == 0.6
 	})

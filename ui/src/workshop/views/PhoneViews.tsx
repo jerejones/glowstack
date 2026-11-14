@@ -43,6 +43,7 @@ import { fedBy, inks, placeOf, stripName, unassignedOf, type CardLead, type Wire
 import styles from './Views.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
+import { count } from '../../words.ts';
 
 /** wiringRows are Wiring's list: the controllers, lighting first, each opening to its strips, then the strips no controller feeds. */
 export function wiringRows(site: Site, controllers: readonly WireController[], health: Parameters<typeof stateLineFor>[0], now: number): PhoneRow[] {
@@ -53,12 +54,12 @@ export function wiringRows(site: Site, controllers: readonly WireController[], h
   const rows: PhoneRow[] = controllers.map((c) => {
     const meta = site.controllers?.find((x) => x.id === c.id);
     return {
-      id: `c:${c.id}`, strips: c.strips, name: c.name, sub: `Controller ${c.number} · ${meta?.outputs?.length ?? 0} outputs · ${c.strips.length} strips`,
+      id: `c:${c.id}`, strips: c.strips, name: c.name, sub: `Controller ${c.number} · ${count(meta?.outputs?.length ?? 0)} outputs · ${count(c.strips.length)} strips`,
       value: stateLineFor(health, c.id, now), mark: <Badge number={c.number} color={c.color} state={c.state} />, rows: c.strips.map(strip),
     };
   });
   const un = unassignedOf(site);
-  if (un.length) rows.push({ id: 'c:', strips: un, name: WIRING.unassigned, sub: `${un.length} strips`, mark: <span className={styles.hair} aria-hidden="true" />, rows: un.map(strip) });
+  if (un.length) rows.push({ id: 'c:', strips: un, name: WIRING.unassigned, sub: `${count(un.length)} strips`, mark: <span className={styles.hair} aria-hidden="true" />, rows: un.map(strip) });
   return rows;
 }
 

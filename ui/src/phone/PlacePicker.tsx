@@ -92,9 +92,14 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   const look = form === 'try' ? (tried.find((l) => l.item === item) ?? null) : null;
   const onHouse = form === 'look' ? (house?.looks?.find((l) => l.id === lookId) ?? null) : null;
   const subject = look ?? onHouse;
-  const close = () => closeTo(form === 'try' ? pathTo('try') : '');
+  const close = () => closeTo(form === 'try' ? pathTo('try') : form === 'look' ? pathTo('look', { look: lookId }) : '');
+  // Whether this list is still the screen: an answer that comes after leaving moves nothing.
+  const here = useRef(true);
+  useEffect(() => () => {
+    here.current = false;
+  }, []);
   const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
-  const rows = site ? placeRows(site, house?.looks, query) : [];
+  const rows = site ? placeRows(site, house, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
   // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
@@ -118,17 +123,22 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     }
     if (!subject || id === chosen) return;
     setAsked(id);
+    // Choosing completes the choice (FX1, D8): back at the screen that asked, which shows the place chosen,
+    // its change waiting or answered there (the sentence's place part says a refusal). A change the lock
+    // refuses keeps the list open, with its reason.
     if (look) {
-      changeTryOn(partOf('place', item), { item, place: { targets: [id], except: [] } });
+      if (changeTryOn(partOf('place', item), { item, place: { targets: [id], except: [] } })) close();
       return;
     }
     if (onHouse) {
       setMoving({ busy: true, error: null });
       // Part of the visit to the look's screens: one step for Undo with Adjust's other changes (settings/visit.ts).
       const sent = act('look.change', { look: lookId, place: { targets: [id], except: [] } }, { group: visitGroup(lookId) });
+      // The house moves at once: back at the look's screen once the house has it; a refusal stays here, said.
       void sent.outcome.then((out) => {
         const words = out.kind === 'done' ? null : out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : SAY.unconfirmed;
         setMoving({ busy: false, error: words });
+        if (out.kind === 'done' && here.current) close();
       });
     }
   };
@@ -138,12 +148,15 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     const on = id === chosen;
     const waiting = busy && asked === id;
     const r = extra?.r;
-    const pic = r?.showing && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
+    // One look's picture only for a place that one look shows on all of; several, or one on part, a swatch of its own (FX1, D2).
+    const pic = r?.showing?.kind === 'one' && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
+    const mixed = r?.showing && r.showing.kind !== 'one' && !r.condition;
     return (
       <div className={styles.rowLine}>
         <AriaButton
           className={cx(styles.row, on && styles.chosen)}
           data-depth={depth}
+          data-everything={id === site?.everything || undefined}
           isDisabled={why !== null}
           {...(form === 'tonight' ? {} : { 'aria-pressed': on })}
           aria-busy={waiting || undefined}
@@ -158,6 +171,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
             </span>
           </span>
           {pic && <LookRibbon of={pic} width={40} height={22} round />}
+          {mixed && <span className={styles.mixed} aria-hidden="true" data-mixed />}
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton

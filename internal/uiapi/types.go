@@ -15,6 +15,63 @@ import (
 // run `go run ./internal/uiapi/tsgen` (TestTypesGenerated fails until you
 // do). Field names on the wire are the json tags.
 
+// SettingLabels are the design's names for the engine's settings, by the
+// setting's own name (the last part of a part's): what the screens call
+// each (ui/src/kit/labels.ts reads them from types.gen.ts, which tsgen
+// writes them to) and what a redo's words name it by (undo.go). One
+// dictionary, here (E-redo review 2, S3).
+var SettingLabels = map[string]string{
+	"color":       "Color",
+	"colors":      "Colors",
+	"background":  "Between the lights",
+	"accent":      "Second color",
+	"bands":       "Bands",
+	"palette":     "Palette",
+	"speed":       "Speed",
+	"span":        "Palette repeats every",
+	"edge":        "Edges",
+	"density":     "Sparkles",
+	"lifetime":    "Each one stays lit for",
+	"decay":       "Then fades over",
+	"seed":        "Seed",
+	"width":       "Width",
+	"spacing":     "From one to the next",
+	"tail":        "Tail",
+	"spill_tail":  "Tail on a spill, times",
+	"overlay":     "Leaves gaps",
+	"scale":       "Size",
+	"evolve":      "Changes in place",
+	"space":       "Spreads",
+	"period":      "One breath takes",
+	"min":         "Lowest",
+	"max":         "Highest",
+	"centers":     "Where bursts start",
+	"scatter":     "Scatter",
+	"rate":        "Bursts",
+	"life":        "Each burst lasts",
+	"glow":        "Glow inside",
+	"mode":        "Kind",
+	"level":       "Level",
+	"origin_x":    "Center, across",
+	"origin_y":    "Center, deep",
+	"origin_z":    "Center, up",
+	"phase":       "Phase",
+	"length":      "Lasts",
+	"loop":        "Plays again at the end",
+	"at":          "Starts at",
+	"for":         "Plays for",
+	"reverse":     "Runs the other way",
+	"see-through": "See-through",
+	// every look's
+	"mapping":    "Travel",
+	"offset":     "Shifted along by",
+	"brightness": "Brightness",
+	"white":      "White LED",
+	"smooth":     "Smooth when slow",
+	"fade_in":    "Fades in over",
+	"fade_out":   "Fades out over",
+}
+
 // Wire lists the types tsgen writes, in order. Types they refer to are
 // written too, so list only the top-level ones.
 var Wire = []any{
@@ -39,6 +96,7 @@ var Wire = []any{
 	QuickLight{},
 	ConflictSettle{},
 	Undo{},
+	Redo{},
 	DimmerRaise{},
 	LooksDescribe{},
 	Why{},
@@ -216,6 +274,9 @@ type Place struct {
 	// then the name it has without that ("Use the config's name").
 	Renamed    bool   `json:"renamed,omitempty"`
 	ConfigName string `json:"config_name,omitempty"`
+	// Also are other names it is found by in a search (places.yaml's also;
+	// FX1, D19).
+	Also []string `json:"also,omitempty"`
 }
 
 // Group is places used together: a group made in the app, or a place
@@ -1114,6 +1175,25 @@ type House struct {
 	// screen showing a claim (GET /why) asks again when it or the power
 	// topic's Measured changes (decision 20).
 	Version string `json:"version"`
+	// Places say, for each place of the site document that any look shows
+	// on, which looks show there and whether they show on all of it
+	// (placeshow.go; FX1, D2), in the site document's order. A place no
+	// look shows on is not listed.
+	Places []HousePlace `json:"places"`
+}
+
+// HousePlace is what shows on one place: by coverage from place sets, as
+// the place sheet's core sample (a see-through look shows with what is
+// under it).
+type HousePlace struct {
+	// ID is the place's id in the site document.
+	ID string `json:"id"`
+	// Looks are the ids of the looks that show on any of its lights, top
+	// first.
+	Looks []string `json:"looks"`
+	// Whole is set when every one of its lights shows the same looks: one
+	// look that is Whole is what the whole place shows.
+	Whole bool `json:"whole"`
 }
 
 // Power is the power topic: what the power limit lets through, from one
@@ -1280,6 +1360,13 @@ type HouseLook struct {
 	// the light path that stops it (GET /why), in a line. Null when some
 	// of it shows.
 	NotShowing *NotShowing `json:"not_showing"`
+	// CantLight is set when some of it shows and some of its lights are on
+	// strips that cannot light (not wired, to repair, to replace) or whose
+	// controller does not answer or is not sent to: that fact about the
+	// house, in a line ("Gable east south isn't wired yet"), with how many
+	// of its lights it is (Lights). Tonight says it under the house and
+	// leads to the light path (FX1, D27). Null otherwise.
+	CantLight *NotShowing `json:"cant_light"`
 }
 
 // LookName names a look on the house.
@@ -1298,6 +1385,9 @@ type NotShowing struct {
 	// Text is the amber line, after "Not showing: " on a card: "Porch is
 	// at 0%", "hidden under Northern veil".
 	Text string `json:"text"`
+	// Lights is how many of the look's lights the cause stops (set on
+	// CantLight).
+	Lights int `json:"lights,omitempty"`
 }
 
 // About is how a look describes itself (slice E2). Each of Line, Tags and
@@ -1633,6 +1723,11 @@ type CommandReply struct {
 	// session. A step keeps its id while it lives (a drag's commands join
 	// it), and no id is used twice within one start of the server.
 	UndoStep *string `json:"undo_step"`
+	// Redo and RedoStep are what this screen's Redo would now put back,
+	// and its entry's id, for redo's step (decision 33); left out when
+	// there is nothing, and always without a session.
+	Redo     *string `json:"redo,omitempty"`
+	RedoStep *string `json:"redo_step,omitempty"`
 	// Raised and Also are dimmer.raise's: the dimmers it raised, and the
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
@@ -1895,6 +1990,17 @@ type Undo struct {
 	Step string `json:"step"`
 }
 
+// Redo is redo (decision 33): put back what this screen's newest undo
+// took back, as a step of this screen's that Undo takes back again. Step
+// is the redo entry the screen showed (Mine.RedoStep), which must be the
+// newest; another is refused as "changed" (decision 19). It asks first
+// (needs_confirm, then confirm) when anyone else has changed what it
+// covers since the undo, as an undo does. This screen's next change of
+// its own (a step that is not an undo or a redo) leaves nothing to redo.
+type Redo struct {
+	Step string `json:"step"`
+}
+
 // DimmerRaise is dimmer.raise: one press that raises only the dimmers at
 // 0% that keep a look dark (Look, on the house) or this screen's try-on
 // (TryOn), each to its last level above zero, else 100%; the reply says
@@ -2053,6 +2159,14 @@ type Mine struct {
 	// names (step) so it takes back the step this screen showed (decision
 	// 19); null when there is nothing.
 	UndoStep *string `json:"undo_step"`
+	// Redo is what this screen's Redo would put back now (decision 33):
+	// what its newest undo took back, said as that step's command said it
+	// ("put Warm white on Porch"); RedoStep is its id, which redo names
+	// (step). Both null when there is nothing: no undo since this screen's
+	// last change. Several undos in a row give several redos, the newest
+	// first.
+	Redo     *string `json:"redo"`
+	RedoStep *string `json:"redo_step"`
 	// Conflict is a look this screen changed in its newest step that
 	// another hand has changed since; null when there is none. Settle it
 	// with conflict.settle, or Undo asks first.
@@ -2272,9 +2386,13 @@ type WhyLook struct {
 // WhyStep is one step of the light path.
 type WhyStep struct {
 	Step string `json:"step" ts:"'look' | 'dimmers' | 'power' | 'controllers' | 'strips' | 'house'"`
-	// Status is "fine", "blocking" (it stops some of the lights) or
-	// "not_applicable" (nothing reaches it to check: no look on a strip).
-	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_applicable'"`
+	// Status is "fine" (measured fine), "blocking" (it stops some of the
+	// lights), "not_checked" (what it does is not measured yet: a
+	// controller not checked, no sample of the power limit, a look not
+	// measured; never shown as fine, FX1 D4) or "not_applicable" (nothing
+	// reaches it to check: no look on a strip; or only lights that cannot
+	// light).
+	Status string `json:"status" ts:"'fine' | 'blocking' | 'not_checked' | 'not_applicable'"`
 	// Cause, when blocking, says which: covered, no_light (the look's own
 	// brightness or strength is 0), no_look (a strip with nothing on it),
 	// house_dimmer, zone_dimmer, power, not_answering, not_sent,

@@ -67,12 +67,12 @@ test('names, the order and where a path comes from', () => {
 test('the list: only paths, in the owner\'s order; a row says how it travels, its length or lap, and how many looks use it', () => {
   const site = { travels: [
     { id: 'each-strip', name: 'Each strip', kind: 'local', path: false, handle: { kind: 'none' } },
-    { id: 'r', name: 'Ring', kind: 'route', path: true, handle: { kind: 'route', lap: 30, closed: true } },
+    { id: 'r', name: 'Ring', kind: 'route', path: true, handle: { kind: 'route', lap: 26, closed: true } },
     { id: 'w', name: 'Wiring order', kind: 'index', path: false, handle: { kind: 'none' } },
     { id: 'f', name: 'Fence', kind: 'flow', path: true, handle: { kind: 'path', far: { light: 3, distance: 52.3 } } },
   ] } as unknown as Site;
   assert.deepEqual(listed(site).map((t) => t.id), ['r', 'f']);
-  assert.deepEqual(rowLines(listed(site)[0]!, 4), ['Along a drawn route', '30.0 m lap · in 4 looks']);
-  assert.deepEqual(rowLines(listed(site)[1]!, 1), ['Along the roofline', '52.3 m · in 1 look']);
-  assert.equal(reach({ kind: 'axis', handle: { near: { distance: 0.8 }, far: { distance: 7.7 } } } as unknown as Travel), '6.9 m across');
+  assert.deepEqual(rowLines(listed(site)[0]!, 3), ['Along a drawn route', '85.3 ft lap · in 3 looks']);
+  assert.deepEqual(rowLines(listed(site)[1]!, 1), ['Along the roofline', '171.6 ft · in 1 look']);
+  assert.equal(reach({ kind: 'axis', handle: { near: { distance: 0.8 }, far: { distance: 7.7 } } } as unknown as Travel), '22.6 ft across');
 });

@@ -8,12 +8,14 @@
 // engine's distance and stretch at each light, PathView); this module only
 // says them and paints them. Pure, so node --test runs it (path.test.ts).
 //
-// Distances along a path are meters with one decimal ("18.2 m"; the start,
-// exactly 0, is "0 m"), by one function, pathMeters, everywhere a view
-// writes one. A stretch is "×" and two figures ("×0.34", "×2.8"); above
-// ×20 it is "over ×20".
+// Distances along a path are in the home unit with one decimal ("59.7 ft";
+// the start, exactly 0, is "0 ft"), by one function, pathMeters (kit/units.ts,
+// homeLength), everywhere a view writes one; the engine's figures stay
+// meters. A stretch is "×" and two figures ("×0.34", "×2.8"); above ×20 it
+// is "over ×20".
 
 import type { PathView, Site, Travel } from '../../api/types.gen.ts';
+import { homeFigure, homeLength, homeWhole } from '../../kit/units.ts';
 
 export type RGB = readonly [number, number, number];
 
@@ -30,10 +32,9 @@ export function decode(b64: string): Uint8Array {
   return out;
 }
 
-/** pathMeters is a distance along a path: one decimal, "0 m" for the start. */
+/** pathMeters is a distance along a path in the home unit, one decimal, "0 ft" for the start (kit/units.ts, homeLength). */
 export function pathMeters(m: number): string {
-  if (Math.abs(m) < 0.05) return '0 m';
-  return `${(Math.round(m * 10) / 10).toFixed(1)} m`;
+  return homeLength(m);
 }
 
 /** times is a stretch: two figures, "over ×20" above ×20. */
@@ -50,12 +51,12 @@ export function stretchRange(r: readonly [number, number]): string {
   return a === b ? a : `${a} to ${b}`;
 }
 
-/** rangeWords is where a strip lies on a path: "18.2 to 23.9 m", and a second range across a lap's start ("47.0 to 50.0 m and 0 to 2.6 m"). */
+/** rangeWords is where a strip lies on a path: "59.7 to 78.4 ft", and a second range across a lap's start ("154.2 to 164.0 ft and 0 to 8.5 ft"). */
 export function rangeWords(ranges: readonly (readonly [number, number])[]): string {
   const one = ([a, b]: readonly [number, number]) => {
-    const lo = pathMeters(a).replace(' m', '');
+    const lo = homeFigure(a);
     const hi = pathMeters(b);
-    return lo === hi.replace(' m', '') ? hi : `${lo} to ${hi}`;
+    return lo === homeFigure(b) ? hi : `${lo} to ${hi}`;
   };
   return ranges.map(one).join(' and ');
 }
@@ -147,7 +148,7 @@ export const HOW: Readonly<Record<PathKind, string>> = {
 /** scaleWords is the key's line for the scale, in that path's words (the design's three forms). */
 export function scaleWords(pv: Pick<PathView, 'kind' | 'laps' | 'lap' | 'from' | 'to'>): string {
   if (pv.to <= pv.from) return `Every light at ${pathMeters(pv.from)}: the path reaches them all at once`;
-  if (pv.laps) return `Distance along the path, from 0 m (darker) to one lap, ${pathMeters(pv.lap)} (lighter)`;
+  if (pv.laps) return `Distance along the path, from ${pathMeters(0)} (darker) to one lap, ${pathMeters(pv.lap)} (lighter)`;
   if (pv.kind === 'axis') return `Distance along the path, from the nearest light, ${pathMeters(pv.from)} (darker), to the farthest, ${pathMeters(pv.to)} (lighter)`;
   if (pv.kind === 'radial') return `Distance from the point, from ${pathMeters(pv.from)} (darker) to the farthest light, ${pathMeters(pv.to)} (lighter)`;
   return `Distance along the path, from ${pathMeters(pv.from)} (darker) to its end, ${pathMeters(pv.to)} (lighter)`;
@@ -171,7 +172,7 @@ export function marks(pv: PathView): Mark[] {
   const start = at(pv.start);
   switch (pv.kind) {
     case 'flow':
-      if (start) out.push({ kind: 'start', at: start, text: 'Start · 0 m' });
+      if (start) out.push({ kind: 'start', at: start, text: `Start · ${pathMeters(0)}` });
       if (pv.far?.at) out.push({ kind: 'end', at: pv.far.at, text: `End · ${pathMeters(pv.far.distance)}` });
       for (const j of pv.joins ?? []) out.push({ kind: 'join', at: j.at, text: pathMeters(j.distance) });
       for (const g of pv.gaps ?? []) {
@@ -179,7 +180,7 @@ export function marks(pv: PathView): Mark[] {
       }
       break;
     case 'route':
-      if (start) out.push({ kind: 'start', at: start, text: pv.laps ? `Start · one lap, ${pathMeters(pv.lap)}` : 'Start · 0 m' });
+      if (start) out.push({ kind: 'start', at: start, text: pv.laps ? `Start · one lap, ${pathMeters(pv.lap)}` : `Start · ${pathMeters(0)}` });
       if (!pv.laps && pv.end?.at) out.push({ kind: 'end', at: pv.end.at, text: `End · ${pathMeters(pv.end.distance)}` });
       break;
     case 'angular': {
@@ -247,7 +248,7 @@ export interface PathRow {
   runs: string;
 }
 
-/** travelRows are the strips on the path in the order it reaches them, each with where it lies ("18.2 to 23.9 m"). */
+/** travelRows are the strips on the path in the order it reaches them, each with where it lies ("59.7 to 78.4 ft"). */
 export function travelRows(pv: PathView): PathRow[] {
   return (pv.strips ?? []).map((s) => {
     const ranges = (s.ranges ?? []) as [number, number][];
@@ -294,7 +295,7 @@ export function oneIs(pv: PathView): string {
 /** stepMeters are the meters of strip in each step, for the bar and its rows ("2 m"). */
 export function stepMeters(pv: PathView): { step: number; words: string; meters: string; share: number }[] {
   const total = pv.length || 1;
-  return (pv.meters ?? []).map((m, step) => ({ step, words: STEP_WORDS[step]!, meters: `${Math.round(m)} m`, share: m / total }));
+  return (pv.meters ?? []).map((m, step) => ({ step, words: STEP_WORDS[step]!, meters: homeWhole(m), share: m / total }));
 }
 
 /** cardFirst is the card's first line in Travel or Stretch: where the strip is on the path and how its data runs, or its stretch. */

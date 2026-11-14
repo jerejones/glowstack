@@ -62,6 +62,7 @@ import styles from './TravelPaths.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
+import { count } from '../../words.ts';
 
 /** said is an outcome in words for the line under what was pressed, or null when it was done. */
 function said(out: Outcome): string | null {
@@ -369,10 +370,10 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips }: { site: Site; t
       <dl className={cx(text.m, styles.facts)}>
         <div><dt>Travels</dt><dd><Icon name={PATH_ICON[t.kind] ?? 'travel-route'} size={18} />{(HOW as Record<string, string>)[t.kind] ?? t.kind}</dd></div>
         {reach(t) && <div><dt>{t.kind === 'radial' ? 'Farthest light' : t.kind === 'axis' ? 'Across' : t.kind === 'angular' || (t.kind === 'route' && t.handle.closed) ? 'One lap' : 'Length'}</dt><dd>{reach(t)}</dd></div>}
-        {pvStrips !== null && <div><dt>Reaches</dt><dd>{pvStrips === (site.strips ?? []).length ? `All ${pvStrips} strips` : `${pvStrips} of ${(site.strips ?? []).length} strips`}</dd></div>}
+        {pvStrips !== null && <div><dt>Reaches</dt><dd>{pvStrips === (site.strips ?? []).length ? `All ${count(pvStrips)} strips` : `${count(pvStrips)} of ${count((site.strips ?? []).length)} strips`}</dd></div>}
         <div><dt>Comes from</dt><dd>{source(t)}</dd></div>
       </dl>
-      <h3 className={cx(text.cap, styles.usedBy)}>Used by · {uses.length === 1 ? '1 look' : `${uses.length} looks`}</h3>
+      <h3 className={cx(text.cap, styles.usedBy)}>Used by · {uses.length === 1 ? '1 look' : `${count(uses.length)} looks`}</h3>
       {uses.length === 0 ? (
         <p className={cx(text.m, styles.note)}>No look uses it yet.</p>
       ) : (

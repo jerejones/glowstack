@@ -21,13 +21,13 @@ function pv(over: Partial<PathView> = {}): PathView {
 }
 
 test('one way to write a distance and a stretch', () => {
-  for (const [m, want] of [[0, '0 m'], [0.04, '0 m'], [3.14, '3.1 m'], [47, '47.0 m'], [52.34, '52.3 m']] as const) assert.equal(pathMeters(m), want, String(m));
+  for (const [m, want] of [[0, '0 ft'], [0.01, '0 ft'], [3.14, '10.3 ft'], [47, '154.2 ft'], [52.34, '171.7 ft']] as const) assert.equal(pathMeters(m), want, String(m));
   for (const [x, want] of [[0.336, '×0.34'], [2.8, '×2.8'], [1, '×1'], [12.4, '×12'], [21, 'over ×20']] as const) assert.equal(times(x), want, String(x));
   assert.equal(stretchRange([0.34, 2.8]), '×0.34 to ×2.8');
   assert.equal(stretchRange([1, 1]), '×1');
   // W5a, S10: a strip across the lap's start reads as two ranges, the higher first.
-  assert.equal(rangeWords([[47, 50], [0, 2.6]]), '47.0 to 50.0 m and 0 to 2.6 m');
-  assert.equal(rangeWords([[18.2, 23.9]]), '18.2 to 23.9 m');
+  assert.equal(rangeWords([[47, 50], [0, 2.6]]), '154.2 to 164.0 ft and 0 to 8.5 ft');
+  assert.equal(rangeWords([[18.2, 23.9]]), '59.7 to 78.4 ft');
 });
 
 test('the less-to-more scale blends evenly through its three colors, and a light off the path has no answer', () => {
@@ -53,18 +53,18 @@ test("Stretch's marks are spaced by the step: further apart the more stretched",
 });
 
 test("the key's scale is said in the path's words, with one figure when the ends are equal (W5a, S3)", () => {
-  assert.equal(scaleWords(pv()), 'Distance along the path, from 0 m (darker) to its end, 52.3 m (lighter)');
-  assert.equal(scaleWords(pv({ kind: 'route', laps: true, lap: 30, to: 30 })), 'Distance along the path, from 0 m (darker) to one lap, 30.0 m (lighter)');
-  assert.equal(scaleWords(pv({ kind: 'axis', from: 0.8, to: 7.7 })), 'Distance along the path, from the nearest light, 0.8 m (darker), to the farthest, 7.7 m (lighter)');
-  assert.equal(scaleWords(pv({ kind: 'axis', from: 4, to: 4 })), 'Every light at 4.0 m: the path reaches them all at once');
+  assert.equal(scaleWords(pv()), 'Distance along the path, from 0 ft (darker) to its end, 171.6 ft (lighter)');
+  assert.equal(scaleWords(pv({ kind: 'route', laps: true, lap: 26, to: 26 })), 'Distance along the path, from 0 ft (darker) to one lap, 85.3 ft (lighter)');
+  assert.equal(scaleWords(pv({ kind: 'axis', from: 0.8, to: 7.7 })), 'Distance along the path, from the nearest light, 2.6 ft (darker), to the farthest, 25.3 ft (lighter)');
+  assert.equal(scaleWords(pv({ kind: 'axis', from: 4, to: 4 })), 'Every light at 13.1 ft: the path reaches them all at once');
 });
 
 test('the words on the house: start, end, joins, gaps of 1 m or more; across the property its nearest and farthest', () => {
   const flow = marks(pv({ joins: [{ at: { x: 1, y: 0, z: 0 }, distance: 17.4 }], gaps: [{ from: { x: 2, y: 0, z: 0 }, to: { x: 3, y: 0, z: 0 }, length: 1.6 }, { from: { x: 4, y: 0, z: 0 }, to: { x: 5, y: 0, z: 0 }, length: 0.4 }] }));
-  assert.deepEqual(flow.map((m) => m.text), ['Start · 0 m', 'End · 52.3 m', '17.4 m', 'Gap · 1.6 m gap']);
+  assert.deepEqual(flow.map((m) => m.text), ['Start · 0 ft', 'End · 171.6 ft', '57.1 ft', 'Gap · 5.2 ft gap']);
   const across = marks(pv({ kind: 'axis', start: null, near: { light: 3, distance: 0.8, at: { x: 0, y: 0, z: 0 } }, far: { light: 7, distance: 7.7, at: { x: 1, y: 0, z: 0 } } }));
-  assert.deepEqual(across.map((m) => m.text), ['Nearest · 0.8 m', 'Farthest · 7.7 m']);
-  assert.deepEqual(marks(pv({ kind: 'route', laps: true, lap: 30 })).map((m) => m.text), ['Start · one lap, 30.0 m']);
+  assert.deepEqual(across.map((m) => m.text), ['Nearest · 2.6 ft', 'Farthest · 25.3 ft']);
+  assert.deepEqual(marks(pv({ kind: 'route', laps: true, lap: 26 })).map((m) => m.text), ['Start · one lap, 85.3 ft']);
 });
 
 test('where two written distances would touch, the one nearer the start is kept', () => {
@@ -87,15 +87,15 @@ test('Stretch: rows furthest from ×1 first; the most stretched and squeezed, fi
   assert.deepEqual(stretchRows(p).map((r) => [r.strip, r.value]), [[2, '×1.4 to ×3.7'], [1, '×0.34 to ×2.8'], [0, '×0.9 to ×1.1']]);
   assert.deepEqual(mostStretched(p).map((r) => r.strip), [2, 1]);
   assert.deepEqual(mostSqueezed(p).map((r) => r.strip), [1]);
-  assert.match(oneIs(p), /Measured the way the pattern travels, not along the strip\. One turn of this path is 36\.0 m of pattern, so it is even 5\.7 m from the middle\./);
+  assert.match(oneIs(p), /Measured the way the pattern travels, not along the strip\. One turn of this path is 118\.1 ft of pattern, so it is even 18\.8 ft from the middle\./);
   assert.ok(!/the way the pattern travels/.test(oneIs(pv())), 'along the roofline the stretch is along the strip');
   assert.match(oneIs(pv({ kind: 'radial', even: true })), /Nothing on this path is stretched or squeezed\. Strips a pattern reaches all at once are marked in Travel\./);
-  assert.deepEqual(stepMeters(pv()).map((s) => s.meters), ['3 m', '11 m', '30 m', '96 m', '180 m']);
+  assert.deepEqual(stepMeters(pv()).map((s) => s.meters), ['10 ft', '36 ft', '98 ft', '315 ft', '591 ft']);
 });
 
 test("the card's first line in Travel and Stretch, and a strip not on the path", () => {
   const p = pv({ strips: [{ strip: 4, ranges: [[18.2, 23.9]], stretch: [1, 1], runs: 'against' }] });
-  assert.deepEqual(cardFirst('travel', p, 4, { name: 'Shed roofline' }), { label: 'On the path', value: '18.2 to 23.9 m along Shed roofline', more: 'Its data runs against the path' });
+  assert.deepEqual(cardFirst('travel', p, 4, { name: 'Shed roofline' }), { label: 'On the path', value: '59.7 to 78.4 ft along Shed roofline', more: 'Its data runs against the path' });
   assert.equal(cardFirst('stretch', p, 4, { name: 'Shed roofline' }).value, '×1');
   assert.equal(cardFirst('travel', p, 5, null).value, 'Not on this path');
 });

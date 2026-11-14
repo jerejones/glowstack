@@ -121,8 +121,8 @@ func TestAStripFixIsAnInstruction(t *testing.T) {
 		measureNow(t, a, u)
 		w, _ := u.whyStrip(u.gens.get(a), s.ID)
 		f := w.Steps[4].Fix
-		want := map[string]string{ConditionNotWired: "Wire ", ConditionRepair: "Repair ", ConditionReplace: "Replace "}[s.Condition]
-		if f == nil || !strings.HasPrefix(f.Text, want) || strings.Contains(strings.ToLower(f.Text), "light") {
+		want := map[string]string{ConditionNotWired: " connected.", ConditionRepair: " repaired.", ConditionReplace: " replaced."}[s.Condition] // in a household's words (FX1, D15)
+		if f == nil || !strings.HasPrefix(f.Text, "Have ") || !strings.HasSuffix(f.Text, want) || strings.Contains(strings.ToLower(f.Text), "light") {
 			t.Errorf("%s (%s): fix %+v", s.ID, s.Condition, f)
 		}
 	}

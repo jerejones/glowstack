@@ -54,6 +54,7 @@ import styles from './DeskView.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
 import { cx } from '../../styles/cx.ts';
+import { count } from '../../words.ts';
 
 export default function DeskViews({ title, view, query }: { title: string; view: string; query: ViewQuery }) {
   const { site, health, now, controllers, colors: wireColors, progress } = useWiring();
@@ -249,7 +250,7 @@ export default function DeskViews({ title, view, query }: { title: string; view:
         {wiring ? (
           <>
             <h2 className={cx(text.cap, styles.label)}>
-              {controllers.length === 1 ? 'The one controller' : `The ${controllers.length} controllers`}
+              {controllers.length === 1 ? 'The one controller' : `The ${count(controllers.length)} controllers`}
               {controllers.every((c) => !c.at) ? ' · where they are is not recorded' : ''}
             </h2>
             {controllers.length === 0 ? (

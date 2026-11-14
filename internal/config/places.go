@@ -31,6 +31,10 @@ type Places struct {
 	// named by its own area's id), a strip's own id ("run:<strip>") or a
 	// group's id.
 	Names map[string]string `yaml:"names,omitempty" json:"names,omitempty"`
+	// Also are other names a place is found by, by place id (FX1, D19): a
+	// search for "doorstep" finds the porch. The place keeps its one
+	// name; these are only for finding it.
+	Also map[string][]string `yaml:"also,omitempty" json:"also,omitempty"`
 	// Order is the order given here, by kind. An id not listed keeps the
 	// config's order, after the listed ones.
 	Order PlaceOrder `yaml:"order,omitempty" json:"order,omitempty"`
@@ -80,7 +84,7 @@ type PlaceGroup struct {
 
 // IsZero reports whether p is no overlay at all.
 func (p Places) IsZero() bool {
-	return len(p.Names) == 0 && p.Order.IsZero() && len(p.Groups) == 0 && len(p.Columns) == 0 && len(p.ExpectedOff) == 0
+	return len(p.Names) == 0 && len(p.Also) == 0 && p.Order.IsZero() && len(p.Groups) == 0 && len(p.Columns) == 0 && len(p.ExpectedOff) == 0
 }
 
 // Clone is a deep copy of p.
@@ -89,6 +93,12 @@ func (p Places) Clone() Places {
 		Order: PlaceOrder{Zones: slices.Clone(p.Order.Zones), Places: slices.Clone(p.Order.Places), Groups: slices.Clone(p.Order.Groups)}}
 	for _, g := range p.Groups {
 		out.Groups = append(out.Groups, PlaceGroup{Pos: g.Pos, ID: g.ID, Places: slices.Clone(g.Places)})
+	}
+	if p.Also != nil {
+		out.Also = make(map[string][]string, len(p.Also))
+		for id, names := range p.Also {
+			out.Also[id] = slices.Clone(names)
+		}
 	}
 	return out
 }
@@ -133,6 +143,13 @@ func DecodePlacesFile(data []byte) (*PlacesFile, error) {
 			return nil, &Error{Pos: g.Pos, Msg: fmt.Sprintf("group %s is here and at line %d; a group's id is one group", g.ID, at.Line)}
 		}
 		seen[g.ID] = g.Pos
+	}
+	for id, names := range f.Also {
+		for _, n := range names {
+			if strings.TrimSpace(n) == "" {
+				return nil, &Error{Msg: "place " + id + " has an empty other name"}
+			}
+		}
 	}
 	return &f, nil
 }

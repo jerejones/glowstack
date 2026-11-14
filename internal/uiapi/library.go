@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -231,6 +232,7 @@ var errNoData = ErrorDetail{Code: "no_data", Text: "Glowstack was started withou
 // left as they are: each owns the look it was given (decision 17).
 func (x *run) libSet(id string, _, s libState, what journal.What, text string) *ErrorDetail {
 	n := len(x.undo)
+	x.did = didText(x.by, text) // its step's words, before it registers
 	commit := func(was libState) {
 		x.undo = append(x.undo, undoItem{lib: &libItem{id: id, before: was, after: s}})
 		x.register()
@@ -575,45 +577,42 @@ func looksRestore(x *run, a any) (CommandReply, *ErrorDetail) {
 // on the house keep showing what they show.
 func libraryUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
-	step := x.s.lastStep()
 	// The step the screen showed, as undo on the house judges it
-	// (decision 19).
-	switch want := a.(*Undo).Step; {
-	case want == "":
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
-	case step.id != want:
-		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
-			Fix: "Check what Undo says now."}
-	}
-	text := x.u.stepText(step)
-	if step.items[0].show != nil {
+	// (decision 19); a show's step judges its marks inside its write.
+	if step := x.target(); step != nil && step.items[0].show != nil {
+		step, text, bad := x.judgeStepNoMarks(a)
+		if bad != nil {
+			return CommandReply{}, bad
+		}
 		return showUndoStep(x, step, text)
 	}
 	// Its marks, judged here, under the gate every change of the library
 	// is made and marked under: none can come between this and the write.
-	if by := setBy(step); len(by) > 0 && !x.confirm {
-		var said []string
-		for _, t := range by {
-			said = append(said, x.u.sayTouch(t))
-		}
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
-			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts it back as it was before your change.",
-			Fix:  text + " anyway?"}
+	step, text, bad := x.judgeStep(a, "Undo puts it back as it was before your change.")
+	if bad != nil {
+		return CommandReply{}, bad
 	}
+	w := x.words()
 	// A library step is one command's one entry (libSet), so undoing it is
 	// one change, made whole or not at all; it makes no new item, and its
-	// step is consumed (x.after), registered at the write.
+	// step is consumed (x.after), registered at the write. What the write
+	// replaced is the step that takes it back (decision 33).
 	it := step.items[0].lib
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
-	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, x.by.Name()+" undid: "+lowerFirst(x.u.itemText(step.items[0])), func(libState) { x.register() }); err != nil {
-		x.after = nil
+	x.consume()
+	said := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
+	if err := x.u.libChange(x, it.id, it.before, journal.SaveLook, said, func(was libState) {
+		x.inverse(step, text, []undoItem{{lib: &libItem{id: it.id, before: was, after: it.before}}})
+		x.register()
+	}); err != nil {
+		x.unconsume()
+		x.pushUndo, x.pushRedo = nil, nil
 		if errors.Is(err, errTooLate) {
 			return CommandReply{}, &errLateAtChange
 		}
-		return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "That can't be taken back (" + err.Error() + "), so nothing changed."}
+		return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: "That can't be " + w.done + " (" + err.Error() + "), so nothing changed."}
 	}
 	ids := []string{it.id}
-	return CommandReply{IDs: ids, Text: x.by.Name() + " undid: " + lowerFirst(text)}, nil
+	return CommandReply{IDs: ids, Text: x.by.Name() + " " + w.verb + ": " + lowerFirst(text)}, nil
 }
 
 // watchLibrary is app.App.WatchLibrary: every change of presets.saved.yaml
@@ -643,6 +642,16 @@ func libName(it *libItem) string {
 	return names.Humanize(it.id)
 }
 
+// sameSaved reports whether two saved entries are the same look, as values:
+// a favorite's star changes nothing else, however the entry is held (FX1,
+// D31: its undo says so, not "Put … back as it was").
+func sameSaved(a, b *config.Preset) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return reflect.DeepEqual(*a, *b)
+}
+
 // libText says what undoing a library change does.
 func libText(it *libItem) string {
 	name := libName(it)
@@ -651,7 +660,7 @@ func libText(it *libItem) string {
 		return "Take " + name + " out of the looks"
 	case it.before.saved != nil && it.after.saved == nil && it.after.orig == "" && it.before.orig == "":
 		return "Bring " + name + " back to the looks"
-	case it.before.pinned != it.after.pinned && it.before.saved == it.after.saved:
+	case it.before.pinned != it.after.pinned && sameSaved(it.before.saved, it.after.saved) && it.before.orig == it.after.orig:
 		if it.before.pinned {
 			return "Make " + name + " a favorite again"
 		}
