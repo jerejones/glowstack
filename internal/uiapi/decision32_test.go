@@ -808,3 +808,29 @@ func TestD32CrossedMovesOfTwoCues(t *testing.T) {
 		t.Fatalf("the order: %v", keys)
 	}
 }
+
+// WP19b review 1, M9: a show called "New" saved here, and one with the
+// id "new" in the config, are saved shows like any other, never the new
+// show's slot: a first change of either makes its own draft, and it is
+// saved over itself.
+func TestD32AShowCalledNewIsASavedShow(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	appendFile(t, cfg+"/presets.yaml", "\n  - id: new\n    name: Config new\n    cues:\n      - { name: glow, effect: solid, params: { color: \"#00ff00\" } }\n", "\nshows:\n")
+	r := newRig(t, rigOptions{config: cfg})
+	sc := r.screen("")
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid"})).must(t)
+	made := sc.do("show.save", "", sc.saving(newShow, "New")).must(t).Look
+	if made == newShow || made == "new" {
+		t.Fatalf("a show called New was kept as %q", made)
+	}
+	sc.do("show.set", "", sc.of("new", map[string]any{"speed": 2.0})).must(t)
+	if st := sc.draft("new"); st == nil || st.source != "config" || sc.draft(newShow) != nil {
+		t.Fatalf("the config show new's draft: %+v", st)
+	}
+	sc.do("show.save", "", sc.saving("new", "")).must(t)
+	if s, ok := r.a.Current().Config.SavedShow("new"); !ok || s.Speed == nil || *s.Speed != 2 || s.Name != "Config new" {
+		t.Fatalf("the config show new, saved: %+v", s)
+	}
+}

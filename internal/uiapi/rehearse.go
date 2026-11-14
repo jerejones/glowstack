@@ -145,7 +145,7 @@ func rehearse(x *run, a any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
 	c := a.(*Rehearse)
 	if c.Show == "" {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which show to rehearse (show): its id, or new."}
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Say which show to rehearse (show): its id, or :new for a new show."}
 	}
 	if x.below("rehearsal") {
 		return skippedRehearse, nil

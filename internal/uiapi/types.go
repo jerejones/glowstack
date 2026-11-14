@@ -1968,7 +1968,7 @@ type FrameWatch struct {
 	// can't be drawn it is sent none. "mine" never shows a draft or a
 	// rehearsal.
 	Show string `json:"show" ts:"'mine' | 'house' | 'rehearsal'"`
-	// Of is the show a rehearsal feed draws: an id, or "new".
+	// Of is the show a rehearsal feed draws: an id, or ":new".
 	Of string `json:"of,omitempty"`
 	// Areas are the places to send, none for every light.
 	Areas []string `json:"areas"`
@@ -2438,7 +2438,8 @@ type ShowsTopic struct {
 // the cue a change began on is the same before and after the draft
 // exists; a cue or act added to a draft gets a key no other has.
 type ShowView struct {
-	// Show is the show's id, or "new" for this screen's new show.
+	// Show is the show's id, or ":new" for this screen's new show (no
+	// saved show's id can be it: an id begins with a letter or a digit).
 	Show string `json:"show"`
 	// Version names what the screen is shown of the show's document: a
 	// draft's, which changes with every change, or a saved show's (with no
@@ -2600,7 +2601,7 @@ type RehearsalClock struct {
 // change, each obeying Seq. Length 0 is the end of the last timed cue.
 //
 // Show and Base, on show.set and on every show.cue.* and show.act.*
-// command: Show is the show changed (a saved show's id, or "new" for this
+// command: Show is the show changed (a saved show's id, or ":new" for this
 // screen's new show). If this screen has no draft of it, the command makes
 // one, a copy of the library's show with the change applied, as one step;
 // Base is then the version the screen showed (ShowView.Version), and the
@@ -2764,7 +2765,7 @@ type ShowPutOn struct {
 }
 
 // Rehearse is rehearse: this screen's one rehearsal (decision 32). Show
-// is the show rehearsed (an id, or "new"), drawn as this screen has it
+// is the show rehearsed (an id, or ":new"), drawn as this screen has it
 // (its drafts in place of the library's shows); a rehearse of another
 // show than the slot's sets the slot to it, paused at 0:00, then applies
 // the rest. Only the fields given change. Play plays or pauses; At seeks

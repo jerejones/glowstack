@@ -24,7 +24,7 @@ import (
 
 // Draft shows (slice E9a; decision 32; decision E9a.1 in
 // docs/architecture.md). A draft is this session's changes to one show,
-// kept in a map by the show's id, with one more key, "new", for the
+// kept in a map by the show's id, with one more key, ":new", for the
 // session's one new show not yet saved. Nothing opens or closes one: the
 // first change to a show makes its draft (draftFor), a copy of the
 // library's show with the change applied, as one staged state, replacing
@@ -47,8 +47,11 @@ import (
 // to a show inside another shows wherever it is used, in this session at
 // once and for everyone once saved.
 
-// newShow is the key of the session's one new show.
-const newShow = "new"
+// newShow is the key of the session's one new show. No saved show's id
+// can be it: an id begins with a letter or a digit (app.presetID), so a
+// show called "new" in the config or saved here is a saved show like any
+// other (WP19b review 1, M9).
+const newShow = ":new"
 
 // draftID is the id a new show is drawn under until it is saved: no saved
 // show or pattern can have it (a colon is not allowed in one made here).
@@ -268,7 +271,7 @@ var skippedBelow = CommandReply{IDs: []string{}, Skipped: true,
 // ordering state: nothing here records anything.
 func (x *run) draftFor(key, base string) (*drafting, *CommandReply, *ErrorDetail) {
 	if key == "" {
-		return nil, nil, &ErrorDetail{Code: "bad_request", Text: "Say which show this is for (show): its id, or new."}
+		return nil, nil, &ErrorDetail{Code: "bad_request", Text: "Say which show this is for (show): its id, or :new for a new show."}
 	}
 	if x.below(showMark(key)) {
 		return nil, &skippedBelow, nil
