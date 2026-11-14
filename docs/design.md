@@ -2729,6 +2729,26 @@ its strips' data comes in. A strip's card says what feeds it, its output,
 the controller's own light numbers (from 0) and where its data comes in
 in the strip's own numbers (from 1). Nothing in a view changes the lights.
 
+### The other views and Travel paths
+
+Travel shows how a path flows: each strip the path reaches colored by its
+distance along it, darker to lighter, with an arrow on each straight part
+that rises, the pin where it starts, and the distances at its start, end
+and joins; the panel lays the path out straight. Stretch shows where a
+pattern is stretched or squeezed, by color and by how far apart its
+marks are. Measured marks every corner, filled where it was measured.
+Places colors each strip by its zone, each zone with a mark of its own
+shape, and names each place once. Power colors each strip by the current
+its output draws, against one top that real figures can reach, and says
+the figures are worked out from what each light shows. Every figure is
+the engine's; the views draw them. On the phone each view is a list,
+rows inside rows, and switching views keeps the picture's camera.
+
+Travel paths lists the saved paths in the owner's order. Dragging a
+path's handle changes that screen only until Save or Discard; when a look
+uses the path Save asks first and names every look, and when one is on
+the house it says so: that save changes how its light moves at once.
+
 ## Runtime components
 
 ```text

@@ -20,6 +20,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
+import { LABEL_GAP } from '../src/workshop/views/places.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -323,6 +325,104 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ctx.close();
       glowctl('bri', '1');
       glowctl('rm', 'e2e-hearth');
+    }
+  });
+  // WP16: the other five views and Travel paths, one rendered read for each rule their unit tests hold
+  // (views/path.test.ts, views/views.test.ts, paths/paths.test.ts) and for what only a browser decides (the camera
+  // kept across views, the names' gaps as drawn, a tag's size as drawn). Three page loads: a desk, a phone, a desk.
+  test('WP16: each view answers its question with its key, a chip keeps the camera, the phone lists it; Travel paths asks first and names the looks', { skip }, async () => {
+    const get = async (path) => (await fetch(`${gs.url}/api/ui/v1/${path}`)).json();
+    // The desk: Travel's key says the scale in the path's words, from the server's figures (path.ts, scaleWords).
+    const desk = await open(DESK, 'workshop/views/travel?path=fence-walk');
+    try {
+      const { page, errors } = desk;
+      const pv = await get('views/travel?path=fence-walk');
+      const key = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
+      await within(page, "Travel's key, once the path's figures are in", key.waitFor());
+      assert.equal(await key.innerText(), scaleWords(pv));
+      assert.ok(await page.locator('[data-path-arrow]').count() > 0, 'arrows on the path');
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      // Switching views keeps the camera: the back house turned by the keyboard, then the Stretch chip; a point of
+      // the house projects where it did (the same picture, not a new one at its starting camera).
+      await page.locator('[data-side="back"] canvas').focus();
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Control+ArrowRight');
+      const at = () => page.evaluate(() => window.glowstack.house().project([[0, 0, 0], [10, 5, 2]]).map((p) => [Math.round(p.x), Math.round(p.y)]));
+      const turned = await at();
+      await page.locator('[data-view-chip="stretch"]').click();
+      await page.waitForURL(/workshop\/views\/stretch\?path=fence-walk$/);
+      await within(page, "Stretch's key", page.locator('main ul[aria-label="Key"] li[data-key="pair"]').waitFor());
+      assert.deepEqual(await at(), turned, 'the camera kept across the chip');
+      // Places: the names on the front house keep LABEL_GAP from one another, as drawn (places.ts, placeLabels).
+      await page.locator('[data-view-chip="places"]').click();
+      await within(page, 'the place names on the front house', page.locator('[data-side="front"] [data-place-name]').first().waitFor());
+      const boxes = await page.locator('[data-side="front"] [data-place-name]').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.placeName, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+      for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+        const apart = a.x + a.w + LABEL_GAP <= b.x + 0.5 || b.x + b.w + LABEL_GAP <= a.x + 0.5 || a.y + a.h + LABEL_GAP <= b.y + 0.5 || b.y + b.h + LABEL_GAP <= a.y + 0.5;
+        assert.ok(apart, `${a.id} and ${b.id} keep ${LABEL_GAP} px: ${JSON.stringify([a, b])}`);
+      }
+      // Power: its scale's top is the largest of each output's least limit (power.ts, powerTop): on this site the
+      // west fence's outputs 3 and 4, 6.5 A, under their controller's 20 A and their full draw.
+      await page.locator('[data-view-chip="power"]').click();
+      const scale = page.locator('main ul[aria-label="Key"] li[data-key="scale"]');
+      await within(page, "Power's key, once health is in", scale.waitFor());
+      assert.equal(await scale.innerText(), 'Current on the output that feeds it, from 0 A (darker) to 6.5 A (lighter)');
+      assert.equal(await page.evaluate(() => window.glowstack.frames()), null, 'a view asks for no frames');
+      assert.deepEqual(errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+    // The phone: Travel's list, a strip across the lap's start as two ranges (W5a, S10), in the server's figures.
+    const phone = await open(PHONE, 'workshop/views/travel?path=around-the-tower');
+    try {
+      const { page, errors } = phone;
+      const pv = await get('views/travel?path=around-the-tower');
+      const two = pv.strips.find((s) => s.ranges.length === 2);
+      const id = (await get('site')).strips[two.strip].id;
+      const row = page.locator(`[data-strip="${id}"] button`).first();
+      await within(page, 'the row of a strip across the lap\'s start', row.waitFor());
+      assert.match(await row.innerText(), new RegExp(rangeWords(two.ranges).replace(/[.]/g, '\\.')));
+      // A tap on the row puts the halo on that strip alone, and its card leads with where it is on the path.
+      await row.click();
+      assert.match(await page.locator(`[data-strip="${id}"]`).innerText(), /On the path\n/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+    // Travel paths: a move is this screen's (the tag, as drawn at least 13 px, W6b R6); Save asks first and names
+    // every look that uses the path, warm while one is on the house; Discard ends the move. Nothing is saved.
+    const glowctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { encoding: 'utf8' });
+    glowctl('push', '--id', 'e2e-sweep', 'porch-rail', 'hearth-glow', 'mapping=yard-sweep', 'fade_in=0');
+    const paths = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = paths;
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(page, "the path's handle", grip.waitFor());
+      await grip.focus();
+      await page.keyboard.press('ArrowRight');
+      const tag = page.locator('[data-path="yard-sweep"] [data-tag="moved"]');
+      await within(page, 'the row tagged as moved', tag.waitFor());
+      assert.ok(parseFloat(await tag.evaluate((e) => getComputedStyle(e).fontSize)) >= 13, 'the tag is 13 px or more');
+      await page.locator('[data-moved-chip]').waitFor();
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      await within(page, 'Save, once the move is answered', page.locator('button:text-is("Save"):not([disabled]):not([aria-disabled="true"])').waitFor());
+      await save.click();
+      const q = page.locator('[data-question="save"]');
+      await q.waitFor();
+      const on = (await page.evaluate(() => window.glowstack.travelsOn())).filter((x) => x.travels.includes('yard-sweep'));
+      assert.ok(on.length > 0, 'a look on the house travels along Yard sweep (the busy site)');
+      const words = await q.innerText();
+      for (const l of on) assert.ok(words.includes(l.name), `the question names ${l.name}`);
+      assert.match(words, /on the house now, and will change at once/);
+      assert.equal(await q.getByRole('button', { name: 'Save, and change the house' }).count(), 1);
+      await q.getByRole('button', { name: 'Discard' }).click();
+      await within(page, 'the move thrown away', tag.waitFor({ state: 'detached' }));
+      assert.ok(sent.includes('travel.draft') && sent.includes('travel.discard') && !sent.includes('travel.save'), `sent ${sent.join(', ')}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await paths.ctx.close();
+      glowctl('rm', 'e2e-sweep');
     }
   });
 });
