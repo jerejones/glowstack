@@ -5165,6 +5165,15 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   S2): it reads the whole history, so, like health, the hub leaves it
   unbuilt with no watcher and marks it when a watch begins.
   `BenchmarkTheScheduleTopic` keeps the cost visible.
+- **WP18.12. A place's other names** (FX1's `also`) are shown on its row
+  ("Also found as …") and edited in place: `place.also {place, also,
+  expect}`, added here (FX1 brought no command for them), on the places
+  overlay's kept-file path like `place.rename`: set whole, each 1 to 40
+  characters, not blank, not said twice, not the name of a place, group
+  or zone; one step for Undo (`also:<id>` is its thing, marked by every
+  reload); refused `changed` when the list shown has moved. The page
+  says the rules before Save, keeps the text typed by place, and says
+  when another screen changed them.
 - **WP18.8. The page's Save is the Go test's.** `saveOf` (a new timed
   look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
   `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake

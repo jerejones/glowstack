@@ -359,7 +359,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
       const items = await page.getByRole('menuitem').allInnerTexts();
       // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
-      assert.deepEqual(items, ['Rename', 'Add to Way in', 'New group with this']);
+      assert.deepEqual(items, ['Rename', 'Give it other names', 'Add to Way in', 'New group with this']);
       assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
       await page.getByRole('menuitem', { name: 'Rename' }).click();
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
@@ -372,6 +372,24 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.match(await page.locator('[data-foot]').innerText(), /^Which strips make a place, and its zone, are set in the config files\.\n/);
       const tag = await page.getByText('From the config files').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
       assert.ok(tag >= 13, `the config tag is ${tag} px`);
+      // Other names (FX1's also), given on the row: shown under it. While the field is open again another screen
+      // changes them: the field says so and keeps what was typed. Then cleared.
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Give it other names' }).click();
+      const others = page.locator('[data-also-editor="loft-eave"]');
+      await others.getByRole('textbox').fill('Hayloft, Upper eave');
+      await others.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the other names on the row', page.locator('[data-also="loft-eave"]').filter({ hasText: 'Also found as Hayloft, Upper eave' }).waitFor());
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Change its other names' }).click();
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').fill('Hayloft, Top eave');
+      const other = await studio.page.evaluate(() => window.glowstack.send('place.also', { place: 'loft-eave', also: ['Hayloft'], expect: ['Hayloft', 'Upper eave'] }));
+      assert.equal(other.kind, 'done', JSON.stringify(other));
+      await within(page, 'the field says another screen changed them', page.locator('[data-also-editor="loft-eave"] [data-also-says]').filter({ hasText: 'Changed on another screen: now Hayloft.' }).waitFor());
+      assert.equal(await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').inputValue(), 'Hayloft, Top eave', 'what was typed is kept');
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').fill('');
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the other names cleared', page.locator('[data-also="loft-eave"]').waitFor({ state: 'detached' }));
       // Review 1, S1: a chosen place's name is written on the house.
       await page.locator('[data-name="loft-eave"]').click();
       await within(page, 'the chosen place’s name on the house', page.locator('[data-name-on="loft-eave"]').first().waitFor());

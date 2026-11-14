@@ -47,6 +47,8 @@ export interface Row {
   list: string | null;
   /** A strip not wired yet (its condition). */
   notWired: boolean;
+  /** Its other names, found by a search (FX1's also); none for a strip, Everything or a group. */
+  also: string[];
   children: Row[];
 }
 
@@ -108,7 +110,7 @@ export function treeOf(site: Site): Tree {
     if (!s) return null;
     return {
       key: `${key}/strip:${s.id}`, id: s.place, kind: 'strip', name: s.name, lights: s.lights, strips: 1, line: null, column: false,
-      fromConfig: false, renamed: !!s.renamed, list: null, notWired: s.condition === 'not_wired', children: [],
+      fromConfig: false, renamed: !!s.renamed, list: null, notWired: s.condition === 'not_wired', also: [], children: [],
     };
   };
   const stripsUnder = (p: Pick<Place, 'strips'>, key: string): Row[] =>
@@ -119,6 +121,7 @@ export function treeOf(site: Site): Tree {
       key, id: p.id, kind: 'place', name: p.name, lights: p.lights, strips: p.strips?.length ?? 0, line, column,
       fromConfig: false, renamed: !!p.renamed, list,
       notWired: (p.strips ?? []).length > 0 && (p.strips ?? []).every((k) => strips[k]?.condition === 'not_wired'),
+      also: [...(p.also ?? [])],
       children: stripsUnder(p, key),
     };
   };
@@ -126,14 +129,14 @@ export function treeOf(site: Site): Tree {
 
   const ev = places.find((p) => p.everything);
   const everything: Row | null = ev
-    ? { key: 'everything', id: ev.id, kind: 'everything', name: ev.name, lights: ev.lights, strips: ev.strips?.length ?? 0, line: null, column: false, fromConfig: false, renamed: false, list: null, notWired: false, children: [] }
+    ? { key: 'everything', id: ev.id, kind: 'everything', name: ev.name, lights: ev.lights, strips: ev.strips?.length ?? 0, line: null, column: false, fromConfig: false, renamed: false, list: null, notWired: false, also: [], children: [] }
     : null;
 
   const groupRows: Row[] = groups.map((g) => {
     into(GROUPS, g.id);
     return {
       key: `group:${g.id}`, id: g.id, kind: 'group', name: g.name, lights: g.lights, strips: 0, line: joinNames((g.places ?? []).map((id) => nameOf(site, id)), 'commas'),
-      column: false, fromConfig: !!g.config, renamed: !!g.renamed && !!g.config_name, list: GROUPS, notWired: false, children: [],
+      column: false, fromConfig: !!g.config, renamed: !!g.renamed && !!g.config_name, list: GROUPS, notWired: false, also: [], children: [],
     };
   });
 
@@ -171,7 +174,7 @@ export function treeOf(site: Site): Tree {
     }
     return {
       key, id: z.place, kind: 'zone', name: zp?.name ?? z.name, lights: zp?.lights ?? 0, strips: z.strips?.length ?? 0, line: null, column: false,
-      fromConfig: false, renamed: !!zp?.renamed, list: zp ? ZONES : null, notWired: false, children,
+      fromConfig: false, renamed: !!zp?.renamed, list: zp ? ZONES : null, notWired: false, also: [...(zp?.also ?? [])], children,
     } satisfies Row;
   });
   const across = places
@@ -194,6 +197,7 @@ export const PLACES = {
   changedHere: 'Changed here',
   configGroup: 'It comes from the config files, so its places are changed there.',
   renameSays: 'Shows everywhere at once. The home-automation system keeps its own names.',
+  alsoSays: 'A search finds the place by any of these; it keeps its one name. Leave it empty for none.',
   editorSays: 'Add from the list, or click the house.',
   configLine: 'Which strips make a place, and its zone, are set in the config files.',
   orderLine: 'The places under a zone are the stack’s columns, in this order.',
@@ -206,7 +210,7 @@ export function footLines(tree: Pick<Tree, 'mixed'>): [string, string] {
   return [PLACES.configLine, tree.mixed ? PLACES.mixedLine : PLACES.orderLine];
 }
 
-export type Action = 'rename' | 'up' | 'down' | 'config-name' | 'change' | 'delete' | `add:${string}` | 'new-group';
+export type Action = 'rename' | 'also' | 'up' | 'down' | 'config-name' | 'change' | 'delete' | `add:${string}` | 'new-group';
 
 export interface MenuItem {
   id: Action;
@@ -225,6 +229,7 @@ export const REORDER = false;
 export function menuOf(row: Row, tree: Tree, reorder: boolean = REORDER): { items: MenuItem[]; title: string | null } {
   if (row.kind === 'everything') return { items: [], title: null };
   const items: MenuItem[] = [{ id: 'rename', label: 'Rename' }];
+  if (row.kind === 'zone' || row.kind === 'place') items.push({ id: 'also', label: row.also.length ? 'Change its other names' : 'Give it other names' });
   const list = reorder && row.list ? tree.lists[row.list] : undefined;
   if (list) {
     const at = list.indexOf(row.id);
@@ -376,3 +381,27 @@ export function shownGroup(site: Site, id: string): ShownGroup | null {
 /** sameGroup says whether two showings of a group are the same. */
 export const sameGroup = (a: ShownGroup | null, b: ShownGroup | null): boolean =>
   a === b || (!!a && !!b && a.name === b.name && a.places.length === b.places.length && a.places.every((p, i) => p === b.places[i]));
+
+/** alsoLine is a row's other names as its second line shows them: "Also found as Garden, Lawn". */
+export const alsoLine = (also: readonly string[]): string | null => (also.length ? `Also found as ${also.join(', ')}` : null);
+
+/** alsoOf reads other names as typed: separated by commas, each trimmed, the empty ones left out. */
+export function alsoOf(typed: string): string[] {
+  return typed.split(',').map((n) => n.trim()).filter((n) => n !== '');
+}
+
+/**
+ * alsoProblem is why the other names typed can't be saved, or null: the server's rules (place.also), said before
+ * Save. Each is 1 to 40 characters, none said twice, none the name of a place, a group or a zone.
+ */
+export function alsoProblem(site: Site, names: readonly string[]): string | null {
+  const seen = new Set<string>();
+  for (const n of names) {
+    if ([...n].length > MAX_NAME) return `An other name is at most ${MAX_NAME} characters.`;
+    if (seen.has(n.toLowerCase())) return `${n} is in the list twice.`;
+    seen.add(n.toLowerCase());
+    const taken = nameProblem(site, '', n, false);
+    if (taken) return `${taken.replace(/^Another place is called (.+)\.$/, 'A place is called $1')}, so it can’t be another name.`;
+  }
+  return null;
+}

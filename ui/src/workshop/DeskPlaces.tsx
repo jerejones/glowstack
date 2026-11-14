@@ -38,7 +38,7 @@ import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
 import { footLines, groupFigure, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
-import { RowList, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
+import { RowList, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { wireColors } from './views/useWiring.ts';
 import { SideList } from './WorkshopPage.tsx';
@@ -207,6 +207,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   // Names being typed, by place: kept here, outside every list's remount (review 1, M3).
   const [renames, setRenames] = useState<ReadonlyMap<string, RenameDraft>>(new Map());
   const renameFocus = useRef<string | null>(null);
+  const [others, setOthers] = useState<ReadonlyMap<string, AlsoDraft>>(new Map());
   const treeBox = useRef<HTMLDivElement>(null);
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -255,6 +256,14 @@ export default function DeskPlaces({ title }: { title: string }) {
         return next;
       }),
     focus: renameFocus,
+    others,
+    setOther: (id, d) =>
+      setOthers((m) => {
+        const next = new Map(m);
+        if (d) next.set(id, d);
+        else next.delete(id);
+        return next;
+      }),
   };
   // A name typed for a place that is gone (another screen's reload or rename of the config): said, never dropped.
   const rowIds = new Set<string>();

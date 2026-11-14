@@ -184,6 +184,53 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	return CommandReply{IDs: []string{id}, Text: text}, nil
 }
 
+// placeAlso is place.also: a place's other names, set whole (WP18, after
+// FX1). A strip's own place and Everything have none here; a group may.
+func placeAlso(x *run, a any) (CommandReply, *ErrorDetail) {
+	c := a.(*PlaceAlso)
+	s := x.site()
+	p, g, st := findPlace(s, c.Place)
+	switch {
+	case p == nil && g == nil && st == nil:
+		return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
+	case st != nil && p == nil && g == nil:
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A strip is found by its own name; other names are for places."}
+	case p != nil && p.Everything:
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Everything is always found as Everything."}
+	}
+	now, _ := x.valueOf("also/" + c.Place).([]string)
+	if c.Expect != nil && !sameValue(c.Expect, now) {
+		return CommandReply{}, shownChanged("The other names of " + x.u.app.PlaceWord(c.Place))
+	}
+	var names []string
+	for _, raw := range c.Also {
+		n := strings.TrimSpace(raw)
+		if n == "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: "An other name needs at least one character."}
+		}
+		if utf8.RuneCountInString(n) > maxPlaceName {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: fmt.Sprintf("An other name is at most %d characters.", maxPlaceName)}
+		}
+		if slices.ContainsFunc(names, func(m string) bool { return strings.EqualFold(m, n) }) {
+			return CommandReply{}, &ErrorDetail{Code: "bad_name", Text: n + " is in the list twice."}
+		}
+		if other := nameTaken(s, "", n); other != "" {
+			return CommandReply{}, &ErrorDetail{Code: "name_taken", Text: "A place is called " + other + ", so it can't be another name.", Fix: "Choose another name."}
+		}
+		names = append(names, n)
+	}
+	word := x.u.app.PlaceWord(c.Place)
+	if !x.change("also/"+c.Place, names, "Give "+word+" its other names back") {
+		return CommandReply{IDs: []string{c.Place}, Text: word + "'s other names are already those."}, nil
+	}
+	text := fmt.Sprintf("%s changed the other names of %s", x.by.Name(), word)
+	if len(names) == 0 {
+		text = fmt.Sprintf("%s took away the other names of %s", x.by.Name(), word)
+	}
+	x.placesText = text
+	return CommandReply{IDs: []string{c.Place}, Text: text}, nil
+}
+
 // Kinds of place that move among their own (place.move).
 const (
 	kindZone  = "zone"

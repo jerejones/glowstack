@@ -43,6 +43,7 @@ var Wire = []any{
 	LooksDescribe{},
 	Why{},
 	PlaceRename{},
+	PlaceAlso{},
 	PlaceMove{},
 	PlaceGroupSet{},
 	PlaceUngroup{},
@@ -1655,6 +1656,18 @@ type PlaceRename struct {
 	// refused "changed" if the place is called something else now
 	// (decision 19; WP18 review 1, M2).
 	Expect *string `json:"expect,omitempty"`
+}
+
+// PlaceAlso is place.also (WP18, after FX1): the other names Place is
+// found by (places.yaml's also), set whole; none clears them. Each is 1 to
+// 40 characters, not blank, and none is the name of a place, a group or a
+// zone, whatever the capitals, nor said twice. Expect, when given, is the
+// list the screen showed: refused "changed" if it is not the list now. It
+// changes no light, and is one step for Undo.
+type PlaceAlso struct {
+	Place  string   `json:"place"`
+	Also   []string `json:"also"`
+	Expect []string `json:"expect,omitempty"`
 }
 
 // PlaceMove is place.move: Place goes before Before, another of its kind,

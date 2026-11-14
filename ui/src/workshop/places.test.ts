@@ -92,9 +92,9 @@ test('a menu lists only what can be done', () => {
   // A group from the config: no Change its places, no Delete group, and the menu says why in one line.
   assert.deepEqual(ids(t.groups[1]!), ['rename', 'up']);
   assert.equal(menuOf(t.groups[1]!, t).title, PLACES.configGroup);
-  assert.deepEqual(ids(t.zones[0]!), ['rename', 'down', 'add:group:way-in', 'new-group']);
+  assert.deepEqual(ids(t.zones[0]!), ['rename', 'also', 'down', 'add:group:way-in', 'new-group']);
   // A renamed place offers its config name back.
-  assert.deepEqual(ids(find(t.zones[1]!.children, 'porch-rail')), ['rename', 'down', 'add:group:way-in', 'new-group', 'config-name']);
+  assert.deepEqual(ids(find(t.zones[1]!.children, 'porch-rail')), ['rename', 'also', 'down', 'add:group:way-in', 'new-group', 'config-name']);
   // A strip: Rename, and nothing that moves it or groups it.
   assert.deepEqual(ids(find(t.zones[0]!.children, 'run:door')), ['rename']);
   // Until K2d (review 1, M4) the page offers no reorder: no Move up or Move down.
@@ -165,4 +165,19 @@ test('a move and a group change name what the screen showed: the server’s orde
   assert.deepEqual(shownGroup(SITE, 'group:way-in'), { name: 'Way in', places: ['porch-steps', 'loft'] });
   assert.equal(sameGroup({ name: 'A', places: ['x', 'y'] }, { name: 'A', places: ['y', 'x'] }), false);
   assert.equal(sameGroup({ name: 'A', places: ['x'] }, { name: 'A', places: ['x'] }), true);
+});
+
+test('a place’s other names (FX1’s also): shown on its row, typed separated by commas, under the name’s rules', async () => {
+  const { alsoLine, alsoOf, alsoProblem } = await import('./places.ts');
+  assert.equal(alsoLine(['Garden', 'Lawn']), 'Also found as Garden, Lawn');
+  assert.equal(alsoLine([]), null);
+  assert.deepEqual(alsoOf(' Garden, , Lawn ,'), ['Garden', 'Lawn']);
+  assert.equal(alsoProblem(SITE, ['Garden', 'Lawn']), null);
+  assert.equal(alsoProblem(SITE, ['Lawn', 'LAWN']), 'LAWN is in the list twice.');
+  assert.equal(alsoProblem(SITE, ['x'.repeat(41)]), 'An other name is at most 40 characters.');
+  assert.equal(alsoProblem(SITE, ['porch rail']), 'A place is called Porch rail, so it can’t be another name.');
+  assert.equal(alsoProblem(SITE, ['everything']), 'A place is called Everything, so it can’t be another name.');
+  const t = treeOf({ ...SITE, places: (SITE.places ?? []).map((p) => (p.id === 'loft' ? { ...p, also: ['Hayloft'] } : p)) } as Site);
+  assert.deepEqual(find(t.zones[0]!.children, 'loft').also, ['Hayloft']);
+  assert.equal(menuOf(find(t.zones[0]!.children, 'loft'), t).items[1]?.label, 'Change its other names');
 });

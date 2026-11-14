@@ -31,7 +31,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { WholeList } from '../kit/WholeList.tsx';
 import { useSetting } from '../kit/useSetting.ts';
-import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
+import { alsoLine, alsoOf, alsoProblem, deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { failed, useMoveSender, type Move } from './useMoveSender.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
@@ -57,6 +57,12 @@ export interface RenameDraft {
   order: string | null;
 }
 
+/** Other names being typed for a place (FX1's also), kept by the page as a name is; was: the list shown when the field opened. */
+export interface AlsoDraft {
+  value: string;
+  was: string[];
+}
+
 export interface TreeContext {
   site: Site;
   tree: Tree;
@@ -74,6 +80,9 @@ export interface TreeContext {
   setRename: (id: string, draft: RenameDraft | null) => void;
   /** The place whose name field has the keyboard, so a remounted field takes it back. */
   focus: { current: string | null };
+  /** Other names being typed, by place id, kept as names are. */
+  others: ReadonlyMap<string, AlsoDraft>;
+  setOther: (id: string, draft: AlsoDraft | null) => void;
 }
 
 /** The grip: a press on it drags the row along its list, and a drop sends place.move; a line shows only where it can land. */
@@ -170,7 +179,8 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   };
   const run = (a: Action) => {
     setError(null);
-    if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null });
+    if (a === 'also') ctx.setOther(id, { value: row.also.join(', '), was: [...row.also] });
+    else if (a === 'rename') setRenaming({ value: row.name, was: row.name, order: row.list ? JSON.stringify(tree.lists[row.list] ?? []) : null });
     else if (a === 'up' || a === 'down') {
       const to = moveTo(tree, row, a);
       if (to) setting.complete({ before: to.before, expect: order });
@@ -200,6 +210,17 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
       ctx.focus.current = null;
       setRenaming(null);
     });
+  };
+  // Other names (FX1's also): typed separated by commas, held to the server's rules before Save, naming the list
+  // shown at the press; changed on another screen while open, the field says so and keeps what was typed.
+  const other = ctx.others.get(id) ?? null;
+  const others = other ? alsoOf(other.value) : [];
+  const otherProblem = other ? alsoProblem(site, others) : null;
+  const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((n, i) => n === b[i]);
+  const otherElsewhere = other && !sameList(other.was, row.also) ? `Changed on another screen: now ${row.also.length ? row.also.join(', ') : 'none'}. Save gives it yours instead.` : null;
+  const saveOthers = () => {
+    if (!other || otherProblem) return;
+    answered(act('place.also', { place: id, also: others, expect: row.also }).outcome, () => ctx.setOther(id, null));
   };
   const chosen = ctx.chosen === row.key;
   const swatch = row.kind === 'zone' ? ctx.swatch(row.id) : null;
@@ -233,12 +254,23 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
           ) : null}
         </span>
       </div>
-      {(row.line || row.fromConfig || row.renamed) && (
+      {(row.line || row.fromConfig || row.renamed || row.also.length > 0) && (
         <p className={cx(text.m, styles.second)} style={vars({ '--depth': depth })}>
           {row.fromConfig && <span className={cx(text.m, styles.tag)}>{PLACES.fromConfig}</span>}
           {row.renamed && <span className={cx(text.m, styles.tag)}>{PLACES.changedHere}</span>}
           {row.line && <span>{row.line}</span>}
+          {row.also.length > 0 && <span data-also={id}>{alsoLine(row.also)}</span>}
         </p>
+      )}
+      {other && (
+        <form className={styles.rename} style={vars({ '--depth': depth })} data-also-editor={id} onSubmit={(e) => { e.preventDefault(); saveOthers(); }}>
+          <TextField label={`Other names for ${row.name}, separated by commas`} value={other.value} onChange={(value) => ctx.setOther(id, { ...other, value })} error={otherProblem} disabled={off} />
+          <ButtonRow>
+            <Button tone="gray" size="sm" submit disabled={otherProblem ?? off} reasonElsewhere={!!otherProblem} busy={busy}>Save</Button>
+            <Button tone="quiet" size="sm" onPress={() => { ctx.setOther(id, null); setError(null); }}>Cancel</Button>
+          </ButtonRow>
+          <p className={cx(text.m, styles.says)} data-also-says>{otherElsewhere ?? PLACES.alsoSays}</p>
+        </form>
       )}
       {renaming && (
         <form className={styles.rename} style={vars({ '--depth': depth })} data-rename={id} onSubmit={(e) => { e.preventDefault(); save(); }}

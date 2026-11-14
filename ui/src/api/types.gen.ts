@@ -209,6 +209,12 @@ export interface PlaceRename {
   expect?: string;
 }
 
+export interface PlaceAlso {
+  place: string;
+  also: string[] | null;
+  expect?: string[];
+}
+
 export interface PlaceMove {
   place: string;
   before: string;

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -310,5 +311,40 @@ func BenchmarkTheScheduleTopic(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// A place's other names (FX1's also), set from the Places page: whole, on
+// the places file, shown in the site document, one step for Undo, under
+// the name's rules (1 to 40 characters, not blank, not twice, not another
+// place's, group's or zone's name), naming the list shown (refused
+// "changed" after another screen's change). (Plants: the expect check
+// removed fails at A's refusal; the taken-name check removed fails at
+// "Porch".)
+func TestAPlacesOtherNames(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("Desk A"), r.screen("Desk B")
+	also := func() []string { return r.site().place(t, "yard").Also }
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{" Garden ", "Lawn"}}).must(t)
+	if got := also(); !slices.Equal(got, []string{"Garden", "Lawn"}) {
+		t.Fatalf("other names %v", got)
+	}
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{"  "}}).refused(t, "bad_name")
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{strings.Repeat("x", 41)}}).refused(t, "bad_name")
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{"Lawn", "lawn"}}).refused(t, "bad_name")
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{"PORCH"}}).refused(t, "name_taken")
+	a.do("place.also", "", map[string]any{"place": "everything", "also": []string{"All"}}).refused(t, "bad_request")
+
+	// B changes them; A, having shown Garden and Lawn, is refused and B's stand.
+	b.do("place.also", "", map[string]any{"place": "yard", "also": []string{"Garden"}, "expect": []string{"Garden", "Lawn"}}).must(t)
+	a.do("place.also", "", map[string]any{"place": "yard", "also": []string{"Garden", "Lawn", "Back"}, "expect": []string{"Garden", "Lawn"}}).refused(t, "changed")
+	if got := also(); !slices.Equal(got, []string{"Garden"}) {
+		t.Fatalf("B's lost: %v", got)
+	}
+	// B's undo puts back what B's step changed.
+	b.do("undo", "", nil).must(t)
+	if got := also(); !slices.Equal(got, []string{"Garden", "Lawn"}) {
+		t.Fatalf("after undo: %v", got)
 	}
 }
