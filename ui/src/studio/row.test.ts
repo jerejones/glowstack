@@ -103,11 +103,14 @@ test('rowMenu: Take off here, Take off on a zone, Put back here on a gap, and Ta
   let m = rowMenu({ ...base, place: 'eave' });
   assert.equal(m.title, 'Ember sweep on Eave');
   assert.deepEqual(ids(m), ['takeOffHere', 'takeOff', 'why']);
+  // FX2b, SB1: the item that acts on one place names it in its own label; "here" is never the whole of it.
+  assert.equal(m.items[0]?.label, 'Take off on Eave');
   assert.equal(m.items[0]?.says, 'It stays on Fence. Under it on the house here: Warm base. Waiting on this screen here, not on the house: Spark trail.');
   assert.equal(rowMenu({ ...base, place: 'eave', around: { ...around, waiting: [{ name: 'Glitter', edit: 'b', spans: [[0, 9]] }] } }).items[0]?.says, 'It stays on Fence. Under it on the house here: Warm base. Waiting on this screen here, not on the house: a change to Glitter.', 'a change to a house look, in words that say so');
   assert.equal(m.items[1]?.says, 'From Eave and Fence');
   m = rowMenu({ ...base, place: 'ridge' });
   assert.deepEqual(ids(m), ['putBack', 'takeOff', 'why'], 'a gap');
+  assert.equal(m.items[0]?.label, 'Put back on Ridge', 'putting back names the place too');
   assert.deepEqual(m.items[0]?.set, S(['eave', 'fence', 'ridge']));
   m = rowMenu({ ...base, place: 'shed' });
   assert.deepEqual(ids(m), ['takeOffOn', 'takeOff', 'why'], 'a zone it is partly on');
@@ -125,8 +128,17 @@ test('rowMenu: Take off here, Take off on a zone, Put back here on a gap, and Ta
   m = rowMenu({ ...base, place: null, onePlace: true });
   assert.equal(m.title, 'Take Ember sweep off one place');
   assert.deepEqual(m.items.map((i) => [i.id, i.label, i.says, i.place]), [
-    ['takeOffHere', 'Take off Eave', 'It stays on Fence.', 'eave'],
-    ['takeOffHere', 'Take off Fence', 'It stays on Eave.', 'fence'],
+    ['takeOffHere', 'Take off on Eave', 'It stays on Fence.', 'eave'],
+    ['takeOffHere', 'Take off on Fence', 'It stays on Eave.', 'fence'],
   ]);
   assert.deepEqual(ids(rowMenu({ ...base, house: S(['eave']), on: [true, false, false, false], drawn: S(['eave']), place: null })), ['takeOff', 'why'], 'on one place only: nothing to choose');
+});
+
+// FX2b, SB1: one function writes every one-place item's label; none is "here" alone.
+test('onePlaceLabel: an item that acts on one place names the place', async () => {
+  const { onePlaceLabel } = await import('./row.ts');
+  assert.equal(onePlaceLabel('takeOff', 'Shed eave'), 'Take off on Shed eave');
+  assert.equal(onePlaceLabel('putBack', 'Ridge'), 'Put back on Ridge');
+  const all = [rowMenu({ name: 'Ember sweep', rowKey: 'a', id: 'a', house: S(['eave', 'fence']), on: GAPPED, drawn: S(['eave', 'fence']), cols, look, around, site: SITE, place: 'eave' }), rowMenu({ name: 'Ember sweep', rowKey: 'a', id: 'a', house: S(['eave', 'fence']), on: GAPPED, drawn: S(['eave', 'fence']), cols, look, around, site: SITE, place: 'ridge' })];
+  for (const m of all) for (const i of m.items) assert.ok(!/\bhere\b/.test(i.label), `no label is "here": ${i.label}`);
 });

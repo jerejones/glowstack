@@ -2777,8 +2777,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const first = await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place'));
       assert.ok(first, 'Right in the chosen row chooses the first place of its bar');
       await page.keyboard.press('ContextMenu');
-      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
-      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-action')), 'takeOffHere', 'the menu opens with the keyboard on Take off here');
+      await page.waitForSelector('[data-row-menu-open] [data-action^="takeOffHere"]');
+      assert.match(await page.evaluate(() => document.activeElement?.getAttribute('data-action')), /^takeOffHere\b/, 'the menu opens with the keyboard on Take off on that place');
       await page.keyboard.press('Enter');
       await until(async () => (await layer('busy-01'))?.except?.includes(first), `busy-01 taken off ${first} alone`);
       // S36 (FX2): its row's place line is the shortest true form, from its lights: Everything, less that one place.
@@ -2789,7 +2789,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const cell = page.locator('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]').first();
       const at = (await cell.evaluate((e) => e.closest('[data-cell]').getAttribute('data-cell'))).split(':')[1];
       await cell.click({ button: 'right' });
-      await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').click();
+      await page.locator('[data-row-menu-open] [data-action^="takeOffHere"]').click();
       await until(async () => (await layer('busy-03'))?.except?.includes(at), `busy-03 taken off ${at} alone`);
       assert.ok(await layer('busy-03'), 'and still on the rest');
 
@@ -2799,13 +2799,63 @@ describe('the try-on', { concurrency: 16 }, () => {
       await within(page, 'no place chosen', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
       await choose('busy-01');
       await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
-      await page.locator('[data-row-menu-open] [data-action="onePlace"]').click();
+      await page.locator('[data-row-menu-open] [data-action^="onePlace"]').click();
       const one = page.locator('[data-row-menu-open] [data-action^="takeOffHere:"]').first();
       await within(page, "the look's places, each its own Take off", one.waitFor());
       const onePlace = (await one.getAttribute('data-action')).split(':')[1];
       assert.match(await one.innerText(), /^Take off .+\nIt stays on /, 'each says where it stays');
       await one.click();
       await until(async () => (await layer('busy-01'))?.except?.includes(onePlace), `busy-01 taken off ${onePlace} alone`);
+
+      // FX2b, SB1: a place chosen by its column in an earlier step is the "here" of a row's menu, and the item that acts
+      // on it names it in its own label: the same name the chosen column shows. The menu opens beside the chosen column,
+      // never over its name. Pressed, the look's place line reads the wider place except that one. Holds: a column's
+      // place, the menu by the row's button, at 1440. Not: a zone's place (its item is "Take off on {zone}", the table's).
+      {
+        await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'looks');
+        await within(page, 'no place chosen, for SB1', page.waitForFunction(() => !document.querySelector('[data-stack-names] [aria-current="true"]')));
+        // A place busy-11 lights that is one column (a place drawn as two columns is a part's, not one cell's).
+        const here = await page.evaluate(() => [...document.querySelectorAll('[data-stack] [data-row-line="busy-11"] [data-cell]')]
+          .filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"]'))
+          .map((c) => c.getAttribute('data-cell').split(':')[1])
+          .find((p) => document.querySelectorAll(`[data-stack-names] [data-col="${CSS.escape(p)}"]`).length === 1));
+        assert.ok(here, 'busy-11 lights a place that is one column');
+        const colName = page.locator(`[data-stack-names] [data-col="${here}"] button[data-place="${here}"]`);
+        const shown = await colName.getAttribute('aria-label');
+        await colName.click();
+        await within(page, 'the column chosen', page.waitForFunction((p) => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place') === p, here));
+        await choose('busy-11');
+        await page.locator('[data-stack]').getByRole('button', { name: /^Menu for / }).click();
+        const item = page.locator(`[data-row-menu-open] [data-action="takeOffHere:${here}"], [data-row-menu-open] [data-action="takeOffHere"]`).first();
+        await within(page, "the menu's item for the chosen place", item.waitFor());
+        assert.equal((await item.innerText()).split('\n')[0], `Take off on ${shown}`, 'the item names the chosen place, as its column does');
+        const overlap = await page.evaluate((p) => {
+          const m = document.querySelector('[data-row-menu-open]').getBoundingClientRect();
+          const n = document.querySelector(`[data-stack-names] [data-col="${p}"]`).getBoundingClientRect();
+          return !(m.right <= n.left || m.left >= n.right || m.bottom <= n.top || m.top >= n.bottom);
+        }, here);
+        assert.equal(overlap, false, "the menu does not cover the chosen column's name");
+        await item.click();
+        await within(page, `busy-11 taken off ${here} alone`, until(async () => (await layer('busy-11'))?.except?.includes(here), 'taken off that place'));
+        await within(page, "busy-11's place line says except that place", page.waitForFunction((n) => (document.querySelector('[data-stack] [data-row="busy-11"]')?.getAttribute('aria-label') ?? '').includes(`except ${n}`), shown));
+        // SB38: a look put on the chosen place; the place stays chosen and the address names it.
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await page.keyboard.press('Escape'); // the row let go; the place stays
+        await within(page, 'Looks for the chosen place', page.locator('#looks-title').getByText(`Looks for ${shown}`).waitFor());
+        await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+        await within(page, 'Put on pressable', page.locator('[data-put-on] button:not([disabled])').waitFor());
+        const putAt = sent.length;
+        const houseBefore = JSON.stringify((await layers()).map((l) => l.id));
+        const undoWasSB38 = await page.evaluate(() => document.querySelector('header [data-step-button="undo"] button')?.getAttribute('aria-label') ?? '');
+        await page.locator('[data-put-on] button').click();
+        await within(page, 'put on', until(async () => sent.slice(putAt).includes('tryon.put_on') && !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
+        await within(page, 'the address names the chosen place', page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, here));
+        assert.equal(await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place')), here, 'and the place is still chosen');
+        await within(page, 'Undo offers the look put on', page.waitForFunction((was) => { const b = document.querySelector('header [data-step-button="undo"] button'); const n = b?.getAttribute('aria-label') ?? ''; return !!b && !b.hasAttribute('data-pending') && n.startsWith('Undo: ') && n !== was; }, undoWasSB38));
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await page.keyboard.press('Control+z');
+        await within(page, 'the look put on taken back', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === houseBefore, 'the house as before'));
+      }
 
       // E6 by a handle's keys (busy-04 out over the next column), then by a drag (busy-06's left end out by one); both
       // are tried on in their rows, and one Enter puts both on.
@@ -3081,8 +3131,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await choose('busy-01');
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('ContextMenu');
-      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
-      const says = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      await page.waitForSelector('[data-row-menu-open] [data-action^="takeOffHere:"]');
+      const says = await page.locator('[data-row-menu-open] [data-action^="takeOffHere:"]').textContent();
       assert.match(says, /It stays on .+\. (Under it on the house here: .+|No other look on the house is under it here)\. Waiting on this screen here, not on the house: /, `the menu says what is on: ${says}`);
       assert.ok(says.includes(`not on the house: ${tryName}.`), `the look waiting here is named as this screen's: ${says}`);
       assert.ok(!says.includes(`on the house here: ${tryName}`), `this screen's look is never named as the house's: ${says}`);
@@ -3104,8 +3154,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(JSON.stringify((await layer('busy-04')).targets), house4, 'its house look is where it was');
       await row('busy-09').focus();
       await page.keyboard.press('ContextMenu');
-      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
-      const says9 = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      await page.waitForSelector('[data-row-menu-open] [data-action^="takeOffHere:"]');
+      const says9 = await page.locator('[data-row-menu-open] [data-action^="takeOffHere:"]').textContent();
       assert.ok(!says9.includes(`on the house here: ${name4}`), `a change waiting here is never the house's: ${says9}`);
       assert.ok(says9.includes(`a change to ${name4}`), `it is named as a change waiting on this screen: ${says9}`);
       await page.keyboard.press('Escape'); // the menu closed

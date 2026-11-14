@@ -48,7 +48,7 @@ import { useMark } from '../app/useOthers.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { Guarded, Reasoned, useGated } from '../kit/control.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
-import { AnchoredMenu } from '../kit/Overlays.tsx';
+import { StackMenu } from './StackMenu.tsx';
 import { SettingValue, useSetting, type Phase } from '../kit/useSetting.ts';
 import { useEditSender, useTryEdit } from './useTryEdit.ts';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
@@ -424,16 +424,21 @@ function ChosenTools({ work, buttonRef, lockLine }: { work: RowWork; buttonRef: 
  * Put back here is the panel's own change of its place (useTryEdit), tried on first. Each closes the menu first.
  */
 /** An item's action: its id, and its place where the menu's second step has several of one id (S16). */
-const actionOf = (menu: RowMenu, i: RowMenu['items'][number]) => (menu.items.filter((x) => x.id === i.id).length > 1 ? `${i.id}:${i.place ?? ''}` : i.id);
+// An item's id carries its place, always (FX2b, SB1; decision 34): the id a press names is the one drawn on the item
+// pressed, so what it acts on is what the screen showed at the press, whatever the menu shows by the time it acts.
+const actionOf = (_menu: RowMenu, i: RowMenu['items'][number]) => `${i.id}:${i.place ?? ''}`;
 
-function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null> }) {
+function RowMenuOpen({ work, menu, anchor, beside }: { work: RowWork; menu: RowMenu; anchor: RefObject<Element | null>; beside: RefObject<Element | null> | null }) {
   const { id } = useSubjectOf(['edit'], 'RowMenuOpen');
   const onLine = work.onLine;
   const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
   const edit = useTryEdit(line);
   const pick = (which: string) => {
-    // A second step's items share an id: each is told by its place.
-    const item = menu.items.find((i) => actionOf(menu, i) === which);
+    // The item pressed, by the id drawn on it: its kind and its place (decision 34). A take-off acts on the place the id
+    // names; an item the menu no longer has (Put back's set is its own) does nothing.
+    const kind = which.slice(0, which.indexOf(':'));
+    const named = which.slice(which.indexOf(':') + 1) || null;
+    const item = menu.items.find((i) => actionOf(menu, i) === which) ?? (kind === 'takeOffHere' || kind === 'takeOffOn' ? { id: kind, label: '', says: '', place: named ?? undefined } : null);
     if (!item) return;
     if (item.id === 'onePlace') {
       work.onOnePlace();
@@ -454,7 +459,7 @@ function RowMenuOpen({ work, menu, anchor }: { work: RowWork; menu: RowMenu; anc
     abandonEverywhere();
     void act('look.take_off', { look: id, ...(place ? { place } : {}) }).outcome.then((out) => work.onTookOff(id, place, out));
   };
-  return <AnchoredMenu anchor={anchor} label={WORDS.menuFor(work.name)} title={menu.title} actions={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
+  return <StackMenu anchor={anchor} beside={beside} label={WORDS.menuFor(work.name)} title={menu.title} items={menu.items.map((i) => ({ id: actionOf(menu, i), label: i.label, says: i.says }))} changesLights onAction={pick} onClose={work.onMenuClose} />;
 }
 
 export interface StackProps {
@@ -713,6 +718,10 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // This render's anchor, given to the menu as a ref of its own (decision 34: a render writes no ref; a new anchor
   // is a new object, so the menu reads the one this render drew).
   const menuAnchor = useMemo<RefObject<Element | null>>(() => ({ current: anchorNow }), [anchorNow]);
+  // The chosen place's cell in the chosen row, when the place is one column there: the menu opens beside it, never over
+  // the chosen column's name (FX2b, SB1; the design's d-stack-menu).
+  const besideNow = work?.menu && place && chosenCol ? (frame.current?.querySelector(`[data-cell="${CSS.escape(`${work.rowKey}:${place}`)}"]`) ?? null) : null;
+  const menuBeside = useMemo<RefObject<Element | null> | null>(() => (besideNow ? { current: besideNow } : null), [besideNow]);
   const [, redraw] = useState(0);
   useLayoutEffect(() => {
     if (work?.menu && !anchorNow) redraw((n) => n + 1);
@@ -1090,7 +1099,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
       )}
       {work?.menu && menuAnchor.current && (
         <Subject kind="edit" id={work.rowKey}>
-          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} />
+          <RowMenuOpen work={work} menu={work.menu.menu} anchor={menuAnchor} beside={menuBeside} />
         </Subject>
       )}
       {tip && (

@@ -493,6 +493,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   };
   // Where the studio goes when nothing is chosen but the place: /looks?for= keeps it in the address.
   const home = (place: string | null) => (place ? pathTo('looks', {}, { for: place }) : '');
+  // The address names the chosen place whenever the studio is at its root with no row chosen (FX2b, SB38): after a
+  // look has gone on the place (the try-on's ending goes to the root, app/putting.ts), the place stays chosen, as the
+  // design's "where I am", and the address says so, so the screen and the address never disagree about where the next
+  // look will go. One Escape widens it, as ever.
+  useEffect(() => {
+    if (routeName === 'tonight' && forPlace && !chosenID) navigate(home(forPlace), { replace: true });
+  }, [routeName, forPlace, chosenID]);
   const choosePlace = (place: string | null) => {
     studio.setPlace(place);
     // With a row chosen the address is the row's; without, it follows the place.

@@ -278,10 +278,29 @@
   background: var(--s3);
 }
 
+/* The chosen place (FX2b, SB1): seen at a glance, with a menu open over the stack too. A framed column, as the design's
+   d-stack-menu draws it: one surface lighter, a firm hairline down each side from its name to the result row, and its
+   name in the primary color and weight. Not text: the hairlines frame the column. */
 .colName.band,
 .slot.band,
 .resSlot.band {
-  background: var(--s2);
+  background: var(--s3);
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.colName.band {
+  border-radius: var(--radius-8) var(--radius-8) 0 0;
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2), inset 0 1px 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.resSlot.band {
+  border-radius: 0 0 var(--radius-8) var(--radius-8);
+  box-shadow: inset 1px 0 0 var(--line2), inset -1px 0 0 var(--line2), inset 0 -1px 0 var(--line2); /* not text: the chosen column's frame */
+}
+
+.colName.band .nameButton {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
 }
 
 /* A place's name: two lines, then cut (FitName), the whole name in a tip on focus and hover. At least 8 px between names: 4 px each side and the 3 px gap (standing difference 3). */
