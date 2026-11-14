@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { down, inert, lift, move, type Down, type Swipe } from './swipe.ts';
+import { createSwipeTouch, down, inert, lift, move, type Down } from './swipe.ts';
 import { createGesture, watchEnds, type Phase } from '../kit/gesture.ts';
 
 const touch = (over: Partial<Down> = {}): Down => ({ id: 1, x: 200, y: 300, mouse: false, owned: false, inert: false, ...over });
@@ -60,49 +60,83 @@ test('another pointer\'s events do not move or lift this one\'s swipe', () => {
 });
 
 /**
- * swiper composes the swipe's rule with the gesture's owner and watchEnds as Tonight's Swipeable does
- * (decision 27; WP6 review 4, R4-M1): a move past the threshold is the owner's step (release-only,
- * nothing sent), the lift its end, and every other ending reaches it through watchEnds.
+ * swiper is Tonight's Swipeable without React: the swipe's own touch handling (createSwipeTouch, the one
+ * Swipeable uses) with the gesture's owner, which hears the routes that end it (watchEnds) while it is
+ * active, as useHeldValue does (decision 27; WP6 review 4, R4-M1; WP7 review 3, M2).
  */
 function swiper() {
   const doc = new EventTarget();
   const win = new EventTarget();
   const sent: [boolean, Phase][] = [];
   let away = 0;
-  let s: Swipe = null;
-  const g = createGesture<boolean>(() => ({
-    release: true,
-    send: (v, p) => {
-      sent.push([v, p]);
-      if (p === 'cancel') s = null;
-      else if (p && v) away++;
-    },
-  }));
   let stop: (() => void) | null = null;
+  // useHeldValue's effect on active: listening while the gesture is under way, not otherwise.
+  const listen = () => {
+    if (g.active && !stop) stop = watchEnds({ doc, win, pointer: true, later: () => {} }, g.lapse);
+    else if (!g.active && stop) {
+      stop();
+      stop = null;
+    }
+  };
+  const g = createGesture<boolean>(
+    () => ({
+      release: true,
+      send: (v, p) => {
+        sent.push([v, p]);
+        if (p === 'cancel') t.drop();
+        else if (p && v) away++;
+      },
+    }),
+    () => listen(),
+  );
+  const t = createSwipeTouch(g, () => {});
   return {
     doc,
     win,
     sent,
     away: () => away,
     down(x: number) {
-      g.down();
-      s = down(touch({ x }));
+      g.down(); // useHeldValue's document pointerdown, heard first (capture)
+      t.down(touch({ x }));
     },
-    move(x: number) {
-      const m = move(s, 1, x, 300);
-      s = m.swipe;
-      if (m.swipe?.on) {
-        g.move(false);
-        stop ??= watchEnds({ doc, win, pointer: true, later: () => {} }, g.lapse);
-      }
+    move(x: number, y = 300) {
+      t.move(1, x, y);
     },
     lift(x: number) {
-      const a = lift(s, 1, x, 360);
-      s = null;
-      if (g.active) g.end(a);
+      t.lift(1, x, 360);
     },
   };
 }
+
+test('a touch the window blurs before it has begun to swipe is over: moved past the threshold and lifted, it takes nothing off (review 3, M2)', () => {
+  const w = swiper();
+  w.down(300);
+  w.win.dispatchEvent(new Event('blur'));
+  for (const x of [280, 220, 150, 60]) w.move(x);
+  w.lift(60);
+  assert.equal(w.away(), 0);
+  assert.deepEqual(w.sent, [[false, 'cancel']], 'nothing but the abandonment');
+  // A new touch is a new gesture: it can take the look off.
+  w.down(300);
+  for (const x of [280, 150]) w.move(x);
+  w.lift(140);
+  assert.equal(w.away(), 1);
+});
+
+test('a touch given up as a scroll is over at the owner; a tap takes nothing off and leaves nothing waiting', () => {
+  const sc = swiper();
+  sc.down(300);
+  sc.move(298, 330);
+  sc.win.dispatchEvent(new Event('blur'));
+  for (const x of [220, 150]) sc.move(x);
+  sc.lift(140);
+  assert.equal(sc.away(), 0);
+  const tap = swiper();
+  tap.down(300);
+  tap.lift(300);
+  assert.equal(tap.away(), 0);
+  assert.deepEqual(tap.sent, [[false, true]], 'the tap is a completed release that takes nothing off');
+});
 
 test('a swipe past the threshold, then the window blurs: the swipe is void, and the lift takes nothing off (review 4, R4-M1)', () => {
   const w = swiper();

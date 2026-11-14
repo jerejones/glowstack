@@ -48,7 +48,7 @@ import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from './useSite.ts';
 import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
-import { down, inert as swipeInert, lift, move, type Swipe } from './swipe.ts';
+import { createSwipeTouch, type SwipeTouch } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
 import { tagText } from './others.ts';
@@ -119,26 +119,39 @@ export interface Acts {
  */
 function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: () => void; pulse: boolean; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const at = useRef<Swipe>(null);
   const { inert, report, guard } = useGated({ changesLights: true });
-  // The swipe is a gesture under the one owner (decision 27; WP6 review 4, R4-M1), release-only: it
-  // shows the card drawn aside and sends nothing until the finger lifts past the threshold. Every
-  // other ending (a system cancel, the window blurred, the link lost or the card inert, the card
-  // gone) reaches it at once through the owner, which drops the swipe; a later lift does nothing.
+  // The swipe is a gesture under the one owner (decision 27; WP6 review 4, R4-M1; WP7 review 3, M2),
+  // release-only: it shows the card drawn aside and sends nothing until the finger lifts past the
+  // threshold. A touch that may become a swipe is the owner's from touch-down (swipe.ts's
+  // createSwipeTouch), so every other ending (a system cancel, the window blurred, the link lost or the
+  // card inert, the card gone) reaches it at once through the owner, before or after it has begun to
+  // swipe, and drops it; a later move or lift of that touch does nothing.
   const swipe = useHeldValue<boolean>(false, {
     release: true,
     inert,
     send: (away, phase) => {
-      if (phase === 'cancel') {
-        at.current = null;
-        setDx(0);
-      } else if (phase && away) report(onAway)();
+      if (phase === 'cancel') touch.current?.drop();
+      else if (phase && away) report(onAway)();
     },
   });
-  // Inert while a swipe is under way: it is over, and nothing comes of it.
+  // The owner as this render has it (its gesture is the same one throughout; active is this render's).
+  const owner = useRef(swipe);
+  owner.current = swipe;
+  const touch = useRef<SwipeTouch | null>(null);
+  touch.current ??= createSwipeTouch(
+    {
+      get active() {
+        return owner.current.active;
+      },
+      move: (v) => owner.current.move(v),
+      end: (v) => owner.current.end(v),
+      cancel: () => owner.current.cancel(),
+    },
+    setDx,
+  );
+  // Inert while a touch is under way: it is over, and nothing comes of it.
   useEffect(() => {
-    at.current = swipeInert(at.current, inert);
-    if (inert) setDx(0);
+    touch.current?.inert(inert);
   }, [inert]);
   return (
     <Guarded guard={guard}>
@@ -148,29 +161,15 @@ function Swipeable({ name, onAway, pulse, children }: { name: string; onAway: ()
         data-pulse={pulse || undefined}
         onPointerDown={(e: PointerEvent<HTMLElement>) => {
           const owned = !!(e.target as Element).closest('[data-own-touch], button, a, input, [role="button"], [role="slider"]');
-          at.current = down({ id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', owned, inert });
+          touch.current?.down({ id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', owned, inert });
         }}
         onPointerMove={(e: PointerEvent<HTMLElement>) => {
-          const m = move(at.current, e.pointerId, e.clientX, e.clientY);
-          at.current = m.swipe;
-          if (m.began) e.currentTarget.setPointerCapture(e.pointerId);
-          if (m.swipe?.on) {
-            setDx(m.dx);
-            swipe.move(false); // the gesture is under way: nothing is sent yet
-          }
+          if (touch.current?.move(e.pointerId, e.clientX, e.clientY)) e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerUp={(e: PointerEvent<HTMLElement>) => {
-          const away = lift(at.current, e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
-          at.current = null;
-          setDx(0);
-          // Only a swipe still under way ends: one the owner dropped is over, and its lift does nothing.
-          if (swipe.active) swipe.end(away);
+          touch.current?.lift(e.pointerId, e.clientX, e.currentTarget.getBoundingClientRect().width);
         }}
-        onPointerCancel={() => {
-          at.current = null;
-          setDx(0);
-          swipe.cancel();
-        }}
+        onPointerCancel={() => touch.current?.cancel()}
       >
         {dx < 0 && (
           <span className={cx(text.m, styles.swipeOff)} aria-hidden="true">

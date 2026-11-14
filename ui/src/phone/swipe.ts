@@ -66,3 +66,82 @@ export function lift(s: Swipe, id: number, x: number, width: number): boolean {
 export function inert(s: Swipe, isInert: boolean): Swipe {
   return isInert ? null : s;
 }
+
+/** The swipe's owner (kit/gesture.ts through useHeldValue, release-only): what createSwipeTouch tells it. */
+export interface SwipeOwner {
+  readonly active: boolean;
+  move(v: boolean): void;
+  end(v?: boolean): void;
+  cancel(): void;
+}
+
+/** One card's touch, as its pointer events give it: the rule above, under the owner from touch-down. */
+export interface SwipeTouch {
+  /** A pointer went down on the card (Down describes it). */
+  down(d: Down): void;
+  /** It moved; true when the swipe began at this move (the card then captures the pointer). */
+  move(id: number, x: number, y: number): boolean;
+  /** It lifted at x on a card width wide. */
+  lift(id: number, x: number, width: number): void;
+  /** The system cancelled it. */
+  cancel(): void;
+  /** The owner abandoned it (its send's 'cancel': a blur, the link lost or inert, the card gone): forget it. */
+  drop(): void;
+  /** The card may not act now (useGated's inert). */
+  inert(isInert: boolean): void;
+}
+
+/**
+ * createSwipeTouch connects the rule to the swipe's owner (decision 27; WP7 review 3, M2). A touch that
+ * may become a swipe is the owner's from the moment it goes down, before it has gone left far enough to
+ * be one: the owner's gesture is under way (release-only, nothing sent) from touch-down. So every
+ * ending the owner hears (the window blurred, a system cancel, the link lost or the card inert, the
+ * card gone) ends that touch too, whether or not it had begun to swipe, and its later moves and lift
+ * do nothing: the owner takes nothing from that pointer until a new one goes down. A touch the rule
+ * gives up (a scroll) is abandoned at the owner. Only a lift past the threshold of a swipe still under
+ * way is an end with away: one completed release, sent once.
+ *
+ * show is how far the card is drawn to the left (0 or less).
+ */
+export function createSwipeTouch(owner: SwipeOwner, show: (dx: number) => void): SwipeTouch {
+  let s: Swipe = null;
+  const forget = () => {
+    s = null;
+    show(0);
+  };
+  return {
+    down(d) {
+      s = down(d);
+      if (s) owner.move(false); // under the owner from touch-down: nothing is sent until the lift
+    },
+    move(id, x, y) {
+      const was = s;
+      const m = move(s, id, x, y);
+      s = m.swipe;
+      if (was && !s) {
+        // The rule gave the touch up (a scroll): it is over at the owner too.
+        show(0);
+        owner.cancel();
+        return false;
+      }
+      if (m.began) owner.move(false);
+      if (s?.on) show(m.dx);
+      return m.began;
+    },
+    lift(id, x, width) {
+      const away = lift(s, id, x, width);
+      forget();
+      // Only a touch still the owner's ends: one it dropped is over, and its lift does nothing.
+      if (owner.active) owner.end(away);
+    },
+    cancel() {
+      forget();
+      owner.cancel();
+    },
+    drop: forget,
+    inert(isInert) {
+      s = inert(s, isInert);
+      if (isInert) show(0);
+    },
+  };
+}
