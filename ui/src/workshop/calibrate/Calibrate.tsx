@@ -32,7 +32,7 @@ import { Icon } from '../../kit/Icon.tsx';
 import { Subject } from '../../kit/subject.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs, type From } from './acts.ts';
 import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
-import { Answers, DoneLine, Foot, FootSlot, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
+import { Answers, DoneLine, Foot, FootSlot, ProgressPill, GapControls, Locator, Photo, PointControls, Problems, Progress, Ring, Stand, useOutcome, WarmLine } from './Parts.tsx';
 import { useCal, useNow } from './useCal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -40,13 +40,7 @@ import { cx } from '../../styles/cx.ts';
 
 /** The progress button at the top right: the ring, the count of corners and an arrow; it opens Calibrate's menu. */
 function ProgressButton({ s }: { s: Session }) {
-  return (
-    <AriaButton className={cx(styles.progressBtn)} aria-label={`${progressCount(s)} corners measured. Calibrate’s menu`} aria-haspopup="dialog" data-progress-button onPress={() => navigate('workshop/calibrate/menu')}>
-      <Ring measured={s.measured} of={s.anchors} />
-      <span className={cx(text.h, text.num)}>{progressCount(s)}</span>
-      <Icon name="down" size={18} />
-    </AriaButton>
-  );
+  return <ProgressPill measured={s.measured} of={s.anchors} onPress={() => navigate('workshop/calibrate/menu')} />;
 }
 
 /** The header: the X (lighting: stop; idle: close), the strip and which corner, and the progress button. */

@@ -22,7 +22,7 @@ import type { Site, StripProgress, GapProgress, CornerInfo } from '../../api/typ
 import { Button } from '../../kit/Button.tsx';
 import { BrightnessStrip } from '../../kit/BrightnessStrip.tsx';
 import { Choice } from '../../kit/Choice.tsx';
-import { Guarded, Reasoned, useGated } from '../../kit/control.tsx';
+import { Guarded, Reasoned, useGated, type Demo } from '../../kit/control.tsx';
 import { Icon } from '../../kit/Icon.tsx';
 import { NumberEditor, usePressRepeat } from '../../kit/Settings.tsx';
 import { Subject, useSubjectOf } from '../../kit/subject.ts';
@@ -33,7 +33,7 @@ import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import {
   answers, cornerTile, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
-  progressRows, readLength, ruler, SAY, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
+  progressRows, readLength, type Answer, ruler, SAY, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
 import text from '../../styles/type.module.css';
@@ -381,25 +381,16 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
       <ul className={cx(styles.answerList)}>
         {answers(s).map((a) => (
           <li key={a.id}>
-            <Button
-              tone="gray"
-              size="lg"
-              block
-              className={cx(styles.answer, shell === 'phone' && styles.big)}
-              icon={a.icon}
-              changesLights
+            <AnswerButton
+              a={a}
+              shell={shell}
               busy={busy}
               onPress={() =>
                 run(a.id === 'way' ? acts.skip(s.rev) : a.id === 'dark' ? acts.dark(s.rev) : acts.out(a.id === 'works', m?.light ?? 0, s.rev), (out) => {
                   if (out.kind === 'done') onDone(returnsToList(store.getSnapshot().topics.calibration?.session));
                 })
               }
-            >
-              <span className={cx(styles.answerWords)} data-answer={a.id}>
-                <span className={cx(text.h)}>{a.title}</span>
-                <span className={cx(text.b, styles.answerSays)}>{a.says}</span>
-              </span>
-            </Button>
+            />
           </li>
         ))}
       </ul>
@@ -410,6 +401,18 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
       )}
       <p className={cx(text.b, styles.foot)}>{SAY.answersFoot}</p>
     </div>
+  );
+}
+
+/** One answer to "Can't see it": what it is and what it does to this corner, in the words of its case (drawn on /kit too). */
+export function AnswerButton({ a, shell, busy = false, onPress, demo, disabled }: { a: Answer; shell: Shell; busy?: boolean; onPress?: () => void; demo?: Demo | undefined; disabled?: string | null }) {
+  return (
+    <Button tone="gray" size="lg" block className={cx(styles.answer, shell === 'phone' && styles.big)} icon={a.icon} changesLights busy={busy} demo={demo} disabled={disabled ?? null} {...(onPress ? { onPress } : {})}>
+      <span className={cx(styles.answerWords)} data-answer={a.id}>
+        <span className={cx(text.h)}>{a.title}</span>
+        <span className={cx(text.b, styles.answerSays)}>{a.says}</span>
+      </span>
+    </Button>
   );
 }
 
@@ -470,6 +473,18 @@ export function Ring({ measured, of }: { measured: number; of: number }) {
       <circle className={cx(styles.ringTrack)} cx={12} cy={12} r={r} />
       <circle className={cx(styles.ringFill)} cx={12} cy={12} r={r} strokeDasharray={`${(share * c).toFixed(2)} ${c.toFixed(2)}`} transform="rotate(-90 12 12)" />
     </svg>
+  );
+}
+
+/** The progress button at the top right: the ring, the count of corners (never gaps) and an arrow; it opens Calibrate's menu (drawn on /kit too). */
+export function ProgressPill({ measured, of, onPress }: { measured: number; of: number; onPress?: () => void }) {
+  const count = `${measured.toLocaleString('en-US')} of ${of.toLocaleString('en-US')}`;
+  return (
+    <AriaButton className={cx(styles.progressBtn)} aria-label={`${count} corners measured. Calibrate’s menu`} aria-haspopup="dialog" data-progress-button {...(onPress ? { onPress } : {})}>
+      <Ring measured={measured} of={of} />
+      <span className={cx(text.h, text.num)}>{count}</span>
+      <Icon name="down" size={18} />
+    </AriaButton>
   );
 }
 
@@ -744,24 +759,9 @@ function StripRow({ p, site, s, open, onOpen, onPoint, shell }: { p: StripProgre
   const st = site?.strips?.find((x) => x.id === p.run);
   const placeName = st ? (site?.places?.find((x) => x.id === st.place)?.name ?? '') : '';
   const place = placeName === p.name ? '' : placeName;
-  const pips = pipsOf(p);
   return (
     <>
-      <AriaButton className={cx(styles.stripHead, open && styles.stripOpen)} aria-expanded={open} data-strip={p.run} onPress={onOpen}>
-        <span className={cx(styles.stripWords)}>
-          <span className={cx(text.h, styles.stripName)}>{p.name}</span>
-          <span className={cx(text.m, styles.stripSub)}>{[place, p.left_now ? 'left for now' : ''].filter(Boolean).join(' · ')}</span>
-        </span>
-        <span className={cx(styles.pips)} aria-hidden="true">
-          {pips.map((on, i) => (
-            <span key={i} className={cx(styles.pip, on && styles.pipOn)} />
-          ))}
-        </span>
-        <span className={cx(text.b, text.num, styles.stripCount)}>
-          {p.measured} of {p.total}
-        </span>
-        <Icon name={open ? 'up' : 'down'} size={18} />
-      </AriaButton>
+      <StripHead p={p} place={place} open={open} onOpen={onOpen} />
       {open && (
         <div className={cx(styles.stripBody)}>
           {!p.lights ? (
@@ -796,27 +796,56 @@ function StripRow({ p, site, s, open, onOpen, onPoint, shell }: { p: StripProgre
   );
 }
 
+/** A strip's row in progress by strip: its name, place, pips (filled is measured) and count; it opens to its corners (drawn on /kit too). */
+export function StripHead({ p, place, open, onOpen }: { p: StripProgress; place: string; open: boolean; onOpen?: () => void }) {
+  const pips = pipsOf(p);
+  return (
+    <AriaButton className={cx(styles.stripHead, open && styles.stripOpen)} aria-expanded={open} data-strip={p.run} {...(onOpen ? { onPress: onOpen } : {})}>
+      <span className={cx(styles.stripWords)}>
+        <span className={cx(text.h, styles.stripName)}>{p.name}</span>
+        <span className={cx(text.m, styles.stripSub)}>{[place, p.left_now ? 'left for now' : ''].filter(Boolean).join(' · ')}</span>
+      </span>
+      <span className={cx(styles.pips)} aria-hidden="true">
+        {pips.map((on, i) => (
+          <span key={i} className={cx(styles.pip, on && styles.pipOn)} />
+        ))}
+      </span>
+      <span className={cx(text.b, text.num, styles.stripCount)}>
+        {p.measured} of {p.total}
+      </span>
+      <Icon name={open ? 'up' : 'down'} size={18} />
+    </AriaButton>
+  );
+}
+
+/** A corner's (or a strip's end's) tile in progress by strip: its words; outlined while still estimated (drawn on /kit too). */
+export function TileButton({ title, sub, outlined, shell, busy = false, error, changesLights = false, onPress, demo }: { title: string; sub: string; outlined: boolean; shell: Shell; busy?: boolean; error?: string | null | undefined; changesLights?: boolean; onPress?: () => void; demo?: Demo | undefined }) {
+  return (
+    <Button tone={outlined ? 'quiet' : 'gray'} size={shell === 'phone' ? 'lg' : 'md'} block className={cx(styles.tile, shell === 'phone' && styles.big)} changesLights={changesLights} busy={busy} error={error} demo={demo} {...(onPress ? { onPress } : {})}>
+      <span className={cx(styles.tileWords)}>
+        <span className={text.h}>{title}</span>
+        <span className={cx(text.m, styles.tileSub)}>{sub}</span>
+      </span>
+    </Button>
+  );
+}
+
 /** A corner, an end or a gap in progress by strip: idle, it aims the start button (an address; nothing is sent); lighting, the ruler moves there. */
 function PointTile({ title, sub, outlined, lighting, onPoint, shell }: { title: string; sub: string; outlined: boolean; lighting: boolean; onPoint: (key: string, lighting: boolean) => void; shell: Shell }) {
   const acts = useCalActs();
   const sub2 = useSubjectKey();
   const { busy, error, run } = useOutcome();
   return (
-    <Button
-      tone={outlined ? 'quiet' : 'gray'}
-      size={shell === 'phone' ? 'lg' : 'md'}
-      block
-      className={cx(styles.tile, shell === 'phone' && styles.big)}
+    <TileButton
+      title={title}
+      sub={sub}
+      outlined={outlined}
+      shell={shell}
       changesLights={lighting}
       busy={busy}
       error={error}
       onPress={() => (lighting ? run(acts.aim(), (o) => o.kind === 'done' && onPoint(sub2, true)) : onPoint(sub2, false))}
-    >
-      <span className={cx(styles.tileWords)}>
-        <span className={text.h}>{title}</span>
-        <span className={cx(text.m, styles.tileSub)}>{sub}</span>
-      </span>
-    </Button>
+    />
   );
 }
 
