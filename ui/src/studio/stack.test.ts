@@ -224,3 +224,14 @@ test('a cut place name keeps its start and its last word (S12)', async () => {
   assert.equal(cutName('Courtyard', upTo(6)), 'Court…', 'one word: its start');
   assert.equal(cutName('Upper extraordinarily', upTo(10)), 'Upper ext…', 'a last word too long for any start: the start alone');
 });
+
+// S38: a look covered everywhere is on, and hidden, and says under what.
+test('Looks says a look covered everywhere is on and hidden (S38)', async () => {
+  const { onWords } = await import('./stack.ts');
+  const w = { on: 'On the house now', hidden: (u: string) => (u ? `On, hidden under ${u}` : 'On, hidden') };
+  assert.equal(onWords([], w), null);
+  assert.equal(onWords([{ showing: 'all', hidden_by: null }], w), 'On the house now');
+  assert.equal(onWords([{ showing: 'part', hidden_by: [{ id: '2', name: 'Ember' }] }], w), 'On the house now', 'partly hidden still shows');
+  assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }], w), 'On, hidden under Ember');
+  assert.equal(onWords([{ showing: 'hidden', hidden_by: [{ id: '2', name: 'Ember' }] }, { showing: 'all', hidden_by: null }], w), 'On the house now', 'one of it shows');
+});

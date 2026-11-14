@@ -15,6 +15,8 @@ export const WORDS = {
   allN: (n: number) => `All ${n}`,
   looksFor: (place: string) => `Looks for ${place}`,
   onTheHouseNow: 'On the house now',
+  /** A look on the house that a newer look covers everywhere (S38, the design's words). */
+  onHidden: (under: string) => (under ? `On, hidden under ${under}` : 'On, hidden'),
   clickToTry: 'Click a look to try it on',
   clickToAdd: 'Click a look to try it on with the rest',
   /** The cool label on the house, and the heading of the try-on's rows. */

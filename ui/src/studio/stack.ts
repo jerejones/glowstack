@@ -508,3 +508,14 @@ export function cutName(name: string, fits: (text: string) => boolean): string {
   const end = (k: number) => `${name.slice(0, k).trimEnd()}…`;
   return end(longest(end, name.length - 1));
 }
+
+/**
+ * onWords is what Looks says of a saved look that is on the house (S38): "On the house now" when any of it shows,
+ * or, when a newer look covers it everywhere, that it is on and hidden, under which look. Null when it is not on.
+ */
+export function onWords(on: readonly Pick<HouseLook, 'showing' | 'hidden_by'>[], w: { on: string; hidden: (under: string) => string }): string | null {
+  if (on.length === 0) return null;
+  if (on.some((l) => l.showing !== 'hidden')) return w.on;
+  const under = on.flatMap((l) => l.hidden_by ?? []).map((x) => x.name);
+  return w.hidden([...new Set(under)].join(' and '));
+}

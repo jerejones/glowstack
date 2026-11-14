@@ -25,6 +25,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Link } from '../app/Link.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { manageActions, manageLabel } from './manageMenu.ts';
+import { onWords } from './stack.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks.ts';
@@ -68,7 +69,7 @@ function Seen({ url }: { url: string }) {
 }
 
 
-function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { look: LibraryLook; on: boolean; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
+function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { look: LibraryLook; on: string | null; where: readonly string[]; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onDialog: (kind: 'rename' | 'delete' | 'restore', l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
   const [error, setError] = useState<string | null>(null);
   // The manage menu's Duplicate and Favorite: one completed action each on the library, no light, naming the look of
   // the row's subject (kind library, decision 31).
@@ -85,7 +86,7 @@ function ItemRow({ look, on, where, disabled, own, onTry, onDialog, onEdit }: { 
       <div className={styles.itemRow}>
         <span className={styles.itemMain} data-try>
           {/* The panel's one reason is drawn in its foot; a reason of this look's own (own: the show editor's), under its row. */}
-          <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
+          <ListRow name={look.name} sub={on ?? look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
         </span>
         {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor (WP20). */}
         {look.show && onEdit && (
@@ -159,7 +160,12 @@ export const LooksPanel = memo(function LooksPanel({
   const looks = useMemo(() => library?.looks ?? [], [library]);
   const [chosen, setChosen] = useState<Filter | null>(null);
   const filter = chosen ?? defaultFilter(looks);
-  const on = new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean));
+  // What each library look is on the house (S38): shown, or on and hidden everywhere under a newer look.
+  const on = new Map<string, string>();
+  for (const id of new Set((house?.looks ?? []).map((l) => l.look).filter(Boolean))) {
+    const words = onWords((house?.looks ?? []).filter((l) => l.look === id), { on: WORDS.onTheHouseNow, hidden: WORDS.onHidden });
+    if (words) on.set(id, words);
+  }
   const list = pick(looks, filter, '');
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete' | 'restore'; look: LibraryLook } | null>(null);
   // Stable, so a look's row is drawn again only when the look changes (the studio draws this panel on every focus move).
@@ -212,7 +218,7 @@ export const LooksPanel = memo(function LooksPanel({
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
                 <Subject key={l.id} kind="library" id={l.id}>
-                  <Item look={l} on={on.has(l.id)} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
+                  <Item look={l} on={on.get(l.id) ?? null} where={whereOf.get(l.id) ?? NONE} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onDialog={onDialog} onEdit={onEdit} />
                 </Subject>
               ))}
             </ul>

@@ -2343,6 +2343,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
       await live(page);
       await page.waitForSelector('[data-stack] [data-row="busy-12"]');
+      // S38 (FX2): a look on the house that a newer look covers everywhere is "On, hidden under …" in Looks, never
+      // "On the house now" (the busy site has one: its house says which, by hidden_by).
+      await within(page, 'Looks says a look covered everywhere is hidden', page.locator('[data-panel="looks"] [data-look]', { hasText: /On, hidden under / }).first().waitFor());
+
       const layer = async (id) => (await layers()).find((l) => l.id === id) ?? null;
       const mine = () => page.evaluate(() => window.glowstack.mine());
       const tried = async () => ((await mine())?.tryon?.looks ?? []).filter((l) => !l.gone).length;
