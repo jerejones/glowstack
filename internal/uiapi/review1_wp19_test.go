@@ -56,48 +56,47 @@ func TestR5ALookWithALongIDBecomesACue(t *testing.T) {
 	appendFile(t, cfg+"/presets.yaml", "\n  - { id: "+long+", effect: solid, params: { color: \"#00ff00\" } }\n", "\npresets:\n")
 	r := newRig(t, rigOptions{config: cfg})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Long"})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"look": long})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"look": long})).must(t)
-	if st := sc.draftNow(); len(st.spec.Cues) != 2 || st.spec.Cues[0].Name == st.spec.Cues[1].Name {
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"look": long})).must(t)
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"look": long})).must(t)
+	if st := sc.draft(newShow); len(st.spec.Cues) != 2 || st.spec.Cues[0].Name == st.spec.Cues[1].Name {
 		t.Fatalf("cues %+v", st.spec.Cues)
 	}
 	// A step of any size is a few steps' work: past the marks it goes
 	// no further.
-	sc.do("rehearse", "", sc.on(map[string]any{"step": -(1 << 50)})).must(t)
-	sc.do("rehearse", "", sc.on(map[string]any{"step": 1 << 50})).must(t)
+	sc.do("rehearse", "", map[string]any{"show": newShow, "step": -(1 << 50)}).must(t)
+	sc.do("rehearse", "", map[string]any{"show": newShow, "step": 1 << 50}).must(t)
 }
 
 // R4: the rehearsal's loop decides, both ways, whatever the show's own
 // loop says: off, a looping show is drawn held at its end; on, a show that
-// doesn't loop starts over. A looping show opens looping. The clock says
-// the same as what is drawn. (Where the two agree, nothing is overridden.)
+// doesn't loop starts over. A rehearsal of a looping show starts looping.
+// The clock says the same as what is drawn. (Where the two agree,
+// nothing is overridden.)
 func TestR4TheRehearsalsLoopDecides(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
 	u := r.uiOf()
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Loops"})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid", "for": 10.0})).must(t)
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "for": 10.0})).must(t)
 	drawnLoop := func() bool {
 		t.Helper()
-		l := u.rehearsalLayer(sc.sessionDraft(), sc.draftNow())
+		l, _, _, _ := u.built(sc.sess(), sc.slot())
 		v, err := r.a.Current().Engine.Inspect(&l)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return v.Params.Bool("loop")
 	}
-	at := func() float64 { return u.rehearsalAt(sc.sessionDraft(), sc.draftNow()).at }
+	at := func() float64 { return u.rehearsalAt(sc.sess(), sc.slot()).at }
 	for _, c := range []struct {
 		show, rehearsal bool
 	}{{true, false}, {false, true}} { // the rehearsal's loop overriding the show's, both ways
-		sc.do("show.set", "", sc.on(map[string]any{"loop": c.show})).must(t)
-		sc.do("rehearse", "", sc.on(map[string]any{"loop": c.rehearsal, "at": 9.0})).must(t)
+		sc.do("show.set", "", sc.of(newShow, map[string]any{"loop": c.show})).must(t)
+		sc.do("rehearse", "", map[string]any{"show": newShow, "loop": c.rehearsal, "at": 9.0}).must(t)
 		// 6 s on: past the end.
-		sc.sessionDraft().clock.Seek(sc.sessionDraft().clock.Now().Add(6e9))
-		m := sc.mineAt(0, "the clock", func(m *Mine) bool { return m.Show != nil && m.Show.Clock.Loop == c.rehearsal })
-		if drawnLoop() != c.rehearsal || m.Show.Clock.Loop != c.rehearsal {
-			t.Errorf("show loop %v, rehearsal loop %v: drawn %v, clock %v", c.show, c.rehearsal, drawnLoop(), m.Show.Clock.Loop)
+		sc.slot().clock.Seek(sc.slot().clock.Now().Add(6e9))
+		m := sc.mineAt(0, "the clock", func(m *Mine) bool { return m.Rehearsal != nil && m.Rehearsal.Clock.Loop == c.rehearsal })
+		if drawnLoop() != c.rehearsal || m.Rehearsal.Clock.Loop != c.rehearsal {
+			t.Errorf("show loop %v, rehearsal loop %v: drawn %v, clock %v", c.show, c.rehearsal, drawnLoop(), m.Rehearsal.Clock.Loop)
 		}
 		want := 10.0
 		if c.rehearsal {
@@ -107,12 +106,13 @@ func TestR4TheRehearsalsLoopDecides(t *testing.T) {
 			t.Errorf("show loop %v, rehearsal loop %v: 6 s past 9 s is %v, want %v", c.show, c.rehearsal, got, want)
 		}
 	}
-	// A saved looping show opens looping.
-	sc.do("show.set", "", sc.on(map[string]any{"loop": true})).must(t)
-	sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Loops"}).must(t)
-	sc.do("show.open", "", sc.replacing(map[string]any{"show": "loops"})).must(t)
-	if !sc.sessionDraft().loop.Load() || !drawnLoop() {
-		t.Error("a looping show doesn't open looping")
+	// A rehearsal of a saved looping show starts looping.
+	sc.do("show.set", "", sc.of(newShow, map[string]any{"loop": true})).must(t)
+	id := sc.do("show.save", "", sc.saving(newShow, "Loops")).must(t).Look
+	sc.do("rehearse", "", map[string]any{"show": "evening"}).must(t)
+	sc.do("rehearse", "", map[string]any{"show": id}).must(t)
+	if !sc.slot().loop.Load() || !drawnLoop() {
+		t.Error("a rehearsal of a looping show doesn't start looping")
 	}
 }
 
@@ -135,17 +135,18 @@ func writeFile(t *testing.T, path, s string) {
 }
 
 // R1: a version a screen names (decision 19) is never given twice in one
-// start of the server, across drafts, opens, closes and screens; and a
-// cue's or act's key is never given twice either, so a press made on one
-// draft can't save, undo or change another. Every press here names what
-// the screen showed of a draft that has since been replaced.
+// start of the server, across drafts, discards and screens; and the key
+// of a cue or act added to a draft is never given twice either, so a
+// press made on a draft since thrown away can't save, discard or change
+// the draft made after it. Every press here names what the screen showed
+// of a draft that has since been thrown away.
 func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	a, b := r.screen("A"), r.screen("B")
 	seen := map[string]string{}
 	note := func(sc *screen, what string) string {
 		t.Helper()
-		v := sc.expect()
+		v := sc.shownOf(newShow)
 		if was, ok := seen[v]; ok {
 			t.Fatalf("version %s given to %s and to %s", v, was, what)
 		}
@@ -155,36 +156,35 @@ func TestR1ADraftsVersionsAndKeysAreNeverReused(t *testing.T) {
 	type shown struct{ version, cue, act string }
 	draft := func(sc *screen, name string) shown {
 		t.Helper()
-		sc.do("show.open", "", sc.replacing(map[string]any{"name": name})).must(t)
-		note(sc, name+" opened")
-		cue := sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}})).must(t).Item
+		sc.newShowCalled(name)
+		note(sc, name+" made")
+		cue := sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}})).must(t).Item
 		note(sc, name+" with a cue")
-		act := sc.do("show.act.add", "", sc.on(map[string]any{"name": "One", "at": 0.0})).must(t).Item
+		act := sc.do("show.act.add", "", sc.of(newShow, map[string]any{"name": "One", "at": 0.0})).must(t).Item
 		return shown{note(sc, name+" with an act"), cue, act}
 	}
 	first := draft(a, "First")
 	draft(b, "Elsewhere") // another screen's drafts share no version
-	for _, replace := range []string{"open", "close then open"} {
-		if replace == "close then open" {
-			a.do("show.close", "", a.on(nil)).must(t)
-		}
-		second := draft(a, "Second "+replace)
+	for _, round := range []string{"once", "twice"} {
+		a.do("show.discard", "", map[string]any{"show": newShow, "expect": first.version}).must(t)
+		second := draft(a, "Second "+round)
 		if second.cue == first.cue || second.act == first.act {
-			t.Fatalf("%s: keys given again: %v and %v", replace, first, second)
+			t.Fatalf("%s: keys given again: %v and %v", round, first, second)
 		}
 		// Presses made on the first draft, arriving now.
-		a.do("show.save", "", map[string]any{"expect": first.version, "name": "Stale"}).refused(t, "changed")
-		a.do("show.undo", "", map[string]any{"expect": first.version}).refused(t, "changed")
-		a.do("show.cue.change", "", a.on(map[string]any{"cue": first.cue, "at": 3.0})).refused(t, "not_found")
-		a.do("show.cue.remove", "", a.on(map[string]any{"cue": first.cue})).refused(t, "not_found")
-		a.do("show.act.remove", "", a.on(map[string]any{"act": first.act})).refused(t, "not_found")
-		if st := a.draftNow(); len(st.spec.Cues) != 1 || secs(st.spec.Cues[0].At) != 0 {
-			t.Fatalf("%s: the second draft was changed by presses on the first", replace)
+		a.do("show.save", "", map[string]any{"show": newShow, "name": "Stale",
+			"expect": []map[string]any{{"show": newShow, "version": first.version, "saved": ""}}}).refused(t, "changed")
+		a.do("show.discard", "", map[string]any{"show": newShow, "expect": first.version}).refused(t, "changed")
+		a.do("show.cue.change", "", a.of(newShow, map[string]any{"cue": first.cue, "at": 3.0})).refused(t, "not_found")
+		a.do("show.cue.remove", "", a.of(newShow, map[string]any{"cue": first.cue})).refused(t, "not_found")
+		a.do("show.act.remove", "", a.of(newShow, map[string]any{"act": first.act})).refused(t, "not_found")
+		if st := a.draft(newShow); len(st.spec.Cues) != 1 || secs(st.spec.Cues[0].At) != 0 {
+			t.Fatalf("%s: the second draft was changed by presses on the first", round)
 		}
 		first = second
 	}
 	// An undo back to an earlier state is a new version too.
-	a.do("show.undo", "", map[string]any{"expect": a.expect()}).must(t)
+	a.do("show.undo", "", map[string]any{"expect": a.undoShown()}).must(t)
 	note(a, "after an undo")
 }
 
@@ -221,9 +221,8 @@ func editShows(t *testing.T, r *rig, fn func(*config.ShowsFile)) {
 func TestR2EveryReloadMarksEveryShowItem(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(t)
-	sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
-	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+	sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t)
+	sc.do("show.save", "", sc.saving("evening", "")).must(t)
 	handEditShows(t, r, func(f *config.ShowsFile) {
 		f.Shows[0].Acts = append(f.Shows[0].Acts, config.ShowAct{Name: "By hand"})
 	})
@@ -246,9 +245,8 @@ func TestR3TheWriteAndItsMarksAreOne(t *testing.T) {
 	}
 	steps := []step{
 		{"show.save", func(sc *screen) {
-			sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(t)
-			sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
-		}, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
+			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t)
+		}, func(sc *screen) map[string]any { return sc.saving("evening", "") }},
 	}
 	// A hand edit, and a reload of it, at the moment the command is
 	// inside its data gate: the reload can only wait for the gate, and

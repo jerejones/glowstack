@@ -163,7 +163,7 @@ func TestMineIsBuiltWhileTheTryOnChanges(t *testing.T) {
 				return
 			default:
 				_ = u.mine(s)
-				d := newTryDraw(u, s)
+				d := newTryDraw(u, s, "")
 				_ = d.frame()
 			}
 		}

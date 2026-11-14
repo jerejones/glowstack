@@ -64,11 +64,8 @@ func (u *ui) mine(s *session) Mine {
 		m.Undo, m.UndoStep = v.text, v.step
 		m.Conflict = u.conflict(v, house)
 	}
-	if d := s.draftOf(); d != nil {
-		if st := d.load(); st != nil {
-			m.Show = u.draftTopic(s, d, st)
-		}
-	}
+	m.Editing = u.editingTopic(s)
+	m.Rehearsal = u.rehearsalTopic(s)
 	if t := s.try.Load(); t.has() {
 		m.TryOn = u.tryOnTopic(s, t, house, func(st *tryState) string { return tryVersion(st, houseV, dimmersV, gen) })
 	}
@@ -149,7 +146,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		out.Over = u.over(v, house, lights, edits)
 	}
-	if u.tries.tooMany(s) {
+	if u.tries.tooMany(s) && u.tries.wantOf(s) == "" {
 		out.TooMany = tooManyTryOns
 	}
 	return out

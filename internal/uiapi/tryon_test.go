@@ -341,7 +341,7 @@ func TestATryOnSpeedChangeOnItsOwnClock(t *testing.T) {
 	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"speed": "3 m/s"}}).must(t)
 	tr.clock.Step(300 * time.Millisecond)
 	sc.do("tryon.change", "", map[string]any{"item": start.Item, "settings": map[string]any{"speed": "-2 m/s"}}).must(t)
-	d := newTryDraw(u, s)
+	d := newTryDraw(u, s, "")
 	at := func(off time.Duration) []byte {
 		tr.clock.Seek(t0.Add(off))
 		return d.frame().RGB

@@ -10,12 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/effects"
 	"github.com/jerejones/glowstack/internal/fakewled"
 	"github.com/jerejones/glowstack/internal/frames"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -24,19 +24,98 @@ import (
 	"github.com/jerejones/glowstack/internal/units"
 )
 
-// draftNow is the screen's draft as the server holds it now.
-func (sc *screen) draftNow() *draftState {
-	return sc.r.uiOf().sessions.get(sc.session.Session).draftOf().load()
+// sess is the screen's session on the server.
+func (sc *screen) sess() *session { return sc.r.uiOf().sessions.get(sc.session.Session) }
+
+// draft is the screen's draft of show key as the server holds it now; nil
+// for none.
+func (sc *screen) draft(key string) *draftState { return sc.sess().editingOf().drafts[key] }
+
+// shownOf is show key's version as the screen shows it (ShowView.Version):
+// its draft's, else the library's.
+func (sc *screen) shownOf(key string) string {
+	if st := sc.draft(key); st != nil {
+		return draftVersion(st)
+	}
+	if key == newShow {
+		return newShow
+	}
+	return revision(showsByID(sc.r.a.Current().Config.ShowsInEffect()), key)
 }
 
-// expect is the draft's version as a screen shows it.
-func (sc *screen) expect() string {
-	sc.r.t.Helper()
-	st := sc.draftNow()
-	if st == nil {
-		return "none"
+// of is a change's fields for show key as a press on the screen carries
+// them: the show, and the version the screen shows of it.
+func (sc *screen) of(key string, fields map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range fields {
+		out[k] = v
 	}
-	return draftVersion(st)
+	out["show"], out["base"] = key, sc.shownOf(key)
+	return out
+}
+
+// cueOf is the key of show key's i'th cue as the screen shows it: its
+// draft's, else the library's.
+func (sc *screen) cueOf(key string, i int) string {
+	if st := sc.draft(key); st != nil {
+		return st.cues[i]
+	}
+	cues, _ := libraryKeys(showsByID(sc.r.a.Current().Config.ShowsInEffect()), key)
+	return cues[i]
+}
+
+// undoShown is the editor's undo list's version as the screen shows it.
+func (sc *screen) undoShown() string { return editVersion(sc.sess().editingOf()) }
+
+// saving is show.save's fields for show key (kept as a new show called
+// name, when given), naming every show it keeps as the screen shows them.
+func (sc *screen) saving(key, name string) map[string]any {
+	ed := sc.sess().editingOf()
+	cfg := sc.r.a.Current().Config
+	lib := showsByID(cfg.ShowsInEffect())
+	expect := []map[string]any{}
+	for _, s := range effects.ShowClosure(overlay(cfg, ed), effectID(key)) {
+		k := s.ID
+		if k == draftID {
+			k = newShow
+		}
+		if st := ed.drafts[k]; (st != nil && unsaved(lib, st)) || (k == key && name != "") {
+			expect = append(expect, map[string]any{"show": k, "version": sc.shownOf(k), "saved": revision(lib, k)})
+		}
+	}
+	out := map[string]any{"show": key, "expect": expect}
+	if name != "" {
+		out["name"] = name
+	}
+	return out
+}
+
+// newShowCalled makes the screen's new show, called name, by its first
+// change.
+func (sc *screen) newShowCalled(name string) {
+	sc.r.t.Helper()
+	sc.do("show.set", "", sc.of(newShow, map[string]any{"name": name})).must(sc.r.t)
+}
+
+// watchRehearsal asks for the screen's rehearsal feed of show of, of the
+// porch.
+func (sc *screen) watchRehearsal(of string) {
+	sc.r.t.Helper()
+	if err := sc.c.send(WatchMessage{Type: "watch", Topics: watchable, Frames: &FrameWatch{FPS: 20, Show: "rehearsal", Of: of, Areas: []string{"porch"}}}); err != nil {
+		sc.r.t.Fatal(err)
+	}
+	sc.c.until(5*time.Second, "watching "+of, func() bool {
+		return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == "rehearsal" && sc.c.watch[len(sc.c.watch)-1].Of == of
+	})
+}
+
+// slot is the screen's rehearsal; nil for none.
+func (sc *screen) slot() *rehearsal { return sc.sess().rehearsal.Load() }
+
+// ownFrame is the screen's rehearsal feed of show of, drawn now as its
+// drawer draws it.
+func (sc *screen) ownFrame(of string) *frames.Frame {
+	return newTryDraw(sc.r.uiOf(), sc.sess(), of).frame()
 }
 
 // onlyGets fails the test if any fake was sent anything but a GET, or a
@@ -56,11 +135,12 @@ func blue(rgb []byte) bool  { return rgb[2] > 200 && rgb[0] < 30 && rgb[1] < 30 
 func green(rgb []byte) bool { return rgb[1] > 200 && rgb[0] < 30 && rgb[2] < 30 }
 
 // Done means, 1: a two-cue show is made, changed and rehearsed through
-// commands. The rehearsal is drawn in its own screen's frames only, never
-// on the controllers or another screen; it never changes the house stack,
-// and moving its clock two hours on never ends a look on the house that
-// has an hour left. On the manual clock: each frame is drawn when the test
-// moves the clock on.
+// commands, with nothing opened first: its first change makes it. The
+// rehearsal is drawn in its own screen's rehearsal feed only, never on
+// the controllers, in another screen's frames, or in its own "mine"; it
+// never changes the house stack, and moving its clock two hours on never
+// ends a look on the house that has an hour left. On the manual clock:
+// each frame is drawn when the test moves the clock on.
 func TestATwoCueShowIsMadeChangedAndRehearsedHere(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
@@ -74,36 +154,36 @@ func TestATwoCueShowIsMadeChangedAndRehearsedHere(t *testing.T) {
 		t.Fatal("the porch is not sent red")
 	}
 	a, b := r.screen("A"), r.screen("B")
-	a.watchMine("mine")
+	a.watchRehearsal(newShow)
 	b.watchMine("mine")
 	clk.Advance(time.Second)
 	r.frame()
 	b.c.frameFrom(0, "B's first frame", func(byte, []byte) bool { return true })
 	version, dimmers := r.a.Stack.Version(), r.a.LevelsVersion()
 
-	a.do("show.open", "", a.replacing(map[string]any{"name": "Dusk walk"})).must(t)
-	if st := a.draftNow(); st == nil || st.drawable || len(st.spec.Cues) != 0 {
+	a.newShowCalled("Dusk walk")
+	if st := a.draft(newShow); st == nil || len(st.spec.Cues) != 0 || st.spec.Name != "Dusk walk" {
 		t.Fatalf("a new show: %+v", st)
 	}
-	// A is sent frames of its own: the first is sent once the clock has
-	// moved past the house frame sent before it, whichever comes first.
-	clk.Advance(time.Second)
-	a.c.frameFrom(0, "A's first frame of its own", func(flags byte, _ []byte) bool { return flags&frames.FlagOwn != 0 })
-	first := a.do("show.cue.add", "", a.on(map[string]any{"pattern": "solid", "place": "porch", "for": 7200.0,
+	first := a.do("show.cue.add", "", a.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "for": 7200.0,
 		"settings": map[string]any{"color": "#0000ff"}})).must(t)
-	second := a.do("show.cue.add", "", a.on(map[string]any{"look": "warm-white", "at": 5.0, "for": 10.0, "fade_in": 1.0})).must(t)
+	second := a.do("show.cue.add", "", a.of(newShow, map[string]any{"look": "warm-white", "at": 5.0, "for": 10.0, "fade_in": 1.0})).must(t)
 	if first.Item == "" || second.Item == "" || first.Item == second.Item {
 		t.Fatalf("cue keys %q %q", first.Item, second.Item)
 	}
-	m := a.mineAt(0, "the two cues in A's own topic", func(m *Mine) bool { return m.Show != nil && len(m.Show.Cues) == 2 })
-	if m.Show.Length != 7200 || len(m.Show.Cues[0].Light) == 0 || m.Show.Cues[0].Light[0] != "#0000ff" {
-		t.Errorf("the draft as shown: length %v, first cue's light %v", m.Show.Length, m.Show.Cues[0].Light)
+	m := a.mineAt(0, "the two cues in A's own topic", func(m *Mine) bool {
+		return m.Editing != nil && len(m.Editing.Shows) == 1 && len(m.Editing.Shows[0].Cues) == 2
+	})
+	if v := m.Editing.Shows[0]; v.Length != 7200 || len(v.Cues[0].Light) == 0 || v.Cues[0].Light[0] != "#0000ff" || !v.Changed || v.Show != newShow {
+		t.Errorf("the draft as shown: %+v", v)
 	}
-	// What the rehearsal draws is read from the screen's own frame, drawn
-	// as its drawer draws it (the frame the feed publishes for it).
+	// A's own rehearsal frames, from the socket, before anything plays:
+	// the show at 0:00, paused, with no command.
+	clk.Advance(time.Second)
+	a.c.frameFrom(0, "A's rehearsal frame, the porch blue", func(flags byte, rgb []byte) bool { return flags&frames.FlagOwn != 0 && blue(rgb) })
 	own := func(what string, want func([]byte) bool) {
 		t.Helper()
-		fr := newTryDraw(r.uiOf(), r.uiOf().sessions.get(a.session.Session)).frame()
+		fr := a.ownFrame(newShow)
 		if fr == nil || !fr.Preview || !fr.Paused || !want(fr.RGB[994*3:]) {
 			t.Fatalf("%s: A's own frame %+v", what, fr)
 		}
@@ -111,23 +191,23 @@ func TestATwoCueShowIsMadeChangedAndRehearsedHere(t *testing.T) {
 	own("the porch blue", blue)
 
 	// Changed: the first cue green, the show twice as fast, an act.
-	a.do("show.cue.change", "", a.on(map[string]any{"cue": first.Item, "settings": map[string]any{"color": "#00ff00"}})).must(t)
-	a.do("show.set", "", a.on(map[string]any{"speed": 2.0, "name": "Dusk walk, quick"})).must(t)
-	a.do("show.act.add", "", a.on(map[string]any{"name": "Arrival", "at": 0.0})).must(t)
+	a.do("show.cue.change", "", a.of(newShow, map[string]any{"cue": first.Item, "settings": map[string]any{"color": "#00ff00"}})).must(t)
+	a.do("show.set", "", a.of(newShow, map[string]any{"speed": 2.0, "name": "Dusk walk, quick"})).must(t)
+	a.do("show.act.add", "", a.of(newShow, map[string]any{"name": "Arrival", "at": 0.0})).must(t)
 	own("the porch green", green)
 
 	// Rehearsed: moved to near its end (two hours of the show), stepped,
 	// looped, sped up, played and paused.
-	a.do("rehearse", "", a.on(map[string]any{"at": 7190.0})).must(t)
-	if pos := r.uiOf().rehearsalAt(a.sessionDraft(), a.draftNow()); pos.at != 7190 {
+	a.do("rehearse", "", map[string]any{"show": newShow, "at": 7190.0}).must(t)
+	if pos := r.uiOf().rehearsalAt(a.sess(), a.slot()); pos.at != 7190 {
 		t.Errorf("moved to %v, want 7190", pos.at)
 	}
-	a.do("rehearse", "", a.on(map[string]any{"step": -1})).must(t)
-	a.do("rehearse", "", a.on(map[string]any{"play": true, "speed": 16.0, "loop": true})).must(t)
-	a.do("rehearse", "", a.on(map[string]any{"play": false})).must(t)
-	m = a.mineAt(0, "paused", func(m *Mine) bool { return m.Show != nil && !m.Show.Clock.Playing && m.Show.Clock.Loop })
-	if m.Show.Clock.Speed != 16 || m.Show.Clock.Rate != 0 {
-		t.Errorf("clock %+v", m.Show.Clock)
+	a.do("rehearse", "", map[string]any{"show": newShow, "step": -1}).must(t)
+	a.do("rehearse", "", map[string]any{"show": newShow, "play": true, "speed": 16.0, "loop": true}).must(t)
+	a.do("rehearse", "", map[string]any{"show": newShow, "play": false}).must(t)
+	m = a.mineAt(0, "paused", func(m *Mine) bool { return m.Rehearsal != nil && !m.Rehearsal.Clock.Playing && m.Rehearsal.Clock.Loop })
+	if m.Rehearsal.Clock.Speed != 16 || m.Rehearsal.Clock.Rate != 0 || m.Rehearsal.Show != newShow {
+		t.Errorf("rehearsal %+v", m.Rehearsal)
 	}
 
 	// Nothing of it reached anything else.
@@ -137,7 +217,7 @@ func TestATwoCueShowIsMadeChangedAndRehearsedHere(t *testing.T) {
 	if _, ok := r.a.Stack.Get(timed.ID); !ok {
 		t.Error("rehearsing ended a look on the house")
 	}
-	if bm, _ := latest(b.c, mine); bm != nil && bm.Show != nil {
+	if bm, _ := latest(b.c, mine); bm != nil && (bm.Editing != nil || bm.Rehearsal != nil) {
 		t.Error("B was sent A's show")
 	}
 	b.c.mu.Lock()
@@ -151,21 +231,6 @@ func TestATwoCueShowIsMadeChangedAndRehearsedHere(t *testing.T) {
 	if y := r.frame()["yard"]; !red(y[390*3:]) {
 		t.Errorf("the porch is sent %v, want the house's red", y[390*3:390*3+3])
 	}
-
-	// Put away: nothing of its own is drawn for A any more.
-	a.do("show.close", "", a.on(nil)).must(t)
-	a.mineAt(0, "no show", func(m *Mine) bool { return m.Show == nil })
-	if fr := newTryDraw(r.uiOf(), r.uiOf().sessions.get(a.session.Session)).frame(); fr != nil {
-		t.Error("A still has frames of its own with its show put away")
-	}
-	if n := r.uiOf().tries.drawn(); n != 0 {
-		t.Errorf("%d screens' own frames still drawn", n)
-	}
-}
-
-// sessionDraft is the screen's showDraft.
-func (sc *screen) sessionDraft() *showDraft {
-	return sc.r.uiOf().sessions.get(sc.session.Session).draftOf()
 }
 
 // Done means, 2: a saved show is registered at once, with no restart, and
@@ -187,10 +252,10 @@ func TestASavedShowIsRegisteredSurvivesARestartAndCanBePutOn(t *testing.T) {
 		}
 	}
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Blue porch"})).must(t)
-	cue := sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#0000ff"}})).must(t)
-	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).refused(t, "bad_request") // a new show needs a name
-	id := sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Blue porch"}).must(t).Look
+	sc.newShowCalled("Blue porch")
+	cue := sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#0000ff"}})).must(t)
+	sc.do("show.save", "", sc.saving(newShow, "")).refused(t, "bad_request") // a new show needs a name
+	id := sc.do("show.save", "", sc.saving(newShow, "Blue porch")).must(t).Look
 	if def, ok := r.a.Effects.Get(id); !ok || def.Version == "" {
 		t.Fatalf("%q isn't registered once saved", id)
 	}
@@ -202,9 +267,12 @@ func TestASavedShowIsRegisteredSurvivesARestartAndCanBePutOn(t *testing.T) {
 	sc.do("show.put_on", "", map[string]any{"show": id, "expect": lib.Version}).must(t)
 	porch("put on", blue)
 
-	// Saved again, red: what is on stays blue.
-	sc.do("show.cue.change", "", sc.on(map[string]any{"cue": cue.Item, "settings": map[string]any{"color": "#ff0000"}})).must(t)
-	if again := sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t); len(again.Kept) != 1 {
+	// Changed red: put on is refused while the change isn't kept; saved
+	// again, what is on stays blue. The draft went with the save to the
+	// new id, and kept its cue's key.
+	sc.do("show.cue.change", "", sc.of(id, map[string]any{"cue": cue.Item, "settings": map[string]any{"color": "#ff0000"}})).must(t)
+	sc.do("show.put_on", "", map[string]any{"show": id, "expect": lib.Version}).refused(t, "unsaved")
+	if again := sc.do("show.save", "", sc.saving(id, "")).must(t); len(again.Kept) != 1 {
 		t.Errorf("saving said nothing of the show that is on: %+v", again)
 	}
 	porch("saved again", blue)
@@ -258,18 +326,19 @@ func TestEveryShowCommandLeavesTheHouseAlone(t *testing.T) {
 	r := newRig(t, rigOptions{fakes: true})
 	r.push("porch", "#ff0000")
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Two"})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#00ff00"}})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "chase", "at": 2.0, "for": 4.0})).must(t)
-	sc.do("show.act.add", "", sc.on(map[string]any{"name": "One", "at": 0.0})).must(t)
+	sc.newShowCalled("Two")
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid", "place": "porch", "settings": map[string]any{"color": "#00ff00"}})).must(t)
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "chase", "at": 2.0, "for": 4.0})).must(t)
+	sc.do("show.act.add", "", sc.of(newShow, map[string]any{"name": "One", "at": 0.0})).must(t)
+	show := newShow
 	cueKey := func() string {
-		if st := sc.draftNow(); st != nil && len(st.cues) > 0 {
+		if st := sc.draft(show); st != nil && len(st.cues) > 0 {
 			return st.cues[0]
 		}
 		return "c999"
 	}
 	actKey := func() string {
-		if st := sc.draftNow(); st != nil && len(st.acts) > 0 {
+		if st := sc.draft(show); st != nil && len(st.acts) > 0 {
 			return st.acts[0]
 		}
 		return "a999"
@@ -279,31 +348,32 @@ func TestEveryShowCommandLeavesTheHouseAlone(t *testing.T) {
 		fields func() map[string]any
 	}{
 		{"show.set", func() map[string]any {
-			return map[string]any{"loop": true, "hold": false, "speed": 0.5, "length": 30.0}
+			return sc.of(show, map[string]any{"loop": true, "hold": false, "speed": 0.5, "length": 30.0})
 		}},
-		{"show.cue.add", func() map[string]any { return map[string]any{"pattern": "sparkle", "at": 1.0, "for": 3.0} }},
+		{"show.cue.add", func() map[string]any { return sc.of(show, map[string]any{"pattern": "sparkle", "at": 1.0, "for": 3.0}) }},
 		{"show.cue.change", func() map[string]any {
-			return map[string]any{"cue": cueKey(), "at": 1.5, "fade_out": 0.5, "opacity": 0.5, "blend": "add"}
+			return sc.of(show, map[string]any{"cue": cueKey(), "at": 1.5, "fade_out": 0.5, "opacity": 0.5, "blend": "add"})
 		}},
-		{"show.cue.move", func() map[string]any { return map[string]any{"cue": cueKey()} }},
-		{"show.act.add", func() map[string]any { return map[string]any{"name": "Later", "at": 3.0} }},
-		{"show.act.change", func() map[string]any { return map[string]any{"act": actKey(), "name": "Renamed"} }},
-		{"show.act.remove", func() map[string]any { return map[string]any{"act": actKey()} }},
-		{"show.cue.remove", func() map[string]any { return map[string]any{"cue": cueKey()} }},
-		{"show.undo", func() map[string]any { return map[string]any{"expect": sc.expect()} }},
-		{"rehearse", func() map[string]any { return map[string]any{"play": true, "at": 2.0, "loop": true, "speed": 4.0} }},
-		{"rehearse", func() map[string]any { return map[string]any{"step": 1} }},
-		{"show.save", func() map[string]any { return map[string]any{"expect": sc.expect(), "name": "Kept"} }},
-		{"show.open", func() map[string]any { return map[string]any{"show": "evening"} }},
-		{"show.set", func() map[string]any { return map[string]any{"speed": 1.5} }},
-		{"show.save", func() map[string]any { return map[string]any{"expect": sc.expect()} }}, // evening changed here
+		{"show.cue.move", func() map[string]any { return sc.of(show, map[string]any{"cue": cueKey()}) }},
+		{"show.act.add", func() map[string]any { return sc.of(show, map[string]any{"name": "Later", "at": 3.0}) }},
+		{"show.act.change", func() map[string]any { return sc.of(show, map[string]any{"act": actKey(), "name": "Renamed"}) }},
+		{"show.act.remove", func() map[string]any { return sc.of(show, map[string]any{"act": actKey()}) }},
+		{"show.cue.remove", func() map[string]any { return sc.of(show, map[string]any{"cue": cueKey()}) }},
+		{"show.undo", func() map[string]any { return map[string]any{"expect": sc.undoShown()} }},
+		{"rehearse", func() map[string]any {
+			return map[string]any{"show": show, "play": true, "at": 2.0, "loop": true, "speed": 4.0}
+		}},
+		{"rehearse", func() map[string]any { return map[string]any{"show": show, "step": 1} }},
+		{"show.save", func() map[string]any { show = "kept"; return sc.saving(newShow, "Kept") }},
+		{"show.set", func() map[string]any { show = "evening"; return sc.of(show, map[string]any{"speed": 1.5}) }},
+		{"show.save", func() map[string]any { return sc.saving(show, "") }}, // evening changed here
+		{"show.discard", func() map[string]any { return map[string]any{"show": show, "expect": sc.shownOf(show)} }},
 		{"show.restore", func() map[string]any { return map[string]any{"show": "evening"} }},
 		{"show.delete", func() map[string]any { return map[string]any{"show": "kept"} }},
-		{"show.close", func() map[string]any { return nil }},
 	}
 	for _, c := range commands {
 		version, dimmers := r.a.Stack.Version(), r.a.LevelsVersion()
-		sc.do(c.name, "", sc.pressed(c.name, c.fields())).must(t)
+		sc.do(c.name, "", c.fields()).must(t)
 		if v, d := r.a.Stack.Version(), r.a.LevelsVersion(); v != version || d != dimmers {
 			t.Errorf("%s: the house moved (stack %d→%d, dimmers %d→%d)", c.name, version, v, dimmers, d)
 		}
@@ -351,9 +421,9 @@ type part struct {
 func TestTheDraftsCommandsEachPath(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Paths"})).must(t)
+	sc.newShowCalled("Paths")
 	state := func() (cues, acts []part) {
-		st := sc.draftNow()
+		st := sc.draft(newShow)
 		for i, c := range st.spec.Cues {
 			cues = append(cues, part{st.cues[i], c.Name, secs(c.At)})
 		}
@@ -371,16 +441,19 @@ func TestTheDraftsCommandsEachPath(t *testing.T) {
 	}
 	refused := func(name, code string, fields map[string]any) {
 		t.Helper()
-		before := sc.expect()
-		sc.do(name, "", sc.pressed(name, fields)).refused(t, code)
-		if sc.expect() != before {
+		before := sc.shownOf(newShow)
+		if name != "show.undo" {
+			fields = sc.of(newShow, fields)
+		}
+		sc.do(name, "", fields).refused(t, code)
+		if sc.shownOf(newShow) != before {
 			t.Fatalf("%s refused (%s) and the draft moved", name, code)
 		}
 	}
 	add := func(fields map[string]any) string {
 		t.Helper()
 		fields["pattern"] = "solid"
-		return sc.do("show.cue.add", "", sc.on(fields)).must(t).Item
+		return sc.do("show.cue.add", "", sc.of(newShow, fields)).must(t).Item
 	}
 	glow := add(map[string]any{"name": "glow", "at": 1.0})
 	tide := add(map[string]any{"name": "tide", "at": 2.0})
@@ -389,38 +462,38 @@ func TestTheDraftsCommandsEachPath(t *testing.T) {
 	refused("show.cue.add", "name_taken", map[string]any{"pattern": "solid", "name": "glow"})
 	refused("show.cue.add", "not_found", map[string]any{"pattern": "solid", "before": "c0"})
 
-	sc.do("show.cue.change", "", sc.on(map[string]any{"cue": glow, "name": "comet", "at": 5.0})).must(t)
+	sc.do("show.cue.change", "", sc.of(newShow, map[string]any{"cue": glow, "name": "comet", "at": 5.0})).must(t)
 	expect("glow renamed and retimed", []part{{wash, "wash", 3}, {glow, "comet", 5}, {tide, "tide", 2}}, nil)
 	refused("show.cue.change", "name_taken", map[string]any{"cue": tide, "name": "comet"})
 	refused("show.cue.change", "not_found", map[string]any{"cue": "c0", "at": 1.0})
 
-	sc.do("show.cue.move", "", sc.on(map[string]any{"cue": tide, "before": wash})).must(t)
+	sc.do("show.cue.move", "", sc.of(newShow, map[string]any{"cue": tide, "before": wash})).must(t)
 	expect("tide moved to the bottom", []part{{tide, "tide", 2}, {wash, "wash", 3}, {glow, "comet", 5}}, nil)
-	sc.do("show.cue.move", "", sc.on(map[string]any{"cue": tide})).must(t)
+	sc.do("show.cue.move", "", sc.of(newShow, map[string]any{"cue": tide})).must(t)
 	expect("tide moved to the top", []part{{wash, "wash", 3}, {glow, "comet", 5}, {tide, "tide", 2}}, nil)
-	if a := sc.do("show.cue.move", "", sc.on(map[string]any{"cue": tide, "before": tide})).must(t); !a.Skipped {
+	if a := sc.do("show.cue.move", "", sc.of(newShow, map[string]any{"cue": tide, "before": tide})).must(t); !a.Skipped {
 		t.Error("a move onto itself changed something")
 	}
 
-	sc.do("show.cue.remove", "", sc.on(map[string]any{"cue": glow})).must(t)
+	sc.do("show.cue.remove", "", sc.of(newShow, map[string]any{"cue": glow})).must(t)
 	expect("comet taken out", []part{{wash, "wash", 3}, {tide, "tide", 2}}, nil)
-	sc.do("show.undo", "", map[string]any{"expect": sc.expect()}).must(t)
+	sc.do("show.undo", "", map[string]any{"expect": sc.undoShown()}).must(t)
 	expect("the take-out undone", []part{{wash, "wash", 3}, {glow, "comet", 5}, {tide, "tide", 2}}, nil)
-	refused("show.undo", "changed", map[string]any{"expect": "s0"})
+	refused("show.undo", "changed", map[string]any{"expect": "e0"})
 
-	late := sc.do("show.act.add", "", sc.on(map[string]any{"name": "Late", "at": 8.0})).must(t).Item
-	early := sc.do("show.act.add", "", sc.on(map[string]any{"name": "Early", "at": 0.0})).must(t).Item
+	late := sc.do("show.act.add", "", sc.of(newShow, map[string]any{"name": "Late", "at": 8.0})).must(t).Item
+	early := sc.do("show.act.add", "", sc.of(newShow, map[string]any{"name": "Early", "at": 0.0})).must(t).Item
 	cues := []part{{wash, "wash", 3}, {glow, "comet", 5}, {tide, "tide", 2}}
 	expect("two acts, in order of their start", cues, []part{{early, "Early", 0}, {late, "Late", 8}})
 	refused("show.act.add", "name_taken", map[string]any{"name": "Late", "at": 1.0})
-	sc.do("show.act.change", "", sc.on(map[string]any{"act": late, "name": "Finale", "at": 6.0})).must(t)
+	sc.do("show.act.change", "", sc.of(newShow, map[string]any{"act": late, "name": "Finale", "at": 6.0})).must(t)
 	expect("an act renamed and moved", cues, []part{{early, "Early", 0}, {late, "Finale", 6}})
-	sc.do("show.act.remove", "", sc.on(map[string]any{"act": early})).must(t)
+	sc.do("show.act.remove", "", sc.of(newShow, map[string]any{"act": early})).must(t)
 	expect("an act taken out", cues, []part{{late, "Finale", 6}})
 	refused("show.act.remove", "not_found", map[string]any{"act": early})
 
-	sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
-	if st := sc.draftNow(); st.spec.Speed == nil || *st.spec.Speed != 2 {
+	sc.do("show.set", "", sc.of(newShow, map[string]any{"speed": 2.0})).must(t)
+	if st := sc.draft(newShow); st.spec.Speed == nil || *st.spec.Speed != 2 {
 		t.Errorf("the show's speed: %v", st.spec.Speed)
 	}
 }
@@ -431,20 +504,16 @@ func TestTheDraftsCommandsEachPath(t *testing.T) {
 // clock.Slack before the changes and forward past them again, draws the
 // same frame at the same moment of the show each time; and a moment
 // before the changes draws the same each time it is visited. Drawn as the
-// screen's own frames are (tryDraw), on a paused clock.
+// screen's rehearsal feed is (tryDraw), on a paused clock.
 func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Turns"})).must(t)
-	cue := sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "chase", "place": "porch",
+	cue := sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "chase", "place": "porch",
 		"settings": map[string]any{"speed": "2 m/s", "spacing": "3 m", "tail": "1 m"}})).must(t)
-	u := r.uiOf()
-	s := u.sessions.get(sc.session.Session)
 	draw := func(at float64) []byte {
 		t.Helper()
-		sc.do("rehearse", "", sc.on(map[string]any{"at": at})).must(t)
-		d := newTryDraw(u, s)
-		fr := d.frame()
+		sc.do("rehearse", "", map[string]any{"show": newShow, "at": at}).must(t)
+		fr := sc.ownFrame(newShow)
 		if fr == nil || !fr.Paused || !fr.Preview {
 			t.Fatalf("at %v: no paused frame of its own: %+v", at, fr)
 		}
@@ -452,7 +521,7 @@ func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 	}
 	speed := func(v string) {
 		t.Helper()
-		sc.do("show.cue.change", "", sc.on(map[string]any{"cue": cue.Item, "settings": map[string]any{"speed": v}})).must(t)
+		sc.do("show.cue.change", "", sc.of(newShow, map[string]any{"cue": cue.Item, "settings": map[string]any{"speed": v}})).must(t)
 	}
 	early := draw(1)
 	// A change of speed keeps the pattern where it is at the moment it is
@@ -465,7 +534,7 @@ func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 	}
 	draw(10)
 	speed("-2 m/s") // a turn at 10 s
-	sc.do("rehearse", "", sc.on(map[string]any{"at": 10.3})).must(t)
+	sc.do("rehearse", "", map[string]any{"show": newShow, "at": 10.3}).must(t)
 	speed("-3 m/s") // and another change 0.3 s after it
 	after := draw(10.6)
 	if bytes.Equal(after, early) {
@@ -478,7 +547,7 @@ func TestARehearsalSeeksAcrossASpeedChange(t *testing.T) {
 	if b2 := draw(10 - 2*clock.Slack); !bytes.Equal(b2, back) {
 		t.Error("a moment before the changes draws differently each time")
 	}
-	if st := sc.draftNow(); len(st.layer.Phase) == 0 {
+	if l, _, _, _ := r.uiOf().built(sc.sess(), sc.slot()); len(l.Phase) == 0 {
 		t.Error("the changes of speed weren't anchored")
 	}
 }
@@ -497,16 +566,17 @@ func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
 		do      func(r *rig, a, b *screen)
 	}
 	saveAs := func(sc *screen, show, color string) {
-		sc.do("show.open", "", sc.replacing(map[string]any{"show": show})).must(t)
-		st := sc.draftNow()
-		sc.do("show.cue.change", "", sc.on(map[string]any{"cue": st.cues[0], "settings": map[string]any{"color": color}})).must(t)
-		sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+		sc.do("show.cue.change", "", sc.of(show, map[string]any{"cue": sc.cueOf(show, 0), "settings": map[string]any{"color": color}})).must(t)
+		sc.do("show.save", "", sc.saving(show, "")).must(t)
 	}
 	ops := []op{
 		{"nobody else", false, func(*rig, *screen, *screen) {}},
 		{"B saves Y", false, func(r *rig, a, b *screen) { saveAs(b, "y", "#00ff00") }},
 		{"B saves X", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#00ff00") }},
-		{"B saves X as it was", true, func(r *rig, a, b *screen) { saveAs(b, "x", "#0000ff") }},
+		{"B saves X twice, back as it was", true, func(r *rig, a, b *screen) {
+			saveAs(b, "x", "#00ff00")
+			saveAs(b, "x", "#0000ff")
+		}},
 		{"a reload that changes nothing", true, func(r *rig, a, b *screen) {
 			if _, err := r.a.Reload(); err != nil {
 				t.Fatal(err)
@@ -515,21 +585,16 @@ func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
 	}
 	for _, o := range ops {
 		touched := o.touches
-		seq := []op{o}
 		t.Run(o.name, func(t *testing.T) {
 			r := newRig(t, rigOptions{})
 			a, b := r.screen("A"), r.screen("B")
 			for _, id := range []string{"x", "y"} {
-				a.do("show.open", "", a.replacing(map[string]any{"name": id})).must(t)
-				a.do("show.cue.add", "", a.on(map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}})).must(t)
-				a.do("show.save", "", map[string]any{"expect": a.expect(), "name": id}).must(t)
+				a.do("show.cue.add", "", a.of(newShow, map[string]any{"pattern": "solid", "settings": map[string]any{"color": "#ff0000"}})).must(t)
+				a.do("show.save", "", a.saving(newShow, id)).must(t)
 			}
 			// A's step: X saved blue. Then the others; then A undoes it.
-			b.do("show.open", "", b.replacing(map[string]any{"show": "x"})).must(t)
 			saveAs(a, "x", "#0000ff")
-			for _, o := range seq {
-				o.do(r, a, b)
-			}
+			o.do(r, a, b)
 			ans := a.do("undo", "", nil)
 			if touched {
 				ans.refused(t, "needs_confirm")
@@ -548,11 +613,12 @@ func TestShowUndoAsksIffSomeoneElseChangedTheShow(t *testing.T) {
 // A show command held up past its deadline at the last moment before its
 // change is refused as stale and changes nothing, one case for each way a
 // show command changes something: a draft's change (every draft command
-// stages its draft with House.Also, at the house transaction's commit),
-// the rehearsal's clock (staged the same way), a put-on (the house
-// transaction's own commit), a write of shows.saved.yaml (save, restore
-// and delete all write through setShow, at the replace before the
-// rename), and an undo's write (showUndoStep, likewise).
+// stages the editing with House.Also, at the house transaction's commit),
+// the rehearsal's clock (staged the same way), a discard (likewise), a
+// put-on (the house transaction's own commit), a write of
+// shows.saved.yaml (save, restore and delete all write through setShow,
+// at the replace before the rename), and an undo's write (showUndoStep,
+// likewise).
 func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 	type late struct {
 		name   string
@@ -560,12 +626,15 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 		fields func(sc *screen) map[string]any
 	}
 	cases := []late{
-		{"show.cue.add", false, func(*screen) map[string]any { return map[string]any{"pattern": "solid"} }},
-		{"rehearse", false, func(*screen) map[string]any { return map[string]any{"play": true, "at": 3.0} }},
-		{"show.put_on", false, func(sc *screen) map[string]any {
-			return map[string]any{"show": "evening", "expect": sc.libraryShow("evening").Version}
+		{"show.cue.add", false, func(sc *screen) map[string]any { return sc.of("evening", map[string]any{"pattern": "solid"}) }},
+		{"rehearse", false, func(*screen) map[string]any { return map[string]any{"show": "evening", "play": true, "at": 3.0} }},
+		{"show.discard", false, func(sc *screen) map[string]any {
+			return map[string]any{"show": "evening", "expect": sc.shownOf("evening")}
 		}},
-		{"show.save", true, func(sc *screen) map[string]any { return map[string]any{"expect": sc.expect()} }},
+		{"show.put_on", false, func(sc *screen) map[string]any {
+			return map[string]any{"show": "kept", "expect": sc.libraryShow("kept").Version}
+		}},
+		{"show.save", true, func(sc *screen) map[string]any { return sc.saving("evening", "") }},
 		{"undo", true, func(*screen) map[string]any { return nil }}, // of the save of evening
 	}
 	for _, c := range cases {
@@ -573,21 +642,20 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 			r := newRig(t, rigOptions{})
 			sc := r.screen("")
 			u := r.uiOf()
-			// A show made here (kept), evening changed here, and evening open
-			// with a change of its own: every command has something to do.
-			sc.do("show.open", "", sc.replacing(map[string]any{"name": "Kept"})).must(t)
-			sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid"})).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Kept"}).must(t)
-			sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(t)
-			sc.do("show.set", "", sc.on(map[string]any{"speed": 1.5})).must(t)
-			sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
-			sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
-			sc.do("show.act.add", "", sc.on(map[string]any{"name": "First", "at": 0.0})).must(t)
-			fields := sc.pressed(c.name, c.fields(sc))
-			clockWas := sc.sessionDraft().clock.Now()
-			loopWas := sc.sessionDraft().loop.Load()
+			// A show made here (kept), evening changed here, and evening
+			// with a change of its own not kept: every command has
+			// something to do.
+			sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid"})).must(t)
+			sc.do("show.save", "", sc.saving(newShow, "Kept")).must(t)
+			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 1.5})).must(t)
+			sc.do("show.save", "", sc.saving("evening", "")).must(t)
+			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t)
+			sc.do("show.act.add", "", sc.of("evening", map[string]any{"name": "First", "at": 0.0})).must(t)
+			sc.do("rehearse", "", map[string]any{"show": "evening", "at": 1.0}).must(t)
+			fields := c.fields(sc)
+			clockWas, loopWas := sc.slot().clock.Now(), sc.slot().loop.Load()
 			path := filepath.Join(r.data, config.SavedShowsFileName)
-			draft, file, version := sc.expect(), readOr(path), r.a.Stack.Version()
+			editing, file, version := sc.sess().editingOf(), readOr(path), r.a.Stack.Version()
 			registered := map[string]string{}
 			for _, d := range r.a.Effects.All() {
 				registered[d.ID] = d.Version
@@ -606,10 +674,10 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 			storage.Replacing.Store(nil)
 			a.refused(t, "stale")
 			u.clock.skew.Store(0)
-			if sc.expect() != draft {
-				t.Error("the draft changed")
+			if sc.sess().editingOf() != editing {
+				t.Error("the drafts changed")
 			}
-			if d := sc.sessionDraft(); d.clock.Now() != clockWas || d.loop.Load() != loopWas {
+			if sl := sc.slot(); sl.clock.Now() != clockWas || sl.loop.Load() != loopWas {
 				t.Error("the rehearsal's clock changed")
 			}
 			if !bytes.Equal(readOr(path), file) {
@@ -635,9 +703,8 @@ func TestEveryShowCommandIsRefusedWhenLate(t *testing.T) {
 func TestTheLibrarysRulesForShows(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(t)
-	sc.do("show.set", "", sc.on(map[string]any{"loop": true})).must(t)
-	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t)
+	sc.do("show.set", "", sc.of("evening", map[string]any{"loop": true})).must(t)
+	sc.do("show.save", "", sc.saving("evening", "")).must(t)
 	sc.libraryShowWhere("evening", func(s LibraryShow) bool { return s.Shadows && s.Source == "config" && s.Loop })
 	sc.do("show.delete", "", map[string]any{"show": "evening"}).refused(t, "config_show")
 	sc.do("show.restore", "", map[string]any{"show": "evening"}).must(t)
@@ -652,29 +719,30 @@ func TestTheLibrarysRulesForShows(t *testing.T) {
 	}
 
 	// A show made here, inside another made here.
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Inner"})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": "solid"})).must(t)
-	inner := sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Inner"}).must(t).Look
-	sc.do("show.open", "", sc.replacing(map[string]any{"name": "Outer"})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": inner, "for": 5.0})).must(t)
-	outer := sc.do("show.save", "", map[string]any{"expect": sc.expect(), "name": "Outer"}).must(t).Look
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": "solid"})).must(t)
+	inner := sc.do("show.save", "", sc.saving(newShow, "Inner")).must(t).Look
+	sc.do("show.cue.add", "", sc.of(newShow, map[string]any{"pattern": inner, "for": 5.0})).must(t)
+	outer := sc.do("show.save", "", sc.saving(newShow, "Outer")).must(t).Look
 	sc.libraryShowWhere(inner, func(s LibraryShow) bool { return slices.Contains(s.In, outer) })
 	sc.libraryShowWhere(outer, func(s LibraryShow) bool { return slices.Contains(s.Contains, inner) })
 	sc.do("show.delete", "", map[string]any{"show": inner}).refused(t, "bad_request")
-	// Inner, opened, can't take Outer (which contains it) or itself.
-	sc.do("show.open", "", sc.replacing(map[string]any{"show": inner})).must(t)
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": outer})).refused(t, "contains")
-	sc.do("show.cue.add", "", sc.on(map[string]any{"pattern": inner})).refused(t, "contains")
+	// Inner can't take Outer (which contains it) or itself.
+	sc.do("show.cue.add", "", sc.of(inner, map[string]any{"pattern": outer})).refused(t, "contains")
+	sc.do("show.cue.add", "", sc.of(inner, map[string]any{"pattern": inner})).refused(t, "contains")
 	// Outer can be deleted, then Inner.
 	sc.do("show.delete", "", map[string]any{"show": outer}).must(t)
 	sc.do("show.delete", "", map[string]any{"show": inner}).must(t)
 	if _, ok := r.a.Effects.Get(inner); ok {
 		t.Error("a deleted show is still a pattern")
 	}
-	// The draft that was opened from Inner says its show is gone.
-	m := sc.mineAt(0, "the show gone", func(m *Mine) bool { return m.Show != nil && m.Show.Gone })
-	if !m.Show.Changed {
-		t.Error("a draft whose show is gone isn't said to be changed")
+	// The draft that was saved as Inner says its show is gone.
+	m := sc.mineAt(0, "the show gone", func(m *Mine) bool {
+		return m.Editing != nil && slices.ContainsFunc(m.Editing.Shows, func(v ShowView) bool { return v.Show == inner && v.Gone })
+	})
+	for _, v := range m.Editing.Shows {
+		if v.Show == inner && !v.Changed {
+			t.Error("a draft whose show is gone isn't said to be changed")
+		}
 	}
 }
 
@@ -683,11 +751,11 @@ func TestTheLibrarysRulesForShows(t *testing.T) {
 // of it the one before; with no acts, by the cues' starts; a step of any
 // size goes no further than the marks there are.
 func TestStepByAct(t *testing.T) {
-	acts := &draftState{spec: config.Show{Acts: []config.ShowAct{{Name: "a", At: "0 s"}, {Name: "b", At: "12 s"}, {Name: "c", At: "24 s"}}}}
-	cues := &draftState{spec: config.Show{Cues: []config.ShowCue{{Effect: "solid", At: "5 s"}, {Effect: "solid", At: "9 s"}}}}
+	acts := config.Show{Acts: []config.ShowAct{{Name: "a", At: "0 s"}, {Name: "b", At: "12 s"}, {Name: "c", At: "24 s"}}}
+	cues := config.Show{Cues: []config.ShowCue{{Effect: "solid", At: "5 s"}, {Effect: "solid", At: "9 s"}}}
 	for _, c := range []struct {
 		name    string
-		st      *draftState
+		spec    config.Show
 		t, want float64
 		n       int
 	}{
@@ -701,7 +769,7 @@ func TestStepByAct(t *testing.T) {
 		{"a huge step back: 0", acts, 30, 0, -(1 << 50)},
 		{"a huge step forward: the end", acts, 0, 36, 1 << 50},
 	} {
-		if got := stepTo(c.st, c.t, 36, c.n); got != c.want {
+		if got := stepTo(c.spec, c.t, 36, c.n); got != c.want {
 			t.Errorf("%s: %v steps from %v went to %v, want %v", c.name, c.n, c.t, got, c.want)
 		}
 	}
@@ -712,42 +780,4 @@ func (c *client) count() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.frames)
-}
-
-// on is fields with the draft this screen shows named (draft), as a
-// press on the screen carries it.
-func (sc *screen) on(fields map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range fields {
-		out[k] = v
-	}
-	if st := sc.draftNow(); st != nil {
-		out["draft"] = st.life
-	}
-	return out
-}
-
-// replacing is show.open's fields naming the draft the screen shows open
-// (replace), as a press on the screen carries it.
-func (sc *screen) replacing(fields map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range fields {
-		out[k] = v
-	}
-	if st := sc.draftNow(); st != nil {
-		out["replace"] = st.life
-	}
-	return out
-}
-
-// pressed is a command's fields as a press on the screen carries them:
-// show.open names the draft it replaces, a command on a draft names it.
-func (sc *screen) pressed(name string, fields map[string]any) map[string]any {
-	switch {
-	case name == "show.open":
-		return sc.replacing(fields)
-	case name == "rehearse" || strings.HasPrefix(name, "show.cue.") || strings.HasPrefix(name, "show.act.") || name == "show.set" || name == "show.close":
-		return sc.on(fields)
-	}
-	return fields
 }

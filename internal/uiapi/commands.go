@@ -115,8 +115,6 @@ func init() {
 		"travel.restore":      {args: func() any { return &TravelID{} }, run: travelRestore, kept: true, places: true},
 		"travel.duplicate":    {args: func() any { return &TravelDuplicate{} }, run: travelDuplicate, kept: true, places: true},
 		"travel.move":         {args: func() any { return &TravelMove{} }, run: travelMove, kept: true, places: true},
-		"show.open":           {args: func() any { return &ShowOpen{} }, run: showOpen, screen: true},
-		"show.close":          {args: func() any { return &ShowClose{} }, run: showClose, screen: true},
 		"show.set":            {args: func() any { return &ShowSet{} }, run: showSet, screen: true},
 		"show.cue.add":        {args: func() any { return &ShowCueAdd{} }, run: showCueAdd, screen: true},
 		"show.cue.change":     {args: func() any { return &ShowCueChange{} }, run: showCueChange, screen: true},
@@ -125,7 +123,8 @@ func init() {
 		"show.act.add":        {args: func() any { return &ShowActAdd{} }, run: showActAdd, screen: true},
 		"show.act.change":     {args: func() any { return &ShowActChange{} }, run: showActChange, screen: true},
 		"show.act.remove":     {args: func() any { return &ShowPart{} }, run: showPartRemove, screen: true},
-		"show.undo":           {args: func() any { return &ShowExpect{} }, run: showUndo, screen: true},
+		"show.undo":           {args: func() any { return &ShowUndo{} }, run: showUndo, screen: true},
+		"show.discard":        {args: func() any { return &ShowDiscard{} }, run: showDiscard, screen: true},
 		"show.save":           {args: func() any { return &ShowSave{} }, run: showSave, screen: true, kept: true},
 		"show.restore":        {args: func() any { return &ShowID{} }, run: showRestore, kept: true},
 		"show.delete":         {args: func() any { return &ShowID{} }, run: showDelete, kept: true},
@@ -208,6 +207,9 @@ type run struct {
 	// calChanged is a calibration command's own report that it changed
 	// the session (calibrate.State.Changed).
 	calChanged bool
+	// renamed is a cue a show command renames (its show, old and new
+	// names), for the anchors of the session's rehearsal (show.go).
+	renamed *[3]string
 	// check, if set, is checked at the commit with the deadline, the
 	// house's locks held: a run of a timed look refuses there if the
 	// schedule changed under it (schedule.go).
@@ -815,6 +817,13 @@ type hooks struct {
 	// is published; published, after, whether it was.
 	drawn     atomic.Pointer[func()]
 	published atomic.Pointer[func(ok bool)]
+	// reviewSnapshot is told, in a rehearsal's reader, between its load
+	// of the slot's state and its reading of what it builds from (WP19b
+	// review 2, M2).
+	reviewSnapshot atomic.Pointer[func()]
+	// building is told when a reader of a rehearsal (a drawer, a topic)
+	// is building its layer again, before it has its result.
+	building atomic.Pointer[func()]
 	// putBackByPosition brings back R14: each look put back by its
 	// position at the take-off, not by its key.
 	putBackByPosition atomic.Bool
