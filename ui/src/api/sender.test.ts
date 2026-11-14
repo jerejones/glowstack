@@ -389,7 +389,7 @@ test('a system cancel reaches the sender before any answer can run: the waiting 
     const adapter: Adapter<null, null> = { down: () => [null, []], on: (st, e) => [st, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []] };
     const fire = (type: string, x = 0) => doc.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', buttons: 1, clientX: x, clientY: 0 }));
     fire('pointerdown');
-    assert.ok(presses.claim(1, {}, true, { adapter, ctx: null, settings: [setting] }));
+    assert.ok(presses.claim(1, {}, () => true, { adapter, ctx: null, settings: [setting] }));
     fire('pointermove', 20); // in flight
     q.advance(40);
     fire('pointermove', 80); // waits behind it
@@ -434,7 +434,7 @@ test('a held stepper: a tick waiting behind the one in flight is sent after the 
   const presses = createPresses({ doc, win, clock });
   const token = {};
   doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 }));
-  assert.ok(presses.claim(1, token, true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }));
+  assert.ok(presses.claim(1, token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }));
   // Each tick is a whole value, handed to the sender as an end (Bands' rows: onChange(b, true)).
   const m = createPressRepeat<number>(() => q.s.set({ width: ++width }, true), () => 1, {
     setTimeout: (fn, ms) => presses.timer(token, fn, ms),

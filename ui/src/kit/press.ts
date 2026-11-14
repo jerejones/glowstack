@@ -133,6 +133,8 @@ interface Press {
   last: Point;
   over: boolean;
   claim: Claim | null;
+  /** The guard's permit for this press on its claimant, asked whenever the press acts (a render that makes the claimant inert voids it). */
+  permitted: () => boolean;
   timers: Set<unknown>;
   /** The element the owner captured the pointer on, once it has (its loss, while the press lives, abandons it). */
   captured: EventTarget | null;
@@ -150,7 +152,7 @@ export interface Presses {
    * claim: the control (token) takes the press of pointerId for spec, if it may (permitted: the guard's
    * permit for this pointer on this control). dom: the pointerdown event, for an adapter's prevent.
    */
-  claim<S, C>(pointerId: number, token: object, permitted: boolean, spec: ClaimSpec<S, C>, dom?: { preventDefault(): void }): boolean;
+  claim<S, C>(pointerId: number, token: object, permitted: () => boolean, spec: ClaimSpec<S, C>, dom?: { preventDefault(): void }): boolean;
   /** A touchmove on the control's element (it has no pointer id): delivered to the control's live press. */
   touchmove(token: object): void;
   /** The control went inert, or away: its press ends, abandoned. */
@@ -187,7 +189,9 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     c.spec.ended?.(how);
   };
 
-  const live = (p: Press, gen: number) => !p.over && p.gen === gen;
+  // Live: not over, the same press, and its permit still holds. The one test of everything a press does:
+  // delivery, each effect, its timers, and (through its settings' Leases) the sender's firing of its steps.
+  const live = (p: Press, gen: number) => !p.over && p.gen === gen && p.permitted();
 
   const apply = (p: Press, effects: readonly Effect[], dom?: { preventDefault(): void }) => {
     const gen = p.gen;
@@ -227,6 +231,8 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
   const deliver = (p: Press, e: PressEvent, dom?: { preventDefault(): void }) => {
     const c = p.claim;
     if (!c || p.over) return;
+    // Its permit void (the claimant went inert in a render React has not committed yet): it ends here.
+    if (!p.permitted()) return finish(p, 'abandon');
     const [state, effects] = c.adapter.on(c.state, e, c.ctx);
     c.state = state;
     apply(p, effects, dom);
@@ -241,7 +247,7 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     if (old) finish(old, 'abandon'); // the same pointer down again: its lift was never seen
     for (const [k, q] of byId) if (q.over) byId.delete(k);
     for (const [k, q] of byToken) if (q.over) byToken.delete(k);
-    const p: Press = { id, gen: ++gens, kind: kindOf(ev.pointerType), button: ev.button ?? 0, down: at(ev), last: at(ev), over: false, claim: null, timers: new Set(), captured: null };
+    const p: Press = { id, gen: ++gens, kind: kindOf(ev.pointerType), button: ev.button ?? 0, down: at(ev), last: at(ev), over: false, claim: null, permitted: () => true, timers: new Set(), captured: null };
     byId.set(id, p);
   };
   const move = (e: Event) => {
@@ -288,20 +294,22 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
   return {
     claim(pointerId, token, permitted, spec, dom) {
       const p = byId.get(pointerId);
-      if (!p || p.over || p.claim || !permitted) return false;
+      if (!p || p.over || p.claim || !permitted()) return false;
       const held = byToken.get(token);
       if (held && !held.over) return false; // a second pointer takes nothing from the first
       const started = spec.adapter.down({ ...p.down, kind: p.kind, button: p.button }, spec.ctx);
       if (!started) return false;
       const bound: Binding<unknown>[] = [];
       for (const s of spec.settings ?? []) {
-        const b = s[FEED].bind(p.gen);
+        const gen = p.gen;
+        const b = s[FEED].bind(gen, () => live(p, gen));
         if (!b) {
           for (const x of bound) x.lapse('release'); // nothing given: ends the bindings and sends nothing
           return false;
         }
         bound.push(b as Binding<unknown>);
       }
+      p.permitted = permitted;
       p.claim = { token, adapter: spec.adapter as Adapter<unknown, unknown>, ctx: spec.ctx, state: started[0], bound, spec: spec as ClaimSpec<unknown, unknown> };
       byToken.set(token, p);
       apply(p, started[1], dom);

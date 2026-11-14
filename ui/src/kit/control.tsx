@@ -25,7 +25,6 @@ import { cx } from '../styles/cx.ts';
 import { createGestures, inert, listenTo, reasonOff, type Seen } from './gestures.ts';
 import { createPresses, type ClaimSpec, type Presses } from './press.ts';
 import { store } from '../api/store.ts';
-import { linkReader } from '../api/connection.ts';
 
 /** A state /kit draws on purpose. */
 export type Demo = 'hover' | 'pressed' | 'focus';
@@ -100,14 +99,10 @@ function listen() {
   listenTo(gestures, { doc: document, win: window }, (t) => t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range'));
   const owner = createPresses({ doc: document, win: window });
   presses = owner;
-  // The link lost ends every press and every value held, at the store's change, before anything is drawn.
-  const link = linkReader(store);
-  let open = link().kind === 'open';
-  store.subscribe(() => {
-    const now = link().kind === 'open';
-    if (open && !now) owner.abandonAll();
-    open = now;
-  });
+  // The link lost ends every press and every value held, at its source: the store's own transition calls
+  // it before it tells any subscriber (store.ts's onLinkDown, one slot, called ahead of the subscribers
+  // whatever subscribed first).
+  store.onLinkDown(() => owner.abandonAll());
 }
 
 /** What a control claims a press with (press.ts's ClaimSpec): the element defaults to the one the pointer went down on. */
@@ -188,16 +183,20 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   const report = useCallback<Report>((fn) => (...a) => {
     if (gestures.judge(gestures.current, seen.current as Seen)) fn?.(...a);
   }, []);
-  // The control's press ends when the control goes inert or away. Seen at commit: a prop that makes it
-  // inert (disabled, busy, a question open) is a render's, and the press ends before the control can be used again.
+  // The control's press ends when the control goes inert or away. A prop that makes it inert (disabled,
+  // busy, a question open) is a render's: the guard voids the press's permit in that render (draw), and the
+  // press asks it before anything it does; this ends the press at commit, tidily.
   useLayoutEffect(() => {
     if (off) presses?.abandonOn(seen.current as Seen);
   }, [off]);
   useLayoutEffect(() => () => presses?.abandonOn(seen.current as Seen), []);
-  const claim = useCallback<Claim>(
-    (e, spec) => !!presses && presses.claim(e.pointerId, seen.current as Seen, gestures.permitted(gestures.current, seen.current as Seen), { ...spec, el: spec.el ?? (e.currentTarget as Element | null) }, e),
-    [],
-  );
+  // The press holds the guard's permit itself (the gesture of this pointerdown, on this control), asked
+  // whenever it acts: a render that makes the control inert voids it there, before React commits.
+  const claim = useCallback<Claim>((e, spec) => {
+    const g = gestures.current;
+    const c = seen.current as Seen;
+    return !!presses && presses.claim(e.pointerId, c, () => gestures.permitted(g, c), { ...spec, el: spec.el ?? (e.currentTarget as Element | null) }, e);
+  }, []);
   const touched = useCallback(() => presses?.touchmove(seen.current as Seen), []);
   const timer = useCallback((fn: () => void, ms: number) => presses?.timer(seen.current as Seen, fn, ms) ?? null, []);
   const take = useCallback((): Report => {

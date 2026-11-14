@@ -65,6 +65,12 @@ export interface Store {
   apply(msg: StateMessage): void;
   setStatus(status: Status): void;
   setSessionLost(lost: boolean): void;
+  /**
+   * onLinkDown: fn is called when the link stops being open (its status leaves 'open'), inside the change,
+   * before any subscriber is told (decision 29: the lost link ends every press at its source). One slot:
+   * the kit's (control.tsx); a second registration replaces it, and nothing can be told before it.
+   */
+  onLinkDown(fn: () => void): void;
 }
 
 export function createStore(): Store {
@@ -73,8 +79,11 @@ export function createStore(): Store {
   };
   const listeners = new Set<() => void>();
   const changeListeners = new Set<(changes: Change[]) => void>();
+  let linkDown: (() => void) | null = null;
   const set = (next: Snapshot) => {
+    const wasOpen = snap.status.kind === 'open';
     snap = next;
+    if (wasOpen && snap.status.kind !== 'open') linkDown?.();
     for (const fn of listeners) fn();
   };
   return {
@@ -108,6 +117,9 @@ export function createStore(): Store {
     },
     setSessionLost(lost) {
       if (lost !== snap.sessionLost) set({ ...snap, sessionLost: lost });
+    },
+    onLinkDown(fn) {
+      linkDown = fn;
     },
   };
 }

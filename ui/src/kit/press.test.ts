@@ -102,7 +102,7 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
     win,
     down(id = 1, x = 0, kind = 'touch', control: object = token) {
       fire('pointerdown', { pointerId: id, pointerType: kind, button: 0, buttons: 1, clientX: x, clientY: 0 });
-      return presses.claim(id, control, true, { adapter, ctx: null, settings: [setting] });
+      return presses.claim(id, control, () => true, { adapter, ctx: null, settings: [setting] });
     },
     /** down with no control claiming it */
     downOnly(id = 1, x = 0, kind = 'touch') {
@@ -113,6 +113,11 @@ function rig(opts: { onSend?: (v: number, phase: unknown) => void } = {}) {
     cancel: (id = 1) => fire('pointercancel', { pointerId: id }),
     blur: () => win.dispatchEvent(new Event('blur')),
     advance: c.advance,
+    /** answerOne: the oldest held answer given, the clock not moved (the pacer's gap still running). */
+    async answerOne() {
+      answers.shift()?.({ kind: 'refused', code: 'busy', text: 'held' } as Outcome);
+      for (let k = 0; k < 4; k++) await Promise.resolve();
+    },
     /** settle: every held answer given, the pacer's clock run out, until nothing more fires. */
     async settle() {
       for (let i = 0; i < 20; i++) {
@@ -266,9 +271,9 @@ test('review 5, S2: the same id down again starts a new press from its own point
   const downs: number[] = [];
   const adapter: Adapter<number, null> = { down: (d) => (downs.push(d.x), [d.x, []]), on: (s) => [s, []] };
   r.downOnly(1, 10);
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, settings: [] }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [] }));
   r.downOnly(1, 300); // its lift never seen
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, settings: [] }), 'the old press is over: the control can claim the new one');
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [] }), 'the old press is over: the control can claim the new one');
   assert.deepEqual(downs, [10, 300], 'the new press starts from where it went down');
 });
 
@@ -281,7 +286,7 @@ test('an ending from inside an effect: the press ends there, and no effect after
   };
   const drawn: unknown[] = [];
   r.downOnly(1, 0);
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, settings: [r.setting], view: (v) => drawn.push(v) }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [r.setting], view: (v) => drawn.push(v) }));
   r.move(1, 5);
   assert.equal(r.setting.active, false);
   assert.deepEqual(drawn, [], 'nothing after the ending is carried out, not even what the control draws');
@@ -314,16 +319,16 @@ test('one live binding: a second control cannot claim a setting a live press fee
   const r = rig();
   assert.ok(r.down(1, 0));
   r.downOnly(2, 0);
-  assert.equal(r.presses.claim(2, {}, true, { adapter: { down: () => [null, []], on: (s) => [s, []] }, ctx: null, settings: [r.setting] }), false);
+  assert.equal(r.presses.claim(2, {}, () => true, { adapter: { down: () => [null, []], on: (s) => [s, []] }, ctx: null, settings: [r.setting] }), false);
 });
 
 test('no permit, or a press already claimed: no claim', () => {
   const r = rig();
   r.downOnly(1, 0);
   const adapter: Adapter<null, null> = { down: () => [null, []], on: (s) => [s, []] };
-  assert.equal(r.presses.claim(1, {}, false, { adapter, ctx: null }), false, 'no permit');
-  assert.ok(r.presses.claim(1, {}, true, { adapter, ctx: null }));
-  assert.equal(r.presses.claim(1, {}, true, { adapter, ctx: null }), false, 'claimed already: the innermost control took it');
+  assert.equal(r.presses.claim(1, {}, () => false, { adapter, ctx: null }), false, 'no permit');
+  assert.ok(r.presses.claim(1, {}, () => true, { adapter, ctx: null }));
+  assert.equal(r.presses.claim(1, {}, () => true, { adapter, ctx: null }), false, 'claimed already: the innermost control took it');
 });
 
 test("a lost capture the owner took ends the press; a capture it did not take, lost, does not", async () => {
@@ -333,7 +338,7 @@ test("a lost capture the owner took ends the press; a capture it did not take, l
   const other = new EventTarget();
   const adapter: Adapter<null, null> = { down: () => [null, [{ do: 'capture' }]], on: (s, e) => [s, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []] };
   r.downOnly(1, 0);
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, settings: [r.setting], el }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, settings: [r.setting], el }));
   r.move(1, 10);
   other.dispatchEvent(new Event('x'));
   r.doc.dispatchEvent(Object.assign(new Event('lostpointercapture'), { pointerId: 1 })); // the document's own target: not the owner's capture
@@ -350,7 +355,7 @@ test("a held press's timer stops when the press ends, whatever ends it", () => {
   const r = rig();
   const ticks: number[] = [] as number[];
   r.downOnly(1, 0);
-  assert.ok(r.presses.claim(1, r.token, true, { adapter: { down: () => [null, []], on: (s) => [s, []] }, ctx: null }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (s) => [s, []] }, ctx: null }));
   assert.ok(r.presses.timer(r.token, () => ticks.push(1), 450) !== null);
   r.blur();
   r.advance(1000);
@@ -386,10 +391,10 @@ test("an up is delivered as inside when it lands on the claimed element or its c
     r.doc.dispatchEvent(ev);
   };
   r.downOnly(1, 0, 'mouse');
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, el }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, el }));
   up(child);
   r.downOnly(1, 0, 'mouse');
-  assert.ok(r.presses.claim(1, r.token, true, { adapter, ctx: null, el }));
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter, ctx: null, el }));
   up(new EventTarget()); // let go off the control (review 5, M3's release outside)
   assert.deepEqual(ups, [true, false]);
 });
@@ -433,7 +438,7 @@ function list() {
     fired,
     sender,
     setServer: (v: { x: number; y: number }) => (server = v),
-    down: (id: number, token: object, s: typeof x) => (fire('pointerdown', id), presses.claim(id, token, true, { adapter, ctx: null, settings: [s] })),
+    down: (id: number, token: object, s: typeof x) => (fire('pointerdown', id), presses.claim(id, token, () => true, { adapter, ctx: null, settings: [s] })),
     move: (id: number, at: number) => fire('pointermove', id, at),
     up: (id: number, at: number) => fire('pointerup', id, at),
     cancel: (id: number) => fire('pointercancel', id),
@@ -517,4 +522,60 @@ test('review 6, M1: a completed change (a key, a typed value) while a gesture ho
   l.cancel(1); // X abandoned: it retires its own steps, never an end
   await l.settle();
   assert.deepEqual(l.fired, [{ x: 2.9, y: 0 }, { x: 0, y: 4 }]);
+});
+
+/** permitRig: one control whose permit the test voids, as a render that makes it inert does (review 6, S3). */
+function permitRig() {
+  const r = rig();
+  let permit = true;
+  r.downOnly(1, 0, 'touch');
+  const adapter: Adapter<null, null> = { down: () => [null, []], on: (s, e) => (r.calls.push(e), [s, e.type === 'move' ? [{ do: 'give', value: e.x, end: false }] : []]) };
+  assert.ok(r.presses.claim(1, r.token, () => permit, { adapter, ctx: null, settings: [r.setting] }));
+  return { r, void: () => (permit = false) };
+}
+
+test('review 6, S3: the permit voided after values were given, before any effect runs: the waiting step never fires, and the next move reaches nothing', async () => {
+  const { r, void: voidIt } = permitRig();
+  r.move(1, 10); // fired
+  r.advance(40);
+  r.move(1, 20); // waits behind 10
+  voidIt(); // the render that makes the control inert, uncommitted: nothing has been told
+  await r.settle();
+  assert.deepEqual(r.fired, [10], 'the waiting step, its gesture no longer live, is never sent');
+  const heard = r.calls.length;
+  r.move(1, 30);
+  assert.equal(r.calls.length, heard, 'the adapter receives nothing more');
+  assert.equal(r.setting.active, false, 'the delivery that found the permit void ended the press, and its setting');
+});
+
+test('review 6, S3: the permit voided with a step held by the pacer: the pacer never hands it on', async () => {
+  const { r, void: voidIt } = permitRig();
+  r.move(1, 10); // fired
+  await r.answerOne(); // answered: nothing in flight, so the queue would send at once whatever it is handed
+  r.move(1, 20); // held by the pacer (within its gap)
+  voidIt();
+  await r.settle();
+  assert.deepEqual(r.fired, [10]);
+});
+
+test('review 6, S3: the link lost ends every press at the store\'s change, before its first subscriber is told', async () => {
+  const { createStore } = await import('../api/store.ts');
+  const r = rig();
+  const store = createStore();
+  store.setStatus({ kind: 'open' } as never);
+  store.onLinkDown(() => r.presses.abandonAll());
+  const seen: unknown[] = [];
+  // A subscriber that reads the setting, and tries to give a value, while it is told.
+  store.subscribe(() => {
+    seen.push(r.setting.active);
+    r.move(1, 99);
+  });
+  assert.ok(r.down(1, 0));
+  r.move(1, 10); // fired
+  r.advance(40);
+  r.move(1, 20); // waits
+  store.setStatus({ kind: 'lost', since: 0 } as never);
+  assert.deepEqual(seen, [false], 'the press and its setting had ended before the subscriber was told');
+  await r.settle();
+  assert.deepEqual(r.fired, [10], 'the waiting step is retired; the subscriber\'s value reaches nothing');
 });
