@@ -1318,7 +1318,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await page.locator('[data-practice]').first().innerText(), /Practice mode: the real lights are not connected/);
 
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
-      // what the field holds again; confirming it unchanged keeps the same moment. Nothing is compared with a clock.
+      // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is
+      // compared with a clock, and no two answers are: each Until then is the server's next 23:30 as it answers, which
+      // is tomorrow's once its clock has passed 23:30 (review 3, M1). Which day is next is the Go test's
+      // (TestUntilATimeIsTheServersNextReading, on a manual clock).
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.match(await page.locator('dialog[open]').innerText(), /on the house's clock, not this phone's/, 'the sheet says whose clock');
       await page.getByLabel('Until').fill('23:30');
@@ -1332,9 +1335,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(token.startsWith(`until ${first.ends.words}`) && token.endsWith(', house time'), `the sentence says the house's reading: ${token}`);
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.equal(await page.getByLabel('Until').inputValue(), '23:30', 'reopened, the field holds the house\'s reading');
+      const again = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change'));
       await answered(() => page.getByRole('button', { name: 'Until then' }).click());
       await page.waitForURL(/\/try$/);
-      assert.equal((await mineLook()).lifetime.until, first.lifetime.until, 'confirmed unchanged, the deadline is the same moment');
+      assert.deepEqual(JSON.parse((await again).postData()).lifetime, { at: '23:30' }, 'confirmed unchanged, the field sends the house\'s reading back as it is');
+      const second = await mineLook();
+      assert.equal(second.ends.clock, '23:30', 'and the house\'s clock reads it again');
+      assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.parse(second.lifetime.until)), '23:30', 'a deadline at 23:30 on the site\'s clock');
 
       // R2: the try-on goes while the time sheet is open: the app stays, and says so.
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
