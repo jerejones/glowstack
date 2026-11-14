@@ -2087,6 +2087,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(JSON.parse((await settle).postData()).expect, shownVersion, 'the press names the conflict shown');
       await until(async () => (await layer(solid)).params.color === '#00ff40', 'mine back');
 
+      // A look that crawls a light every 8 seconds (FX1, D1): Adjust's slider and Eyes up say the one speed, at
+      // the look's lights per meter, and neither says Stopped; the thumb stands off the zero mark. The words are
+      // units.test.ts's; this is each screen's wiring of them. Two page loads.
+      const { id: crawl } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '1 px/8s' } });
+      await goto(page, `${gs.url}/v2/look/${crawl}`);
+      await onAdjust(crawl);
+      const speed = page.getByRole('slider', { name: 'Speed', exact: true });
+      const [spokenAdjust, thumb] = [await speed.getAttribute('aria-valuetext'), Number(await speed.inputValue())];
+      await goto(page, `${gs.url}/v2/look/${crawl}/eyes-up`);
+      await page.getByText('Drag anywhere on the screen.').waitFor();
+      const eyesWords = await page.locator('#eyes-speed').innerText();
+      assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
+      assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/\d+/)[0]} s`, 'Eyes up says the speed Adjust says');
+      assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
+      await api('DELETE', `/api/v1/layers/${crawl}`);
+
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
       await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);

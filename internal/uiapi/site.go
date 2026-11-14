@@ -15,6 +15,7 @@ import (
 	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/names"
 	"github.com/jerejones/glowstack/internal/render"
+	"github.com/jerejones/glowstack/internal/units"
 )
 
 // Strip conditions (Strip.Condition). The scene model records a strip's
@@ -51,6 +52,7 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 		Travels: []Travel{}, Nodes: []SiteNode{}, Patterns: []Pattern{}, Palettes: []Palette{}, Cameras: []Camera{},
 		CommonSettings: settings(render.CommonParams),
 	}
+	siteFades(s.CommonSettings, v.Config)
 	g := newPlaceGraph(v.Config, l)
 	s.Places = g.places()
 	s.Everything = g.everything.id
@@ -106,6 +108,28 @@ func buildSite(v app.View, effects *render.Registry) *Site {
 	}
 	s.Scene = sceneInfo(v)
 	return s
+}
+
+// siteFades gives the fades every look has the site's own fade as their
+// default (FX1, D1): the engine leaves fade_in and fade_out blank so that
+// a look without one takes the site's, and a screen shows the effective
+// value of every setting, so the site document says what blank means.
+func siteFades(common []Setting, c *config.Config) {
+	if c == nil {
+		return
+	}
+	for i := range common {
+		var d *units.Duration
+		switch common[i].Name {
+		case render.ParamFadeIn:
+			d = c.Settings.Fade.In
+		case render.ParamFadeOut:
+			d = c.Settings.Fade.Out
+		}
+		if d != nil {
+			common[i].Default = d.String()
+		}
+	}
 }
 
 // settings converts a parameter schema.

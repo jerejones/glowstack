@@ -113,7 +113,7 @@ function Dimmer({ d, look, asking }: { d: LookScreen; look: HouseLook; asking: b
     send: (pct: number, end) => d.set({ brightness: pct / 100 }, end),
     inert: asking,
   });
-  const hr = useSetting<number | null>(rate ? rateValue(rate, d.values, d.schema) : null, {
+  const hr = useSetting<number | null>(rate && d.perMeter !== null ? rateValue(rate, d.values, d.schema, d.perMeter) : null, {
     send: (x, end) => {
       if (rate && x !== null) d.set({ [rate.key]: writeRateValue(rate, x) }, end);
     },

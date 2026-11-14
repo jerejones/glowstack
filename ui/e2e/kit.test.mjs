@@ -1709,9 +1709,9 @@ describe('the controls kit', () => {
       words.push(['Brightness of Plum dusk', 'End', await says('Brightness of Plum dusk'), '100 percent, held back by the power supply']);
       await page.getByRole('slider', { name: 'Speed', exact: true }).first().focus();
       await page.keyboard.press('Home');
-      words.push(['Speed', 'Home', await says('Speed'), '2 meters a second, toward the gate']);
+      words.push(['Speed', 'Home', await says('Speed'), '6.6 feet a second, toward the gate']);
       await page.keyboard.press('End');
-      words.push(['Speed', 'End', await says('Speed'), '2 meters a second, toward the shed']);
+      words.push(['Speed', 'End', await says('Speed'), '6.6 feet a second, toward the shed']);
       for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
       words.push(['Speed', 'End, then 20 steps left', await says('Speed'), 'Stopped']);
       }, { live: true }); // each key a change of a control that changes the lights: on a page that can act

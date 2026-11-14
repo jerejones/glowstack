@@ -39,11 +39,11 @@ import { Slider } from './Slider.tsx';
 import { Switch } from './Switch.tsx';
 import { paletteColors, isPalette } from './PaletteList.tsx';
 import { readBands, fromColors } from './bands.ts';
-import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, speedScale, steady, type Row, type Section } from './settings.ts';
+import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, SPEED_STEP, speedAt, speedPos, speedScale, steady, type Row, type Section } from './settings.ts';
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
 import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
-import { spokenSpeed, type Unit } from './units.ts';
+import { speedWords, spokenSpeed, type Unit } from './units.ts';
 import { defined, type Gated } from './control.tsx';
 import styles from './SettingsColumn.module.css';
 import text from '../styles/type.module.css';
@@ -255,21 +255,25 @@ function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter:
 
 function SpeedRow({ row, v, set, release, g }: RowProps) {
   const mps = v.kind === 'number' ? v.value : 0;
-  const r = speedScale(mps);
-  const gesture = useGesture({ min: -r.max, max: r.max }, mps, release, (x, end) => set(writeSpeed(x), end), !!g.disabled);
-  const step = gesture.bounds.max <= 2 ? 0.01 : gesture.bounds.max <= 20 ? 0.1 : 1;
-  const shown = gesture.value;
-  const words = (x: number) => (x === 0 ? 'Stopped' : `${Math.abs(Math.round(x * 100) / 100)} m/s ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
+  // The span is held for a gesture's length, as every slider's scale is (steady); the slider moves a position on the
+  // speed curve (speedPos), so a slow look's thumb, its words and its spoken value say the one speed (FX1, D1).
+  const held = useRef<Bounds | null>(null);
+  const span = (held.current ?? { max: speedScale(mps).max }).max;
+  const gesture = useGesture({ min: -1, max: 1 }, speedPos(mps, span), release, (p, end) => set(writeSpeed(speedAt(p, span)), end), !!g.disabled);
+  const fresh = speedScale(mps).max;
+  held.current = steady(held.current, { min: -fresh, max: fresh }, mps, gesture.setting.active);
+  const shown = gesture.setting.active || gesture.value !== speedPos(mps, span) ? speedAt(gesture.value, span) : mps;
+  const words = (x: number) => (x === 0 ? 'Stopped' : `${speedWords(x)} ${x < 0 ? DIRECTIONS[0] : DIRECTIONS[1]}`);
   return (
     <Slider
       label={row.label}
       signed
-      value={Math.min(gesture.bounds.max, Math.max(gesture.bounds.min, shown))}
-      min={gesture.bounds.min}
-      max={gesture.bounds.max}
-      step={step}
+      value={Math.min(1, Math.max(-1, gesture.value))}
+      min={-1}
+      max={1}
+      step={SPEED_STEP}
       valueText={words(shown)}
-      spoken={spokenSpeed(Math.round(shown * 100) / 100, ['backward', 'forward'])}
+      spoken={spokenSpeed(shown, ['backward', 'forward'])}
       ends={['Backward', 'Stopped', 'Forward']}
       setting={gesture.setting}
       {...g}
@@ -304,7 +308,7 @@ function NumberRow({ row, v, set, release, g }: RowProps) {
   const held = scale(row, (row.measure === 'fraction' ? 1 : 0.5) * max);
   const step = max - min <= 2 ? Math.min(held.step, 0.01) : held.step;
   const shown = gesture.value;
-  const words = unset && shown === value ? 'As the site sets it' : sc.words(shown);
+  const words = unset && shown === value ? 'Default' : sc.words(shown);
   return (
     <div className={styles.stack}>
       <Slider
