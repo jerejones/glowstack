@@ -19,19 +19,18 @@ import (
 func TestM1SavingAsNewNeverReplacesAShow(t *testing.T) {
 	r := newRig(t, rigOptions{})
 	sc := r.screen("")
-	sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(t)
-	sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(t)
-	sc.do("show.save", "", map[string]any{"expect": sc.expect()}).must(t) // the saved-shows file exists
+	sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(t)
+	sc.do("show.save", "", sc.saving("evening", "")).must(t) // the saved-shows file exists
 	hook := func(name string) {
 		if name != "show.save" {
 			return
 		}
-		external := cloneShow(sc.draftNow().spec)
+		external := cloneShow(sc.draft("evening").spec)
 		external.ID, external.Name = "new-copy", "External work"
 		handEditShows(t, r, func(f *config.ShowsFile) { f.Shows = append(f.Shows, external) })
 	}
 	r.uiOf().hooks.admitted.Store(&hook)
-	reply := sc.do("show.save", "", map[string]any{"name": "New copy", "expect": sc.expect()}).must(t)
+	reply := sc.do("show.save", "", sc.saving("evening", "New copy")).must(t)
 	r.uiOf().hooks.admitted.Store(nil)
 	cfg := r.a.Current().Config
 	if got, ok := cfg.SavedShow("new-copy"); !ok || got.Name != "External work" {
@@ -43,7 +42,7 @@ func TestM1SavingAsNewNeverReplacesAShow(t *testing.T) {
 	if got, ok := cfg.SavedShow(reply.Look); !ok || got.Name != "New copy" {
 		t.Fatalf("the new show isn't kept under %q: named %q", reply.Look, got.Name)
 	}
-	if st := sc.draftNow(); st.from != reply.Look {
-		t.Errorf("the draft is now %q's, want the new show's %q", st.from, reply.Look)
+	if st := sc.draft(reply.Look); st == nil || sc.draft("evening") != nil {
+		t.Errorf("the draft didn't go with the save to the new show %q", reply.Look)
 	}
 }

@@ -233,51 +233,59 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 	}
 }
 
-// Other hands' changes arrive within 100 ms, with who made them: the
-// control API, the command line, a WLED device (a look and a dimmer).
+// Other hands' changes arrive at once, with who made them: the control
+// API, the command line, a WLED device (a look and a dimmer). "At once"
+// is held by cause, not by a stopwatch (WP19b review 1, M10): each source
+// is tried on a rig of its own whose manual clock never moves, so no
+// periodic reread or timer has run or can run, and nothing is queued
+// from an earlier case (review 2, N2): the change reaching the screen was
+// sent because it was made. How long it took is logged, as a figure,
+// never asserted: under load a correct delivery can take any time. Then
+// all of them on one rig, one after another, for who set the dimmers and
+// presence's order.
 func TestOtherHandsArriveQuickly(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, rigOptions{wled: true})
-	c := r.dial(r.session(SessionRequest{}).Session)
-	c.first()
 	cases := []struct {
 		name string
-		do   func()
+		do   func(r *rig)
 		by   Source
 		what string
 	}{
-		{"control API", func() { r.push("porch", "#00ff00") }, Source{Kind: "api", Label: "API"}, "put_on"},
-		{"control API dimmer", func() {
+		{"control API", func(r *rig) { r.push("porch", "#00ff00") }, Source{Kind: "api", Label: "API"}, "put_on"},
+		{"control API dimmer", func(r *rig) {
 			r.do("PATCH", r.url+"/api/v1/brightness", map[string]any{"zones": map[string]any{"porch": 0.4}}, nil)
 		}, Source{Kind: "api", Label: "API"}, "dimmer"},
-		{"glowctl", func() {
+		{"glowctl", func(r *rig) {
 			if code := ctl.Main([]string{"--server", r.url, "push", "shed", "solid", "color=#0000ff"}, io.Discard, io.Discard); code != 0 {
 				t.Fatalf("glowctl push: %d", code)
 			}
 		}, Source{Kind: "cli", Label: "Command line"}, "put_on"},
-		{"glowctl dimmer", func() {
+		{"glowctl dimmer", func(r *rig) {
 			if code := ctl.Main([]string{"--server", r.url, "bri", "0.5"}, io.Discard, io.Discard); code != 0 {
 				t.Fatalf("glowctl bri: %d", code)
 			}
 		}, Source{Kind: "cli", Label: "Command line"}, "dimmer"},
-		{"WLED device look", func() {
+		{"WLED device look", func(r *rig) {
 			r.do("POST", "http://"+r.wled["porch"]+"/json/state", map[string]any{"on": true, "seg": []any{map[string]any{"id": 0, "on": true, "fx": 0, "col": []any{[]int{255, 0, 0}}}}}, nil)
 		}, Source{Kind: "automation", Label: "Home Assistant"}, ""},
-		{"WLED device dimmer", func() {
+		{"WLED device dimmer", func(r *rig) {
 			r.do("POST", "http://"+r.wled["front"]+"/json/state", map[string]any{"bri": 77}, nil)
 		}, Source{Kind: "automation", Label: "Home Assistant"}, "dimmer"},
 	}
-	for _, tc := range cases {
+	// arrive does tc on r and waits for its change on c, returning when it
+	// arrived.
+	arrive := func(r *rig, c *client, name string, do func(*rig), by Source, what string) time.Duration {
+		t.Helper()
 		c.mu.Lock()
 		from := len(c.states)
 		c.mu.Unlock()
-		tc.do()
+		do(r)
 		done := time.Now()
 		var at time.Time
-		c.until(5*time.Second, tc.name+"'s change", func() bool {
+		c.until(5*time.Second, name+"'s change", func() bool {
 			for _, s := range c.states[from:] {
 				for _, ch := range s.msg.Changes {
-					if ch.By == tc.by && (tc.what == "" || ch.What == tc.what) {
+					if ch.By == by && (what == "" || ch.What == what) {
 						at = s.at
 						return true
 					}
@@ -285,9 +293,28 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 			}
 			return false
 		})
-		if lag := at.Sub(done); lag > 100*time.Millisecond {
-			t.Errorf("%s: the change arrived %v after the request returned", tc.name, lag)
+		return at.Sub(done)
+	}
+	for _, tc := range cases {
+		clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+		start := clk.Now()
+		r := newRig(t, rigOptions{wled: true, manual: true, clock: clk})
+		c := r.dial(r.session(SessionRequest{}).Session)
+		c.first()
+		lag := arrive(r, c, tc.name, tc.do, tc.by, tc.what)
+		if !clk.Now().Equal(start) {
+			t.Fatalf("%s: the clock moved, so a timer could have sent it", tc.name)
 		}
+		t.Logf("%s: arrived %v after the request returned (informational)", tc.name, lag)
+		r.stop()
+	}
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{wled: true, manual: true, clock: clk})
+	c := r.dial(r.session(SessionRequest{}).Session)
+	c.first()
+	for _, tc := range cases {
+		arrive(r, c, tc.name, tc.do, tc.by, tc.what)
+		clk.Advance(time.Second) // the next hand is later, for presence's order
 	}
 	// The dimmers say who set them.
 	d, _ := latest(c, func(t Topics) *Dimmers { return t.Dimmers })

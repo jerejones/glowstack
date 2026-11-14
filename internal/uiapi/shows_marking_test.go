@@ -15,8 +15,10 @@ import (
 
 // Every show change a command makes registers its undo items at the
 // write's marking point (WP19 review 1, R3): every app.ShowChange this
-// package makes gives Commit, and one that undoes gives Check, so the
-// item is registered, and undo's marks judged, with the shows' locks held.
+// package makes gives Commit, or is made in a function that hands it to
+// setShow, which gives it Commit (checked here too); and one that undoes
+// gives Check, so the item is registered, and undo's marks judged, with
+// the shows' locks held.
 func TestEveryShowWriteRegistersAtTheMarkingPoint(t *testing.T) {
 	fset := token.NewFileSet()
 	files, err := filepath.Glob("*.go")
@@ -37,6 +39,27 @@ func TestEveryShowWriteRegistersAtTheMarkingPoint(t *testing.T) {
 			if !ok || fn.Body == nil {
 				continue
 			}
+			// Whether it hands its change to setShow, and, for setShow,
+			// whether it sets the change's Commit.
+			viaSetShow, setsCommit := false, false
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "setShow" {
+						viaSetShow = true
+					}
+				case *ast.AssignStmt:
+					for _, l := range n.Lhs {
+						if sel, ok := l.(*ast.SelectorExpr); ok && sel.Sel.Name == "Commit" {
+							setsCommit = true
+						}
+					}
+				}
+				return true
+			})
+			if fn.Name.Name == "setShow" && !setsCommit {
+				t.Errorf("setShow doesn't give its change Commit")
+			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				lit, ok := n.(*ast.CompositeLit)
 				if !ok {
@@ -55,7 +78,7 @@ func TestEveryShowWriteRegistersAtTheMarkingPoint(t *testing.T) {
 						}
 					}
 				}
-				if !keys["Commit"] {
+				if !keys["Commit"] && !viaSetShow {
 					t.Errorf("%s: %s writes a show without registering its undo at the marking point (Commit)", fset.Position(lit.Pos()), fn.Name.Name)
 				}
 				if strings.Contains(strings.ToLower(fn.Name.Name), "undo") && !keys["Check"] {
