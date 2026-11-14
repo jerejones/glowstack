@@ -36,7 +36,7 @@ export function usePathSender(): PathSet {
   const [sender] = useState(() =>
     guarded(
       createSender(
-        (values: Values) => pressAct('travel.draft', { travel: open.id, def: (values.mapping ?? {}) as Record<string, unknown> }),
+        (values: Values) => pressAct('travel.draft', { travel: open.id, def: (values.mapping ?? {}) as Record<string, unknown>, version: String(values.version ?? '') }),
         {
           outcome: (_k, _v, out: Outcome) => {
             setSaid(out.kind === 'refused' ? [out.text, out.fix].filter(Boolean).join(' ') : out.kind === 'unconfirmed' ? "We couldn't confirm the move. This shows what is saved here now." : null);

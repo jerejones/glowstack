@@ -56,8 +56,10 @@ import { SideList } from '../WorkshopPage.tsx';
 import { KeyList, KeyMark, PATH_ICON, travelParts, viewColors, type OverlayArgs } from '../views/parts.tsx';
 import { scaleWords, HOW } from '../views/path.ts';
 import { usePathView } from '../views/usePathView.ts';
-import { changedOnAnother, checkName, deleteQuestion, listed, moves, nextName, reach, restoreQuestion, rowLines, saveQuestion, source, usesOf, type Question, type Use } from './paths.ts';
+import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf, type Question, type Use } from './paths.ts';
 import { usePathSender } from './usePathSender.ts';
+import type { Values } from '../../api/sender.ts';
+import type { Phase } from '../../kit/setting.ts';
 import styles from './TravelPaths.module.css';
 import desk from '../Desk.module.css';
 import text from '../../styles/type.module.css';
@@ -90,8 +92,11 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
   const mine = useTopic('mine');
   if (!site) return <Shape kind="workshop" />;
   const paths = listed(site);
-  const path = paths.find((t) => t.id === query.path) ?? paths[0] ?? null;
+  const chosen = chosenOf(paths, query.path);
+  const path = chosen && 'travel' in chosen ? chosen.travel : null;
+  const gone = chosen && 'gone' in chosen ? chosen.gone : null;
   const drafts = new Map((mine?.paths ?? []).map((d) => [d.travel, d]));
+  const lost = orphans(mine?.paths ?? [], site);
   const shows = showsOf(site);
   const order = paths.map((t) => t.id);
   return (
@@ -105,7 +110,7 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
           </div>
           <p className={cx(text.m, styles.says)}>The saved ways a pattern travels across the house, and the looks that use each.</p>
         </header>
-        {paths.length === 0 ? (
+        {paths.length === 0 && !gone && lost.length === 0 ? (
           <div className={styles.empty}>
             <p className={cx(text.b)}>No saved paths yet. A path is a way a pattern travels across the house: along the roofline, out from a point, around it.</p>
             <Button tone="gray" onPress={() => navigate('')}>Open the studio</Button>
@@ -119,6 +124,9 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
                     <PathRow travel={t} chosen={t.id === path?.id} moved={drafts.has(t.id)} uses={usesOf(t.id, house, library, shows).length} order={order} site={site} />
                   </Subject>
                 ))}
+                {lost.map((d) => (
+                  <LostRow key={d.travel} draft={d} chosen={d.travel === gone} />
+                ))}
               </ul>
               <p className={cx(text.m, styles.foot)}>A new path is drawn in the studio: try a look on, aim how it travels on the house, and save it.</p>
             </section>
@@ -127,10 +135,87 @@ export default function TravelPaths({ title, query }: { title: string; query: { 
                 <Chosen site={site} travel={path} draft={drafts.get(path.id)} uses={usesOf(path.id, house, library, shows)} />
               </Subject>
             )}
+            {gone && (
+              <Subject kind="travel" id={gone}>
+                <Gone site={site} draft={drafts.get(gone)} />
+              </Subject>
+            )}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** A row for this screen's move of a path deleted on another screen (review 1, M4): it opens the move, to save it as a new path or discard it. */
+function LostRow({ draft: d, chosen }: { draft: PathDraft; chosen: boolean }) {
+  return (
+    <li className={styles.row} data-path={d.travel} data-lost data-chosen={chosen || undefined}>
+      <div className={styles.rowMain}>
+        <Icon name="travel-route" />
+        <Link className={cx(styles.rowLink)} to={`workshop/travel?path=${encodeURIComponent(d.travel)}`} current={chosen}>
+          <span className={cx(text.b, styles.rowName)}>{d.name}</span>
+          <span className={cx(text.m, styles.rowSub)}>Deleted on another screen</span>
+          <span className={styles.tags}>
+            <span className={cx(text.m, styles.tag, styles.cool)} data-tag="moved">Moved, not saved</span>
+          </span>
+        </Link>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The path the address names is not saved: deleted on another screen (or
+ * never saved). No other path stands in, and it has no handle. This
+ * screen's move of it, if any, stays: Save as a new path keeps it, Discard
+ * throws it away (review 1, M4).
+ */
+function Gone({ site, draft }: { site: Site; draft: PathDraft | undefined }) {
+  const open = useSubjectOf(['travel'], 'Gone');
+  const [newName, setNewName] = useState<string | null>(null);
+  const [line, setLine] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const taken = (site.travels ?? []).map((x) => x.name);
+  const nameBad = newName === null ? null : checkName(newName, '', site.travels ?? []);
+  const held = saveTravelHeld({ pending: false }, true, lockedFor());
+  const finish = (name: string, sent: { outcome: Promise<Outcome> }) => {
+    setBusy(name);
+    void ending(sent.outcome).then((out) => {
+      setBusy(null);
+      const why = said(out);
+      setLine(why);
+      if (!why) setNewName(null);
+      if (!why && out.kind === 'done' && name === 'new' && out.reply.ids?.[0]) navigate(`workshop/travel?path=${encodeURIComponent(out.reply.ids[0])}`);
+    });
+  };
+  const keepLost = () => {
+    if (!draft || newName === null || held) return;
+    finish('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
+  };
+  const first = listed(site)[0];
+  return (
+    <section className={styles.panel} aria-label="The path" data-gone>
+      <div className={styles.panelHead}>
+        <span className={text.cap}>Path</span>
+        <h2 className={cx(text.d2, styles.pathName)}>{draft?.name ?? 'Not saved'}</h2>
+      </div>
+      <p className={cx(text.b)} role="status">This path was deleted on another screen{draft ? '' : ', or was never saved'}.</p>
+      {draft ? (
+        <div className={cx(styles.question)} data-question="gone">
+          <p className={cx(text.m)}>This screen’s move of it is kept here, and changes no light. Save it as a new path, or discard it.</p>
+          <div className={styles.answers}>
+            {newName === null && <Button tone="gray" onPress={() => setNewName(nextName(draft.name, taken))}>Save as a new path</Button>}
+            <Button tone="quiet" busy={busy === 'discard'} onPress={() => finish('discard', act('travel.discard', { travel: open.id }))}>Discard</Button>
+          </div>
+          {newName !== null && <SaveAsNew name={newName} setName={setNewName} bad={nameBad} held={held} busy={busy === 'new'} onSave={keepLost} />}
+        </div>
+      ) : (
+        <p className={cx(text.m)}>Undo on the screen that deleted it brings it back.</p>
+      )}
+      {first && <Link to={`workshop/travel?path=${encodeURIComponent(first.id)}`}>Show {first.name}</Link>}
+      {line && <p className={cx(text.m, styles.error)} role="alert">{line}</p>}
+    </section>
   );
 }
 
@@ -270,7 +355,7 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
           }}
         />
         {overlay && stage && (
-          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={set} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
+          <Handles key={`${open.id}|${t.kind}`} el={overlay} stage={stage} def={def} nodes={site.nodes ?? []} set={(values: Values, phase: Phase) => set({ ...values, version: t.version }, phase)} disabled={lock} speed={null} gen={site.gen} cue={false} labels={false} />
         )}
         <div className={styles.key}>
           {pv ? (
@@ -287,8 +372,22 @@ function Chosen({ site, travel: t, draft, uses }: { site: Site; travel: Travel; 
         </div>
         {set.said && <p className={cx(text.m, styles.error)} role="alert">{set.said}</p>}
       </section>
-      <Panel site={site} travel={t} draft={draft} uses={uses} idle={set.idle()} pvStrips={pv ? (pv.strips ?? []).length : null} />
+      <Panel site={site} travel={t} draft={draft} uses={uses} idle={set.idle()} pvStrips={pv ? (pv.strips ?? []).length : null} moving={moved ? (pv ? reachOfView(pv) ?? '' : null) : undefined} />
     </>
+  );
+}
+
+/** Save as a new path: its name, offered as Duplicate's would be, and its button, held while this screen's moves are unanswered (review 1, M3). */
+function SaveAsNew({ name, setName, bad, held, busy, onSave, onCancel }: { name: string; setName: (n: string | null) => void; bad: string | null; held: string | null; busy: boolean; onSave: () => void; onCancel?: () => void }) {
+  return (
+    <div className={styles.rename} data-save-as-new>
+      <TextField label="The new path's name" showLabel value={name} onChange={setName} error={bad} />
+      <ButtonRow>
+        <Button tone="gray" size="sm" disabled={held ?? bad} busy={busy} onPress={onSave}>Save as a new path</Button>
+        <Button tone="quiet" size="sm" onPress={onCancel ?? (() => setName(null))}>Cancel</Button>
+      </ButtonRow>
+      <p className={cx(text.m, styles.note)}>No look uses the new path, so no light changes; the path moved from stays as it is saved.</p>
+    </div>
   );
 }
 
@@ -309,10 +408,10 @@ function handleWords(kind: string): string {
 }
 
 /** The panel: name and Rename, how it travels, what it reaches, where it comes from, Used by; the question; its foot. */
-function Panel({ site, travel: t, draft, uses, idle, pvStrips }: { site: Site; travel: Travel; draft: PathDraft | undefined; uses: readonly Use[]; idle: boolean; pvStrips: number | null }) {
+function Panel({ site, travel: t, draft, uses, idle, pvStrips, moving }: { site: Site; travel: Travel; draft: PathDraft | undefined; uses: readonly Use[]; idle: boolean; pvStrips: number | null; moving: string | null | undefined }) {
   const open = useSubjectOf(['travel'], 'Panel');
   const [renaming, setRenaming] = useState(false);
-  const [asking, setAsking] = useState<'save' | 'delete' | 'restore' | null>(null);
+  const [asking, setAsking] = useState<'save' | 'mine' | 'delete' | 'restore' | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
   const [line, setLine] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -333,30 +432,36 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips }: { site: Site; t
       }
     });
   };
-  const save = (confirm: boolean) => {
+  // Save names the version the move began from; keeping this screen's over another's save names the version now shown
+  // (review 1, M2), and asks first, as Save does, when looks use the path.
+  const save = (confirm: boolean, version: string) => {
     if (!draft) return;
-    end('save', act('travel.save', { travel: open.id, def: draft.def ?? {}, version: draft.base, ends: open.id }, confirm ? { confirm: true } : {}));
+    end('save', act('travel.save', { travel: open.id, def: draft.def ?? {}, version, ends: open.id }, confirm ? { confirm: true } : {}));
   };
   const saveAsNew = () => {
-    if (!draft || newName === null) return;
+    // Waits for this screen's moves, as Save does (review 1, M3): the button is held while one is unanswered.
+    if (!draft || newName === null || held) return;
     end('new', act('travel.save', { name: newName.trim(), def: draft.def ?? {}, ends: open.id }));
   };
-  const q: Question | null = asking === 'save' ? saveQuestion(t.kind, uses) : asking === 'delete' ? deleteQuestion(uses) : asking === 'restore' ? restoreQuestion(uses) : null;
-  const ask = (what: 'save' | 'delete' | 'restore') => {
+  const q: Question | null = asking === 'save' || asking === 'mine' ? saveQuestion(t.kind, uses) : asking === 'delete' ? deleteQuestion(uses) : asking === 'restore' ? restoreQuestion(uses) : null;
+  const ask = (what: 'save' | 'mine' | 'delete' | 'restore') => {
     setLine(null);
-    const question = what === 'save' ? saveQuestion(t.kind, uses) : what === 'delete' ? deleteQuestion(uses) : restoreQuestion(uses);
+    const question = what === 'save' || what === 'mine' ? saveQuestion(t.kind, uses) : what === 'delete' ? deleteQuestion(uses) : restoreQuestion(uses);
     if (question) return setAsking(what);
-    if (what === 'save') save(false);
+    if (what === 'save' && draft) save(false, draft.base);
+    if (what === 'mine') save(false, t.version);
     if (what === 'delete') end('delete', act('travel.delete', { travel: open.id, version: t.version, ends: open.id }));
     if (what === 'restore') end('restore', act('travel.restore', { travel: open.id, version: t.version, ends: open.id }));
   };
   const yes = () => {
-    if (asking === 'save') save(true);
+    if (asking === 'save' && draft) save(true, draft.base);
+    if (asking === 'mine') save(true, t.version);
     if (asking === 'delete') end('delete', act('travel.delete', { travel: open.id, version: t.version, ends: open.id }, { confirm: true }));
     if (asking === 'restore') end('restore', act('travel.restore', { travel: open.id, version: t.version, ends: open.id }, { confirm: true }));
   };
   const taken = (site.travels ?? []).map((x) => x.name);
   const nameBad = newName === null ? null : checkName(newName, '', site.travels ?? []);
+  const fact = moving === undefined ? reach(t) : moving === null ? 'Reading…' : moving ? `${moving}, as moved` : null;
   return (
     <section className={styles.panel} aria-label="The path">
       <div className={styles.panelHead}>
@@ -369,8 +474,11 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips }: { site: Site; t
       </div>
       <dl className={cx(text.m, styles.facts)}>
         <div><dt>Travels</dt><dd><Icon name={PATH_ICON[t.kind] ?? 'travel-route'} size={18} />{(HOW as Record<string, string>)[t.kind] ?? t.kind}</dd></div>
-        {reach(t) && <div><dt>{t.kind === 'radial' ? 'Farthest light' : t.kind === 'axis' ? 'Across' : t.kind === 'angular' || (t.kind === 'route' && t.handle.closed) ? 'One lap' : 'Length'}</dt><dd>{reach(t)}</dd></div>}
-        {pvStrips !== null && <div><dt>Reaches</dt><dd>{pvStrips === (site.strips ?? []).length ? `All ${count(pvStrips)} strips` : `${count(pvStrips)} of ${count((site.strips ?? []).length)} strips`}</dd></div>}
+        {/* A moved path's figures are the move's, read from its view, and say so; the saved ones would mix with its picture (review 1, S6). */}
+        {fact && (
+          <div data-fact="reach"><dt>{t.kind === 'radial' ? 'Farthest light' : t.kind === 'axis' ? 'Across' : t.kind === 'angular' || (t.kind === 'route' && t.handle.closed) ? 'One lap' : 'Length'}</dt><dd>{fact}</dd></div>
+        )}
+        {pvStrips !== null && <div><dt>{moved ? 'Reaches, as moved' : 'Reaches'}</dt><dd>{pvStrips === (site.strips ?? []).length ? `All ${count(pvStrips)} strips` : `${count(pvStrips)} of ${count((site.strips ?? []).length)} strips`}</dd></div>}
         <div><dt>Comes from</dt><dd>{source(t)}</dd></div>
       </dl>
       <h3 className={cx(text.cap, styles.usedBy)}>Used by · {uses.length === 1 ? '1 look' : `${count(uses.length)} looks`}</h3>
@@ -387,37 +495,40 @@ function Panel({ site, travel: t, draft, uses, idle, pvStrips }: { site: Site; t
         </ul>
       )}
       {moved && (
-        <div className={cx(styles.question, q?.warm && styles.warm)} data-question={asking ?? 'moved'}>
-          {other && <p className={cx(text.b)} data-changed-elsewhere>Changed on another screen. Save keeps this screen’s; Discard keeps the other’s.</p>}
+        <div className={cx(styles.question, q?.warm && styles.warm)} data-question={asking ?? (other ? 'changed' : 'moved')}>
+          {other ? (
+            <p className={cx(text.b)} data-changed-elsewhere>
+              Saved on another screen since this screen moved it. Keep this screen’s move to save it over that one, keep theirs to throw this move away, or keep both as a new path.
+            </p>
+          ) : (
+            <p className={cx(text.m)}>Moved on this screen only. No look changes until it is saved.</p>
+          )}
           {q ? (
             <>
               <p className={cx(text.b)}>{q.title}</p>
               <p className={cx(text.m)}>{q.text}</p>
               <div className={styles.answers}>
                 <Button tone={q.warm ? 'primary' : 'gray'} changesLights={q.warm} busy={busy === 'save'} disabled={held} onPress={yes}>{q.yes}</Button>
-                {asking === 'save' && newName === null && <Button tone="gray" onPress={() => setNewName(nextName(t.name, taken))}>Save as a new path</Button>}
-                <Button tone="quiet" busy={busy === 'discard'} onPress={() => end('discard', act('travel.discard', { travel: open.id }))}>Discard</Button>
+                <Button tone="quiet" onPress={() => setAsking(null)}>Cancel</Button>
               </div>
             </>
           ) : (
-            <>
-              <p className={cx(text.m)}>Moved on this screen only. No look changes until it is saved.</p>
-              <div className={styles.answers}>
-                <Button tone="gray" busy={busy === 'save'} disabled={held} onPress={() => ask('save')}>Save</Button>
-                <Button tone="quiet" busy={busy === 'discard'} onPress={() => end('discard', act('travel.discard', { travel: open.id }))}>Discard</Button>
-              </div>
-            </>
-          )}
-          {newName !== null && (
-            <div className={styles.rename}>
-              <TextField label="The new path's name" showLabel value={newName} onChange={setNewName} error={nameBad} />
-              <ButtonRow>
-                <Button tone="gray" size="sm" disabled={nameBad} busy={busy === 'new'} onPress={saveAsNew}>Save as a new path</Button>
-                <Button tone="quiet" size="sm" onPress={() => setNewName(null)}>Cancel</Button>
-              </ButtonRow>
-              <p className={cx(text.m, styles.note)}>The looks keep the path as it is saved; no light changes.</p>
+            <div className={styles.answers}>
+              {other ? (
+                <>
+                  <Button tone="gray" busy={busy === 'save'} disabled={held} onPress={() => ask('mine')}>Keep this screen’s</Button>
+                  <Button tone="quiet" busy={busy === 'discard'} onPress={() => end('discard', act('travel.discard', { travel: open.id }))}>Keep theirs</Button>
+                </>
+              ) : (
+                <>
+                  <Button tone="gray" busy={busy === 'save'} disabled={held} onPress={() => ask('save')}>Save</Button>
+                  <Button tone="quiet" busy={busy === 'discard'} onPress={() => end('discard', act('travel.discard', { travel: open.id }))}>Discard</Button>
+                </>
+              )}
+              {newName === null && <Button tone="gray" onPress={() => setNewName(nextName(t.name, taken))}>Save as a new path</Button>}
             </div>
           )}
+          {newName !== null && <SaveAsNew name={newName} setName={setNewName} bad={nameBad} held={held} busy={busy === 'new'} onSave={saveAsNew} />}
         </div>
       )}
       {!moved && q && (

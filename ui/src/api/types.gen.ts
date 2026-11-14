@@ -300,6 +300,7 @@ export interface PathView {
 export interface TravelDraft {
   travel: string;
   def: Record<string, unknown> | null;
+  version?: string;
 }
 
 export interface TravelDiscard {
@@ -1466,6 +1467,7 @@ export interface ShowEditing {
 
 export interface PathDraft {
   travel: string;
+  name: string;
   def: Record<string, unknown> | null;
   base: string;
   seq: number;

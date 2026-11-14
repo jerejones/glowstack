@@ -15,7 +15,7 @@
 // they are not paths either, no handle aims them and nothing here could be
 // done to them (W6b's open point, decided here).
 
-import type { House, Library, Site, Travel } from '../../api/types.gen.ts';
+import type { House, Library, PathView, Site, Travel } from '../../api/types.gen.ts';
 import { HOW, pathMeters } from '../views/path.ts';
 import { count } from '../../words.ts';
 
@@ -186,6 +186,33 @@ export function moves(order: readonly string[], id: string): { up: string | null
 }
 
 /** moved says whether this screen's draft of a path differs from the path as saved. */
+/**
+ * chosenOf is the path the page shows: the one the address names; the first
+ * when it names none; or, when the one it names is not saved (deleted on
+ * another screen, or never), that id gone, so no other path stands in under
+ * its address (review 1, M4).
+ */
+export function chosenOf(paths: readonly Travel[], asked: string | undefined): { travel: Travel } | { gone: string } | null {
+  if (!asked) return paths[0] ? { travel: paths[0] } : null;
+  const t = paths.find((p) => p.id === asked);
+  return t ? { travel: t } : { gone: asked };
+}
+
+/** orphans are this screen's moved paths whose path is no longer saved, in the order they were moved. */
+export function orphans<D extends { travel: string }>(drafts: readonly D[], site: Pick<Site, 'travels'>): D[] {
+  const ids = new Set((site.travels ?? []).map((t) => t.id));
+  return drafts.filter((d) => !ids.has(d.travel));
+}
+
+/** reachOfView is reach of a path as a view of it reads it (a moved path's draft, review 1 S6), or null. */
+export function reachOfView(pv: Pick<PathView, 'kind' | 'laps' | 'lap' | 'near' | 'far'>): string | null {
+  const handle: Travel['handle'] = { kind: 'none', forward: '', backward: '', closed: pv.laps };
+  if (pv.lap) handle.lap = pv.lap;
+  if (pv.near) handle.near = pv.near;
+  if (pv.far) handle.far = pv.far;
+  return reach({ kind: pv.kind, handle });
+}
+
 export function changedOnAnother(draft: { base: string } | undefined, t: Pick<Travel, 'version'>): boolean {
   return !!draft && draft.base !== t.version;
 }

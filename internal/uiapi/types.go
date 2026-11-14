@@ -643,6 +643,12 @@ type PathJoin struct {
 type TravelDraft struct {
 	Travel string         `json:"travel"`
 	Def    map[string]any `json:"def"`
+	// Version is the saved version the screen showed when the move was
+	// made (decision 19). The first move makes the draft from it, and is
+	// refused "changed" when the path was saved since: a draft never
+	// takes a version its screen did not see (WP16 review 1, M1). A move
+	// of a draft already made keeps the draft's own.
+	Version string `json:"version,omitempty"`
 }
 
 // TravelDiscard is travel.discard: this screen's moved path thrown away.
@@ -654,8 +660,11 @@ type TravelDiscard struct {
 
 // PathDraft is one of this screen's moved paths, in its mine topic.
 type PathDraft struct {
-	Travel string         `json:"travel"`
-	Def    map[string]any `json:"def"`
+	Travel string `json:"travel"`
+	// Name is the travel's name at the last move: a path deleted on
+	// another screen since is still named where its draft is offered.
+	Name string         `json:"name"`
+	Def  map[string]any `json:"def"`
 	// Base is the saved version the first change moved: when the travel
 	// is saved elsewhere since, it differs from the site's ("Changed on
 	// another screen").

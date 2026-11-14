@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { House, Library, Site, Travel } from '../../api/types.gen.ts';
-import { changedOnAnother, checkName, deleteQuestion, listed, moves, nextName, reach, restoreQuestion, rowLines, saveQuestion, source, usesOf } from './paths.ts';
+import { changedOnAnother, checkName, chosenOf, deleteQuestion, listed, moves, nextName, orphans, reach, reachOfView, restoreQuestion, rowLines, saveQuestion, source, usesOf } from './paths.ts';
 
 const HOUSE = { looks: [
   { id: '7', name: 'Hearth glow', look: 'hearth', pattern: 'drift', travels: ['sweep'] },
@@ -75,4 +75,24 @@ test('the list: only paths, in the owner\'s order; a row says how it travels, it
   assert.deepEqual(rowLines(listed(site)[0]!, 3), ['Along a drawn route', '85.3 ft lap · in 3 looks']);
   assert.deepEqual(rowLines(listed(site)[1]!, 1), ['Along the roofline', '171.6 ft · in 1 look']);
   assert.equal(reach({ kind: 'axis', handle: { near: { distance: 0.8 }, far: { distance: 7.7 } } } as unknown as Travel), '22.6 ft across');
+});
+
+test('the chosen path: the one the address names; the first only when it names none; one it names that is not saved is gone, not another (review 1, M4)', () => {
+  const a = { id: 'a', name: 'Ash' } as Travel;
+  const b = { id: 'b', name: 'Birch' } as Travel;
+  assert.deepEqual(chosenOf([a, b], 'b'), { travel: b });
+  assert.deepEqual(chosenOf([a, b], undefined), { travel: a });
+  assert.deepEqual(chosenOf([a, b], ''), { travel: a });
+  assert.deepEqual(chosenOf([], undefined), null);
+  assert.deepEqual(chosenOf([b], 'a'), { gone: 'a' }, 'deleted on another screen: no other path stands in under its address');
+  assert.deepEqual(chosenOf([], 'a'), { gone: 'a' });
+  const site = { travels: [b] } as unknown as Site;
+  assert.deepEqual(orphans([{ travel: 'a' }, { travel: 'b' }, { travel: 'c' }], site).map((d) => d.travel), ['a', 'c'], 'the moves of paths no longer saved, in the order moved');
+});
+
+test("a moved path's figures are read from its view, not its saved handle (review 1, S6)", () => {
+  const far = { strip: 0, light: 0, distance: 7, at: { x: 0, y: 0, z: 0 } };
+  assert.equal(reachOfView({ kind: 'radial', laps: false, lap: 0, near: null, far }), reach({ kind: 'radial', handle: { kind: 'pin', forward: '', backward: '', far } } as Pick<Travel, 'kind' | 'handle'>));
+  assert.match(reachOfView({ kind: 'route', laps: true, lap: 11, near: null, far: null })!, / lap$/);
+  assert.equal(reachOfView({ kind: 'axis', laps: false, lap: 0, near: null, far }), null, 'across needs both ends');
 });

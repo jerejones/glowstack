@@ -30,6 +30,11 @@ import (
 //     nothing; a change below the travel's last accepted change
 //     ("path/<id>") is skipped too, so the newest press wins.
 //   - A draft changes no look, no file and no light. It is not on Undo.
+//   - A travel deleted elsewhere keeps the screen's draft of it (review 1,
+//     M4): the page says it was deleted and offers the draft's Save as a
+//     new path and Discard, which end it as any save or discard does. A
+//     screen has at most one draft per travel and no other cap; its drafts
+//     go with the session (24 hours unseen, 64 sessions) or a restart.
 
 // pathDrafts are a screen's moved paths: immutable, replaced whole.
 type pathDrafts struct {
@@ -123,9 +128,16 @@ func travelDraft(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	s := x.s
 	cur := s.paths.Load()
-	d := PathDraft{Travel: t.ID, Def: st.Fields, Base: t.Version, Seq: x.seq}
+	d := PathDraft{Travel: t.ID, Name: t.Name, Def: st.Fields, Base: c.Version, Seq: x.seq}
 	if was, ok := cur.get(t.ID); ok {
 		d.Base = was.Base // the version it moved from, kept until it is saved or thrown away
+	} else if c.Version != t.Version {
+		// The first move names what this screen showed: made from another version, it would stamp one it never saw.
+		if c.Version == "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A path's first move must say which version of it the screen showed (version)."}
+		}
+		return CommandReply{}, &ErrorDetail{Code: "changed", Text: t.Name + " was saved on another screen since this screen showed it, so that move wasn't kept.",
+			Fix: "Look at it as it is now, and move it again."}
 	}
 	next := cur.with(t.ID, &d)
 	x.atCommit(func() { s.paths.Store(next) })

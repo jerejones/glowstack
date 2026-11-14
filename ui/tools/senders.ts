@@ -91,6 +91,8 @@ export const COMPLETED_ACTIONS: Record<string, string> = {
   'workshop/paths/TravelPaths.tsx travel.rename save': "a press: Rename's Save gives the path its new name (one undo step); no look changes",
   'workshop/paths/TravelPaths.tsx travel.save save': "a press, held as an end: Save keeps this screen's moved path under its id, naming the version it moved from (decision 19) and ending the move; asked first, by name, when a look uses it; a look on the house that uses it then follows it (E4)",
   'workshop/paths/TravelPaths.tsx travel.save saveAsNew': "a press, held as an end: Save as a new path keeps the moved path under a new name and ends the move; no look uses it, so no light changes",
+  'workshop/paths/TravelPaths.tsx travel.save keepLost': "a press, held as an end: Save as a new path of this screen's move of a path deleted on another screen keeps it under a new name and ends the move (review 1, M4)",
+  'workshop/paths/TravelPaths.tsx travel.discard Gone': "a press, held as an end: Discard throws away this screen's move of a path deleted on another screen (review 1, M4)",
   'workshop/paths/TravelPaths.tsx travel.delete ask': "a press, held as an end: Delete of a path made here that no look uses (it asks first otherwise)",
   'workshop/paths/TravelPaths.tsx travel.delete yes': "a press, held as an end: the question's Delete, after it named the looks that use the path; they then travel each strip by itself",
   'workshop/paths/TravelPaths.tsx travel.restore ask': "a press, held as an end: Restore original of a config path changed here that no look uses (it asks first otherwise)",
