@@ -356,7 +356,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the tree’s Loft eave row', row.waitFor());
       await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
       const items = await page.getByRole('menuitem').allInnerTexts();
-      assert.deepEqual(items, ['Rename', 'Move up', 'Move down', 'Add to Way in', 'New group with this']);
+      // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
+      assert.deepEqual(items, ['Rename', 'Add to Way in', 'New group with this']);
+      assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
       await page.getByRole('menuitem', { name: 'Rename' }).click();
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
       await row.getByRole('button', { name: 'Save' }).click();
@@ -387,7 +389,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
   // of Shed ridge's grip is live (down, moved over Shed eave, the landing line drawn) when another screen swaps the
   // Shed's last two columns: the list is drawn again from the server, and the release sends nothing (the order is
   // the other hand's, Shed ridge where it was).
-  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip }, async () => {
+  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip: skip || 'the reorder is not offered until K2d lands (review 1, M4; places.ts, REORDER)' }, async () => {
     const other = await open(DESK, 'workshop/places');
     const places = await open(DESK, 'workshop/places');
     try {

@@ -213,11 +213,19 @@ export interface MenuItem {
   label: string;
 }
 
+/**
+ * REORDER: whether the page offers to reorder (the grips, Move up and Move down). Off until K2d lands (WP18 review
+ * 1, M4; decision 34): a list written whole must end its interactions on the server's word of who changed it, which
+ * K2d builds; until then a reorder here could take another screen's order for its own echo, so it is not offered.
+ * The order is still shown, and kept by the server; the rest of the page is unchanged.
+ */
+export const REORDER = false;
+
 /** menuOf is what a row's menu offers: only what can be done (Everything has none). */
-export function menuOf(row: Row, tree: Tree): { items: MenuItem[]; title: string | null } {
+export function menuOf(row: Row, tree: Tree, reorder: boolean = REORDER): { items: MenuItem[]; title: string | null } {
   if (row.kind === 'everything') return { items: [], title: null };
   const items: MenuItem[] = [{ id: 'rename', label: 'Rename' }];
-  const list = row.list ? tree.lists[row.list] : undefined;
+  const list = reorder && row.list ? tree.lists[row.list] : undefined;
   if (list) {
     const at = list.indexOf(row.id);
     if (at > 0) items.push({ id: 'up', label: 'Move up' });

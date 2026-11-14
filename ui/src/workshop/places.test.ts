@@ -86,7 +86,7 @@ test('rows that move name the list they move in, as shown; Everything, a strip a
 
 test('a menu lists only what can be done', () => {
   const t = treeOf(SITE);
-  const ids = (r: Row) => menuOf(r, t).items.map((i) => i.id);
+  const ids = (r: Row) => menuOf(r, t, true).items.map((i) => i.id);
   assert.deepEqual(ids(t.everything!), []);
   assert.deepEqual(ids(t.groups[0]!), ['rename', 'down', 'change', 'delete']);
   // A group from the config: no Change its places, no Delete group, and the menu says why in one line.
@@ -97,6 +97,8 @@ test('a menu lists only what can be done', () => {
   assert.deepEqual(ids(find(t.zones[1]!.children, 'porch-rail')), ['rename', 'down', 'add:group:way-in', 'new-group', 'config-name']);
   // A strip: Rename, and nothing that moves it or groups it.
   assert.deepEqual(ids(find(t.zones[0]!.children, 'run:door')), ['rename']);
+  // Until K2d (review 1, M4) the page offers no reorder: no Move up or Move down.
+  assert.deepEqual(menuOf(t.groups[0]!, t).items.map((i) => i.id), ['rename', 'change', 'delete']);
 });
 
 test('Move up and Move down name the row shown before which it goes', () => {

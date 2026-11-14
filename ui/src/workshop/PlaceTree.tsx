@@ -31,7 +31,7 @@ import { TextField } from '../kit/TextField.tsx';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { WholeList } from '../kit/WholeList.tsx';
 import { useSetting } from '../kit/useSetting.ts';
-import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
+import { deleteQuestion, dropAt, lightsLine, menuOf, moveTo, nameProblem, PLACES, REORDER, shownGroup, siblingsOf, type Action, type Row, type ShownGroup, type Tree } from './places.ts';
 import { failed, useMoveSender, type Move } from './useMoveSender.ts';
 import styles from './DeskPlaces.module.css';
 import text from '../styles/type.module.css';
@@ -208,7 +208,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   return (
     <>
       <div className={cx(styles.line, chosen && styles.chosen, editing && inGroup && styles.inGroup)} style={vars({ '--depth': depth })}>
-        {row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
+        {REORDER && row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
         {opens ? (
           <AriaButton className={cx(styles.arrow)} aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${row.name}`} onPress={() => ctx.toggle(row.key)}>
             <Icon name={isOpen ? 'down' : 'right'} size={18} />
