@@ -22,6 +22,13 @@
   color: var(--t1);
   text-align: center;
   cursor: default;
+}
+
+/* Only pointer-over and pressed fade, one step (--dur-step). A change of state (disabled, busy, enabled again) is
+   instant, fill and words together: a fill that fades under words that do not is unreadable while it fades (FX1b:
+   a held Put on read at 2.93:1, its disabled words on the warm fill still fading out). */
+.btn[data-hovered],
+.btn[data-pressed] {
   transition:
     background-color var(--dur-step),
     border-color var(--dur-step),

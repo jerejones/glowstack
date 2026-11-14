@@ -12,6 +12,7 @@ import { deskJob, notAtDesk, notFound, pageOf, pageTitle } from '../../src/app/p
 import { documentTitle, match } from '../../src/app/routes.ts';
 import { chooseShell } from '../../src/app/shell.ts';
 import { whyHeading } from '../../src/app/why.ts';
+import { commandAnswer, within } from '../harness.mjs';
 
 /**
  * BUILT is every screen a link may lead to: Tonight, Looks, a try-on and
@@ -66,3 +67,16 @@ export function appExpect(site, mount = '/v2/', looks = null) {
     };
   };
 }
+
+/**
+ * seedHeld is the sweep's held state for a try-on route (FX1b): the answer to the route's own seed (tryon.start)
+ * held from before the page loads (harness.mjs, commandAnswer), measured once Put on shows it waits. The server has
+ * done it, so the page shows the try-on with Put on held; the hold is never released, and the load's page is closed
+ * after it. heldEverywhere says which screens were not read while held (none, when the window held throughout).
+ */
+export const seedHeld = async (page) => {
+  await commandAnswer(page, 'tryon.start', { hold: true });
+  return () => within(page, 'Put on waiting on its held seed', page.getByRole('button', { name: /^Put (all \d+ )?on/ }).first().and(page.locator('[data-disabled]')).waitFor({ timeout: 0 }));
+};
+
+export const notHeld = (result) => result.loads.flatMap((l) => l.screens.filter((s) => !s.held).map((s) => `${l.route} at ${s.width} px, ${s.setting.text * 100}% text, motion ${s.setting.motion}`));

@@ -191,6 +191,8 @@ export interface Commands {
    * was left with; null when the boot did not change.
    */
   booted(boot: string): Restart | null;
+  /** waiting is how many of this screen's commands have no answer yet (the sweep reads a screen once there are none: FX1b). */
+  waiting(): number;
 }
 
 /** randomID is 16 random bytes as hex: crypto.randomUUID needs a secure page, which a home network's http is not. */
@@ -338,6 +340,7 @@ export function createCommands(o: CommandsOptions): Commands {
       hadUndo = false;
       return left;
     },
+    waiting: () => unanswered.size,
   };
 }
 

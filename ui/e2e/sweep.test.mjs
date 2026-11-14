@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
-import { appExpect } from './sweep/app.mjs';
+import { appExpect, notHeld, seedHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
@@ -149,4 +149,17 @@ test('every screen that shows Undo, after a change with the longest label, at 39
     await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
     await fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' });
   }
+});
+
+// FX1b: on the lit house, the try-on routes read on purpose with their seed held (Put on waiting), at 390 px, every
+// setting (sweep-dark.test.mjs reads them on a dark house): what a held Put on shows is checked, not met by chance.
+test('the try-on routes with their seed held, at 390 px', { skip, timeout: 5 * 60_000 }, async () => {
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const routes = (await listRoutes(gs.url)).filter((r) => /\/try\?/.test(r));
+  assert.ok(routes.length > 0, 'the routes list try-ons');
+  const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), hold: seedHeld });
+  const text = report(result);
+  console.log(text);
+  assert.equal(findings(result).length, 0, '\n' + text);
+  assert.deepEqual(notHeld(result), [], 'every screen was read while its seed was held');
 });

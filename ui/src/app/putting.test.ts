@@ -59,6 +59,7 @@ const cmds: Commands = {
     return { id, outcome } as Sent;
   },
   press() { throw new Error('not used'); },
+  waiting: () => 0,
   booted: () => null,
 };
 provideCommands(cmds, () => (ago === null ? null : { n: 1, at: 1, ago }));
