@@ -30,12 +30,16 @@ test('R1: a place\'s line is the server\'s sentence, never worked out here, with
   assert.deepEqual(placeLine({ kind: 'failed' }), { kind: 'checking' });
   assert.deepEqual(placeLine({ kind: 'ok', why: why({}) }), { kind: 'none' }, 'all lit: no line');
   const dark = why({ shows: 'none', says: 'None of its lights is lit. The light stops at one step: Dimmers: Porch is at 0%.', dark_strips: ['porch-rail'] });
-  assert.deepEqual(placeLine({ kind: 'ok', why: dark }), { kind: 'dark', says: dark.says, version: '1.2.3', why: { strip: 'porch-rail', asks: 'dark' } });
+  assert.deepEqual(placeLine({ kind: 'ok', why: dark }), { kind: 'dark', says: dark.says, version: '1.2.3', why: { strip: 'porch-rail', asks: 'dark' }, warn: false });
   const part = why({ shows: 'part', says: '30 of its 40 lights are lit, 10 not known. The light stops at one step: Strips: Steps isn\'t wired yet.', unknown_strips: ['steps'] });
-  assert.deepEqual(placeLine({ kind: 'ok', why: part }), { kind: 'part', says: part.says, version: '1.2.3', why: { strip: 'steps', asks: 'dark' } });
+  assert.deepEqual(placeLine({ kind: 'ok', why: part }), { kind: 'part', says: part.says, version: '1.2.3', why: { strip: 'steps', asks: 'dark' }, warn: false });
   // Not known: said as not known, with the path that says why, never called dark.
-  const unknown = why({ shows: 'unknown', says: 'What it shows is not known: the strip isn\'t working (above).', unknown_strips: ['steps'] });
-  assert.deepEqual(placeLine({ kind: 'ok', why: unknown }), { kind: 'unknown', says: unknown.says, version: '1.2.3', why: { strip: 'steps', asks: 'unknown' } });
+  const unknown = why({ shows: 'unknown', says: 'What it shows is not known: it is on strips that can\'t light yet.', unknown_strips: ['steps'] });
+  assert.deepEqual(placeLine({ kind: 'ok', why: unknown }), { kind: 'unknown', says: unknown.says, version: '1.2.3', why: { strip: 'steps', asks: 'unknown' }, warn: false });
+  // Amber only for what is unexpectedly wrong (FX1, D20): a controller not answering, not a dimmer at 0% or a strip not wired yet.
+  const step = (cause: string) => ({ step: 'controllers', status: 'blocking', cause, title: '', text: '', lights: 1, fix: null });
+  assert.equal((placeLine({ kind: 'ok', why: why({ shows: 'none', steps: [step('not_answering')] as never }) }) as { warn: boolean }).warn, true);
+  assert.equal((placeLine({ kind: 'ok', why: why({ shows: 'none', steps: [step('zone_dimmer'), step('not_wired'), step('no_look')] as never }) }) as { warn: boolean }).warn, false);
 });
 
 test('the light path is headed by what is true of its subject (FX1, D11)', () => {

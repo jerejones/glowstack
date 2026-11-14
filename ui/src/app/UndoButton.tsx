@@ -16,6 +16,7 @@ import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, IDLE, undoCommand, undoLine, undoneText, type Undoing } from './undoing.ts';
 import { cx } from '../styles/cx.ts';
+import styles from './UndoButton.module.css';
 import { Waiting } from './Shape.tsx';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
@@ -105,11 +106,12 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
   };
   if (!undo.text && !undo.restarted && !said) return null;
   return (
-    <div className={cx(!short && className)}>
+    <div className={cx(styles.wrap, !short && className)}>
       <Button
         tone="quiet"
         size={short ? 'lg' : size}
-        className={short ? className : undefined}
+        className={cx(styles.line, short && className)}
+        label={said ?? (undo.text ? WORDS.undoWhat(undo.text) : undefined)}
         icon={said ? 'check' : 'undo'}
         busy={busy}
         error={undoLine(u, undo.step)}

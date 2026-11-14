@@ -268,6 +268,8 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
           <Menu
             label={WORDS.moreFor(look.name)}
             title={look.name}
+            trigger="save"
+            words={WORDS.saveWord}
             actions={[
               ...(saved ? [{ id: 'replace', label: WORDS.saveChangesTo(saved.name), says: WORDS.saveChangesSays }] : []),
               { id: 'new', label: WORDS.saveAsLook, says: WORDS.saveAsLookSays },

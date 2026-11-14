@@ -174,7 +174,7 @@ function AdjustMenu({ look }: { look: HouseLook }) {
         label={SAY.more(look.name)}
         title={look.name}
         actions={[
-          { id: 'eyes', label: SAY.eyesUp, says: SAY.eyesUpSays, icon: 'sun' },
+          { id: 'eyes', label: SAY.eyesUp, says: SAY.eyesUpSays, icon: 'eye' },
           { id: 'try', label: SAY.tryFirst, says: SAY.tryFirstSays, icon: 'eye', disabled: tryOpen ? SAY.tryOpen : undefined },
         ]}
         onAction={(a) => {
@@ -280,7 +280,7 @@ function Brightness({ d, look }: { d: LookScreen; look: HouseLook }) {
         changesLights
         setting={h}
         aside={
-          <Button tone="pill" size="sm" icon="sun" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
+          <Button tone="pill" size="sm" icon="eye" label={SAY.eyesUpLabel(look.name)} onPress={() => navigate(pathTo('eyes-up', { look: look.id }))}>
             {SAY.eyesUp}
           </Button>
         }

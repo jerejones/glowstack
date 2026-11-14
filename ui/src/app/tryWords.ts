@@ -26,6 +26,8 @@ export function seedAskWords(look: string, place: string | null, trying: readonl
 }
 
 export const WORDS = {
+  /** The word on the sentence's own menu, which saves it: told apart from Put on's "…" (FX1, D22). */
+  saveWord: 'Save',
   ...SHARED,
   restartedPending: "Glowstack restarted before it answered. This is what's on now.",
   nothingToUndo: 'Nothing to undo',

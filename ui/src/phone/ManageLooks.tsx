@@ -94,6 +94,9 @@ export function ManageLooks() {
   const house = useTopic('house');
   const tryingOn = Boolean(useMine()?.tryon?.looks?.length);
   const undo = useUndo();
+  const undoOnce = useRef(false);
+  undoOnce.current ||= Boolean(undo.text || undo.restarted);
+  const seenUndo = undoOnce.current;
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [rows, setRows] = useState<ReadonlyMap<string, RowState>>(new Map());
@@ -169,6 +172,14 @@ export function ManageLooks() {
   return (
     <div className={styles.screen}>
       {top}
+      {/* Undo in its one place, under the top bar at the right, in a row that keeps its height (FX1, D9): every change here is one step. */}
+      <div className={styles.undoRow} data-undo-row>
+        {(undo.text || undo.restarted || seenUndo) && (
+          <Suspense fallback={<Waiting />}>
+            <UndoButton />
+          </Suspense>
+        )}
+      </div>
       <div className={styles.search}>
         <TextField label={SAY.search} placeholder={SAY.search} icon="search" value={query} onChange={setQuery} />
         {query && <IconButton icon="x" label={SAY.clear} className={cx(styles.clear)} onPress={() => setQuery('')} />}
@@ -209,14 +220,6 @@ export function ManageLooks() {
             </Subject>
           ))}
         </ul>
-      )}
-      {/* Undo stays in thumb reach at the foot while the list scrolls: every change here is one step. */}
-      {(undo.text || undo.restarted) && (
-        <div className={styles.undo}>
-          <Suspense fallback={<Waiting />}>
-            <UndoButton />
-          </Suspense>
-        </div>
       )}
       {/* A dialog's look is the one it was opened on, its subject: another is another dialog. */}
       {dialog?.kind === 'rename' && (

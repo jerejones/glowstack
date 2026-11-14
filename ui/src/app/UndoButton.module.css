@@ -1,0 +1,25 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Undo has one shape on every screen (FX1, D9): one line, cut with an ellipsis when its words are longer than
+   the room (they are said in full to assistive technology), never wrapping, so it never changes the height of
+   the row it is in or moves another control. */
+.line {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.line span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wrap {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}

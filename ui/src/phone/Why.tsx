@@ -36,6 +36,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from './claim.ts';
+import { Gone } from './settings/Frame.tsx';
 import { flowTo, placeStrips, STRIP_STATE, whyHeading } from './why.ts';
 import { pathTo } from '../app/routes.ts';
 import { LOOK_GONE, whyTitle } from '../app/page.ts';
@@ -57,7 +58,6 @@ const SAY = {
   fine: 'Fine',
   notChecked: 'Not checked yet',
   notApplicable: "Doesn't apply",
-  goneWhy: 'It ended or was taken off, so there is nothing to explain. Tonight shows what is on now.',
   failed: "The light path couldn't be read. It will be read again when the house changes.",
   unconfirmed: "We couldn't confirm the dimmer went up. The path shows what is set now.",
   steps: 'The light path, from the look to the house',
@@ -118,7 +118,7 @@ function Step({ step, at, first }: { step: WhyStep; at: number; first: number })
         {fix &&
           ((fix.raises ?? []).length > 0 ? (
             <div className={cx(styles.fix)}>
-              <Button tone="warn" size="md" icon="sun" changesLights busy={busy} error={error} onPress={raise}>
+              <Button tone="warn" size="md" icon="dimmer" changesLights busy={busy} error={error} onPress={raise}>
                 {fix.text}
               </Button>
               {fix.also && <p className={cx(text.b, styles.also)}>{fix.also}</p>}
@@ -156,18 +156,15 @@ export function WhyScreen({ look, strip, place }: { look?: string | undefined; s
       <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
     </div>
   );
-  if (got.kind === 'gone' || got.kind === 'failed') {
+  // A look no longer on is said by the one screen every look's screen uses for it (FX1, D23).
+  if (got.kind === 'gone') return <Gone />;
+  if (got.kind === 'failed') {
     return (
       <div className={cx(styles.screen)}>
         {close}
         <div className={cx(styles.body)}>
-          <Heading className={cx(text.d2, styles.title)}>{got.kind === 'gone' ? LOOK_GONE : WORDS.whyTitle}</Heading>
-          <p className={cx(text.b, styles.sub)}>{got.kind === 'gone' ? SAY.goneWhy : SAY.failed}</p>
-          {got.kind === 'gone' && (
-            <Link to="" className={cx(text.b, styles.back)}>
-              {WORDS.goTo('phone')}
-            </Link>
-          )}
+          <Heading className={cx(text.d2, styles.title)}>{WORDS.whyTitle}</Heading>
+          <p className={cx(text.b, styles.sub)}>{SAY.failed}</p>
         </div>
       </div>
     );

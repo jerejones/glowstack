@@ -6,7 +6,7 @@
 // moving the row by most of its width toward that end.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moreOf, stepOf } from './chipRow.ts';
+import { moreOf, startFor, stepOf } from './chipRow.ts';
 
 test('an arrow shows at each end that has more', () => {
   assert.deepEqual(moreOf({ at: 0, shown: 300, whole: 300 }), { left: false, right: false }, 'all of it shown');
@@ -18,4 +18,12 @@ test('an arrow shows at each end that has more', () => {
 test('an arrow moves the row toward its end by most of a row', () => {
   assert.equal(stepOf(300, 1), 240);
   assert.equal(stepOf(300, -1), -240);
+});
+
+test('a row scrolls to a chip\'s start to show its chosen one, never mid-word (FX1, D26)', () => {
+  const chips = [0, 1, 2, 3, 4].map((i) => ({ start: i * 100, end: i * 100 + 90 }));
+  assert.equal(startFor(chips, 1, 300, 48), 0, 'already in view: from the first');
+  assert.equal(startFor(chips, 3, 300, 48), 200, 'the first start that leaves the chosen whole: a whole chip at the left');
+  assert.equal(startFor(chips, 4, 300, 48), 300);
+  assert.equal(startFor([{ start: 0, end: 500 }], 0, 300, 48), 0, 'wider than the row: its own start');
 });

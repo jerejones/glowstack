@@ -96,6 +96,11 @@
   transform: scale(var(--press-scale));
 }
 
+/* The ring is the keyboard's only, by React Aria's reading of how focus came (FX1, D36): never left after a touch. */
+.hold:focus-visible:not([data-focus-visible]) {
+  outline: none;
+}
+
 .hold[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);

@@ -268,34 +268,34 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
         <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
         <p className={cx(text.b, styles.lineWords)}>
           <span className={cx(styles.lineName)}>{look.name}</span> on {place}
-          {form.kind === 'unwired' && ` · ${WORDS.notWiredYet}`}
-          {form.kind === 'hidden' && ` · ${form.text}`}
-          {form.kind === 'amber' && <span className={cx(styles.amberWords)}> · {WORDS.notShowing(form.text)}</span>}
-          {left && ` · ${left}`}
-          {mark.tag && (
-            <>
-              {' '}
-              <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
-            </>
-          )}
         </p>
         {form.kind === 'unwired' || form.kind === 'amber' ? (
           <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)} data-stays-live {...(inCard ? outward : {})}>
             {WORDS.why}
           </Link>
-        ) : form.kind === 'hidden' ? (
-          <Button tone="quiet" size="sm" changesLights onPress={takeOff}>
-            {WORDS.takeOff}
-          </Button>
-        ) : (
+        ) : form.kind === 'hidden' ? null : (
           <span className={cx(text.b, styles.linePct)} role="img" aria-label={`Brightness ${percent(look.brightness)}`}>
             {percent(look.brightness)}
           </span>
         )}
+        {/* Take off is in "…" on every card, covered or showing (FX1, D25). */}
         <span className={cx(styles.own)} data-own-touch data-stays-live>
           <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
           <ToAdjust look={look} />
         </span>
+        {/* Its state on a full-width row under its name, never squeezed beside its buttons (FX1, D10). */}
+        {(form.kind !== 'card' || left || mark.tag) && (
+          <p className={cx(text.m, styles.lineState)} data-line-state>
+            {[form.kind === 'unwired' ? WORDS.notWiredYet : form.kind === 'hidden' ? capital(form.text) : null, left].filter(Boolean).join(' · ')}
+            {form.kind === 'amber' && <span className={cx(styles.amberWords)}>{WORDS.notShowing(form.text)}</span>}
+            {mark.tag && (
+              <>
+                {' '}
+                <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+              </>
+            )}
+          </p>
+        )}
       </div>
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
@@ -324,7 +324,7 @@ function DimmersButton() {
   return (
     <span className={cx(styles.pillWith)}>
       <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
-        <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+        <Button tone="pill" size="sm" icon="dimmer" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
           {WORDS.dimmersPill(percent(house))}
         </Button>
       </span>
@@ -523,18 +523,23 @@ export function Tonight() {
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
-          {/* Loaded once there is something to undo, then kept: it says "Undone: …" after the last undo too (FX1, D14). */}
-          {undoSeen ? (
-            <Suspense fallback={<Waiting />}>
-              <UndoButton />
-            </Suspense>
-          ) : null}
           {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). */}
-          <Link to={pathTo('device')} className={cx(styles.device)} aria-label={WORDS.thisPhone}>
+          <Link to={pathTo('device')} className={cx(text.b, styles.device)}>
             <Icon name="screens" size={22} />
+            {/* Its name in words, as every header control has (FX1, D35). */}
+            <span>{WORDS.thisPhone}</span>
           </Link>
         </span>
       </header>
+      {/* Undo's own row, its height kept whether or not there is anything to undo (FX1, D9): nothing moves when
+          it comes or goes. Loaded once there is something to undo, then kept, to say "Undone: …" (D14). */}
+      <div className={cx(styles.undoRow)} data-undo-row>
+        {undoSeen ? (
+          <Suspense fallback={<Waiting />}>
+            <UndoButton />
+          </Suspense>
+        ) : null}
+      </div>
       <HouseStage
         shell="phone"
         onPick={(e) => {
@@ -566,3 +571,6 @@ export function Tonight() {
     </div>
   );
 }
+
+/** capital starts words with a capital letter, as a line of their own does. */
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

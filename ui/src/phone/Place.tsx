@@ -345,7 +345,7 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
         ) : (
           line.kind !== 'none' && (
             <>
-              <p className={cx(text.b, line.kind === 'unknown' ? styles.about : styles.darkLine)} data-claim={line.kind} data-version={line.version}>
+              <p className={cx(text.b, line.warn ? styles.darkLine : styles.about)} data-claim={line.kind} data-version={line.version} data-warn={line.warn || undefined}>
                 {line.says}
               </p>
               {line.why && (

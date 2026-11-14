@@ -844,7 +844,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('menuitem', { name: /^Take off/ }).click();
       await until(async () => !(await on()).some((l) => l.id === id), 'the menu\'s Take off takes the look off');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${id}`);
-      const back = page.getByRole('link', { name: 'Go to Tonight' });
+      // The one "no longer on" screen every look's screen uses (FX1, D23).
+      const back = page.getByRole('link', { name: 'Back to Tonight' });
       await back.waitFor();
       assert.ok((await back.boundingBox()).height >= 44, 'the way back is 44 px tall');
     } finally {

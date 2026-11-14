@@ -28,7 +28,10 @@ export function flowTo(w: Pick<Why, 'shows' | 'first'>, steps: number): number {
 export type PlaceLine =
   | { kind: 'none' }
   | { kind: 'checking' }
-  | { kind: 'part' | 'dark' | 'unknown'; says: string; version: string; why: { strip: string; asks: 'dark' | 'unknown' } | null };
+  | { kind: 'part' | 'dark' | 'unknown'; says: string; version: string; why: { strip: string; asks: 'dark' | 'unknown' } | null; warn: boolean };
+
+/** The causes that are unexpectedly wrong, said in amber (FX1, D20); a place off on purpose, dimmed or not wired yet is said plainly. */
+const UNEXPECTED = new Set(['not_answering', 'not_sent', 'power', 'repair', 'replace']);
 
 /**
  * placeLine is that line from the claim: "Checking…" while there is no
@@ -43,7 +46,8 @@ export function placeLine(claim: Claim): PlaceLine {
   if (w.shows === 'all') return { kind: 'none' };
   const strip = w.dark_strips?.[0] ?? w.unknown_strips?.[0] ?? null;
   const kind = w.shows === 'none' ? 'dark' : w.shows;
-  return { kind, says: w.says, version: w.version, why: strip ? { strip, asks: w.shows === 'unknown' ? 'unknown' : 'dark' } : null };
+  const warn = (w.steps ?? []).some((st) => st.status === 'blocking' && UNEXPECTED.has(st.cause));
+  return { kind, says: w.says, version: w.version, why: strip ? { strip, asks: w.shows === 'unknown' ? 'unknown' : 'dark' } : null, warn };
 }
 
 /**

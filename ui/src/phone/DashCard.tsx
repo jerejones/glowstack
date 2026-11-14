@@ -140,7 +140,7 @@ export function DashCard() {
           <div className={styles.between}>
             <h2 className={cx(text.cap, styles.cap)}>{onTheHouse(looks.length)}</h2>
             <Link to={pathTo('dimmers')} className={cx(text.b, styles.pill, anyOff && styles.warn)} aria-label={SAY.dimmersOpen(percent(level))} {...outward}>
-              <Icon name="sun" size={18} />
+              <Icon name="dimmer" size={18} />
               {SAY.dimmers(percent(level))}
               <Icon name="ext" size={18} />
             </Link>

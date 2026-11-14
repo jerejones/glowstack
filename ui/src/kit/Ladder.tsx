@@ -13,6 +13,7 @@ import type { Key } from 'react-aria-components';
 import { ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { Icon } from './Icon.tsx';
 import { ChipRow } from './Chip.tsx';
+import { startFor } from './chipRow.ts';
 import type { Option } from './Choice.tsx';
 import { defined, demoAttrs, Guarded, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import styles from './Ladder.module.css';
@@ -58,13 +59,17 @@ function Rungs({ label, rungs, value, isDisabled, showChosen, onChange, demo }: 
     // Sideways only: the page itself never moves for it.
     const show = () => {
       if (scroller.parentElement?.contains(document.activeElement)) return;
-      const rung = g.querySelector<HTMLElement>('[data-selected]');
-      if (!rung) return;
-      const r = rung.getBoundingClientRect();
-      const v = scroller.getBoundingClientRect();
+      const all = [...g.querySelectorAll<HTMLElement>('button')];
+      const chosen = all.findIndex((x) => x.hasAttribute('data-selected'));
+      if (chosen < 0) return;
       const fade = 48; // the row's fade at its right edge (ChipRow)
-      if (r.left < v.left) scroller.scrollLeft -= v.left - r.left;
-      else if (r.right > v.right - fade) scroller.scrollLeft += Math.min(r.right - (v.right - fade), r.left - v.left);
+      // Each chip's start and end in the row's own coordinates: the row lands on a chip's start (FX1, D26).
+      const v = scroller.getBoundingClientRect();
+      const chips = all.map((x) => {
+        const r = x.getBoundingClientRect();
+        return { start: r.left - v.left + scroller.scrollLeft, end: r.right - v.left + scroller.scrollLeft };
+      });
+      scroller.scrollLeft = startFor(chips, chosen, scroller.clientWidth, fade);
     };
     show();
     const rungs = new ResizeObserver(show);
