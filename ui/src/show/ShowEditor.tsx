@@ -110,7 +110,29 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
   const navRef = useRef<HTMLElement>(null);
   const [tight, setTight] = useState(false);
   const key = formatTrail(steps) + '|' + name;
-  useLayoutEffect(() => setTight(false), [key]);
+  // Measured again whenever the room or the text's metrics change, also while already tight (review 2, S1): the
+  // window's size (the room) and a hidden copy of the whole name (its size follows the text's size and font), never
+  // what the cut itself changes, so measuring cannot feed itself.
+  const wholeRef = useRef<HTMLSpanElement>(null);
+  const [epoch, setEpoch] = useState(0);
+  useLayoutEffect(() => {
+    const again = () => setEpoch((n) => n + 1);
+    let was = wholeRef.current?.offsetWidth ?? 0;
+    const ro = new ResizeObserver(() => {
+      const now = wholeRef.current?.offsetWidth ?? 0;
+      if (now !== was) {
+        was = now;
+        again();
+      }
+    });
+    if (wholeRef.current) ro.observe(wholeRef.current);
+    window.addEventListener('resize', again);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', again);
+    };
+  }, []);
+  useLayoutEffect(() => setTight(false), [key, epoch]);
   useLayoutEffect(() => {
     const el = navRef.current;
     if (!el) return;
@@ -121,14 +143,14 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [key, tight]);
+  }, [key, tight, epoch]);
   const href = (i: number) => showPath(steps[i]?.show as string, i > 0 ? { in: formatTrail(steps.slice(0, i)) } : {});
   const shownOuter = tight ? -1 : steps.length - 1;
   // The current name is cut last: with the show around folded and the status gone, cut to what the bar holds, at
   // least eight characters and "…" (its whole on hover and focus, as a title), never by an overflow.
   const currentRef = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState<number | null>(null);
-  useLayoutEffect(() => setCut(null), [key]);
+  useLayoutEffect(() => setCut(null), [key, epoch]);
   useLayoutEffect(() => {
     const el = currentRef.current;
     const nav = navRef.current;
@@ -147,7 +169,7 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
     }
     probe.remove();
     setCut(n);
-  }, [key, tight]);
+  }, [key, tight, epoch]);
   const folded = steps.map((st, i) => ({ i, show: st.show })).filter((x) => x.i !== shownOuter);
   return (
     <nav ref={navRef} className={styles.trail} aria-label={W.showsAround}>
@@ -173,6 +195,9 @@ function Trail({ steps, names, name, status }: { steps: readonly Step[]; names: 
         {cut !== null ? [...name].slice(0, cut).join('').trimEnd() + '…' : name}
       </span>
       {status && !tight && <span className={cx(text.m, styles.saved)}>{status}</span>}
+      <span ref={wholeRef} className={cx(text.h, styles.whole)} aria-hidden="true">
+        {name}
+      </span>
     </nav>
   );
 }

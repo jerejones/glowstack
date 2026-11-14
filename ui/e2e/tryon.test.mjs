@@ -3651,6 +3651,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('ArrowLeft');
       await changedFrom(v);
       assert.equal((await view(innerId)).changed, true, 'the inner show is changed');
+      // Review 2, S1: inside a show, from 1440 to 900 px and then 130% text, the trail is measured again each time: the
+      // current name stays in its bar and clear of Undo.
+      const clear = (at) => within(page, `the trail measured again at ${at}: its current name in its bar, clear of Undo`, page.waitForFunction(() => {
+        const t = document.querySelector('nav [aria-current=page]')?.getBoundingClientRect();
+        const nav = document.querySelector('nav [aria-current=page]')?.closest('nav')?.getBoundingClientRect();
+        const undo = [...document.querySelectorAll('header button')].find((b) => /^Undo/.test(b.textContent ?? ''))?.getBoundingClientRect();
+        return !!t && !!nav && !!undo && t.right <= nav.right + 0.5 && (t.right <= undo.left + 0.5 || t.left >= undo.right - 0.5);
+      }, null, { timeout: 0 }));
+      await clear('1440 px');
+      await page.setViewportSize({ width: 900, height: 800 });
+      await clear('900 px');
+      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      await clear('900 px and 130% text');
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await clear('1440 px again');
       await page.keyboard.press('Escape'); // nothing chosen: back out to the show around
       await page.waitForURL((u) => u.pathname.endsWith('/shows/night-market') && !u.searchParams.get('in'));
       // Review 2, M1: Save never gets ahead of this screen's own last change. The outer cue's step is held unanswered

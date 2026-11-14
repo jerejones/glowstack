@@ -247,6 +247,17 @@
   white-space: nowrap;
 }
 
+/* The whole name, measured and never seen: its size is the text's (review 2, S1). */
+.whole {
+  /* Off to the left, fixed: in no scroll area (a negative overflow scrolls nowhere), and out of the trail's measure. */
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* "Shows" keeps its width: the current name is what is cut (Trail), never drawn over it. */
 .home {
   flex: none;
