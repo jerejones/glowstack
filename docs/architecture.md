@@ -5345,7 +5345,12 @@ pages draw them.
   kept by the once-a-second sample and at the end of every round of
   checks (`output.RoundWatcher`), before that round's asks are answered;
   a controller found down by the check after one that answered, with no
-  sample between, still has them.
+  sample between, still has them. Only a newer answered check replaces what is
+  kept, and every reading is taken under the model's lock. A watcher
+  registered during a round is told at that round's end, and one
+  registered between rounds is told at once of the last finished round
+  while no round's checks run, so the UI's registration, which starts
+  beside the monitor, misses no answered round (T-power review 1).
 - **W6b.1. A moved path is this screen's draft on the server.**
   `travel.draft {travel, def}` (private, through the page's one sender,
   `paths/usePathSender.ts`, under the path's subject) sets it whole; the

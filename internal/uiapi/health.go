@@ -143,13 +143,15 @@ func roundMA(ma float64) float64 { return math.Round(ma/10) * 10 }
 // since the last sample, each one's last good figures, and the minute's
 // frames. The hub calls it once a second.
 func (m *healthModel) sample() {
+	// Read under the model's lock, as roundDone reads (T-power review 1, M1): a sample's reading of the checks is
+	// kept, or not, before a round can keep a newer one. Nothing these reads take ever waits for m.mu.
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	now := m.now()
 	checks := healthOf(m.a)
 	power := powerOf(m.a)
 	stats := m.a.Stats()
 	late := m.a.Ticker.Late()
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	dt := now.Sub(m.at).Seconds()
 	for id, h := range checks {
 		if prev, ok := m.sent[id]; ok && dt > 0 && h.Frames >= prev {
@@ -195,9 +197,11 @@ func (m *healthModel) sample() {
 // so does the end of every round of checks (roundDone, T-power): a check
 // that answered has its figures kept, so when the next check finds the
 // controller down they are said as then, whether or not a sample fell
-// between the two checks. Under m.mu.
+// between the two checks. Only a newer answered check replaces what is
+// kept: a reading of an older one, however late it arrives, never does
+// (T-power review 1, M1). Under m.mu.
 func (m *healthModel) keepLast(id string, h output.ControllerHealth, power *ControllerDraw) {
-	if h.Reachable != nil && *h.Reachable && h.LastSeen != nil && !h.LastSeen.Equal(m.seen[id]) {
+	if h.Reachable != nil && *h.Reachable && h.LastSeen != nil && h.LastSeen.After(m.seen[id]) {
 		m.seen[id] = *h.LastSeen
 		m.last[id] = &LastFigures{At: *h.LastSeen, Power: power, FPS: m.fps[id]}
 	}
@@ -206,10 +210,10 @@ func (m *healthModel) keepLast(id string, h output.ControllerHealth, power *Cont
 // roundDone keeps each controller's last good figures at the end of a
 // round of checks (output.RoundWatcher; T-power).
 func (m *healthModel) roundDone() {
-	checks := healthOf(m.a)
-	power := powerOf(m.a)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	checks := healthOf(m.a)
+	power := powerOf(m.a)
 	for id, h := range checks {
 		m.keepLast(id, h, power[id])
 	}
