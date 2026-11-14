@@ -697,7 +697,7 @@ function PlaceNames({ site, zones, colors, a }: { site: Site; zones: ReturnType<
   return (
     <>
       <svg className={styles.marks} aria-hidden="true">
-        {placed.map((p, i) => (p?.line ? <line key={i} x1={p.line.x1} y1={p.line.y1} x2={p.line.x2} y2={p.line.y2} className={styles.nameLine} /> : null))}
+        {placed.map((p, i) => (p?.line ? <line key={i} x1={p.line.x1} y1={p.line.y1} x2={p.line.x2} y2={p.line.y2} className={styles.nameLine} data-place-line={items[i]!.id} /> : null))}
       </svg>
       {placed.map((p, i) => (p ? (
         <span key={items[i]!.id} className={cx(text.m, styles.namePill)} data-place-name={items[i]!.id} style={vars({ '--x': `${p.x}px`, '--y': `${p.y}px`, '--words': `${sizes[i]!.em.toFixed(3)}em` })}>

@@ -11,7 +11,7 @@ import type { Site } from '../../api/types.gen.ts';
 import type { ControllerHealth } from '../health.ts';
 import { halo, pathTo, startOpen, toggle, type ListRow } from './list.ts';
 import { cornersOf, measuredInk, measuredTitle, straightLine } from './measured.ts';
-import { LABEL_GAP, placeLabels, zoneMark, zonesOf } from './places.ts';
+import { boxGap, LABEL_GAP, placeLabels, segGap, zoneMark, zonesOf } from './places.ts';
 import { amps, clockWords, outputRows, powerInk, powerTop, powerTotal, share } from './power.ts';
 
 // Two controllers: a (lights 0 to 99, outputs 1 and 2 of 50) and b (100 to 149, one output); a stand-in, c.
@@ -62,13 +62,29 @@ test('Places: names that would touch go in rows, each kept LABEL_GAP from every 
   const box = { w: 600, h: 400 };
   const out = placeLabels(labels, box);
   assert.equal(out.length, labels.length);
-  for (const [i, a] of out.entries()) {
+  const shown = out.filter((a) => a !== null);
+  assert.ok(shown.length >= 3, `some names are shown: ${shown.length}`);
+  for (const [i, a] of shown.entries()) {
     assert.ok(a.x >= LABEL_GAP - 0.01 && a.x + a.w <= box.w - LABEL_GAP + 0.01, `${a.id} inside the sides`);
-    for (const b of out.slice(i + 1)) {
+    for (const b of shown.slice(i + 1)) {
       const apart = a.x + a.w + LABEL_GAP <= b.x + 0.01 || b.x + b.w + LABEL_GAP <= a.x + 0.01 || a.y + a.h + LABEL_GAP <= b.y + 0.01 || b.y + b.h + LABEL_GAP <= a.y + 0.01;
       assert.ok(apart, `${a.id} and ${b.id} keep ${LABEL_GAP} px`);
     }
   }
+  // Every line keeps LABEL_GAP from every other line and every name but its own (review 1, S3).
+  for (const a of shown) {
+    if (!a.line) continue;
+    for (const b of shown) {
+      if (b === a) continue;
+      assert.ok(boxGap(a.line, b) >= LABEL_GAP, `${a.id}'s line and ${b.id}'s name`);
+      if (b.line) assert.ok(segGap(a.line, b.line) >= LABEL_GAP, `${a.id}'s and ${b.id}'s lines`);
+    }
+  }
+  // Spread out, lined names are kept, and none is lost for a line that keeps its distance.
+  const spread = placeLabels(Array.from({ length: 6 }, (_, i) => ({ id: `q${i}`, w: 90, h: 24, anchor: { x: 60 + i * 95, y: 30 + (i % 2) * 4 } })), box);
+  assert.equal(spread.filter((a) => a === null).length, 0, JSON.stringify(spread));
+  assert.equal(segGap({ x1: 0, y1: 0, x2: 10, y2: 10 }, { x1: 0, y1: 10, x2: 10, y2: 0 }), 0, 'crossing lines touch');
+  assert.equal(boxGap({ x1: 0, y1: 0, x2: 0, y2: 10 }, { x: 5, y: 0, w: 4, h: 4 }), 5);
   // One alone sits beside its place, with no line.
   const alone = placeLabels([{ id: 'x', w: 80, h: 24, anchor: { x: 300, y: 200 } }], box)[0]!;
   assert.equal(alone.line, null);

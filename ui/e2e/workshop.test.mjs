@@ -35,7 +35,7 @@ import { execFileSync } from 'node:child_process';
 import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { rangeWords, scaleWords } from '../src/workshop/views/path.ts';
-import { LABEL_GAP } from '../src/workshop/views/places.ts';
+import { boxGap, LABEL_GAP, segGap } from '../src/workshop/views/places.ts';
 import { REORDER } from '../src/workshop/places.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
@@ -377,6 +377,16 @@ describe('the Workshop', { concurrency: 1 }, () => {
       for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
         const apart = a.x + a.w + LABEL_GAP <= b.x + 0.5 || b.x + b.w + LABEL_GAP <= a.x + 0.5 || a.y + a.h + LABEL_GAP <= b.y + 0.5 || b.y + b.h + LABEL_GAP <= a.y + 0.5;
         assert.ok(apart, `${a.id} and ${b.id} keep ${LABEL_GAP} px: ${JSON.stringify([a, b])}`);
+      }
+      // And each line keeps LABEL_GAP from every other line and every name but its own, as drawn (review 1, S3).
+      const lines = await page.locator('[data-side="front"] [data-place-line]').evaluateAll((els) => els.map((e) => {
+        const o = e.ownerSVGElement.getBoundingClientRect();
+        const n = (k) => Number(e.getAttribute(k));
+        return { id: e.dataset.placeLine, x1: o.x + n('x1'), y1: o.y + n('y1'), x2: o.x + n('x2'), y2: o.y + n('y2') };
+      }));
+      for (const l of lines) {
+        for (const b of boxes) if (b.id !== l.id) assert.ok(boxGap(l, b) >= LABEL_GAP - 0.5, `${l.id}'s line and ${b.id}'s name: ${JSON.stringify([l, b])}`);
+        for (const m of lines) if (m !== l) assert.ok(segGap(l, m) >= LABEL_GAP - 0.5, `${l.id}'s and ${m.id}'s lines`);
       }
       // Power: its scale's top is the largest of each output's least limit (power.ts, powerTop): on this site the
       // west fence's outputs 3 and 4, 6.5 A, under their controller's 20 A and their full draw.

@@ -108,7 +108,66 @@ export const LABEL_GAP = 8;
  * places they name, each with a thin line to its place. Every pill keeps
  * LABEL_GAP from every other and from the edges.
  */
-export function placeLabels(labels: readonly Label[], box: { w: number; h: number }): PlacedLabel[] {
+type Seg = { x1: number; y1: number; x2: number; y2: number };
+type Box = { x: number; y: number; w: number; h: number };
+
+function pointSeg(px: number, py: number, s: Seg): number {
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  const l = dx * dx + dy * dy;
+  const t = l === 0 ? 0 : Math.max(0, Math.min(1, ((px - s.x1) * dx + (py - s.y1) * dy) / l));
+  return Math.hypot(px - (s.x1 + t * dx), py - (s.y1 + t * dy));
+}
+
+function crosses(a: Seg, b: Seg): boolean {
+  const side = (s: Seg, x: number, y: number) => Math.sign((s.x2 - s.x1) * (y - s.y1) - (s.y2 - s.y1) * (x - s.x1));
+  return side(a, b.x1, b.y1) * side(a, b.x2, b.y2) < 0 && side(b, a.x1, a.y1) * side(b, a.x2, a.y2) < 0;
+}
+
+/** segGap is how near two segments come (0 where they cross). */
+export function segGap(a: Seg, b: Seg): number {
+  if (crosses(a, b)) return 0;
+  return Math.min(pointSeg(a.x1, a.y1, b), pointSeg(a.x2, a.y2, b), pointSeg(b.x1, b.y1, a), pointSeg(b.x2, b.y2, a));
+}
+
+/** boxGap is how near a segment comes to a box (0 where it enters it). */
+export function boxGap(s: Seg, b: Box): number {
+  const inBox = (x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+  if (inBox(s.x1, s.y1) || inBox(s.x2, s.y2)) return 0;
+  const r = b.x + b.w;
+  const u = b.y + b.h;
+  return Math.min(...[
+    { x1: b.x, y1: b.y, x2: r, y2: b.y }, { x1: r, y1: b.y, x2: r, y2: u }, { x1: r, y1: u, x2: b.x, y2: u }, { x1: b.x, y1: u, x2: b.x, y2: b.y },
+  ].map((e) => segGap(s, e)));
+}
+
+/**
+ * placeLabels puts each place's name beside its place, or, where that is
+ * crowded, in a row along the top or bottom with a line to it. Every name
+ * keeps LABEL_GAP from every other, and every line keeps it from every
+ * other line and from every name but its own (W5b; review 1, S3): a name
+ * whose line cannot is not drawn on the house (null), and is read in the
+ * list and the panel instead. Names beside their place are kept first,
+ * then the lined ones in order.
+ */
+export function placeLabels(labels: readonly Label[], box: { w: number; h: number }): (PlacedLabel | null)[] {
+  return keepLines(placeRows(labels, box));
+}
+
+function keepLines(placed: readonly PlacedLabel[]): (PlacedLabel | null)[] {
+  const g = LABEL_GAP;
+  const out: (PlacedLabel | null)[] = placed.map((p) => (p && !p.line ? p : null));
+  const kept = () => out.filter((p): p is PlacedLabel => !!p);
+  placed.forEach((p, i) => {
+    if (!p?.line) return;
+    const line = p.line;
+    const ok = kept().every((o) => boxGap(line, o) >= g && (!o.line || (segGap(line, o.line) >= g && boxGap(o.line, p) >= g)));
+    if (ok) out[i] = p;
+  });
+  return out;
+}
+
+function placeRows(labels: readonly Label[], box: { w: number; h: number }): PlacedLabel[] {
   const g = LABEL_GAP;
   const beside = labels.map((l) => ({ id: l.id, x: l.anchor.x - l.w / 2, y: l.anchor.y - l.h - 6, w: l.w, h: l.h }));
   const inside = (b: { x: number; y: number; w: number; h: number }) => b.x >= g && b.y >= g && b.x + b.w <= box.w - g && b.y + b.h <= box.h - g;
