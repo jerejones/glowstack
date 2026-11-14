@@ -42,6 +42,21 @@ func (a *App) Current() View {
 	return View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen}
 }
 
+// WhileConfig runs fn while cfg is the published config, with none
+// published until fn returns, and reports whether it ran: when another
+// was published since cfg was read (a library write, a reload), fn does
+// not run. fn is given the view as Current has it, and must not call
+// Current or anything that takes the config's lock.
+func (a *App) WhileConfig(cfg *config.Config, fn func(View)) bool {
+	a.rlockConfig()
+	defer a.mu.RUnlock()
+	if a.Config != cfg {
+		return false
+	}
+	fn(View{Config: a.Config, Layout: a.Layout, Mappings: a.Mappings, Palettes: a.Palettes, Engine: a.Engine, Gen: a.gen})
+	return true
+}
+
 // OnReloadHeld registers fn to run after each successful reload, with the
 // data gate still held (h), before the OnReload listeners: a kept file of
 // another package is read there, where every read of one is made. fn must

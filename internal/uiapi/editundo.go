@@ -468,6 +468,11 @@ func (x *run) applyOffer(root, step string, list editList) (CommandReply, *Error
 	case o.refused != nil:
 		return CommandReply{}, o.refused
 	}
+	// What was checked was checked on this reading of the library: the
+	// commit puts it in place only while that is still the library there
+	// is, and otherwise refuses, recording nothing and keeping the entry
+	// (WP E-show review 1, M1).
+	x.libRead = cfg
 	x.stageEditing(o.apply(ed))
 	done := "Undone"
 	if list == redoList {
