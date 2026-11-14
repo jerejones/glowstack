@@ -7,18 +7,52 @@
 // its endings; a control only claims it. The form that caused five
 // findings was a handler beside the owner that kept part of a pointer (its
 // id, where it went down, whether it was recognized) or heard part of its
-// ending. So this rule is one of absence, and it fails closed:
+// ending. So this rule is one of absence, and it is closed by construction
+// (WP7 review 7, M2): it does not list the spellings of a registration to
+// reject, it rests on two statements that together leave none to list.
+// Outside the owner's files (OWNER) and the views (VIEWS):
 //
-//   (1) Listening to a pointer's later events, or to the window's blur:
-//       an onPointerMove, onPointerUp, onPointerCancel or
-//       onLostPointerCapture attribute or object property (and their
-//       Capture forms), and an addEventListener of 'pointermove',
-//       'pointerup', 'pointercancel', 'lostpointercapture' or 'blur', are
-//       only in the owner's files (OWNER), and in the view files listed in
-//       VIEWS, each of which imports nothing that sends. A file listed in
-//       KEYS may listen to the window's blur, for a held key's ending, and
-//       to no pointer event: everything else of rule (1) holds there.
-//   (2) Every other pointerdown handler (an onPointerDown or
+//   (a) No name that can carry a pointer's later event or the window's
+//       blur is written anywhere: onPointerMove, onPointerUp,
+//       onPointerCancel, onLostPointerCapture, onGotPointerCapture (and
+//       their Capture forms), in any case (so their DOM forms,
+//       onpointerup), and onblur; nor the events' own names, pointermove,
+//       pointerup, pointercancel, lostpointercapture, gotpointercapture
+//       and blur. Not as a JSX attribute, an object key, a member name, a
+//       binding or any other identifier, nor as a string or a template
+//       with no substitution, whatever it is then given to. A file in
+//       KEYS may give 'blur' to add- and removeEventListener, and nothing
+//       else. (JSX's onBlur, an element's focus leaving, is not onblur.)
+//   (b) Nothing gives a property a name that is not written literally,
+//       when what it is given is, or cannot be shown not to be, a
+//       function: an object key computed from an expression, an
+//       assignment el[expr] = …, an addEventListener or setAttribute whose
+//       name is not a literal. Reflect's functions, Object.defineProperty,
+//       defineProperties, assign and fromEntries are not called at all
+//       (nothing under src/ needs them). A value is shown not to be a
+//       function when its expression plainly is not one (a literal, an
+//       object or array literal, arithmetic, a comparison, a new object,
+//       Math's and the number and string conversions), or is a const of
+//       this file bound to such an expression, or chooses between such
+//       expressions. The files that compute a key for plain data the rule
+//       cannot show to be plain are listed in COMPUTED, each with its
+//       reason, and each must have such a key (a listing that has none is
+//       stale).
+//
+// With (a) and (b), every property and every listener has its name
+// written literally where the rule reads it, whatever is done with it
+// afterwards (a variable, a spread, a helper, Object.assign by another
+// name): a pointer's later events and the blur cannot be named outside
+// the owner, so they cannot be heard there. What it rests on beyond that:
+// that names reach the DOM only as written in this source (no eval, no
+// new Function, no string from the server made a property name), and
+// that COMPUTED's listed keys carry data, as their reasons say. A further
+// exotic spelling of a computed name is a note for this list, as the
+// orchestrator has said (review 7, item 3).
+//
+// Then, of what may be written:
+//
+//   (2) Every pointerdown handler (an onPointerDown or
 //       onPointerDownCapture attribute or object property, an
 //       addEventListener('pointerdown')) claims: it is a function that
 //       calls claim, or one that calls such a handler, or the handler a
@@ -29,24 +63,14 @@
 //   (3) The adapter a claim names comes from a module that imports
 //       nothing from React and nothing that sends, and calls no listener
 //       and no timer: an adapter is a reducer (its state is the press's).
-//   (4) What the rule cannot read fails (review 6, M2), outside the
-//       owner's files and the views: an addEventListener whose event name
-//       is not a literal; an assignment to an on… property of a pointer
-//       event or of blur (el.onpointerup = …), in any spelling, or to a
-//       property named by an expression with a function on its right; an
-//       object property whose name is computed and whose value is a
-//       function; a setAttribute of an on… name, or of a name that is not
-//       a literal. A spread of props onto an element carries only
-//       properties written somewhere as properties, and each of those is
-//       read where it is written (an attribute, an object property, an
-//       assignment, a computed name): so a spread cannot bring a handler
-//       the rule has not seen.
+//   A view (VIEWS) listens to pointers to move what is seen, and imports
+//   nothing that sends.
 //
 // What it cannot check: that an adapter's reducer is right, or that a
 // claim gives the right settings. Those are the owner's table
 // (kit/press.test.ts) and each reducer's own suite.
 
-import { field, idText, isFunction, keyName, list, str, SyntaxKind, unwrap, type Node, type Tree } from './ast.ts';
+import { field, idText, isFunction, keyName, list, str, SyntaxKind, textOf, unwrap, type Node, type Tree } from './ast.ts';
 
 /** The owner's files: the press (press.ts), and the guard (its record of gestures, and its capture handler on a control) that a press asks once, for its permit. */
 export const OWNER: Record<string, string> = {
@@ -68,15 +92,44 @@ export const KEYS: Record<string, string> = {
   'src/studio/useKeys.ts': "the studio's key dispatcher: the window's blur ends a held Space (rule 4 of its keys), a key, never a pointer",
 };
 
+/**
+ * The files that compute a property's name for plain data the rule cannot show to be plain (b): each with
+ * its reason. A computed key elsewhere, with what may be a function under it, is a problem.
+ */
+export const COMPUTED: Record<string, string> = {
+  'src/app/SettingEditor.tsx': "a setting's value under its own key (row.key, See-through's prefix): what the sender sends, data",
+  'src/kit/SettingsColumn.tsx': "a setting's value under its own key (row.key): what the sender sends, data",
+  'src/kit/KitSettings.tsx': "/kit's demo of the settings: a value under its setting's key, data the demo page shows",
+  'src/phone/Adjust.tsx': "a stepper's value under its setting's key (row.key), sent as a completed change: data",
+  'src/phone/EyesUp.tsx': "the rate's value under its setting's key: data",
+  'src/phone/Place.tsx': "a look's take-off line under its id: text",
+  'src/phone/settings/useLookEdit.ts': "a refused change's line under its setting's key: text",
+  'src/phone/settings/useTryScreen.ts': "a refused change's line under its setting's key: text",
+  'src/app/check.ts': "a place's name under its key: text",
+  'src/app/routes.ts': "a route's parameter under its name, from the address: text",
+  'src/house/geometry.ts': 'typed arrays and bounds by index: numbers',
+  'src/kit/Bands.tsx': "a band's row element by index, for focus: an element, never a handler",
+  'src/studio/useTryEdit.ts': "the panel's line under the key of what it was for: text",
+};
+
 /** The hooks whose handler claims, by the names of the handlers they give. */
 const CLAIMING: Record<string, readonly string[]> = { usePointerDrag: ['onPointerDown'], usePressRepeat: ['hold'], useRangeInput: ['gripProps', 'onPointerDown'] };
 
 const K = SyntaxKind;
-const LATER = /^on(PointerMove|PointerUp|PointerCancel|LostPointerCapture)(Capture)?$/;
 const DOWN = /^onPointerDown(Capture)?$/;
-const LATER_EVENTS = new Set(['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur']);
-/** An on… property of a pointer event or of blur, as the DOM spells it (el.onpointerup), in any case. */
-const ON_PROPERTY = /^on(pointer\w*|lostpointercapture|gotpointercapture|blur)$/i;
+/** (a): a name that can carry a pointer's later event, or the window's blur, in any case; and onblur, the DOM's. */
+const LATER_NAME = /^on(pointermove|pointerup|pointercancel|lostpointercapture|gotpointercapture)(capture)?$/i;
+/** (a): the events' own names, in any case; blur as the DOM spells it. */
+const LATER_EVENT = /^(pointermove|pointerup|pointercancel|lostpointercapture|gotpointercapture)$/i;
+/** As a name (an identifier: an attribute, a key, a member, a binding): the on… forms. A variable or a method called blur (an element's blur()) is not the window's. */
+const forbiddenName = (text: string) => LATER_NAME.test(text) || text === 'onblur';
+/** As a string: the on… forms and the events' own names. */
+const forbidden = (text: string) => forbiddenName(text) || LATER_EVENT.test(text) || text === 'blur';
+/** (b): the functions that give a property a name from a value: allowed only with the name a literal (their second argument). */
+const REFLECTIVE = /^(Reflect\.(set|defineProperty)|Object\.defineProperty)$/;
+/** (b): the ones that make names from what the rule cannot read at all: not called. */
+const UNREAD = /^(Reflect\.\w+|Object\.(defineProperties|assign|fromEntries))$/;
+const PLAIN_CALLS = /^(Math\.\w+|Number|String|Boolean|BigInt|parseInt|parseFloat|JSON\.stringify|Date\.now)$|\.(toFixed|toString|join|trim|toLowerCase|toUpperCase)$/;
 const SENDERS = /(^|\/)(api\/(client|sender|live)|app\/useLive)(\.tsx?)?$/;
 
 /** The name an attribute or a property is given. */
@@ -123,10 +176,11 @@ function resolveFile(from: string, spec: string): string | null {
 }
 
 /** pointerProblems reads every script (path under ui/ → its tree) and returns the problems. */
-export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS, keys: Record<string, string> = KEYS): string[] {
+export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS, keys: Record<string, string> = KEYS, computed: Record<string, string> = COMPUTED): string[] {
   const problems: string[] = [];
   const usedViews = new Set<string>();
   const usedKeys = new Set<string>();
+  const usedComputed = new Set<string>();
   const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
 
   /** A call to a claiming hook, or a name bound to one (through a destructuring, a conditional or another name). */
@@ -200,57 +254,113 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
     return undefined;
   };
 
+  /** (b): whether a value plainly is not a function (above), following a const of its file and both sides of a choice. */
+  const plain = (t: Tree, e: Node | undefined, seen = new Set<Node>()): boolean => {
+    const x = unwrap(e);
+    if (!x || seen.has(x)) return false;
+    seen.add(x);
+    switch (x.kind) {
+      case K.StringLiteral:
+      case K.NumericLiteral:
+      case K.BigIntLiteral:
+      case K.TrueKeyword:
+      case K.FalseKeyword:
+      case K.NullKeyword:
+      case K.NoSubstitutionTemplateLiteral:
+      case K.TemplateExpression:
+      case K.RegularExpressionLiteral:
+      case K.ObjectLiteralExpression: // its own keys are read where they are written, by (a) and (b)
+      case K.ArrayLiteralExpression:
+      case K.PrefixUnaryExpression:
+      case K.PostfixUnaryExpression:
+      case K.TypeOfExpression:
+      case K.VoidExpression:
+      case K.DeleteExpression:
+        return true;
+      case K.NewExpression:
+        return idText(field(x, 'expression')) !== 'Function';
+      case K.ConditionalExpression:
+        return plain(t, field(x, 'whenTrue'), seen) && plain(t, field(x, 'whenFalse'), seen);
+      case K.BinaryExpression: {
+        const op = field(x, 'operatorToken')?.kind ?? 0;
+        if (op === K.AmpersandAmpersandToken || op === K.BarBarToken || op === K.QuestionQuestionToken) return plain(t, field(x, 'left'), seen) && plain(t, field(x, 'right'), seen);
+        if (op === K.CommaToken || (op >= K.FirstAssignment && op <= K.LastAssignment)) return plain(t, field(x, 'right'), seen);
+        return true; // arithmetic, a comparison, in, instanceof
+      }
+      case K.CallExpression:
+        return PLAIN_CALLS.test(textOf(t, field(x, 'expression')!));
+      case K.Identifier: {
+        if (idText(x) === 'undefined') return true;
+        const d = t.decl(x);
+        const declList = d?.parent;
+        return !!d && d.kind === K.VariableDeclaration && !!declList && /^\s*const\b/.test(textOf(t, declList)) && plain(t, field(d, 'initializer'), seen);
+      }
+      default:
+        return false;
+    }
+  };
+
   for (const t of files.values()) {
     if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
     const ownerFile = owner[t.file] !== undefined;
     const viewFile = views[t.file] !== undefined;
-    const outside = (n: Node, what: string) => {
-      if (ownerFile) return;
-      if (viewFile) {
-        usedViews.add(t.file);
-        return;
-      }
-      at(t, n, `${what}: a pointer's later events and the window's blur are the press's (src/kit/press.ts, decision 29): claim the pointer at its pointerdown and let the owner deliver the rest`);
-    };
+    const keyFile = keys[t.file] !== undefined;
+    const computedFile = computed[t.file] !== undefined;
+    const free = ownerFile || viewFile;
     for (const n of t.all) {
-      // (4) an object property named by an expression, with a function for its value
-      if (n.kind === K.PropertyAssignment && field(n, 'name')?.kind === K.ComputedPropertyName && !ownerFile && !viewFile && isFunction(unwrap(field(n, 'initializer')))) {
-        const key = str(unwrap(field(field(n, 'name'), 'expression')));
-        if (key === null) at(t, n, 'a function under a computed property name this rule cannot read: name a handler as a property (decision 29), so the rule can see what it is');
+      // (a) a name of a pointer's later event or the blur, written anywhere: an identifier (an attribute, a key, a
+      // member, a binding, a variable) or a string.
+      if (n.kind === K.Identifier || n.kind === K.StringLiteral || n.kind === K.NoSubstitutionTemplateLiteral) {
+        const text = (n as unknown as { text: string }).text;
+        const bad = n.kind === K.Identifier ? forbiddenName(text) : forbidden(text);
+        if (viewFile && (bad || text === 'pointerdown')) usedViews.add(t.file);
+        if (!free && bad) {
+          const call = n.parent?.kind === K.CallExpression && list(n.parent, 'arguments')[0] === n ? calleeName(n.parent) : null;
+          if (keyFile && text === 'blur' && (call === 'addEventListener' || call === 'removeEventListener')) usedKeys.add(t.file);
+          else at(t, n, `${text}: a pointer's later events and the window's blur are the press's (src/kit/press.ts, decision 29), and no name of them is written outside it: claim the pointer at its pointerdown and let the owner deliver the rest`);
+        }
+        continue;
       }
-      // (4) an assignment to an on… property (el.onpointerup = …), or to a property named by an expression
-      if (n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken && !ownerFile && !viewFile) {
-        const left = unwrap(field(n, 'left'));
-        if (left?.kind === K.PropertyAccessExpression && ON_PROPERTY.test(idText(field(left, 'name')) ?? '')) at(t, n, `${idText(field(left, 'name'))} = …: a pointer's events and the window's blur are the press's (src/kit/press.ts, decision 29), and a control claims at its onPointerDown`);
-        if (left?.kind === K.ElementAccessExpression) {
-          const key = str(unwrap(field(left, 'argumentExpression')));
-          if (key !== null ? ON_PROPERTY.test(key) : isFunction(unwrap(field(n, 'right')))) at(t, n, `${key ?? 'a property named by an expression'} = …: this rule cannot read which event it handles, or it is a pointer's or blur's (decision 29)`);
+      // (b) a property given a name from a value, with what may be a function under it
+      if (!free && n.kind === K.PropertyAssignment && field(n, 'name')?.kind === K.ComputedPropertyName) {
+        const key = str(unwrap(field(field(n, 'name'), 'expression')));
+        if (key === null && !plain(t, field(n, 'initializer'))) {
+          if (computedFile) usedComputed.add(t.file);
+          else at(t, n, 'a computed key with what may be a function under it: name a handler as a property, so this rule reads its name (decision 29), or list this file in COMPUTED with why its key carries data');
         }
       }
-      // (1) and (2), as attributes and object properties
+      if (!free && n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
+        const left = unwrap(field(n, 'left'));
+        if (left?.kind === K.ElementAccessExpression && str(unwrap(field(left, 'argumentExpression'))) === null && !plain(t, field(n, 'right'))) {
+          if (computedFile) usedComputed.add(t.file);
+          else at(t, n, 'a property named by an expression = what may be a function: this rule cannot read its name (decision 29); list this file in COMPUTED with why it carries data');
+        }
+      }
+      // (2), as attributes and object properties: a pointerdown handler claims
       if (n.kind === K.JsxAttribute || isProp(n)) {
         const name = nameOf(n) ?? '';
-        if (LATER.test(name)) outside(n, name);
-        else if (DOWN.test(name) && !ownerFile && !viewFile && !claims(t, valueOf(n)))
+        if (DOWN.test(name) && !free && !claims(t, valueOf(n)))
           at(t, n, `${name}: a pointerdown handler that does not claim, or that this rule cannot follow: call claim (useGated's) in it, or give a claiming hook's handler (${Object.keys(CLAIMING).join(', ')}; decision 29)`);
         continue;
       }
       if (n.kind !== K.CallExpression) continue;
       const name = calleeName(n);
-      // (1) and (2), as listeners
-      if (name === 'addEventListener') {
-        const ev = str(list(n, 'arguments')[0]);
-        if (ev === null && !ownerFile && !viewFile) at(t, n, 'addEventListener with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)');
-        else if (ev === 'blur' && keys[t.file] !== undefined) usedKeys.add(t.file);
-        else if (ev && LATER_EVENTS.has(ev)) outside(n, `addEventListener('${ev}')`);
-        else if (ev === 'pointerdown' && !ownerFile) {
-          if (viewFile) usedViews.add(t.file);
-          else at(t, n, "addEventListener('pointerdown'): a control's pointerdown is its onPointerDown, which claims the press (decision 29)");
-        }
+      const callee = textOf(t, field(n, 'expression')!);
+      if (!free && REFLECTIVE.test(callee) && str(list(n, 'arguments')[1]) === null) {
+        at(t, n, `${callee} with a name that is not a literal: this rule cannot read the property it makes (decision 29)`);
         continue;
       }
-      // (4) a handler set as an attribute
-      if (name === 'setAttribute' && !ownerFile && !viewFile) {
+      if (!free && !REFLECTIVE.test(callee) && UNREAD.test(callee)) {
+        at(t, n, `${callee}: makes property names this rule does not read (decision 29); nothing under src/ needs it`);
+        continue;
+      }
+      if (name === 'addEventListener' || name === 'removeEventListener') {
+        const ev = str(list(n, 'arguments')[0]);
+        if (ev === null && !free) at(t, n, `${name} with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)`);
+        else if (ev === 'pointerdown' && name === 'addEventListener' && !free) at(t, n, "addEventListener('pointerdown'): a control's pointerdown is its onPointerDown, which claims the press (decision 29)");
+        continue;
+      }
+      if (name === 'setAttribute' && !free) {
         const attr = str(list(n, 'arguments')[0]);
         if (attr === null || /^on/i.test(attr)) at(t, n, `setAttribute(${attr === null ? 'a name this rule cannot read' : `'${attr}'`}): a handler is not set as an attribute; a pointer's events are the press's (decision 29)`);
         continue;
@@ -281,5 +391,6 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
   }
   for (const v of Object.keys(views)) if (!usedViews.has(v)) problems.push(`tools/pointers.ts: VIEWS lists ${v}, which listens to no pointer: take it out`);
   for (const k of Object.keys(keys)) if (!usedKeys.has(k)) problems.push(`tools/pointers.ts: KEYS lists ${k}, which listens to no blur: take it out`);
+  for (const f of Object.keys(computed)) if (!usedComputed.has(f)) problems.push(`tools/pointers.ts: COMPUTED lists ${f}, which computes no key for what may be a function: take it out`);
   return problems;
 }
