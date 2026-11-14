@@ -1114,8 +1114,12 @@ describe('the try-on', { concurrency: 16 }, () => {
           // After a change: the look put on, its label at its limit.
           const tried = await send('tryon.start', { look: 'quiet-blue', place: { targets: ['porch'], except: [] } });
           assert.equal(tried.kind, 'done', JSON.stringify(tried));
+          // The command's answer and the page's copy of the try-on come by different paths (T-puton): the version Put on
+          // names is the started try-on's, read once the page holds it (its item, from the answer), never before.
+          await within(page, 'the page holds the started try-on', page.waitForFunction((item) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.item === item), tried.reply.item));
           const version = await page.evaluate(() => window.glowstack.mine()?.tryon?.version);
-          assert.equal((await send('tryon.put_on', { expect: version })).kind, 'done', 'put on');
+          const putOnRead = await send('tryon.put_on', { expect: version });
+          assert.equal(putOnRead.kind, 'done', `put on: ${JSON.stringify(putOnRead)}`);
           await within(page, 'Undo says the look put on', page.locator('header [data-step-button="undo"] button', { hasText: /^Undo: / }).waitFor());
           const afterChange = await header();
           worst(afterChange, 'after a change');
@@ -2409,6 +2413,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       // K2b review 1, S2: the window before the seed reaches the server (the request held unsent): the screen has no
       // try-on yet, and the Leave, disabled by the lock, says why there too.
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      // The read below asks that the page holds no try-on: the clear's state first (T-puton).
+      await within(page, 'the page holds no try-on after the clear', page.waitForFunction(() => !window.glowstack.mine()?.tryon));
       await page.evaluate(() => {
         history.pushState(null, '', '/v2/');
         dispatchEvent(new PopStateEvent('popstate'));
@@ -3068,6 +3074,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const lib = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets[0].id;
       const tryOut = await page.evaluate((l) => window.glowstack.send('tryon.start', { look: l, place: { targets: ['everything'], except: [] } }), lib);
       assert.equal(tryOut.kind, 'done', `a look tried on everywhere: ${JSON.stringify(tryOut)}`);
+      // Read once the page holds the started try-on (its item, from the answer): the answer comes first, on another path (T-puton).
+      await within(page, 'the page holds the try-on started everywhere', page.waitForFunction((item) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.item === item), tryOut.reply.item));
       const tryName = (await mine()).tryon.looks[0].name;
       await page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length > 11); // its row, above the house's
       await choose('busy-01');
@@ -3090,6 +3098,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const house4 = JSON.stringify((await layer('busy-04')).targets);
       const moved = await page.evaluate((p) => window.glowstack.send('tryon.change', { edit: 'busy-04', place: { targets: [p], except: [] } }), p9);
       assert.equal(moved.kind, 'done', `busy-04 moved onto ${p9} on this screen: ${JSON.stringify(moved)}`);
+      // Read once the page holds the state at the change's answer (its version): the answer comes first, on another path (T-puton).
+      await within(page, 'the page holds the moved edit', page.waitForFunction((v) => window.glowstack.v() >= v, moved.reply.v));
       const name4 = ((await mine()).tryon.looks.find((l) => l.edit === 'busy-04')).name;
       assert.equal(JSON.stringify((await layer('busy-04')).targets), house4, 'its house look is where it was');
       await row('busy-09').focus();
