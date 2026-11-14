@@ -9,9 +9,21 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Outcome, Pressed } from '../api/commands.ts';
+import { CONFIRM_MS, type Outcome, type Pressed } from '../api/commands.ts';
 import type { TryOnBar } from '../api/types.gen.ts';
-import { ending } from '../app/lock.ts';
+import { ending, setLockClock } from '../app/lock.ts';
+
+// The lock's clock, by hand (as lock.test.ts): an unconfirmed end holds until CONFIRM_MS after its press.
+let now = 0;
+let timers: { at: number; fn: () => void }[] = [];
+setLockClock({ now: () => now, later: (fn, ms) => timers.push({ at: now + ms, fn }) });
+/** past moves the lock's clock past every end's deadline and runs what was due. */
+function past() {
+  now += CONFIRM_MS + 1;
+  const due = timers.filter((x) => x.at <= now);
+  timers = timers.filter((x) => x.at > now);
+  for (const x of due) x.fn();
+}
 import { createBarTry } from './useBarTry.ts';
 
 const look = (id: string): TryOnBar => ({ look: id, place: { targets: ['porch'], except: [] } });
@@ -66,6 +78,11 @@ for (const end of ['tryon.clear', 'tryon.drop', 'a replacing tryon.start']) {
       assert.deepEqual(pressed, [look('a')], 'held: nothing sent');
       answer(out);
       await settle();
+      if (out.kind === 'unconfirmed') {
+        assert.deepEqual(pressed, [look('a')], 'unconfirmed: held until the end\'s deadline');
+        past();
+        await settle();
+      }
       assert.deepEqual(pressed, [look('a'), look('c')], `${name}: the reading the bar has now, once`);
       bar.close(false);
       bar.dispose();
