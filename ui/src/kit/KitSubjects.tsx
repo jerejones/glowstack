@@ -93,11 +93,16 @@ function BandsHarness() {
     [],
   );
   useEffect(() => {
-    // withOwn: the other hand's write arrives in the same message as one of this screen's own (decision 34's forced schedule).
-    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[], o?: { withOwn?: boolean }) => void };
+    // withOwn: the other hand's write arrives in the same message as one of this screen's own (decision 34's forced
+    // schedule). only: one half of a write that landed during the server's build (K2d review 1, M1): its notice
+    // ahead of its value ('notice'), or its value alone ('value', the shape the hub no longer sends: a plant's).
+    const w = window as unknown as { __k2Other?: (change: 'reverse' | 'drop-first' | 'set', list?: Band[], o?: { withOwn?: boolean; only?: 'notice' | 'value' }) => void };
     w.__k2Other = (change, list, o) => {
-      if (o?.withOwn) wrote('another-screen', KIT_SCREEN);
-      else wrote('another-screen');
+      if (o?.only !== 'value') {
+        if (o?.withOwn) wrote('another-screen', KIT_SCREEN);
+        else wrote('another-screen');
+      }
+      if (o?.only === 'notice') return;
       setBands((b) => (change === 'reverse' ? [...b].reverse() : change === 'set' ? (list ?? b) : b.slice(1)));
     };
     return () => {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,6 +71,7 @@ type hub struct {
 	// published, and the last keepChanges published, oldest first; dropped
 	// is the V of the newest one dropped from them.
 	pending []Touch
+	carry   []Touch // listed during the last build: listed again with the next one (update)
 	touched []Touch
 	dropped uint64
 	ready   chan struct{}
@@ -177,6 +179,27 @@ func (h *hub) touch(t Touch) {
 	h.poke()
 }
 
+// touchTopics are the topics a write of these things is shown in: its
+// value is in them (update builds them when it lists the write).
+func touchTopics(things []string) []string {
+	var out []string
+	for _, t := range things {
+		switch {
+		case strings.HasPrefix(t, "look:"):
+			out = append(out, topicHouse)
+		case strings.HasPrefix(t, "dimmer:"):
+			out = append(out, topicDimmers)
+		case strings.HasPrefix(t, "library:"):
+			out = append(out, topicLooks)
+		case strings.HasPrefix(t, "show:"):
+			out = append(out, topicShows)
+		default: // the places overlay's and a reload's: the site, read again by its generation
+			out = append(out, topicServer, topicHouse)
+		}
+	}
+	return out
+}
+
 // entryTopic is the topic a change of this kind is in.
 func entryTopic(what journal.What) string {
 	switch what {
@@ -275,6 +298,17 @@ func (h *hub) update() uint64 {
 	h.mu.Lock()
 	dirty, entries := h.dirty, h.entries
 	h.dirty, h.entries = map[string]bool{}, nil
+	// The writes listed before this build begins (and those carried from the last): their values are committed (a
+	// write is listed at its marking point, inside its commit, before anyone can read it), so this build reads them.
+	// Their topics are built whatever else is marked, so the message that lists them holds their values (decision 34;
+	// K2d review 1, M1).
+	before := append(h.carry, h.pending...)
+	h.carry, h.pending = nil, nil
+	for _, t := range before {
+		for _, tp := range touchTopics(t.Things) {
+			dirty[tp] = true
+		}
+	}
 	// A screen's own topic reads the house, the dimmers and the library.
 	allMine := h.allMine || dirty[topicHouse] || dirty[topicDimmers] || dirty[topicLooks]
 	dirtyMine := h.dirtyMine
@@ -333,10 +367,18 @@ func (h *hub) update() uint64 {
 			}
 		}
 	}
-	// The writes listed until now, taken after the topics were built: a
-	// write's touch is never published after the value it made.
-	pending := h.pending
+	// The writes listed while the topics were built: this build may or may not have read their values. Each is listed
+	// now (its value may be here) and carried to the next build, which reads it and lists it again: so a write is
+	// listed in the message that first holds its value, whichever side of this build it landed on, and a screen
+	// ends what began between the two messages (K2d review 1, M1). A write listed twice ends an interaction twice;
+	// it never lets one survive.
+	during := h.pending
 	h.pending = nil
+	h.carry = slices.Clone(during)
+	pending := append(before, during...)
+	if len(h.carry) > 0 {
+		defer h.poke() // the next build, for what was carried
+	}
 	if len(changed) == 0 && len(entries) == 0 && len(mineChanged) == 0 && len(pending) == 0 {
 		return h.v
 	}

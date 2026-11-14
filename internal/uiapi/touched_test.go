@@ -183,3 +183,77 @@ func TestUndoAndRedoAreListedAsThisScreensOwn(t *testing.T) {
 		}
 	}
 }
+
+// K2d review 1, M1: a write is listed in the message that first holds its value, whichever side of a build it lands
+// on. The reviewer's schedule (reviewer_order_test.go): a write lands while the house topic is being built, after its
+// snapshot was read. It is listed then (early), and listed again with the next message, which holds its value; and a
+// write made before a build is listed once, with its value.
+func TestATouchIsListedWithTheValueItDescribes(t *testing.T) {
+	t.Parallel()
+	bands := "look:L/settings/bands"
+	foreign := Touch{By: Source{Kind: "screen", Screen: "other"}, Things: []string{bands}}
+	value := "old"
+	inject := false
+	var h *hub
+	h = newHub(func(tp string) any {
+		snapshot := value
+		if tp == topicHouse && inject {
+			inject = false
+			value = "foreign-reorder" // committed after this build read its snapshot
+			h.touch(foreign)
+			h.mark(topicHouse)
+		}
+		return snapshot
+	}, func() uint64 { return 0 }, func(b journal.By) Source { return Source{Kind: string(b.Kind)} })
+	st := sent{topics: map[string]uint64{}}
+	h.message(&st, knownTopics, 1, &firstInfo{"x", "s1", 0})
+	read := func() (house string, by []string) {
+		t.Helper()
+		var m struct {
+			Topics  map[string]json.RawMessage
+			Touched []Touch
+		}
+		raw := h.message(&st, knownTopics, 1, nil)
+		if raw == nil {
+			return "", nil
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range m.Touched {
+			by = append(by, w.By.Screen)
+		}
+		return string(m.Topics[topicHouse]), by
+	}
+
+	// During the build: listed early, then again with its value.
+	inject = true
+	h.mark(topicHouse)
+	h.update()
+	house1, by1 := read()
+	h.update()
+	house2, by2 := read()
+	if house1 == `"foreign-reorder"` || !slices.Equal(by1, []string{"other"}) {
+		t.Fatalf("the first message: house %s, writes by %v; want the house unchanged (its build read the old one) and the write listed early", house1, by1)
+	}
+	if house2 != `"foreign-reorder"` || !slices.Equal(by2, []string{"other"}) {
+		t.Fatalf("the message that first holds the value lists the write too: house %s, writes by %v", house2, by2)
+	}
+	h.update()
+	if house3, by3 := read(); house3 != "" || by3 != nil {
+		t.Fatalf("listed twice and no more: house %s, writes by %v", house3, by3)
+	}
+
+	// Before the build: one message, the value and its write together, and nothing after.
+	value = "another-reorder"
+	h.touch(foreign)
+	h.update()
+	house4, by4 := read()
+	if house4 != `"another-reorder"` || !slices.Equal(by4, []string{"other"}) {
+		t.Fatalf("a write before the build: house %s, writes by %v", house4, by4)
+	}
+	h.update()
+	if house5, by5 := read(); house5 != "" || by5 != nil {
+		t.Fatalf("nothing more: house %s, writes by %v", house5, by5)
+	}
+}

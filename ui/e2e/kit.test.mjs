@@ -2034,6 +2034,30 @@ describe('the controls kit', () => {
         assert.ok(shown.startsWith('Blue') && !fresh[0].includes('#0000ff') && fresh[0].includes('#ff0000'), `${how}: the fresh Remove removes the row shown (${shown}): ${JSON.stringify(fresh)}`);
       }
 
+      // K2d review 1, M1 (reviewer-order.mjs): another hand's write that landed while the server built its message is
+      // listed early, ahead of its value, and again in the message that holds its value (internal/uiapi/hub.go,
+      // update). A press made between the two (Space down on Remove under Red) does not survive the value: the
+      // editor remounts on it, the keyup sends nothing, a fresh press removes the row shown.
+      await again();
+      const notified = await bands.locator('[data-whole-list]').elementHandle();
+      await page.evaluate(() => window.__k2Other('reverse', undefined, { only: 'notice' }));
+      await within(page, 'the early notice ends the editor', page.waitForFunction((e) => !e.isConnected, notified));
+      const between = bands.getByRole('button', { name: 'Remove', exact: true });
+      await between.scrollIntoViewIfNeeded();
+      const betweenHandle = await between.elementHandle();
+      await between.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate(() => window.__k2Other('reverse'));
+      await within(page, 'the press made between the two messages ends with the value', page.waitForFunction((e) => !e.isConnected, betweenHandle));
+      await page.keyboard.up('Space');
+      await mark();
+      assert.deepEqual(await sent(), [], 'the keyup of the press made between the two messages sends nothing');
+      await within(page, 'the value drawn', page.waitForFunction(() => document.querySelector('[data-k2-bands] [data-whole-list] button[aria-expanded="true"]')?.textContent?.startsWith('Blue')));
+      await bands.getByRole('button', { name: 'Remove', exact: true }).click();
+      await within(page, 'the fresh Remove sent', page.waitForFunction(() => (window.__k2Bands ?? []).length === 1));
+      const afterEarly = await sent();
+      assert.ok(!afterEarly[0].includes('#0000ff') && afterEarly[0].includes('#ff0000'), `the fresh Remove removes the row shown (Blue): ${JSON.stringify(afterEarly)}`);
+
       // The schedule the council named to force first (decision 34): Space held on Remove under Red; this screen's own
       // earlier list (Red moved right: Green, Red, Blue) sent and its answer held; another hand writes that same list,
       // and it arrives in the same message as this screen's own echo. The editor has remounted, the keyup sends nothing,
