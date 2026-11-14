@@ -4537,12 +4537,20 @@ describe('the try-on', { concurrency: 16 }, () => {
         await within(page, 'the button says Play at the end', playBtn.waitFor({ timeout: 0 }));
         from = sent.length;
         await playBtn.click();
-        await within(page, 'started again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.at < 1, null, { timeout: 0 }));
-        assert.deepEqual([names(from), sent.at(-1).body.at, sent.at(-1).body.play], [['rehearse'], 0, true], 'Play at the end starts the show again');
+        await until(async () => sent.length > from, 'the press sent');
+        assert.deepEqual([names(from), sent.at(-1)?.body.at, sent.at(-1)?.body.play], [['rehearse'], 0, true], 'Play at the end starts the show again');
+        await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.at < 1, null, { timeout: 20000 })
+          .catch(async () => assert.fail(`started again: the clock is ${JSON.stringify(await page.evaluate(() => window.glowstack.mine()?.rehearsal?.clock))} after ${JSON.stringify(sent.slice(from).map((x) => [x.name ?? x.cmd, x.body]))}`));
         await page.keyboard.press('Space');
         await within(page, 'paused again', page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false, null, { timeout: 0 }));
         await page.evaluate(() => { const sc = document.querySelector('[data-scroller]'); sc.scrollTop = 0; sc.scrollLeft = 0; });
       }
+      // FX4, T18: each cue's spoken name says its row; a skip link before the timeline goes past it.
+      assert.match(await page.locator('[data-show-part=cue]').first().getAttribute('aria-label'), /, on (Everything|[A-Z][\w ]+)$/, 'a cue says its row');
+      await page.locator('[data-skip-timeline]').focus();
+      assert.ok((await page.locator('[data-skip-timeline]').boundingBox()).x >= 0, 'the skip link is seen when the keyboard is on it');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-after-timeline')), true, 'and goes past the timeline');
       // FX4, T33: zooming keeps the chosen cue where it was on the screen, in and back out.
       {
         const c = page.locator('[data-show-part=cue]').nth(12);
@@ -4780,6 +4788,21 @@ describe('the try-on', { concurrency: 16 }, () => {
           if (d) target.dispatchEvent(new DragEvent('drop', at));
           item.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
         }, [where, drop]);
+        // FX4, T15: a look dragged over a row marks that row and shows the moment it would start at; gone on leaving.
+        await page.evaluate(() => {
+          const item = document.querySelector('[data-panel=looks] [data-look]');
+          const dt = new DataTransfer();
+          dt.setData('application/x-glowstack-look', item.getAttribute('data-look'));
+          window.__t15 = { item, dt };
+          item.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+          const r = document.querySelector('[data-row=shed]').getBoundingClientRect();
+          document.querySelector('[data-row=shed]').dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + r.height / 2 }));
+        });
+        await within(page, 'the row under the look marked', page.locator('[data-row=shed][data-drop-over]').waitFor({ timeout: 0 }));
+        assert.match(await page.locator('[data-drop-at]').innerText(), /^\d+:\d\d\.\d$/, 'and the moment it would start at');
+        await page.evaluate(() => window.__t15.item.dispatchEvent(new DragEvent('dragend', { dataTransfer: window.__t15.dt, bubbles: true })));
+        await within(page, 'both gone once the drag ends', page.locator('[data-drop-at]').waitFor({ state: 'detached', timeout: 0 }));
+        assert.equal(await page.locator('[data-drop-over]').count(), 0, 'no row marked');
         await drag('[data-row=shed]', false);
         await drag('[data-ruler]', true);
         await link.down();
@@ -4997,7 +5020,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       {
         await goto(page, `${gs.url}/v2/shows/night-market-act-1`);
         await within(page, 'the show\'s timeline', page.waitForSelector('[data-cue-box]', { timeout: 0 }));
-        const lanterns = page.locator('[data-show-part=cue][aria-label="lanterns"]');
+        const lanterns = page.locator('[data-show-part=cue][aria-label^="lanterns, on "]');
         await lanterns.click();
         const slider = page.locator('[data-cue-settings] input[type=range]').first();
         await within(page, 'the lanterns cue\'s first slider', slider.waitFor({ timeout: 0 }));

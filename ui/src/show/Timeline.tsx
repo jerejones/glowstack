@@ -163,7 +163,9 @@ function CueBlock({ cue, plays, box, quiet = false, base, pps, span, chosen, rea
     });
     return () => register(cue.key, null);
   }, [cue, span, register, setting, rows, row, layer, presses]);
-  const name = cue.is_show ? `${cue.name}, ${W.aShow}${plays ? `, ${plays}` : ''}` : cue.name;
+  // Its spoken name says its row too (FX4, T18), so a cue reached by Tab says where on the house it plays.
+  const rowName = rows.find((r) => r.id === row)?.name ?? '';
+  const name = `${cue.is_show ? `${cue.name}, ${W.aShow}${plays ? `, ${plays}` : ''}` : cue.name}${rowName ? `, ${W.onRow(rowName)}` : ''}`;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
   const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : box.label;
@@ -377,6 +379,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
   const probe = useRef<HTMLSpanElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
+  const after = useRef<HTMLSpanElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const measure = useMeasure(probe);
   const tipId = useId();
@@ -538,14 +541,32 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
   const focusPlayhead = useCallback(() => line.current?.focus({ preventScroll: true }), []);
 
   // A look dragged from Looks onto a row: a new cue at the moment it is dropped.
+  // While a look is dragged over a row, that row is marked and the moment it would start at is shown; on leaving, both
+  // go (FX4, T15). The drag stays the browser's own (decision 29's addendum): this is only what it is over.
+  const [over, setOver] = useState<{ row: string; at: number } | null>(null);
+  useEffect(() => {
+    const gone = () => setOver(null);
+    window.addEventListener('dragend', gone);
+    window.addEventListener('drop', gone);
+    return () => {
+      window.removeEventListener('dragend', gone);
+      window.removeEventListener('drop', gone);
+    };
+  }, []);
   const dropOn = (r: RowDef) => ({
     onDragOver: (e: DragEvent) => {
       if (reason === null && e.dataTransfer.types.includes(LOOK_DRAG)) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
+        const at = Math.round(momentAt(e.clientX, { origin, pps, span }) * 10) / 10;
+        setOver((o) => (o && o.row === r.id && o.at === at ? o : { row: r.id, at }));
       }
     },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver((o) => (o?.row === r.id ? null : o));
+    },
     onDrop: (e: DragEvent) => {
+      setOver(null);
       const id = e.dataTransfer.getData(LOOK_DRAG);
       if (!id || reason !== null) return;
       e.preventDefault();
@@ -566,6 +587,18 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
       <span ref={probe} className={cx(text.m, styles.plate, styles.probe)} aria-hidden="true">
         x
       </span>
+      {/* Each cue is a Tab stop; this goes past them all (FX4, T18). */}
+      <a
+        href="#after-timeline"
+        className={cx(text.m, styles.skip)}
+        data-skip-timeline
+        onClick={(e) => {
+          e.preventDefault();
+          after.current?.focus();
+        }}
+      >
+        {W.skipTimeline}
+      </a>
       <div ref={scroller} className={styles.scroller} tabIndex={0} data-show-part="timeline" aria-label={W.timelineName} data-scroller>
         <div ref={gridRef} className={styles.grid} style={vars({ '--content': `${contentW}px`, '--names': `${NAMES_W}px`, '--rows': `${lay.height}px` })}>
           <div ref={head} className={styles.head}>
@@ -595,8 +628,13 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
             </div>
             <div ref={lanes} className={styles.lanes} onClick={unchoose}>
               {lay.rows.map((r) => (
-                <div key={r.id} className={styles.row} style={vars({ '--y': `${r.y}px`, '--h': `${r.height}px` })} data-row={r.id} onClick={unchoose} {...dropOn(r)} />
+                <div key={r.id} className={cx(styles.row, over?.row === r.id && styles.rowOver)} style={vars({ '--y': `${r.y}px`, '--h': `${r.height}px` })} data-row={r.id} data-drop-over={over?.row === r.id || undefined} onClick={unchoose} {...dropOn(r)} />
               ))}
+              {over && lay.rows.find((r) => r.id === over.row) && (
+                <div className={styles.dropAt} style={vars({ '--x': `${Math.round(over.at * pps)}px`, '--y': `${lay.rows.find((r) => r.id === over.row)!.y}px`, '--h': `${lay.rows.find((r) => r.id === over.row)!.height}px` })} data-drop-at={over.at} aria-hidden="true">
+                  <span className={cx(text.m, styles.dropTime)}>{clockText(over.at, true)}</span>
+                </div>
+              )}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
                 return c ? (
@@ -613,6 +651,9 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
           <Playhead reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={focusPlayhead} />
         </div>
       </div>
+      <span ref={after} id="after-timeline" tabIndex={-1} className={styles.probe} data-after-timeline>
+        {W.afterTimeline}
+      </span>
       {tip && (
         <div role="tooltip" id={tipId} className={cx(text.m, styles.cueTip)} style={vars({ '--tx': `${tip.x}px`, '--ty': `${tip.y}px` })} data-cue-tip>
           {tip.name}
