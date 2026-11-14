@@ -118,3 +118,13 @@
 .all {
   flex: none;
 }
+
+/* A show's button that opens it in the show editor, beside its row's manage menu (WP20). */
+.edit {
+  flex: none;
+}
+
+.under {
+  flex: none;
+  padding: 0 18px var(--space-10);
+}
