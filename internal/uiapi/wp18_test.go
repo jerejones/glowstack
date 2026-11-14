@@ -156,3 +156,107 @@ func TestWhichRecordsMarkTheSchedule(t *testing.T) {
 		}
 	}
 }
+
+// WP18 review 1, M2: every command an editor of a kept file sends names
+// what the screen showed, and is refused "changed", writing nothing, when
+// another screen changed that since. Each case is the reviewer's crossing:
+// A shows a thing; B changes it; A's command naming what it showed is
+// refused and B's change stands; the same command naming what is there now
+// is done. (Plant: each check removed in turn; its case fails at A's
+// refusal.)
+func TestAKeptFileEditorNamesWhatItShowed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("Desk A"), r.screen("Desk B")
+
+	t.Run("rename", func(t *testing.T) {
+		b.do("place.rename", "", map[string]any{"place": "shed", "name": "Barn"}).must(t)
+		a.do("place.rename", "", map[string]any{"place": "shed", "name": "Workshop", "expect": "Shed"}).refused(t, "changed")
+		if n := r.site().place(t, "shed").Name; n != "Barn" {
+			t.Fatalf("B's name lost: %q", n)
+		}
+		// Back to the config's name, naming what is shown now.
+		a.do("place.rename", "", map[string]any{"place": "shed", "name": "", "expect": "Barn"}).must(t)
+	})
+
+	t.Run("move", func(t *testing.T) {
+		shown, bad := siblingIDs(r.site(), "yard")
+		if bad != nil {
+			t.Fatal(bad)
+		}
+		b.do("place.move", "", map[string]any{"place": shown[1], "before": shown[0]}).must(t)
+		now, _ := siblingIDs(r.site(), "yard")
+		a.do("place.move", "", map[string]any{"place": shown[0], "before": "", "expect": shown}).refused(t, "changed")
+		if after, _ := siblingIDs(r.site(), "yard"); !slices.Equal(after, now) {
+			t.Fatalf("B's order lost: %v, want %v", after, now)
+		}
+		a.do("place.move", "", map[string]any{"place": now[0], "before": "", "expect": now}).must(t)
+	})
+
+	t.Run("group", func(t *testing.T) {
+		id := a.do("place.group", "", map[string]any{"name": "Entrance", "places": []string{"shed", "yard"}}).must(t).IDs[0]
+		shown := map[string]any{"name": "Entrance", "places": []string{"shed", "yard"}}
+		// B changes its places (here their order: the small site has two that make a group); A, having shown
+		// the first, renames the group with the places it showed.
+		b.do("place.group", "", map[string]any{"place": id, "places": []string{"yard", "shed"}, "expect": shown}).must(t)
+		a.do("place.group", "", map[string]any{"place": id, "name": "Way in", "places": []string{"shed", "yard"}, "expect": shown}).refused(t, "changed")
+		if g := r.site().Groups[0]; g.Places[0] != "yard" || g.Name != "Entrance" {
+			t.Fatalf("B's places lost: %+v", g)
+		}
+		a.do("place.ungroup", "", map[string]any{"place": id, "expect": shown}).refused(t, "changed")
+		if len(r.site().Groups) != 1 {
+			t.Fatal("deleted though it had changed")
+		}
+		a.do("place.ungroup", "", map[string]any{"place": id, "expect": map[string]any{"name": "Entrance", "places": []string{"yard", "shed"}}}).must(t)
+	})
+
+	t.Run("locate", func(t *testing.T) {
+		none := map[string]any{"location": nil}
+		b.do("schedule.locate", "", map[string]any{"location": fictionalSite}).must(t)
+		a.do("schedule.locate", "", map[string]any{"location": map[string]any{"latitude": 10, "longitude": 10}, "expect": none}).refused(t, "changed")
+		if l := r.uiOf().scheduleTopic().Location; l == nil || l.Latitude != fictionalSite.Latitude {
+			t.Fatalf("B's location lost: %+v", l)
+		}
+		shown := map[string]any{"location": map[string]any{"latitude": fictionalSite.Latitude, "longitude": fictionalSite.Longitude, "time_zone": fictionalSite.TimeZone}}
+		a.do("schedule.locate", "", map[string]any{"location": nil, "expect": shown}).must(t)
+	})
+}
+
+// WP18 review 1, M5: the schedule's zone is always named: the site's own,
+// else the server's from $TZ or /etc/localtime, else its offset now, said
+// as such; never "Local", which a screen would read in its own clock.
+// (Plant: time.Local returned by its Go name, "Local": the server cases
+// fail.)
+func TestTheScheduleZoneIsNamed(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	ams := siteZone(t)
+	none := func() (string, error) { return "", os.ErrNotExist }
+	link := func() (string, error) { return "/usr/share/zoneinfo/Pacific/Honolulu", nil }
+	for _, c := range []struct {
+		z         *time.Location
+		tz        string
+		localtime func() (string, error)
+		name      string
+		from      string
+	}{
+		{ams, "", none, "Europe/Amsterdam", "site"},
+		{time.Local, ":America/Chicago", none, "America/Chicago", "server"},
+		{time.Local, "", link, "Pacific/Honolulu", "server"},
+		{time.Local, "Not/AZone", link, "Pacific/Honolulu", "server"},
+	} {
+		name, from := zoneName(c.z, now, c.tz, c.localtime)
+		if name != c.name || from != c.from {
+			t.Errorf("%v %q: %q %q, want %q %q", c.z, c.tz, name, from, c.name, c.from)
+		}
+	}
+	// No name anywhere: the offset now, as an Etc zone that reads as the same clock at that moment.
+	name, from := zoneName(time.Local, now, "", none)
+	z, err := time.LoadLocation(name)
+	if err != nil || from != "server_offset" {
+		t.Fatalf("%q %q %v", name, from, err)
+	}
+	_, want := now.In(time.Local).Zone()
+	if _, got := now.In(z).Zone(); got != want && want%3600 == 0 {
+		t.Errorf("%s is %d s from UTC, the server %d", name, got, want)
+	}
+}

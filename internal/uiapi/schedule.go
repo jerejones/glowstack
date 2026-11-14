@@ -973,6 +973,17 @@ func scheduleLocate(x *run, a any) (CommandReply, *ErrorDetail) {
 	if bad != nil {
 		return CommandReply{}, bad
 	}
+	if c.Expect != nil {
+		var here *SiteLocation
+		if w := x.u.published().site.Where; w != nil {
+			here = &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
+		}
+		shown := c.Expect.Location
+		if (here == nil) != (shown == nil) || (here != nil && *here != *shown) {
+			return CommandReply{}, &ErrorDetail{Code: "changed", Text: "Where the house is was changed on another screen since this screen showed it, so nothing was changed.",
+				Fix: "Look at it again, and save again if you still want it."}
+		}
+	}
 	var next *schedule.Location
 	if c.Location != nil {
 		next = &schedule.Location{Latitude: c.Location.Latitude, Longitude: c.Location.Longitude, TimeZone: c.Location.TimeZone}
@@ -1127,7 +1138,8 @@ func (u *ui) scheduleTopic() ScheduleTopic {
 	v := u.published()
 	doc, loadErr, site, from := v.doc, v.err, v.site, v.from
 	now := u.app.Clock.Now()
-	out := ScheduleTopic{LocationFrom: from, TimeZone: site.Zone.String(), Timed: []TimedLook{}}
+	zone, zoneFrom := serverZoneName(site.Zone, u.app.Clock.Now())
+	out := ScheduleTopic{LocationFrom: from, TimeZone: zone, TimeZoneFrom: zoneFrom, Timed: []TimedLook{}}
 	if w := site.Where; w != nil {
 		out.Location = &SiteLocation{Latitude: w.Latitude, Longitude: w.Longitude, TimeZone: w.TimeZone}
 	}

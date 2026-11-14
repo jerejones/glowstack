@@ -1619,6 +1619,10 @@ type QuickLight struct {
 type PlaceRename struct {
 	Place string `json:"place"`
 	Name  string `json:"name"`
+	// Expect, when given, is the name the screen showed: the command is
+	// refused "changed" if the place is called something else now
+	// (decision 19; WP18 review 1, M2).
+	Expect *string `json:"expect,omitempty"`
 }
 
 // PlaceMove is place.move: Place goes before Before, another of its kind,
@@ -1628,6 +1632,10 @@ type PlaceRename struct {
 type PlaceMove struct {
 	Place  string `json:"place"`
 	Before string `json:"before"`
+	// Expect, when given, is the order the screen showed of the places
+	// Place moves among (its kind's list, as the site document orders
+	// it): refused "changed" if that order is not the same now.
+	Expect []string `json:"expect,omitempty"`
 }
 
 // PlaceGroupSet is place.group: with no group (its field is "place", as
@@ -1639,6 +1647,16 @@ type PlaceGroupSet struct {
 	Group  string   `json:"place,omitempty"`
 	Name   string   `json:"name"`
 	Places []string `json:"places"`
+	// Expect, when given with a group, is the group as the screen showed
+	// it: refused "changed" if its name or places are not those now.
+	Expect *ShownGroup `json:"expect,omitempty"`
+}
+
+// ShownGroup is a group as a screen showed it: its name and its places,
+// in their order.
+type ShownGroup struct {
+	Name   string   `json:"name"`
+	Places []string `json:"places"`
 }
 
 // PlaceUngroup is place.ungroup: the group made here ("place") is
@@ -1646,6 +1664,8 @@ type PlaceGroupSet struct {
 // that is on keeps the places it is on.
 type PlaceUngroup struct {
 	Group string `json:"place"`
+	// Expect, when given, is the group as the screen showed it.
+	Expect *ShownGroup `json:"expect,omitempty"`
 }
 
 // TravelSave is travel.save (slice E4): with no travel, a new travel
@@ -2295,9 +2315,13 @@ type ScheduleTopic struct {
 	// "config" (glowstack.yaml).
 	Location     *SiteLocation `json:"location"`
 	LocationFrom string        `json:"location_from" ts:"'here' | 'config' | ''"`
-	// TimeZone is the zone every time of day is read in: the location's,
-	// or the server's own ("Local" when it has no name).
-	TimeZone string `json:"time_zone"`
+	// TimeZone is the zone every time of day is read in, an IANA name: the
+	// location's ("site"), the server's own ("server"), or, when the server
+	// has no name for its own, its offset now as an Etc zone, which reads a
+	// clock change wrongly ("server_offset"). A screen reads every time in
+	// it, never in its own (WP18 review 1, M5).
+	TimeZone     string `json:"time_zone"`
+	TimeZoneFrom string `json:"time_zone_from" ts:"'site' | 'server' | 'server_offset'"`
 	// Problem, when set, is why schedule.json does not load: nothing in
 	// it runs and nothing is written over it until it is fixed.
 	Problem *ErrorDetail `json:"problem"`
@@ -2472,6 +2496,15 @@ type ScheduleRemove struct {
 // ScheduleLocate is schedule.locate: where the house is, kept in the data
 // folder; null forgets it (glowstack.yaml's, if any, is then used).
 type ScheduleLocate struct {
+	Location *SiteLocation `json:"location"`
+	// Expect, when given, is where the house was as the screen showed it
+	// (the schedule topic's location, null for none): refused "changed"
+	// if it is somewhere else now.
+	Expect *ShownLocation `json:"expect,omitempty"`
+}
+
+// ShownLocation is the location a screen showed: null for none.
+type ShownLocation struct {
 	Location *SiteLocation `json:"location"`
 }
 

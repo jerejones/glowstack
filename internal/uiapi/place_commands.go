@@ -121,6 +121,19 @@ func checkName(s *Site, self, name string, strip bool) *ErrorDetail {
 	return nil
 }
 
+// shownChanged is the refusal of a command naming what a screen showed of
+// a place, a group or an order, when that is not what is here now
+// (decision 19; WP18 review 1, M2).
+func shownChanged(what string) *ErrorDetail {
+	return &ErrorDetail{Code: "changed", Text: what + " changed on another screen since this screen showed it, so nothing was changed.",
+		Fix: "Look at it again, and do it again if you still want it."}
+}
+
+// groupShown says whether a group is as a screen showed it.
+func groupShown(g *Group, e *ShownGroup) bool {
+	return e == nil || (g.Name == e.Name && slices.Equal(g.Places, e.Places))
+}
+
 // placeRename is place.rename: a place, a zone, a group or a strip takes a
 // name; with no name, the config's again.
 func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
@@ -144,6 +157,9 @@ func placeRename(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	if p != nil && p.Everything {
 		return CommandReply{}, &ErrorDetail{Code: "not_renamed", Text: "Everything is always called Everything."}
+	}
+	if c.Expect != nil && *c.Expect != old {
+		return CommandReply{}, shownChanged(old)
 	}
 	name := strings.TrimSpace(c.Name)
 	value := name
@@ -237,6 +253,9 @@ func placeMove(x *run, a any) (CommandReply, *ErrorDetail) {
 	if c.Before == c.Place {
 		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A place can't go before itself."}
 	}
+	if c.Expect != nil && !slices.Equal(c.Expect, sib) {
+		return CommandReply{}, shownChanged("The order of "+x.u.app.PlaceWord(c.Place)+"'s list")
+	}
 	if c.Before != "" && !slices.Contains(sib, c.Before) {
 		return CommandReply{}, &ErrorDetail{Code: "not_moved", Text: x.u.app.PlaceWord(c.Place) + " can only move among places of its own kind, and " +
 			x.u.app.PlaceWord(c.Before) + " isn't one.", Fix: "Move it within its own list."}
@@ -275,6 +294,9 @@ func placeGroup(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		if g.Config {
 			return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so its places are changed there."}
+		}
+		if !groupShown(g, c.Expect) {
+			return CommandReply{}, shownChanged(g.Name)
 		}
 		name = cmpOr(name, g.Name)
 	}
@@ -405,6 +427,9 @@ func placeUngroup(x *run, a any) (CommandReply, *ErrorDetail) {
 	}
 	if g.Config {
 		return CommandReply{}, &ErrorDetail{Code: "from_config", Text: "It comes from the config files, so it is deleted there."}
+	}
+	if !groupShown(g, c.Expect) {
+		return CommandReply{}, shownChanged(g.Name)
 	}
 	order := x.valueOf("order/group") // with the group where it was
 	x.change("group/"+c.Group, []string(nil), "Bring back the group "+g.Name)
