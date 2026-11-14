@@ -592,18 +592,19 @@ describe('the house', { concurrency: 1 }, () => {
       busy(quiet.url);
       let l = await layout(12);
       assert.equal(l.heading, 'On the house · 12 looks');
-      assert.deepEqual(l.over, ['on top of', 'on top of 10 more'], 'twelve: the newest two whole, ten folded');
+      // The newest two are on places apart (the awning, the north fence): nothing joins them (FX1, D17).
+      assert.deepEqual(l.over, ['on top of 10 more'], 'twelve: the newest two whole, ten folded');
       gapOk(l, 'twelve looks');
       assert.equal(l.wide, false, 'twelve looks: no sideways scroll');
       assert.match(l.text, /Lanterns drifting past the far cart gate on Everything/, 'the 40-character name, whole');
       assert.match(l.text, /Hearth glow on Shed and Porch steps/, 'a place of two, whole');
       glowctl(quiet.url, 'rm', 'busy-01', 'busy-02', 'busy-03', 'busy-04', 'busy-05', 'busy-06', 'busy-07');
       l = await layout(5);
-      assert.deepEqual(l.over, ['on top of', 'on top of 3 more'], 'five: three folded');
+      assert.deepEqual(l.over, ['on top of 3 more'], 'five: three folded (the two whole ones apart, D17)');
       gapOk(l, 'five looks');
       glowctl(quiet.url, 'rm', 'busy-08', 'busy-09', 'busy-10');
       l = await layout(2);
-      assert.deepEqual(l.over, ['on top of'], 'two: none folded');
+      assert.deepEqual(l.over, [], 'two: none folded, and on places apart, so not one on top of the other (D17)');
       assert.equal(l.heading, 'On the house');
       gapOk(l, 'two looks');
       glowctl(quiet.url, 'rm', 'busy-11', 'busy-12');

@@ -835,7 +835,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(version(), vAt, 'the house did not change');
       await until(async () => reads.length > rAt, 'the page asks the light path again when the measurement changes');
       ctl4('rm', breath);
-      await page.getByRole('button', { name: 'Close' }).first().click();
+      // Its look gone, the light path is the one "no longer on" screen, whose way is back to Tonight (FX1, D23).
+      await page.getByRole('link', { name: 'Back to Tonight' }).click();
       await page.waitForURL(g.url + '/v2/');
 
       // S1: a look that has gone: its light path leads back to Tonight by a 44 px target. It goes by its card's

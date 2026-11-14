@@ -495,7 +495,12 @@ func LookHere(l Lights, covered int) string {
 // Summary is the light path's opening line: what the lights asked about
 // did (l), at how many steps the light stops (blocking), and the first
 // of them (first, its title). A look on the house (look) says so first.
-func Summary(l Lights, blocking int, first string, look bool) string {
+//
+// confirmed says the first step is a cause known to stop the light (the
+// look, a dimmer, the power limit): it then leads what is not known (FX1,
+// D11). A controller or strip that is itself why the light is not known
+// follows it, as it always did.
+func Summary(l Lights, blocking int, first string, look, confirmed bool) string {
 	stops := ""
 	switch {
 	case blocking == 1:
@@ -513,8 +518,11 @@ func Summary(l Lights, blocking int, first string, look bool) string {
 	switch Kind(l) {
 	case "unknown":
 		// A confirmed cause leads; what is not known follows (FX1, D11).
-		if stops != "" {
+		if stops != "" && confirmed {
 			return join(stops, Checking(l.Why()))
+		}
+		if stops != "" {
+			return join(Checking(l.Why()), stops)
 		}
 		return Checking(l.Why())
 	case "all":

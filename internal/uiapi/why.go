@@ -123,7 +123,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
 	out.Unknown = lit.NotKnown()
-	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true)
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true, firstConfirmed(out))
 	return out, true
 }
 
@@ -301,7 +301,7 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(in.lights, lit)
 	out.Unknown = lit.NotKnown()
-	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), false)
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), false, firstConfirmed(out))
 	// Each look there, top first, with its own claim over exactly its
 	// lights there: the record's for those lights, never the place's.
 	out.Looks = []WhyLook{}
@@ -330,6 +330,19 @@ func firstTitle(w Why) string {
 		return ""
 	}
 	return w.Steps[w.First].Title
+}
+
+// firstConfirmed says the first step that stops the light is one known
+// to: the look, a dimmer or the power limit (FX1, D11).
+func firstConfirmed(w Why) bool {
+	if w.First < 0 || w.First >= len(w.Steps) {
+		return false
+	}
+	switch w.Steps[w.First].Step {
+	case stepLook, stepDimmers, stepPower:
+		return true
+	}
+	return false
 }
 
 // blockingSteps is how many steps stop any light, the house left out.
