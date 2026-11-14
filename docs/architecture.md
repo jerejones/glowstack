@@ -5112,6 +5112,10 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   subject); Move up and Move down are its completed changes. The lists are
   inside `WholeList`: another hand's reorder while a drag or a field is
   live ends it and draws the list from the server, sending nothing.
+- **WP18.2a. Until K2d, no reorder is offered** (review 1, M4; decision 34):
+  `places.ts`'s `REORDER` is off, so neither the grips nor Move up / Move
+  down are drawn. Decision 34 replaces `WholeList`'s contract with the
+  server's word of who changed a list; the move's code waits for it.
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen
@@ -5142,6 +5146,25 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   completed press listed in `tools/senders.ts`; none puts light on the
   house, and "off" is a timed look switched off or a look ending, never a
   power-off.
+- **WP18.9. Every editor names what it showed** (review 1, M1 and M2;
+  decision 19). `place.rename` (`expect`: the name), `place.move` (its
+  kind's order as the site document has it), `place.group` and
+  `place.ungroup` (the group's name and places) and `schedule.locate`
+  (where the house was) take an optional, additive `expect`, decided from
+  the published value under the data gate and refused `changed`; the
+  pages always send it. An open editor keeps the version its fields were
+  read from (`formAgainst`; the group editor's `base`): when that moves
+  under typed fields the editor says so, keeps what was typed, offers Use
+  theirs and Keep mine, and Save waits. A name being typed is kept by the
+  page by place, outside every list's remount (M3).
+- **WP18.10. One clock** (review 1, M5). The schedule topic names its zone
+  (`time_zone`, `time_zone_from`): the site's, the server's own from `$TZ`
+  or `/etc/localtime`, or its offset now, never Go's "Local". The page
+  reads every time in it and says once whose clock it is.
+- **WP18.11. The schedule topic is built only while watched** (review 1,
+  S2): it reads the whole history, so, like health, the hub leaves it
+  unbuilt with no watcher and marks it when a watch begins.
+  `BenchmarkTheScheduleTopic` keeps the cost visible.
 - **WP18.8. The page's Save is the Go test's.** `saveOf` (a new timed
   look) is held to `internal/uiapi/testdata/schedule-page-save.json`, which
   `TestATimedLookMadeOnTheSchedulePageFires` sends and fires on the fake
