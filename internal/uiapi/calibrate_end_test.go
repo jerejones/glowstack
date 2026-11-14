@@ -384,3 +384,48 @@ func TestARevisionlessStartCrossedByAStopDoesNotLight(t *testing.T) {
 	}
 	r.send("cal.stop", CommandRequest{}, nil).must(t)
 }
+
+// A Stop is bound to its session's life as it is admitted (WP17 review 4,
+// M2a, the reviewer's schedules): dropped and revived after its admission,
+// by the sessions' own attach or by hand at its admission and at its
+// point of change, the session is live again, but in another life, and
+// the old Stop is refused no_session and stops nothing.
+func TestAStopFromBeforeItsSessionCameBackStopsNothing(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"attach", "admitted", "committing"} {
+		r := newRig(t, rigOptions{live: true})
+		a := r.screen("Phone")
+		u := r.uiOf()
+		a.do("cal.start", "", map[string]any{"target": eaveMid}).must(t)
+		old := u.sessions.get(a.session.Session)
+		revive := func(name string) {
+			if name != "cal.stop" {
+				return
+			}
+			u.sessions.mu.Lock()
+			u.sessions.dropLocked(old)
+			if how == "attach" {
+				u.sessions.mu.Unlock()
+				u.sessions.attach(old, old.conn)
+				return
+			}
+			u.sessions.byID[old.id], u.sessions.screens[old.screen] = old, old
+			u.marks.back(old)
+			u.sessions.mu.Unlock()
+		}
+		h := &u.hooks.admitted
+		if how == "committing" {
+			h = &u.hooks.committing
+		}
+		h.Store(&revive)
+		got := a.do("cal.stop", "", nil)
+		h.Store(nil)
+		if got.err.Code != "no_session" {
+			t.Errorf("revived by %s: %d %+v, want no_session", how, got.status, got.err)
+		}
+		if !r.cal().State().Lighting {
+			t.Errorf("revived by %s: a Stop from the session's earlier life stopped the light", how)
+		}
+		_, _ = r.cal().As(calibrate.Call{}).Stop()
+	}
+}

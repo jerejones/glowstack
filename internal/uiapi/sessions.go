@@ -448,6 +448,25 @@ func (t *sessions) admit(s *session, epoch uint64, id string, f Freshness, now i
 	return t.admitLocked(s, epoch, id, f, now)
 }
 
+// admitLife is admit for a command that registers no marks (doEnd), with
+// the session's life read in the same hold of the sessions' lock (WP17
+// review 4, M2): a drop and a revival (attach, which takes this lock) fall
+// wholly before it, and refuse it by the epoch, or wholly after, and move
+// the life it is bound to. The life is compared at its point of change.
+func (t *sessions) admitLife(s *session, epoch uint64, f Freshness, now int64) (deadline int64, life uint64, refused *ErrorDetail) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, deadline, refused = t.admitLocked(s, epoch, "", f, now); refused != nil {
+		return 0, 0, refused
+	}
+	markMu.Lock()
+	defer markMu.Unlock()
+	if s.state != sessLive {
+		return 0, 0, &errNoSession
+	}
+	return deadline, s.life, nil
+}
+
 func (t *sessions) admitLocked(s *session, epoch uint64, id string, f Freshness, now int64) (reply []byte, deadline int64, refused *ErrorDetail) {
 	if r, ok := s.records[id]; ok && id != "" {
 		return r.reply, 0, nil

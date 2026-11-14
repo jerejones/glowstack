@@ -202,15 +202,6 @@ func (m *marks) begin(s *session) (life uint64, fresh, live bool) {
 	return s.life, fresh, true
 }
 
-// life is the session's life now, for a command that registers no marks
-// (an ending command, doEnd): its stale flag is left for the next command
-// that holds the session's lock (begin).
-func (m *marks) life(s *session) (life uint64, live bool) {
-	markMu.Lock()
-	defer markMu.Unlock()
-	return s.life, s.state == sessLive
-}
-
 // alive reports errSessionEnded when the session was evicted since life
 // was read: at the point of change of a command that registers nothing.
 func (m *marks) alive(s *session, life uint64) error {

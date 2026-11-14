@@ -895,29 +895,20 @@ func (u *ui) doEnd(cmd command, req CommandRequest, args any, digest string, ano
 		if req.Fresh != nil {
 			f = *req.Fresh
 		}
-		_, deadline, refused := u.sessions.admit(s, req.Epoch, "", f, arrived)
+		// Admitted bound to the session's life as it is admitted (review
+		// 4, M2): compared at the point of change (run.fence), so neither
+		// a drop nor a drop and revival after this lets it stop anything.
+		deadline, life, refused := u.sessions.admitLife(s, req.Epoch, f, arrived)
 		if refused != nil {
 			return nil, refused
 		}
 		x.s, x.by, x.deadline = s, u.sessions.byOf(s), deadline
+		x.fence = func() error { return u.marks.alive(s, life) }
 	} else {
 		x.by, x.deadline = anon, arrived+commandMaxAge.Milliseconds()
 	}
 	if hold := u.hooks.admitted.Load(); hold != nil {
 		(*hold)("cal.stop")
-	}
-	// Its session's life, as every command's (marks.begin), read without
-	// the session's lock (its undo is not this command's to start again):
-	// a session evicted since its admission has ended, and one evicted by
-	// the time the light would end is refused there (run.fence), with
-	// nothing changed (WP17 review 3, M2).
-	if x.s != nil {
-		life, live := u.marks.life(x.s)
-		if !live {
-			return nil, &errNoSession
-		}
-		s := x.s
-		x.fence = func() error { return u.marks.alive(s, life) }
 	}
 	if hold := u.hooks.committing.Load(); hold != nil {
 		(*hold)("cal.stop")
