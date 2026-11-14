@@ -923,6 +923,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       const sent = [];
       page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
       const seen = watch(page);
+      // FX2's planted refusals, each recorded at the scenario that makes it (review 3, R3-B5): the end removes exactly
+      // these from what the page logged, and anything else fails it.
+      const planted = [];
+      const refusedHere = async (command, why) => {
+        await within(page, `the refusal of ${command} logged (${why})`, until(async () => seen.errors.filter((e) => e.endsWith(`/do/${command}`) && e.startsWith('http 409: ')).length > planted.filter((p) => p === command).length, `${command} refused`));
+        planted.push(command);
+      };
       // Review 1, S5: with the studio's chunk held, the page is its loading shape, and the sweep's and the shots'
       // wait (atRest, on the app's own signal, app/ready.ts) does not take it for settled; let go, it does.
       const chunk = await holdAnswer(page, /\/assets\/DesktopShell-[^/]*\.js$/); // its answer held (harness.mjs)
@@ -1126,6 +1133,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await page.locator('header [data-step-button="undo"] button').click();
           const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: /anyway/ });
           await within(page, 'the undo asks first', confirm.waitFor());
+          await refusedHere('undo', 'it asks first: needs_confirm');
           const undone = await paused(page, async () => {
             await confirm.click();
             await within(page, 'Undone, said', page.locator('header [data-step-button="undo"] button', { hasText: /^Undone: / }).waitFor());
@@ -1194,6 +1202,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             await within(page, 'the release sent its redo', until(async () => redoBodies.length === 1, 'one redo'));
             assert.equal(redoBodies[0].step, pressedStep, `the release names the step pressed, never the new one (${JSON.stringify(redoBodies)})`);
             await within(page, 'its answer taken', page.waitForFunction(() => !document.querySelector('header [data-step-button="redo"] button[data-pending]')));
+            await refusedHere('redo', 'the step pressed is no longer the newest');
             assert.equal(JSON.stringify((await layers()).map((l) => l.id)), JSON.stringify(before), 'the house unchanged by the release');
           } finally {
             page.off('request', onRedo);
@@ -1332,6 +1341,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(timeChanges(), atTyped, 'disabled: neither Enter nor the button sends');
         await within(page, 'the held Put on answered (refused: nothing on the house)', putHeld.release());
       }, { live: true });
+      await refusedHere('tryon.put_on', 'the held Put on, refused for the read');
       assert.equal(await lifetimeOf(timed), '30 min', 'nothing typed while disabled was used');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, 'try');
       await blur();
@@ -1990,10 +2000,14 @@ describe('the try-on', { concurrency: 16 }, () => {
       }
 
       // The one refusal planted for M1, and the bar's none planted unsent for review 2's S1, as the browser logs them;
-      // FX2's own: the undo that asks first (needs_confirm, E-words read), the held Redo refused as no longer the newest
-      // (B4), the held Put on refused (M3); and nothing else.
-      assert.equal(seen.errors.filter((e) => /^http 409: .*\/do\/(undo|redo|tryon\.put_on)$/.test(e)).length, 3, `FX2's three planted refusals: ${JSON.stringify(seen.errors)}`);
-      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/(tryon\.(change|start|add|put_on)|undo|redo)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
+      // FX2's own, each where its scenario made it (planted); and nothing else.
+      const logged = [...seen.errors];
+      for (const command of planted) {
+        const at = logged.findIndex((e) => e.startsWith('http 409: ') && e.endsWith(`/do/${command}`));
+        assert.ok(at >= 0, `the planted refusal of ${command} is logged`);
+        logged.splice(at, 1);
+      }
+      assert.deepEqual(logged.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {
       await ctx.close();
     }
@@ -3184,6 +3198,17 @@ describe('the try-on', { concurrency: 16 }, () => {
             assert.equal(nones(), nonesBefore, 'Cancel: no "none" sent, the bar keeps its look');
             assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && !l.gone), "the bar's look still waiting");
             assert.equal(putOns(), atBar, 'Cancel: nothing put on');
+            // FX2 review 3, R3-B3: the question dismissed by its backdrop is Cancel: nothing sent, the bar open with its look.
+            await page.locator('[data-command-bar] input').focus();
+            await within(page, 'the bar settled for the backdrop', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
+            await page.keyboard.press('Enter');
+            await within(page, 'the question, to be dismissed by its backdrop', page.locator('[data-sends-ask] [data-sends="6"]').waitFor());
+            await page.mouse.click(5, 500);
+            await within(page, 'the question dismissed by its backdrop', page.locator('[data-sends-ask]').waitFor({ state: 'detached' }));
+            assert.equal(await page.locator('[data-command-panel]').count(), 1, 'backdrop: the bar still open');
+            assert.equal(nones(), nonesBefore, 'backdrop: no "none" sent');
+            assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && !l.gone), "backdrop: the bar's look still waiting");
+            assert.equal(putOns(), atBar, 'backdrop: nothing put on');
             await page.locator('[data-command-bar] input').focus();
             await within(page, 'the bar settled again', page.waitForFunction(() => { const b = document.querySelector('[data-command-panel] [data-bar-button] button'); return b && !b.disabled && !b.hasAttribute('data-pending'); }));
             await page.keyboard.press('Enter');
