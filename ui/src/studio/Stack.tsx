@@ -841,12 +841,17 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   // room of its first change (the cool line, measured by its probe while no edit waits, and one heading), so staging
   // an edit grows nothing the studio must make room for (S19). Published at the commit and when anything resizes.
   const needAt = useRef<number | null>(null);
+  const needFor = useRef<string | null>(null);
   const needRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     needRef.current = () => {
       const b = body.current;
       const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
       const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
+      // While something is tried on, the row's need is what it was when chosen: the try-on's own lines were counted
+      // then, and the stack's title, which says other words while trying, never moves the band (S19).
+      if (trying && key !== undefined && key === needFor.current) return;
+      needFor.current = key ?? null;
       const line = key && b ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
       let need: number | null = null;
       if (b && stack && line) {

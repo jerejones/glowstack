@@ -4592,7 +4592,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(JSON.stringify((await layers()).map((l) => [l.id, l.brightness])), house, 'the house as it was');
       // SB31: a look tried on beside it; the new row is under the try-on's heading, in view.
       // (Not Escape: on the row it drops the edit.) Add a look, from the panel, and try one on.
-      await page.locator('[data-panel="settings"]').getByRole('button', { name: /^Add a look/ }).click();
+      await page.locator('[data-panel="settings"]').getByRole('button', { name: 'Try another look with it' }).click();
       await within(page, 'Looks beside the panel', page.locator('[data-panel="looks"] [data-look] [data-try] button').first().waitFor());
       const tries = await page.evaluate(() => (window.glowstack.mine()?.tryon?.looks ?? []).filter((l) => !l.gone).length);
       await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
