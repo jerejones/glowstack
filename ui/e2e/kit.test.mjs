@@ -2094,6 +2094,30 @@ describe('the controls kit', () => {
     }
   });
 
+  // Calibrate's parts on /kit say what the screens say (WP17 review 5, S5): the answer on a light recorded as out is
+  // "That light works after all" for light 140, its sample corner's, and no sample names light 0 (a fixture with no
+  // cursor named); the answers and tiles show their error; nothing there sends a command.
+  test('Calibrate on /kit: the answers name the sample corner\'s light, the error states are drawn, nothing is sent', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const sentNow = [];
+      page.on('request', (r) => r.url().includes('/api/ui/v1/do/') && sentNow.push(r.url()));
+      const cal = page.locator('section[aria-labelledby="kit-calibrate"]');
+      await within(page, 'Calibrate on /kit', cal.waitFor());
+      await cal.scrollIntoViewIfNeeded();
+      const words = await cal.innerText();
+      assert.match(words, /That light works after all/, 'the answer on a light recorded as out');
+      assert.match(words, /Takes back the record that light 140 is out/, 'it names the sample corner\'s light');
+      assert.match(words, /Records light 140 as out/, 'the answer that records it names the same light');
+      assert.doesNotMatch(words, /light 0\b/, 'no sample names light 0');
+      assert.match(words, /Calibrate moved on before this press arrived; nothing was done\./, 'an answer\'s error');
+      assert.match(words, /Lost touch with Glowstack, so the ruler didn.t move\./, 'a tile\'s error');
+      assert.deepEqual(sentNow, [], 'Calibrate on /kit sends nothing');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // Apply or Enter while the link is lost, a refused Apply's delayed click) are the guard's rule too:
   // gestures.test.ts holds it for every order of events; that every control on /kit reports through
   // its guard is tools/style.ts's guardProblems (F6.11). M1's "a scroll reports nothing at all" is

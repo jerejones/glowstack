@@ -439,9 +439,9 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
 }
 
 /** One answer to "Can't see it": what it is and what it does to this corner, in the words of its case (drawn on /kit too). */
-export function AnswerButton({ a, shell, busy = false, onPress, demo, disabled }: { a: Answer; shell: Shell; busy?: boolean; onPress?: () => void; demo?: Demo | undefined; disabled?: string | null }) {
+export function AnswerButton({ a, shell, busy = false, error, onPress, demo, disabled }: { a: Answer; shell: Shell; busy?: boolean; error?: string | null | undefined; onPress?: () => void; demo?: Demo | undefined; disabled?: string | null }) {
   return (
-    <Button tone="gray" size="lg" block className={cx(styles.answer, shell === 'phone' && styles.big)} icon={a.icon} changesLights busy={busy} demo={demo} disabled={disabled ?? null} {...(onPress ? { onPress } : {})}>
+    <Button tone="gray" size="lg" block className={cx(styles.answer, shell === 'phone' && styles.big)} icon={a.icon} changesLights busy={busy} error={error} demo={demo} disabled={disabled ?? null} {...(onPress ? { onPress } : {})}>
       <span className={cx(styles.answerWords)} data-answer={a.id}>
         <span className={cx(text.h)}>{a.title}</span>
         <span className={cx(text.b, styles.answerSays)}>{a.says}</span>
