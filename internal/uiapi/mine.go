@@ -20,8 +20,8 @@ import (
 // undoView is what the mine topic shows of a screen's undo: what its
 // button would say, and the newest step's looks with their marks, to see
 // whether another hand has touched one since (decision F5a.12). It is a
-// copy, made under the command lock, so the hub reads it without that
-// lock; the marks are read under their own.
+// copy, made by a command under its session's lock (session.cmd), so the
+// hub reads it without that lock; the marks are read under their own.
 type undoView struct {
 	text, step *string
 	looks      []undoLook
@@ -37,8 +37,8 @@ type undoLook struct {
 	version string
 }
 
-// publishUndo copies the session's undo for its mine topic. The command
-// lock is held.
+// publishUndo copies the session's undo for its mine topic. The session's
+// lock (session.cmd) is held: it is called by its commands, in do.
 func (u *ui) publishUndo(s *session) {
 	v := &undoView{}
 	v.text, v.step = u.stepsText(s.steps)
@@ -96,7 +96,10 @@ func (u *ui) conflict(v *undoView, house []stack.Layer) *Conflict {
 func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(*tryState) string) *TryOn {
 	// One whole value, never changed once made: read without a lock.
 	st := u.view(t, house)
-	v := u.app.Current()
+	// Private facts, from one published view with the private engine in
+	// it: lookFacts' Pixels, Expand and Mapping never touch the house's
+	// engine's caches (E-private review 1, S1).
+	v := u.privCurrent()
 	site := u.gens.get(u.app).site
 	out := &TryOn{Version: version(st), Looks: []TryOnLook{}, Dark: []RaisedDimmer{}, Also: []LookRef{}, Over: []LookRef{}}
 	for _, it := range st.items {
@@ -140,7 +143,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		out.Looks = append(out.Looks, tl)
 	}
-	lights, edits, _, ok := u.tryOnLights(st)
+	lights, edits, _, ok := u.tryOnLights(v.Engine, st)
 	if ok {
 		r := u.raiseFor(liveView{u.app}, lights, edits...)
 		for _, ch := range r.changes {

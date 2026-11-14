@@ -7,6 +7,7 @@ package app
 import (
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/jerejones/glowstack/internal/journal"
 	"github.com/jerejones/glowstack/internal/stack"
@@ -52,11 +53,18 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	lv := &a.levels
 	lv.lock()
 	h := &House{a: a, Stack: a.Stack.Begin(), master: lv.master, zones: maps.Clone(lv.zones)}
+	start := time.Now()
+	held := func() {
+		if f := a.held.Load(); f != nil {
+			(*f)(time.Since(start))
+		}
+	}
 	done := false
 	defer func() {
 		// fn panicked: nothing changes, and the locks are let go.
 		if !done {
 			h.Stack.Abort()
+			held()
 			lv.mu.Unlock()
 		}
 	}()
@@ -68,6 +76,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 	nothing := func() {}
 	if err != nil {
 		h.Stack.Abort()
+		held()
 		lv.mu.Unlock()
 		return nothing, err
 	}
@@ -75,6 +84,7 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 		commit()
 	}
 	stackDone, err := h.Stack.Commit(nil)
+	held()
 	if err != nil {
 		lv.mu.Unlock()
 		return nothing, err
@@ -94,6 +104,18 @@ func (a *App) Change(guard func() error, fn func(*House) error) (notify func(), 
 		dimmersDone()
 		stackDone()
 	}, nil
+}
+
+// OnHeld sets fn (nil for none) to be told, for every Change, how long it
+// held the house's locks: from taking them to committing (tests and
+// benchmarks, E-private). fn runs with them still held, so it must only
+// take note.
+func (a *App) OnHeld(fn func(time.Duration)) {
+	if fn == nil {
+		a.held.Store(nil)
+		return
+	}
+	a.held.Store(&fn)
 }
 
 // Changed reports whether the change changed anything: a look, or a

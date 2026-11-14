@@ -111,7 +111,9 @@ export function useEditSender(line: Lines['line']): EditSet {
     return guarded(
         createSender(
           (values: Values) => {
-            const p = pressAct('tryon.change', { ...target, settings: values });
+            // A bar's end dragged in the stack (D3a) changes the place, on the same queue: tried on first, as a setting is.
+            const { place, ...settings } = values as Values & { place?: { targets: string[]; except: string[] } };
+            const p = pressAct('tryon.change', { ...target, ...(place ? { place } : { settings }) });
             // Tracked with the try-on's other changes, so Put on waits for its answer (app/edits.ts).
             return { id: p.id, fire: () => { const s = p.fire(); return { id: s.id, outcome: track('settings', s.outcome) }; } };
           },

@@ -147,6 +147,9 @@ type App struct {
 	presetsContended atomic.Pointer[func()]
 	// configContended is told when a reader waits for mu (OnContended).
 	configContended atomic.Pointer[func()]
+	// held, when set (tests and benchmarks), is told how long each
+	// Change held the house's locks (OnHeld).
+	held atomic.Pointer[func(time.Duration)]
 
 	previewID atomic.Uint64
 

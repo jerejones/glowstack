@@ -12,6 +12,7 @@
 // "Where I am" (the chosen row) is a quiet band with a hairline and no
 // check, as ListRow's current row is.
 
+import type React from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { defined, demoAttrs, Reasoned, useGated, type Demo, type Gated } from './control.tsx';
 import { Tag } from './Notes.tsx';
@@ -31,12 +32,18 @@ export interface StackRowProps extends Gated {
   label: string;
   /** The row's key, for the stack and the tests (data-row). */
   rowKey?: string;
+  /** Someone else changed it: who, for a minute ("Home Assistant · just now"), on its own line under the name. */
+  tag?: string | null;
+  /** In the stack's order of stops (D3a): reached by the arrows, not by Tab. */
+  arrowStop?: boolean;
+  /** Its element, for the stack's arrows and its menu's place. */
+  buttonRef?: React.Ref<HTMLButtonElement>;
   onPress?: () => void;
   onHover?: (on: boolean) => void;
   demo?: Demo | undefined;
 }
 
-export function StackRow({ name, percent, place, sheer = false, editing = false, chosen = false, label, rowKey, onPress, onHover, demo, ...gate }: StackRowProps) {
+export function StackRow({ name, percent, place, sheer = false, editing = false, chosen = false, label, rowKey, tag = null, arrowStop = false, buttonRef, onPress, onHover, demo, ...gate }: StackRowProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
@@ -44,7 +51,9 @@ export function StackRow({ name, percent, place, sheer = false, editing = false,
         <AriaButton
           className={cx(styles.row, chosen && styles.chosen)}
           isDisabled={isDisabled}
-          aria-label={label}
+          aria-label={tag ? `${label}, ${tag}` : label}
+          {...(arrowStop ? { excludeFromTabOrder: true } : {})}
+          {...(buttonRef ? { ref: buttonRef } : {})}
           {...(rowKey ? { 'data-row': rowKey } : {})}
           {...(chosen ? { 'aria-current': 'true' as const } : {})}
           {...defined({ 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
@@ -63,6 +72,11 @@ export function StackRow({ name, percent, place, sheer = false, editing = false,
             </span>
             <span className={cx(text.m, styles.pct, editing && styles.cool)}>{percent}%</span>
           </span>
+          {tag && (
+            <span className={styles.tagLine} data-tag>
+              <Tag>{tag}</Tag>
+            </span>
+          )}
           <span className={cx(text.m, styles.place, editing && styles.cool)}>{place}</span>
           {editing && <span className={cx(text.m, styles.note)}>This screen only · Enter puts it on the house · Esc drops it</span>}
         </AriaButton>
