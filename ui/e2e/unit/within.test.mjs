@@ -80,3 +80,14 @@ test("until: an attempt that never settles cannot hold its failure back; a condi
   assert.equal(n, 2);
 });
 
+
+// K2e review 2, S1r: what within waits for is named when the inner wait rejects first (its own timeout, a closed
+// page), with the inner error's words after the name and the error as its cause.
+test("an inner wait that fails first: within's failure names what it waited for, the inner words after", async () => {
+  const inner = new Error('page.waitForFunction: Timeout 20000ms exceeded.');
+  await assert.rejects(within(null, "the raced key's 96 drawn", Promise.reject(inner), 1000), (e) => {
+    assert.equal(e.message, "the raced key's 96 drawn: page.waitForFunction: Timeout 20000ms exceeded.");
+    assert.equal(e.cause, inner);
+    return true;
+  });
+});

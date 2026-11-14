@@ -945,7 +945,12 @@ export async function within(page, what, promise, ms = ARRIVAL_MS, { diagnose = 
       out = await Promise.race([promise, late]);
     } catch (e) {
       fail(what, op);
-      throw e;
+      // What it waited for is named whichever bound came first (K2e review 2, S1r): an inner wait's own timeout
+      // (Playwright's, its 20 s against ours) said only "page.waitForFunction: Timeout 20000ms exceeded". The inner
+      // error is kept as the cause, its words after the name. For every caller.
+      const inner = e instanceof Error ? e : new Error(String(e));
+      if (inner.message.startsWith(`${what}: `)) throw inner;
+      throw new Error(`${what}: ${inner.message}`, { cause: inner });
     }
     checkpoint(what, op); // a wait met is an operation done (progress.mjs)
     return out;
