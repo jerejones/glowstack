@@ -2476,6 +2476,12 @@ type ShowView struct {
 	Changed bool `json:"changed"`
 	Gone    bool `json:"gone,omitempty"`
 	Moved   bool `json:"moved,omitempty"`
+	// Unsaved says this screen has changes not kept in this show or in
+	// any show inside it, at any depth (Changed of any of their drafts):
+	// what show.put_on refuses as "unsaved". Put on may be pressed when
+	// Unsaved is false, Saved is not null, Drawn equals Saved.Version and
+	// Problem is null (WP19b review 2, S1).
+	Unsaved bool `json:"unsaved"`
 	// Length is the show's length as it plays (the end of its last timed
 	// cue when LengthSet is 0; 0 for a show that never ends).
 	Length    float64 `json:"length"`
@@ -2744,6 +2750,8 @@ type ShowDiscard struct {
 // checkpoint: the drafts and the editor's undo list stay, each draft now
 // not changed. It never changes the lights: a show that is on keeps
 // playing as it was given.
+// The reply's IDs are the shows written; its Look and Item are the named
+// show's id, written or not, the new one when kept as a new show.
 type ShowSave struct {
 	Show   string          `json:"show"`
 	Expect []ShowSaveShown `json:"expect"`

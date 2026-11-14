@@ -1069,6 +1069,7 @@ export interface ShowView {
   changed: boolean;
   gone?: boolean;
   moved?: boolean;
+  unsaved: boolean;
   length: number;
   length_set: number;
   loop: boolean;

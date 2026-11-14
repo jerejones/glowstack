@@ -256,7 +256,7 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		// the show pressed before it is skipped (decision 32, item 3;
 		// WP19b review 1, M5).
 		x.mark(showMark(c.Show))
-		return CommandReply{IDs: []string{}, Skipped: true, Text: "There are no changes to save"}, nil
+		return CommandReply{IDs: []string{}, Look: c.Show, Item: c.Show, Skipped: true, Text: "There are no changes to save"}, nil
 	}
 	change := app.ShowChange{What: journal.SaveShow}
 	var kept []LookRef
@@ -331,7 +331,14 @@ func showSave(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, bad
 	}
 	text := change.Text
-	return CommandReply{IDs: ids, Look: ids[0], Item: ids[0], Kept: kept, Text: text + keptText(kept)}, nil
+	// Look (and Item) is the named show's id, written or not, its new id
+	// when kept as a new show; IDs are the shows written (WP19b review 2,
+	// S1).
+	named := c.Show
+	if create {
+		named = ids[0] // written first
+	}
+	return CommandReply{IDs: ids, Look: named, Item: named, Kept: kept, Text: text + keptText(kept)}, nil
 }
 
 // errShowsSaveChanged refuses a save whose shows are not as the screen showed

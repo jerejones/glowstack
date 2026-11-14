@@ -514,6 +514,13 @@ func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key s
 		if inner.ID != id {
 			out.Contains = append(out.Contains, inner.ID)
 		}
+		k := inner.ID
+		if k == draftID {
+			k = newShow
+		}
+		if d := ed.drafts[k]; d != nil && unsaved(lib, d) {
+			out.Unsaved = true
+		}
 	}
 	for other := range all {
 		if other != id && slices.ContainsFunc(effects.ShowClosure(all, other), func(s config.Show) bool { return s.ID == id }) {

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"github.com/jerejones/glowstack/internal/app"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 )
@@ -238,4 +239,37 @@ func BenchmarkShowEditHoldsTheHouse(b *testing.B) {
 		n++
 	}
 	b.ReportMetric(float64(held.Nanoseconds())/float64(n), "house-held-ns/op")
+}
+
+// WP19b review 2, S1: what the editor reads. An outer show this screen has
+// not changed, whose inner show has an act-only change here, is published
+// Unsaved (its Drawn still equals its saved version: acts draw nothing),
+// and Put on of it is refused; the save of it writes the inner show and
+// names the outer as the show saved (Look), not the first id written.
+func TestReview2TheEditorsReads(t *testing.T) {
+	r, _, a := d32(t)
+	b := r.screen("B")
+	inner, outer := innerOuter(t, b)
+	a.do("show.act.add", "", a.of(inner, map[string]any{"name": "Private act", "at": 1.0})).must(t)
+	m := a.mineAt(0, "the outer show", func(m *Mine) bool {
+		return m.Editing != nil && slices.ContainsFunc(m.Editing.Shows, func(v ShowView) bool { return v.Show == outer })
+	})
+	for _, v := range m.Editing.Shows {
+		if v.Show == outer && (!v.Unsaved || v.Changed || v.Drawn != v.Saved.Version) {
+			t.Fatalf("the outer show: unsaved %v, changed %v, drawn %s, saved %s", v.Unsaved, v.Changed, v.Drawn, v.Saved.Version)
+		}
+		if v.Show == inner && !v.Unsaved {
+			t.Fatal("the inner show isn't unsaved")
+		}
+	}
+	a.do("show.put_on", "", map[string]any{"show": outer, "expect": r.a.ShowCopy(r.a.Current().Config, outer).Version}).refused(t, "unsaved")
+	saved := a.do("show.save", "", a.saving(outer, "")).must(t)
+	if saved.Look != outer || !slices.Equal(saved.IDs, []string{inner}) {
+		t.Fatalf("the save: look %q, ids %v", saved.Look, saved.IDs)
+	}
+	for _, v := range r.uiOf().showsTopic().Shows {
+		if v.Unsaved {
+			t.Fatalf("the shared shows topic says %s is unsaved", v.Show)
+		}
+	}
 }
