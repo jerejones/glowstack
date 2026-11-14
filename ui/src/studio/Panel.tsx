@@ -44,7 +44,10 @@ import { SettingsColumn, errorFor } from '../kit/SettingsColumn.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { sections } from '../kit/settings.ts';
 import type { Reading } from '../kit/seeThrough.ts';
-import { clock } from '../words.ts';
+import { clock, WORDS as ROOT } from '../words.ts';
+import { cardForm } from '../app/tonight.ts';
+import { Link } from '../app/Link.tsx';
+import { pathTo } from '../app/routes.ts';
 import { enterHint, putOnReady, type Context } from './keys.ts';
 import { studio, useStudio } from './state.ts';
 import { changing, footOf } from './tryEdit.ts';
@@ -165,6 +168,13 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   const dark = tryon?.dark ?? [];
   const showDark = dark.length > 0 && (waiting || subject.kind !== 'house');
   const cannot = conditionLine(unlit(look.place.spans, site.strips));
+  const form = onHouse ? cardForm(onHouse) : null;
+  const amber = form?.kind === 'amber' ? form.text : null;
+  const whyLink = onHouse ? (
+    <Link to={pathTo('why-look', { look: onHouse.id })} className={cx(text.m, styles.why)}>
+      {WORDS.why}
+    </Link>
+  ) : null;
 
   let body;
   if (sub?.kind === 'place') {
@@ -281,6 +291,14 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
         {body ?? (
           <>
             {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
+            {/* A look on the house that shows nothing: Tonight's amber line, and the light path a press away (E9, D3b). */}
+            {amber && onHouse && (
+              <div className={styles.amber} data-amber>
+                <Notice tone="warn" icon="dimmer">
+                  {ROOT.notShowing(amber)} {whyLink}
+                </Notice>
+              </div>
+            )}
             <div className={styles.group}>
               <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null}>
                 {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} setting={h} />}

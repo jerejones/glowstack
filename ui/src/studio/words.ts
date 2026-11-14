@@ -49,6 +49,11 @@ export const WORDS = {
   rightEnd: (name: string) => `Right end of ${name}`,
   menuFor: (name: string) => `Menu for ${name}`,
   dimmersTitle: 'Dimmers',
+  /** The light path at a desk (D3b). */
+  whyTitle: 'Why is it dark?',
+  whyGone: 'It ended or was taken off, so there is nothing to explain. The stack shows what is on now.',
+  whyFailed: "The light path couldn't be read. It will be read again when the house changes.",
+  why: 'Why?',
   tookOff: (name: string) => `${name} is off the house.`,
   /** The settings panel. */
   settingsOf: (name: string) => `Settings of ${name}`,

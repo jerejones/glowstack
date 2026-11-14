@@ -66,6 +66,9 @@ import { lookupOf, setOf, whereOf } from './placeSet.ts';
 import { barOf, columnsOf, placeStep, rowMenu, type MenuItem } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
+import { WhyPanel } from './WhyPanel.tsx';
+import { useClaim } from '../app/claim.ts';
+import { outlineOf } from '../app/WhyPath.tsx';
 import type { RowWork } from './Stack.tsx';
 import { WORDS } from './words.ts';
 import styles from './Studio.module.css';
@@ -147,6 +150,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const sendEdit = useEditSender(subject, lines.line);
   const tryEdit = useTryEdit(subject, lines.line);
   const lookup = useMemo(() => (site ? lookupOf(site) : null), [site]);
+  // The light path (D3b): /why/look/{id} or /why/strip/{id} opens it in the right-hand panel, and the house outlines
+  // the strips it names.
+  const whyQuery = match.route.name === 'why-look' ? `look=${encodeURIComponent(match.params.look ?? '')}` : match.route.name === 'why-strip' ? `strip=${encodeURIComponent(match.params.strip ?? '')}` : null;
+  const whyGone = match.route.name === 'why-look' && house !== undefined && !(house.looks ?? []).some((l) => l.id === match.params.look);
+  const claimNow = useClaim(whyGone ? null : whyQuery);
+  const claim = whyGone ? ({ kind: 'gone' } as const) : claimNow;
+  const outline = whyQuery ? outlineOf(claim.kind === 'ok' ? claim.why : null, site?.strips) : [];
   const placeCols = useMemo(() => (model && lookup && forPlace ? columnsOf(forPlace, model.cols, lookup) : []), [model, lookup, forPlace]);
   const [rowError, setRowError] = useState<string | null>(null);
 
@@ -525,6 +535,8 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const show = waiting && !holding ? 'mine' : 'house';
   const cap = holdHint(st.where, { ...context, holding: st.holding });
   const panelOpen = subject !== null && site !== null;
+  // The right-hand panel shows the light path while its address is open, over the settings (kept, hidden).
+  const sideOpen = panelOpen || whyQuery !== null;
   const heading = title;
 
   // Loading: the studio's own shape in gray (the kit's shapes, as the phone's screens load), until the house and the site have come.
@@ -538,7 +550,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={panelOpen && !bar.open ? 'settings' : 'looks'} data-bar={bar.open || undefined}>
+    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={sideOpen && !bar.open ? 'settings' : 'looks'} data-bar={bar.open || undefined}>
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
         {bar.open && cmd ? (
@@ -562,7 +574,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
             />
           </div>
         ) : (
-          !panelOpen && (
+          !sideOpen && (
             <div className={styles.left}>
               <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
             </div>
@@ -594,7 +606,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               ) : null
             }
             highlight={walkStrip?.place ?? highlight}
-            chosen={bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
+            chosen={whyQuery ? (outline.length > 0 ? outline : null) : bar.open && reading?.place && reading.placeFrom === 'typed' ? reading.place.id : forPlace}
             keysLabel={WORDS.houseKeysDesk}
             onHoverStrip={(s) => setHot(s === null || !model ? null : columnOfStrip(model.cols, s))}
             onReady={(api) => {
@@ -611,8 +623,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
         </div>
         {panelOpen && subject && site && (
           // While the bar is open its panel is at the left and this one steps aside, kept (its gesture's sender too).
-          <div className={styles.right} hidden={bar.open}>
+          <div className={styles.right} hidden={bar.open || whyQuery !== null}>
             <Panel subject={subject} site={site} tryon={shown} onHouse={onHouse} context={context} notDone={notDone} onClose={() => navigate(home(forPlace))} putOnRef={putOnRef} lines={lines} set={sendEdit} />
+          </div>
+        )}
+        {whyQuery !== null && (
+          <div className={styles.right} hidden={bar.open}>
+            <WhyPanel claim={claim} onClose={() => closeTo(chosenID ? pathTo('look', { look: chosenID }) : home(forPlace))} />
           </div>
         )}
       </div>

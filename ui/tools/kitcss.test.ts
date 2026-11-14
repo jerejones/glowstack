@@ -170,6 +170,7 @@ test('lint: every Tab stop shows the warm ring: base.css draws it, and only an e
     'src/kit/Overlays.module.css .dialog': 'the dialog is the container; its title and buttons take focus',
     'src/kit/Sheet.module.css .title:focus': 'the sheet\'s title takes focus as it opens; it is not a control',
     'src/app/Screens.module.css .heading:focus': 'a screen\'s heading takes focus when the screen changes; it is not a control',
+    'src/studio/WhyPanel.module.css .title:focus': 'the light path panel\'s title takes focus as it opens; it is not a control',
     'src/studio/DesktopShell.module.css .main:focus': 'the skip link\'s fallback target; the heading inside shows focus',
   };
   const none: string[] = [];
