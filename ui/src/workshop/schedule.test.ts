@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
 import {
-  addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote,
+  addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote, timeOf,
   nowFlagLeft, rowFor, saveOf, skipWords, statusOf, timesOf, wall, whenOf,
 } from './schedule.ts';
 
@@ -202,4 +202,46 @@ test('Save is disabled with the reason until the timed look can be saved', () =>
   assert.equal(formProblem({ ...f, look: 'x' }), null);
   assert.equal(skipWords([{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }]), 'From Apr 27 to Aug 24 sunset is not before 8:00 pm, so it does not run then.');
   assert.equal(skipWords([]), null);
+});
+
+test('review 1, M6: the panel’s heading is “On now” only for a run that is on', () => {
+  const on = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
+  on.look = 'L1';
+  const house = [{ id: 'L1', showing: 'all', hidden_by: null, not_showing: null } as unknown as HouseLook];
+  const missed = { ...run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'missed'), why: 'Glowstack was not running' };
+  const waiting = { timed: 't1', date: '2026-11-10', start: null, end: null, status: 'waiting' } as TimedRun;
+  const h = (t: TimedLook, r?: TimedRun) => statusOf(t, r, house, NIGHT, NOW, Z).heading;
+  assert.equal(h(timedLook(), on), 'On now');
+  assert.equal(h(timedLook(), missed), 'What it is doing');
+  assert.equal(h(timedLook({ start: { sunset: 0 } }), waiting), 'What it is doing');
+  assert.equal(h(timedLook({ start: { sunset: 0 }, problem: 'no location' })), 'What it is doing');
+  assert.equal(h(timedLook({ on: false }), on), 'What it is doing');
+});
+
+test('review 1, M1: an open form keeps the version it was read from; another screen’s save under typed fields is a choice, never a mix', async () => {
+  const { formAgainst } = await import('./schedule.ts');
+  const base = timedLook({ rev: 'r1', place: 'porch', end: { for: '1 h' } });
+  const typed = { form: { ...formOf(base), length: 90 }, base };
+  assert.equal(formAgainst(base, null), 'shown');
+  assert.equal(formAgainst(base, typed), 'editing');
+  // B changes a field A did not touch (the place): A's typed length and B's place are not mixed.
+  const theirs = timedLook({ rev: 'r2', place: 'shed', end: { for: '1 h' } });
+  assert.equal(formAgainst(theirs, typed), 'moved');
+  // Typed back to what it was read from: nothing typed, so it shows theirs.
+  assert.equal(formAgainst(theirs, { form: formOf(base), base }), 'shown');
+  // Save names the version the fields were read from.
+  assert.equal(saveOf(typed.form, { id: 't1', rev: base.rev }).expect, 'r1');
+});
+
+test('review 1, M5: the page reads every time in the zone the server names, and says whose clock it is', async () => {
+  const { zoneOf, zoneNote } = await import('./schedule.ts');
+  assert.equal(zoneOf('America/Chicago'), 'America/Chicago');
+  assert.equal(zoneOf('Local'), 'UTC'); // never this screen's own
+  assert.equal(zoneOf(''), 'UTC');
+  assert.equal(zoneNote('Europe/Amsterdam', 'site'), 'Times are the house’s clock (Europe/Amsterdam).');
+  assert.equal(zoneNote('America/Chicago', 'server'), 'Times are Glowstack’s own clock (America/Chicago): no zone is set for the house.');
+  assert.match(zoneNote('Etc/GMT+5', 'server_offset'), /a clock change is not shown/);
+  // An event the server put at 6:00 pm in its zone reads 6:00 pm, whatever this process's own zone.
+  assert.equal(timeOf(Date.parse('2026-11-10T18:00:00-06:00'), zoneOf('America/Chicago')), '6:00 pm');
+  assert.equal(whenOf(Date.parse('2026-03-08T18:00:00-05:00'), Date.parse('2026-03-08T12:00:00-05:00'), 'America/Chicago'), '6:00 pm'); // the spring-forward day
 });

@@ -32,7 +32,7 @@ import { Switch } from '../kit/Switch.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { useSetting } from '../kit/useSetting.ts';
 import {
-  AUTOMATION, daysOf, draftOf, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, saveOf, SCHEDULE, skipWords, statusOf,
+  AUTOMATION, daysOf, draftOf, formAgainst, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, saveOf, SCHEDULE, skipWords, statusOf,
   timeOf, whenOf, zoneOf, type Form,
 } from './schedule.ts';
 import { failed } from './useMoveSender.ts';
@@ -114,18 +114,25 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
   const off = lights.live ? null : lights.reason;
   const z = zoneOf(topic.time_zone);
   const everything = site.places?.find((p) => p.everything)?.id ?? 'everything';
-  const [form, setForm] = useState<Form>(() => (t ? formOf(t) : newForm(everything)));
+  // What has been typed, and the timed look as it was when the typing began: the version Save names (review 1, M1).
+  const [typed, setTyped] = useState<{ form: Form; base: TimedLook | null } | null>(null);
+  const [fresh] = useState<Form>(() => newForm(everything));
+  const state = formAgainst(t, typed && typed.base ? { form: typed.form, base: typed.base } : null);
+  // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
+  const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
   const [busy, setBusy] = useState<'save' | 'switch' | 'remove' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const check = useCheck(t ? id : null, form);
-  const base = t ? JSON.stringify(draftOf(formOf(t))) : null;
-  const dirty = !t || JSON.stringify(draftOf(form)) !== base;
+  const dirty = !t || state !== 'shown';
+  const moved = state === 'moved';
+  // A change goes on what is typed; with nothing typed that differs (or nothing typed), it starts from what is shown
+  // now, on that version.
+  const set = (p: Partial<Form>) => setTyped((cur) => (cur && state !== 'shown' ? { ...cur, form: { ...cur.form, ...p } } : { form: { ...form, ...p }, base: t }));
   const own = useSetting<number>(Math.round((form.brightness ?? 1) * 100), {
     send: (v, phase) => {
-      if (typeof phase === 'boolean') setForm((f) => ({ ...f, brightness: v / 100 }));
+      if (typeof phase === 'boolean') set({ brightness: v / 100 });
     },
   });
-  const set = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
   const answered = (what: 'save' | 'switch' | 'remove', p: Promise<Outcome>, done?: (o: Outcome) => void) => {
     setBusy(what);
     setError(null);
@@ -136,11 +143,15 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
       else done?.(out);
     });
   };
-  const problem = formProblem(form) ?? check?.problems?.[0] ?? null;
+  const problem = moved ? 'It changed on another screen: choose which to keep' : (formProblem(form) ?? check?.problems?.[0] ?? null);
   const save = () => {
     if (problem) return;
-    answered('save', act('schedule.save', saveOf(form, t ? { id, rev: t.rev } : null)).outcome, (out) => {
-      if (out.kind === 'done' && !t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
+    // The version the fields were read from, never a later one (decision 19).
+    const rev = typed?.base?.rev ?? t?.rev ?? '';
+    answered('save', act('schedule.save', saveOf(form, t ? { id, rev } : null)).outcome, (out) => {
+      if (out.kind !== 'done') return;
+      setTyped(null);
+      if (!t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
     });
   };
   const run = t ? night?.runs?.find((r) => r.timed === t.id) : undefined;
@@ -186,6 +197,15 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
         </Pick>
         {form.endKind === 'at' && <TextField label="Until" type="time" value={form.endAt} onChange={(endAt) => set({ endAt })} disabled={off} />}
       </div>
+      {moved && t && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
+          <p>Changed on another screen while you were changing it: now “{t.text}”, {daysOf(t.days).toLowerCase()}.</p>
+          <ButtonRow>
+            <Button tone="quiet" size="sm" onPress={() => setTyped(null)}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => setTyped(typed ? { form: typed.form, base: t } : null)}>Keep mine</Button>
+          </ButtonRow>
+        </div>
+      )}
       {noLocation && <p className={cx(text.m, styles.warnLine)}>Waiting: no location. {SCHEDULE.noLocation}.</p>}
       <div className={styles.daysField}>
         <div className={styles.daysHead}>
@@ -217,7 +237,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
       )}
       {t && status && (
         <dl className={cx(text.m, styles.facts)} data-panel-status>
-          <dt>{status.words === 'On now' || status.warn ? 'On now' : 'What it is doing'}</dt>
+          <dt>{status.heading}</dt>
           <dd>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</dd>
           {status.detail && (
             <dd className={cx(status.warn && styles.warn, styles.detail)}>
@@ -251,7 +271,7 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
                 Save
               </Button>
               {t && (
-                <Button tone="quiet" size="sm" onPress={() => setForm(formOf(t))}>
+                <Button tone="quiet" size="sm" onPress={() => setTyped(null)}>
                   Discard
                 </Button>
               )}
@@ -286,19 +306,26 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: {
 function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
-  const [lat, setLat] = useState(topic.location ? String(topic.location.latitude) : '');
-  const [lon, setLon] = useState(topic.location ? String(topic.location.longitude) : '');
-  const [zone, setZone] = useState(topic.location?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+  // Where the house was as the form was filled from it: what Save names (decision 19; review 1, M2). The zone
+  // offered is the server's own, never this screen's (review 1, M5).
+  const [base, setBase] = useState(topic.location);
+  const fill = (l: typeof base) => ({ lat: l ? String(l.latitude) : '', lon: l ? String(l.longitude) : '', zone: l?.time_zone || topic.time_zone });
+  const [fields, setFields] = useState(() => fill(topic.location));
+  const { lat, lon, zone } = fields;
+  const setLat = (v: string) => setFields((f) => ({ ...f, lat: v }));
+  const setLon = (v: string) => setFields((f) => ({ ...f, lon: v }));
+  const setZone = (v: string) => setFields((f) => ({ ...f, zone: v }));
+  const moved = JSON.stringify(base ?? null) !== JSON.stringify(topic.location ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const la = Number(lat);
   const lo = Number(lon);
-  const problem = lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
+  const problem = moved ? 'It changed on another screen: choose which to keep' : lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
   const save = () => {
     if (problem) return;
     setBusy(true);
     setError(null);
-    void act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() } }).outcome.then((out: Outcome) => {
+    void act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() }, expect: { location: base ?? null } }).outcome.then((out: Outcome) => {
       setBusy(false);
       const words = failed(out);
       if (words) setError(words);
@@ -309,6 +336,15 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
       <h2 className={cx(text.cap, styles.panelHead)}>Where the house is</h2>
       <p className={cx(text.m, styles.note)}>Sunset is worked out from it. It is kept in Glowstack’s data folder and used only here.</p>
+      {moved && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-locate-conflict>
+          <p>{topic.location ? `Set on another screen while this was open: now ${topic.location.latitude}° north, ${topic.location.longitude}° east.` : 'Forgotten on another screen while this was open.'}</p>
+          <ButtonRow>
+            <Button tone="quiet" size="sm" onPress={() => { setBase(topic.location); setFields(fill(topic.location)); }}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => setBase(topic.location)}>Keep mine</Button>
+          </ButtonRow>
+        </div>
+      )}
       <TextField label="Degrees north" showLabel numeric decimal value={lat} onChange={setLat} disabled={off} />
       <TextField label="Degrees east" showLabel numeric decimal value={lon} onChange={setLon} disabled={off} />
       <TextField label="Time zone" showLabel value={zone} onChange={setZone} disabled={off} />

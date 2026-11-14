@@ -619,3 +619,23 @@
   padding-top: var(--space-12);
   border-top: 1px solid var(--line); /* not text: the panel's hairline */
 }
+
+/* The timed look changed on another screen under the open form (review 1, M1): said, with both ways on. */
+.conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--warn-line); /* not text: the notice's edge */
+  border-radius: var(--radius-14);
+  color: var(--t1);
+}
+
+.conflict p {
+  margin: 0;
+}
+
+.zone {
+  display: block;
+  color: var(--t2);
+}

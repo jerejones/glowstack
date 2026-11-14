@@ -41,7 +41,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { Switch } from '../kit/Switch.tsx';
 import { useNow } from '../phone/Tonight.tsx';
 import {
-  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, listOrder, marksOf, nameSpot, nowFlagLeft, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneOf, type Bar, type Zone,
+  addDays, AUTOMATION, axisOf, barsOf, daysOf, headOf, listOrder, marksOf, nameSpot, nowFlagLeft, placeOn, rowsOf, SCHEDULE, statusOf, timeOf, timesOf, zoneNote, zoneOf, type Bar, type Zone,
 } from './schedule.ts';
 import { TimedPanel, type Panel } from './TimedPanel.tsx';
 import { failed } from './useMoveSender.ts';
@@ -147,13 +147,17 @@ function ListRow({ t, status, chosen, onChoose, library }: { t: TimedLook; statu
   );
 }
 
-export default function DeskSchedule({ title }: { title: string }) {
+/** A page's date as an address names it ("2026-11-10"), or null. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default function DeskSchedule({ title, date: asked = null }: { title: string; date?: string | null }) {
   const topic = useWorkshopTopic('schedule');
   const site = useSite();
   const house = useTopic('house');
   const library = useTopic('looks')?.looks ?? [];
   const now = useNow();
-  const [date, setDate] = useState<string | null>(null);
+  // The page shown: the day the address asks for (?date=), else the one that holds now.
+  const [date, setDate] = useState<string | null>(asked && DATE.test(asked) ? asked : null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const { night, failed: nightFailed } = useNight(topic, date);
   const track = useRef<HTMLDivElement>(null);
@@ -202,7 +206,12 @@ export default function DeskSchedule({ title }: { title: string }) {
             <span className={text.cap}>Workshop</span>
             <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
           </div>
-          <p className={cx(text.b, styles.says)}>{SCHEDULE.says}</p>
+          <p className={cx(text.b, styles.says)}>
+            {SCHEDULE.says}
+            <span className={cx(text.m, styles.zone)} data-zone-note>
+              {zoneNote(topic.time_zone, topic.time_zone_from)}
+            </span>
+          </p>
           <nav className={styles.days} aria-label="Days">
             <IconButton icon="left" label="The day before" onPress={() => setDate(addDays(page, -1))} />
             <span className={cx(text.h, styles.head)} aria-live="polite" data-page={page}>

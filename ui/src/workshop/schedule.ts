@@ -21,9 +21,28 @@ import { joinNames } from '../app/placeLine.ts';
 const HOUR = 3600_000;
 const MINUTE = 60_000;
 
-/** The house's clock: an IANA zone, or undefined for this screen's own (the server's "Local"). */
-export type Zone = string | undefined;
-export const zoneOf = (name: string | null | undefined): Zone => (name && name !== 'Local' ? name : undefined);
+/** The house's clock: an IANA zone, always named (the schedule topic's), never this screen's own (review 1, M5). */
+export type Zone = string;
+
+/** zoneOf is the zone the schedule topic names, as Intl takes it; one Intl does not know is read as UTC, and said (zoneNote). */
+export function zoneOf(name: string | null | undefined): Zone {
+  if (!name) return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return name;
+  } catch {
+    return 'UTC';
+  }
+}
+
+/** zoneNote is the one line that says whose clock the page's times are, and why when it is not the house's own. */
+export function zoneNote(name: string, from: 'site' | 'server' | 'server_offset'): string {
+  const zone = zoneOf(name);
+  if (zone !== name) return `Times are in UTC: Glowstack named a zone this screen does not know (${name}).`;
+  if (from === 'site') return `Times are the house’s clock (${zone}).`;
+  if (from === 'server') return `Times are Glowstack’s own clock (${zone}): no zone is set for the house.`;
+  return `Times are Glowstack’s clock as it is now (${zone}): the server names no zone, so a clock change is not shown.`;
+}
 
 export interface Wall {
   year: number;
@@ -41,7 +60,7 @@ const formats = new Map<string, Intl.DateTimeFormat>();
 
 /** wall is what the house's clock reads at ms. */
 export function wall(ms: number, zone: Zone): Wall {
-  const key = zone ?? '';
+  const key = zone;
   let f = formats.get(key);
   if (!f) {
     f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' });
@@ -306,6 +325,8 @@ export function nightNote(d: Pick<TimedLookDraft, 'start' | 'days'>): string | n
 
 /** What a timed look is doing on the page shown: its words in the list, and whether they need you (amber). */
 export interface Status {
+  /** The panel's heading for it: "On now" only for a run that is on (review 1, M6). */
+  heading: 'On now' | 'What it is doing';
   words: string;
   warn: boolean;
   /** The panel's longer line: who took it off, why it was missed, what hides it. */
@@ -319,6 +340,11 @@ export interface Status {
  * house topic's look for one that is on.
  */
 export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Status {
+  const s = statusWords(t, run, house, night, now, zone);
+  return { heading: t.on && run?.status === 'on' ? 'On now' : 'What it is doing', ...s };
+}
+
+function statusWords(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Omit<Status, 'heading'> {
   if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
   if (run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: 'Waiting: no location', warn: true, detail: t.problem ?? null };
   if (run) {
@@ -478,6 +504,19 @@ export function draftOf(f: Form): TimedLookDraft {
 /** saveOf is what Save sends: a new timed look, or the one shown changed, naming the version shown (decision 19). */
 export function saveOf(f: Form, shown: Pick<TimedLook, 'id' | 'rev'> | null): ScheduleSave {
   return shown ? { timed: shown.id, expect: shown.rev, draft: draftOf(f) } : { draft: draftOf(f) };
+}
+
+/**
+ * formAgainst is what an open form is against the timed look as it is now (review 1, M1; decision 19): 'shown'
+ * (nothing typed, so it shows the timed look as it is), 'editing' (typed, on the version it was read from), or
+ * 'moved' (typed, and another screen has saved the timed look since: said, with both ways on, and Save waits for
+ * the choice; never the typed fields sent with the newer version).
+ */
+export function formAgainst(now: Pick<TimedLook, 'rev'> | null, typed: { form: Form; base: Pick<TimedLook, 'rev'> & TimedLookDraft } | null): 'shown' | 'editing' | 'moved' {
+  if (!typed || !now || !typed.base) return typed ? 'editing' : 'shown';
+  const changed = JSON.stringify(draftOf(typed.form)) !== JSON.stringify(draftOf(formOf(typed.base)));
+  if (!changed) return 'shown';
+  return typed.base.rev === now.rev ? 'editing' : 'moved';
 }
 
 /** formProblem is why Save is disabled before the server is asked, or null. */
