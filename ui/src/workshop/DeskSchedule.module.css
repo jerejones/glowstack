@@ -50,11 +50,12 @@
 
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-16);
   align-items: start;
 }
 
+/* From 1280 px the panel is at the right (d-schedule); under it, it follows the day and the list. */
 @media (min-width: 1280px) {
   .body {
     grid-template-columns: minmax(0, 1fr) 320px;
@@ -220,14 +221,14 @@
   border-bottom-right-radius: 0;
 }
 
-.barChosen,
+/* Chosen: the ring of "where I am", outside the bar, over its own light. Focus: the warm ring. */
+.barChosen {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--t1); /* not text: the chosen bar's ring */
+}
+
 .bar[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
-}
-
-.barChosen:not([data-focus-visible]) {
-  outline-color: var(--t1);
 }
 
 .plate {
@@ -454,9 +455,14 @@
 }
 
 .panel {
-  position: sticky;
-  top: var(--space-16);
   padding: var(--space-16);
+}
+
+@media (min-width: 1280px) {
+  .panel {
+    position: sticky;
+    top: var(--space-16);
+  }
 }
 
 .panelIdle {

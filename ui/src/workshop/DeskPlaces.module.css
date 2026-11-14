@@ -121,6 +121,16 @@ h2.heading {
   margin: 0;
 }
 
+.heading h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.heading > :last-child {
+  flex: none;
+  white-space: nowrap;
+}
+
 h2.heading {
   margin: var(--space-20) var(--space-8) var(--space-8);
   min-height: 0;

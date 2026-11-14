@@ -177,6 +177,8 @@ export default function DeskSchedule({ title }: { title: string }) {
   const from = night ? Date.parse(night.from) : 0;
   const to = night ? Date.parse(night.to) : 1;
   const ticks = night ? axisOf(from, to, z) : [];
+  // Every two hours where they fit (a label is about 48 px), every four where they do not.
+  const hourStep = ticks.length > 0 && width / ticks.length < 48 ? 2 : 1;
   const rows = rowsOf(site);
   const marks = night ? marksOf(night.automation ?? [], z) : [];
   const recordFrom = topic.record_from ? Date.parse(topic.record_from) : null;
@@ -223,7 +225,7 @@ export default function DeskSchedule({ title }: { title: string }) {
               <div className={styles.grid}>
                 <span className={styles.corner} />
                 <div className={styles.hours} aria-hidden="true">
-                  {ticks.map((t, i) => (
+                  {ticks.filter((_, i) => i % hourStep === 0).map((t, i) => (
                     <span key={i} className={cx(text.m, styles.hour)} style={vars({ '--at': t.at })}>
                       {t.label}
                     </span>

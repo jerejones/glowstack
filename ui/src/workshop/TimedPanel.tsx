@@ -16,7 +16,7 @@
 // timed look open here, its subject (decision 31), and the version shown
 // (decision 19). Nothing here puts light on the house when it is pressed.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -327,8 +327,14 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
 export function TimedPanel(props: PanelProps) {
   const { panel, topic } = props;
   const t = panel?.kind === 'timed' ? (topic.timed ?? []).find((x) => x.id === panel.id) ?? null : null;
+  // Under 1280 px the panel follows the list: what was just chosen is brought into view.
+  const box = useRef<HTMLElement>(null);
+  const shown = panel ? (panel.kind === 'timed' ? panel.id : panel.kind) : '';
+  useEffect(() => {
+    if (shown) box.current?.scrollIntoView({ block: 'nearest' });
+  }, [shown]);
   return (
-    <aside className={styles.panel} aria-label="The timed look">
+    <aside ref={box} className={styles.panel} aria-label="The timed look">
       {panel?.kind === 'locate' ? (
         <Locate topic={topic} setPanel={props.setPanel} />
       ) : panel?.kind === 'new' ? (
