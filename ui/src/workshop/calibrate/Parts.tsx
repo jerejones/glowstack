@@ -156,7 +156,10 @@ export function Locator({ s, practice, site, shell, light, onStrip }: { s: Sessi
       const was = framed.current;
       if (was && was.geometry === geometry && was.span === span) return;
       const box = boxOf(strip.first, strip.last, pos.position);
-      if (box && pos.frame(box)) framed.current = { geometry, span };
+      if (!box) return;
+      // Noted before it frames: the camera's move tells onMove at once, which must find this framing done.
+      framed.current = { geometry, span };
+      if (!pos.frame(box)) framed.current = was;
     };
     frame();
     return pos.onMove(frame);
