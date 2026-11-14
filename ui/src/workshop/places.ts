@@ -92,7 +92,9 @@ const ZONES = 'zones';
 
 /**
  * listThings is what a list of the tree is as the server's writes name it (decision 34; K2d review 1, S2's WP18 row),
- * for its WholeList: the groups' order and each group's existence for the groups; the zones' order for the zones; and
+ * for its WholeList: the groups' order, each group's existence and every property of it (values.go, touches: a
+ * change of its places is "group:<id>/places", a rename "group:<id>/name"; covers takes "/*" for all of them, but
+ * not for the bare existence, so both are watched; WP18c review 1, M2) for the groups; the zones' order for the zones; and
  * for a list of places, the order each moves in (values.go, orderThing: "order:place/" and the zones it is in). And
  * every list watches "reload:places", the places overlay read again, which covers matches only as itself.
  */
@@ -100,7 +102,10 @@ export function listThings(site: Site, list: string, ids: readonly string[]): st
   const out = new Set<string>(['reload:places']);
   if (list === GROUPS) {
     out.add('order:group');
-    for (const id of ids) out.add(`group:${id}`);
+    for (const id of ids) {
+      out.add(`group:${id}`);
+      out.add(`group:${id}/*`);
+    }
   } else if (list === ZONES) {
     out.add('order:zone');
   } else {

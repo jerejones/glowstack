@@ -5273,9 +5273,14 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   epoch), so nothing pressed on the old tree lives on and the landing
   line goes with it. Drafts (a rename, other names) and the rename's
   keyboard are the page's, so they outlive it. The server's `expect`
-  still refuses a move that names a stale order. The kit's guard takes
-  a click that React Aria's menu item makes while Enter's down is handled
-  as that key's (`gestures.ts`), so a menu's action works from the keys.
+  still refuses a move that names a stale order.
+  - The groups' list watches each group's existence and every property
+    of it (`group:<id>` and `group:<id>/*`): a change of a group's places
+    is listed as `group:<id>/places` and a rename as `group:<id>/name`,
+    neither as the bare existence (WP18c review 1, M2).
+    `internal/uiapi/wp18c_test.go` keeps what the real group commands
+    list in `ui/src/workshop/testdata/group-touches.json`, which
+    `places.test.ts` reads.
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen

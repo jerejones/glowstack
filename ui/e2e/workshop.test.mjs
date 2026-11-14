@@ -759,6 +759,11 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // WP18c: a command sent from the page, by name, bounded (review 1, M5: no evaluate waits unbounded).
+  const sendFrom = (page, what, name, args) => within(page, what, page.evaluate(([n, a]) => window.glowstack.send(n, a), [name, args]));
+  const orderIs = (page, what, list, want) => within(page, what, page.waitForFunction(([l, w]) => JSON.stringify([...document.querySelectorAll(`[data-move-row="${l}"]`)].map((e) => e.dataset.place)) === w, [list, JSON.stringify(want)]));
+  const LANDING = '[class*="landBefore"], [class*="landAfter"]';
+
   // WP18c, this screen's own echo keeps the interaction: a drag is live (its landing line drawn) when this screen's
   // own write of the same list comes back (sent from this page, as a second hand on the same screen would); the drag
   // stays, its release is sent. Then Escape during a drag ends it: the landing line goes, nothing is sent.
@@ -796,6 +801,57 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
+    }
+  });
+
+  // WP18c review 1, M2: a group's own change ends a drag in the groups. A group row's drag is held; another screen
+  // changes that group by the real commands, its places and then its name (each listed as group:<id>/places and
+  // group:<id>/name, not as the group's existence; internal/uiapi/wp18c_test.go keeps what they list). Each time the
+  // drag ends, its line goes, and its release sends nothing, through the new document's commit (the lists remounted
+  // on it). The groups' order is the same throughout, so the server's expect could not have refused the release.
+  test('WP18c: another screen’s change of a group’s places or name ends a drag in the groups, and its release sends nothing', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      const list = 'groups';
+      await within(page, 'the groups', page.locator('[data-move-list] > [data-move-row="groups"]').nth(1).waitFor());
+      const before = await shownOrder(page, list);
+      const site = await within(page, 'the site document', page.evaluate(() => fetch(new URL('site', new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') || '../api/ui/v1/', document.baseURI))).then((r) => r.json())));
+      const group = (site.groups ?? []).find((g) => before.includes(g.id) && !g.config && (g.places ?? []).length >= 2);
+      assert.ok(group, 'a group made here, in the list');
+      const sent = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && sent.push(r.postData()));
+      const tree = page.locator('[data-epoch]');
+      const changes = [
+        ['its places', 'place.group', { place: group.id, name: group.name, places: [...group.places].reverse(), expect: { name: group.name, places: group.places } }],
+        ['its name', 'place.rename', { place: group.id, name: `${group.name} again`, expect: group.name }],
+      ];
+      for (const [what, name, args] of changes) {
+        const id = group.id;
+        const onto = before.find((g) => g !== id);
+        const epoch = Number(await tree.getAttribute('data-epoch'));
+        await paused(page, async () => {
+          await dragOnto(page, id, `[data-move-row="${list}"][data-place="${onto}"]`, { release: false });
+          await within(page, `${what}: the landing line`, page.locator(LANDING).first().waitFor());
+          const done = await sendFrom(other.page, `${what}: changed on the other screen`, name, args);
+          assert.equal(done.kind, 'done', JSON.stringify(done));
+          await within(page, `${what}: the line cleared`, page.locator(LANDING).first().waitFor({ state: 'detached' }));
+          await within(page, `${what}: the lists remounted on the new document`, page.waitForFunction((e) => Number(document.querySelector('[data-epoch]')?.dataset.epoch) > e && !document.querySelector('[data-fenced]'), epoch));
+          await page.mouse.up();
+        }, { live: true });
+        assert.deepEqual(sent, [], `${what}: nothing sent by the ended drag`);
+        assert.deepEqual(await shownOrder(page, list), before, `${what}: the groups' order as it was`);
+      }
+      // Put back.
+      const back = await sendFrom(other.page, 'the name put back', 'place.rename', { place: group.id, name: group.name, expect: `${group.name} again` });
+      assert.equal(back.kind, 'done', JSON.stringify(back));
+      const again = await sendFrom(other.page, 'the places put back', 'place.group', { place: group.id, name: group.name, places: group.places, expect: { name: group.name, places: [...group.places].reverse() } });
+      assert.equal(again.kind, 'done', JSON.stringify(again));
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
     }
   });
 

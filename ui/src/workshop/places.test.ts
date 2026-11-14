@@ -189,7 +189,7 @@ test('a place’s other names (FX1’s also): shown on its row, typed separated 
 // (internal/uiapi/values.go: orderThing, and a group's existence), so another hand's reorder of it is foreign.
 test("each of the tree's lists names what the server's writes of it touch, and the places overlay read again", () => {
   const site = { places: [{ id: 'porch-rail', zones: ['porch'] }, { id: 'gate', zones: ['porch', 'yard'] }] } as unknown as Site;
-  assert.deepEqual(listThings(site, 'groups', ['g1', 'g2']).sort(), ['group:g1', 'group:g2', 'order:group', 'reload:places']);
+  assert.deepEqual(listThings(site, 'groups', ['g1', 'g2']).sort(), ['group:g1', 'group:g1/*', 'group:g2', 'group:g2/*', 'order:group', 'reload:places']);
   assert.deepEqual(listThings(site, 'zones', ['porch', 'yard']).sort(), ['order:zone', 'reload:places']);
   assert.deepEqual(listThings(site, 'zone:porch/columns', ['porch-rail']).sort(), ['order:place/porch', 'reload:places']);
   assert.deepEqual(listThings(site, 'across:porch+yard', ['gate']).sort(), ['order:place/porch,yard', 'reload:places']);
@@ -204,7 +204,7 @@ test('WP18c: a reorder waits while the tree shown lags another screen’s write 
   assert.equal(fencedWhile(7, 8, 8), false, 'the document read after it is drawn');
   assert.equal(fencedWhile(7, 8, 9), false, 'a later document is drawn; a newer write is its own notice');
   const t = treeOf(SITE);
-  assert.deepEqual(treeThings(SITE, t).sort(), ['group:group:way-in', 'group:rail-and-steps', 'order:group', 'order:place/porch', 'order:place/shed', 'order:place/shed,porch', 'order:zone', 'reload:places']);
+  assert.deepEqual(treeThings(SITE, t).sort(), ['group:group:way-in', 'group:group:way-in/*', 'group:rail-and-steps', 'group:rail-and-steps/*', 'order:group', 'order:place/porch', 'order:place/shed', 'order:place/shed,porch', 'order:zone', 'reload:places']);
 });
 
 // The hub's rule (34369454, K2d review 2): a write's topics are built in the pass that takes its touch and it is listed
@@ -267,4 +267,26 @@ test('WP18c: the fence through the hub’s listings: once with its value, or ear
     { fenced: false, epoch: 0 },
     { fenced: false, epoch: 0 },
   ]);
+});
+
+// WP18c review 1, M2: what the real group commands list (written by internal/uiapi/wp18c_test.go from the server's
+// own messages, the group made written G): each is another hand's write of the groups' list that shows G, so a drag
+// there ends; a change of G's places or name is no write of a list that does not show G, nor of the zones.
+test('WP18c: every real group command another screen makes ends what is under way in the groups shown', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { foreign } = await import('../kit/members.ts');
+  const listed = JSON.parse(readFileSync(new URL('./testdata/group-touches.json', import.meta.url).pathname, 'utf8')) as Record<string, string[]>;
+  assert.deepEqual(Object.keys(listed).sort(), ['delete', 'make', 'order', 'places', 'rename']);
+  const site = { places: [] } as unknown as Site;
+  const id = 'group:entrance';
+  const groups = listThings(site, 'groups', [id, 'group:side']);
+  const others = listThings(site, 'groups', ['group:side']);
+  const zones = listThings(site, 'zones', ['porch', 'yard']);
+  for (const [what, things] of Object.entries(listed)) {
+    const touch = [{ by: { kind: 'screen', screen: 'Desk B' }, things: things.map((t) => t.replaceAll('G', id)) }] as never;
+    assert.equal(foreign(touch, false, groups, 'Desk A'), true, `${what}: another screen's, in the groups that show it`);
+    assert.equal(foreign(touch, false, groups, 'Desk B'), false, `${what}: this screen's own echo keeps it`);
+    assert.equal(foreign(touch, false, zones, 'Desk A'), false, `${what}: no write of the zones`);
+    if (what === 'places' || what === 'rename') assert.equal(foreign(touch, false, others, 'Desk A'), false, `${what}: no write of groups that do not show it`);
+  }
 });
