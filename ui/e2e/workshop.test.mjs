@@ -430,4 +430,85 @@ describe('the Workshop', { concurrency: 1 }, () => {
       glowctl('rm', 'e2e-sweep');
     }
   });
+
+  // Review 1, M3 and M4: the two schedules in which a move was lost. M3: Save as a new path pressed while this screen's
+  // moves are unanswered waits for them, as Save does, and keeps the last; M4: a path deleted on another screen while
+  // this screen has moved it, its handle held, is said to be deleted (no other path stands in under its address, no
+  // handle), and the move stays, to Save as a new path.
+  test('review 1, M3 and M4: Save as a new path waits for the moves; a path deleted elsewhere keeps this screen\'s move', { skip }, async () => {
+    const get = async (path) => {
+      const c = new AbortController();
+      return within(null, `GET ${path}`, fetch(`${gs.url}/api/ui/v1/${path}`, { signal: c.signal }).then((r) => r.json()), 10_000).finally(() => c.abort());
+    };
+    const a = await open(DESK, 'workshop/travel?path=yard-sweep', { clock: true });
+    const b = await open(DESK, 'workshop/travel?path=yard-sweep');
+    try {
+      const { page, errors } = a;
+      const sent = [];
+      page.on('request', (r) => { const m = /\/do\/([\w.]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const grip = page.locator('[data-house-overlay] [role="slider"]').first();
+      await within(page, "the path's handle", grip.waitFor());
+      // M3: two moves, the first's answer held; Save as a new path's button is held until both are answered.
+      const first = await commandAnswer(page, 'travel.draft', { hold: true });
+      const newButton = page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' });
+      const heldThen = await paused(page, async () => {
+        await grip.focus();
+        await page.keyboard.press('ArrowRight');
+        await within(page, 'the first move sent, its answer held', first.arrived);
+        await page.keyboard.press('ArrowRight');
+        await page.getByRole('button', { name: 'Save as a new path', exact: true }).click();
+        await within(page, "Save as a new path's name", newButton.waitFor());
+        const says = await newButton.evaluate((e) => e.disabled || e.getAttribute('aria-disabled') === 'true');
+        await newButton.click({ force: true }).catch(() => {}); // a press while held does nothing
+        await first.release();
+        return says;
+      }, { live: true });
+      assert.equal(heldThen, true, 'Save as a new path is held while a move is unanswered');
+      assert.ok(!sent.includes('travel.save'), `a held Save as a new path sent: ${sent.join(', ')}`);
+      await within(page, 'Save as a new path, once both moves are answered', page.waitForFunction(() => {
+        const e = document.querySelector('[data-save-as-new] button');
+        return !!e && !e.disabled && e.getAttribute('aria-disabled') !== 'true';
+      }));
+      const last = await page.evaluate(() => window.glowstack.mine().paths.find((d) => d.travel === 'yard-sweep').def);
+      assert.deepEqual(sent.filter((x) => x === 'travel.draft').length, 2, `both moves sent: ${sent.join(', ')}`);
+      const name = await page.locator('[data-save-as-new] input').inputValue();
+      await newButton.click();
+      await within(page, 'the move ended by Save as a new path', page.locator('[data-path="yard-sweep"] [data-tag="moved"]').waitFor({ state: 'detached' }));
+      const kept = (await get('site')).travels.find((t) => t.name === name);
+      assert.deepEqual(kept.def, last, 'the new path is the last move, not the one before it');
+
+      // M4: A moves the new path, holding its handle; B deletes it.
+      await page.goto(`${gs.url}/v2/workshop/travel?path=${encodeURIComponent(kept.id)}`);
+      await within(page, "the new path's handle", grip.waitFor());
+      const box = await grip.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 10, { steps: 4 });
+      await within(page, "the held move, this screen's", page.locator(`[data-path="${kept.id}"] [data-tag="moved"]`).waitFor());
+      await within(b.page, 'B: the deleted path in the list', b.page.locator(`[data-path="${kept.id}"]`).waitFor());
+      const del = await within(b.page, 'B deletes it', b.page.evaluate(([id, v]) => window.glowstack.send('travel.delete', { travel: id, version: v }), [kept.id, kept.version]));
+      assert.equal(del.kind, 'done', JSON.stringify(del));
+      await within(page, 'A: the path said to be deleted', page.locator('[data-gone]').waitFor());
+      const moves = sent.filter((x) => x === 'travel.draft').length;
+      await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 20, { steps: 4 });
+      await page.mouse.up();
+      assert.match(page.url(), new RegExp(`path=${kept.id}$`), 'the address still names it');
+      assert.equal(await page.locator('[data-house-overlay] [role="slider"]').count(), 0, 'no handle of another path stands in');
+      assert.equal(await page.locator('[data-gone] h2').innerText(), kept.name);
+      assert.equal(await page.locator(`[data-path="${kept.id}"][data-lost]`).count(), 1, 'the move listed');
+      assert.equal(sent.filter((x) => x === 'travel.draft').length, moves, 'the held press sent nothing after the delete');
+      const moved = await page.evaluate((id) => window.glowstack.mine().paths.find((d) => d.travel === id).def, kept.id);
+      await page.locator('[data-gone]').getByRole('button', { name: 'Save as a new path', exact: true }).click();
+      await page.locator('[data-save-as-new] button', { hasText: 'Save as a new path' }).click();
+      await within(page, 'the kept move opened as its new path', page.waitForURL((u) => u.searchParams.get('path') !== kept.id));
+      const again = (await get('site')).travels.find((t) => t.id === new URL(page.url()).searchParams.get('path'));
+      assert.deepEqual(again.def, moved, "the new path is this screen's move of the deleted one");
+      assert.equal((await page.evaluate(() => window.glowstack.mine().paths ?? [])).length, 0, 'the move ended');
+      assert.deepEqual(errors, []);
+      assert.deepEqual(b.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
 });
