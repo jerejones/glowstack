@@ -16,6 +16,7 @@ import (
 	"github.com/jerejones/glowstack/internal/config"
 	"github.com/jerejones/glowstack/internal/engine"
 	"github.com/jerejones/glowstack/internal/frames"
+	"github.com/jerejones/glowstack/internal/layout"
 	"github.com/jerejones/glowstack/internal/render"
 	"github.com/jerejones/glowstack/internal/stack"
 )
@@ -383,12 +384,13 @@ func tryActive(u *ui, s *session, t *tryOn, now time.Time, dst []stack.Active) (
 // its own (shows built from copies, inline mappings, places that are
 // sets), so a private build never holds a lock of the house's engine,
 // which the frame loop and every house command use. It is made again when
-// the house's engine or config is replaced. Its cost is one more set of
+// the house's engine, config or mappings are replaced. Its cost is one more set of
 // those caches.
 type privEngines struct {
 	mu   sync.Mutex // held only to read or replace the pointers below
 	base *engine.Engine
 	cfg  *config.Config
+	ms   *layout.Mappings
 	eng  *engine.Engine
 }
 
@@ -397,7 +399,7 @@ func (u *ui) privEngine() *engine.Engine {
 	v := u.app.Current()
 	p := &u.priv
 	p.mu.Lock()
-	if p.eng != nil && p.base == v.Engine && p.cfg == v.Config {
+	if p.eng != nil && p.base == v.Engine && p.cfg == v.Config && p.ms == v.Mappings {
 		e := p.eng
 		p.mu.Unlock()
 		return e
@@ -408,7 +410,7 @@ func (u *ui) privEngine() *engine.Engine {
 	e := engine.New(v.Config, v.Layout, v.Mappings, u.app.Effects, v.Palettes)
 	e.OnError = func(id string, err error) { u.log.Debug("a private look can't be drawn", "look", id, "err", err) }
 	p.mu.Lock()
-	p.base, p.cfg, p.eng = v.Engine, v.Config, e
+	p.base, p.cfg, p.ms, p.eng = v.Engine, v.Config, v.Mappings, e
 	p.mu.Unlock()
 	return e
 }
