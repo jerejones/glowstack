@@ -124,7 +124,6 @@ function ShowUndo({ draft, reason }: { draft: ShowDraft; reason: string | null }
       busy={busy}
       disabled={reason ?? (draft.undo ? null : W.nothingToUndo)}
       reasonElsewhere
-      data-show-undo
       onPress={() => {
         setBusy(true);
         void undoShow(draft.version).then(() => setBusy(false));
@@ -136,7 +135,7 @@ function ShowUndo({ draft, reason }: { draft: ShowDraft; reason: string | null }
 }
 
 /** The moment of the rehearsal, and its act, drawn each frame by itself (the rest of the editor does not redraw for it). */
-function Now({ timeNow, acts }: { timeNow: () => number; acts: readonly ShowDraftAct[] }) {
+function Now({ timeNow, acts, of }: { timeNow: () => number; acts: readonly ShowDraftAct[]; of: string }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -158,6 +157,7 @@ function Now({ timeNow, acts }: { timeNow: () => number; acts: readonly ShowDraf
       <span className={cx(text.h, styles.now)} data-now>
         {clockText(t, true)}
       </span>
+      <span className={cx(text.m, styles.of)}>{of}</span>
       {i >= 0 && <span className={cx(text.m, styles.actNow)}>{acts[i]?.name}</span>}
     </>
   );
@@ -192,8 +192,8 @@ function OpenFirst({ id, show, draft, reason }: { id: string; show: LibraryShow 
           <Link to={other.show ? pathTo('show', { show: other.show }) : pathTo('show', { show: NEW })}>{W.backTo(other.name)}</Link>
         </Notice>
       )}
-      <div className={styles.openPress}>
-        <Button tone="cool" icon={isNew ? 'plus' : 'eye'} busy={busy} disabled={reason} error={line} onPress={press} data-open-show>
+      <div className={styles.openPress} data-open-show>
+        <Button tone="cool" icon={isNew ? 'plus' : 'eye'} busy={busy} disabled={reason} error={line} onPress={press}>
           {other ? W.replaceHere(other.name, name) : isNew ? W.startNew : W.openHere(name)}
         </Button>
       </div>
@@ -362,8 +362,7 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
             <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, step: -1 })} />
             <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, play: !playing })} />
             <IconButton icon="next" label={W.stepOn} disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, step: 1 })} />
-            <Now timeNow={timeNow} acts={draft.acts} />
-            <span className={cx(text.m, styles.of)}>{W.of(draft.length)}</span>
+            <Now timeNow={timeNow} acts={draft.acts} of={W.of(draft.length)} />
             <Button tone="quiet" size="sm" icon="loop" disabled={disabledPlay} onPress={() => void transport({ draft: draft.draft, loop: !draft.clock.loop })} label={`${W.loops}: ${draft.clock.loop ? 'on' : 'off'}`}>
               <span data-on={draft.clock.loop || undefined}>{W.loops}</span>
             </Button>
@@ -432,8 +431,8 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
                 {W.backOut}
               </Button>
             )}
-            <IconButton icon="minus" label={W.zoomOut} disabled={zoom <= (allZooms[0] ?? 1) ? W.zoomWhole : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
-            <IconButton icon="plus" label={W.zoomIn} disabled={zoom >= (allZooms.at(-1) ?? 1) ? W.zoomIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
+            <IconButton icon="minus" label={W.zoomOut} reasonElsewhere disabled={zoom <= (allZooms[0] ?? 1) ? W.zoomWhole : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, -1))} />
+            <IconButton icon="plus" label={W.zoomIn} reasonElsewhere disabled={zoom >= (allZooms.at(-1) ?? 1) ? W.zoomIn : null} onPress={() => setZoom((z) => zoomStep(room, draft.length || 60, z, 1))} />
             <Button tone="gray" size="sm" icon="plus" label={W.addAct} disabled={reason} onPress={() => void addAct({ draft: draft.draft, name: `${W.act} ${draft.acts.length + 1}`, at: Math.round(timeNow() * 10) / 10 })}>
               {W.act}
             </Button>

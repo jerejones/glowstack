@@ -148,7 +148,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
         </div>
       )}
       <GateRegion>
-        <main id="main" className={styles.main} tabIndex={-1} data-studio-main={inStudio || undefined}>
+        <main id="main" className={styles.main} tabIndex={-1} data-studio-main={inStudio || undefined} data-editor-main={inEditor || undefined}>
           <BarSlot.Provider value={inStudio ? slot : null}>
             <EditorSlot.Provider value={inEditor ? { trail: slot, undo: undoSlot } : { trail: null, undo: null }}>
               <Screen page={page} />

@@ -41,8 +41,7 @@
 }
 
 .upper {
-  flex: 0 0 auto;
-  height: 50%;
+  flex: 1 1 0;
   min-height: 300px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -112,8 +111,8 @@
 .caption {
   position: absolute;
   z-index: 2;
-  top: var(--space-14);
-  right: var(--space-14);
+  top: 52px;
+  left: var(--space-14);
   color: var(--t2);
 }
 

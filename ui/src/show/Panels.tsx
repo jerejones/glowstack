@@ -229,6 +229,9 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
           <TextField label={W.name} showLabel value={name ?? draft.name} onChange={setName} disabled={reason} />
         </form>
         <div className={styles.block}>
+          <p className={cx(text.m, styles.blockName)} aria-hidden="true">
+            {W.loopsAtEnd}
+          </p>
           <Choice<End>
             label={W.loopsAtEnd}
             options={[
@@ -236,15 +239,20 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
               { id: 'hold', label: W.endHold },
               { id: 'stop', label: W.endStop },
             ]}
+            equal
             value={end}
             disabled={reason}
             onChange={(v) => void setShow({ draft: draft.draft, loop: v === 'loop', hold: v === 'hold' })}
           />
         </div>
         <div className={styles.block}>
+          <p className={cx(text.m, styles.blockName)} aria-hidden="true">
+            {W.showSpeed}
+          </p>
           <Choice<string>
             label={W.showSpeed}
-            options={['0.5', '1', '2'].map((s) => ({ id: s, label: W.speed(Number(s)) }))}
+            options={['0.5', '1', '2'].map((s) => ({ id: s, label: W.speedShort(Number(s)) }))}
+            equal
             value={String(draft.speed)}
             disabled={reason}
             onChange={(v) => void setShow({ draft: draft.draft, speed: Number(v) })}
@@ -252,7 +260,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
         </div>
         <div className={styles.actions}>
           {!fresh && !draft.gone && (
-            <Button tone="gray" size="md" icon="save" busy={busy} disabled={reason ?? (draft.changed ? null : W.saved)} onPress={() => save()}>
+            <Button tone="gray" size="md" icon="save" busy={busy} reasonElsewhere disabled={reason ?? (draft.changed ? null : W.saved)} onPress={() => save()}>
               {W.save}
             </Button>
           )}
@@ -264,7 +272,7 @@ export function ShowPanel({ draft, reason }: { draft: ShowDraft; reason: string 
             }}
           >
             <TextField label={W.newName} showLabel value={asNew} onChange={setAsNew} disabled={reason} />
-            <Button tone="gray" size="md" icon="plus" busy={busy} disabled={reason ?? (asNew.trim() ? null : W.newName)} onPress={() => asNew.trim() && save(asNew.trim())}>
+            <Button tone="gray" size="md" icon="plus" busy={busy} reasonElsewhere disabled={reason ?? (asNew.trim() ? null : W.newName)} onPress={() => asNew.trim() && save(asNew.trim())}>
               {W.saveNew}
             </Button>
           </form>
