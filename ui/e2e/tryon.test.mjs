@@ -262,7 +262,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // A try-on of Candy stripes, then every part changed through its own control.
       await live(page);
-      await page.getByRole('row', { name: 'Try on Candy stripes' }).click();
+      await page.getByRole('option', { name: 'Try on Candy stripes' }).click();
       await page.getByText('Not on the house yet').waitFor();
       // The try-on's touches as the cascade gave them (kit.test.mjs reads the kit's; tools/kitcss.test.ts says why each):
       // the house's canvas and the hold button take every touch, the brightness strip's grip drags sideways.
@@ -311,7 +311,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       if (!/\/try$/.test(page.url())) await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the look, from its token (a new look starts at its own brightness): Looks, and another
       await reach(page, () => page.getByRole('button', { name: /^Candy stripes/ }).click({ timeout: 2_000 }), /\/looks$/);
-      await reach(page, () => page.getByRole('row', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
+      await reach(page, () => page.getByRole('option', { name: /^Try on Warm white/ }).click({ timeout: 2_000 }), /\/try$/);
       await until(async () => (await held(page))?.look === LOOK && (await shown(page)).look === LOOK, 'the look was changed');
       // the brightness, last, by its key: refused once (it has its own path, useBrightness, not changeTryOn's):
       // the refusal is shown and the strip is the server's value again; then a step down taken
@@ -2156,7 +2156,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.waitForFunction((el) => !el.isConnected, fieldEl);
       // K2b, item 6: the keyboard was in the field the remount took; it lands on the sheet's heading, not on the page.
       await page.waitForFunction(() => document.activeElement?.matches('h1, h2, [data-heading]'));
-      await page.getByRole('button', { name: 'Until then' }).click();
+      await page.getByRole('button', { name: 'Keep it on until this time' }).click();
       // The page's own request after what came before it: the end of a read of what the page sent.
       const mark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2-sheets'));
       await page.evaluate(() => fetch('/api/ui/v1/site?k2-sheets'));
@@ -3485,10 +3485,10 @@ describe('the try-on', { concurrency: 16 }, () => {
       const undoPosts = [];
       const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
       page.on('request', onUndo);
-      // Undo's row keeps its height and the button its one line, Undo and Undone alike (FX1, D9).
-      const undoRow = page.locator('[data-undo-row]');
+      // Undo's row keeps its height, Undo and Undone alike (FX1, D9), its words whole (FX1b, P4: wrapped, never cut).
+      const undoRow = page.locator('[data-undo]');
       const rowAt = await undoRow.evaluate((e) => e.getBoundingClientRect().height);
-      assert.ok((await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => b.getBoundingClientRect().height)) <= 48, 'Undo is one line');
+      assert.ok(await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1)), 'Undo\'s words are whole');
       await paused(page, async () => {
         await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
         const doneButton = page.getByRole('button', { name: /^Undone: / });
@@ -4042,7 +4042,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.match(await page.locator('dialog[open]').innerText(), /on the house's clock, not this phone's/, 'the sheet says whose clock');
       await page.getByLabel('Until').fill('23:30');
-      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await answered(() => page.getByRole('button', { name: 'Keep it on until this time' }).click());
       await page.locator('[data-part="time"][data-time="at"]').waitFor();
       const first = await mineLook();
       assert.equal(first.ends.clock, '23:30', 'the house\'s clock reads what was entered');
@@ -4053,22 +4053,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       assert.equal(await page.getByLabel('Until').inputValue(), '23:30', 'reopened, the field holds the house\'s reading');
       const again = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change'));
-      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await answered(() => page.getByRole('button', { name: 'Keep it on until this time' }).click());
       await page.waitForURL(/\/try$/);
       assert.deepEqual(JSON.parse((await again).postData()).lifetime, { at: '23:30' }, 'confirmed unchanged, the field sends the house\'s reading back as it is');
       const second = await mineLook();
       assert.equal(second.ends.clock, '23:30', 'and the house\'s clock reads it again');
       assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.parse(second.lifetime.until)), '23:30', 'a deadline at 23:30 on the site\'s clock');
 
-      // R2: the try-on goes while the time sheet is open: the app stays, and says so.
+      // R2: the try-on goes while the time sheet is open: the app stays, and says so. With nothing tried on the time
+      // address is the try-on's one empty state, with the way to the looks, and no sheet over it (FX1b review 1, S3).
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       await page.getByRole('radio', { name: '10 minutes' }).waitFor();
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon);
-      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
-      assert.ok(await page.locator('main h1').count(), 'the screen under the sheet is still drawn');
-      assert.match(await page.locator('dialog[open]').innerText(), /Nothing is being tried on/);
-      await page.keyboard.press('Escape');
+      await within(page, 'the empty state, the sheet gone', page.getByRole('heading', { name: 'Nothing is being tried on' }).waitFor({ timeout: 0 }));
+      assert.equal(await page.locator('dialog[open]').count(), 0, 'no sheet over the empty state');
+      assert.equal(await page.getByRole('link', { name: 'See all looks' }).count(), 1, 'one way to the looks');
 
       // N1 and M2: a saved look's color, edited in a try-on; its change held on its way: Save waits for it, then saves it.
       await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
@@ -4165,11 +4165,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         return out;
       }));
       await goto(page, `${gs.url}/v2/looks`);
-      await page.getByRole('grid', { name: 'Looks' }).waitFor();
-      const rows = await page.getByRole('row').count();
+      await page.getByRole('listbox', { name: 'Looks' }).waitFor();
+      const rows = await page.getByRole('option').count();
       const looksStops = await tabStops();
       assert.ok(rows > 100 && looksStops < 40, `the wall of ${rows} looks is one stop (${looksStops} on the page)`);
-      await page.getByRole('row').first().focus();
+      await page.getByRole('option').first().focus();
       await page.keyboard.press('ArrowDown');
       assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Try on /, 'the arrow keys move from look to look');
       await goto(page, `${gs.url}/v2/looks/manage`);

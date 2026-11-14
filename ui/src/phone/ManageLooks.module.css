@@ -195,11 +195,3 @@
   color: var(--t2);
 }
 
-/* Undo's one place: under the top bar, at the right, in a row of fixed height (FX1, D9). */
-.undoRow {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  min-height: var(--h-btn);
-  padding: 0 var(--space-16);
-}

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { feet, sig, speedWords, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
+import { feet, inUnit, others, sig, speedWords, inUnits, lights, line, meters, parse, seedOf, spoken, spokenSpeed, readLength, readWhole, stepLimits, typedDecimal } from './units.ts';
 import { spokenPercent } from './range.ts';
 
 test('the three units, as the design writes them', () => {
@@ -101,4 +101,12 @@ test('a length typed in a unit: read in that unit, within its least and most, th
   const twenty = readLength('20', 'ft', 60, 0.5, 20);
   assert.ok('value' in twenty && Math.abs(twenty.value - 6.096) < 1e-9, JSON.stringify(twenty));
   assert.deepEqual([typedDecimal('m'), typedDecimal('ft'), typedDecimal('lights')], [true, true, false], 'the phone\'s keyboard: decimal for meters and feet, whole for lights');
+});
+
+test('a length reads first in the unit its switch names, the others beside it (FX1b, P26, P27)', () => {
+  assert.equal(inUnit(0.1, 60, 'ft'), '0.3 ft', 'feet in feet, never inches');
+  assert.equal(inUnit(3.6576, 60, 'ft'), '12 ft');
+  assert.equal(inUnit(0.25, 60, 'm'), '0.25 m');
+  assert.equal(inUnit(0.5, 60, 'lights'), '30 lights');
+  assert.equal(others(3, 60, 'ft'), '3 m · 180 lights');
 });

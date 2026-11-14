@@ -13,6 +13,7 @@ import { useSite } from './useSite.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import { seedAskWords } from './tryWords.ts';
+import styles from './SeedQuestion.module.css';
 
 export function SeedQuestion({ ask, trying }: { ask: SeedAsk; trying: readonly string[] }) {
   const library = useTopic('looks');
@@ -21,7 +22,7 @@ export function SeedQuestion({ ask, trying }: { ask: SeedAsk; trying: readonly s
   const place = ask.on ? (site?.places?.find((p) => p.id === ask.on)?.name ?? ask.on) : null;
   const w = seedAskWords(look, place, trying);
   return (
-    <div>
+    <div className={styles.ask} data-seed-ask>
       <Notice tone="cool" live>
         {w.line}
       </Notice>

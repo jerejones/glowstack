@@ -50,6 +50,8 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
   const [error, setError] = useState<string | null>(null);
   // The last step says what came of the others; only a step the light stops at is amber.
   const blocking = step.status === 'blocking' && step.step !== 'house';
+  // A place nothing is on by choice stops the light, but nothing is wrong: neutral, never the amber of a fault (FX1b, P30).
+  const fault = blocking && step.cause !== 'no_look';
   // The warm line flows down to the first break; below it, the path is dashed.
   const lit = first < 0 || at < first;
   const fix = blocking ? step.fix : null;
@@ -73,7 +75,7 @@ function Step({ step, at, first, body }: { step: WhyStep; at: number; first: num
     });
   };
   return (
-    <li className={cx(styles.step, blocking && styles.blocking, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status}>
+    <li className={cx(styles.step, fault && styles.blocking, blocking && !fault && styles.chosen, lit && styles.lit, at === first && styles.break)} data-step={step.step} data-status={step.status} data-fault={fault || undefined}>
       <span className={cx(styles.node)} aria-hidden="true">
         <Icon name={ICONS[step.step]} size={22} />
       </span>

@@ -49,6 +49,8 @@ import { HouseOutline } from './Shape.tsx';
 import styles from './HouseStage.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
+import { KeyMark } from './KeyMark.tsx';
 import { onReducedMotion, reducedMotion } from '../styles/motion.ts';
 
 /** What the renderer is: still being made, ready, or not to be had (and why). */
@@ -97,35 +99,6 @@ async function sceneInput(site: Site): Promise<SceneInput> {
 }
 
 /** The mark beside each word of the key: the shape the house draws for it. */
-function KeyMark({ entry }: { entry: KeyEntry }) {
-  const dots = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={1.6} />);
-  const dash = <path d="M1 6h4M9 6h4M17 6h4" />;
-  return (
-    <svg className={styles.mark} data-entry={entry} viewBox="0 0 24 12" aria-hidden="true" focusable="false">
-      {entry === 'lit' && <g className={styles.lit}>{dots}</g>}
-      {entry === 'off' && <g className={styles.off}>{dots}</g>}
-      {entry === 'not_wired' && <g className={styles.dash}>{dash}</g>}
-      {entry === 'tried_on' && (
-        <>
-          <g className={styles.dash}>{dash}</g>
-          <g className={styles.tried}>{dots}</g>
-        </>
-      )}
-      {(entry === 'repair' || entry === 'replace') && (
-        <>
-          <g className={styles.dash}>{dash}</g>
-          <path className={entry === 'repair' ? styles.tickWarn : styles.tickBad} d="M12 1v10" />
-        </>
-      )}
-      {entry === 'unanswered' && (
-        <>
-          <rect className={styles.ring} x={1} y={2} width={22} height={8} rx={4} />
-          <g className={styles.off}>{[7, 12, 17].map((x) => <circle key={x} cx={x} cy={6} r={1.4} />)}</g>
-        </>
-      )}
-    </svg>
-  );
-}
 
 function Fallback({ why, site }: { why: string; site: Site | null }) {
   return (
@@ -198,6 +171,8 @@ export function middlesOf(g: Geometry): { strip: number; at: [number, number, nu
  */
 export interface HouseStageProps {
   shell: Shell;
+  /** The picture's height on the phone, in px, where the screen fits it to what is under it (Tonight: FX1b, P8, P38); 260 when not given. */
+  stageHeight?: number | undefined;
   /**
    * view: a Workshop view (W2a): no frames are asked for, and the strips are drawn in `ink`. rehearsal: the
    * rehearsal of the show `of` (the show editor, decision 32), drawn as tried on; a picture of one show's rehearsal
@@ -251,7 +226,7 @@ export interface HouseStageProps {
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, stageHeight, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -657,7 +632,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
   const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   const stage = (
-    <div className={styles.stage} hidden={view.kind === 'fallback'}>
+    <div className={styles.stage} hidden={view.kind === 'fallback'} style={vars({ '--stage-h': stageHeight ? `${stageHeight}px` : '260px' })}>
       {/* The canvas in a box of its own, so what a screen draws over the picture (onOverlay) sits beside a box with no
           words and no control: words and grips on a picture are the design, not two siblings colliding. */}
       <div className={styles.picture}>

@@ -41,11 +41,12 @@ import { useValueThings } from './members.ts';
 import { useSetting } from './useSetting.ts';
 import type { Setting } from './setting.ts';
 import { defined, demoAttrs, Guarded, Reasoned, useGated, type Claim, type Demo, type Gated, type GuardProps, type Taken } from './control.tsx';
-import { line, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_LABEL, UNIT_WORD, UNITS_SHOWN, type Unit } from './units.ts';
+import { inUnit, others, readLength, readWhole, seedOf, spoken, stepLimits, typedDecimal, UNIT_LABEL, UNIT_WORD, UNITS_SHOWN, type Unit } from './units.ts';
 import type { RGB } from './BrightnessStrip.tsx';
 import { cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Settings.module.css';
+import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { createPressRepeat, type PressRepeat } from './pressRepeat.ts';
 import { holdAdapter } from './hold.ts';
@@ -448,7 +449,11 @@ export function Length({ label, meters, min, max, perMeter, unit, onUnit, settin
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} block>
       {() => (
         <div className={cx(styles.length)}>
-          <Slider label={label} valueText={line(meters, perMeter, unit)} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
+          {/* The chosen unit's value is the one shown with the name; the other two smaller under it (FX1b, P26, P27). */}
+          <Slider label={label} valueText={inUnit(meters, perMeter, unit)} spoken={spoken(meters, perMeter, unit)} value={meters} min={min} max={max} step={0.1} setting={setting} demo={demo} {...shared} />
+          <p className={cx(text.m, styles.otherUnits)} aria-hidden="true">
+            {others(meters, perMeter, unit)}
+          </p>
           {typing ? (
             <NumberEditor
               label={`${label}, in ${UNIT_WORD[unit]}`}

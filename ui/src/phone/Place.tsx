@@ -26,7 +26,8 @@
 // arrow goes back to Tonight and loses nothing. Widening replaces the
 // history entry, so Back always returns to where the place was opened.
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { keepPressed, type Keeping } from '../app/keepInView.ts';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Light, Site, Strip, Why } from '../api/types.gen.ts';
@@ -66,7 +67,7 @@ const SAY = {
   nothing: 'Nothing is on here.',
   takeOffHere: 'Take off here',
   takeOffHereOf: (name: string, place: string) => `Take ${name} off ${place}`,
-  quickFor: 'Quick light, for',
+  quickFor: 'Quick light for', // no comma in the middle of the phrase (FX1b, P41)
   white: 'White',
   dark: 'Dark',
   quickOn: (color: string, place: string) => `${color} on ${place}`,
@@ -174,8 +175,8 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
       <div className={cx(styles.screen)}>
         <div className={cx(styles.top)}>
           <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
-          <UndoButton />
         </div>
+        <UndoButton layout="row" />
         <HouseStage shell="phone" chosen={[[pixel, pixel]]} />
         <div aria-busy="true">
           <Shape kind="list" />
@@ -237,8 +238,9 @@ export function PlaceScreen({ place: asked, strip: stripHint, pixel = null }: { 
     <div className={cx(styles.screen)}>
       <div className={cx(styles.top)}>
         <IconButton icon="down" label={WORDS.close} filled onPress={() => closeTo('')} />
-        <UndoButton />
       </div>
+      {/* Undo's own row under the top bar, never beside Close (FX1b, P29). */}
+      <UndoButton layout="row" />
       <HouseStage shell="phone" chosen={spans.length > 0 ? spans : null} onPick={onPick} />
       {/* The place's actions are its subject's (decision 31's addendum, item 1): another place is another instance of
           them, with its own presses and lines, while the house's picture above stays (P5). */}
@@ -274,12 +276,33 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
   const [typed, setTyped] = useState('');
   const [typedError, setTypedError] = useState<string | null>(null);
 
+  // The control a quick light was pressed on stays in view when the look it put on lengthens the list above it
+  // (FX1b, P40), from its press until the screen has settled, and never once the person has taken over: a touch, a
+  // key, or a scroll of their own, at any moment from the press on (R2-S1). app/keepInView.ts.
+  const keeping = useRef<Keeping | null>(null);
+  // The quick lights' own buttons: a touch press does not focus a button, so the one pressed is known by its ref.
+  const whiteButton = useRef<HTMLButtonElement>(null);
+  const darkButton = useRef<HTMLButtonElement>(null);
+  // The row has arrived (the list lengthened): keep the pressed control in view while the screen settles.
+  useEffect(() => {
+    keeping.current?.arrive();
+  }, [rows.length]);
+  useEffect(() => () => keeping.current?.end(), []);
+
   const quickLight = (color: 'white' | 'dark') => {
     if (quick.busy) return;
+    const button = color === 'white' ? whiteButton.current : darkButton.current;
+    keeping.current?.end();
+    keeping.current = button ? keepPressed(button) : null;
+    const mine = keeping.current;
     setQuick({ busy: color, error: null });
     const sent = act('quick_light', { place, color, ...(quickFor === 'until' ? {} : { for: quickFor }) });
     void sent.outcome.then((out) => {
       setQuick({ busy: null, error: out.kind === 'done' ? null : words(out) });
+      // Refused, or not known to be done: nothing will arrive to keep it for. Done: the row has its time to arrive,
+      // and with none (it put on nothing new here) the keeping ends.
+      if (out.kind === 'done') mine?.done();
+      else mine?.end();
     });
   };
 
@@ -328,7 +351,8 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
                   {lookClaim(r.id) ? hereWords(i, r.here, lookClaim(r.id), rows.length === 1 && line.kind !== 'none' && line.kind !== 'checking') : CHECKING}
                 </span>
               </span>
-              {r.here !== 'hidden' && !lightInfo && (
+              {/* Every look on the place can be taken off it here, underneath ones too (FX1b, P43). */}
+              {!lightInfo && (
                 // Each look's Take off here is that look's, in this place (both subjects open: the place, then the look).
                 <Subject kind="look" id={r.id}>
                   <TakeOffHere lookName={r.name} placeName={name} />
@@ -393,11 +417,11 @@ function PlaceActions({ site, strip, rung, lightInfo, title, about, rows, lookCl
           }}
         />
         <div className={cx(styles.quick)}>
-          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} onPress={() => quickLight('white')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'white'} label={SAY.quickOn(SAY.white, name)} buttonRef={whiteButton} onPress={() => quickLight('white')}>
             <span className={cx(styles.swatch, styles.white)} aria-hidden="true" />
             {SAY.white}
           </Button>
-          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} onPress={() => quickLight('dark')}>
+          <Button tone="gray" size="lg" changesLights busy={quick.busy === 'dark'} label={SAY.quickOn(SAY.dark, name)} buttonRef={darkButton} onPress={() => quickLight('dark')}>
             <span className={cx(styles.swatch, styles.black)} aria-hidden="true" />
             {SAY.dark}
           </Button>

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { listRoutes } from '../tools/routes.ts';
 import { busy, chrome, commandAnswer, glowctlBin, livePage, paused, playwright, startGlowstack, goto, within } from './harness.mjs';
-import { appExpect } from './sweep/app.mjs';
+import { appExpect, readHeld } from './sweep/app.mjs';
 import { NO_BOOT, findings, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
@@ -52,6 +52,15 @@ test('on a dark house, the try-on routes pass the sweep, the amber line with eve
     const text = report(result);
     console.log(text);
     assert.equal(findings(result).length, 0, '\n' + text);
+    // FX1b (review 1, M3): the same routes read on purpose in their held state, at 390 px, every setting, the lock
+    // kept through the reads (sweep/app.mjs, readHeld): a held Put on and Raise are read here, never met by chance.
+    const held = [];
+    for (const route of routes) held.push(await readHeld(browser, gs.url, route));
+    for (const r of held) for (const x of r.reads) {
+      const at = `${r.route} at ${x.setting.text * 100}% text, motion ${x.setting.motion}`;
+      assert.ok(x.held, `${at}: Put on and Raise drawn disabled at the read itself`);
+      assert.deepEqual(x.low.map((l) => `"${l.text}" ${l.ratio} to 1 (${l.color} on ${l.on})`), [], `${at}: every text readable while held`);
+    }
   } finally {
     ctl('bri', '1');
     for (const z of site.zones) ctl('bri', z.id, '1');
