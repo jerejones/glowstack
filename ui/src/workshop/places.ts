@@ -436,12 +436,13 @@ export function alsoProblem(site: Site, names: readonly string[]): string | null
 
 /**
  * fencedWhile says whether the tree shown lags what the server holds after another screen wrote an order it shows
- * (WP18c): the page took the server's notice of that write when its site document was at generation noticed; until
- * a document read after it is drawn (the server is past the one shown), a press here would act on an order that is
- * no longer the server's, so a reorder waits. A notice whose write moved no generation (a gap, say) fences nothing.
+ * (WP18c): the page took the server's notice of that write when its site document was at generation noticed; while
+ * the server is past the document shown, a press here would act on an order that may no longer be the server's, so
+ * a reorder waits, whichever document is drawn meanwhile (an older request's answer lifts nothing: review 1, M3). A
+ * notice whose write moved no generation (a gap, say) fences nothing.
  */
 export function fencedWhile(noticed: number | null, shown: number, server: number): boolean {
-  return noticed !== null && shown <= noticed && server > shown;
+  return noticed !== null && server > shown;
 }
 
 /** The fence's state (WP18c): the generation shown when another hand's write was noticed, and the lists' epoch. */
@@ -466,6 +467,9 @@ export function fenceAt(f: Fence, shown: number, server: number): { fence: Fence
   if (f.noticed !== null && !fenced) return { fence: { noticed: null, epoch: f.epoch + 1 }, fenced };
   return { fence: f, fenced };
 }
+
+/** FENCE_FAILED is what a reorder says while the tree could not be read again (review 1, M3): the page offers to retry. */
+export const FENCE_FAILED = 'The order changed on another screen, and the places could not be read again. Read them again above.';
 
 /** FENCED is what a reorder says while it waits for the tree to be read again. */
 export const FENCED = 'The order changed on another screen; this list is being read again.';

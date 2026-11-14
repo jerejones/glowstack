@@ -5281,6 +5281,11 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
     `internal/uiapi/wp18c_test.go` keeps what the real group commands
     list in `ui/src/workshop/testdata/group-touches.json`, which
     `places.test.ts` reads.
+  - The fence holds while the server is past the document shown,
+    whichever document is drawn meanwhile, so an older request's answer
+    lifts nothing. Places reads the document with `useSiteLoad`, which
+    says a failed request and offers Read them again, a new request
+    replacing the one that failed or never answered (review 1, M3).
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen

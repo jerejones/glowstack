@@ -855,6 +855,112 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // WP18c review 1, M3: the site document's request after a notice fails, or never answers. The fence holds (the
+  // grips off, the menu's moves disabled), the page says so with Read them again, which replaces the request, and the
+  // rename typed meanwhile is kept. An older request answered under a newer notice lifts nothing. Every answer is the
+  // test's to give: a 500 fulfilled, or a request held (holdAnswer) and released when the case says.
+  test('WP18c: a site fetch that fails or never answers keeps the reorder waiting, says so, and is read again on Retry', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      const SITE = /\/api\/ui\/v1\/site\?gen=/;
+      const zones = 'zones';
+      await within(page, 'the zones', page.locator('[data-move-row="zones"]').nth(2).waitFor());
+      const before = await shownOrder(page, zones);
+      const row = page.locator('[data-row="zone:shed/loft-eave"]');
+      await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await page.locator('[data-rename="loft-eave"] input').fill('Typed through it all');
+      const status = page.locator('[data-site-load]');
+      const tree = page.locator('[data-epoch]');
+      const unfenced = (what, e) => within(page, what, page.waitForFunction((x) => Number(document.querySelector('[data-epoch]')?.dataset.epoch) > x && !document.querySelector('[data-fenced]') && !document.querySelector('[data-site-load]'), e));
+
+      // 1. It fails: a 500. The fence holds and the page says why, with Retry; Retry reads it again.
+      let failedOnce = false;
+      const fail = (route) => {
+        failedOnce = true;
+        return route.fulfill({ status: 500, contentType: 'text/plain', body: 'no' });
+      };
+      await page.route(SITE, fail, { times: 1 });
+      let epoch = Number(await tree.getAttribute('data-epoch'));
+      const a = await sendFrom(other.page, 'a zone moved on the other screen', 'place.move', { place: before[1], before: before[0] });
+      assert.equal(a.kind, 'done', JSON.stringify(a));
+      await within(page, 'the failure said', page.locator('[data-site-load="failed"]').waitFor());
+      assert.ok(failedOnce, 'the request was the one failed');
+      assert.match(await status.innerText(), /The places could not be read again\. The server answered 500\./);
+      assert.ok(await page.locator('[data-fenced]').count(), 'the reorder still waits');
+      await page.locator(`[data-move-row="zones"][data-place="${before[2]}"]`).getByRole('button', { name: /^What to do with / }).first().click();
+      const up = page.getByRole('menuitem', { name: /^Move up/ });
+      await within(page, 'the menu', up.waitFor());
+      assert.equal(await up.getAttribute('aria-disabled'), 'true', 'Move up waits');
+      assert.match(await up.innerText(), /could not be read again/);
+      await page.keyboard.press('Escape');
+      await status.getByRole('button', { name: 'Read them again' }).click();
+      await unfenced('read again on Retry, the fence lifted', epoch);
+      assert.deepEqual(await shownOrder(page, zones), [before[1], before[0], ...before.slice(2)], 'the new tree drawn');
+      assert.equal(await page.locator('[data-rename="loft-eave"] input').inputValue(), 'Typed through it all', 'the typed name kept');
+
+      // 2. It never answers: held. The page says it is reading; Retry replaces the request, and the new one is drawn.
+      // The held one, answered after, changes nothing.
+      const stuck = await holdAnswer(page, SITE);
+      epoch = Number(await tree.getAttribute('data-epoch'));
+      const b = await sendFrom(other.page, 'moved back on the other screen', 'place.move', { place: before[0], before: before[1] });
+      assert.equal(b.kind, 'done', JSON.stringify(b));
+      await stuck.arrived;
+      await within(page, 'the reading said', page.locator('[data-site-load="loading"]').waitFor());
+      assert.deepEqual(await shownOrder(page, zones), [before[1], before[0], ...before.slice(2)], 'the old tree still drawn');
+      await status.getByRole('button', { name: 'Read them again' }).click();
+      await unfenced('the new request drawn, the fence lifted', epoch);
+      assert.deepEqual(await shownOrder(page, zones), before, 'the tree read on Retry');
+      const settled = Number(await tree.getAttribute('data-epoch'));
+      await stuck.release();
+      assert.deepEqual(await shownOrder(page, zones), before, 'the old request’s answer changes nothing');
+      assert.equal(Number(await tree.getAttribute('data-epoch')), settled, 'nor remounts anything');
+
+      // 3. An older request answered under a newer notice: it lifts nothing. Each write's request is held, by one
+      // route of the test's (a route with times expired lets the requests it held go when another is answered, so
+      // each is released here alone); the first released, the reorder still waits; the second, it is drawn.
+      const held = [];
+      let came = null;
+      const hold = async (route) => {
+        const answer = await route.fetch();
+        const body = await answer.body();
+        held.push(() => route.fulfill({ status: answer.status(), headers: answer.headers(), body }));
+        came?.();
+      };
+      const heldNow = (n) => within(page, `site request ${n} held`, new Promise((ok) => { const look = () => (held.length >= n ? ok() : (came = look)); look(); }));
+      await page.route(SITE, hold);
+      epoch = Number(await tree.getAttribute('data-epoch'));
+      const c = await sendFrom(other.page, 'a first write', 'place.move', { place: before[1], before: before[0] });
+      assert.equal(c.kind, 'done', JSON.stringify(c));
+      await heldNow(1);
+      const d = await sendFrom(other.page, 'a second write', 'place.move', { place: before[2], before: before[1] });
+      assert.equal(d.kind, 'done', JSON.stringify(d));
+      await heldNow(2);
+      const taken = page.waitForEvent('requestfinished', (r) => SITE.test(r.url()));
+      await held[0]();
+      await within(page, 'the older answer reaching the page', taken);
+      await within(page, 'the page drawn twice since', page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())))));
+      assert.ok(await page.locator('[data-fenced]').count(), 'the older answer lifts nothing');
+      assert.deepEqual(await shownOrder(page, zones), before, 'nor draws its tree');
+      await held[1]();
+      await unfenced('the newer request drawn, the fence lifted', epoch);
+      await page.unroute(SITE, hold);
+      for (const f of held.splice(2)) await f();
+      assert.deepEqual(await shownOrder(page, zones), [before[2], before[1], before[0], ...before.slice(3)], 'both writes drawn');
+      assert.equal(await page.locator('[data-rename="loft-eave"] input').inputValue(), 'Typed through it all', 'the typed name kept');
+
+      // Put back.
+      for (const id of before) await sendFrom(other.page, `${id} put back last`, 'place.move', { place: id, before: '' });
+      await page.locator('[data-rename="loft-eave"]').getByRole('button', { name: 'Cancel' }).click();
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
   // WP18c, the site document's boundary (K2d review 2, Note 2): Places draws from the site document, fetched after the
   // server's notice. The fetch is held; another screen moves a zone; once the notice has come, a fresh press finds the
   // reorder waiting (the menu's moves disabled with the reason, the grips off), and a rename typed meanwhile is kept.

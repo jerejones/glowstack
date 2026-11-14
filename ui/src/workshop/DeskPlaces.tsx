@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
-import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
+import { useWorkshopTopic } from '../api/useTopic.ts';
 import { useCommitted } from '../kit/committed.ts';
 import { foreign, storeAttribution } from '../kit/members.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
@@ -32,14 +32,14 @@ import type { Vec } from '../house/camera.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
-import { useSite } from '../app/useSite.ts';
+import { useSiteLoad } from '../app/useSite.ts';
 import { Button, ButtonRow } from '../kit/Button.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
+import { FENCE_FAILED, FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
 import { RowList, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { wireColors } from './views/useWiring.ts';
@@ -220,8 +220,25 @@ function columnOf(tree: Tree, site: Site, strip: number): Row | null {
   return null;
 }
 
+/**
+ * Unread says the places are being read again, or could not be (review 1, M3), with a way to ask again that replaces
+ * the request, failed or never answered. first: the page has no document at all yet.
+ */
+function Unread({ failed, retry, first = false }: { failed: string | null; retry: () => void; first?: boolean }) {
+  return (
+    <div className={cx(text.m, styles.unread)} role="status" data-site-load={failed ? 'failed' : 'loading'}>
+      <p>{failed ? `The places could not be read${first ? '' : ' again'}. ${failed}` : 'The order changed on another screen. Reading the places again…'}</p>
+      <Button tone="quiet" size="sm" onPress={retry}>
+        Read them again
+      </Button>
+    </div>
+  );
+}
+
 export default function DeskPlaces({ title }: { title: string }) {
-  const site = useSite();
+  // The site document and its request's fate (review 1, M3): a failure is said, with Retry, while the fence holds.
+  const load = useSiteLoad();
+  const { site } = load;
   const schedule = useWorkshopTopic('schedule');
   const tree = useMemo(() => (site ? treeOf(site) : null), [site]);
   const colors = useMemo(() => wireColors(), []);
@@ -235,7 +252,6 @@ export default function DeskPlaces({ title }: { title: string }) {
   const [others, setOthers] = useState<ReadonlyMap<string, AlsoDraft>>(new Map());
   // The fence (WP18c): another screen's write of an order shown here, noticed at the site document's generation then;
   // until a document read after it is drawn a reorder waits, and when it is drawn every list remounts on it.
-  const server = useTopic('server');
   const shownGen = useCommitted(site?.gen ?? 0);
   const things = useCommitted(site && tree ? treeThings(site, tree) : []);
   const [fence, setFence] = useState<Fence>({ noticed: null, epoch: 0 });
@@ -248,7 +264,7 @@ export default function DeskPlaces({ title }: { title: string }) {
   );
   // In the render that lets a notice go (a newer document drawn, or nothing to wait for), every list remounts (the
   // epoch) and the fence lifts together, so no render shows the new tree with live grips under the old lists.
-  const at = fenceAt(fence, site?.gen ?? 0, server?.gen ?? site?.gen ?? 0);
+  const at = fenceAt(fence, site?.gen ?? 0, load.gen ?? site?.gen ?? 0);
   const fenced = !!site && at.fenced;
   if (at.fence !== fence) setFence(at.fence);
   const { epoch } = at.fence;
@@ -263,7 +279,10 @@ export default function DeskPlaces({ title }: { title: string }) {
     setScrollTo(null);
   }, [scrollTo]);
 
-  if (!site || !tree) return <Shape kind="workshop" />;
+  if (!site || !tree) {
+    if (load.failed) return <Unread failed={load.failed} retry={load.retry} first />;
+    return <Shape kind="workshop" />;
+  }
   // Every zone open at first; a place of several strips closed.
   const opened = open ?? new Set(tree.zones.map((z) => z.key));
   const shown = editing ? union(editing.places.map((p) => spansOf(site, p))) : chosen ? spansOf(site, chosen.id) : null;
@@ -300,7 +319,7 @@ export default function DeskPlaces({ title }: { title: string }) {
         return next;
       }),
     focus: renameFocus,
-    fenced: fenced ? FENCED : null,
+    fenced: fenced ? (load.failed ? FENCE_FAILED : FENCED) : null,
     epoch,
     others,
     setOther: (id, d) =>
@@ -369,6 +388,7 @@ export default function DeskPlaces({ title }: { title: string }) {
         <div className={styles.body}>
           <section className={styles.treePanel} aria-label="The places">
             <div ref={treeBox} className={styles.tree} data-tree data-epoch={epoch} data-fenced={fenced || undefined}>
+              {fenced && <Unread failed={load.failed} retry={load.retry} />}
               {orphans.map(([id, d]) => (
                 <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
                   <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>

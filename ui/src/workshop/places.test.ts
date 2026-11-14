@@ -202,7 +202,7 @@ test('WP18c: a reorder waits while the tree shown lags another screen’s write 
   assert.equal(fencedWhile(7, 7, 8), true, 'noticed, the server moved on, the document not yet read again');
   assert.equal(fencedWhile(7, 7, 7), false, 'noticed, but the write moved no generation (a gap): nothing to wait for');
   assert.equal(fencedWhile(7, 8, 8), false, 'the document read after it is drawn');
-  assert.equal(fencedWhile(7, 8, 9), false, 'a later document is drawn; a newer write is its own notice');
+  assert.equal(fencedWhile(7, 8, 9), true, 'a document drawn the server is still past (an older request’s answer): it waits on (review 1, M3)');
   const t = treeOf(SITE);
   assert.deepEqual(treeThings(SITE, t).sort(), ['group:group:way-in', 'group:group:way-in/*', 'group:rail-and-steps', 'group:rail-and-steps/*', 'order:group', 'order:place/porch', 'order:place/shed', 'order:place/shed,porch', 'order:zone', 'reload:places']);
 });
