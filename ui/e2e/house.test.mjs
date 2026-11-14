@@ -127,6 +127,7 @@ describe('the house', { concurrency: 1 }, () => {
         const [o, x, z] = window.glowstack.house().project([[0, 0, 0], [20, 0, 0], [0, 0, 50]]);
         return { across: Math.atan2(x.y - o.y, x.x - o.x), up: Math.hypot(z.x - o.x, z.y - o.y) };
       });
+      await canvas.focus(); // Reset view, clicked, has the keyboard: the turn is the picture's key
       const flat = await lines();
       let n = (await stats(page)).renders;
       await page.keyboard.press('Control+ArrowRight');
