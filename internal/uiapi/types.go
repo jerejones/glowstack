@@ -83,6 +83,19 @@ var Wire = []any{
 	CalRestore{},
 	CalPass{},
 	CalPhoto{},
+	ShowSet{},
+	ShowCueAdd{},
+	ShowCueChange{},
+	ShowCueMove{},
+	ShowPart{},
+	ShowActAdd{},
+	ShowActChange{},
+	ShowUndo{},
+	ShowDiscard{},
+	ShowSave{},
+	ShowID{},
+	ShowPutOn{},
+	Rehearse{},
 }
 
 // ServerInfo is the server topic: what the client needs to know about the
@@ -671,6 +684,8 @@ type Topics struct {
 type WorkshopTopics struct {
 	Health   *Health        `json:"health,omitempty"`
 	Schedule *ScheduleTopic `json:"schedule,omitempty"`
+	// Shows is asked for by the show editor (decision 32).
+	Shows *ShowsTopic `json:"shows,omitempty"`
 }
 
 // Health is the health topic (slice E5): what needs the owner, each
@@ -1294,7 +1309,10 @@ type WatchingMessage struct {
 	Topics []string `json:"topics"`
 	// FPS is the frame rate granted (0: no frames). Show is the feed.
 	FPS  float64 `json:"fps"`
-	Show string  `json:"show" ts:"'mine' | 'house'"`
+	Show string  `json:"show" ts:"'mine' | 'house' | 'rehearsal'"`
+	// Of is the show a rehearsal feed draws. No frame of the feed watched
+	// before follows this message.
+	Of string `json:"of,omitempty"`
 	// Count is the lights per frame; Ranges are which, in order, as
 	// inclusive ranges of global ids.
 	Count  int        `json:"count"`
@@ -1805,9 +1823,12 @@ type LooksFavorite struct {
 type Mine struct {
 	// TryOn is this screen's try-on; null when it has none.
 	TryOn *TryOn `json:"tryon"`
-	// Show is this screen's draft show, with its rehearsal; null when it
-	// has none (slice E9a).
-	Show *ShowDraft `json:"show"`
+	// Editing is this screen's show drafts and the editor's undo list;
+	// left out when it has neither (decision 32).
+	Editing *ShowEditing `json:"editing,omitempty"`
+	// Rehearsal is this screen's rehearsal; left out when it has none and
+	// its rehearsal feed, if it watches one, is drawn.
+	Rehearsal *RehearsalState `json:"rehearsal,omitempty"`
 	// Undo is what this screen's Undo would take back now, as its button
 	// says it; null when there is nothing.
 	Undo *string `json:"undo"`
@@ -1936,12 +1957,19 @@ type FrameWatch struct {
 	// FPS is the most frames a second wanted, up to the server's cap; 0
 	// for none (a hidden page).
 	FPS float64 `json:"fps"`
-	// Show is "house" (what the lights show) or "mine": this screen's own
-	// frames, the house's looks with its try-on, without the dimmers, with
-	// flag bit 0 set. With no try-on, or while Glowstack is drawing as many
-	// try-ons as it does at once (Mine.TryOn.TooMany), "mine" is sent the
-	// house's frames, without that flag.
-	Show string `json:"show" ts:"'mine' | 'house'"`
+	// Show is the feed (decision 32): "house" (what the lights show);
+	// "mine", this screen's own frames, the house's looks with its try-on,
+	// without the dimmers, with flag bit 0 set (with no try-on, or while
+	// Glowstack is drawing as many as it does at once, TryOn.TooMany, the
+	// house's frames, without that flag); or "rehearsal", the show Of as
+	// this screen has it, alone, with flag bit 0 set, on the rehearsal's
+	// clock when the rehearsal is of that show and paused at 0:00 when it
+	// is not. A rehearsal feed is never sent the house's frames: when it
+	// can't be drawn it is sent none. "mine" never shows a draft or a
+	// rehearsal.
+	Show string `json:"show" ts:"'mine' | 'house' | 'rehearsal'"`
+	// Of is the show a rehearsal feed draws: an id, or "new".
+	Of string `json:"of,omitempty"`
 	// Areas are the places to send, none for every light.
 	Areas []string `json:"areas"`
 }
@@ -2392,26 +2420,43 @@ type TimedSkip struct {
 	Why  string `json:"why"`
 }
 
-// ShowDraft is a screen's draft show (slice E9a): a show being made or
-// changed, rehearsed in this screen's own frames and nowhere else, until
-// show.save keeps it in the library. Times are seconds of the show.
-type ShowDraft struct {
-	// Draft names this draft for as long as it is open: every command
-	// that changes, rehearses or closes it names it (draft), and is
-	// refused as "changed" when this screen's draft is another one
-	// (decision 19). It does not change as the draft is edited.
-	Draft string `json:"draft"`
-	// Version changes with every change to the draft; show.save and
-	// show.undo name the version the screen showed (decision 19).
+// ShowsTopic is the shows topic (slice E9a; decision 32): every show in
+// the library, with its cues and acts, read-only, as ShowView has them.
+// Only a screen whose watch names it is sent it (the show editor): the
+// phone's watch never does. A screen with no draft of a show draws it from
+// here; a show this screen has changed is in Mine.Editing instead.
+type ShowsTopic struct {
+	Shows []ShowView `json:"shows"`
+}
+
+// ShowView is one show as a screen draws it in the editor (slices E9a,
+// E9b; decision 32): a saved show as the library has it (the shows topic),
+// or this screen's draft of one (Mine.Editing), which the first change to
+// it made. Times are seconds of the show. A cue's and an act's key are
+// stable: a saved show's are made from their places in it ("cue-1",
+// "act-1"), and a draft keeps the keys of the show it was copied from, so
+// the cue a change began on is the same before and after the draft
+// exists; a cue or act added to a draft gets a key no other has.
+type ShowView struct {
+	// Show is the show's id, or "new" for this screen's new show.
+	Show string `json:"show"`
+	// Version names what the screen is shown: a draft's changes with every
+	// change, a saved show (with no draft here) as the library has it. A
+	// first change names it (base), as do show.discard and show.save
+	// (decision 19).
 	Version string `json:"version"`
-	// Show is the id of the saved show it was opened from, "" for a new
-	// one; Source is that show's ("config", "saved" or "new").
-	Show   string `json:"show"`
+	// Draft says this is this screen's draft. Base is the library's
+	// version of the show the draft was made from or last saved as ("" for
+	// a new show).
+	Draft bool   `json:"draft"`
+	Base  string `json:"base"`
+	// Source is the saved show's ("config" or "saved"), or "new".
 	Source string `json:"source" ts:"'config' | 'saved' | 'new'"`
 	Name   string `json:"name"`
-	// Changed says it differs from the show it was opened from (a new
-	// show always has). Gone says that show is no longer in the library;
-	// Moved, that it was saved by someone else since it was opened here.
+	// Changed says a draft has changes not kept (a new show always has).
+	// Gone says its show is no longer in the library; Moved, that the
+	// library's show was saved by someone else since the draft was made
+	// or last saved here.
 	Changed bool `json:"changed"`
 	Gone    bool `json:"gone,omitempty"`
 	Moved   bool `json:"moved,omitempty"`
@@ -2422,30 +2467,34 @@ type ShowDraft struct {
 	Loop      bool    `json:"loop"`
 	Hold      bool    `json:"hold"`
 	// Speed is the show's own speed (1 is as written).
-	Speed float64           `json:"speed"`
-	Acts  []ShowDraftAct    `json:"acts"`
-	Cues  []ShowDraftCue    `json:"cues"`
-	Undo  *string           `json:"undo"` // what show.undo would take back; null for nothing
-	Clock RehearsalClock    `json:"clock"`
-	Saved *ShowSavedInfo    `json:"saved"`
+	Speed float64        `json:"speed"`
+	Acts  []ShowViewAct  `json:"acts"`
+	Cues  []ShowViewCue  `json:"cues"`
+	Saved *ShowSavedInfo `json:"saved"`
+	// Draws is why it can't be drawn as it is; null when it can.
 	Draws *ShowDraftProblem `json:"problem"`
+	// Contains are the shows it plays as cues, at any depth, and In the
+	// shows it is a cue of, as this screen has them.
+	Contains []string `json:"contains"`
+	In       []string `json:"in"`
 }
 
-// ShowSavedInfo is the show the draft was opened from, as the library
-// has it now: what show.put_on would put on.
+// ShowSavedInfo is the show in the library, as it has it now: what
+// show.put_on would put on (Version, which it names) and what show.save
+// names as the version shown (ShowSaveShown.Saved).
 type ShowSavedInfo struct {
 	Version string `json:"version"`
 	Name    string `json:"name"`
 }
 
-// ShowDraftProblem is why the draft can't be drawn as it is.
+// ShowDraftProblem is why a show can't be drawn as it is.
 type ShowDraftProblem struct {
 	Text string `json:"text"`
 }
 
-// ShowDraftAct is one act: a named span of the show's time. End is when it
+// ShowViewAct is one act: a named span of the show's time. End is when it
 // ends as drawn (the next act's start, or the show's end, when For is 0).
-type ShowDraftAct struct {
+type ShowViewAct struct {
 	Key  string  `json:"key"`
 	Name string  `json:"name"`
 	At   float64 `json:"at"`
@@ -2453,12 +2502,12 @@ type ShowDraftAct struct {
 	End  float64 `json:"end"`
 }
 
-// ShowDraftCue is one cue, bottom first. Key is the cue's for good: a cue
+// ShowViewCue is one cue, bottom first. Key is the cue's for good: a cue
 // moved, renamed or changed keeps it. Place is the area it plays on ("" for
 // the show's whole place); End is when it ends as it plays (For 0 runs to
 // the show's end). Light is its own light, for the timeline: colors from
 // its pattern's picture, left to right.
-type ShowDraftCue struct {
+type ShowViewCue struct {
 	Key       string         `json:"key"`
 	Name      string         `json:"name"`
 	Pattern   string         `json:"pattern"`
@@ -2478,7 +2527,40 @@ type ShowDraftCue struct {
 	Light     []string       `json:"light"`
 }
 
-// RehearsalClock is the draft's rehearsal clock, private to the screen.
+// ShowEditing is this screen's show editing (decision 32): its drafts,
+// one for each show it has changed (made by the first change, ended only
+// by show.discard, the session's end or a restart), and the editor's one
+// undo list, across every show.
+type ShowEditing struct {
+	// Version changes with every change to the drafts or the list:
+	// show.undo names the version the screen showed (decision 19).
+	Version string `json:"version"`
+	// Undo is what show.undo would take back, and UndoShow the show it is
+	// in; null for nothing.
+	Undo     *string `json:"undo"`
+	UndoShow *string `json:"undo_show"`
+	// Shows are this screen's drafts.
+	Shows []ShowView `json:"shows"`
+}
+
+// RehearsalState is this screen's rehearsal (decision 32): one slot, set
+// whole by rehearse, of one show (Show; "" for none yet) on its own clock.
+// A rehearsal feed of another show draws that show paused at 0:00.
+type RehearsalState struct {
+	Show string `json:"show"`
+	// TooMany is set while this screen watches a rehearsal feed and
+	// Glowstack is already drawing as many screens' own frames as it does
+	// at once: it is sent no frames until one stops (never the house's).
+	TooMany string         `json:"too_many,omitempty"`
+	Clock   RehearsalClock `json:"clock"`
+	// Length is the show's length as it plays (0 for one that never ends).
+	Length float64 `json:"length"`
+	// Problem is why the show can't be drawn as this screen has it, "" when
+	// it can.
+	Problem string `json:"problem,omitempty"`
+}
+
+// RehearsalClock is the rehearsal's clock, private to the screen.
 // At is the show's time when the server read it, at Since; while Playing,
 // the show's time goes on at Rate seconds a second (Speed, the clock's
 // own, times the show's speed), wraps at Length when Loop (the clock's) or
@@ -2491,33 +2573,22 @@ type RehearsalClock struct {
 	Rate    float64   `json:"rate"`
 	Speed   float64   `json:"speed"`
 	Loop    bool      `json:"loop"`
-	// TooMany is set when Glowstack is already drawing as many screens'
-	// own frames as it can: this screen gets the house's until one stops.
-	TooMany string `json:"too_many,omitempty"`
 }
 
-// ShowOpen is show.open: this screen's draft becomes a copy of the saved
-// show Show, to change and rehearse, or a new show with no cues when Show
-// is "" (named Name). A draft already open is replaced. Nothing reaches
-// the house.
-type ShowOpen struct {
-	// Replace is the draft the screen showed open (ShowDraft.Draft), if
-	// any: a draft with changes not kept is replaced only when named.
-	Replace string `json:"replace,omitempty"`
-	Show    string `json:"show,omitempty"`
-	Name    string `json:"name,omitempty"`
-}
-
-// ShowClose is show.close: the draft the screen showed is put away,
-// changes not kept and all.
-type ShowClose struct {
-	Draft string `json:"draft"`
-}
-
-// ShowSet is show.set: the draft's own settings. Only the fields given
+// ShowSet is show.set: a show's own settings. Only the fields given
 // change, each obeying Seq. Length 0 is the end of the last timed cue.
+//
+// Show and Base, on show.set and on every show.cue.* and show.act.*
+// command: Show is the show changed (a saved show's id, or "new" for this
+// screen's new show). If this screen has no draft of it, the command makes
+// one, a copy of the library's show with the change applied, as one step;
+// Base is then the version the screen showed (ShowView.Version), and the
+// command is refused as "changed" if the library's show is no longer that.
+// With a draft, Base is not read. A change pressed before a show.discard
+// or a show.save of that show and arriving after it is skipped.
 type ShowSet struct {
-	Draft  string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Show   string   `json:"show"`
+	Base   string   `json:"base,omitempty"`
 	Name   *string  `json:"name,omitempty"`
 	Length *float64 `json:"length,omitempty"`
 	Loop   *bool    `json:"loop,omitempty"`
@@ -2530,7 +2601,8 @@ type ShowSet struct {
 // an area ("" for the show's whole place); Settings are merged over the
 // look's. The reply's Item is the new cue's key.
 type ShowCueAdd struct {
-	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Show     string         `json:"show"`
+	Base     string         `json:"base,omitempty"`
 	Look     string         `json:"look,omitempty"`
 	Pattern  string         `json:"pattern,omitempty"`
 	Name     string         `json:"name,omitempty"`
@@ -2547,7 +2619,8 @@ type ShowCueAdd struct {
 // change, each obeying Seq on its own; a setting set to null goes back to
 // the pattern's own.
 type ShowCueChange struct {
-	Draft    string         `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Show     string         `json:"show"`
+	Base     string         `json:"base,omitempty"`
 	Cue      string         `json:"cue"`
 	Name     *string        `json:"name,omitempty"`
 	At       *float64       `json:"at,omitempty"`
@@ -2564,50 +2637,87 @@ type ShowCueChange struct {
 
 // ShowCueMove is show.cue.move: the cue goes under Before (on top when "").
 type ShowCueMove struct {
-	Draft  string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Show   string `json:"show"`
+	Base   string `json:"base,omitempty"`
 	Cue    string `json:"cue"`
 	Before string `json:"before,omitempty"`
 }
 
 // ShowPart is show.cue.remove (Cue) and show.act.remove (Act).
 type ShowPart struct {
-	Draft string `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
-	Cue   string `json:"cue,omitempty"`
-	Act   string `json:"act,omitempty"`
+	Show string `json:"show"`
+	Base string `json:"base,omitempty"`
+	Cue  string `json:"cue,omitempty"`
+	Act  string `json:"act,omitempty"`
 }
 
 // ShowActAdd is show.act.add: a new act. For 0 runs to the next act.
 type ShowActAdd struct {
-	Draft string  `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
-	Name  string  `json:"name"`
-	At    float64 `json:"at"`
-	For   float64 `json:"for,omitempty"`
+	Show string  `json:"show"`
+	Base string  `json:"base,omitempty"`
+	Name string  `json:"name"`
+	At   float64 `json:"at"`
+	For  float64 `json:"for,omitempty"`
 }
 
 // ShowActChange is show.act.change. Only the fields given change.
 type ShowActChange struct {
-	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
-	Act   string   `json:"act"`
-	Name  *string  `json:"name,omitempty"`
-	At    *float64 `json:"at,omitempty"`
-	For   *float64 `json:"for,omitempty"`
+	Show string   `json:"show"`
+	Base string   `json:"base,omitempty"`
+	Act  string   `json:"act"`
+	Name *string  `json:"name,omitempty"`
+	At   *float64 `json:"at,omitempty"`
+	For  *float64 `json:"for,omitempty"`
 }
 
-// ShowExpect is show.undo: take back the draft's newest change. Expect is
-// the draft's version the screen showed (ShowDraft.Version), which must
-// be given; another is refused as "changed" (decision 19).
-type ShowExpect struct {
+// ShowUndo is show.undo: take back the newest step of this screen's
+// editor undo list, whichever show it is in. Expect is the list's version
+// the screen showed (ShowEditing.Version), which must be given; another
+// is refused as "changed" (decision 19). Undoing the change that made a
+// draft leaves no draft; after a save, it makes the show changed again
+// (the library is not touched).
+type ShowUndo struct {
 	Expect string `json:"expect"`
 }
 
-// ShowSave is show.save: keep the draft in the library. Expect is the
-// draft's version the screen showed (decision 19). With Name it is kept as
-// a new show of that name; without, over the show it was opened from (a
-// config show is then "Changed here"); a new draft needs a Name. It never
-// changes the lights: a show that is on keeps playing as it was given.
+// ShowDiscard is show.discard: this screen's changes to Show are thrown
+// away, and the show is drawn as the library has it. Expect is the
+// show's version the screen showed (ShowView.Version: the draft's, or the
+// library's when the screen showed no draft); another is refused as
+// "changed". It is a step of the editor's undo list, so it can be taken
+// back. A change of Show pressed before it and arriving after it is
+// skipped, also when there was nothing to discard.
+type ShowDiscard struct {
+	Show   string `json:"show"`
+	Expect string `json:"expect"`
+}
+
+// ShowSave is show.save: keep in the library every show in Show's closure
+// (Show and every show inside it, at any depth, as this screen has them)
+// that this screen has changed, in one write and one step of Undo, or
+// none. Expect is each of them as the screen showed it; the save is
+// refused as "changed", keeping nothing and leaving every draft as it
+// was, if the set is not the one there is, a draft is not at the version
+// shown, or the library's show is not at its Saved. With Name, Show is
+// kept as a new show of that name (its draft goes with it, to the new id)
+// and the others over themselves; without, each over its show (a config
+// show is then "Changed here"); a new show needs a Name. A save is a
+// checkpoint: the drafts and the editor's undo list stay, each draft now
+// not changed. It never changes the lights: a show that is on keeps
+// playing as it was given.
 type ShowSave struct {
-	Expect string `json:"expect"`
-	Name   string `json:"name,omitempty"`
+	Show   string          `json:"show"`
+	Expect []ShowSaveShown `json:"expect"`
+	Name   string          `json:"name,omitempty"`
+}
+
+// ShowSaveShown is one show a save keeps, as the screen showed it: its
+// draft's version (ShowView.Version) and the library's version of it
+// (ShowView.Saved.Version; "" for a new show or one that is gone).
+type ShowSaveShown struct {
+	Show    string `json:"show"`
+	Version string `json:"version"`
+	Saved   string `json:"saved"`
 }
 
 // ShowID is show.restore (a config show changed here gets its original
@@ -2619,22 +2729,29 @@ type ShowID struct {
 
 // ShowPutOn is show.put_on: put the saved show Show on the house, on top,
 // on Place (Everything when none is given). Expect is the show's version
-// the screen showed (LibraryShow.Version, or the draft's Saved.Version);
-// another is refused as "changed" (decision 19).
+// the screen showed (LibraryShow.Version, or ShowView.Saved.Version);
+// another is refused as "changed" (decision 19). It is refused as
+// "unsaved", naming them, while this screen has changes not kept to Show
+// or to any show inside it.
 type ShowPutOn struct {
 	Show   string    `json:"show"`
 	Expect string    `json:"expect"`
 	Place  *PlaceSet `json:"place,omitempty"`
 }
 
-// Rehearse is rehearse: this screen's rehearsal clock. Only the fields
-// given change. Play plays or pauses; At seeks to that second of the show;
-// Step moves by acts (+1 to the next act's start, -1 to this act's start
-// or, near it, the one before; by cue starts when there are no acts);
-// Loop loops the rehearsal; Speed is the clock's own speed. It changes
-// nothing but this screen's own frames.
+// Rehearse is rehearse: this screen's one rehearsal (decision 32). Show
+// is the show rehearsed (an id, or "new"), drawn as this screen has it
+// (its drafts in place of the library's shows); a rehearse of another
+// show than the slot's sets the slot to it, paused at 0:00, then applies
+// the rest. Only the fields given change. Play plays or pauses; At seeks
+// to that second of the show; Step moves by acts (+1 to the next act's
+// start, -1 to this act's start or, near it, the one before; by cue
+// starts when there are no acts); Loop loops the rehearsal; Speed is the
+// clock's own speed. A rehearse pressed before the one that last set the
+// slot to its show is skipped. It makes no draft and no undo step, and
+// changes nothing but this screen's rehearsal frames.
 type Rehearse struct {
-	Draft string   `json:"draft"` // the draft the screen showed (ShowDraft.Draft)
+	Show  string   `json:"show"`
 	Play  *bool    `json:"play,omitempty"`
 	At    *float64 `json:"at,omitempty"`
 	Step  int      `json:"step,omitempty"`

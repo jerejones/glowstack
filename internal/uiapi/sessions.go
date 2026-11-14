@@ -80,8 +80,13 @@ type session struct {
 	undo atomic.Pointer[undoView]
 	// try is its try-on, once it has tried something on (tryon.go).
 	try atomic.Pointer[tryOn]
-	// show is its draft show and rehearsal, while one is open (show.go).
-	show atomic.Pointer[showDraft]
+	// edit is its show editing: its drafts and the editor's undo list
+	// (show.go); rehearsal its one rehearsal, once it has rehearsed
+	// (rehearse.go). Both are the command lock's to change, staged at a
+	// command's commit, and read by anyone.
+	edit      atomic.Pointer[editing]
+	rehearsal atomic.Pointer[rehearsal]
+	views     atomic.Pointer[editView] // the mine topic's editing, as last built
 	// state, life and stale are markMu's (marks.go): live, dropped or
 	// gone; how many times it was evicted; and whether it came back since
 	// its last command, whose undo then starts again.
