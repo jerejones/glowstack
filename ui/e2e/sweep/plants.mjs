@@ -316,6 +316,17 @@ export const PLANTS = {
     expect: { contrast: EVERYWHERE },
     html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #ddd">MMMMMMMM</span></div>',
   },
+  // Review 2, S1: the same light capitals cut to their box's top 2 px, where none of their ink is: nothing of them
+  // is on screen, so they are not judged, though their styles read low (the pixels read 1.21 to 1 before).
+  scrolledBlankLow: {
+    expect: {},
+    html: '<div style="height: 2px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #ddd">MMMMMMMM</span></div>',
+  },
+  // Its other side: words drawn in their backdrop's own color, not cut, show in no picture and are reported low.
+  sameColorLow: {
+    expect: { contrast: EVERYWHERE },
+    html: '<p style="margin: 0; color: #e8e8e8; background: linear-gradient(#e8e8e8, #e8e8e8)">Words in their backdrop\'s own color</p>',
+  },
   scrolledInkGood: {
     expect: {},
     html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #222">MMMMMMMM</span></div>',

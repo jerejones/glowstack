@@ -895,16 +895,19 @@ Numbered by slice, so slices built side by side never collide.
      that pass the consistency check of sentence 18. The comparison is
      before any rounding. A line its ancestors' overflow cuts is read as one the
      window's edge cuts: where its words show in the pictures (any ink of
-     theirs appears and goes), the part left is read, however small; what
-     is skipped is only a cut line none of whose ink shows in any picture
-     (the space above its letters), which keeps its style estimate, or is
-     reported low if even that reads low (WP8; review 1, M2). Where a touch browser has shrunk the page, the pixels
+     theirs appears and goes), the part left is read, however small, and a
+     low one is reported. A cut text none of whose ink shows in any picture
+     (only the space above its letters is left) is not judged at all, by
+     its pixels or by its styles, whatever they say (WP8; review 1, M2;
+     review 2, S1). Words drawn in their backdrop's color, not cut, are
+     still reported low. Where a touch browser has shrunk the page, the pixels
      are not read: the other screens still report it, and on the shrunk
      screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
      `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
      `gradientLarge`, `canvas`, `image`, `layer`, `pseudo`, `inline`,
      `shrunkContrast`, `shrunkStyle`, `alpha`, `alpha20`, `mixAlpha`,
-     `scrolledSliverTop`, `scrolledInkLow`, `scrolledInkGood`.
+     `scrolledSliverTop`, `scrolledInkLow`, `scrolledInkGood`,
+     `scrolledBlankLow`, `sameColorLow`.
   8. Faded text is reported whatever contrast it keeps: an opacity of its
      own or an ancestor's, or a color with alpha. Rows: `faded`,
      `fadedOwn`, `fadedAncestor`, `alpha`, `alpha20`, `alpha80`,

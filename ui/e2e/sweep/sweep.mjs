@@ -184,6 +184,7 @@ export async function judgeContrast(page, texts) {
     let places = marked.places; // in the same look as the rects
     const placesNow = async () => (await page.evaluate(markTexts, { mode: 'places' })).places;
     const seen = new Map();
+    const blank = new Set(); // cut texts none of whose ink showed in any picture: not judged (review 2, S1)
     // The window as the browser draws it, the caret as it is (hiding it costs a frame, and no
     // text is drawn here anyway), encoded for speed: a PNG either way, the same pixels.
     const cdp = await page.context().newCDPSession(page);
@@ -217,15 +218,19 @@ export async function judgeContrast(page, texts) {
           // They are pictured again like any others first: words drawn in
           // their backdrop's color stay unseen every round; a picture stuck
           // for a moment (a busy GPU) is not stuck in the next.
-          if (r && r.unseen && r.ratio < x.t.need) {
+          // Words the window's edge or a scroller's cuts off may show in no
+          // picture (only the space above their letters is left): no ink of
+          // theirs is on screen, so they are not judged at all, by pixels or
+          // by their styles, whatever those say (review 2, S1). Words that
+          // show in a cut line are read as any others (review 1, M2).
+          if (r && r.unseen && x.rect.every((f) => f.cut)) {
+            unseen.delete(x.t);
+            blank.add(x.t);
+          }
+          else if (r && r.unseen && r.ratio < x.t.need) {
             unseen.set(x.t, r);
             left.push(x);
           }
-          // Words the window's edge or a scroller's cuts off may show in no
-          // picture (only the space above their letters is left): they are
-          // not read, and keep their style estimate. Words that show in a
-          // cut line are read as any others (review 1, M2).
-          else if (r && r.unseen && x.rect.every((f) => f.cut)) seen.set(x.t, null);
           else if (r && !r.consistent) left.push(x); // no evidence either way: an earlier unseen reading stands
           else {
             unseen.delete(x.t);
@@ -252,6 +257,7 @@ export async function judgeContrast(page, texts) {
       await cdp.detach().catch(() => {});
     }
     for (const t of texts) {
+      if (blank.has(t)) continue;
       const r = seen.get(t);
       if (t.exact && !verify) { byStyle(t, 'styles'); continue; }
       // verifying: the pixels decide, and must agree with the styles to a rounding step
