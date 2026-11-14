@@ -65,7 +65,7 @@ import { panelSubject, type Subject as PanelSubject } from './useTryEdit.ts';
 import type { Outcome } from '../api/commands.ts';
 import { Subject } from '../kit/subject.ts';
 import { lookupOf, setOf, whereOf } from './placeSet.ts';
-import { barOf, columnsOf, placeStep, rowMenu } from './row.ts';
+import { aroundOf, barOf, columnsOf, placeStep, rowMenu } from './row.ts';
 import { placeLine as lineOf } from '../app/placeLine.ts';
 import { DimmersPopover } from './DimmersPopover.tsx';
 import { WhyPanel } from './WhyPanel.tsx';
@@ -406,9 +406,9 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const menuNow = useMemo(
     () =>
       st.menu && st.menu.row === chosenID && chosenRow && chosen && lookup && site && model
-        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: { rows: model.rows }, site })
+        ? rowMenu({ name: chosen.name, rowKey: chosenRow.key, id: chosen.id, house: setOf(chosen.place), on: barOf(chosenRow), drawn: setOf(chosenRow.where), cols: model.cols, place: forPlace, look: lookup, around: aroundOf(house?.looks ?? [], changing(mine?.tryon?.looks)), site })
         : null,
-    [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace],
+    [st.menu, chosenID, chosenRow, chosen, lookup, site, model, forPlace, house, mine],
   );
   // The menu closes when the link is lost (an inert menu reports nothing, so it could not close itself).
   useEffect(() => {

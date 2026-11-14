@@ -3112,7 +3112,11 @@ Numbered by slice, so slices built side by side never collide.
   says what is so (decision 20; review 1, M3): where the look stays, the
   first look under it on the house there, and apart, what waits on this
   screen there; never what will show, which a dimmer or a look above can
-  make dark (`onHere`). A change of a look's
+  make dark (`onHere`). Both come from the facts (`aroundOf`): the house
+  sentence from the house topic's looks, in their order, on their house
+  places; the waiting one from this screen's try-on, a change to a house
+  look named as "a change to …". Never from the stack's cells, which draw
+  an edit waiting in its house row (review 2, M1). A change of a look's
   place set is made a place at a time and checked against the lights it
   must give; a change the set cannot say exactly is none, and nothing is
   offered. The handles are a press adapter (`studio/barEnd.ts`, decision

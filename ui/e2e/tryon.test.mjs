@@ -2421,6 +2421,25 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(!/shows/.test(says), `nothing of what will show: ${says}`);
       await page.keyboard.press('Escape'); // the menu closed
       await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
+      // The reviewer's schedule (review 2, M1): busy-04 moved on this screen only onto the first place of busy-09's
+      // bar, its house look left where it is. busy-09's Take off here there names busy-04 as a change waiting, never
+      // as under it on the house.
+      await choose('busy-09');
+      await page.keyboard.press('ArrowRight');
+      const p9 = await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place'));
+      const house4 = JSON.stringify((await layer('busy-04')).targets);
+      const moved = await page.evaluate((p) => window.glowstack.send('tryon.change', { edit: 'busy-04', place: { targets: [p], except: [] } }), p9);
+      assert.equal(moved.kind, 'done', `busy-04 moved onto ${p9} on this screen: ${JSON.stringify(moved)}`);
+      const name4 = ((await mine()).tryon.looks.find((l) => l.edit === 'busy-04')).name;
+      assert.equal(JSON.stringify((await layer('busy-04')).targets), house4, 'its house look is where it was');
+      await row('busy-09').focus();
+      await page.keyboard.press('ContextMenu');
+      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
+      const says9 = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      assert.ok(!says9.includes(`on the house here: ${name4}`), `a change waiting here is never the house's: ${says9}`);
+      assert.ok(says9.includes(`a change to ${name4}`), `it is named as a change waiting on this screen: ${says9}`);
+      await page.keyboard.press('Escape'); // the menu closed
+      await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
       assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house back at 100%');
