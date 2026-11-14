@@ -714,6 +714,10 @@ const PAUSE_TRIES = 20;
  * An answer released inside fn (holdAnswer, commandAnswer) is given to the page there; its barrier (a fresh
  * pong, once the clock runs) is waited for here, after the clock runs again, before paused returns.
  *
+ * With live, fn also starts with the link's evidence dated at the stopped clock (one ping sent there and its pong
+ * taken), so the gate stays open for its whole 3 s (GATE_MS) of the page's time inside fn, however old the evidence
+ * was when the clock stopped: a press begun in fn and held by runFor is not ended by the link's loss (T-hold).
+ *
  * With live, the page is kept able to act for as long as fn runs (review 3 of WP10, R3-M1; decision 28's rule on
  * tests that hold a command): outside paused a page proves its link by itself, pinging on its own clock; inside,
  * that clock is stopped and so are its pings, while the server's clock runs on, so a command pressed inside a long
@@ -745,6 +749,15 @@ export async function paused(page, fn, { live = false } = {}) {
     if (!live || (await page.evaluate(livePage))) break;
     await page.clock.resume();
     await within(page, 'paused: the page live again, its clock running', page.waitForFunction(livePage, null, { timeout: 0 }));
+  }
+  // The link's evidence dated now, at the stopped clock (T-hold): live at the stop says only that the newest pong is
+  // less than GATE_MS (3 s) old as the page's time stands, and pauseAt has just moved that time on by up to 1 s. With
+  // evidence 2.5 s old, fn's runFor(600) crosses 3 s before the keep-alive's first pong lands: the gate shuts, the
+  // store's open → checking abandons every press (control.tsx's onLinkDown), and a hold begun in fn opens nothing.
+  // One ping sent at the stopped clock and its pong taken (its ago is 0) gives fn the gate's whole 3 s of page time.
+  if (live) {
+    await page.evaluate(() => window.glowstack?.pingNow?.());
+    await within(page, "paused: the link's evidence dated at the stopped clock", page.waitForFunction(() => typeof window.glowstack?.stamp !== 'function' || window.glowstack.stamp()?.ago === 0, null, { polling: 20, timeout: 0 }));
   }
   const state = { barriers: [] };
   pauses.set(page, state);
