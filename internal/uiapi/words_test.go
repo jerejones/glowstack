@@ -58,7 +58,7 @@ func TestEveryKindOfStepIsSaidAsWhatWasDone(t *testing.T) {
 		}, "Solid changed: Brightness 70%", "Solid on Porch changed: Brightness 70%"},
 		{"a setting with no word", func(g *rig2) { g.id = g.r.push("porch", "#ff0000") }, func(g *rig2) {
 			g.sc.do("look.change", "", map[string]any{"look": g.id, "settings": map[string]any{"offset": "1 m"}}).must(g.r.t)
-		}, "Solid changed: Shifted along by", "Solid on Porch changed: Shifted along by"},
+		}, "Solid changed", "Solid on Porch changed"},
 		{"several settings", func(g *rig2) { g.id = g.r.push("porch", "#ff0000") }, func(g *rig2) {
 			g.sc.do("look.change", "", map[string]any{"look": g.id, "settings": map[string]any{"brightness": 0.5, "color": "#0000ff"}}).must(g.r.t)
 		}, "Solid changed", "Solid on Porch changed"},
@@ -122,6 +122,23 @@ func TestEveryKindOfStepIsSaidAsWhatWasDone(t *testing.T) {
 		{"a travel renamed", nil, func(g *rig2) {
 			g.sc.do("travel.rename", "", map[string]any{"travel": "front-sweep", "name": "Sweep"}).must(g.r.t)
 		}, "Front sweep renamed Sweep", "Front sweep renamed Sweep"},
+		{"a travel made", nil, func(g *rig2) {
+			g.sc.do("travel.save", "", map[string]any{"name": "Moon spiral", "def": map[string]any{"kind": "radial", "center": "gate-w"}}).must(g.r.t)
+		}, "Moon spiral made", "Moon spiral made"},
+		{"a travel copied", nil, func(g *rig2) {
+			g.sc.do("travel.duplicate", "", map[string]any{"travel": "front-sweep", "name": "Sweep two"}).must(g.r.t)
+		}, "Sweep two copied from Front sweep", "Sweep two copied from Front sweep"},
+		{"a travel's original restored", func(g *rig2) {
+			sweep := g.r.site().travel(g.r.t, "front-sweep")
+			def := sweep.Def
+			def["origin"] = "gate-w"
+			g.r.screen("B").yes("travel.save", "", map[string]any{"travel": "front-sweep", "def": def, "version": sweep.Version}).must(g.r.t)
+		}, func(g *rig2) {
+			g.sc.yes("travel.restore", "", map[string]any{"travel": "front-sweep", "version": g.r.site().travel(g.r.t, "front-sweep").Version}).must(g.r.t)
+		}, "Front sweep's original restored", "Front sweep's original restored"},
+		{"a place's other names", nil, func(g *rig2) {
+			g.sc.do("place.also", "", map[string]any{"place": "yard", "also": []string{"Lawn"}}).must(g.r.t)
+		}, "Yard's other names changed", "Yard's other names changed"},
 		{"a show saved", func(g *rig2) {
 			g.sc.do("show.set", "", g.sc.of("evening", map[string]any{"speed": 2.0})).must(g.r.t)
 		}, func(g *rig2) { g.sc.do("show.save", "", g.sc.saving("evening", "")).must(g.r.t) }, "Evening saved", "Evening saved"},
@@ -145,6 +162,10 @@ func TestEveryKindOfStepIsSaidAsWhatWasDone(t *testing.T) {
 			sc.redo(nil).must(t)
 			if l, f, _, _ := sc.labels(); l != c.label || f != c.full {
 				t.Fatalf("back on the undo list after the redo: %q / %q, want %q / %q", l, f, c.label, c.full)
+			}
+			sc.do("undo", "", nil).must(t)
+			if _, _, l, f := sc.labels(); l != c.label || f != c.full {
+				t.Fatalf("on the redo list again after undoing the redo: %q / %q, want %q / %q", l, f, c.label, c.full)
 			}
 			for _, w := range []string{"Undo: ", "Undone: ", "Redo: ", "Redone: "} {
 				if s := w + c.label; strings.Contains(s, "  ") || strings.HasSuffix(s, " ") {
@@ -244,5 +265,99 @@ func TestTheLongestLabel(t *testing.T) {
 	}
 	if n := len(look + " changed: " + settingLabel("mapping") + " " + strings.Repeat("t", maxTravelName)); n != 117 {
 		t.Errorf("a setting with a travel: %d", n)
+	}
+}
+
+// E-words review 1, M1 (the reviewer's schedule): an order's redo, when the
+// confirmed undo replaced another hand's order, never names the original
+// command's subject. Four travels made here, Alpha to Delta. A moves Alpha
+// last; B moves Alpha back before Bravo, then Bravo last; A's confirmed
+// undo puts the four back. Here the order was not listed before A's move,
+// so what the redo puts back cannot be read as one move: it says the
+// order changed, never "Alpha", in each direction.
+func TestAnOrdersRedoNeverNamesWhatItDoesNotMove(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	b := r.screen("B")
+	for _, name := range []string{"Alpha", "Bravo", "Charlie", "Delta"} {
+		b.do("travel.save", "", map[string]any{"name": name, "def": map[string]any{"kind": "axis", "angle": "90 deg"}}).must(t)
+	}
+	a.do("travel.move", "", map[string]any{"travel": "alpha", "before": ""}).must(t)
+	b.do("travel.move", "", map[string]any{"travel": "alpha", "before": "bravo"}).must(t)
+	b.do("travel.move", "", map[string]any{"travel": "bravo", "before": ""}).must(t)
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	if _, _, l, _ := a.labels(); l != "The order changed" {
+		t.Fatalf("Redo: %q", l)
+	}
+	a.redo(nil).must(t)
+	if l, _, _, _ := a.labels(); l != "The order changed" {
+		t.Fatalf("Undo after the redo: %q", l)
+	}
+	a.do("undo", "", nil).must(t)
+	if _, _, l, _ := a.labels(); l != "The order changed" {
+		t.Fatalf("Redo again: %q", l)
+	}
+}
+
+// The same with the order listed before A's move (B moved Delta first):
+// the two orders show the one move the redo makes (Bravo and Charlie swap), and it says
+// so; applied, its undo says so; undone again, the redo says so again.
+func TestAnOrdersRedoNamesWhatItMoves(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	b := r.screen("B")
+	for _, name := range []string{"Alpha", "Bravo", "Charlie", "Delta"} {
+		b.do("travel.save", "", map[string]any{"name": name, "def": map[string]any{"kind": "axis", "angle": "90 deg"}}).must(t)
+	}
+	b.do("travel.move", "", map[string]any{"travel": "delta", "before": "alpha"}).must(t)
+	a.do("travel.move", "", map[string]any{"travel": "alpha", "before": ""}).must(t)
+	b.do("travel.move", "", map[string]any{"travel": "alpha", "before": "bravo"}).must(t)
+	b.do("travel.move", "", map[string]any{"travel": "bravo", "before": ""}).must(t)
+	a.do("undo", "", nil).refused(t, "needs_confirm")
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	// The redo swaps Bravo and Charlie: either one's move says it truly.
+	one := func(l string) bool { return l == "Bravo moved in the list" || l == "Charlie moved in the list" }
+	if _, _, l, f := a.labels(); !one(l) || f != l {
+		t.Fatalf("Redo: %q / %q, want Bravo's or Charlie's move", l, f)
+	}
+	a.redo(nil).must(t)
+	if l, _, _, _ := a.labels(); !one(l) {
+		t.Fatalf("Undo after the redo: %q", l)
+	}
+	a.do("undo", "", nil).must(t)
+	if _, _, l, _ := a.labels(); !one(l) {
+		t.Fatalf("Redo again: %q", l)
+	}
+}
+
+// The reviewer's second schedule: what the redo puts back is no single
+// move (B moved two travels), so it says only that the order changed.
+func TestAnOrdersRedoOfMoreThanOneMoveSaysTheOrderChanged(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	b := r.screen("B")
+	for _, name := range []string{"Alpha", "Bravo", "Charlie", "Delta"} {
+		b.do("travel.save", "", map[string]any{"name": name, "def": map[string]any{"kind": "axis", "angle": "90 deg"}}).must(t)
+	}
+	a.do("travel.move", "", map[string]any{"travel": "alpha", "before": ""}).must(t)
+	b.do("travel.move", "", map[string]any{"travel": "bravo", "before": ""}).must(t)
+	a.do("undo", "", map[string]any{"confirm": true}).must(t)
+	if _, _, l, _ := a.labels(); l != "The order changed" {
+		t.Fatalf("Redo: %q, want The order changed", l)
+	}
+}
+
+// Grouped moves (a drag of one list moving two places): the step says
+// what the two orders show, never only the first thing moved.
+func TestGroupedMovesAreSaidFromTheOrders(t *testing.T) {
+	t.Parallel()
+	r, _, a := d32(t)
+	for _, m := range []map[string]any{{"place": "yard", "before": "shed"}, {"place": "shed", "before": "yard"}} {
+		req := a.req("")
+		req.Group = "drag"
+		r.send("place.move", req, m).must(t)
+	}
+	if l, _, _, _ := a.labels(); l != "The order changed" {
+		t.Fatalf("Undo: %q, want The order changed (two places moved)", l)
 	}
 }

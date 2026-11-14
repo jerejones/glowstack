@@ -65,10 +65,10 @@ func (u *ui) stepLabel(step *undoStep, side labelSide) (label, full string) {
 	// gone from the site once the step is undone.
 	named := map[string]string{}
 	for _, it := range step.items {
-		if v := it.value; v != nil && strings.HasPrefix(v.key, "name/") {
+		if v := it.value; v != nil && (strings.HasPrefix(v.key, "name/") || strings.HasPrefix(v.key, "tname/")) {
 			for _, n := range []any{v.after, v.before} {
 				if n, ok := n.(string); ok && n != "" {
-					named[strings.TrimPrefix(v.key, "name/")] = n
+					named[v.key] = n // a group's or a travel's name, by its item's key
 					break
 				}
 			}
@@ -233,9 +233,27 @@ func (u *ui) lookPart(it undoItem, side labelSide) (saidPart, bool) {
 		// The setting as the screens pair it with its value: its label,
 		// then the value where the house has a word for it (valueText).
 		said := u.valueText(to, keys[0])
+		if !u.saysValue(to, keys[0]) {
+			// A setting's caption with no word for its value is not a
+			// phrase of its own ("Shifted along by"): the look changed
+			// (E-words review 1, S1).
+			return saidPart{label: name + " changed", full: name + " on " + where + " changed"}, true
+		}
 		return saidPart{label: name + " changed: " + said, full: name + " on " + where + " changed: " + said}, true
 	}
 	return saidPart{label: name + " changed", full: name + " on " + where + " changed"}, true
+}
+
+// saysValue reports whether valueText says a value for the setting key of
+// l, or a phrase complete without one: a word for its value, See-through,
+// or that the look no longer sets it.
+func (u *ui) saysValue(l stack.Layer, key string) bool {
+	name := strings.TrimPrefix(key, "settings/")
+	if last := name[strings.LastIndex(name, ".")+1:]; last == "blend" || last == "opacity" {
+		return true
+	}
+	v, ok := l.Params[name]
+	return !ok || u.settingWord(l, name, v) != ""
 }
 
 // layer is the look an item is about, as the step left it (or, taken off
@@ -299,7 +317,7 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 		was, now := travelNameAs(id, from), travelNameAs(id, to)
 		s = was + " renamed " + now
 	case "group":
-		name := cmpOr(named[id], u.placeNameAs(id, nil))
+		name := cmpOr(named["name/"+id], u.placeNameAs(id, nil))
 		switch {
 		case isNone(from):
 			s = "Group " + name + " made"
@@ -308,8 +326,10 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 		default:
 			s = "Group " + name + " changed"
 		}
+	case "also":
+		s = u.app.PlaceWord(id) + "'s other names changed"
 	case "order":
-		if moved := cmpOr(v.moved, movedIn(from, to)); moved != "" {
+		if moved := orderMoved(v.moved, from, to); moved != "" {
 			if id == "travel" {
 				s = travelName(cfg, moved) + " moved in the list"
 			} else {
@@ -319,14 +339,19 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 			s = "The order changed"
 		}
 	case "travel":
-		name := travelName(cfg, id)
+		name := cmpOr(named["tname/"+id], travelName(cfg, id))
 		f, _ := from.(travelDef)
 		t, _ := to.(travelDef)
 		switch {
 		case t.Gone && !f.Gone:
 			s = name + " deleted"
 		case f.Gone && !t.Gone:
-			s = name + " brought back"
+			// Only a travel's making goes from none to one: the undo of a
+			// deletion is no step, and the redo of an undone deletion
+			// deletes (E-words review 1, M2). A copy says what of.
+			s = name + " " + cmpOr(v.made, "made")
+		case t.Fields == nil && f.Fields != nil:
+			s = name + "'s original restored" // the config's own definition again
 		default:
 			s = name + " changed"
 		}
@@ -338,9 +363,31 @@ func (u *ui) valuePart(v *valueItem, side labelSide, named map[string]string) (s
 			s = name + " no longer marked as expected off"
 		}
 	default:
-		return saidPart{}, false
+		s = "The places changed" // a value with no words of its own yet: never "already as it was"
 	}
 	return saidPart{label: s, full: s}, true
+}
+
+// orderMoved is the one thing a change of an order moves, from the order
+// before to the order after: the command's own subject (moved) only when
+// it is what this transition moves, else what the two orders show, else
+// "" (E-words review 1, M1). An order the overlay did not list (none
+// before) cannot be checked, and keeps the command's subject.
+func orderMoved(moved string, from, to any) string {
+	f, _ := from.([]string)
+	t, _ := to.([]string)
+	if len(f) == 0 || len(t) == 0 {
+		return moved
+	}
+	if moved != "" && slices.Contains(f, moved) && slices.Contains(t, moved) && !slices.Equal(f, t) {
+		without := func(xs []string) []string {
+			return slices.DeleteFunc(slices.Clone(xs), func(x string) bool { return x == moved })
+		}
+		if slices.Equal(without(f), without(t)) {
+			return moved
+		}
+	}
+	return movedIn(from, to)
 }
 
 // isNone reports whether a value is unset: nil, or an empty list.
@@ -471,4 +518,15 @@ func (u *ui) timedPart(key string, from, to any) (saidPart, bool) {
 		verb = "changed"
 	}
 	return saidPart{label: fmt.Sprintf("Timed %s %s", look, verb), full: fmt.Sprintf("Timed %s on %s %s", look, u.app.PlaceWord(e.Place), verb)}, true
+}
+
+// keptMoved is the subject an order's inverse keeps: the command's, only
+// when the order the undo replaced is the one the command left, so the
+// inverse moves that same thing back; else none, and its label reads the
+// two orders (E-words review 1, M1).
+func keptMoved(v *valueItem, was any) string {
+	if sameValue(was, v.after) {
+		return v.moved
+	}
+	return ""
 }

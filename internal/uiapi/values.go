@@ -76,6 +76,9 @@ type valueItem struct {
 	// its label names ("Yard moved in the list"; E-words, rule 1), since
 	// an order the overlay did not list before has no before to compare.
 	moved string
+	// made, for a travel the command made, says how when not simply made
+	// ("copied from Front sweep"): what its label says of it.
+	made string
 }
 
 // movedIs records, for the order the command just changed, what it moved.
