@@ -3098,7 +3098,16 @@ Numbered by slice, so slices built side by side never collide.
   repeated time is its first reading, a skipped one the moment the clock
   jumps over it), and keeps it as `until`, which the sentence then shows
   (`uiapi.nextAt`; WP7 review 1, R1). A phone whose date or zone is wrong
-  cannot set a deadline of its own reckoning. The sheet's states are
+  cannot set a deadline of its own reckoning. The server also says the end
+  as the site's clock reads it (`WallEnd`: the reading, its words, today,
+  tomorrow or a date, the zone, and a skipped time said moved; on a
+  try-on's sentence and on the house's looks), and the phone formats
+  nothing in its own zone: the field holds the house's reading and sends
+  it back unchanged, and a phone in another zone says "house time"
+  (`app/wallEnd.ts`; review 2, M1). Time left ("9 min left", "ending now")
+  is counted on the server's clock: every pong carries the server's time,
+  and Tonight and Adjust count on it (`api/serverClock.ts`; review 2, N2).
+  The sheet's states are
   `timeSheet` (its sentence, the try-on lost, nothing tried on), every hook
   drawn before any of them (R2).
 - **P9b.3. A try-on's settings** (WP7 review 1, N1): More settings and a
@@ -3109,8 +3118,13 @@ Numbered by slice, so slices built side by side never collide.
   try-on's sentence, `look.change` for a look that is on), and nothing
   reaches the house until Put on. Each sentence of `mine.tryon` carries
   `values`, `pitch` and `see_through`, as a look on the house does. The
-  try-on's own picture is pinned under the cool line. Saving the sentence
-  over its look ("Save the changes to …") keeps the settings in the library.
+  try-on's look plays as a strip from the try-on's own frames under the
+  cool line (`TryStrip`, review 2, S2). Saving the sentence over its look
+  ("Save the changes to …") keeps the settings in the library. Save
+  follows Put on's rule (`putOnHeld`): not while a change to the try-on
+  is unanswered or Put on is, with the reason; and `looks.save` names the
+  try-on's version shown (`expect`), so one changed since is refused
+  `changed` and nothing is saved (review 2, M2).
 - **P9a.3. One Tab stop for a long list.** The wall of Looks is a grid
   list (React Aria's `GridList`, `layout="grid"`): one Tab stop, the arrow
   keys from look to look, Enter tries it on. Manage looks' rows are one
@@ -3121,7 +3135,9 @@ Numbered by slice, so slices built side by side never collide.
   phone's column on every route and under the card's first line; Eyes
   up, which covers the column, says it in its own night palette. The sweep and the end-to-end tests run Glowstack with no output,
   so every route is swept in practice mode, with and without reduced
-  motion (`ui/e2e/finished.test.mjs` checks the bar on every phone route).
+  motion. The shell draws the bar for every route in one place
+  (`phone/PhoneShell.tsx`); the WP7 case in `ui/e2e/tryon.test.mjs` reads
+  it once, on the try-on.
 - **P10a.2. Every topic from the first socket.** The client sends a
   `watch` for every topic (no frames) as it starts, so a screen that
   draws no house (the dashboard card, Manage looks opened by a link)
@@ -3132,6 +3148,10 @@ Numbered by slice, so slices built side by side never collide.
   menu into Take off and Open in Glowstack), Undo, Open, the Dimmers pill
   and the favorites, each ↗. No house and no three.js. Reconnecting, it
   says so on its own line; its strips and Undo are off and Open stays.
+  The WP7 case in `ui/e2e/tryon.test.mjs` reads it inside an iframe of a
+  page at another origin on the same machine (Chrome's local network
+  checks refuse a loopback frame in a page that is not): Take off from its
+  menu, Undo, and the lost link.
 - **P10b.2. This phone** (`/device`, `phone/ThisPhone.tsx`,
   `app/device.ts`, `app/deviceStore.ts`): owner tools (on for a new
   phone; `?tools=off` or `on` on any address is kept), this screen's name
@@ -3141,9 +3161,13 @@ Numbered by slice, so slices built side by side never collide.
   edit). It is reached from the round button at the right of Tonight's
   header. The Workshop's tab arrives with W1, which shows it only with
   owner tools on.
-- **P10b.3. The ten jobs, by role and name** (`ui/e2e/jobs.test.mjs`):
-  E1 to E10 on a phone against the fakes, from a lit house and from a
-  dark one, each step found as a screen reader finds it.
+- **P10b.3. The ten jobs, by role and name.** Each job's chain is held
+  by its package's kept case in `ui/e2e/tryon.test.mjs`: E1 and E10 in
+  C1's, E3, E7 and E9 in WP4's, E6 in WP6's, and E2 from a dark house
+  (quick White on a place, its ten minutes, its Not showing line and the
+  raise it leads to) in WP7's. Each step is found by role and name, as a
+  screen reader finds it. E5 and E8 from a dark house are not run as one
+  chain any more.
 - **E1.1. `journal.By` is passed, never defaulted.** Every stack, brightness
   and library mutation takes one as its first argument, so a new path
   can't forget to say who it is. The native API records `api`, or `cli`
