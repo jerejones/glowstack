@@ -160,6 +160,11 @@
   flex-direction: column;
 }
 
+/* On the start screen the locator takes the room the rest leaves, so no band is left empty above the Start (WS61). */
+.screen[data-calibrate='idle'] .locator {
+  max-height: none;
+}
+
 .locator > section {
   /* The picture is drawn to the box the locator has (it fills it: review 1, S1), however far it gave way. */
   position: absolute;
@@ -387,6 +392,8 @@
 .padBig {
   background: var(--s3);
   min-height: 84px;
+  /* The numerals on one line in both, whatever their captions wrap to (WS63). */
+  justify-content: flex-start;
 }
 
 .padTen {
@@ -410,9 +417,17 @@
   transform: scale(var(--press-scale));
 }
 
+/* At its stop a pad button is clearly lower in contrast than a live one: no fill, a dashed edge, the disabled text
+   color for its numeral, arrow and words; the reason is under the pad (WS64). Calibrate's own, not the kit's. */
 .pad[data-disabled] {
-  background: var(--dis-fill);
-  border-color: var(--dis-edge);
+  background: transparent;
+  border: 1px dashed var(--dis-edge);
+  color: var(--dis-text);
+}
+
+.pad[data-disabled] .padUnit,
+.pad[data-disabled] .padWords {
+  color: var(--dis-text);
 }
 
 .padTop {
@@ -575,6 +590,12 @@
   text-align: left;
   border-radius: var(--radius-20);
   padding-block: var(--space-12);
+}
+
+.answerMark {
+  flex: none;
+  align-self: flex-start;
+  margin-top: var(--space-2);
 }
 
 .answerWords {

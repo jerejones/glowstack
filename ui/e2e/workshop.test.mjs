@@ -1114,7 +1114,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await goto(phone.page, `${gs.url}/v2/workshop/calibrate/strips?strip=${encodeURIComponent(s3.run)}`);
           await within(phone.page, 'the strip\'s corners in progress by strip', phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().waitFor());
           await phone.page.getByRole('button', { name: new RegExp(`^Corner ${est[0].number}\\b`) }).first().click();
-          const start2 = phone.page.locator('[data-start]');
+          const start2 = phone.page.getByRole('button', { name: /lights the real house$/ });
           await within(phone.page, 'the start screen on the strip\'s first corner', start2.filter({ hasText: `corner ${est[0].number}` }).waitFor());
           await start2.click();
           await within(phone.page, 'the first corner lit', phone.page.locator('[data-calibrate="corner"]').waitFor());
@@ -1124,12 +1124,12 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await within(phone.page, 'still on a corner, not the list', phone.page.locator('[data-calibrate="corner"]').waitFor());
           assert.equal(await phone.page.locator('[data-calibrate="strips"]').count(), 0, 'the list is not back after an estimated corner');
           await within(phone.page, 'the header saying the strip goes on', phone.page.getByText(/then this strip’s next/).first().waitFor());
-          await within(phone.page, 'the list one press away', phone.page.locator('[data-to-list]').waitFor());
+          await within(phone.page, 'the list one press away', phone.page.getByRole('button', { name: 'Back to the list' }).waitFor());
           await onCorner.click();
           await until(phone.page, 'the third corner next', async () => (await cal()).target?.node === est[2].node);
           // While lit, the header's X says Stop in a word (WS13); stopping is one press from progress by strip (WS12).
           assert.match(await phone.page.locator('[data-x="stop"]').innerText(), /Stop/);
-          await phone.page.locator('[data-to-list]').click();
+          await phone.page.getByRole('button', { name: 'Back to the list' }).click();
           await within(phone.page, 'progress by strip, lit', phone.page.locator('[data-calibrate="strips"] [data-lit-stop]').waitFor());
           await phone.page.locator('[data-lit-stop]').getByRole('button', { name: /^Stop calibrating/ }).click();
           await until(phone.page, 'stopped from progress by strip', async () => !(await cal()).lighting);
@@ -1140,7 +1140,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
           await goto(phone.page, `${gs.url}/v2/workshop/calibrate?strip=${encodeURIComponent(s3.run)}`);
           const idleRead = async (where) => {
             await within(phone.page, `the idle line says it stopped (${where})`, phone.page.locator('[data-idle-line]', { hasText: /^Stopped\. Nothing is lit\. 2 steps saved while it was lit/ }).waitFor());
-            await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.locator('[data-start]').filter({ hasText: `corner ${est[2].number} ` }).waitFor());
+            await within(phone.page, `the Start names the strip's third corner (${where})`, phone.page.getByRole('button', { name: /lights the real house$/ }).filter({ hasText: `corner ${est[2].number} ` }).waitFor());
             const measured = (await cal()).strips.find((p) => p.run === s3.run).corners.filter((c) => c.source === 'measured').length;
             await until(phone.page, `a tick for each corner measured (${where})`, async () => (await phone.page.locator('[data-locator] [data-tick]').count()) === measured);
           };

@@ -155,7 +155,8 @@ function StartScreen({ s, site, practice, query, now }: { s: Session; site: Site
         )}
         {aim.target ? (
           <>
-            <p className={cx(text.b, styles.says)}>{aim.what ? `It starts at ${inSentence(aim.what)}.` : ''}</p>
+            {/* The line names the point only when the button does not (WS40): the walk's plain Start, or a gap's. */}
+            <p className={cx(text.b, styles.says)}>{aim.what && (aim.label === SAY.start || aim.label === SAY.startGap) ? `It starts at ${inSentence(aim.what)}.` : ''}</p>
             <Subject kind="cal" id={pointKey(aim.target, aim.from)}>
               <StartButton label={aim.label} cannot={aim.cannot} practice={practice} shell="phone" from={aim.from} rev={s.rev} />
             </Subject>
@@ -225,7 +226,7 @@ function PointScreen({ s, site, practice, now }: { s: Session; site: Site | null
                   <Problems s={s} shell="phone" onCantSee={() => navigate('workshop/calibrate/problem')} />
                   {/* Along a strip from progress by strip, its list is one press away (FX3b, WS5). */}
                   {s.origin === 'strip' && s.target?.run && (
-                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)} data-to-list>
+                    <Button tone="quiet" size="lg" block className={cx(styles.big)} icon="left" onPress={() => navigate(`workshop/calibrate/strips?strip=${encodeURIComponent(s.target!.run!)}`)}>
                       Back to the list
                     </Button>
                   )}
