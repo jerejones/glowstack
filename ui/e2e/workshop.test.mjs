@@ -1693,6 +1693,21 @@ describe('the Workshop', { concurrency: 1 }, () => {
         const a = document.activeElement;
         return { label: a?.getAttribute('aria-label') ?? null, row: a?.closest('[data-row]')?.getAttribute('data-row') ?? null, editor: a?.closest('[data-group-editor]')?.getAttribute('data-group-editor') ?? null, tag: a?.tagName ?? null, value: a instanceof HTMLInputElement ? a.value : null, caret: a instanceof HTMLInputElement ? [a.selectionStart, a.selectionEnd] : null };
       });
+      // Every focusin from here on (review 2, R2-S1): focus lands only on the control it was on, once for each remount
+      // that took it (another screen's write may remount the lists twice: on its notice, and on the tree read again),
+      // and never passes by another row's on the way.
+      await within(page, 'the focus path recorded', page.evaluate(() => {
+        window.__focusPath = [];
+        document.addEventListener('focusin', (e) => {
+          const t = e.target instanceof Element ? e.target : null;
+          window.__focusPath.push({ label: t?.getAttribute('aria-label') ?? null, row: t?.closest('[data-row]')?.getAttribute('data-row') ?? null, editor: t?.closest('[data-group-editor]')?.getAttribute('data-group-editor') ?? null, tag: t?.tagName ?? null });
+        }, true);
+      }));
+      const path = () => page.evaluate(() => window.__focusPath.splice(0));
+      const onlyOn = (got, want, what) => {
+        assert.ok(got.length >= 1, `${what}: focus given back`);
+        assert.deepEqual(got.filter((g) => JSON.stringify(g) !== JSON.stringify(want)), [], `${what}: by no other control`);
+      };
       const after = async (what, fn) => {
         const epoch = Number(await tree.getAttribute('data-epoch'));
         await fn();
@@ -1707,15 +1722,19 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const button = `What to do with ${await page.locator(`[data-move-row="zones"][data-place="${zones[2]}"] [aria-label^="What to do with "]`).first().getAttribute('aria-label').then((l) => l.slice('What to do with '.length))}`;
       await page.getByRole('button', { name: button, exact: true }).first().focus();
       const zoneRow = (await focused()).row;
+      await path();
       await move('a zone moved elsewhere', { place: zones[1], before: zones[0] });
       assert.deepEqual(await focused().then(({ label, row }) => ({ label, row })), { label: button, row: zoneRow }, 'the same button of the same row');
+      onlyOn((await path()).map(({ label, row }) => ({ label, row })), { label: button, row: zoneRow }, 'a zone moved elsewhere');
 
       // A group row's menu button, across the groups reordered elsewhere (their own list remounted too).
       const gButton = (await page.locator(`[data-move-list] > [data-move-row="groups"][data-place="${groups[1]}"] [aria-label^="What to do with "]`).first().getAttribute('aria-label'));
       await page.locator(`[data-move-list] > [data-move-row="groups"][data-place="${groups[1]}"]`).getByRole('button', { name: gButton, exact: true }).first().focus();
       const groupRow = (await focused()).row;
+      await path();
       await move('the groups reordered elsewhere', { place: groups[1], before: groups[0] });
       assert.deepEqual(await focused().then(({ label, row }) => ({ label, row })), { label: gButton, row: groupRow }, 'the same button of the same group row');
+      onlyOn((await path()).map(({ label, row }) => ({ label, row })), { label: gButton, row: groupRow }, 'the groups reordered elsewhere');
 
       // The group editor's Name field, being typed in, its caret inside the name.
       const site = await within(page, 'the site document', page.evaluate(() => fetch(new URL('site', new URL(document.querySelector('meta[name="glowstack-api"]')?.getAttribute('content') || '../api/ui/v1/', document.baseURI))).then((r) => r.json())));
@@ -1728,14 +1747,18 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the group editor', name.waitFor());
       await name.fill('Way in, typed');
       await name.evaluate((e) => e.setSelectionRange(3, 3));
+      await path();
       await move('a zone moved back elsewhere', { place: zones[0], before: zones[1] });
+      onlyOn((await path()).map(({ editor, tag }) => ({ editor, tag })), { editor: group.id, tag: 'INPUT' }, 'the Name field');
       assert.deepEqual(await focused().then(({ editor, tag, value, caret }) => ({ editor, tag, value, caret })), { editor: group.id, tag: 'INPUT', value: 'Way in, typed', caret: [3, 3] }, 'the Name field keeps the keyboard, its text and its caret');
       await editor.getByRole('button', { name: 'Cancel' }).click();
 
       // Focus outside the tree: never taken.
       const outside = page.getByRole('link', { name: 'Schedule' }).first();
       await outside.focus();
+      await path();
       await move('the groups put back elsewhere', { place: groups[0], before: groups[1] });
+      assert.deepEqual(await path(), [], 'nothing in the tree took focus');
       assert.equal(await outside.evaluate((e) => e === document.activeElement), true, 'focus outside the tree stays there');
 
       // Put back.
