@@ -42,6 +42,7 @@ import type { Outcome, Pressed } from '../api/commands.ts';
 import { createSender, type Sender, type Values } from '../api/sender.ts';
 import type { Rehearse, ShowActAdd, ShowCueAdd, ShowCueChange, ShowSet } from '../api/types.gen.ts';
 import { ending, lockedFor } from '../app/lock.ts';
+import { abandonEverywhere } from '../kit/press.ts';
 import { failure } from '../app/useLive.ts';
 import { guarded } from '../studio/tryEdit.ts';
 
@@ -107,12 +108,14 @@ export function closeShow(draft: string): Promise<Outcome> {
 /** addCue is a look dropped on a row (or chosen in Looks): a new cue in the draft. */
 export function addCue(args: ShowCueAdd): Promise<Outcome> {
   if (locked()) return NOTHING;
+  abandonEverywhere(); // a change of the timeline's members ends every press first (decision 31)
   return act('show.cue.add', args).outcome.then(heard);
 }
 
 /** removeCue is Delete on a cue, or the panel's "Take it out of the show". */
 export function removeCue(draft: string, cue: string): Promise<Outcome> {
   if (locked()) return NOTHING;
+  abandonEverywhere();
   return act('show.cue.remove', { draft, cue }).outcome.then(heard);
 }
 
@@ -125,6 +128,7 @@ export function changeCue(args: ShowCueChange): Promise<Outcome> {
 /** addAct is "+ Act": a new act at the playhead. */
 export function addAct(args: ShowActAdd): Promise<Outcome> {
   if (locked()) return NOTHING;
+  abandonEverywhere();
   return act('show.act.add', args).outcome.then(heard);
 }
 
@@ -137,6 +141,7 @@ export function changeAct(draft: string, actKey: string, change: { name?: string
 /** removeAct is the act panel's "Take the act out". */
 export function removeAct(draft: string, actKey: string): Promise<Outcome> {
   if (locked()) return NOTHING;
+  abandonEverywhere();
   return act('show.act.remove', { draft, act: actKey }).outcome.then(heard);
 }
 
@@ -149,6 +154,7 @@ export function setShow(args: ShowSet): Promise<Outcome> {
 /** undoShow is the editor's Undo: the draft's newest change taken back, naming the version shown. */
 export function undoShow(expect: string): Promise<Outcome> {
   if (locked()) return NOTHING;
+  abandonEverywhere(); // an undo can put back or take out cues and acts
   return act('show.undo', { expect }).outcome.then(heard);
 }
 

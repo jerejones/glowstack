@@ -30,13 +30,13 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ShowDraft, ShowDraftAct, ShowDraftCue } from '../api/types.gen.ts';
 import type { Sender } from '../api/sender.ts';
 import { Guarded, useGated } from '../kit/control.tsx';
-import { useSetting, type HeldSetting, type Phase } from '../kit/useSetting.ts';
+import { useSetting, type HeldSetting, type Phase, type Setting } from '../kit/useSetting.ts';
 import { LOOK_DRAG } from '../studio/LooksPanel.tsx';
 import { parseColor, cssColor } from '../styles/color.ts';
 import { vars } from '../styles/vars.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActEdge, type ActTimes, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
+import { actAdapter, actTimes, cueAdapter, cueTimes, momentAt, nudge, scrubAdapter, type ActCtx, type ActEdge, type ActTimes, type CueCtx, type CueEdge, type CueTimes, type ScrubCtx } from './drags.ts';
 import { actSender, cueSender, scrubSender } from './send.ts';
 import { clockText, layout, type Layout, type RowDef, type SitePart } from './timeline.ts';
 import { SHOW_WORDS as W } from './words.ts';
@@ -117,22 +117,19 @@ interface CueProps {
   span: number;
   chosen: boolean;
   reason: string | null;
-  sender: Sender;
   register: (key: string, n: ((el: Element, dt: number) => void) | null) => void;
   onChoose: (key: string) => void;
   onOpen: (cue: ShowDraftCue) => void;
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, box, draft, pps, span, chosen, reason, sender, register, onChoose, onOpen }: CueProps) {
+function CueBlock({ cue, box, draft, pps, span, chosen, reason, register, onChoose, onOpen }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out]);
-  const setting = useSetting<CueTimes>(server, {
-    release: true,
-    identity: `${draft}/${cue.key}`,
-    inert: isDisabled,
-    send: (v, phase: Phase) => sender.set({ ...v }, phase),
-  });
+  // One subject for this instance's life (decision 31): this cue of this draft. Its own sender, made once and left when
+  // it goes (keyed by both, so another cue or another draft is another instance).
+  const sender = useOwnSender(() => cueSender(draft, cue.key));
+  const setting = useSetting<CueTimes>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const t = setting.value;
   const end = endOf(t, cue.end > cue.at ? cue.end : span);
   // While a drag holds times of its own the cue is drawn at them, in its lane.
@@ -196,24 +193,7 @@ function CueBlock({ cue, box, draft, pps, span, chosen, reason, sender, register
                 ['fadeOut', W.fadeOutOf(cue.name), t.fade_out, styles.hFadeOut],
               ] as const
             ).map(([edge, label, value, cls]) => (
-              <span
-                key={edge}
-                role="slider"
-                tabIndex={0}
-                className={cx(styles.handle, cls)}
-                data-show-part="handle"
-                data-cue={cue.key}
-                data-edge={edge}
-                aria-label={label}
-                aria-valuemin={0}
-                aria-valuemax={span}
-                aria-valuenow={Math.round(value * 10) / 10}
-                aria-valuetext={clockText(value, true)}
-                onPointerDown={(e) => {
-                  choose();
-                  claim(e, { adapter: cueAdapter, ctx: ctx(edge), settings: [setting] });
-                }}
-              />
+              <Handle key={edge} part={{ 'data-cue': cue.key }} edge={edge} label={label} value={value} span={span} className={cls} reason={reason} onDown={choose} ctx={() => ({ kind: 'cue', ctx: ctx(edge) })} setting={setting} />
             ))}
           </>
         )}
@@ -231,16 +211,17 @@ interface ActProps {
   span: number;
   chosen: boolean;
   reason: string | null;
-  sender: Sender;
   register: (key: string, n: ((el: Element, dt: number) => void) | null) => void;
   onChoose: (key: string) => void;
 }
 
 /** An act, along the top: its name, and, chosen, its two ends to drag. */
-function ActBlock({ act, box, draft, pps, span, chosen, reason, sender, register, onChoose }: ActProps) {
+function ActBlock({ act, box, draft, pps, span, chosen, reason, register, onChoose }: ActProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo<ActTimes>(() => ({ at: act.at, for: act.for }), [act.at, act.for]);
-  const setting = useSetting<ActTimes>(server, { release: true, identity: `${draft}/${act.key}`, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
+  // One subject for this instance's life: this act of this draft (decision 31).
+  const sender = useOwnSender(() => actSender(draft, act.key));
+  const setting = useSetting<ActTimes>(server, { release: true, inert: isDisabled, send: (v, phase: Phase) => sender.set({ ...v }, phase) });
   const end = act.end > act.at ? act.end : span;
   const t = setting.value;
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
@@ -278,23 +259,17 @@ function ActBlock({ act, box, draft, pps, span, chosen, reason, sender, register
         {chosen && !isDisabled && (
           <>
             {(['start', 'end'] as const).map((edge) => (
-              <span
+              <Handle
                 key={edge}
-                role="slider"
-                tabIndex={0}
-                className={cx(styles.handle, edge === 'start' ? styles.hStart : styles.hEnd)}
-                data-show-part="handle"
-                data-act={act.key}
-                data-edge={edge}
-                aria-label={edge === 'start' ? W.start(act.name) : W.end(act.name)}
-                aria-valuemin={0}
-                aria-valuemax={span}
-                aria-valuenow={Math.round((edge === 'start' ? t.at : tEnd) * 10) / 10}
-                aria-valuetext={clockText(edge === 'start' ? t.at : tEnd, true)}
-                onPointerDown={(e) => {
-                  choose();
-                  claim(e, { adapter: actAdapter, ctx: ctx(edge), settings: [setting] });
-                }}
+                part={{ 'data-act': act.key }}
+                edge={edge}
+                label={edge === 'start' ? W.start(act.name) : W.end(act.name)}
+                value={edge === 'start' ? t.at : tEnd}
+                span={span}
+                className={edge === 'start' ? styles.hStart : styles.hEnd}
+                reason={reason}
+                onDown={choose}
+                ctx={() => ({ kind: 'act', ctx: ctx(edge) })} setting={setting}
               />
             ))}
           </>
@@ -376,27 +351,9 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
     [rows, site, draft, pps, measure],
   );
 
-  // One sender per cue and per act, for this draft: the draft replaced, they go (what of a drag was not sent is retired).
-  const senders = useRef(new Map<string, Sender>());
   const life = draft.draft;
-  useEffect(() => {
-    const all = senders.current;
-    return () => {
-      for (const s of all.values()) s.leave();
-      all.clear();
-    };
-  }, [life]);
-  const senderFor = (kind: 'cue' | 'act', key: string): Sender => {
-    const k = `${life}/${kind}/${key}`;
-    let s = senders.current.get(k);
-    if (!s) {
-      s = kind === 'cue' ? cueSender(life, key) : actSender(life, key);
-      senders.current.set(k, s);
-    }
-    return s;
-  };
-  const scrub = useMemo(() => scrubSender(life), [life]);
-  useEffect(() => () => scrub.leave(), [scrub]);
+  // The editor is keyed by its draft (ShowEditor's Editing), so this is one draft's for its whole life.
+  const scrub = useOwnSender(() => scrubSender(life));
 
   // The keys' steps: each cue and act registers how it moves.
   const nudgers = useRef(new Map<string, (el: Element, dt: number) => void>());
@@ -407,7 +364,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
 
   // The playhead: its scrub (a press on the ruler or on the playhead: Ruler and Playhead) and its keys.
   const origin = () => (lanes.current?.getBoundingClientRect().left ?? 0);
-  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { identity: life, inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
+  const scrubSetting: HeldSetting<{ at: number }> = useSetting<{ at: number }>({ at: 0 }, { inert: reason !== null, send: (v, phase) => scrub.set({ ...v }, phase) });
   const scrubCtx = { origin, pps, span };
   keysRef.current = {
     nudge(el, dt) {
@@ -477,7 +434,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               <div className={styles.acts} onClick={unchoose}>
                 {lay.acts.map((b) => {
                   const a = actOf.get(b.key);
-                  return a ? <Act key={b.key} act={a} box={b} draft={life} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} sender={senderFor('act', b.key)} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} /> : null;
+                  return a ? <Act key={`${life}/${b.key}`} act={a} box={b} draft={life} pps={pps} span={lay.span} chosen={chosen?.kind === 'act' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'act', key: k })} /> : null;
                 })}
               </div>
               <Ruler ticks={lay.ticks} reason={reason} setting={scrubSetting} ctx={scrubCtx} focus={() => line.current?.focus()} />
@@ -497,7 +454,7 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
               ))}
               {lay.cues.map((b) => {
                 const c = cueOf.get(b.key);
-                return c ? <Cue key={b.key} cue={c} box={b} draft={life} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} sender={senderFor('cue', b.key)} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} /> : null;
+                return c ? <Cue key={`${life}/${b.key}`} cue={c} box={b} draft={life} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} /> : null;
               })}
               {draft.cues.length === 0 && empty && <div className={styles.empty}>{empty}</div>}
             </div>
@@ -510,6 +467,60 @@ export function Timeline({ draft, site, rows, zoom, onRoom, chosen, onChoose, ro
         {chosen?.kind === 'cue' && cueOf.get(chosen.key) ? `${clockText(cueOf.get(chosen.key)!.at, true)} to ${clockText(cueOf.get(chosen.key)!.end, true)}` : ''}
       </span>
     </div>
+  );
+}
+
+/** useOwnSender is this instance's sender, made once for its one subject, and left when the instance goes (at layout cleanup). */
+function useOwnSender(make: () => Sender): Sender {
+  const ref = useRef<Sender | null>(null);
+  ref.current ??= make();
+  const s = ref.current;
+  useLayoutEffect(() => () => s.leave(), [s]);
+  return s;
+}
+
+/**
+ * A handle of the chosen cue or act: a control of its own, so when it goes (another cue chosen, the cue taken out)
+ * its press ends with it (useGated's unmount), whatever the pointer is doing. It feeds its cue's or act's setting.
+ */
+function Handle({ part, edge, label, value, span, className, reason, onDown, ctx, setting }: {
+  part: Record<string, string>;
+  edge: string;
+  label: string;
+  value: number;
+  span: number;
+  className: string | undefined;
+  reason: string | null;
+  onDown: () => void;
+  /** The drag's context, read at the press: a cue's (cueAdapter) or an act's (actAdapter). */
+  ctx: () => { kind: 'cue'; ctx: CueCtx } | { kind: 'act'; ctx: ActCtx };
+  /** The cue's or act's setting, which the drag feeds. */
+  setting: Setting<CueTimes> | Setting<ActTimes>;
+}) {
+  const { claim, guard, report } = useGated({ disabled: reason });
+  const down = report(onDown);
+  return (
+    <Guarded guard={guard}>
+      <span
+        role="slider"
+        tabIndex={0}
+        className={cx(styles.handle, className)}
+        data-show-part="handle"
+        {...part}
+        data-edge={edge}
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={span}
+        aria-valuenow={Math.round(value * 10) / 10}
+        aria-valuetext={clockText(value, true)}
+        onPointerDown={(e) => {
+          down();
+          const c = ctx();
+          if (c.kind === 'cue') claim(e, { adapter: cueAdapter, ctx: c.ctx, settings: [setting] });
+          else claim(e, { adapter: actAdapter, ctx: c.ctx, settings: [setting] });
+        }}
+      />
+    </Guarded>
   );
 }
 

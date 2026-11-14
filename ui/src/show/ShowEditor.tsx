@@ -407,9 +407,9 @@ function Editing({ draft, around, title, reason, live }: { draft: Draft; around:
           ) : (
             <div className={styles.settings}>
               {chosenCue && site ? (
-                <CuePanel draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
+                <CuePanel key={`${draft.draft}/${chosenCue.key}`} draft={draft} cue={chosenCue} site={site} reason={reason} act={cueAct} onOpen={open} onRemoved={() => setChosen(null)} />
               ) : chosenAct ? (
-                <ActPanel draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
+                <ActPanel key={`${draft.draft}/${chosenAct.key}`} draft={draft} act={chosenAct} reason={reason} onRemoved={() => setChosen(null)} />
               ) : (
                 <ShowPanel draft={draft} reason={reason} />
               )}
