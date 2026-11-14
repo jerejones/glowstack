@@ -117,17 +117,18 @@ export function useRangeInput({ min, max, step, claim, touched, report, setting 
     },
     onBlur: adjust.root.onBlur,
     onKeyDownCapture: adjust.root.onKeyDownCapture,
-    onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      adjust.drag(); // a drag begins on it: it keeps its own group, and the keys after it are a new adjustment
-      return claim(e, {
+    onPointerDown: (e: PointerEvent<HTMLElement>) =>
+      claim(e, {
         adapter: rangeAdapter,
         ctx: { at },
         settings: setting ? [setting] : [],
         focus: () => inputRef.current?.focus({ preventScroll: true }),
         view: (v) => setDragging((v as RangeView).dragging),
         ended: () => setDragging(false),
-      });
-    },
+        // A drag or a tap that changes it ends its adjustment (it keeps its own group, and the keys after it are a new
+        // one), told just before its first value; a touch the browser took for its scroll, or a refused claim, is not.
+        gives: adjust.drag,
+      }),
   };
   /** The input's change: a key's step (the input takes no pointer of its own), a completed change in its adjustment. */
   const onInput = report('complete', (v: number) => setting?.complete(v, adjust.step()));

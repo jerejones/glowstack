@@ -78,6 +78,8 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
     settings: setting ? [setting] : [],
     view: (v) => setDragging(v === 'dragging'),
     ended: () => setDragging(false),
+    // A turn or a tap that changes it ends its adjustment, told just before its first value (press.ts, gives).
+    gives: () => adjust.drag(),
     act: (a, p) => {
       const v = at(p);
       if (a === 'start') return { effects: [{ do: 'view', view: 'dragging' }, { do: 'give', value: v, end: false }] };
@@ -131,7 +133,6 @@ export function Dial({ label, value, setting, zero, demo, ...gate }: DialProps) 
             style={vars({ '--x': Math.sin(rad), '--y': -Math.cos(rad), '--deg': `${deg}deg` })}
             onPointerDown={(e) => {
               if ((e.target as Element).closest('button')) return; // the number types it
-              adjust.drag();
               drag.onPointerDown(e);
             }}
           >
