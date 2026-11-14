@@ -3199,7 +3199,11 @@ Numbered by slice, so slices built side by side never collide.
   says what is so (decision 20; review 1, M3): where the look stays, the
   first look under it on the house there, and apart, what waits on this
   screen there; never what will show, which a dimmer or a look above can
-  make dark (`onHere`). A change of a look's
+  make dark (`onHere`). Both come from the facts (`aroundOf`): the house
+  sentence from the house topic's looks, in their order, on their house
+  places; the waiting one from this screen's try-on, a change to a house
+  look named as "a change to …". Never from the stack's cells, which draw
+  an edit waiting in its house row (review 2, M1). A change of a look's
   place set is made a place at a time and checked against the lights it
   must give; a change the set cannot say exactly is none, and nothing is
   offered. The handles are a press adapter (`studio/barEnd.ts`, decision
@@ -3263,12 +3267,23 @@ Numbered by slice, so slices built side by side never collide.
   `studio/lightCard.ts`): `/light/{pixel}` is the studio's, in its
   right-hand panel over the settings, as the light path is; a press and
   hold on a light of the house opens it (a click still chooses the strip's
-  place). It says what is known of the light (`GET /lights/{pixel}`) and
+  place). A tap and a hold on the picture, on both shells, are a press of
+  the kit's one owner (`house/tapHold.ts`'s adapter, claimed by
+  `app/HouseCanvas.tsx`), the hold's timer the press's own, so a release,
+  a cancel, the window's blur, Escape or the stage going away leaves
+  nothing to fire; `house.ts` keeps only the orbit and the hover, and
+  `tools/pointers.ts` refuses a timer in a view's pointer listener
+  (review 2, M2). It says what is known of the light (`GET /lights/{pixel}`) and
   what is on it by membership: the looks on the house whose place holds
   it, top first, apart from the looks waiting on this screen, and its
   dimmers' levels; never what it shows (decision 20). Why is it dark?
   opens the light path for its strip; Choose chooses its place. Its words
-  are the desk's own (review 1, S1). The row's brightness strip steps a
+  are the desk's own (review 1, S1). Only the server's 404 says there is
+  no such light; another failure says it couldn't be read, with Read it
+  again; a read is shown only on the site's generation it was asked for
+  (`lightFor`; review 2, S2 and S3). Take off here that lets go of a
+  change waiting on that place only says so on the row's line, from the
+  reply's `dropped` (review 2, S1). The row's brightness strip steps a
   tenth with Shift and an arrow (`kit/range.ts`'s `shiftStep`, a completed
   step like the input's own; the key table's `ShiftArrow` column is the
   control's everywhere; review 1, S2).
