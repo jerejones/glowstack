@@ -2118,7 +2118,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Before a change here, Eyes up offers no Undo (FX1, D5): a bare "Undo" there took the look off the house.
       assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0, 'no Undo on Eyes up before a change there');
       assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
-      assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/\d+/)[0]} s`, 'Eyes up says the speed Adjust says');
+      assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/every (\d+)/)[1]} s`, 'Eyes up says the speed Adjust says');
       assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
       // Its light path, with the server's own answer but for the controllers step, marked not checked as it is
       // before any controller is heard from (FX1, D4; practice mode never is): that step draws its own mark and
