@@ -498,7 +498,9 @@ func TestD32TheCap(t *testing.T) {
 // state message's topics, raw, by name, and a writer of messages.
 func rawSocket(t *testing.T, r *rig, session string) (func() map[string]json.RawMessage, func(any)) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Its reads and writes end with the test, never at a duration (E-redo
+	// review 2, M2b).
+	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	ws, _, err := websocket.Dial(ctx, strings.Replace(r.url, "http", "ws", 1)+APIPath+"ws?session="+session, nil)
 	if err != nil {
@@ -884,7 +886,7 @@ func TestD32ACommitNeverWaitsOnARehearsalsReader(t *testing.T) {
 	u.hooks.building.Store(nil)
 	done := make(chan answer, 1)
 	go func() { done <- sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 3.0})) }()
-	sc.c.until(5*time.Second, "the commit, with a reader building", func() bool {
+	sc.c.until("the commit, with a reader building", func() bool {
 		select {
 		case a := <-done:
 			done <- a

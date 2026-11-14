@@ -21,7 +21,7 @@ func (sc *screen) watchMine(show string) {
 	if err := sc.c.send(WatchMessage{Type: "watch", Topics: watchable, Frames: &FrameWatch{FPS: 20, Show: show, Areas: []string{"porch"}}}); err != nil {
 		sc.r.t.Fatal(err)
 	}
-	sc.c.until(5*time.Second, "watching", func() bool { return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == show })
+	sc.c.until("watching", func() bool { return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == show })
 }
 
 // mineAt waits for the screen to have been sent v or later (the pending
@@ -29,7 +29,7 @@ func (sc *screen) watchMine(show string) {
 func (sc *screen) mineAt(v uint64, what string, ok func(*Mine) bool) *Mine {
 	sc.r.t.Helper()
 	var m *Mine
-	sc.c.until(5*time.Second, what, func() bool {
+	sc.c.until(what, func() bool {
 		m, _ = last(sc.c, mine)
 		return m != nil && sc.c.v() >= v && ok(m)
 	})
@@ -296,7 +296,7 @@ func TestEightTryOnsAreDrawn(t *testing.T) {
 	ninth.c.frameFrom(n, "the ninth's own frame", func(flags byte, _ []byte) bool { return flags&frames.FlagOwn != 0 })
 	// A screen that stops watching its own frames gives its place up.
 	scs[1].watchMine("house")
-	scs[1].c.until(5*time.Second, "a place given up", func() bool { return r.uiOf().tries.drawn() == maxTryFeeds-1 })
+	scs[1].c.until("a place given up", func() bool { return r.uiOf().tries.drawn() == maxTryFeeds-1 })
 }
 
 // A try-on survives changes underneath it: a change to a look on the

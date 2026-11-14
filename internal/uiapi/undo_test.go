@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
 	"github.com/jerejones/glowstack/internal/journal"
@@ -340,11 +339,7 @@ func TestEveryCommandSendsOnlyFrames(t *testing.T) {
 		default:
 		}
 	})
-	select {
-	case <-settled:
-	case <-time.After(10 * time.Second):
-		t.Fatal("what the undos took off never finished fading out")
-	}
+	<-settled // what the undos took off has faded out: the test's own timeout is the only deadline (E-redo review 2, M2b)
 	// The try-on's and the library's commands too.
 	try := sc.do("tryon.start", "", map[string]any{"look": "warm-white", "place": map[string]any{"targets": []string{"porch"}, "except": []string{}}}).must(t)
 	sc.do("tryon.change", "", map[string]any{"item": try.Item, "settings": map[string]any{"brightness": 0.5}}).must(t)
