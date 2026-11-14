@@ -257,6 +257,7 @@ test('lint: every touch-action a stylesheet declares is one of four, and a range
     'src/kit/Bands.module.css .strip: pan-y',
     'src/kit/BrightnessStrip.module.css .grip: pan-y',
     'src/kit/Dial.module.css .dial: pan-y',
+    'src/kit/KitPage.module.css .handleBox > span, .handleBox > svg: auto', // /kit's pictures of a travel handle's states (W6b): pictures, not grips, so the page's own touch
     'src/kit/Slider.module.css .grip: pan-y',
     'src/kit/Wheel.module.css .disc: pan-y',
     'src/phone/EyesUp.module.css .surface: none', // Eyes up: the whole window is the dimmer, a drag either way, never a scroll (WP6)
