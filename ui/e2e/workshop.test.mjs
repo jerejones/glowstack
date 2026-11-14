@@ -129,6 +129,17 @@ describe('the Workshop', { concurrency: 1 }, () => {
         return out;
       });
       assert.deepEqual(small, []);
+      // Review 1, M2: a tile's page at a desk is that tile's, with its row open: Power on a controller opens its outputs,
+      // Strips on "Not wired yet" its strips.
+      await goto(page, `${gs.url}/v2/workshop/health/power?row=porch`);
+      const power = page.locator('[data-detail="power"] [data-row="porch"][data-open]');
+      await power.waitFor();
+      assert.match(await power.innerText(), /Output 1\n[\d.]+ of [\d.]+ A/);
+      assert.equal(await power.locator('[class*="bar"]').count() > 0, true, 'each output with its bar');
+      await goto(page, `${gs.url}/v2/workshop/health/strips?row=not_wired`);
+      const strips = page.locator('[data-detail="strips"] [data-row="not_wired"][data-open]');
+      await strips.waitFor();
+      assert.match(await strips.innerText(), /^Not wired yet\n\d+ strips[\s\S]*Its strips\n/);
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();

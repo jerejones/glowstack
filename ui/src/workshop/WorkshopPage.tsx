@@ -12,7 +12,7 @@
 
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from '../app/Link.tsx';
-import type { Match } from '../app/routes.ts';
+import { tileOf, type Match } from '../app/routes.ts';
 import { Placeholder } from '../app/Screens.tsx';
 import { Shape } from '../app/Shape.tsx';
 import { Icon, type IconName } from '../kit/Icon.tsx';
@@ -66,7 +66,7 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
       <div className={styles.frame}>
         <SideList current={name} />
         <Suspense fallback={<Shape kind="workshop" />}>
-          <DeskHealth title={title} row={match.query.row} />
+          <DeskHealth key={`${match.params.tile ?? ''}?${match.query.row ?? ''}`} title={title} tile={name === 'health' ? tileOf(match.params.tile ?? '') : null} row={match.query.row} />
         </Suspense>
       </div>
     );

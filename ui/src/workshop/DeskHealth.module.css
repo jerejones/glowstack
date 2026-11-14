@@ -310,3 +310,22 @@
 .hour {
   height: 14px;
 }
+
+.tileHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.figure {
+  color: var(--t2);
+}
+
+.tileList {
+  max-width: 880px;
+  border: 1px solid var(--line2); /* not text: the list's panel edge */
+  border-radius: var(--radius-20);
+  overflow: hidden;
+  background: var(--bg);
+}

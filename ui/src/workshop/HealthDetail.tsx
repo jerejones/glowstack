@@ -22,7 +22,7 @@ import { Shape } from '../app/Shape.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
 import type { Site } from '../api/types.gen.ts';
-import { detail, openRow, TILE_NAMES, type Line, type Row, type Tile } from './health.ts';
+import { detail, openRow, TILE_NAMES, type Detail, type Line, type Row, type Tile } from './health.ts';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
@@ -129,13 +129,40 @@ function RowView({ row, open, onToggle, site }: { row: Row; open: boolean; onTog
   );
 }
 
+/** DetailList is a tile's key and rows, one open at a time, the address's row first: the phone's detail screen and the desk's tile pages draw it. */
+export function DetailList({ d, site, row }: { d: Detail; site: Site | null; row: string | undefined }) {
+  const [chosen, setChosen] = useState<{ for: string | undefined; id: string | null } | null>(null);
+  // The row the address names opens first; one row is open at a time.
+  const open = chosen && chosen.for === row ? chosen.id : openRow(d, row);
+  return (
+    <>
+      <StateKey states={d.key} className={styles.key} />
+      <ul className={styles.rows} data-detail={d.tile}>
+        {d.rows.map((r) => (
+          <RowView key={r.id} row={r} site={site} open={open === r.id} onToggle={() => setChosen({ for: row, id: open === r.id ? null : r.id })} />
+        ))}
+        {d.last && (
+          <li className={cx(styles.row, styles.lastRow)}>
+            {d.last.to ? (
+              <Link to={d.last.to} className={cx(text.b, styles.lastLink)}>
+                <Icon name="strip" size={18} />
+                <span className={styles.rowWords}>{d.last.text}</span>
+                <Icon name="right" size={18} className={styles.chevron} />
+              </Link>
+            ) : (
+              <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
+            )}
+          </li>
+        )}
+      </ul>
+    </>
+  );
+}
+
 export function HealthDetail({ tile, row }: { tile: Tile; row: string | undefined }) {
   const { health, now } = useHealth();
   const site = useSite();
-  const [chosen, setChosen] = useState<{ for: string | undefined; id: string | null } | null>(null);
   const d = health ? detail(tile, health, site, now) : null;
-  // The row the address names opens first; one row is open at a time.
-  const open = chosen && chosen.for === row ? chosen.id : d ? openRow(d, row) : null;
   return (
     <div className={styles.screen}>
       <header className={styles.head}>
@@ -153,31 +180,7 @@ export function HealthDetail({ tile, row }: { tile: Tile; row: string | undefine
           </span>
         )}
       </header>
-      {!d ? (
-        <Shape kind="list" />
-      ) : (
-        <>
-          <StateKey states={d.key} className={styles.key} />
-          <ul className={styles.rows}>
-            {d.rows.map((r) => (
-              <RowView key={r.id} row={r} site={site} open={open === r.id} onToggle={() => setChosen({ for: row, id: open === r.id ? null : r.id })} />
-            ))}
-            {d.last && (
-              <li className={cx(styles.row, styles.lastRow)}>
-                {d.last.to ? (
-                  <Link to={d.last.to} className={cx(text.b, styles.lastLink)}>
-                    <Icon name="strip" size={18} />
-                    <span className={styles.rowWords}>{d.last.text}</span>
-                    <Icon name="right" size={18} className={styles.chevron} />
-                  </Link>
-                ) : (
-                  <p className={cx(text.b, styles.lastText)}>{d.last.text}</p>
-                )}
-              </li>
-            )}
-          </ul>
-        </>
-      )}
+      {!d ? <Shape kind="list" /> : <DetailList key={tile} d={d} site={site} row={row} />}
     </div>
   );
 }

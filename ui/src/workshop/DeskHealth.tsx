@@ -27,8 +27,8 @@ import { Link } from '../app/Link.tsx';
 import { Heading } from '../app/Screens.tsx';
 import { useSite } from '../app/useSite.ts';
 import { Icon } from '../kit/Icon.tsx';
-import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, type ControllerHealth, type Health } from './health.ts';
-import { Lines, wiringFor } from './HealthDetail.tsx';
+import { amps, clock, age, controllerLines, controllerValue, detail, framesTile, powerTile, rowFor, stateLine, STATE_ORDER, stripsTile, type ControllerHealth, type Health, type Tile } from './health.ts';
+import { DetailList, Lines, wiringFor } from './HealthDetail.tsx';
 import { MarkSwitch } from './MarkSwitch.tsx';
 import { StateKey, StateMark } from './Marks.tsx';
 import { useHealth } from './useHealth.ts';
@@ -96,7 +96,26 @@ function ControllerRow({ c, open, onToggle, health, now }: { c: ControllerHealth
   );
 }
 
-export default function DeskHealth({ title, row }: { title: string; row: string | undefined }) {
+/** A tile's page at a desk (W4): its figure, key and rows, one open; Power on a controller opens its outputs' bars. */
+function DeskTile({ title, tile, row, health, now }: { title: string; tile: Tile; row: string | undefined; health: Health; now: number }) {
+  const site = useSite();
+  const d = detail(tile, health, site, now);
+  return (
+    <div className={styles.page} data-health={tile}>
+      <header className={styles.tileHead}>
+        <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
+        <span className={cx(text.b, styles.figure)}>
+          <span className={cx(text.h, text.num)}>{d.figure}</span> {d.word}
+        </span>
+      </header>
+      <div className={styles.tileList}>
+        <DetailList d={d} site={site} row={row} />
+      </div>
+    </div>
+  );
+}
+
+export default function DeskHealth({ title, tile, row }: { title: string; tile: Tile | null; row: string | undefined }) {
   const { health, now } = useHealth();
   const site = useSite();
   const link = useLink();
@@ -109,6 +128,8 @@ export default function DeskHealth({ title, row }: { title: string; row: string 
       </div>
     );
   }
+  // Frames, Power and Strips are their own pages; Controllers is the signal picture, its row open.
+  if (tile && tile !== 'controllers') return <DeskTile title={title} tile={tile} row={row} health={health} now={now} />;
   const d = detail('controllers', health, site, now);
   const open = chosen && chosen.for === row ? chosen.id : health.controllers.some((c) => c.id === row) ? (row ?? null) : null;
   const f = framesTile(health);
