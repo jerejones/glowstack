@@ -96,6 +96,7 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
     };
   }, [bar.open]);
 
+  const composing = useRef(false);
   const caretOf = (el: HTMLInputElement) => el.selectionStart ?? el.value.length;
   const write = (item: Item) => {
     if (!model.list) return;
@@ -106,6 +107,10 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     const el = e.currentTarget;
+    // While a text composition is open (an input method, a dead key), every key is the composition's: the Enter
+    // that confirms it is not the bar's Enter, and the arrows and Tab are its own (review 1, M5). keyCode 229 is
+    // the confirming key some browsers send just after the composition ends.
+    if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
     switch (e.key) {
       case 'Enter':
         e.preventDefault();
@@ -184,6 +189,12 @@ export function BarField({ bar, model, onEnter }: BarFieldProps) {
             if (ghost.current) ghost.current.hidden = e.currentTarget.scrollLeft > 0;
           }}
           onKeyDown={onKeyDown}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
         />
         {rest && (
           <span ref={ghost} className={cx(text.m, styles.mirror)} aria-hidden="true">

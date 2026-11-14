@@ -1276,6 +1276,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('Control+z');
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar), 'Ctrl Z took it back');
 
+      // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
+      // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.
+      const dimsBefore = sent.filter((c) => c === 'dimmer.set').length;
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+      await page.keyboard.type('dim house to 25%');
+      await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 25%').waitFor();
+      await page.locator('[data-command-bar] input').evaluate((el) => {
+        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
+        el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+      });
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.equal(await page.locator('[data-command-panel] [data-bar-button] button[data-pending]').count(), 0, 'the composing Enter pressed nothing');
+      assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'dim house to 25%', 'the bar is as it was');
+      await page.keyboard.press('Enter');
+      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+      assert.equal(sent.filter((c) => c === 'dimmer.set').length - dimsBefore, 1, 'the ordinary Enter sent it, once');
+      const dimUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
+      await blur();
+      await page.keyboard.press('Control+z');
+      await dimUndone;
+
       // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
       // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung
       // of the strip's ladder at a time, then lets go of it, then stops the walk.
