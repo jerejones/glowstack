@@ -81,7 +81,7 @@ func TestD32TheFirstChangeMakesTheDraft(t *testing.T) {
 			}
 		}
 	}
-	if shown.Draft || len(shown.Cues) != 5 || shown.Cues[1].Key != "cue-2" || shown.Cues[1].Name != "comets" || shown.Drawn != shown.Saved.Version {
+	if shown.Draft || len(shown.Cues) != 5 || !strings.HasPrefix(shown.Cues[1].Key, "cue-2.") || shown.Cues[1].Name != "comets" || shown.Drawn != shown.Saved.Version {
 		t.Fatalf("evening as published: %+v", shown)
 	}
 	if sc.draft("evening") != nil {
@@ -89,22 +89,22 @@ func TestD32TheFirstChangeMakesTheDraft(t *testing.T) {
 	}
 	// Refused: no version named; a cue not in the show. Nothing made,
 	// nothing recorded.
-	sc.do("show.cue.change", "", map[string]any{"show": "evening", "cue": "cue-2", "at": 4.0}).refused(t, "bad_request")
+	sc.do("show.cue.change", "", map[string]any{"show": "evening", "cue": shown.Cues[1].Key, "at": 4.0}).refused(t, "bad_request")
 	sc.do("show.cue.change", "", sc.of("evening", map[string]any{"cue": "cue-9", "at": 4.0})).refused(t, "not_found")
 	if sc.draft("evening") != nil || recorded(sc, "evening") {
 		t.Fatal("a refused first change made a draft or recorded an order")
 	}
-	reply := sc.do("show.cue.change", "", map[string]any{"show": "evening", "base": shown.Version, "cue": "cue-2", "at": 4.0}).must(t)
+	reply := sc.do("show.cue.change", "", map[string]any{"show": "evening", "base": shown.Version, "cue": shown.Cues[1].Key, "at": 4.0}).must(t)
 	st := sc.draft("evening")
-	cues, _ := libraryKeys(showsByID(r.a.Current().Config.ShowsInEffect())["evening"])
-	if st == nil || reply.Item != "cue-2" || !slices.Equal(st.cues, cues) || secs(st.spec.Cues[1].At) != 4 || st.base != shown.Version {
+	cues, _ := libraryKeys(showsByID(r.a.Current().Config.ShowsInEffect()), "evening")
+	if st == nil || reply.Item != shown.Cues[1].Key || !slices.Equal(st.cues, cues) || secs(st.spec.Cues[1].At) != 4 || st.base != shown.Version {
 		t.Fatalf("the draft made: %+v (reply %+v)", st, reply)
 	}
 	if ed := sc.sess().editingOf(); len(ed.steps) != 1 || !ed.steps[0].made {
 		t.Fatalf("the editor's undo: %+v", ed.steps)
 	}
 	// The next change changes it, base or none.
-	sc.do("show.cue.change", "", map[string]any{"show": "evening", "cue": "cue-2", "at": 5.0}).must(t)
+	sc.do("show.cue.change", "", map[string]any{"show": "evening", "cue": shown.Cues[1].Key, "at": 5.0}).must(t)
 	if secs(sc.draft("evening").spec.Cues[1].At) != 5 {
 		t.Fatal("the second change didn't change the draft")
 	}
@@ -118,8 +118,8 @@ func TestD32TwoCreatingChangesCrossed(t *testing.T) {
 	r, _, sc := d32(t)
 	base := sc.shownOf("evening")
 	r1, r2, r3 := sc.req(""), sc.req(""), sc.req("")
-	r.send("show.cue.change", r3, map[string]any{"show": "evening", "base": base, "cue": "cue-1", "at": 7.0}).must(t)
-	r.send("show.cue.change", r1, map[string]any{"show": "evening", "base": base, "cue": "cue-1", "at": 2.0}).must(t)
+	r.send("show.cue.change", r3, map[string]any{"show": "evening", "base": base, "cue": sc.cueOf("evening", 0), "at": 7.0}).must(t)
+	r.send("show.cue.change", r1, map[string]any{"show": "evening", "base": base, "cue": sc.cueOf("evening", 0), "at": 2.0}).must(t)
 	r.send("show.set", r2, map[string]any{"show": "evening", "base": base, "name": "Later"}).must(t)
 	st := sc.draft("evening")
 	if secs(st.spec.Cues[0].At) != 7 || st.spec.Name != "Later" {
@@ -147,7 +147,7 @@ func TestD32AChangeBelowADiscardOrASaveIsSkipped(t *testing.T) {
 				r.send("show.discard", ending, map[string]any{"show": "evening", "expect": sc.shownOf("evening")}).must(t)
 			}
 			was := sc.draft("evening")
-			a := r.send("show.cue.change", change, map[string]any{"show": "evening", "base": base, "cue": "cue-1", "at": 9.0}).must(t)
+			a := r.send("show.cue.change", change, map[string]any{"show": "evening", "base": base, "cue": sc.cueOf("evening", 0), "at": 9.0}).must(t)
 			if !a.Skipped || sc.draft("evening") != was {
 				t.Fatalf("after %s, the older change: %+v, draft %v → %v", end, a, was, sc.draft("evening"))
 			}
@@ -641,4 +641,28 @@ func TestD32AnActOnlyReloadMovesTheDraft(t *testing.T) {
 		t.Fatal("an act added by hand doesn't move the draft")
 	}
 	a.do("show.save", "", save).refused(t, "changed")
+}
+
+// WP19b review 1, M3: a cue's key keeps its subject across the first
+// change and a save's checkpoint (a change pressed on the published key
+// before either still lands on that cue), and a key published under
+// another revision of the show finds nothing in the draft.
+func TestD32KeysStayAcrossTheFirstChangeAndACheckpoint(t *testing.T) {
+	t.Parallel()
+	r, _, sc := d32(t)
+	key, base := sc.cueOf("evening", 1), sc.shownOf("evening")
+	first, second, third := sc.req(""), sc.req(""), sc.req("")
+	r.send("show.set", first, map[string]any{"show": "evening", "base": base, "speed": 2.0}).must(t)
+	r.send("show.save", second, sc.saving("evening", "")).must(t)
+	if reply := r.send("show.cue.change", third, map[string]any{"show": "evening", "base": base, "cue": key, "at": 6.0}).must(t); reply.Item != key {
+		t.Fatalf("the published key after a checkpoint: %+v", reply)
+	}
+	if st := sc.draft("evening"); st.spec.Cues[1].Name != "comets" || secs(st.spec.Cues[1].At) != 6 {
+		t.Fatalf("the change landed on %q", st.spec.Cues[1].Name)
+	}
+	// Another screen, shown the library's new revision, has other keys.
+	b := r.screen("B")
+	if b.cueOf("evening", 1) == key {
+		t.Fatal("a new revision published the same key")
+	}
 }

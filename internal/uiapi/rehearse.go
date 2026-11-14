@@ -411,7 +411,7 @@ func (u *ui) showLength(cp *stack.ShowCopy, spec config.Show) float64 {
 func (u *ui) showView(v app.View, lib map[string]config.Show, ed *editing, key string, st *draftState) ShowView {
 	all := overlay(v.Config, ed)
 	spec := all[effectID(key)]
-	cues, acts := libraryKeys(spec)
+	cues, acts := libraryKeys(lib, key)
 	out := ShowView{Show: key, Source: "new", Acts: []ShowViewAct{}, Cues: []ShowViewCue{}, Contains: []string{}, In: []string{}}
 	if st != nil {
 		spec, cues, acts = st.spec, st.cues, st.acts

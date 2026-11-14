@@ -60,7 +60,7 @@ func (sc *screen) cueOf(key string, i int) string {
 	if st := sc.draft(key); st != nil {
 		return st.cues[i]
 	}
-	cues, _ := libraryKeys(showsByID(sc.r.a.Current().Config.ShowsInEffect())[key])
+	cues, _ := libraryKeys(showsByID(sc.r.a.Current().Config.ShowsInEffect()), key)
 	return cues[i]
 }
 

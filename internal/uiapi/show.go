@@ -104,18 +104,26 @@ var draftSerials, editSerials, partKeys, draftRevisions atomic.Uint64
 // newPartKey is a new cue's ("c") or act's ("a") key.
 func newPartKey(kind string) string { return kind + strconv.FormatUint(partKeys.Add(1), 10) }
 
-// libraryKeys are the keys of a saved show's cues ("cue-1", …) and acts
-// ("act-1", …) as it is published: made from their places, so the same
-// for every publication of the same version, and never one newPartKey
-// makes.
-func libraryKeys(s config.Show) (cues, acts []string) {
+// libraryKeys are the keys of saved show key's cues ("cue-1.<rev>", …)
+// and acts ("act-1.<rev>", …) as lib publishes it: made from their places
+// and the document's revision, so the same for every publication of the
+// same revision, never one newPartKey makes, and never one another
+// revision publishes. A draft keeps the keys of the revision it was copied
+// from, so a key a screen took from another revision finds nothing in it
+// and is refused, never rebound to whatever is now at that place (WP19b
+// review 1, M3).
+func libraryKeys(lib map[string]config.Show, key string) (cues, acts []string) {
+	s, rev := lib[key], revision(lib, key)
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
 	cues = make([]string, len(s.Cues))
 	for i := range s.Cues {
-		cues[i] = "cue-" + strconv.Itoa(i+1)
+		cues[i] = "cue-" + strconv.Itoa(i+1) + "." + rev
 	}
 	acts = make([]string, len(s.Acts))
 	for i := range s.Acts {
-		acts[i] = "act-" + strconv.Itoa(i+1)
+		acts[i] = "act-" + strconv.Itoa(i+1) + "." + rev
 	}
 	return cues, acts
 }
@@ -227,7 +235,7 @@ func fromLibrary(cfg *config.Config, all map[string]config.Show, key string) *dr
 		st.source = "saved"
 	}
 	st.spec.Pos, st.spec.Saved = config.Pos{}, false
-	st.cues, st.acts = libraryKeys(s)
+	st.cues, st.acts = libraryKeys(all, key)
 	return st
 }
 

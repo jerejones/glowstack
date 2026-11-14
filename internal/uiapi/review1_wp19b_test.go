@@ -31,9 +31,9 @@ func TestReviewerEmptySaveMark(t *testing.T) {
 func TestReviewerCrossVersionFirstChanges(t *testing.T) {
 	r, _, a := d32(t)
 	b := r.screen("B")
-	stale := a.of("evening", map[string]any{"cue": "cue-1", "at": 9.0})
+	stale := a.of("evening", map[string]any{"cue": a.cueOf("evening", 0), "at": 9.0})
 	first := a.req("")
-	b.do("show.cue.move", "", b.of("evening", map[string]any{"cue": "cue-1"})).must(t)
+	b.do("show.cue.move", "", b.of("evening", map[string]any{"cue": b.cueOf("evening", 0)})).must(t)
 	b.do("show.save", "", b.saving("evening", "")).must(t)
 	a.do("show.set", "", a.of("evening", map[string]any{"name": "Fresh view"})).must(t)
 	before := a.draft("evening")
@@ -105,12 +105,13 @@ func TestReviewerRehearsalSlotWholeOrder(t *testing.T) {
 func TestReviewerCrossedCueMoves(t *testing.T) {
 	r, _, a := d32(t)
 	older, newer := a.req(""), a.req("")
-	oldFields := a.of("evening", map[string]any{"cue": "cue-1", "before": "cue-2"})
-	newFields := a.of("evening", map[string]any{"cue": "cue-1"})
+	one, two := a.cueOf("evening", 0), a.cueOf("evening", 1)
+	oldFields := a.of("evening", map[string]any{"cue": one, "before": two})
+	newFields := a.of("evening", map[string]any{"cue": one})
 	r.send("show.cue.move", newer, newFields).must(t)
 	r.send("show.cue.move", older, oldFields).must(t)
 	keys := a.draft("evening").cues
-	if keys[len(keys)-1] != "cue-1" {
+	if keys[len(keys)-1] != one {
 		t.Fatalf("old move wins: %v", keys)
 	}
 }
