@@ -95,9 +95,10 @@ export interface Scrolled {
 }
 
 /**
- * seenToEnd is Put on's question's rule (FX2 review 2, B2): its list has been seen whole once every row was in view
- * at once, or, for a list longer than the room, once it has been scrolled to its end from its start, each row having
- * passed through view. Sticky: seen stays seen while the list is the same (the question is keyed by it).
+ * seenToEnd is Put on's question's rule (FX2 review 2, B2): the list is acknowledged once all of it was in view at
+ * once, or, for a list longer than the room, once it has been brought to its end (by scrolling, or End). That is a
+ * deliberate act on the whole list, not proof that every row was drawn: End can pass over the middle (review 3, N1).
+ * Sticky: acknowledged stays so while the list is the same (the question is keyed by it).
  */
 export function seenToEnd(was: boolean, box: Scrolled): boolean {
   return was || box.scrollTop + box.clientHeight >= box.scrollHeight - 1;

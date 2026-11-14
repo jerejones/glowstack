@@ -141,7 +141,7 @@ export const WORDS = {
   /** Put on's question when its list is not wholly in view (M2). */
   sendsAskTitle: 'Put all of this on the house?',
   /** Its Put on, held until the list has been seen to its end (B2). */
-  sendsAskScroll: 'Read the list to its end first',
+  sendsAskScroll: 'Go to the end of the list first',
   sendsAskList: 'What Put on sends',
   sends: {
     head: (n: number) => (n === 1 ? 'Put on sends this:' : `Put on sends these ${n}:`),

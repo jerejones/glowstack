@@ -12,9 +12,10 @@
 // The question fits the window whatever the list (review 2, B2: ten looks
 // with names at their limits made it taller than the window, its buttons
 // below it): the list scrolls inside it, its buttons always in view. Its
-// Put on is held, with a line that says so, until the list has been seen
-// whole: every row in view at once, or its end reached by scrolling from
-// its start (seenToEnd). Enter and a click are the same press, held alike.
+// Put on is held, with a line that says so, until the list is
+// acknowledged: all of it in view at once, or brought to its end by
+// scrolling or End (seenToEnd), a deliberate act on the whole list, not
+// proof that every row was read. Enter and a click are the same press.
 // Keyed by the list by its caller, so a list that changes is seen again.
 
 import { useLayoutEffect, useRef, useState } from 'react';

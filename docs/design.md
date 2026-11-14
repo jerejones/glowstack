@@ -2322,7 +2322,9 @@ pointer and a keyboard.
   sends everything waiting, so all of it is seen first: where the panel
   is too short for the whole list, Put on (its button, Enter, Ctrl Enter
   or the command bar's Enter) first asks "Put all of this on the house?"
-  with the list whole, and only that question's Put on sends. A time is
+  with the list, and only that question's Put on sends; where the list is
+  longer than the question, its Put on waits until the list has been
+  brought to its end. A time is
   chosen from the presets or typed ("45 min", "until 11 pm"), used with
   Enter or its button. An edit to
   a look that is on is tried on first and shows in its own row, in the

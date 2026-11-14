@@ -2233,7 +2233,12 @@ Numbered by slice, so slices built side by side never collide.
   it). Every way to send (the button, Enter, Ctrl Enter, the bar's
   Enter) asks `sendsInView()`; when no list is wholly in view it opens
   Put on's question (`studio/SendsAsk.tsx`), the list whole, and only its
-  Put on sends. The panel's foot shrinks to the room the panel has, its
+  Put on sends. The question fits the window (its list scrolls inside
+  it), and its Put on waits until the list is acknowledged: all of it in
+  view at once, or brought to its end by scrolling or End (`seenToEnd`),
+  a deliberate act on the whole list, not proof that every row was read.
+  Opened by the command bar's Enter, it is the bar's own: the bar's look
+  is in it, and Cancel, Escape or its backdrop leave the bar as it was. The panel's foot shrinks to the room the panel has, its
   list part first (it scrolls), never its buttons.
 - **FX2.3. A typed field's Enter is the field's press** (review 1, M3).
   `kit/TextField.tsx`'s `onEnter` with `enterOffer` reports Enter as the
