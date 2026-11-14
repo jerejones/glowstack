@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../api/commands.ts';
-import { answered, UNDONE_MS, undoneText, IDLE, undoCommand, undoLine } from './undoing.ts';
+import { answered, doneWords, REDO_WORDS, UNDO_WORDS, UNDONE_MS, undoneText, IDLE, undoCommand, undoLine } from './undoing.ts';
 import { WORDS } from './tryWords.ts';
 
 test('a press names the step its words describe, asks to confirm only when told to, and sends nothing with no step', () => {
@@ -45,4 +45,22 @@ test('a done undo says what it took back, long enough to read, before the next i
   assert.equal(undoneText(u, 1000 + UNDONE_MS - 1), 'Undone: Put Ember glow back on Porch', 'still said just before it ends');
   assert.equal(undoneText(u, 1000 + UNDONE_MS), null, 'then the next older step is offered');
   assert.equal(undoneText(answered('s1', { kind: 'refused', code: 'changed', text: 'No.' } as Outcome, 'x', 1000), 1000), null, 'only a done undo is said done');
+});
+
+// E-words and decision 33: Undo says the step as what was done, and once done says the step it took back in full;
+// Redo says what it will apply, and once done says what the server says it did (the reply's undo_full: the redo, put
+// back on the undo list, said as what it did), so an inexact redo says the values it applied.
+test('Undone says the step pressed; Redone says what the reply says the redo did', () => {
+  const done = (reply: Record<string, unknown>) => ({ kind: 'done', reply: { v: 1, ...reply } }) as Outcome;
+  assert.equal(doneWords(UNDO_WORDS, done({ undo_full: 'Older step put on Porch' }), 'Warm white put on Porch'), 'Warm white put on Porch', 'the undo: the step it took back, not the next older');
+  assert.equal(doneWords(REDO_WORDS, done({ undo_full: 'Porch set to 70%' }), 'Porch set to 30%'), 'Porch set to 70%', 'the redo: what it applied');
+  assert.equal(doneWords(REDO_WORDS, done({}), 'Porch set to 30%'), 'Porch set to 30%', 'no words in the reply: what the button said');
+  const r = answered('r1', done({ undo_full: 'Porch set to 70%' }), doneWords(REDO_WORDS, done({ undo_full: 'Porch set to 70%' }), 'x'), 1000, REDO_WORDS);
+  assert.equal(undoneText(r, 1000, REDO_WORDS), 'Redone: Porch set to 70%');
+  assert.equal(undoneText(answered('s1', done({}), 'Warm white put on Porch', 1000), 1000), 'Undone: Warm white put on Porch');
+  const refused = (code: string) => ({ kind: 'refused', code, text: 'No.' }) as Outcome;
+  assert.deepEqual(answered('r1', refused('nothing_to_redo'), '', 0, REDO_WORDS), IDLE, 'nothing left to redo: the button goes, saying nothing');
+  assert.deepEqual(answered('r1', refused('needs_confirm'), '', 0, REDO_WORDS).ask, { text: 'No.', fix: WORDS.redoAnyway, step: 'r1' }, 'asked, in its own words');
+  assert.deepEqual(answered('r1', { kind: 'unconfirmed' }, '', 0, REDO_WORDS), { ...IDLE, error: WORDS.redoUnconfirmed });
+  assert.equal(REDO_WORDS.what('Porch set to 70%'), 'Redo: Porch set to 70%');
 });

@@ -57,7 +57,13 @@ export interface ButtonProps extends Gated {
   opens?: 'dialog' | 'editor' | undefined;
   /** The spoken name, when the words alone do not say it. */
   label?: string | undefined;
-  onPress?: () => void;
+  /**
+   * What a press does, as a plain value drawn with the button (decision 34): the handler is given the one kept at the
+   * press's down, so a button relabeled under a held press does what it showed when pressed (FX2 review 2, B4: a
+   * held Redo released after Ctrl Z offered another step).
+   */
+  offer?: unknown;
+  onPress?: (offer?: unknown) => void;
   demo?: Demo | undefined;
   className?: string | undefined;
   buttonRef?: Ref<HTMLButtonElement> | undefined;
@@ -77,6 +83,7 @@ export function Button({
   submit = false,
   opens,
   onPress,
+  offer,
   demo,
   className,
   buttonRef,
@@ -84,7 +91,7 @@ export function Button({
   ...gate
 }: ButtonProps) {
   // Busy is inert: a press begun while it waits, or held when it starts waiting, never acts (F6 review 6, M12).
-  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy });
+  const { isDisabled, reason, report, guard } = useGated({ ...gate, busy, pressAdapter: true });
   return (
     <Reasoned reason={reason} disabled={isDisabled} guard={guard} error={error} block={block}>
       {(describedBy) => (
@@ -94,7 +101,7 @@ export function Button({
           isPending={busy}
           {...(submit ? { type: 'submit' as const } : {})}
           {...(opens === 'dialog' ? { 'aria-haspopup': 'dialog' as const } : opens === 'editor' ? { 'data-opens': 'editor' } : {})}
-          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report('press', onPress) })}
+          {...defined({ ref: buttonRef, 'aria-label': label, 'aria-describedby': describedBy, onPress: onPress && report<unknown[]>('press', onPress, ...((offer === undefined ? [] : [offer]) as [])) })}
           {...demoAttrs(demo)}
         >
           {busy ? <span className={styles.spin} aria-hidden="true" /> : error ? <Icon name="alert" size={18} /> : icon && <Icon name={icon} size={18} />}

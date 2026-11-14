@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NOT_SENT, SEQ_KEY, applied, createCommands, newest, randomID, type Outcome } from './commands.ts';
+import { NOT_SENT, SEQ_KEY, answerOf, applied, collectPresses, createCommands, newest, randomID, type Outcome } from './commands.ts';
 import type { Freshness } from './types.gen.ts';
 
 interface Post {
@@ -16,7 +16,7 @@ interface Post {
 }
 
 /** A stand-in server and clock: each POST waits until the test answers it. */
-function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 }), stored = new Map<string, string>()) {
+function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 }), stored = new Map<string, string>(), newID?: () => string) {
   const posts: Post[] = [];
   const timers: { fn: () => void; ms: number; done: boolean }[] = [];
   let ids = 0;
@@ -26,7 +26,7 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
     base: 'http://h/p/api/ui/v1/',
     stamp,
     session: () => ({ session: 'S1', epoch: 3, boot: now.boot }),
-    newID: () => 'id' + ++ids,
+    newID: newID ?? (() => 'id' + ++ids),
     now: () => 7, // the page's clock at every press: an unconfirmed outcome says it
     fetch: (url, init) =>
       new Promise((ok, fail) => {
@@ -253,4 +253,27 @@ test('a drag value held back at a restart is dropped, not sent with the old boot
   r.cmds.booted('B2');
   await flush();
   assert.equal(r.posts.length, 1, 'only the first was ever sent');
+});
+
+test('S50: the presses a send made are collected by id, and the answer of one is had once it fires, never firing it', async () => {
+  // Ids as a screen makes them (random): the made-up ids of the cases above are pressed there too.
+  const r = rig(undefined, undefined, randomID);
+  const set = newest((level: number) => r.cmds.press('dimmer.set', { zone: 'porch', level }));
+  const ids = [collectPresses(() => set(0.1)), collectPresses(() => set(0.2)), collectPresses(() => set(0.3))];
+  assert.deepEqual(ids.map((x) => x.length), [1, 1, 1], 'one press per value handed on, in flight or waiting');
+  assert.equal(collectPresses(() => {}).length, 0);
+  const [[first], [replaced], [last]] = ids as [[string], [string], [string]];
+  const got: string[] = [];
+  void answerOf(first).outcome.then((o) => got.push(`first ${o.kind}`));
+  const gone = answerOf(replaced);
+  void gone.outcome.then(() => got.push('replaced'));
+  void answerOf(last).outcome.then((o) => got.push(`last ${o.kind}`));
+  assert.equal(r.posts.length, 1, 'asking for an answer fires nothing');
+  r.post(0).answer(200, { v: 1, text: '', ids: [], undo: null, undo_step: null });
+  await flush();
+  assert.equal(r.posts.length, 2, 'the newest waiting fires; the one it replaced never does');
+  r.post(1).answer(409, { error: { code: 'stale', text: 'late' } });
+  for (let i = 0; i < 5; i++) await flush();
+  gone.cancel();
+  assert.deepEqual(got, ['first done', 'last refused']);
 });

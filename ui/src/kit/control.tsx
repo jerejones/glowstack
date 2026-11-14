@@ -70,7 +70,7 @@ export { inert };
  * `data-inert`, one that may not act now.
  */
 export interface GuardProps {
-  onPointerDownCapture: (e: { target: EventTarget }) => void;
+  onPointerDownCapture: (e: { target: EventTarget; currentTarget?: EventTarget; stopPropagation?: () => void }) => void;
   onKeyDownCapture: (e: { repeat: boolean }) => void;
   onPointerUpCapture: () => void;
   onPointerCancelCapture: () => void;
@@ -155,7 +155,16 @@ export type Claim = <S, C>(e: { pointerId: number; currentTarget: EventTarget | 
  * A control inside that stays usable while this one is inert (a typed
  * number's Cancel) is marked `data-stays-live`, and its clicks are its own.
  */
-export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly }: Gated): {
+export function useGated({ disabled, changesLights, reasonElsewhere, busy, readOnly, pressAdapter = false }: Gated & {
+  /**
+   * A press adapter (React Aria's usePress) is under the guard: while the control is inert, a pointer down is recorded
+   * and refused here and goes no further. usePress marks itself pressed on any pointer down, even a disabled one, and
+   * a disabled button takes no click to undo that, so the first fresh press once the control could act again was
+   * taken as the end of that old one and did nothing (FX2 review 3, R3-B2). A part that stays live inside it
+   * (data-stays-live) is its own.
+   */
+  pressAdapter?: boolean;
+}): {
   isDisabled: boolean;
   inert: boolean;
   reason: string | null;
@@ -185,6 +194,8 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
   // The press record (committed.ts, decision 34): this render's own record of what it reports, published whole at
   // its commit with the control's permission (gestures.draw), so what is drawn pressable and what is permitted come
   // from one commit. A render React abandons publishes nothing.
+  // Whether a press adapter is under the guard: what the control is, for its whole life.
+  const pressAdapterRef = useRef(pressAdapter);
   const recordRef = useRef<PressRecord<Gesture> | null>(null);
   recordRef.current ??= createPressRecord<Gesture>();
   const record = recordRef.current;
@@ -200,6 +211,9 @@ export function useGated({ disabled, changesLights, reasonElsewhere, busy, readO
       const part = e.target instanceof Element ? e.target.closest(PART) : null;
       gestures.downOn(seen.current as Seen, !!part && looksUnavailable(part));
       if (gestures.current) record.down(gestures.current);
+      // Inert, with a press adapter under it: the down was recorded (and refused) above, and goes no further.
+      const live = e.target instanceof Element ? e.target.closest('[data-stays-live]') : null;
+      if (pressAdapterRef.current && (seen.current as Seen).inert && !(live && e.currentTarget instanceof Element && e.currentTarget.contains(live))) e.stopPropagation?.();
     },
     // A key's first down on the control: the names and offers committed now are what its press may run.
     onKeyDownCapture: (e) => {

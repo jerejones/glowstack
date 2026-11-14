@@ -17,3 +17,11 @@ test('the manage menu: the phone\'s actions by the look\'s kind, with why a conf
   assert.equal(manageActions(look({ favorite: true }), [])[2]?.label, 'No longer a favorite');
   assert.match(manageActions(look({}), ['Porch'])[3]?.says ?? '', /It is on Porch now/);
 });
+
+// S58 (FX2): Rename has a pencil and Delete a bin, never the sliders of settings or the X of Close.
+test('Rename and Delete carry their own icons (S58)', async () => {
+  const { manageActions } = await import('./manageMenu.ts');
+  const acts = manageActions({ source: 'saved', shadows: false, show: false, original_changed: false, favorite: false } as never, []);
+  assert.equal(acts.find((a) => a.id === 'rename')?.icon, 'pencil');
+  assert.equal(acts.find((a) => a.id === 'delete')?.icon, 'bin');
+});

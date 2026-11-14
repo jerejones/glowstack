@@ -6,12 +6,15 @@
 // as tiles (one tile chooses the house's travel of that kind), the travel's
 // name, and its handles on the house (Handles.tsx). A handle turned makes
 // the look carry a travel of its own, not saved (an inline mapping in its
-// settings, a private change of the try-on): the panel says "Moved on this
-// screen only" and offers Save this travel, which names it and keeps it
-// with the house's travels (travel.save, a completed action that writes a
-// file the app keeps; E4). The look then travels along the saved travel,
-// in the same change, and the travel is in every screen's list, the
-// phone's included.
+// settings, a private change of the try-on): the panel says "Moved by
+// hand", and under it where that is: on this screen only while it is a
+// try-on, on the house once it was put on (travelSays.ts, S2). Save this
+// travel names it and keeps it with the house's travels (travel.save, a
+// completed action that writes a file the app keeps; E4). From a try-on,
+// the look then travels along the saved travel, in the same change; from
+// a look on the house, only the library changes (decision 17), and the
+// panel says the look keeps its own copy. The travel is in every screen's
+// list, the phone's included.
 //
 // A route is drawn by clicking strips on the house in order (the handles
 // layer adds each); from the keyboard, Add a strip chooses one from the
@@ -32,6 +35,7 @@ import { lockedFor, useLock } from '../app/lock.ts';
 import type { EditSet } from './useTryEdit.ts';
 import { TRAVEL_ICON } from '../phone/adjust.ts';
 import { deskTiles } from './deskTiles.ts';
+import { travelSays } from './travelSays.ts';
 import { Handles } from './Handles.tsx';
 import { addStrip, dropLast, isPath, kindOf, stripEnds, travelOf } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -41,12 +45,16 @@ import { cx } from '../styles/cx.ts';
 
 export interface PanelTravelProps {
   site: Site;
+  /** The look's name, for what a save from the house says. */
+  lookName: string;
   /** The look's values as the server has them (its `mapping` among them). */
   values: Record<string, unknown>;
   /** The saved travel it moves along when it names none (its place's), as the server says. */
   effective: string;
   /** The look is this screen's try-on (a new look, or a look on the house once its first change made the edit): only then is there a travel to save. */
   tried: boolean;
+  /** The look's speed in the home unit's words (units.speedWords, as its setting says it: S15), or null. */
+  speed: string | null;
   /** The look is a show: its cues travel their own ways, and it has no Travels. */
   show: boolean;
   /** The panel's one sender, and whether nothing of it waits. */
@@ -62,7 +70,7 @@ export interface PanelTravelProps {
   onChoose: () => void;
 }
 
-export function PanelTravel({ site, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
+export function PanelTravel({ site, lookName, speed, values, effective, tried, show, set, version, refused, disabled, house, onChoose }: PanelTravelProps) {
   // The panel's subject (decision 31): the look on the house (its edit is item e<id>) or a new look's item. Save this
   // travel names that item, as the subject open here has it.
   const open = useSubjectOf(['edit', 'item'], 'PanelTravel');
@@ -73,6 +81,8 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // A save from a look on the house: what was kept, said until the travel shown changes (local words, nothing sent).
+  const [kept, setKept] = useState<{ name: string; def: string } | null>(null);
   if (show) return null;
   const travels = site.travels ?? [];
   const t = travelOf(values.mapping, effective, travels);
@@ -80,13 +90,16 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
   const kind = def ? kindOf(def) : 'local';
   const icon = TRAVEL_ICON[(kind in TRAVEL_ICON ? kind : 'local') as keyof typeof TRAVEL_ICON];
   const tiles = deskTiles(travels, t.saved?.id ?? '', site.default_travel);
-  const speed = ((v: unknown) => (typeof v === 'number' ? `${v} m/s` : typeof v === 'string' && v ? v : null))(values.speed);
+  const says = travelSays(t, tried, { movedByHand: WORDS.movedByHand, movedScreenOnly: WORDS.movedScreenOnly, movedOnHouse: WORDS.movedOnHouse, placeOwn: WORDS.placeOwn, gone: (id) => WORDS.travelGone(humanize(id)) });
+  const keptNow = kept && def && kept.def === JSON.stringify(def) ? kept.name : null;
+
   const geometry = house.stage?.geometry() ?? null;
   const lights = geometry ? { count: geometry.count, positions: geometry.positions, strip: geometry.strip } : null;
 
   // Save commits the travel shown: it waits while a change is unanswered or a released value still waits in the
-  // sender (review 3, M2), as Put on does; it names the try-on's version shown, so a change landing between the press
-  // and the write refuses it (decision 19). Nothing is queued to save later.
+  // sender (review 3, M2), as Put on does; from a try-on it names the try-on's version shown, so a change landing
+  // between the press and the write refuses it (decision 19). Nothing is queued to save later. A look on the house
+  // has no item to name: its save keeps the travel alone, and waits for nothing but this screen's own changes (S4).
   const held = saveTravelHeld(edits, set.idle(), lock);
   const save = () => {
     const n = (naming ?? '').trim();
@@ -94,7 +107,7 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
       setError(WORDS.needName);
       return;
     }
-    if (!def || !item) return;
+    if (!def || says.save === null || (says.save === 'item' && !item)) return;
     const now = saveTravelHeld(edits, set.idle(), lockedFor());
     if (now) {
       setError(now);
@@ -102,9 +115,14 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
     }
     setBusy(true);
     setError(null);
-    void act('travel.save', { name: n, def: def as Record<string, unknown>, item, expect: version }).outcome.then((out) => {
+    const shownDef = JSON.stringify(def);
+    const args = says.save === 'item' && item ? { name: n, def: def as Record<string, unknown>, item, expect: version } : { name: n, def: def as Record<string, unknown> };
+    void act('travel.save', args).outcome.then((out) => {
       setBusy(false);
-      if (out.kind === 'done') setNaming(null);
+      if (out.kind === 'done') {
+        setNaming(null);
+        if (says.save === 'library') setKept({ name: n, def: shownDef });
+      }
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
     });
   };
@@ -112,9 +130,11 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
   return (
     <div className={styles.group} data-setting="mapping" data-travel={t.saved?.id ?? 'here'}>
       <div className={styles.travelHead}>
-        <h3 className={cx(text.h, styles.travelTitle)}>{WORDS.travels}</h3>
+        {/* A section of the panel, in its one section-heading style, as the look's own and Every look are (S45). */}
+        <h3 className={cx(text.cap, styles.travelTitle)}>{WORDS.travels}</h3>
         <Token disabled={disabled} reasonElsewhere onPress={onChoose}>
-          <span data-travel-name>{t.saved ? t.saved.name : t.moved ? WORDS.movedHere : t.gone ? WORDS.travelGone(humanize(t.gone)) : WORDS.placeOwn}</span>
+          {says.follows && <span className={styles.follows}>{WORDS.follows} </span>}
+          <span data-travel-name>{says.name}</span>
         </Token>
       </div>
       <TravelTiles
@@ -146,11 +166,18 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
           {refused}
         </p>
       )}
-      {t.moved && (
-        <div className={styles.travelMoved} data-travel-moved>
-          <p className={cx(text.m, styles.line)}>{WORDS.movedHere}</p>
-          {naming === null ? (
-            <Button tone="quiet" size="sm" disabled={item ? (disabled ?? held) : WORDS.waitForChange} onPress={() => setNaming('')}>
+      {says.where && (
+        <div className={styles.travelMoved} data-travel-moved={says.where.tone}>
+          <p className={cx(text.m, styles.line, says.where.tone === 'screen' && styles.lineScreen)} data-travel-where>
+            {says.where.words}
+          </p>
+          {keptNow && naming === null && (
+            <p className={cx(text.m, styles.line)} role="status" data-travel-kept>
+              {WORDS.savedKeepsCopy(keptNow, lookName)}
+            </p>
+          )}
+          {keptNow ? null : naming === null ? (
+            <Button tone="quiet" size="sm" disabled={disabled ?? held} onPress={() => setNaming('')}>
               {WORDS.saveTravel}
             </Button>
           ) : (
@@ -172,7 +199,7 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
         <div className={styles.travelRoute}>
           <p className={cx(text.m, styles.line)}>{WORDS.routeAdd}</p>
           <span className={styles.buttons}>
-            <Button tone="quiet" size="sm" disabled={disabled ?? (lights ? null : WORDS.waitForChange)} onPress={() => setAdding((a) => !a)}>
+            <Button tone="quiet" size="sm" disabled={disabled ?? (lights ? null : WORDS.waitForPicture)} onPress={() => setAdding((a) => !a)}>
               {WORDS.routeAddStrip}
             </Button>
             <Button tone="quiet" size="sm" disabled={disabled ?? (dropLast(def) ? null : WORDS.routeShort)} onPress={() => {
