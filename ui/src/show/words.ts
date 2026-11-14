@@ -100,6 +100,8 @@ export const SHOW_WORDS = {
   cue: 'Cue',
   cueIn: (act: string) => `Cue · ${act}`,
   aShow: 'a show',
+  /** The key's word for a strip not wired yet, in a rehearsal (d-show). */
+  shownAsItWillLook: 'Not wired yet, shown as it will look',
   where: 'Where',
   wholeShow: 'The show’s whole place',
   startsAt: 'Starts at',

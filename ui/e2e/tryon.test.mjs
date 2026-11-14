@@ -4445,6 +4445,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       // FX4, T32: the top bar's height with nothing to undo, which no offer may change (and which is the studio's, below).
       const bar = () => page.evaluate(() => document.querySelector('header')?.getBoundingClientRect().height);
       const barAt = await bar();
+      // FX4, T28 and T53: one key for both pictures, its first two items "Lit" and "Not wired yet, shown as it will
+      // look" in fixed places, then only the site's own conditions; read again while the show plays, it is the same.
+      const keyNow = () => page.evaluate(() => ({ keys: document.querySelectorAll('[data-rehearsal] [data-key]').length, entries: [...document.querySelectorAll('[data-rehearsal] [data-key-entry]')].map((e) => [e.getAttribute('data-key-entry'), e.textContent]) }));
+      const keyAt = await keyNow();
+      assert.equal(keyAt.keys, 1, 'one key for both pictures');
+      assert.deepEqual(keyAt.entries.slice(0, 2), [['lit', 'Lit'], ['tried_on', 'Not wired yet, shown as it will look']], 'its two items, first');
+      assert.ok(keyAt.entries.slice(2).every(([k]) => ['repair', 'replace', 'unanswered'].includes(k)), `then only the site's conditions: ${JSON.stringify(keyAt.entries)}`);
       assert.deepEqual(await page.evaluate(() => window.glowstack.frames()), { fps: 20, show: 'rehearsal', of: 'almanac', areas: null }, 'the pictures watch the show\'s rehearsal');
       assert.deepEqual(await page.locator('[data-rehearsal] [data-house]').evaluateAll((els) => els.map((e) => e.getAttribute('data-show'))), ['rehearsal', 'rehearsal']);
       assert.equal((await view('almanac')).draft, false, 'no copy is made by looking');
@@ -4492,6 +4499,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('[data-timeline] [data-scroller]').focus();
       await page.keyboard.press('Space');
       await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.show === 'almanac' && window.glowstack.mine().rehearsal.clock.playing === true);
+      assert.deepEqual(await keyNow(), keyAt, 'the key while the show plays is the key at its start (T28)');
       await page.keyboard.press('Space');
       await page.waitForFunction(() => window.glowstack.mine()?.rehearsal?.clock.playing === false);
       const at = (await rehearsal()).clock.at;

@@ -223,11 +223,17 @@
 }
 
 .lit {
-  fill: var(--lit);
+  fill: var(--t1);
 }
 
 .off {
   fill: var(--off-dot);
+}
+
+/* Lit's glow: neutral, so the key claims no color the lights may not have (FX4, T54). */
+.glow {
+  fill: var(--t1);
+  opacity: 0.28; /* not text: the glow around a mark's dots */
 }
 
 .tried {
@@ -334,4 +340,13 @@
   min-height: 24px;
   color: inherit;
   text-decoration: underline;
+}
+
+/* Reset view on the picture's own corner, where it has no key line (the show editor's pictures). */
+.resetOn {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-8);
+  bottom: var(--space-8);
+  background: var(--bg);
 }

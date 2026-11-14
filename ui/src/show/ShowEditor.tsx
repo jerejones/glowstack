@@ -38,7 +38,9 @@ import { useLink } from '../api/connection.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import type { LibraryLook, RehearsalClock, RehearsalState, ShowEditing, ShowEditOffers, ShowView, ShowViewAct, ShowViewCue } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { HouseStage } from '../app/HouseStage.tsx';
+import { HouseStage, Key } from '../app/HouseStage.tsx';
+import { fixedKey } from '../app/keyRows.ts';
+import type { KeyEntry } from '../house/states.ts';
 import { useLights } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Outcome } from '../api/commands.ts';
@@ -80,6 +82,8 @@ import styles from './ShowEditor.module.css';
 const NEW_CUE = 10;
 /** The rehearsal of a show with no slot of its own: drawn paused at 0:00, with no command (decision 32, item 7). */
 const AT_START: RehearsalClock = { playing: false, at: 0, since: '', rate: 0, speed: 1, loop: false };
+/** The editor's key, always (d-show): what is lit, and a strip not wired yet drawn as it will look. */
+const EDITOR_KEY: readonly KeyEntry[] = ['lit', 'tried_on'];
 
 /**
  * emptyNew is the new show before its first change, which the editor makes itself (nothing publishes it: WP19b,
@@ -405,6 +409,10 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   }, [room, draft.length]);
   const [looksOpen, setLooksOpen] = useState(draft.cues.length === 0);
   const [row, setRow] = useState('everything');
+  // What each picture's key holds, as it draws it (only the site's conditions are read from it).
+  const [seen, setSeen] = useState<{ street: readonly KeyEntry[]; back: readonly KeyEntry[] }>({ street: [], back: [] });
+  const onStreetKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, street: k })), []);
+  const onBackKey = useCallback((k: readonly KeyEntry[]) => setSeen((s) => ({ ...s, back: k })), []);
   const keysRef = useRef<TimelineKeys | null>(null);
   // The show every command of this editor is about (send.ts's ShowRef): its id is the subject everything is keyed by.
   // The presses of the show in view and of the opened show, from their subjects (send.ts).
@@ -584,6 +592,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   // An empty show's transport says one thing (FX4, T41).
   const disabledPlay = reason ?? (draft.cues.length === 0 ? W.noCuesYet : draft.problem ? draft.problem.text : null);
   const speeds = [0.5, 1, 2];
+  // One key for both pictures (FX4, T28, T53): "Lit" and "Not wired yet, shown as it will look" in fixed places, then
+  // the site's own conditions either picture draws; never what happens to be lit now.
+  const key = fixedKey(EDITOR_KEY, [...seen.street, ...seen.back]);
 
   return (
     <div ref={editorRef} className={styles.editor} data-show-editor data-show={draft.show} data-version={draft.version} data-draft={draft.draft || undefined}>
@@ -600,13 +611,14 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
           <div className={styles.pair}>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromStreet}</figcaption>
-              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.streetLabel} />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.streetLabel} onKey={onStreetKey} />
             </figure>
             <figure className={styles.view}>
               <figcaption className={cx(text.cap, styles.caption)}>{W.fromBack}</figcaption>
-              <HouseStage shell="desktop" fill keyBelow show="rehearsal" of={draft.show} label={W.backLabel} side="back" />
+              <HouseStage shell="desktop" fill show="rehearsal" of={draft.show} keyLine={false} label={W.backLabel} side="back" onKey={onBackKey} />
             </figure>
           </div>
+          <div className={styles.below}>
           <div className={styles.transport} data-transport>
             <IconButton icon="prev" label={W.stepBack} disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ step: -1 })} />
             <IconButton icon={playing ? 'pause' : 'play'} label={playing ? W.pause : W.play} filled disabled={disabledPlay} reasonElsewhere onPress={() => void presses.transport({ play: !playing })} />
@@ -631,6 +643,8 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
             >
               {W.speed(clock.speed)}
             </Button>
+          </div>
+          <Key entries={key} shell="desktop" words={{ tried_on: W.shownAsItWillLook }} className={styles.key} />
           </div>
           <p className={cx(text.m, styles.note)}>{W.about20}</p>
           {rehearsal?.too_many && (

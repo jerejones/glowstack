@@ -121,11 +121,24 @@
   margin-top: 44px;
 }
 
+/* Under the pair: the transport, and the one key for both pictures beside it (d-show; FX4, T53). */
+.below {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-16);
+  margin: var(--space-6) var(--space-6) 0;
+}
+
+.key {
+  flex: 1 1 auto;
+}
+
 .transport {
   position: relative;
   z-index: 3;
-  align-self: flex-start;
-  margin: var(--space-6) var(--space-6) 0;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

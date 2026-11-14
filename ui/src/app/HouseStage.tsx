@@ -99,10 +99,17 @@ async function sceneInput(site: Site): Promise<SceneInput> {
 /** The mark beside each word of the key: the shape the house draws for it. */
 function KeyMark({ entry }: { entry: KeyEntry }) {
   const dots = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={1.6} />);
+  // Lit claims no color the lights may not have (FX4, T54): neutral, and told from Off by its glow, not its color (T47).
+  const glow = [3, 9, 15, 21].map((x) => <circle key={x} cx={x} cy={6} r={2.8} />);
   const dash = <path d="M1 6h4M9 6h4M17 6h4" />;
   return (
     <svg className={styles.mark} data-entry={entry} viewBox="0 0 24 12" aria-hidden="true" focusable="false">
-      {entry === 'lit' && <g className={styles.lit}>{dots}</g>}
+      {entry === 'lit' && (
+        <>
+          <g className={styles.glow}>{glow}</g>
+          <g className={styles.lit}>{dots}</g>
+        </>
+      )}
       {entry === 'off' && <g className={styles.off}>{dots}</g>}
       {entry === 'not_wired' && <g className={styles.dash}>{dash}</g>}
       {entry === 'tried_on' && (
@@ -124,6 +131,33 @@ function KeyMark({ entry }: { entry: KeyEntry }) {
         </>
       )}
     </svg>
+  );
+}
+
+/**
+ * The picture's key: each item's mark and its words. HouseStage draws it under its picture; a screen with two pictures
+ * draws one for both (the show editor, FX4 T53), with its own words for an item where the design gives them.
+ */
+export function Key({ entries, shell, words, links, hidden = false, className }: { entries: readonly KeyEntry[]; shell: 'phone' | 'desktop'; words?: Partial<Record<KeyEntry, string>> | undefined; links?: Partial<Record<KeyEntry, string>> | undefined; hidden?: boolean; className?: string | undefined }) {
+  return (
+    <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone, className)} aria-label={WORDS.key} hidden={hidden} data-key>
+      {entries.map((k, i) => (
+        <Fragment key={k}>
+          {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
+          {shell === 'phone' && keyBreaks(entries.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+          <li className={cx(text.m, styles.entry)} data-key-entry={k}>
+            <KeyMark entry={k} />
+            {links?.[k] ? (
+              <Link to={links[k] as string} className={cx(styles.keyLink)}>
+                {words?.[k] ?? WORDS.keys[k]}
+              </Link>
+            ) : (
+              (words?.[k] ?? WORDS.keys[k])
+            )}
+          </li>
+        </Fragment>
+      ))}
+    </ul>
   );
 }
 
@@ -249,9 +283,11 @@ export interface HouseStageProps {
   label?: string | undefined;
   /** Given the element over the drawn picture, its box the canvas's, for what a screen draws on the house (the studio's travel handles, D6); null when it goes. */
   onOverlay?: ((el: HTMLElement | null) => void) | undefined;
+  /** Told the key's items as the picture draws them, where a screen draws the key itself (the show editor's, for both pictures). */
+  onKey?: ((k: readonly KeyEntry[]) => void) | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', ink, lightInk = null, side = 'front', overlay, legend, className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, keyLinks, label: named, of, onOverlay, onKey }: HouseStageProps) {
   // What this picture asks the feed for: its show is its own for its whole life (decision 31).
   const asks = useRef<FeedShow>(show === 'rehearsal' ? { rehearsal: of ?? '' } : show === 'mine' ? 'mine' : 'house');
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -309,6 +345,11 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
     },
   );
   const [moved, setMoved] = useState(false);
+  // The screen's reader of the key, as last committed (decision 34): told from the house's events, never in a render.
+  const keyRef = useRef(onKey);
+  useLayoutEffect(() => {
+    keyRef.current = onKey;
+  });
   // The overlay is drawn again when the camera moves (a count, so React redraws it).
   const [cameraTick, setCameraTick] = useState(0);
   const [key, setKey] = useState<readonly KeyEntry[]>([]);
@@ -404,7 +445,12 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
           for (const fn of [...moveFns.current]) fn();
         }),
       );
-      offs.push(h.on('key', (k) => setKey(k)));
+      offs.push(
+        h.on('key', (k) => {
+          setKey(k);
+          keyRef.current?.(k);
+        }),
+      );
       offs.push(h.on('hover', (p) => hoverRef.current?.(p?.strip ?? null)));
       readyRef.current?.({
         pickAt: (x, y) => {
@@ -665,6 +711,12 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
       </div>
       {/* After the picture, so what is drawn on it is above it: a press on it is its own, one beside it turns the picture. */}
       {onOverlay && drawn && <div ref={onOverlay} className={styles.handles} data-house-overlay />}
+      {/* With no key line of its own (the show editor's pictures), Reset view sits on the picture's corner once moved. */}
+      {!keyLine && moved && drawn && (
+        <Button className={cx(text.m, styles.reset, styles.resetOn)} onPress={() => houseRef.current?.resetView()}>
+          {WORDS.resetView}
+        </Button>
+      )}
       {view.kind === 'loading' && (
         <div className={styles.loading} role="img" aria-label={WORDS.houseLoading}>
           <HouseOutline />
@@ -708,24 +760,7 @@ export function HouseStage({ shell, show = 'house', ink, lightInk = null, side =
               {legend}
             </div>
           ) : (
-          <ul className={cx(styles.key, shell === 'phone' && styles.keyPhone)} aria-label={WORDS.key} hidden={!drawn}>
-            {key.map((k, i) => (
-              <Fragment key={k}>
-                {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
-                {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
-                <li className={cx(text.m, styles.entry)}>
-                  <KeyMark entry={k} />
-                  {keyLinks?.[k] ? (
-                    <Link to={keyLinks[k] as string} className={cx(styles.keyLink)}>
-                      {WORDS.keys[k]}
-                    </Link>
-                  ) : (
-                    WORDS.keys[k]
-                  )}
-                </li>
-              </Fragment>
-            ))}
-          </ul>
+          <Key entries={key} shell={shell} links={keyLinks} hidden={!drawn} />
           )}
           <div className={styles.end}>
             {keyExtra}
