@@ -13,9 +13,14 @@
 
 .head {
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
+  flex-direction: column;
+  gap: var(--space-2);
   padding: 0 var(--space-4);
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--t2);
 }
 
 /* "Workshop" stays one word at 200% text and 320 px (W1, review 1 S3): in a column under 360 px the title

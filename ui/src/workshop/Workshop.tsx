@@ -207,6 +207,7 @@ export function Workshop() {
     <div className={styles.screen}>
       <header className={styles.head}>
         <Heading className={cx(text.d1, styles.title)}>Workshop</Heading>
+        <p className={cx(text.b, styles.subtitle)}>The owner’s tools</p>
       </header>
       {link.kind === 'lost' ? (
         <CantReach since={link.since} health={health} now={now} />

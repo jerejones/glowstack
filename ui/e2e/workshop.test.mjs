@@ -54,6 +54,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
       const tabs = page.getByRole('navigation', { name: 'Tabs' }).getByRole('link');
       assert.deepEqual(await tabs.allInnerTexts(), ['Tonight', 'Looks', 'Workshop']);
       await page.getByRole('link', { name: 'Workshop' }).click();
+      // W1 (review 1, S6): the Workshop is subtitled for whom it is.
+      await page.locator('main header', { hasText: 'The owner’s tools' }).waitFor();
       const card = page.locator('[data-need="not_answering"]');
       await card.waitFor();
       assert.match(await card.innerText(), /^Awning is not answering\n/);
