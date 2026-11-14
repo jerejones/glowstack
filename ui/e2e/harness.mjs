@@ -511,8 +511,12 @@ export function watch(page) {
   const requests = [];
   const errors = [];
   // A failed request is the page's error unless it was the document's the
-  // test itself left, cut off by its own page load (navigate.mjs).
-  follow(page, (line) => errors.push(line));
+  // test itself left, cut off by its own page load (navigate.mjs), or a
+  // travel's path the handles asked for and then ended themselves
+  // (pathAborted).
+  follow(page, (line) => {
+    if (!pathAborted(line)) errors.push(line);
+  });
   page.on('request', (r) => requests.push(r.url()));
   // A socket's URL is ws: or wss:; it is checked as the page's http: or https:.
   page.on('websocket', (ws) => requests.push(ws.url().replace(/^ws/, 'http')));
@@ -543,6 +547,18 @@ export async function planBlobs(ctx) {
     };
   });
   return urls;
+}
+
+/**
+ * pathAborted says whether an error from watch is the abort of a roofline
+ * path's request: the studio's handles end the request for a definition a
+ * newer one superseded, or for a generation a reload ended (review 4, N1;
+ * Handles.tsx, RooflinePath), so an abort of GET travels/path is the
+ * page's own doing. Only the abort: the endpoint's error answers are
+ * recorded as any other (http 4xx and 5xx lines).
+ */
+export function pathAborted(e) {
+  return /^failed: https?:\/\/[^/\s]+\/(?:[^?\s]*\/)?api\/ui\/v1\/travels\/path\?\S* net::ERR_ABORTED$/.test(e);
 }
 
 /** planAborted says whether an error from watch is the abort of one of the plan drawing's blobs (planBlobs). */

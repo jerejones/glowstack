@@ -111,6 +111,17 @@ export function putOnHeld(busy: boolean, edits: Pick<Edits, 'pending'>, lock: st
   return lock ?? WORDS.waitForChange;
 }
 
+/**
+ * saveTravelHeld is why Save this travel waits, or null (D6; WP11 review 3, M2): it commits the travel shown, so,
+ * as Put on and the phone's Save, it waits while a change of the try-on is unanswered or the try-on is locked; and,
+ * since a drag's released value may still wait in the panel's sender behind an unanswered step (not yet sent, so
+ * not pending), while that sender is not idle. Nothing is queued to save later: the person presses again.
+ */
+export function saveTravelHeld(edits: Pick<Edits, 'pending'>, idle: boolean, lock: string | null): string | null {
+  if (lock) return lock;
+  return edits.pending || !idle ? WORDS.waitForChange : null;
+}
+
 export interface Edits {
   /** Any change to the try-on unresolved. */
   pending: boolean;

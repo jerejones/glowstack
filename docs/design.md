@@ -2293,6 +2293,46 @@ pointer and a keyboard.
   cool color, with "This screen only · Enter puts it on the house · Esc
   drops it"; Put on applies it without changing its order. **Put on the
   house** (Enter) and **Discard** (Escape) end the panel.
+- **Travel, aimed on the house** (D6). The panel's Travels has the six
+  ways as tiles (a tile chooses the house's travel of that kind), the
+  travel's name (which opens the list of saved travels), and the
+  handle for the way it travels, drawn on the house in the cool color:
+
+  | The look travels | Its handle |
+  |---|---|
+  | Along the roofline | The path along its strips with an arrow on each piece long enough (34 px), the way the pattern moves, and each gap it crosses as a dashed bridge; a pin at its start, which, dragged, snaps to the nearest node. Arrow keys step it from node to node |
+  | Across the property | An arrow on the ground under the house, as long as the lights reach along it, the wave fronts it makes, a turn handle at its head and a label with its heading in degrees and its speed ("Heading 270° · 2 m/s"; the site names no north). Arrow keys turn it 5° (15° with Shift) |
+  | Out from a point | A pin, with rings spreading from it; dragged, it snaps to a node within 14 px, else stays where it is let go at its own height. Arrow keys move it 0.5 m (2 m with Shift) the way they point on the screen |
+  | Around the house | A pin at the middle, moved as a pin is, and a curved arrow round it, counter-clockwise from where its lap starts |
+  | Along a drawn route | Its points, numbered in order (points at one place share one label that reads every step there; a closed route is drawn closed). A strip clicked on the house is added to its end, along itself from its nearer end; from the keyboard, Add a strip chooses one from a list, and Take the last strip off takes one back |
+  | Each strip by itself | Nothing |
+
+  A handle turned changes this screen's try-on, which follows it; the
+  look then carries a travel of its own, and the panel says "Moved on
+  this screen only" and offers **Save this travel**, which waits while a
+  change of it is still on its way (and says so), names it and
+  keeps it with the house's travels (`mappings.saved.yaml`). The look
+  then travels along the saved travel, and every screen lists it, the
+  phone included. A handle stays on its strips while the picture turns.
+  A press on a handle is the handle's; a press beside it turns the
+  picture.
+- **The start mark of a path that points straight down** (or up): the
+  one rule for every picture of a travel (the studio's handle, and the
+  Workshop's Travel view and Travel paths). A path whose direction
+  points more up or down than across has little or no length on the
+  ground, so its arrow stands upright beside the house instead: from the
+  height of the highest light to the lowest when it points down (the
+  lowest to the highest when up), at the ground corner of the lights'
+  bounds that is furthest right on the screen, 1 m out from the house.
+  It moves to another corner as the picture turns past it. Its turn
+  handle is a switch between Down and Up, drawn whole on the picture:
+  at the arrow's head, or further back along the arrow where the head is
+  too near the picture's edge, or, when the whole arrow is at the
+  picture's side (a house drawn to the edge as it loads), just inside
+  the edge beside it. While no part of the arrow is on the picture there
+  is no switch. Thousands of lights tie for
+  "nearest" on such a path; its label goes on the first of them in the
+  house's order.
 - **Keys**: Enter puts on what is waiting where it has no other job,
   and only while Put on can be pressed (not while a change is still
   reaching Glowstack: then the key does nothing, and you press again);
