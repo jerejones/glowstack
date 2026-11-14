@@ -18,7 +18,8 @@ const QUOTED = ['(above)', 'As the site sets it', 'comes from the config files',
 test('the words the council quoted as wrong are not shown (FX1, D11, D15)', () => {
   const found: string[] = [];
   for (const f of readdirSync(SRC, { recursive: true }) as string[]) {
-    if (!/\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f) || f.startsWith('workshop')) continue;
+    // The desk's and the Workshop's words are their own (the owner's screens); this is the household's.
+    if (!/\.tsx?$/.test(f) || /\.test\.tsx?$/.test(f) || f.startsWith('workshop') || f.startsWith('studio')) continue;
     // What it says, not what its comments say about it.
     const text = readFileSync(join(SRC, f), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     for (const q of QUOTED) if (text.includes(q)) found.push(`${f}: ${q}`);

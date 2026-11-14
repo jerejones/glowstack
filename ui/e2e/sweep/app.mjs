@@ -11,7 +11,7 @@ import { segments } from '../../src/app/paths.ts';
 import { deskJob, notAtDesk, notFound, pageOf, pageTitle } from '../../src/app/page.ts';
 import { documentTitle, match } from '../../src/app/routes.ts';
 import { chooseShell } from '../../src/app/shell.ts';
-import { whyHeading } from '../../src/phone/why.ts';
+import { whyHeading } from '../../src/app/why.ts';
 
 /**
  * BUILT is every screen a link may lead to: Tonight, Looks, a try-on and

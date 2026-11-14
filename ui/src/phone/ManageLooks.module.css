@@ -182,10 +182,6 @@
   color: var(--bad);
 }
 
-.dialogLine {
-  margin-top: var(--space-8);
-  color: var(--t2);
-}
 
 .empty {
   display: flex;

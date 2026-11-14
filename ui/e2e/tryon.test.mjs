@@ -960,27 +960,29 @@ describe('the try-on', { concurrency: 16 }, () => {
       await blur();
       assert.ok(await page.locator('h1').evaluate((e) => e.getBoundingClientRect().width <= 1), 'and is not drawn otherwise');
 
-      // Review 1, S1: at 900 and 1024 px a cut place name is a stop of the keyboard, read whole by assistive
-      // technology and shown whole above it on focus; names stand at least 8 px apart.
+      // Review 1, S1: at 900 and 1024 px a cut place name is reached by the keyboard (WP9: along the place names, the
+      // stack's one Tab stop, by the arrows), read whole by assistive technology and shown whole above it on focus;
+      // names stand at least 8 px apart.
       for (const w of [900, 1024]) {
         await page.setViewportSize({ width: w, height: 768 });
         await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
         const gaps = await page.evaluate(() => {
           const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = [...r.getClientRects()]; return [Math.min(...q.map((x) => x.left)), Math.max(...q.map((x) => x.right))]; };
-          const ws = [...document.querySelectorAll('[data-stack] [data-col] > span')].map((e) => ink(e.querySelector('[aria-hidden]') ?? e));
+          const ws = [...document.querySelectorAll('[data-stack] [data-col] button > span')].map(ink);
           return ws.slice(1).map((b, i) => b[0] - ws[i][1]);
         });
         assert.ok(Math.min(...gaps) >= 8, `${w} px: names ${Math.min(...gaps)} px apart`);
-        await page.locator('[data-stack] header').evaluate((e) => { e.tabIndex = -1; e.focus(); e.removeAttribute('tabindex'); });
-        for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-cut'))); i++) await page.keyboard.press('Tab');
-        const whole = await page.evaluate(() => document.activeElement?.getAttribute('data-cut'));
+        await page.locator('[data-stack-names] [data-stop][tabindex="0"]').focus();
+        for (let i = 0; i < 60 && !(await page.evaluate(() => document.activeElement?.querySelector('[data-cut]'))); i++) await page.keyboard.press('ArrowRight');
+        const whole = await page.evaluate(() => document.activeElement?.querySelector('[data-cut]')?.getAttribute('data-cut'));
         assert.ok(whole, `${w} px: a cut name took the keyboard`);
         const cutName = page.locator(`[data-stack] [data-cut="${whole}"]`);
-        assert.ok(/…$/.test(await cutName.locator('[aria-hidden]').innerText()), 'drawn cut');
+        assert.ok(/…$/.test(await cutName.innerText()), 'drawn cut');
         assert.equal(await page.getByRole('tooltip').innerText(), whole, `${w} px: the whole name above it, on focus`);
         assert.ok(await page.getByRole('tooltip').isVisible());
-        assert.equal(await cutName.evaluate((e) => e.textContent.replace(e.querySelector('[aria-hidden]').textContent, '')), whole, 'its words for assistive technology are the whole name');
-        assert.equal(await cutName.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
+        const button = page.locator('[data-stack-names] button:focus');
+        assert.equal(await button.getAttribute('aria-label'), whole, 'its words for assistive technology are the whole name');
+        assert.equal(await button.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
         await page.keyboard.press('Shift+Tab');
         await page.getByRole('tooltip').waitFor({ state: 'detached' });
       }
@@ -999,7 +1001,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // cap and Put on shows Enter (keys.ts's holdHint and enterHint); the stack shows the try-on and "After you
       // put it on"; nothing on the house changed. Enter puts it on, on top; Ctrl Z takes it back.
       const before = (await layers()).map((l) => l.id);
-      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.locator('[data-look="quiet-blue"] [data-try] button').click();
       await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
       assert.equal(await page.locator('[data-hold] [data-cap="space"]').count(), 0, 'no Space cap while the keyboard is on Put on');
       assert.equal(await page.locator('[data-put-on] [data-cap="enter"]').count(), 1, 'Put on shows Enter');
@@ -1016,7 +1018,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
 
       // Space held on the house shows what is on now; release, or focus moving, ends it (keys.ts, rule 4).
-      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.locator('[data-look="quiet-blue"] [data-try] button').click();
       await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
       const shows = () => page.locator('[data-house]').first().getAttribute('data-show');
       assert.equal(await shows(), 'mine', 'the try-on');
@@ -1330,7 +1332,7 @@ describe('the try-on', { concurrency: 16 }, () => {
 
       // Review 1, M3: a look that leaves gaps, tried on: the panel's See-through and the stack's row read the try-on's
       // own reading (the server's, TestATryOnSaysItsSeeThrough; stack.test.ts), both see-through.
-      await page.locator('[data-look="hoarfrost-twinkle"] button').click();
+      await page.locator('[data-look="hoarfrost-twinkle"] [data-try] button').click();
       await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.see_through?.gaps === true);
       const item = (await mine()).tryon.looks[0].item;
       await page.locator(`[data-row-name="${item}"]`).getByText('See-through').waitFor();
@@ -1456,8 +1458,15 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
         await ready();
         assert.equal((await barLook())?.name, 'White', 'tried on');
+        const enterAt = sent.length;
         await page.keyboard.press('Enter');
-        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        // If the bar stays open, say what it showed, what Enter sent and where the keyboard was (WP9 met this once, not
+        // since; its cause is not known yet), rather than a bare timeout.
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' }).catch(async (e) => {
+          const panel = await page.locator('[data-command-panel]').innerText().catch(() => '(gone)');
+          const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+          assert.fail(`the bar did not close after Enter: ${e.message.split('\n')[0]}; its panel: ${JSON.stringify(panel)}; sent after Enter: ${JSON.stringify(sent.slice(enterAt))}; keyboard on: ${at}`);
+        });
         await until(async () => (await layers()).length === beforeBar.length + 1, 'Enter put the quick light on');
         const white = (await layers())[0];
         assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
@@ -2196,6 +2205,314 @@ describe('the try-on', { concurrency: 16 }, () => {
       await until(async () => JSON.stringify(await palette()) === JSON.stringify(OWN), `Undo gives back the exact stops (now ${JSON.stringify(await palette())})`);
       // the two answers staged above, each reported once as an error and once as a response
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/look\.change|http 503: .*\/api\/ui\/v1\/site|console: Failed to load resource: the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\)))$/.test(e)), []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WP9's working the stack at a desk, once, on the busy site with its twelve looks: the page wires what the unit
+  // tests hold (studio/row.ts, placeSet.ts, barEnd.ts, keys.ts, who.ts, manageMenu.ts) and the Go test of a take-off
+  // that keeps an edit (takeoffhere_test.go). Jobs E7 (Delete on its own chosen row, never from the bar or another
+  // row), E8 by the keys (the names, Down, Enter, Right, the menu key) and by the pointer (a right-click on the bar),
+  // E6 by a handle's keys and by its drag, E3 by the row's strip, each tried on and put on by Enter; E4 and D3b (a
+  // dimmer moved in the popover with a try-on waiting, Enter closes it and the try-on still waits); E9 (a zone at 0%,
+  // the amber line, Why?, the path and its raise); other hands (another hand's change tags its row and takes away no
+  // edit or choice; the top bar names it); a look renamed from the Looks panel; and a Looks click with an edit
+  // waiting adds to it. One page load, on a server of its own.
+  d1.test('WP9: the stack at a desk: a row chosen, dimmed, moved, taken off and taken off one place, by keys and pointer; dimmers and the light path; other hands; looks managed', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      const sent = [];
+      page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const seen = watch(page);
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-stack] [data-row="busy-12"]');
+      const layer = async (id) => (await layers()).find((l) => l.id === id) ?? null;
+      const mine = () => page.evaluate(() => window.glowstack.mine());
+      const tried = async () => ((await mine())?.tryon?.looks ?? []).filter((l) => !l.gone).length;
+      const row = (id) => page.locator(`[data-stack] [data-row="${id}"]`);
+      const choose = async (id) => {
+        await row(id).click();
+        await page.waitForSelector(`[data-stack] [data-row="${id}"][aria-current="true"]`);
+      };
+      const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-row') ?? document.activeElement?.getAttribute('data-handle') ?? document.activeElement?.tagName);
+      const editShown = (id) => page.waitForFunction((r) => document.querySelector(`[data-stack] [data-row="${r}"]`)?.textContent?.includes('This screen only'), id);
+      // Nothing of this screen's is waiting or unanswered: the panel offers no Discard (tryEdit.ts footOf).
+      const settledPanel = () => page.waitForFunction(() => ![...document.querySelectorAll('[data-panel="settings"] button')].some((b) => b.textContent === 'Discard'));
+      const putOnByEnter = async () => {
+        await page.waitForSelector('[data-put-on] [data-cap="enter"]');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => !l.gone));
+      };
+
+      // E7. Delete takes a look off only from its own chosen row: not from the command bar, not from another row.
+      await choose('busy-12');
+      await page.keyboard.press('Control+k');
+      await page.keyboard.press('Delete');
+      await page.keyboard.press('Escape');
+      await row('busy-12').focus();
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await focused(), 'busy-11', 'Down moves the keyboard to the next row without choosing it');
+      await page.keyboard.press('Delete');
+      assert.ok(!sent.includes('look.take_off'), 'Delete in the bar or on a row not chosen takes nothing off');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Delete');
+      await until(async () => (await layer('busy-12')) === null, 'Delete on its chosen row takes busy-12 off');
+      await page.waitForFunction(() => !document.querySelector('[data-stack] [data-row="busy-12"]')); // and the page has drawn it gone
+      assert.ok(await layer('busy-11'), 'and nothing else');
+
+      // E8 by the keys: the names are the stack's Tab stop; Down to the rows, Enter chooses, Right the bar's first place, the menu key, Enter on Take off here.
+      await page.locator('[data-stack-names] [data-stop][tabindex="0"]').focus();
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await focused(), 'busy-11', 'Down from the names: the top row');
+      await row('busy-01').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('[data-stack] [data-row="busy-01"][aria-current="true"]');
+      await page.keyboard.press('ArrowRight');
+      const first = await page.evaluate(() => document.querySelector('[data-stack-names] [aria-current="true"]')?.getAttribute('data-place'));
+      assert.ok(first, 'Right in the chosen row chooses the first place of its bar');
+      await page.keyboard.press('ContextMenu');
+      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-action')), 'takeOffHere', 'the menu opens with the keyboard on Take off here');
+      await page.keyboard.press('Enter');
+      await until(async () => (await layer('busy-01'))?.except?.includes(first), `busy-01 taken off ${first} alone`);
+
+      // E8 by the pointer: a right-click on busy-03's bar chooses it and that place, and its menu's Take off here.
+      const cell = page.locator('[data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="lit"], [data-stack] [data-row-line="busy-03"] [data-cell] [data-mark="covered"]').first();
+      const at = (await cell.evaluate((e) => e.closest('[data-cell]').getAttribute('data-cell'))).split(':')[1];
+      await cell.click({ button: 'right' });
+      await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').click();
+      await until(async () => (await layer('busy-03'))?.except?.includes(at), `busy-03 taken off ${at} alone`);
+      assert.ok(await layer('busy-03'), 'and still on the rest');
+
+      // E6 by a handle's keys (busy-04 out over the next column), then by a drag (busy-06's left end out by one); both
+      // are tried on in their rows, and one Enter puts both on.
+      const before4 = JSON.stringify((await layer('busy-04')).targets ?? [(await layer('busy-04')).target]);
+      await choose('busy-04');
+      await page.locator('[data-handle="right"]').focus();
+      await page.keyboard.press('ArrowRight');
+      await editShown('busy-04');
+      await choose('busy-06');
+      const h = page.locator('[data-handle="left"]');
+      await h.focus(); // brings its column into the window
+      await h.scrollIntoViewIfNeeded(); // and its row into the rows' view
+      const b = await h.boundingBox();
+      assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-handle'), [b.x + b.width / 2, b.y + b.height / 2]), 'left', 'the pointer goes down on the handle');
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x - 40, b.y + b.height / 2, { steps: 3 });
+      await page.mouse.move(b.x - 64, b.y + b.height / 2, { steps: 3 });
+      await page.waitForSelector('[data-end-note]');
+      assert.ok(await page.locator('[data-change="adds"]').count() > 0, 'the cell it adds is drawn as added');
+      await page.mouse.up();
+      await editShown('busy-06');
+      assert.equal(await tried(), 2, 'two edits wait, nothing on the house yet');
+      assert.equal(await focused(), 'left', 'the handle has the keyboard after its drag');
+      await putOnByEnter();
+      assert.notEqual(JSON.stringify((await layer('busy-04')).targets), before4, 'busy-04 is on a bigger place');
+
+      // Another screen replaces a chosen row's place under a handle held here (review 1, M1, the reviewer's schedule):
+      // the hold ends and nothing of it is sent; the row stays chosen; the next press starts from the new place.
+      // Screen B is a second browser session. The new place is the middle column's; a row is drawn on it when its
+      // only cells on a place are that column's.
+      const bctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      try {
+        const other = await bctx.newPage();
+        await goto(other, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await live(other);
+        const fromB = async (look, targets) => {
+          const out = await other.evaluate(([l, t]) => window.glowstack.send('look.change', { look: l, place: { targets: t, except: [] } }), [look, targets]);
+          assert.equal(out.kind, 'done', `screen B moved ${look} to ${targets}: ${JSON.stringify(out)}`);
+        };
+        const columns = await page.evaluate(() => [...document.querySelectorAll('[data-stack-names] [data-place]')].filter((e) => Number(e.getAttribute('data-stop')) % 2 === 1).map((e) => e.getAttribute('data-place')));
+        const mid = columns[Math.floor(columns.length / 2)];
+        const cellsOn = (look) => page.evaluate((l) => [...document.querySelectorAll(`[data-stack] [data-row-line="${l}"] [data-cell]`)].filter((c) => c.querySelector('[data-mark="lit"], [data-mark="covered"], [data-mark="hatched"], [data-mark="ghost"]')).map((c) => { const k = c.getAttribute('data-cell'); return k.slice(k.indexOf(':') + 1); }), look);
+        const drawnOn = async (look, places) => {
+          try {
+            await until(async () => { const on = await cellsOn(look); return on.length > 0 && on.every((p) => places.includes(p)); }, `${look} drawn on ${places}`);
+          } catch (e) {
+            throw new Error(`${e.message}: drawn on ${await cellsOn(look)}`);
+          }
+        };
+        const changes = (from) => sent.slice(from).filter((x) => x === 'tryon.change').length;
+        const editPlace = async (look) => ((await mine())?.tryon?.looks ?? []).find((l) => l.edit === look && !l.gone)?.place?.targets?.map((t) => t.id) ?? null;
+
+        // A pointer held on busy-06's left end, out by one; B puts busy-06 on the middle column.
+        await choose('busy-06');
+        const left = page.locator('[data-handle="left"]');
+        await left.focus();
+        await left.scrollIntoViewIfNeeded();
+        const lb = await left.boundingBox();
+        await page.mouse.move(lb.x + lb.width / 2, lb.y + lb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(lb.x - 64, lb.y + lb.height / 2, { steps: 3 });
+        await page.waitForSelector('[data-end-note]');
+        const held = sent.length;
+        await fromB('busy-06', [mid]);
+        await drawnOn('busy-06', [mid]);
+        assert.equal(await page.locator('[data-end-note]').count(), 0, "the drag ends when B's place replaces the one it began on");
+        await page.mouse.up();
+        assert.equal(await row('busy-06').getAttribute('aria-current'), 'true', 'the row is still chosen');
+        assert.equal(await focused(), 'left', 'the keyboard is back on the left end');
+        // A fresh press starts from B's place: one change, the middle column and its left neighbour.
+        await page.keyboard.press('ArrowLeft');
+        await editShown('busy-06');
+        assert.equal(changes(held), 1, `nothing of the ended drag was sent, only the fresh press: ${sent.slice(held)}`);
+        const after6 = await editPlace('busy-06');
+        assert.ok(after6?.includes(mid) && !after6.includes('tower'), `the fresh press is made from B's place: ${after6}`);
+        await page.keyboard.press('Escape'); // Discard
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+        await settledPanel();
+
+        // An arrow held on busy-11's right end, at the house's last column (nothing to step to); B puts busy-11 on the
+        // middle column; the held arrow's repeats are over (kit/heldKey.ts), and a fresh press steps from B's place.
+        await fromB('busy-11', ['everything']);
+        await choose('busy-11');
+        await drawnOn('busy-11', columns);
+        const right = page.locator('[data-handle="right"]');
+        await right.focus();
+        const pressed = sent.length;
+        await page.keyboard.down('ArrowRight');
+        await fromB('busy-11', [mid]);
+        await drawnOn('busy-11', [mid]);
+        await page.keyboard.down('ArrowRight'); // a repeat of the held key
+        await page.keyboard.down('ArrowRight');
+        await page.keyboard.up('ArrowRight');
+        assert.equal(await focused(), 'right', 'the keyboard is back on the right end');
+        await page.keyboard.press('ArrowRight');
+        await editShown('busy-11');
+        assert.equal(changes(pressed), 1, `the held arrow's repeats sent nothing, the fresh press one change: ${sent.slice(pressed)}`);
+        const after11 = await editPlace('busy-11');
+        assert.ok(after11?.includes(mid) && !after11.includes('everything'), `the fresh press is made from B's place: ${after11}`);
+        await page.keyboard.press('Escape'); // Discard
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+        await settledPanel();
+        await page.keyboard.press('Escape'); // the row let go
+      } finally {
+        await bctx.close();
+      }
+
+      // E3: the chosen row's strip, a step left, then Shift and Left a tenth (review 1, S2), tried on; Enter puts it on.
+      await choose('busy-02');
+      const strip2 = page.locator('[data-row-tools] input[type=range]');
+      await strip2.focus();
+      await page.keyboard.press('ArrowLeft');
+      await editShown('busy-02');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.waitForFunction(() => document.querySelector('[data-row-tools] input[type=range]')?.value === '89');
+      await putOnByEnter();
+      await until(async () => Math.abs(((await layer('busy-02')).params?.brightness ?? 1) - 0.89) < 0.001, 'busy-02 at 89%');
+
+      // E4 and D3b: with a try-on waiting, a dimmer in the popover acts on the house at once; Enter closes it and the try-on still waits.
+      await settledPanel();
+      await page.keyboard.press('Escape'); // the row let go
+      await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length > 0);
+      await page.getByRole('button', { name: /^Dimmers ·/ }).click();
+      await page.waitForSelector('[data-dimmers-popover] input[type=range]');
+      await page.locator('[data-dimmers-popover] input[type=range]').first().focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(() => document.querySelector('[data-stack]')?.textContent?.includes('Dimmers · 99%'));
+      const putOns = sent.filter((x) => x === 'tryon.put_on').length;
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => !document.querySelector('[data-dimmers-popover]'));
+      assert.ok((await tried()) > 0, 'the try-on still waits');
+      assert.equal(sent.filter((x) => x === 'tryon.put_on').length, putOns, 'Enter in the popover put nothing on');
+      await page.keyboard.press('Escape'); // Discard
+      await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+
+      // E9: another hand turns the shed down; the chosen row's amber line, Why?, the path, its raise.
+      const shed = site.zones.find((z) => z.name === 'Shed').id;
+      const api = (cmd, args) => fetch(`${gs.url}/api/ui/v1/do/${cmd}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
+      assert.equal((await api('dimmer.set', { zone: shed, level: 0 })).status, 200, 'the shed at 0%');
+      await choose('busy-09');
+      await page.waitForSelector('[data-amber]');
+      await page.locator('[data-amber] a').click();
+      await page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="blocking"]');
+      await page.locator('[data-panel="why"] [data-step="dimmers"] button').click();
+      await page.waitForSelector('[data-panel="why"] [data-step="dimmers"][data-status="fine"]', { timeout: 15_000 });
+      await page.locator('[data-panel="why"]').getByRole('button', { name: 'Close' }).click();
+
+      // The row menu says what is on, never what will show (review 1, M3; decision 20): with the house's dimmer at 0%
+      // and a look of this screen's own tried on above every row, Take off here on busy-01 names the look under it
+      // on the house and, apart, the one waiting on this screen; nothing of what shows.
+      assert.equal((await api('dimmer.set', { zone: '', level: 0 })).status, 200, 'the house at 0%');
+      await page.waitForFunction(() => document.querySelector('[data-stack]')?.textContent?.includes('Dimmers · 0%'));
+      const lib = (await (await fetch(`${gs.url}/api/v1/presets`)).json()).presets[0].id;
+      const tryOut = await page.evaluate((l) => window.glowstack.send('tryon.start', { look: l, place: { targets: ['everything'], except: [] } }), lib);
+      assert.equal(tryOut.kind, 'done', `a look tried on everywhere: ${JSON.stringify(tryOut)}`);
+      const tryName = (await mine()).tryon.looks[0].name;
+      await page.waitForFunction(() => document.querySelectorAll('[data-stack] [data-row]').length > 11); // its row, above the house's
+      await choose('busy-01');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ContextMenu');
+      await page.waitForSelector('[data-row-menu-open] [data-action="takeOffHere"]');
+      const says = await page.locator('[data-row-menu-open] [data-action="takeOffHere"]').textContent();
+      assert.match(says, /It stays on .+\. (Under it on the house here: .+|No other look on the house is under it here)\. Waiting on this screen here, not on the house: /, `the menu says what is on: ${says}`);
+      assert.ok(says.includes(`not on the house: ${tryName}.`), `the look waiting here is named as this screen's: ${says}`);
+      assert.ok(!says.includes(`on the house here: ${tryName}`), `this screen's look is never named as the house's: ${says}`);
+      assert.ok(!/shows/.test(says), `nothing of what will show: ${says}`);
+      await page.keyboard.press('Escape'); // the menu closed
+      await page.waitForFunction(() => !document.querySelector('[data-row-menu-open]'));
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+      assert.equal((await api('dimmer.set', { zone: '', level: 1 })).status, 200, 'the house back at 100%');
+
+      // Other hands: another hand's change to the chosen row's look tags its row and takes away neither the choice nor the edit waiting.
+      await choose('busy-08');
+      await page.locator('[data-row-tools] input[type=range]').focus();
+      await page.keyboard.press('ArrowLeft');
+      await editShown('busy-08');
+      const other = await api('look.change', { look: 'busy-08', settings: { brightness: 0.5 } });
+      assert.equal(other.status, 200, `another hand's change: ${await other.text()}`);
+      await page.waitForSelector('[data-stack] [data-row-line="busy-08"] [data-tag]');
+      assert.match(await page.locator('[data-stack] [data-row-line="busy-08"] [data-tag]').textContent(), /API · just now/);
+      assert.equal(await row('busy-08').getAttribute('aria-current'), 'true', 'still chosen');
+      assert.equal(await tried(), 1, 'the edit still waits');
+      assert.match(await page.getByRole('button', { name: /Who else is here/ }).getAttribute('aria-label'), /API/, 'the top bar names the other hand');
+
+      // A Looks click with the edit waiting adds to it ("Try another look with it"), never a replacing start.
+      const starts = sent.filter((x) => x === 'tryon.start').length;
+      await page.getByRole('button', { name: 'Try another look with it' }).click();
+      await page.locator('[data-panel="looks"] [data-look] [data-try] button').first().click();
+      await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).length === 2);
+      assert.equal(sent.filter((x) => x === 'tryon.start').length, starts, 'no replacing start');
+      assert.ok(sent.includes('tryon.add'));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).length);
+
+      // Looks managed from the Looks panel: Rename from a look's menu. The Discard answered first (the panel offers no
+      // Discard), so this Escape lets the row go rather than discard again; Looks comes back.
+      await settledPanel();
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-panel="looks"] [data-look]');
+      const item = page.locator('[data-panel="looks"] [data-look]').first();
+      const id = await item.getAttribute('data-look');
+      await item.locator('[data-manage-menu] button').click();
+      await page.getByRole('menuitem', { name: /^Rename/ }).click();
+      await page.getByRole('dialog').getByRole('textbox').fill('Renamed at the desk');
+      await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+      await page.waitForFunction((l) => document.querySelector(`[data-panel="looks"] [data-look="${l}"]`)?.textContent?.includes('Renamed at the desk'), id);
+
+      // One light's card at a desk (review 1, S1): /light/{pixel} in the right-hand panel, what is known of the light
+      // and what is on it, by membership; Choose chooses its place.
+      const strip = site.strips.find((x) => x.last >= x.first && x.place);
+      const px = strip.reversed ? strip.last : strip.first; // its light 1
+      await goto(page, `${gs.url}/v2/light/${px}`, { waitUntil: 'load' });
+      await live(page);
+      await page.waitForSelector('[data-panel="light"] [data-light-on="house"]');
+      assert.equal(await page.locator('#light-title').textContent(), `${strip.name} · light 1`);
+      assert.match(await page.locator('[data-panel="light"] dl').textContent(), new RegExp(`${strip.name}, light 1 of`));
+      assert.equal(await page.locator('[data-light-dimmers]').textContent().then((t) => t.startsWith('The house at 100%')), true, 'its dimmers as they are');
+      assert.ok(!/shows/.test(await page.locator('[data-panel="light"]').textContent()), 'nothing of what will show');
+      await page.locator('[data-panel="light"]').getByRole('button', { name: /^Choose / }).click();
+      await page.waitForFunction(() => !document.querySelector('[data-panel="light"]'));
+      const known = await (await fetch(`${gs.url}/api/ui/v1/lights/${px}`)).json();
+      assert.equal(new URL(page.url()).searchParams.get('for'), known.place, "the light's place chosen: Looks for it");
+
+      assert.deepEqual(seen.errors, []);
     } finally {
       await ctx.close();
     }

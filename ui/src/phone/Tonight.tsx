@@ -53,8 +53,8 @@ import { cardForm, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
-import { tagText } from './others.ts';
-import { useMark } from './useOthers.ts';
+import { tagText } from '../app/others.ts';
+import { useMark } from '../app/useOthers.ts';
 import { vars } from '../styles/vars.ts';
 import styles from './Tonight.module.css';
 import text from '../styles/type.module.css';

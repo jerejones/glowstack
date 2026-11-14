@@ -1,0 +1,66 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Why is it dark? at a desk (D3b; p-why in the studio's right-hand panel):
+// the same six steps as the phone's screen (app/WhyPath.tsx), from the same
+// answer (app/claim.ts, given by the studio, which outlines the strips in
+// question on its house). Its address is the phone's: /why/look/{id} or
+// /why/strip/{id}. It opens from the amber line of a chosen row's panel
+// ("Why?"), and closes back to the studio.
+//
+// Every claim it makes is the server's for the house as it is now: between
+// a change and its answer it says it is checking. Its one button sets the
+// dimmers it names; it is never a power command, and it leaves what this
+// screen tries on alone.
+
+import { useRef, useEffect } from 'react';
+import type { Claim } from '../app/claim.ts';
+import { CHECKING } from '../app/claim.ts';
+import { LOOK_GONE, whyTitle } from '../app/page.ts';
+import { WhyPath } from '../app/WhyPath.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { WORDS } from './words.ts';
+import styles from './WhyPanel.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+export function WhyPanel({ claim, onClose }: { claim: Claim; onClose: () => void }) {
+  const w = claim.kind === 'ok' ? claim.why : null;
+  const title = claim.kind === 'gone' ? LOOK_GONE : w ? whyTitle(w.name) : WORDS.whyTitle;
+  // The keyboard goes to the panel's title as it opens, as a sheet's does: what it says is read first.
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => head.current?.focus({ preventScroll: true }), []);
+  return (
+    <section className={styles.panel} aria-labelledby="why-title" data-panel="why">
+      <div className={styles.top}>
+        <h2 id="why-title" ref={head} tabIndex={-1} className={cx(text.h, styles.title)}>
+          {title}
+        </h2>
+        <IconButton icon="x" label={WORDS.close} onPress={onClose} />
+      </div>
+      <div className={styles.scroll}>
+        {claim.kind === 'gone' ? (
+          <p className={cx(text.b, styles.sub)}>{WORDS.whyGone}</p>
+        ) : claim.kind === 'failed' ? (
+          <p className={cx(text.b, styles.sub)}>{WORDS.whyFailed}</p>
+        ) : !w ? (
+          <div aria-busy="true">
+            <p className={cx(text.b, styles.sub)} data-claim="checking">
+              {CHECKING}
+            </p>
+            <Shape kind="list" />
+          </div>
+        ) : (
+          <>
+            <p className={cx(text.b, styles.sub)} data-claim={w.shows} data-version={w.version}>
+              {w.says}
+            </p>
+            <WhyPath why={w} />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
