@@ -5210,10 +5210,17 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   read from (`formAgainst`; the group editor's `base`): when that moves
   under typed fields the editor says so, keeps what was typed, offers Use
   theirs and Keep mine, and Save waits. A name being typed is kept by the
-  page by place, outside every list's remount (M3).
+  page by place, outside every list's remount (M3). What is typed is kept
+  by its page, outside the editor's life, so a removal on another screen
+  never drops it (review 2): a timed look removed under its open form
+  stays as a form offering "Keep it as a new timed look" or Discard; a
+  group deleted under its editor stays as an editor offering "Make it
+  again" or Cancel.
 - **WP18.10. One clock** (review 1, M5). The schedule topic names its zone
   (`time_zone`, `time_zone_from`): the site's, the server's own from `$TZ`
-  or `/etc/localtime`, or its offset now, never Go's "Local". The page
+  or `/etc/localtime`, or its own offset now as an offset zone
+  (`+05:30`, fractional hours kept; review 2), never Go's "Local" and
+  never UTC unless that is the server's clock. The page
   reads every time in it and says once whose clock it is.
 - **WP18.11. The schedule topic is built only while watched** (review 1,
   S2): it reads the whole history, so, like health, the hub leaves it
