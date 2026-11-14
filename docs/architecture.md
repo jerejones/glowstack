@@ -3079,16 +3079,25 @@ Numbered by slice, so slices built side by side never collide.
   or the control inert (Undo's question), the control gone. Only a
   pointer's release waits a turn for the control's own end handler. A
   stepper's press-and-repeat stops on the same endings and needs a fresh
-  press to go on (`pressRepeat.ts`, the blur through `watchEnds`). The
-  sender's comment holds the specification, every ending by every state
-  of the queue, one unit case a cell (`sender.test.ts`). The source check
-  holds the path (`tools/style.ts`, `senderProblems`): nothing under
-  `src/` calls `act`, `press`, `pressAct` or `send` except inside
-  `createSender`'s or `useLive`'s arguments, or as a plain press listed
-  in `PLAIN_PRESSES` with why it is not a gesture; `newest` is made only
-  by the sender; and a component that takes an end (`onChangeEnd`, or an
-  `onChange` with a parameter named `end`) takes `onChangeCancel` and
-  passes it on, as every element given an end is given a cancel.
+  press to go on (`pressRepeat.ts`, the blur through `watchEnds`); its
+  ticks are completed steps, ends, as a held arrow key's repeats are
+  (decision 27's addendum, item 2), so one already made is sent. Tonight's
+  swipe to take a look off is a release-only gesture under the same owner
+  (review 4, R4-M1): an abandoned swipe is void and a later lift does
+  nothing; its take-off, and the menu's, go through a sender of their own,
+  one queue per look. The sender's comment holds the specification, every
+  ending by every state of the queue, one unit case a cell
+  (`sender.test.ts`). The source check holds the path (`tools/senders.ts`,
+  run by `tools/style.ts` over every script at once; review 4, R4-M3): the
+  transport (`act`, `press`, `pressAct`, `send`, `newest`) is imported by
+  name from its own module and only called by that name; nothing calls a
+  send function except inside `createSender`'s or `useLive`'s arguments,
+  or as a completed action listed in `COMPLETED_ACTIONS` by file, command
+  and function, which no gesture's handler may reach (followed through
+  names, imports and props across files); `newest` is made only by the
+  sender; and a component whose props take an end (read through local and
+  imported types, or rejected) takes `onChangeCancel` and passes it to the
+  child that takes it, or calls it.
 - **P6.1. The first load** is watched, not a limit (decision 23). The
   squeezes this package once made for the old 200 kB number (the
   fallback screens and the icon family split off, setting titles in
