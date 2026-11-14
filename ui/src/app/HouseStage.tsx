@@ -34,6 +34,7 @@ import type { Site } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
 import type { House, LinkState, PickEvent, Picked, Prepared, SceneInput, SiteInfo } from '../house/house.ts';
 import type { Geometry } from '../house/geometry.ts';
+import type { SiteCamera } from '../house/camera.ts';
 import type { KeyEntry } from '../house/states.ts';
 import { TOLERANCE_DESK, TOLERANCE_PHONE } from '../house/pick.ts';
 import { WORDS } from '../words.ts';
@@ -199,9 +200,14 @@ export interface HouseStageProps {
   keyBelow?: boolean;
   /** At the key line's start, before Reset view (the studio's hold chip). */
   keyStart?: ReactNode;
+  /** Where the picture starts and Reset view returns, instead of the site's first camera (the show editor's house from the back). Read once, when the picture is made. */
+  view?: SiteCamera | undefined;
+  /** The picture's spoken name, where a screen shows more than one (the show editor's two). */
+  label?: string | undefined;
 }
 
-export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel }: HouseStageProps) {
+export function HouseStage({ shell, show = 'house', className, onPick, chosen = null, end, keyLine = true, highlight = null, onHoverStrip, onReady, onFrame, keyExtra, fill = false, keyBelow = false, keyStart, keysLabel, view: startView, label: named }: HouseStageProps) {
+  const startViewRef = useRef(startView);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const houseRef = useRef<House | null>(null);
   // Each strip's middle light, of the site shown: where the keyboard's walk stands on it (stripPoints).
@@ -314,7 +320,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
       }
       if (!alive) return;
       try {
-        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion() });
+        house = mod.createHouse(canvas, { tolerance: shell === 'phone' ? TOLERANCE_PHONE : TOLERANCE_DESK, reducedMotion: reducedMotion(), ...(startViewRef.current ? { view: startViewRef.current } : {}) });
       } catch (err) {
         if (alive) setRenderer({ kind: 'none', why: mod.whyNoHouse(err) });
         return;
@@ -493,7 +499,7 @@ export function HouseStage({ shell, show = 'house', className, onPick, chosen = 
   }, [linkState, renderer]);
 
   const drawn = view.kind === 'drawn';
-  const label = [WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
+  const label = [named ?? WORDS.houseLabel, link.kind === 'lost' && link.since !== null ? WORDS.houseAsOf(link.since) : '', keysLabel ?? WORDS.houseKeys].filter(Boolean).join(' ');
 
   return (
     <section className={cx(styles.house, className)} data-show={show} data-shell={shell} data-fill={fill || undefined} data-key-below={keyBelow || undefined} data-house={view.kind} data-link={linkState} aria-label={WORDS.house}>

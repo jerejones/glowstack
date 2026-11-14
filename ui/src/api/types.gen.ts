@@ -290,6 +290,110 @@ export interface TryOnBar {
   none?: boolean;
 }
 
+export interface ShowOpen {
+  replace?: string;
+  show?: string;
+  name?: string;
+}
+
+export interface ShowClose {
+  draft: string;
+}
+
+export interface ShowSet {
+  draft: string;
+  name?: string;
+  length?: number;
+  loop?: boolean;
+  hold?: boolean;
+  speed?: number;
+}
+
+export interface ShowCueAdd {
+  draft: string;
+  look?: string;
+  pattern?: string;
+  name?: string;
+  at: number;
+  for?: number;
+  fade_in?: number;
+  fade_out?: number;
+  place?: string;
+  settings?: Record<string, unknown>;
+  before?: string;
+}
+
+export interface ShowCueChange {
+  draft: string;
+  cue: string;
+  name?: string;
+  at?: number;
+  for?: number;
+  fade_in?: number;
+  fade_out?: number;
+  place?: string;
+  travel?: string;
+  blend?: string;
+  opacity?: number;
+  reverse?: boolean;
+  settings?: Record<string, unknown>;
+}
+
+export interface ShowCueMove {
+  draft: string;
+  cue: string;
+  before?: string;
+}
+
+export interface ShowPart {
+  draft: string;
+  cue?: string;
+  act?: string;
+}
+
+export interface ShowActAdd {
+  draft: string;
+  name: string;
+  at: number;
+  for?: number;
+}
+
+export interface ShowActChange {
+  draft: string;
+  act: string;
+  name?: string;
+  at?: number;
+  for?: number;
+}
+
+export interface ShowExpect {
+  expect: string;
+}
+
+export interface ShowSave {
+  expect: string;
+  name?: string;
+}
+
+export interface ShowID {
+  show: string;
+}
+
+export interface ShowPutOn {
+  show: string;
+  expect: string;
+  place?: PlaceSet;
+}
+
+export interface Rehearse {
+  draft: string;
+  play?: boolean;
+  at?: number;
+  step?: number;
+  loop?: boolean;
+  speed?: number;
+}
+
 export interface LooksSave {
   item?: string;
   look?: string;

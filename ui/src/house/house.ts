@@ -109,6 +109,11 @@ export interface HouseOptions {
   pixelRatio?: number;
   /** For tests: what draws, instead of a WebGLRenderer on the canvas (house.test.ts counts its draws in Node). */
   renderer?: (canvas: HTMLCanvasElement) => WebGLRenderer;
+  /**
+   * Where the picture starts, and where Reset view goes back to, instead of the site's first camera (the show
+   * editor's second house, from the back: WP20). A direction is fitted to the house as a site's camera is.
+   */
+  view?: SiteCamera;
 }
 
 /** What the renderer has done, counted: the cost of a frame as work, not time. */
@@ -811,7 +816,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     if (!box) return;
     if (flat) fitPlan();
     else {
-      startPose = poseFor(site?.cameras[0] ?? null, box, aspect());
+      startPose = poseFor(options.view ?? site?.cameras[0] ?? null, box, aspect());
       applyPose(startPose);
     }
   }
