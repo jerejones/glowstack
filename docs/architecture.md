@@ -3093,28 +3093,37 @@ Numbered by slice, so slices built side by side never collide.
   minus zoom and 0 puts it back; **turning the picture is by pointer only
   there**, since the plain arrows walk.
 
-- **WP20.1. The show editor shows this screen's draft show** (`show/`,
-  lazy: its own chunk, out of the phone's first load and the studio's).
-  `/shows/{id}` (`/shows/new` for a new one; `?in=a,b` names the shows
-  around one opened from inside them) draws the `mine` topic's `show`
-  when it is the draft of that show. It is made by a press, "Open … here"
-  (or "Start a new show here"), and put away by a press ("Put the show
-  away"); **nothing is sent when the editor opens or closes.** WP19's
-  engine needs a draft opened before it can be changed; whether the first
-  change should make it instead (decision 28's shape) is an open
-  question, in WP20's report. An open that replaces a draft and a put
-  away are ends of private work, held by `app/lock.ts`'s `ending()`; a
-  draft with changes not kept is replaced only by the press that says so
-  (`replace`). While a draft is open this screen's own frames are its
-  rehearsal (E9a.1), so the studio says so on its picture, with the way
-  back to the show.
-- **WP20.2. What each control sends** (`show/send.ts`). Only "Put the
-  show on the house" (`show.put_on`, naming the saved show's version
-  shown, decision 19) reaches the house; it waits for Save when the draft
-  has changes not kept, since the house plays the show as saved. Every
-  other control changes the draft (`show.cue.*`, `show.act.*`,
-  `show.set`, `show.undo`, `show.save`) or this screen's rehearsal clock
-  (`rehearse`). Every change asks the lock first.
+- **WP20.1. The show editor draws a show with nothing sent** (`show/`,
+  lazy: its own chunk, out of the phone's first load and the studio's;
+  decision 32). `/shows/{id}` (`/shows/new` is `:new`; `?in=show:cue,…`
+  is the trail of the shows around one opened from inside them, each
+  with the cue's key, since one show can be used twice) draws the show
+  from this session's changes (`mine.editing.shows`) where there are any,
+  else from the library's view (the `shows` topic, watched while the
+  editor is open), else, for `:new`, the empty show the editor makes
+  itself. **Nothing is sent when the editor opens or closes**: the first
+  change makes the copy, naming the base the screen showed. Both pictures
+  watch the rehearsal feed of the show in view (`watch.frames {show:
+  "rehearsal", of}`; `api/feed.ts`'s `takes`: a rehearsal picture takes
+  only its show's frames), so a copy or a rehearsal left behind changes
+  nobody's picture. Opening a show inside a show is navigation; the row
+  "The show around" (`show/around.ts`) draws the show directly around on
+  its own scale. The editor, its stage, every cue, act and panel is one
+  instance per subject, keyed by the show's id and the part's key
+  (decision 31).
+- **WP20.2. What each control sends** (`show/send.ts`; one function,
+  `named`, names the show of every command). Only "Put the show on the
+  house" (`show.put_on` of the show the editor was opened for, at the
+  saved version shown, decision 19) reaches the house; it is enabled only
+  by the engine's condition on that show (`show/closure.ts`,
+  `putOnGate`: nothing unsaved in it or inside it, a saved version, and
+  what is drawn being that version) and says which shows to save first.
+  Save keeps every show of the opened show's closure with changes of its
+  own, in one write, each named with its version and saved revision as
+  shown; refused `changed` as a whole, it keeps nothing and loses
+  nothing. "Throw away the changes" (`show.discard`) is an end, held by
+  `ending()`, and a step of the editor's one undo list (`show.undo`,
+  across every show). Every change asks the lock first.
 - **WP20.3. The timeline is a pure function** (`show/timeline.ts`) of the
   show, the site's zones and the zoom: rows (Everything, then each zone;
   a cue sits in its place's zone's row, else Everything), lanes (a cue

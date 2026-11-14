@@ -2326,10 +2326,11 @@ pointer and a keyboard.
 A show is a look that changes over time, so the editor is the studio
 with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
 
-- **Open it here first.** The editor shows this screen's own copy of the
-  show, and that copy is made by pressing "Open … here" ("Start a new
-  show here" for a new one); nothing is sent by opening the page or by
-  leaving it. "Put the show away" drops the copy, changes and all.
+- **Nothing is sent by looking.** The editor shows the show as saved, or
+  as this screen has changed it; the first change makes this screen's own
+  copy, which nothing else sees until it is saved. "Throw away the
+  changes" drops one show's copy (Undo brings it back). New show, in the
+  studio's Looks, opens an empty show; a show's row there opens it.
 - **The house twice,** from the street and from the back, in the cool
   frame: rehearsing is on this screen only. The transport sits on the
   picture: play, pause, step by act, the moment and its act, loop, speed.
@@ -2342,10 +2343,15 @@ with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
   look from Looks onto a row to add a cue there; or choose a row in Looks
   and press a look to add it at the playhead.
 - **The panel** shows the chosen cue (where, starts at, lasts, fades,
-  see-through in the list's words; a show inside the show has Open), the
-  chosen act, or the show's own settings and Save. At its foot is the one
-  warm button, "Put the show on the house", which puts on the show as
-  saved, and waits for Save while there are changes.
+  see-through in the list's words, its pattern's own settings, its layer;
+  a show inside the show has Open), the chosen act, or the show's own
+  settings and Save, which keeps every changed show inside the one you
+  opened ("Saves Harvest and Ember"). At its foot is the one warm button,
+  "Put the show on the house", which puts on the show you opened as
+  saved, and says which shows to save first.
+- **A show inside a show** opens by a double-click, Enter, or Open. The
+  row "The show around" above the ruler shows where it plays in the show
+  around; Back out or Escape goes back. Undo is one list inside and out.
 - **Keys:** Space plays and pauses; the arrows move what the keyboard is
   on (Shift by ten seconds, Alt by a tenth); Delete takes out the cue the
   keyboard is on; Ctrl Z is the editor's own undo, never the house's;
