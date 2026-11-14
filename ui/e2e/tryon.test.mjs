@@ -32,7 +32,8 @@ async function topics(url) {
   const ws = new WebSocket(url.replace(/^http/, 'ws') + '/api/ui/v1/ws?session=' + s.session);
   const kept = {};
   let first;
-  const ready = new Promise((ok) => (first = ok));
+  let failed;
+  const ready = new Promise((ok, no) => ((first = ok), (failed = no)));
   ws.onmessage = (m) => {
     if (typeof m.data !== 'string') return;
     const d = JSON.parse(m.data);
@@ -41,7 +42,10 @@ async function topics(url) {
       first();
     }
   };
-  await ready;
+  // A socket that fails or closes first ends the wait, and the wait is bounded (WP20 review 2, M3).
+  ws.onerror = () => failed(new Error('the probe\'s socket failed before its first state'));
+  ws.onclose = () => failed(new Error('the probe\'s socket closed before its first state'));
+  await within(null, 'the probe\'s first state message', ready);
   return { get: (name) => kept[name], close: () => ws.close() };
 }
 
@@ -216,8 +220,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The screen stays under it: the sheet's parent, Tonight (the deleted shells case; routes.test.ts holds which screen).
       assert.deepEqual(await other.page.locator('main h1').allInnerTexts(), ['Tonight'], 'Tonight stays under the Dimmers sheet');
       // main.tsx hands the page's events to the link: pageshow makes it unsure until the hub answers again.
-      const woke = await other.page.evaluate(async () => {
-        while (window.glowstack.stamp() === null) await new Promise((ok) => setTimeout(ok, 20));
+      await within(other.page, 'the link\'s first stamp', other.page.waitForFunction(() => window.glowstack.stamp() !== null, null, { timeout: 0 }));
+      const woke = await other.page.evaluate(() => {
         dispatchEvent(new Event('pageshow'));
         return window.glowstack.stamp();
       });
@@ -2991,7 +2995,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
         for (const deepest of [false, true]) {
           if (deepest) await zoomToEnd(page, 'Zoom in');
-          const g = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
+          const g = await within(page, `the timeline's layout read at ${w}×${h}${deepest ? ', deepest zoom' : ''} (a frame drawn)`, page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
             const cues = [...document.querySelectorAll('[data-cue-box]')].map((e) => ({ key: e.getAttribute('data-cue-box'), r: e.getBoundingClientRect(), plate: e.querySelector('[data-plate]')?.getBoundingClientRect() ?? null }));
             const over = [];
             for (let a = 0; a < cues.length; a++) for (let b = a + 1; b < cues.length; b++) {
@@ -3000,7 +3004,7 @@ describe('the try-on', { concurrency: 16 }, () => {
             }
             const out = cues.filter((c) => c.plate && (c.plate.left < c.r.left - 0.5 || c.plate.right > c.r.right + 0.5)).map((c) => c.key);
             ok({ n: cues.length, over, out, rows: document.querySelectorAll('[data-row]').length, scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1 });
-          })));
+          }))));
           const at = `${w}×${h}${deepest ? ', deepest zoom' : ''}`;
           assert.equal(g.n, 121, `${at}: every cue drawn`);
           assert.deepEqual(g.over, [], `${at}: cues overlap`);

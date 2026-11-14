@@ -16,7 +16,7 @@ import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
 import { decode, functions, lineStarts, Sources } from './frontend.mjs';
 import { executed, union } from './pages.mjs';
-import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
+import { account, ALLOWED_SKIPS, allowedSkip, checkShipped, Digests, fullRunProblems, inFlight, IO, keep, lanes, line, merged, operations, parseArgs, passed, passes, plan, revoke, revokeAttempt, sameGeneration, STALL_MS, SWEEP } from './run.mjs';
 
 const top = (text) => topLevel(text, 'tsx');
 
@@ -1091,36 +1091,69 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
   }
 });
 
-test('the lanes end a file that makes no progress, naming the test in flight; a slow file that is working is left alone', { timeout: 60_000 }, async () => {
+test('the lanes count completed operations, not output: silent work that completes is left alone, a stuck file that talks is ended, and every process of a file is gone before the lane goes on (review 2, M3 and M4)', { timeout: 90_000 }, async () => {
   // WP20: a browser case awaited a loop that never ended and held the machine's one end-to-end slot for 19 minutes.
   const repo = join(import.meta.dirname, '../../..');
   const dir = mkdtempSync(join(tmpdir(), 'select-stall-'));
+  const progress = JSON.stringify(join(import.meta.dirname, '../progress.mjs'));
+  let resistant = null;
   try {
     const write = (name, body) => {
-      writeFileSync(join(dir, name), "import { test, describe } from 'node:test';\n" + body);
+      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { checkpoint } from ${progress};\n` + body);
       return relative(repo, join(dir, name));
     };
-    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => {});\n  test('waits for an end', async () => { setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
-    // Slow, silent between its steps for well under the bound, and slower in all than the bound: working.
-    const slow = write('slow.test.mjs', "test('steps', async (t) => {\n  for (let i = 0; i < 8; i++) await t.test(`step ${i}`, () => new Promise((ok) => setTimeout(ok, 250)));\n});");
+    // The reviewer's probe's silent finite work, 2.5 s in all against a 1.2 s bound, reported as the operations it is
+    // made of (each a quarter second): no byte of output.
+    const silent = write('silent.test.mjs', "test('finite correct silent work', async () => {\n  for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 250)); checkpoint(`step ${i}`); }\n});");
+    // Stuck, and talking all the while: output is not progress.
+    const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 100);\n  await new Promise(() => {});\n});");
+    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
+    // Stuck, with a descendant that ignores SIGTERM, detached into its own process group, its output ignored: it
+    // outlives its parent, and the lane is not done until it is gone.
+    const pidFile = join(dir, 'resistant.pid');
+    const leak = write('leak.test.mjs', `import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\ntest('silent with a child that ignores TERM', async () => {\n  const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });\n  p.unref();\n  writeFileSync(${JSON.stringify(pidFile)}, String(p.pid));\n  setInterval(() => {}, 1000);\n  await new Promise(() => {});\n});`);
     const results = join(dir, 'results.jsonl');
     const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
     const printed = [];
     const t0 = Date.now();
-    const { worst, launched } = await lanes([stuck, slow], 2, envOf, results, (b) => printed.push(String(b)), { stall: 1200 });
-    assert.ok(Date.now() - t0 < 20_000, 'the stuck file was ended, not waited out');
+    const files = [silent, noisy, stuck, leak];
+    const { worst, launched } = await lanes(files, 2, envOf, results, (b) => printed.push(String(b)), { stall: 1200, grace: 800 });
+    assert.ok(Date.now() - t0 < 30_000, 'the stuck files were ended, not waited out');
     assert.equal(worst, 1, 'a stalled file is a failure, not an interruption');
+    assert.deepEqual(launched.get(silent), { code: 0, signal: null, gap: launched.get(silent).gap }, 'silent work that completes operations is left alone');
+    assert.ok(launched.get(silent).gap <= 1, 'its longest gap is an operation\'s');
+    assert.deepEqual(launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
     assert.deepEqual(launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
-    assert.ok(launched.get(stuck).stalled.seconds >= 1);
-    assert.deepEqual(launched.get(slow), { code: 0, signal: null }, 'two seconds of work, never 1.2 s without a step');
-    assert.match(printed.join(''), /stuck\.test\.mjs made no progress for \d+ s with "the editor" › "waits for an end" in flight; ended it/);
-    const { passed: ok, problems } = account(readFileSync(results, 'utf8'), [stuck, slow], { launched });
-    assert.deepEqual(ok, [slow]);
-    assert.ok(problems.some((p) => /stuck: made no progress for \d+ s with "the editor" › "waits for an end" in flight; ended it/.test(p)), problems.join('\n'));
+    assert.equal(launched.get(stuck).stalled.last, 'the page loaded', 'and what it last finished');
+    assert.ok(launched.get(leak).stalled, `the leaking file stalled: ${JSON.stringify(launched.get(leak))} ${printed.join('').slice(-600)}`);
+    resistant = Number(readFileSync(pidFile, 'utf8'));
+    let alive = true;
+    try { process.kill(resistant, 0); } catch { alive = false; }
+    assert.equal(alive, false, 'the child that ignored SIGTERM is gone when the lane returns');
+    assert.equal(launched.get(leak).alive, undefined, 'none left alive after SIGKILL');
+    assert.match(printed.join(''), /stuck\.test\.mjs made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/);
+    const { passed: ok, problems } = account(readFileSync(results, 'utf8'), files, { launched });
+    assert.deepEqual(ok, [silent]);
+    assert.ok(problems.some((p) => /noisy: made no progress for \d+ s with "logs while it waits on nothing" in flight; ended it/.test(p)), problems.join('\n'));
+    assert.ok(problems.some((p) => /stuck: made no progress for \d+ s with "the editor" › "waits for an end" in flight, after "the page loaded"; ended it/.test(p)), problems.join('\n'));
   } finally {
+    if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {}
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(STALL_MS, 300_000);
+});
+
+test('operations counts the reporter\'s tests taken up and finished and the checkpoints, and no other line', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'select-ops-'));
+  try {
+    const out = join(dir, 'r'), prog = join(dir, 'r.progress');
+    writeFileSync(out, ['{"type":"test:dequeue","name":"a"}', '{"type":"test:pass","name":"a"}', '{"type":"test:complete","name":"a"}', '{"type":"test:diagnostic","message":"x"}', ''].join('\n'));
+    writeFileSync(prog, '{"what":"one"}\n{"what":"two"}\n');
+    assert.equal(operations(out, prog), 4);
+    assert.equal(operations(join(dir, 'none'), join(dir, 'none2')), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('inFlight names the tests taken up and not finished, outermost first', () => {

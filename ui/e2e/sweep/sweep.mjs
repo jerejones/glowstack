@@ -20,6 +20,7 @@ import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
 import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 import { goto } from '../navigate.mjs';
+import { checkpoint } from '../progress.mjs';
 
 /**
  * The widths, as plan 3.5 names them, each a fresh load. The phone widths
@@ -402,6 +403,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       if (walks === 1) entry.tabStops = stops.length;
       screen.noFocusRing = stops.filter((x) => !x.shown).map(({ el, text, box }) => ({ el, text, box }));
       entry.screens.push(screen);
+      checkpoint(`sweep: ${route} at ${width} px`); // one screen measured: an operation done (progress.mjs)
     };
     if (boot) await measure(w.width, w.minTarget, boot);
     else {

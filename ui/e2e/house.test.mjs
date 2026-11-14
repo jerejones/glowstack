@@ -27,7 +27,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack, goto } from './harness.mjs';
+import { ROOT, SITE_FPS, busy, chrome, glowctlBin, playwright, startGlowstack, goto, within } from './harness.mjs';
 import { BUILT } from './sweep/app.mjs';
 
 // Its tests share the browser and two servers (one lit, one quiet). Only
@@ -501,7 +501,8 @@ describe('the house', { concurrency: 1 }, () => {
       const before = await surfaces(page);
       assert.ok(before.roofs > 500, `drawn before: ${JSON.stringify(before)}`);
       const r0 = (await stats(page)).renders;
-      await page.evaluate(async () => {
+      // Bounded (WP20 review 2, M3): a loss or a restoration never dispatched fails, named, rather than waiting on.
+      await within(page, 'the house\'s WebGL context lost and then restored', page.evaluate(async () => {
         const c = document.querySelector('canvas[role="img"]');
         const ext = (c.getContext('webgl2') ?? c.getContext('webgl')).getExtension('WEBGL_lose_context');
         const lost = new Promise((ok) => c.addEventListener('webglcontextlost', ok, { once: true }));
@@ -512,7 +513,7 @@ describe('the house', { concurrency: 1 }, () => {
         const back = new Promise((ok) => c.addEventListener('webglcontextrestored', ok, { once: true }));
         ext.restoreContext();
         await back;
-      });
+      }));
       await page.waitForFunction((n) => {
         const s = window.glowstack.house().stats();
         return s.restores === 1 && s.renders > n && !s.pending;
