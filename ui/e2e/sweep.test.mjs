@@ -33,7 +33,7 @@ import { listRoutes, sources } from '../tools/routes.ts';
 import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
 import { appExpect } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
-import { NO_BOOT, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
+import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
 
 const pw = playwright();
 const skip = pw ? false : 'PLAYWRIGHT is not set';
@@ -98,4 +98,51 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   const tonight = result.loads.filter((l) => l.route === '/v2/' && l.width < 900 && !l.boot);
   if (routes.includes('/v2/')) assert.deepEqual(tonight.map((l) => l.width).sort((a, b) => a - b), [390, 768], 'Tonight loaded fresh at 390 and 768');
   for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
+});
+
+// FX1b: every screen that shows Undo, read in the state after a change with the longest label the app can make: a
+// look named with the most a name may have (60 characters, an invented name) on the large site's longest-named
+// place, its brightness changed by the page's own session (through the server: window.glowstack.send) before the
+// screen is measured, so its Undo reads "Put … on … back as it was". On Eyes up, whose Undo comes only with a change
+// made there (FX1's D5), the change is one key on its surface. At 390 px, at 100% and 130% text with and without
+// reduced motion, every check of the sweep and reach's (sweep.mjs): no control past the screen's or its card's
+// edge, none under another at its center, the label's words not cut. The screens are the code's: Tonight, a place,
+// one light, Manage looks, Eyes up and the dashboard card (every phone screen that draws app/UndoButton.tsx).
+test('every screen that shows Undo, after a change with the longest label, at 390 px and 130% text', { skip, timeout: 10 * 60_000 }, async () => {
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
+  const NAME = 'Slow amber lanterns drifting along each fence after the rain';
+  assert.equal(NAME.length, 60, 'the longest name a look may have');
+  const put = (path, method, body) => fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+    const text = await r.text();
+    assert.ok(r.ok, `${method} ${path}: ${r.status} ${text}`);
+    return text ? JSON.parse(text) : {};
+  });
+  await put('/api/v1/presets/fx1b-longest', 'PUT', { name: NAME, effect: 'solid', params: { color: '#ffb060' } });
+  const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: place.id })).id;
+  const pixel = place.spans[0][0];
+  const routes = ['/v2/', `/v2/place/${encodeURIComponent(place.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
+  // Each prepared load sets a brightness of its own: the same value again would change nothing and leave nothing to undo.
+  let nth = 0;
+  const prepare = async (page, route) => {
+    const level = 0.4 + (nth++ % 50) / 100;
+    await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
+    if (route.endsWith('/eyes-up')) {
+      await page.locator('[data-eyes-surface]').focus();
+      await page.keyboard.press('ArrowDown');
+    } else {
+      const out = await page.evaluate(([id, b]) => window.glowstack.send('look.change', { look: id, settings: { brightness: b } }), [look, level]);
+      assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
+    }
+    await page.locator('[data-undo] button').waitFor({ timeout: 20_000 });
+  };
+  try {
+    const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare });
+    const text = report(result);
+    console.log(text);
+    assert.equal(findings(result).length, 0, '\n' + text);
+  } finally {
+    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
+    await fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' });
+  }
 });

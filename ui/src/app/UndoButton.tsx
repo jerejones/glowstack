@@ -106,7 +106,7 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
   };
   if (!undo.text && !undo.restarted && !said) return null;
   return (
-    <div className={cx(styles.wrap, !short && className)}>
+    <div className={cx(styles.wrap, !short && className)} data-undo>
       <Button
         tone="quiet"
         size={short ? 'lg' : size}

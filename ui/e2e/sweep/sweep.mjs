@@ -88,6 +88,7 @@ export const CHECKS = Object.freeze([
   ['clipPath', 'Text under a clip-path'],
   ['occluded', 'Text something is drawn over'],
   ['targets', 'Small controls'],
+  ['reach', 'Controls off an edge, under another, or cut (a prepared state: FX1b)'],
   ['unnamed', 'Controls with no accessible name'],
   ['noFocusRing', 'Tab stops with no visible focus'],
   ['undescribed', 'Disabled controls that do not say why'],
@@ -310,7 +311,7 @@ function scrolls() {
  * the counts expect's count asks for, as the page was first drawn; tabStops is the
  * first walk's, at 100% with motion, as measure.js counts them.
  */
-export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
+export async function measureLoad(browser, base, route, w, { settings = SETTINGS, edges = true, boot = null, expect, prepare = null }) {
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -366,6 +367,9 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
     // a ping answered, its house drawn, no animation under way), then until
     // its structure holds still, within a bound: a screen measured before it
     // has rendered is incomplete, never clean.
+    // A prepared state (FX1b): the caller puts the page in it through the server (a change made by the page's own
+    // session) before it is measured, and waits for what it put there; reach is then read on every screen.
+    if (prepare) await prepare(page, route);
     const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
     const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
     // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
@@ -379,6 +383,7 @@ export async function measureLoad(browser, base, route, w, { settings = SETTINGS
       await settle(page);
       const screen = { width, setting, ...(await page.evaluate(inspect, { minTarget, viewport: width, T })) };
       Object.assign(screen, judgePage(screen.page, expect(route, width)));
+      if (prepare) screen.reach = await page.evaluate(reach);
       delete screen.page;
       screen.incomplete = [];
       if (!entry.screens.length && !shown.ready) screen.incomplete.push({ why: shown.why });
@@ -535,7 +540,7 @@ export function parallel(servers = 1) {
  * (lanes) and closes them after. Resolves
  * to { loads, ms, browser }.
  */
-export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect } = {}) {
+export async function sweep(browser, base, routes, { widths = WIDTHS, settings = SETTINGS, jobs, edges = true, boots = BOOT, expect, prepare = null } = {}) {
   if (!routes.length) throw new Error('sweep: no routes to measure');
   // What each screen should say it is: never left out, so a sweep cannot skip these checks unasked.
   if (typeof expect !== 'function') throw new Error('sweep: expect(route, width) must say what each screen should show (title, heading, links)');
@@ -545,7 +550,7 @@ export async function sweep(browser, base, routes, { widths = WIDTHS, settings =
   const at = (lane) => bases[lane % bases.length];
   const start = Date.now();
   const tasks = routes.flatMap((route) => [
-    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect })),
+    ...widths.map((w) => (lane) => measureLoad(open.all[lane], at(lane), route, w, { settings, edges, expect, prepare })),
     ...boots.map((b) => (lane) => measureLoad(open.all[lane], at(lane), route, WIDTHS.find((w) => w.width === b.width), { boot: b.setting, expect })),
   ]);
   const open = await lanes(browser, Math.min(jobs, tasks.length));
@@ -596,6 +601,7 @@ const DETAIL = {
   smallText: (i) => `${who(i)} ${i.px} px`,
   scaled: (i) => `${who(i)} ${i.px} px drawn at ${i.drawn} px${i.axis}`,
   targets: (i) => `${who(i)} ${i.w} x ${i.h} px`,
+  reach: (i) => `${who(i)} ${i.why}`,
   unnamed: (i) => who(i),
   noFocusRing: (i) => who(i),
   undescribed: (i) => `${who(i)} is disabled and says no reason (aria-describedby): ${i.html}`,
@@ -747,4 +753,47 @@ export function markdown(result) {
       : `| ${c.width} | \`${c.route}\` | ${c.errors} | ${c.sideways ? 'yes' : 'no'} | ${c.clipped} | ${c.contrast} of ${c.textChecked} | ${c.contrastUnknown} | ${c.lowRead} of ${c.textsRead} | ${c.smallText} | ${c.targets} of ${c.controls} | ${c.unnamed} | ${c.tabStops} | ${c.noFocusRing} |`);
   }
   return md.join('\n') + '\n';
+}
+
+/**
+ * reach reads, in the page, what a prepared state can break and the
+ * other checks do not see (FX1b, the Undo row): a control whose box
+ * crosses the right or left edge of the screen, or of the card that holds
+ * it ([data-card]); a control in view whose center is not itself (another
+ * control or element is drawn there); and the Undo label's words cut
+ * ([data-undo]: wider or taller than their box). Controls inside a row
+ * that scrolls sideways are left to that row.
+ */
+export function reach() {
+  const out = [];
+  const W = document.documentElement.clientWidth;
+  const H = innerHeight;
+  const name = (e) => (e.getAttribute('aria-label') || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  const el = (e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '');
+  for (const e of document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], [role="slider"]')) {
+    if (e.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    let p = e.parentElement;
+    let scrolls = false;
+    for (; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p !== document.scrollingElement && p !== document.body) { scrolls = true; break; }
+    if (scrolls) continue;
+    if (r.right > W + 0.5 || r.left < -0.5) { out.push({ el: el(e), text: name(e), why: `crosses the screen's edge (${Math.round(r.left)} to ${Math.round(r.right)} of ${W} px)` }); continue; }
+    const card = e.closest('[data-card]');
+    if (card) {
+      const c = card.getBoundingClientRect();
+      if (r.right > c.right + 0.5 || r.left < c.left - 0.5) { out.push({ el: el(e), text: name(e), why: `crosses its card's edge (${Math.round(r.right)} past ${Math.round(c.right)} px)` }); continue; }
+    }
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    if (cy > 0 && cy < H && cx > 0 && cx < W) {
+      const hit = document.elementFromPoint(cx, cy);
+      const label = e.id ? document.querySelector(`label[for="${CSS.escape(e.id)}"]`) : null;
+      if (hit && !(e === hit || e.contains(hit) || hit.contains(e) || (label && (label === hit || label.contains(hit))))) out.push({ el: el(e), text: name(e), why: `is under ${el(hit)} at its center` });
+    }
+  }
+  for (const u of document.querySelectorAll('[data-undo] button span')) {
+    if (u.scrollWidth > u.clientWidth + 1 || u.scrollHeight > u.clientHeight + 1) out.push({ el: el(u), text: name(u), why: `is cut: its words need ${u.scrollWidth} x ${u.scrollHeight} px, have ${u.clientWidth} x ${u.clientHeight}` });
+  }
+  return out;
 }
