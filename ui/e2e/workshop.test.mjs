@@ -783,6 +783,29 @@ describe('the Workshop', { concurrency: 1 }, () => {
     }
   });
 
+  // FX3a, WS33: with owner tools off on a phone, every Workshop address shows the one gate (the shell's), with the way
+  // to This phone, and nothing under it mounts; the desk-job pages keep their own screen. The setting is put back on.
+  test('FX3a, WS33: with owner tools off, no Workshop address opens on the phone, and a desk-job page keeps its screen', { skip }, async () => {
+    const phone = await open(PHONE, 'workshop?tools=off');
+    try {
+      const { page, errors } = phone;
+      for (const path of ['workshop', 'workshop/health/frames', 'workshop/views/wiring', 'workshop/calibrate', 'workshop/calibrate/menu']) {
+        await goto(page, `${gs.url}/v2/${path}`);
+        await within(page, `${path}: the gate`, page.locator('[data-tools-off]').waitFor());
+        assert.equal(await page.locator('[data-tools-off] a[href$="/device"]').count(), 1, `${path}: the way to This phone`);
+        assert.equal(await page.locator('[data-row], [data-need], a[aria-label^="Controllers:"], [data-house-overlay]').count(), 0, `${path}: nothing under the gate`);
+      }
+      await goto(page, `${gs.url}/v2/workshop/travel`);
+      await within(page, 'Travel paths: its own desk-job screen', page.getByText('This is done at a desk', { exact: false }).first().waitFor());
+      assert.equal(await page.locator('[data-tools-off]').count(), 0);
+      await goto(page, `${gs.url}/v2/workshop?tools=on`);
+      await within(page, 'tools back on: the Workshop', page.locator('a[aria-label^="Controllers:"]').waitFor());
+      assert.deepEqual(errors, []);
+    } finally {
+      await phone.ctx.close();
+    }
+  });
+
   // Review 2, R2-M1: a move already on its way when another screen deletes the path. Its request is held in the
   // browser across the delete and let go after it, so the server refuses it (not_found). A's Gone panel waits for its
   // answer before Save as a new path, then says which move was not kept and that only the last accepted one can be

@@ -36,6 +36,8 @@ import { PracticeBar } from '../app/PracticeBar.tsx';
 import { cx } from '../styles/cx.ts';
 import { lazy } from 'react';
 import { leftFor } from './settings/visit.ts';
+import { useDevice } from '../app/device.ts';
+import { ToolsOff } from '../workshop/ToolsOff.tsx';
 
 // The settings screens of a look that is on (WP5), lazy: none is in the first load.
 const MoreSettings = lazy(() => import('./settings/MoreSettings.tsx'));
@@ -95,6 +97,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
   useEffect(() => preload(), []);
   const house = useTopic('house');
   const page = usePage(loc, 'phone');
+  const device = useDevice();
   useScreenChange(pageKey(page, loc), pageTitle(page), loc);
   // A visit to a look's settings ends when the screen leaves them (one undo step each).
   const where = loc.parts.join('/');
@@ -393,6 +396,12 @@ export function PhoneShell({ loc }: { loc: Location }) {
       case 'deskJob':
         screen = <DeskJob title={page.heading} path={m.route.path} />;
         break;
+    }
+    // One gate for every Workshop route, with owner tools off on this phone (FX3a, WS33): in place of the screen and
+    // any sheet, so nothing under it mounts. The three desk-job pages keep their own screen.
+    if (!device.tools && (m.route.path === 'workshop' || m.route.path.startsWith('workshop/')) && m.route.phone !== 'deskJob') {
+      screen = <ToolsOff title={page.heading} />;
+      sheet = null;
     }
   }
 
