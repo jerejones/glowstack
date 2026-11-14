@@ -345,3 +345,22 @@ func TestAnEvictionDuringARedo(t *testing.T) {
 		})
 	}
 }
+
+// E-redo review 2, M2b (the reviewer's schedule, kept): the client's
+// reader is held, after the state carrying the redo arrived, for longer
+// than any wait the rig used to allow (5 s). The wait for it in the mine
+// topic is an event, so it ends when the state is kept, however late.
+func TestAWaitForTheMineTopicOutlastsASlowReader(t *testing.T) {
+	t.Parallel()
+	_, _, sc := d32(t)
+	sc.watchMine("mine")
+	hold := func(m StateMessage) {
+		if m.Topics.Mine != nil && m.Topics.Mine.Redo != nil {
+			time.Sleep(6 * time.Second)
+		}
+	}
+	sc.c.keeping.Store(&hold)
+	sc.do("quick_light", "", map[string]any{"color": "white", "place": "porch"}).must(t)
+	u := sc.do("undo", "", nil).must(t)
+	sc.mineAt(u.V, "the redo in the mine topic", func(m *Mine) bool { return m.Redo != nil })
+}

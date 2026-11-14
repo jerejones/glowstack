@@ -18,7 +18,7 @@ import (
 func (sc *screen) libLook(v uint64, id string, ok func(*LibraryLook) bool) *LibraryLook {
 	sc.r.t.Helper()
 	var out *LibraryLook
-	sc.c.until(5e9, "the library's "+id, func() bool {
+	sc.c.until("the library's "+id, func() bool {
 		lib, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
 		if lib == nil || sc.c.v() < v {
 			return false

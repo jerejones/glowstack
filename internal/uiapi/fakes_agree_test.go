@@ -158,7 +158,6 @@ func TestWhyAgreesWithTheFakes(t *testing.T) {
 func (r *rig) measured(n int) {
 	r.t.Helper()
 	u := r.uiOf()
-	timeout := time.After(time.Minute)
 	for {
 		added := u.measured.Added()
 		win := u.measured.Window(r.a.Current().Gen)
@@ -169,11 +168,7 @@ func (r *rig) measured(n int) {
 		// Ask for one, and wait for it to land: woken by the sample, never
 		// by the clock.
 		u.power.request()
-		select {
-		case <-added:
-		case <-timeout:
-			r.t.Fatalf("no %d samples of the house as it is", n)
-		}
+		<-added // the test's own timeout is the only deadline (E-redo review 2, M2b)
 	}
 }
 
