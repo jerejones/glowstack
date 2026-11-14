@@ -156,8 +156,9 @@ export function useTryEdit(line: Lines['line']): TryEdit {
     if (why) return line(key, WORDS.notChanged(why));
     forget();
     // The place or the time: one press, a choice in the panel's list, tracked with the try-on's other changes.
+    // The destination last, so nothing of the change can stand in for it (tools/subjects.ts reads it so: K2c, S1).
     const target: Target = open.kind === 'edit' ? { edit: open.id } : { item: open.id };
-    void track('settings', act('tryon.change', { ...target, ...c }).outcome).then((out) => line(key, says(out)));
+    void track('settings', act('tryon.change', { ...c, ...target }).outcome).then((out) => line(key, says(out)));
   };
   return { change };
 }
