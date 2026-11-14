@@ -1902,6 +1902,45 @@ describe('the controls kit', () => {
     }
   });
 
+  // FX2 review 3, R3-B2: a pointer down on a disabled kit Button never reaches React Aria's press (the guard records and
+  // refuses it), so the first fresh press once the button can act counts, once; a press held across the moment it can
+  // act counts nothing. The disabled click is made as a person makes it: the pointer's events reach a disabled button.
+  test('R3-B2: a press on a held button does nothing; once it can act its first fresh press counts once; a press held across that moment counts nothing', { skip }, async () => {
+    const { ctx, page } = await open();
+    try {
+      const box = page.locator('[data-held-then-able]');
+      await box.scrollIntoViewIfNeeded();
+      const count = () => box.locator('[data-held-count]').getAttribute('data-held-count');
+      const held = box.getByRole('button', { name: 'Count it' });
+      const toggle = box.getByRole('button', { name: /^(Let it act|Hold it again)$/ });
+      assert.equal(await held.isDisabled(), true, 'held');
+      await held.click({ force: true }); // a person's click on the held button
+      assert.equal(await count(), '0', 'held: the press counts nothing');
+      await toggle.click();
+      await within(page, 'it can act', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+      await held.click(); // one fresh press
+      await within(page, 'the first fresh press counted', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '1'));
+      await held.click();
+      await within(page, 'and the next', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '2'));
+      // Held again; a pointer goes down on it while held, it becomes able under the held pointer, and the pointer lifts.
+      await toggle.click();
+      await within(page, 'held again', page.waitForFunction(() => !!document.querySelector('[data-held-then-able] button[disabled]')));
+      const b = await held.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await within(page, 'able under the held pointer', page.waitForFunction(() => !document.querySelector('[data-held-then-able] button[disabled]')));
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.up();
+      assert.equal(await count(), '2', 'a press held across the moment it can act counts nothing');
+      await held.click();
+      await within(page, 'a fresh press after it counts', page.waitForFunction(() => document.querySelector('[data-held-then-able] [data-held-count]')?.getAttribute('data-held-count') === '3'));
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("decision 31: another subject is another instance; a held stepper ends with its band, and the next band's stepper is a new one", { skip }, async () => {
     const { ctx, page, seen } = await open();
     try {

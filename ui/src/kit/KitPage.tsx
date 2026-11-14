@@ -150,7 +150,38 @@ function Buttons() {
         </p>
       </div>
       <Waiting />
+      <HeldThenAble />
     </Section>
+  );
+}
+
+/**
+ * HeldThenAble is a button held (disabled, its reason said) until another
+ * button lets it act: a press on it while held does nothing, and the first
+ * fresh press once it can act counts, once (FX2 review 3, R3-B2: a pointer
+ * down on a disabled button left React Aria's press marked as pressed, and
+ * the first press after it was able did nothing). A press held across the
+ * moment it becomes able does nothing either.
+ */
+function HeldThenAble() {
+  const [able, setAble] = useState(false);
+  const [n, setN] = useState(0);
+  return (
+    <div className={s.example} data-held-then-able>
+      <h3 className={s.name}>A button held until something else is done</h3>
+      <p className={text.m}>Held, a press does nothing. Once it can act, its first press counts.</p>
+      <ButtonRow>
+        <Button size="md" disabled={able ? null : 'Something else comes first'} onPress={heard(() => setN((x) => x + 1))}>
+          Count it
+        </Button>
+        <Button tone="quiet" size="md" onPress={() => setAble((a) => !a)}>
+          {able ? 'Hold it again' : 'Let it act'}
+        </Button>
+      </ButtonRow>
+      <p className={text.m} aria-live="polite" data-held-count={n}>
+        {n === 0 ? 'Not counted yet.' : `Counted ${n === 1 ? 'once' : `${n} times`}.`}
+      </p>
+    </div>
   );
 }
 
