@@ -1855,6 +1855,11 @@ describe('the try-on', { concurrency: 16 }, () => {
             } catch {}
             const old = window.__k2old;
             window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+            window.__k2open = (window.__k2open ?? 0) + 1;
+            const done = () => (window.__k2open -= 1);
+            const sent = real.apply(this, arguments);
+            sent.then(done, done);
+            return sent;
           }
           return real.apply(this, arguments);
         };
@@ -1896,12 +1901,15 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
 
       // K2b, item 3 (review 2, M4: phone-escape.json): on Adjust, a brightness drag, a native Escape, then the drag's move
-      // and lift: the owner ended the press at the Escape, and nothing more is sent.
-      const dragged = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
-      dragged.catch(() => {});
+      // and lift: the owner ended the press at the Escape, and nothing more is sent. The down's step fires at once and
+      // the move's waits behind it (held by the pacer, then queued: api/sender.ts's table) and fires when the first is
+      // answered; so the Escape is pressed once the page has sent both and both are answered, and nothing of the drag
+      // is still to come but what the Escape must retire. (Waiting on the first's answer alone let the move's step,
+      // sent from the queue on that same answer, be counted after the Escape: K2b's landing run.)
+      const beforeDrag = (await page.evaluate(() => window.__k2posts)).length;
       await strip('pointerdown', 0.3, 9);
       await strip('pointermove', 0.35, 9);
-      await (await dragged).finished();
+      await page.waitForFunction((n) => window.__k2posts.length >= n + 2 && window.__k2open === 0, beforeDrag);
       const atEscape = (await page.evaluate(() => window.__k2posts)).length;
       await page.keyboard.press('Escape');
       await strip('pointermove', 0.7, 9);
