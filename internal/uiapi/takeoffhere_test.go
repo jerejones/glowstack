@@ -1,0 +1,71 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package uiapi
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jerejones/glowstack/internal/clock"
+)
+
+// D3a: "Take off here" on a row with an edit waiting acts on the house at
+// once and keeps the edit, less that place (trimEdit). One case per path:
+// an edit that sets its own place loses the place too; one that sets no
+// place follows the house already; one left on nothing follows the house's
+// place again; another screen's edit is never touched.
+
+// editPlace is the place of this screen's edit of look, as stored, and whether the edit sets it.
+func editPlace(t *testing.T, u *ui, sc *screen, look string) (targets, except []string, sets bool) {
+	t.Helper()
+	for _, it := range u.sessions.get(sc.session.Session).try.Load().load().items {
+		if it.edit == look {
+			return it.layer.Areas(), it.layer.Except, it.set["place"]
+		}
+	}
+	t.Fatalf("no edit of %s", look)
+	return nil, nil, false
+}
+
+func TestTakeOffHereKeepsTheEditLessThatPlace(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r := newRig(t, rigOptions{manual: true, clock: clk})
+	u := r.uiOf()
+	sc, other := r.screen(""), r.screen("")
+	a := r.push("everything", "#ff0000")
+	b := r.push("everything", "#00ff00")
+	// This screen's edit of a sets its own place (a bar's end dragged in): everything but the porch.
+	sc.do("tryon.change", "", map[string]any{"edit": a, "place": map[string]any{"targets": []string{"everything"}, "except": []string{"porch"}}}).must(t)
+	// Its edit of b sets only a color; another screen's edit of a sets a place of its own.
+	sc.do("tryon.change", "", colored(b, "#0000ff")).must(t)
+	other.do("tryon.change", "", map[string]any{"edit": a, "place": map[string]any{"targets": []string{"everything"}, "except": []string{}}}).must(t)
+
+	sc.do("look.take_off", "", map[string]any{"look": a, "place": "yard"}).must(t)
+	if got := r.layer(a).Except; !slices.Equal(got, []string{"yard"}) {
+		t.Fatalf("the house look's except: %v", got)
+	}
+	if _, except, sets := editPlace(t, u, sc, a); !sets || !slices.Equal(except, []string{"porch", "yard"}) {
+		t.Fatalf("this screen's edit keeps its place less the yard: except %v (sets %v)", except, sets)
+	}
+	if _, except, _ := editPlace(t, u, other, a); len(except) != 0 {
+		t.Fatalf("another screen's edit is not touched: except %v", except)
+	}
+
+	sc.do("look.take_off", "", map[string]any{"look": b, "place": "shed"}).must(t)
+	if _, except, sets := editPlace(t, u, sc, b); sets || !slices.Equal(except, []string{"shed"}) {
+		t.Fatalf("an edit that sets no place follows the house's: except %v (sets %v)", except, sets)
+	}
+
+	// An edit on the shed alone, the look then taken off the shed: nothing of the edit's own place is left, so it
+	// follows the house's place again rather than put the look back on the shed.
+	c := r.push("everything", "#ffffff")
+	sc.do("tryon.change", "", map[string]any{"edit": c, "place": map[string]any{"targets": []string{"shed"}, "except": []string{}}}).must(t)
+	sc.do("look.take_off", "", map[string]any{"look": c, "place": "shed"}).must(t)
+	if targets, except, sets := editPlace(t, u, sc, c); sets || !slices.Equal(targets, []string{"everything"}) || !slices.Equal(except, []string{"shed"}) {
+		t.Fatalf("an edit left on nothing follows the house: %v less %v (sets %v)", targets, except, sets)
+	}
+}

@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jerejones/glowstack/internal/schedule"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -170,12 +172,73 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	if len(places) == 0 {
 		return CommandReply{}, &ErrorDetail{Code: "not_here", Text: fmt.Sprintf("%s isn't on %s.", x.u.app.LookName(cur), x.u.app.PlaceWord(c.Place))}
 	}
-	return x.edit(cur, true, func(l *stack.Layer) {
+	reply, bad := x.edit(cur, true, func(l *stack.Layer) {
 		for _, id := range places {
 			l.TakeOffArea(id)
 		}
 		litFirst(eng, l)
 	})
+	if bad == nil {
+		x.trimEdit(cur.ID, c.Place)
+	}
+	return reply, bad
+}
+
+// trimEdit keeps this screen's edit of a look it took off one place, less
+// that place (D3a, the design's "Take off here on a row with an edit
+// waiting acts on the house at once and keeps the edit, less that
+// place"). An edit that sets no place follows the house's already
+// (synced); one that sets its own (a bar's end dragged, a place chosen)
+// has the place taken out of it too, in the same transaction, so a Put on
+// afterwards does not put the look back where it was just taken off. An
+// edit that would then light nothing gives up its own place and follows
+// the house's. Another screen's try-on is never touched.
+func (x *run) trimEdit(look, place string) {
+	if x.s == nil {
+		return
+	}
+	t := x.s.try.Load()
+	if !t.has() {
+		return
+	}
+	st := x.u.synced(t, t.load(), x.house())
+	i := slices.IndexFunc(st.items, func(it tryItem) bool { return it.edit == look && !it.gone })
+	if i < 0 || !st.items[i].set["place"] {
+		return
+	}
+	it := st.items[i]
+	eng := x.u.app.Current().Engine
+	var on []string
+	for _, id := range x.u.expand([]string{place}) {
+		if n, _, err := eng.Showing(&it.layer, id); err == nil && n > 0 {
+			on = append(on, id)
+		}
+	}
+	if len(on) == 0 {
+		return
+	}
+	set := maps.Clone(it.set)
+	l, err := x.u.changed(t, it.layer, func(l *stack.Layer) {
+		l.TakeOffArea(on...)
+		litFirst(eng, l)
+	})
+	if n, _, e := eng.Showing(&l, x.u.gens.get(x.u.app).site.Everything); err != nil || e != nil || n == 0 {
+		// Nothing of the edit's own place is left: it follows the house's again.
+		delete(set, "place")
+		h := slices.IndexFunc(x.house(), func(h stack.Layer) bool { return h.ID == look })
+		if h < 0 {
+			return
+		}
+		on := x.house()[h]
+		l, err = x.u.changed(t, it.layer, func(l *stack.Layer) { l.SetPlace(on.Areas(), on.Except) })
+		if err != nil {
+			return
+		}
+	}
+	it.layer, it.set = l, set
+	items := slices.Clone(st.items)
+	items[i] = it
+	x.stage(t, st.with(items))
 }
 
 // quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on and what the command
