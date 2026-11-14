@@ -707,3 +707,32 @@ func TestD32AfterASaveAsNewTheUndoKeepsTheNewShow(t *testing.T) {
 		})
 	}
 }
+
+// WP19b review 1, M4, read from the socket: an outer show this screen has
+// no draft of, whose inner show it has changed, is published to it as it
+// draws it (Drawn not the saved version), and only to it.
+func TestD32AParentOfADraftIsPublishedAsThisScreenDrawsIt(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	a, b := r.screen("A"), r.screen("B")
+	inner, outer := innerOuter(t, b)
+	a.do("show.set", "", a.of(inner, map[string]any{"speed": 4.0})).must(t)
+	cp, bad := r.uiOf().asHad(r.a.Current(), a.sess().editingOf(), outer)
+	if bad != nil {
+		t.Fatal(bad)
+	}
+	m := a.mineAt(0, "the outer show in A's editing", func(m *Mine) bool {
+		return m.Editing != nil && slices.ContainsFunc(m.Editing.Shows, func(v ShowView) bool { return v.Show == outer })
+	})
+	for _, v := range m.Editing.Shows {
+		if v.Show == outer && (v.Draft || v.Drawn != cp.Version || v.Drawn == v.Saved.Version) {
+			t.Fatalf("the outer show as published: draft %v, drawn %s, saved %s, drawn here %s", v.Draft, v.Drawn, v.Saved.Version, cp.Version)
+		}
+	}
+	if a.draft(outer) != nil {
+		t.Fatal("publishing the outer show made a draft of it")
+	}
+	if bm, _ := latest(b.c, mine); bm != nil && bm.Editing != nil && slices.ContainsFunc(bm.Editing.Shows, func(v ShowView) bool { return v.Drawn == cp.Version }) {
+		t.Fatal("B was sent A's view")
+	}
+}

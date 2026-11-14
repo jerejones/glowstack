@@ -543,6 +543,19 @@ func (u *ui) editingTopic(s *session) *ShowEditing {
 	for _, key := range slices.Sorted(maps.Keys(ed.drafts)) {
 		out.Shows = append(out.Shows, u.showView(v, lib, ed, key, ed.drafts[key]))
 	}
+	// And every saved show this session has no draft of that one of its
+	// drafts is inside, at any depth: as this session draws it (Drawn,
+	// lights, length), so a screen never reads the library's view of a
+	// show it draws otherwise (WP19b review 1, M4). No draft is made.
+	all := overlay(v.Config, ed)
+	for _, s := range v.Config.ShowsInEffect() {
+		if ed.drafts[s.ID] != nil {
+			continue
+		}
+		if slices.ContainsFunc(effects.ShowClosure(all, s.ID), func(in config.Show) bool { return in.ID != s.ID && ed.drafts[in.ID] != nil }) {
+			out.Shows = append(out.Shows, u.showView(v, lib, ed, s.ID, nil))
+		}
+	}
 	s.views.Store(&editView{cfg: v.Config, ed: ed, gen: v.Gen, out: out})
 	return out
 }

@@ -2553,7 +2553,11 @@ type ShowEditing struct {
 	// in; null for nothing.
 	Undo     *string `json:"undo"`
 	UndoShow *string `json:"undo_show"`
-	// Shows are this screen's drafts.
+	// Shows are this screen's drafts (Draft), and every saved show one of
+	// them is inside (not Draft): each as this screen draws it, so its
+	// Drawn, Length, cue lights and Problem say what this screen's
+	// rehearsal draws. A screen draws a show from here when it is here,
+	// else from the shows topic.
 	Shows []ShowView `json:"shows"`
 }
 
