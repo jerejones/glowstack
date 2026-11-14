@@ -164,14 +164,38 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t, rigOptions{})
+			// The frames are the test's, on its clock (K2d review 3, M3): a look taken off leaves the stack at
+			// the frame its fade-out ends, and that frame raises the stack's version, which the try-on's version
+			// names. Drawn by the frame loop, it could land between the new version's read and the Put on that
+			// names it, which is then refused, rightly. So every fade is finished before a version is read.
+			clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+			r := newRig(t, rigOptions{manual: true, clock: clk})
+			settle := func() {
+				t.Helper()
+				clk.Advance(time.Duration(*r.a.Current().Config.Settings.Fade.Out) + 100*time.Millisecond)
+				r.frame()
+				was := r.a.Stack.Version()
+				clk.Advance(100 * time.Millisecond)
+				r.frame()
+				if now := r.a.Stack.Version(); now != was {
+					t.Fatalf("the stack's version moved from %d to %d after every fade had ended", was, now)
+				}
+			}
 			edited := r.push("porch", "#ff0000")
 			beside := r.push("shed", "#ff8800")
+			settle()
 			sc, other := r.screen(""), r.screen("")
 			start := sc.do("tryon.start", "", map[string]any{"edit": edited, "settings": map[string]any{"brightness": 0.5}}).must(t)
 			m := sc.mineAt(start.V, "the try-on shown", func(m *Mine) bool { return m.TryOn != nil })
 			v := m.TryOn.Version
 			c.change(r, other, edited, beside)
+			if c.name == "a look that only would take off leaves" {
+				// Its fade's end is a newer house: a Put on naming the version read before it is refused.
+				mid := sc.mineAt(r.uiOf().hub.update(), "the version before the fade ends", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+				settle()
+				sc.do("tryon.put_on", "", map[string]any{"expect": mid.TryOn.Version, "only": true}).refused(t, "changed")
+			}
+			settle() // a look the change took off is gone now: the version below is the last this test makes
 			before := houseLights(t, r)
 			fields := map[string]any{"expect": v}
 			if c.only {
@@ -182,8 +206,9 @@ func TestTheVersionCoversWhatPutOnReads(t *testing.T) {
 				t.Fatal("a refused Put on changed the house")
 			}
 			// The screen is sent the new version with the change, and Put
-			// on naming it works.
-			now := sc.mineAt(0, "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
+			// on naming it works: the one the hub has published since every
+			// fade ended, not one between the change and its fade's end.
+			now := sc.mineAt(r.uiOf().hub.update(), "the new version", func(m *Mine) bool { return m.TryOn != nil && m.TryOn.Version != v })
 			if c.name == "the look it edits leaves the house" {
 				return // it is gone: Put on is refused for that, rightly
 			}

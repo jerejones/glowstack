@@ -557,14 +557,32 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 	for range 3 {
 		draw()
 	}
-	r.push("porch", "#00ff00")
-	c.until("the change", func() bool {
+	// The change and its effect, as the socket's contract has them (F3b.2): the effect in the message that lists
+	// the change or an earlier one, never later. They may come in two messages (the house built before the history
+	// records the change, or already marked by something else when the write's touch wakes the hub:
+	// TestAChangeAndItsEffectInEveryOrder forces each order), so what arrived is read as the screen holds it, message
+	// by message; both must be there before the acknowledged frame (K2d review 3, M2).
+	id := r.push("porch", "#00ff00")
+	c.until("the change and its effect", func() bool {
+		if t.Failed() {
+			return true
+		}
+		holds, changed := false, false
 		for _, st := range c.states[from:] {
-			if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
-				return true
+			if h := st.msg.Topics.House; h != nil {
+				holds = slices.ContainsFunc(h.Looks, func(l HouseLook) bool { return l.ID == id })
+			}
+			for _, ch := range st.msg.Changes {
+				if ch.What == "put_on" {
+					if !holds {
+						t.Errorf("the push's change was listed at v%d before the house held its look", ch.V)
+						return true // a breach ends the wait: nothing later can mend it
+					}
+					changed = true
+				}
 			}
 		}
-		return false
+		return holds && changed
 	})
 	for n := uint64(1); n <= 2; n++ {
 		if err := c.send(PingMessage{Type: "ping", N: n}); err != nil {

@@ -864,6 +864,44 @@ export async function commandAnswer(page, name, form, { times = 1 } = {}) {
  */
 export const ARRIVAL_MS = 20_000;
 
+/**
+ * loadCommands watches the commands a page sends while a route loads (a link's try-on: /try?look=…&on=…, ?pattern=,
+ * ?edit=, ?add=, ?swap=, whose useSeed sends tryon.start, tryon.change or tryon.add as the screen opens; T-seed).
+ * Started before the load; answered() stops watching and waits, bounded and named (within), until each has been
+ * answered, and says which they were. A screen read before its own command is answered is in the window that
+ * command's lock makes (app/lock.ts: what waits for it is drawn disabled), which is not the screen the route names.
+ * The sweep, its motion pass and the shots read a route only after it (T-seed). To read that window on purpose, a
+ * case holds the answer (commandAnswer) and reads before calling answered().
+ */
+export function loadCommands(page) {
+  const sent = [];
+  const listen = (r) => {
+    if (r.method() === 'POST' && /\/api\/ui\/v1\/do\/[^/?]+$/.test(r.url())) sent.push(r);
+  };
+  page.on('request', listen);
+  const names = () => sent.map((r) => r.url().slice(r.url().lastIndexOf('/do/') + 4));
+  let listening = true;
+  const stop = () => {
+    if (listening) page.off('request', listen);
+    listening = false;
+  };
+  return {
+    names,
+    /** stop lets go of the page's requests (answered does too); a second call does nothing. */
+    stop,
+    async answered() {
+      stop();
+      if (!sent.length) return [];
+      const done = Promise.all(sent.map(async (r) => {
+        const res = await r.response();
+        await res?.finished();
+      }));
+      await within(page, `the route's own ${names().join(', ')} answered before it is read`, done);
+      return names();
+    },
+  };
+}
+
 /** DIAGNOSE_MS is how long within waits for the page to say what it showed, once its bound has passed. */
 export const DIAGNOSE_MS = 1000;
 
