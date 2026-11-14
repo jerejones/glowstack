@@ -4564,6 +4564,31 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.getByRole('button', { name: 'Zoom the timeline out' }).click();
         await within(page, 'zoomed out again', page.waitForFunction((p) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') === p, pps0, { timeout: 0 }));
         assert.ok(Math.abs((await xOf()) - x0) <= 2, `and zoomed out again: ${x0} then ${await xOf()}`);
+        // Four steps in, so the cues are wide enough for a name to move along them; back out after.
+        for (let k = 0; k < 4; k++) {
+          const p = await page.locator('[data-timeline]').getAttribute('data-pps');
+          await page.getByRole('button', { name: 'Zoom the timeline in' }).click();
+          await within(page, 'zoomed in a step', page.waitForFunction((q) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') !== q, p, { timeout: 0 }));
+        }
+        // FX4, T44: a cue scrolled partly under the row names keeps its name beside them, fitted to the part in view.
+        const under = await page.evaluate(() => {
+          const sc = document.querySelector('[data-scroller]');
+          const names = document.querySelector('[data-row-name]').getBoundingClientRect().right;
+          const long = [...document.querySelectorAll('[data-cue-box]')].filter((e) => e.querySelector('[data-plate]')).sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
+          if (!long) return null;
+          sc.scrollLeft += long.getBoundingClientRect().left - names + 30;
+          return long.getAttribute('data-cue-box');
+        });
+        assert.ok(under, 'a long cue to scroll under the names');
+        await page.waitForFunction((k) => {
+          const names = document.querySelector('[data-row-name]').getBoundingClientRect().right;
+          const box = document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect();
+          const plate = document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect();
+          return !!plate && box.left < names - 20 && plate.left >= names - 0.5 && plate.right <= box.right + 0.5;
+        }, under, { timeout: 5000 }).catch(async () => assert.fail(`its name beside the names: ${JSON.stringify(await page.evaluate((k) => ({ names: document.querySelector('[data-row-name]').getBoundingClientRect().right, box: [document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"]`).getBoundingClientRect().right], plate: [document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().left, document.querySelector(`[data-cue-box="${k}"] [data-plate]`)?.getBoundingClientRect().right] }), under))}`));
+        await page.evaluate(() => { document.querySelector('[data-scroller]').scrollLeft = 0; });
+        for (let k = 0; k < 4; k++) await page.getByRole('button', { name: 'Zoom the timeline out' }).click();
+        await within(page, 'back to the whole show', page.waitForFunction((p) => document.querySelector('[data-timeline]')?.getAttribute('data-pps') === p, pps0, { timeout: 0 }));
         await page.keyboard.press('Escape');
         await page.evaluate(() => { const sc = document.querySelector('[data-scroller]'); sc.scrollTop = 0; sc.scrollLeft = 0; });
       }
@@ -4877,6 +4902,12 @@ describe('the try-on', { concurrency: 16 }, () => {
         const drawn = (await page.locator('[data-around] [data-around-cue]').evaluateAll((els) => els.map((e) => e.getAttribute('data-around-cue')))).sort();
         assert.deepEqual(drawn, want, 'the row the opened cue plays in, its cues alone');
         assert.match(await page.locator('[data-around-row]').innerText(), /^.+, in Night market$/, 'named for its row');
+        // FX4, T30: the row's label is read whole, never cut, at this width and at 1024 px.
+        for (const width of [1440, 1024]) {
+          await page.setViewportSize({ width, height: 900 });
+          assert.equal(await page.locator('[data-around-row]').evaluate((e) => e.scrollWidth <= e.clientWidth + 0.5 && e.scrollHeight <= e.clientHeight + 0.5), true, `${width} px: the strip's row label whole`);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
         const inner = await view(innerId);
         const span = spanOf(outer.length, outer.cues.map((c) => ({ key: c.key, name: c.name, at: c.at, end: c.end, fadeIn: 0, fadeOut: 0, place: c.place })), []);
         const at = movesOnOf(opened, span, inner.length);
@@ -5156,6 +5187,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.equal(await page.locator('[data-panel=show] [data-panel-title]').innerText(), 'New', `${how}: the show called New`);
       };
       await opensNew('saved');
+      // FX4, T12: after the save the page's heading may have the focus; it stays hidden, drawing nothing over the chip.
+      assert.equal(await page.evaluate(() => { const r = document.querySelector('[data-show-editor] [data-heading]')?.getBoundingClientRect(); return !!r && r.right <= 0; }), true, 'the heading, focused or not, out of sight');
       await goto(page, `${gs.url}/v2/shows/new`);
       await opensNew('opened by its address');
       await goto(page, `${gs.url}/v2/`);

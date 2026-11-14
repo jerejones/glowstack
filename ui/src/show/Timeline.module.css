@@ -245,8 +245,11 @@
 }
 
 /* The name on a solid plate, inside the cue: timeline.ts cuts it to the room the cue has, or leaves it out. */
+/* Solid, so its contrast is the text's on the page, whatever the look (T58). A cue scrolled partly under the row names
+   draws its name from their edge, fitted to what is in view (FX4, T44). */
 .plate {
   position: relative;
+  margin-left: var(--clip, 0px);
   z-index: 1;
   padding: 1px var(--space-6);
   border-radius: var(--radius-4);

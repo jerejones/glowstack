@@ -82,6 +82,8 @@ const timesOf = (c: ShowViewCue): CueDragValue => ({ at: c.at, for: c.for, fade_
 const endOf = (t: CueTimes, end: number) => (t.for > 0 ? t.at + t.for : end);
 
 interface CueProps {
+  /** How much of the cue, from its start, is scrolled under the row names (FX4, T44): its name is fitted to the rest. */
+  clip?: number;
   /** How much of a show placed here plays, when not all of it (FX4, T17; show/cue.ts), or null. */
   plays: string | null;
   /** After the moment the show around moves on (review 2, S5): its light drawn quiet. */
@@ -117,7 +119,7 @@ interface CueProps {
 }
 
 /** A cue: its block in its own light, its plate, and, chosen, its four handles. */
-function CueBlock({ cue, plays, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
+function CueBlock({ cue, plays, clip = 0, box, quiet = false, base, pps, span, chosen, reason, register, onChoose, onOpen, measure, rowAt, laneTop, rows, row, layer, nameTip, tipId }: CueProps) {
   const { claim, guard, isDisabled, report } = useGated({ disabled: reason });
   const server = useMemo(() => timesOf(cue), [cue.at, cue.for, cue.fade_in, cue.fade_out, cue.place]);
   // One subject for this instance's life (decision 31): this cue of this show, keyed by both. Its own sender, made once and left when
@@ -168,7 +170,8 @@ function CueBlock({ cue, plays, box, quiet = false, base, pps, span, chosen, rea
   const name = `${cue.is_show ? `${cue.name}, ${W.aShow}${plays ? `, ${plays}` : ''}` : cue.name}${rowName ? `, ${W.onRow(rowName)}` : ''}`;
   // What is drawn is what was measured (review 1, M5): the plate's words, "a show" included, fitted to the cue as
   // drawn now, its width while a drag holds it too.
-  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : box.label;
+  // Scrolled partly under the row names, the name is fitted to the part in view and drawn from the names' edge (T44).
+  const label = setting.active ? fit(plateWords(cue, plays), w - 2 * PLATE_PAD, measure) : clip > 0 ? fit(plateWords(cue, plays), w - clip - 2 * PLATE_PAD, measure) : box.label;
   const tip = label.cut ? name : undefined;
   const showTip = (e: { currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -207,7 +210,7 @@ function CueBlock({ cue, plays, box, quiet = false, base, pps, span, chosen, rea
           onDoubleClick={report('open', (c: typeof cue) => c.is_show && onOpen(c), cue)}
         >
           {label.text !== null && (
-            <span className={cx(text.m, styles.plate)} data-plate>
+            <span className={cx(text.m, styles.plate)} style={vars({ '--clip': `${clip > 0 && !setting.active ? clip : 0}px` })} data-plate>
               {cue.is_show && !label.cut ? (
                 <>
                   {cue.name} <span className={styles.aShow}>{W.aShow}</span>
@@ -537,6 +540,24 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boxKey]);
 
+  // How far the rows are scrolled sideways, once a frame at most: a cue crossing the names' edge fits its name to what
+  // is in view (T44). Only those cues draw again.
+  const [scrolled, setScrolled] = useState(0);
+  useEffect(() => {
+    const sc = scroller.current;
+    if (!sc) return;
+    let raf = 0;
+    const read = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setScrolled(sc.scrollLeft));
+    };
+    sc.addEventListener('scroll', read, { passive: true });
+    return () => {
+      sc.removeEventListener('scroll', read);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
   // A press on the ruler or the line puts the keyboard on the playhead without moving the view (FX4, T7).
   const focusPlayhead = useCallback(() => line.current?.focus({ preventScroll: true }), []);
 
@@ -640,7 +661,7 @@ export function Timeline({ draft, site, rows, zoom, scale, onRoom, chosen, onCho
                 return c ? (
                   // One instance per cue (decision 31): its own subject, sender, setting and handles.
                   <Subject key={b.key} kind="cue" id={b.key}>
-                    <Cue cue={c} plays={playsOf(c)} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
+                    <Cue cue={c} plays={playsOf(c)} clip={scrolled > b.x && scrolled < b.x + b.w ? Math.round(scrolled - b.x) : 0} box={b} quiet={movesOn !== null && c.at >= movesOn - 1e-9} base={base} pps={pps} span={lay.span} chosen={chosen?.kind === 'cue' && chosen.key === b.key} reason={reason} register={register} onChoose={(k) => onChoose({ kind: 'cue', key: k })} onOpen={onOpen} measure={measure} rowAt={rowAt} laneTop={laneTop} rows={rows} row={b.row} layer={(dir) => layerOf(b.key, dir)} nameTip={setTip} tipId={tipId} />
                   </Subject>
                 ) : null;
               })}

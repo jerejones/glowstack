@@ -25,20 +25,8 @@
   white-space: nowrap;
 }
 
-.hide:focus {
-  left: var(--space-12);
-  top: var(--space-12);
-  z-index: 20;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  padding: var(--space-6) var(--space-16);
-  border-radius: var(--radius-pill);
-  background: var(--s3);
-  color: var(--t1);
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
-}
+/* The page's heading stays hidden when the app focuses it after a save or a move between shows (FX4, T12): the
+   screen's name is in view in the trail, and nothing is drawn over the "Rehearsing" chip. It is never a Tab stop. */
 
 .upper {
   flex: 1 1 0;
