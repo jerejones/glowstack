@@ -489,6 +489,7 @@ export interface ShowCueChange {
   travel?: string;
   blend?: string;
   opacity?: number;
+  brightness?: number;
   reverse?: boolean;
   settings?: Record<string, unknown>;
 }
@@ -1455,6 +1456,7 @@ export interface ShowViewCue {
   travel: string;
   blend: string;
   opacity: number;
+  brightness: number;
   reverse: boolean;
   settings: Record<string, unknown> | null;
   light: string[] | null;

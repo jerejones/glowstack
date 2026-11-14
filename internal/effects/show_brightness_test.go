@@ -41,9 +41,16 @@ func TestShowCueBrightness(t *testing.T) {
 	if c := draw([]Cue{white(&zero)}, nil); c.R != 0 || c.G != 0 || c.B != 0 {
 		t.Fatalf("zero: %+v, want no light", c)
 	}
-	// It is a parameter of the show's, as the cue's opacity is: set there, it is what is drawn.
-	if c := draw([]Cue{white(nil)}, map[string]any{"w.brightness": 0.5}); !near(c, full.Scale(0.5).WithAlpha(full.A), 1e-5) {
+	// A cue with a brightness has it as a parameter of the show's, as its opacity is: set there, it is what is drawn.
+	one := 1.0
+	if c := draw([]Cue{white(&one)}, map[string]any{"w.brightness": 0.5}); !near(c, full.Scale(0.5).WithAlpha(full.A), 1e-5) {
 		t.Fatalf("w.brightness 0.5: %+v", c)
+	}
+	// One without has no such parameter: a show written before lists what it always did.
+	if d, _ := Show("b", "B", ShowSpec{Cues: []Cue{white(nil)}}); d != nil {
+		if _, ok := d.Param("w.brightness"); ok {
+			t.Error("a cue with no brightness has a brightness parameter")
+		}
 	}
 	// Over another cue it is the upper cue's light that is dimmed, before the blend: red under a half white, added.
 	red := Cue{Name: "r", Effect: Solid(), Opacity: 1, Params: map[string]any{"color": "#ff0000"}}
@@ -51,6 +58,14 @@ func TestShowCueBrightness(t *testing.T) {
 	add.Blend = "add"
 	if c, want := draw([]Cue{red, add}, nil), lin("#ff0000"); !near(c, color.Color{R: want.R + full.R*0.5, G: full.G * 0.5, B: full.B * 0.5, A: 1}, 1e-5) {
 		t.Fatalf("red + half white: %+v", c)
+	}
+	// A cue that is a show inside the show is dimmed the same way: its whole light, whatever its own cues are.
+	inner, err := Show("inner", "Inner", ShowSpec{Length: 10, Cues: []Cue{white(nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := draw([]Cue{{Name: "in", Effect: inner, Opacity: 1, Brightness: &half}}, nil); !near(c, full.Scale(0.5).WithAlpha(full.A), 1e-5) {
+		t.Fatalf("a show inside at half: %+v, want half of %+v", c, full)
 	}
 	for _, bad := range []float64{-0.1, 1.5} {
 		if _, err := Show("x", "x", ShowSpec{Cues: []Cue{white(&bad)}}); err == nil || !strings.Contains(err.Error(), "brightness") {
@@ -70,10 +85,10 @@ func TestRegisterShowsCueBrightness(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _ := r.Get("dim")
-	for name, want := range map[string]float64{"a.brightness": 0.5, "b.brightness": 1} {
-		p, ok := d.Param(name)
-		if !ok || p.Default != want {
-			t.Errorf("%s: %+v (%v), want default %v", name, p, ok, want)
-		}
+	if p, ok := d.Param("a.brightness"); !ok || p.Default != 0.5 {
+		t.Errorf("a.brightness: %+v (%v), want default 0.5", p, ok)
+	}
+	if _, ok := d.Param("b.brightness"); ok {
+		t.Error("b, with none, has a brightness parameter")
 	}
 }

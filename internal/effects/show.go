@@ -150,13 +150,18 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		bp.Name, bp.Default, bp.Doc = c.Name+".blend", c.Blend, "how "+c.Name+" blends onto the cues below"
 		d.Params = append(d.Params, bp,
 			render.Param{Name: c.Name + ".opacity", Type: render.TFraction, Default: c.Opacity},
-			render.Param{Name: c.Name + ".brightness", Type: render.TFraction, Default: bright, Doc: "how bright " + c.Name + "'s own light is"},
 			render.Param{Name: c.Name + ".at", Type: render.TDuration, Default: dur(c.At), Doc: "when " + c.Name + " starts"},
 			render.Param{Name: c.Name + ".for", Type: render.TDuration, Default: dur(c.For), Doc: "how long " + c.Name + " plays; 0 means to the end"},
 			render.Param{Name: c.Name + ".fade_in", Type: render.TDuration, Default: dur(c.FadeIn)},
 			render.Param{Name: c.Name + ".fade_out", Type: render.TDuration, Default: dur(c.FadeOut)},
 			render.Param{Name: c.Name + ".reverse", Type: render.TBool, Default: c.Reverse, Doc: "flip " + c.Name + "'s direction"},
 		)
+		// A cue with a brightness of its own has it as a parameter of the show's; one without has none, and is drawn
+		// full (WP20b): so a show written before brightness lists the parameters it always did (the old interface's
+		// /api/v1/effects answers as before).
+		if c.Brightness != nil {
+			d.Params = append(d.Params, render.Param{Name: c.Name + ".brightness", Type: render.TFraction, Default: bright, Doc: "how bright " + c.Name + "'s own light is"})
+		}
 		for _, q := range c.Effect.Params {
 			if v, ok := c.Params[q.Name]; ok {
 				q.Default = v
@@ -302,7 +307,11 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 			s.timing = append(s.timing, timingOf(v, c.Name))
 			s.blend = append(s.blend, v.Enum(c.Name+".blend"))
 			s.op = append(s.op, float32(v.Fraction(c.Name+".opacity")))
-			s.bri = append(s.bri, float32(v.Fraction(c.Name+".brightness")))
+			bri := float32(1)
+			if c.Brightness != nil {
+				bri = float32(v.Fraction(c.Name + ".brightness"))
+			}
+			s.bri = append(s.bri, bri)
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
 		}
 	}
