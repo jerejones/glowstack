@@ -16,6 +16,7 @@
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
 
@@ -1146,90 +1147,120 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
-  // WP7, the phone finished, on the large site in practice mode: one phone. Each read is the one rendered read for
-  // a rule unit- and Go-tested elsewhere (the report lists them): until a time is the server's (R1:
-  // TestUntilATimeIsTheServersNextReading; tryon.test.ts atOf), the time sheet survives its try-on going (R2:
-  // timeSheet), a try-on's settings go to the try-on and are saved over its look (N1: subject.test.ts,
-  // TestATryOnsSettingsAreItsOwnUntilSaved), Manage looks at 200% text (S1: computed here, the only place it is),
-  // two sentences and Put all on, the practice bar, the card (no house) and This phone (?tools=off).
-  y2.test('WP7: until a time by the server\'s clock, the time sheet when its try-on goes, a try-on\'s color saved, Manage looks at 200%, the card and This phone', { skip }, async () => {
-    // A phone at the house (the large site's zone, glowstack.yaml's location) whose calendar is years ahead of the
-    // server's: what it sends must not carry its date (R1).
+  // WP7, the phone finished, on the large site in practice mode: one phone at the house's address but in another
+  // zone (New York; the site's is Amsterdam, glowstack.yaml's location) and with its calendar years ahead. Each read
+  // is the one rendered read for a rule held elsewhere (the report lists them): until a time on the house's clock
+  // (wallEnd.test.ts, TestUntilATimeIsTheServersNextReading), the time sheet when its try-on goes (timeSheet), a
+  // try-on's settings sent to it alone and saved only once settled (subject.test.ts, putOnHeld,
+  // TestATryOnsSettingsAreItsOwnUntilSaved), time left on the server's clock (serverClock.test.ts), the lists' one
+  // Tab stop and their words at 200% (computed here, the only place they are), the card in a frame, and This phone.
+  y2.test('WP7: until a time on the house\'s clock from another zone, Save waits for a change, the card in a frame, This phone, quick White from dark, the lists at 200%', { skip }, async () => {
     const ZONE = 'Europe/Amsterdam';
-    const ctx = await browser.newContext({ ...VIEWPORTS[0], timezoneId: ZONE });
+    const ctx = await browser.newContext({ ...VIEWPORTS[0], timezoneId: 'America/New_York' });
+    const link = await socketSwitch(ctx);
     const page = await ctx.newPage();
     await ctx.clock.install({ time: new Date('2030-01-01T12:00:00Z') });
     const seen = watch(page);
-    const answered = async (press, command = 'tryon.change') => {
-      const reply = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/do/${command}`));
+    // answered(press, command) presses, then waits for that command's own reply and its body.
+    const answered = async (press, command = 'tryon.change', where = page) => {
+      const reply = where.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/do/${command}`));
       await press();
       await (await reply).finished();
     };
     const presets = async () => (await (await fetch(gs.url + '/api/v1/presets')).json()).presets;
+    const mineLook = () => page.evaluate(() => window.glowstack.mine()?.tryon?.looks?.[0] ?? null);
+    const cleanup = [];
     try {
       await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
       await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
       await live(page);
-      // The practice bar (P10a): the server sends nothing to the lights here.
       assert.match(await page.locator('[data-practice]').first().innerText(), /Practice mode: the real lights are not connected/);
 
-      // R1: until 23:30, chosen on a phone whose date is 2030; the try-on holds the server's next 23:30.
+      // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
+      // what the field holds again; confirming it unchanged keeps the same moment. Nothing is compared with a clock.
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
+      assert.match(await page.locator('dialog[open]').innerText(), /on the house's clock, not this phone's/, 'the sheet says whose clock');
       await page.getByLabel('Until').fill('23:30');
       await answered(() => page.getByRole('button', { name: 'Until then' }).click());
       await page.locator('[data-part="time"][data-time="at"]').waitFor();
-      const until = Date.parse(await page.evaluate(() => window.glowstack.mine().tryon.looks[0].lifetime.until));
-      const now = Date.now();
-      assert.ok(until > now && until <= now + 24 * 3600_000, `until a time is the server's next 23:30, not the phone's: ${new Date(until).toISOString()} at ${new Date(now).toISOString()}`);
-      assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(until), '23:30', "23:30 on the site's clock");
-      assert.match(await page.locator('[data-part="time"]').innerText(), /until 11:30\s?pm/i, 'the sentence says the moment the server chose');
+      const first = await mineLook();
+      assert.equal(first.ends.clock, '23:30', 'the house\'s clock reads what was entered');
+      assert.equal(first.ends.zone, ZONE);
+      assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(Date.parse(first.lifetime.until)), '23:30', 'the deadline is 23:30 on the site\'s clock, whatever day the phone thinks it is');
+      const token = await page.locator('[data-part="time"]').innerText();
+      assert.ok(token.startsWith(`until ${first.ends.words}`) && token.endsWith(', house time'), `the sentence says the house's reading: ${token}`);
+      await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
+      assert.equal(await page.getByLabel('Until').inputValue(), '23:30', 'reopened, the field holds the house\'s reading');
+      await answered(() => page.getByRole('button', { name: 'Until then' }).click());
+      await page.waitForURL(/\/try$/);
+      assert.equal((await mineLook()).lifetime.until, first.lifetime.until, 'confirmed unchanged, the deadline is the same moment');
 
-      // R2: the try-on goes while the time sheet is open (as a restart or another tab does): the app stays, and says so.
+      // R2: the try-on goes while the time sheet is open: the app stays, and says so.
       await reach(page, () => page.locator('[data-part="time"]').click({ timeout: 2_000 }), /\/try\/time$/);
       await page.getByRole('radio', { name: '10 minutes' }).waitFor();
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
       await page.waitForFunction(() => window.glowstack.mine() && !window.glowstack.mine().tryon);
-      // Read once the store has no try-on (React has drawn that state by the next frame).
       await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
       assert.ok(await page.locator('main h1').count(), 'the screen under the sheet is still drawn');
-      assert.match(await page.locator('dialog[open]').innerText(), /Nothing is being tried on/, 'the sheet says nothing is tried on');
-      assert.deepEqual(seen.errors.filter((e) => /Minified React error|pageerror/.test(e)), [], 'no error took the app down');
+      assert.match(await page.locator('dialog[open]').innerText(), /Nothing is being tried on/);
       await page.keyboard.press('Escape');
 
-      // N1: a saved look's color, edited in a try-on (the settings screens' cool context), then saved over the look.
+      // N1 and M2: a saved look's color, edited in a try-on; its change held on its way: Save waits for it, then saves it.
       await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
       await page.locator('[data-part="look"][data-look="signal-amber"]').waitFor();
       await live(page);
       const houseBefore = (await layers()).map((l) => l.id).sort();
       await reach(page, () => page.getByRole('button', { name: /^Its settings, for Signal amber/ }).click({ timeout: 2_000 }), /\/try\/more$/);
       await page.getByText('Trying on · this screen only').waitFor();
+      await page.locator('[data-try-strip="48"]').waitFor(); // the look playing, from the try-on's own frames (S2)
       await reach(page, () => page.getByRole('button', { name: /^Color\b/ }).first().click({ timeout: 2_000 }), /\/try\/setting$/);
-      const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
+      let release;
+      const held = new Promise((ok) => (release = ok));
+      await page.route(/\/do\/tryon\.change$/, async (r) => { await held; await r.continue(); }, { times: 1 });
+      const color = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
+      color.catch(() => {}); // awaited below; a failure before then is the one reported
       await page.getByRole('radio', { name: 'Green' }).click();
-      const color = await sent;
-      await color.finished();
-      assert.match(color.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
-      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.color === '#00ff40');
-      assert.deepEqual((await layers()).map((l) => l.id).sort(), houseBefore, 'a try-on\'s setting reaches nothing on the house');
       await page.keyboard.press('Escape');
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       await page.getByRole('button', { name: 'More for Signal amber' }).click();
+      const save = page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ });
+      assert.equal(await save.getAttribute('aria-disabled'), 'true', 'Save waits while a change to the try-on is unanswered');
+      await page.keyboard.press('Escape');
+      release();
+      const sent = await color;
+      await sent.finished();
+      assert.match(sent.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.values?.color === '#00ff40');
+      assert.deepEqual((await layers()).map((l) => l.id).sort(), houseBefore, 'a try-on\'s setting reaches nothing on the house');
+      await page.getByRole('button', { name: 'More for Signal amber' }).click();
       await page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ }).click();
+      const shown = await page.evaluate(() => window.glowstack.mine().tryon.version);
+      const saved = page.waitForRequest((r) => r.url().endsWith('/do/looks.save'));
       await answered(() => page.getByRole('dialog').getByRole('button', { name: 'Save' }).click(), 'looks.save');
+      assert.equal(JSON.parse((await saved).postData()).expect, shown, 'Save names the try-on version it saves');
       assert.equal((await presets()).find((p) => p.id === 'signal-amber')?.params?.color, '#00ff40', 'the library keeps the color chosen in the try-on');
 
       // Two sentences: the second its own block, and one press puts both on.
       await answered(() => page.evaluate(() => window.glowstack.send('tryon.add', { look: 'quiet-blue' })), 'tryon.add');
       await page.locator('[data-item]').nth(1).waitFor();
-      assert.equal(await page.locator('[data-item]').count(), 2);
       assert.match(await page.getByRole('button', { name: /^Put 2 looks on the house/ }).innerText(), /Put all 2 on \(practice\)/);
 
-      // The wall of looks and the list of Manage looks are each one Tab stop, the arrow keys moving inside (a
-      // computed value: the browser's own Tab order, read whole, as the sweep's walk now reads every stop of both).
-      const tabStops = async () => page.evaluate(async () => {
-        const order = [...document.querySelectorAll('a[href], button, input, [tabindex]')].filter((e) => e.tabIndex >= 0 && !e.closest('[inert]') && e.getClientRects().length && !e.matches(':disabled'));
-        return order.length;
-      });
+      // The wall of looks and Manage looks are each one Tab stop; at 200% names and buttons keep their words (S1).
+      const tabStops = () => page.evaluate(() => [...document.querySelectorAll('a[href], button, input, [tabindex]')].filter((e) => e.tabIndex >= 0 && !e.closest('[inert]') && e.getClientRects().length && !e.matches(':disabled')).length);
+      // The words broken across two lines under root: each word's own range drawn as more than one box.
+      const broken = (root) => root.evaluateAll((els) => els.flatMap((el) => {
+        const out = [];
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          for (const m of n.data.matchAll(/\S+/g)) {
+            const r = document.createRange();
+            r.setStart(n, m.index);
+            r.setEnd(n, m.index + m[0].length);
+            if (new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size > 1) out.push(m[0]);
+          }
+        }
+        return out;
+      }));
       await goto(page, `${gs.url}/v2/looks`);
       await page.getByRole('grid', { name: 'Looks' }).waitFor();
       const rows = await page.getByRole('row').count();
@@ -1238,7 +1269,6 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('row').first().focus();
       await page.keyboard.press('ArrowDown');
       assert.match(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Try on /, 'the arrow keys move from look to look');
-      // S1: Manage looks at 200% text: the open row's buttons each keep their words on one line.
       await goto(page, `${gs.url}/v2/looks/manage`);
       await page.getByRole('button', { name: /show what you can do with it$/ }).first().waitFor();
       const manageStops = await tabStops();
@@ -1252,33 +1282,91 @@ describe('the try-on', { concurrency: 16 }, () => {
       const row = page.locator('[data-manage="signal-amber"]');
       await row.getByText('Changed here').waitFor();
       assert.equal(await row.getByRole('button', { name: 'Delete' }).count(), 0, 'a config look has no Delete');
+      // The look whose name has the longest word, in the list at 200%: its name takes the row's width.
+      const words = (n) => Math.max(...n.split(/\s+/).map((w) => w.length));
+      const longest = (await presets()).map((p) => p.name).sort((a, b) => words(b) - words(a))[0];
+      await page.getByRole('textbox', { name: 'Search looks' }).fill(longest);
+      await page.getByRole('button', { name: `${longest}: show what you can do with it` }).first().waitFor();
       await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-      const broken = await row.locator('button').evaluateAll((bs) => bs.filter((b) => {
-        const w = b.querySelector('span');
-        if (!w || !w.textContent.trim()) return false;
-        const line = parseFloat(getComputedStyle(w).lineHeight);
-        return w.getBoundingClientRect().height > line * 1.5 && !w.textContent.includes(' ');
-      }).map((b) => b.textContent.trim()));
-      assert.deepEqual(broken, [], 'no one-word button breaks its word at 200%');
+      assert.deepEqual(await broken(page.locator('[data-manage]')), [], `no word breaks in Manage looks at 200% (${longest})`);
+      await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+      // A setting's name and value at 200%, on a try-on's More settings (Palette, the longest one-word name there).
+      await goto(page, `${gs.url}/v2/try?look=hearth-glow`);
+      await page.locator('[data-part="look"]').first().waitFor();
+      await goto(page, `${gs.url}/v2/try/more`);
+      await page.getByText('Every look').waitFor();
+      await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      assert.deepEqual(await broken(page.locator('main')), [], 'no word breaks on More settings at 200%');
+      const outside = await page.evaluate(() => [...document.querySelectorAll('main [role="radiogroup"]')].flatMap((g) => {
+        const box = g.getBoundingClientRect();
+        return [...g.querySelectorAll('[role="radio"]')].filter((r) => r.getBoundingClientRect().right > box.right + 1).map((r) => r.textContent.trim());
+      }));
+      assert.deepEqual(outside, [], 'every choice inside its group at 200%');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the screen at 200%');
       await page.evaluate(() => (document.documentElement.style.fontSize = ''));
 
-      // The card: no house (no three.js), its arrows open Glowstack apart, its menu takes off.
-      const asked = [];
-      page.on('request', (r) => asked.push(r.url()));
-      await goto(page, `${gs.url}/v2/card`);
-      await page.getByRole('link', { name: 'Open Glowstack' }).waitFor();
-      assert.equal(await page.getByRole('link', { name: 'Open Glowstack' }).getAttribute('target'), '_blank');
-      assert.equal(await page.evaluate(() => typeof window.__THREE__), 'undefined', 'the card loads no three.js');
-      assert.ok(!asked.some((u) => /\/assets\/(house|HouseStage|three)[-.]/.test(u)), 'the card fetches no house');
-
-      // This phone: ?tools=off is kept, and the screen is reached from Tonight's header.
+      // This phone: the name sent and taken; ?tools=off kept; try changes on screen first.
       await goto(page, `${gs.url}/v2/?tools=off`);
       await page.getByRole('link', { name: 'This phone' }).click();
       await page.waitForURL(/\/v2\/device$/);
       assert.equal(await page.getByRole('switch', { name: 'Owner tools on this phone' }).getAttribute('aria-checked'), 'false');
-      assert.deepEqual(seen.errors.filter((e) => !/net::ERR_ABORTED|status of 409/.test(e)), []);
+      await page.getByRole('textbox', { name: 'This screen’s name' }).fill('Porch tablet');
+      const named = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/sessions'));
+      await page.getByRole('button', { name: 'Save the name' }).click();
+      const reply = await named;
+      assert.deepEqual([JSON.parse(reply.request().postData()).rename, (await reply.json()).resumed], [true, true], 'the session is renamed');
+      await page.getByText('Saved.').waitFor();
+      await page.getByRole('switch', { name: 'Try changes on screen first' }).click();
+
+      // E2 from a dark house (the whole house's dimmer at 0): quick White on a place, its ten minutes counted on the
+      // server's clock (N2; the phone's calendar is 2030, so its own clock would say "ending now"), its Not showing
+      // line, and the raise that line leads to.
+      ctl('rm', '--all');
+      ctl('bri', '0');
+      await goto(page, `${gs.url}/v2/place/porch-rail`);
+      await live(page);
+      await answered(() => page.getByRole('button', { name: 'White on Porch rail' }).click(), 'quick_light');
+      // Left by its own Close (in the app, so nothing of the place's is cut off).
+      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/v2\/$/);
+      const card = page.locator('li[data-look]').first();
+      await card.getByText(/^(9|10) min left$/).waitFor();
+      await card.getByRole('link', { name: /^Not showing: / }).click();
+      await page.getByRole('button', { name: /^Raise / }).waitFor();
+      // Try changes on screen first (set on This phone above): the card's arrow leads to a private edit of the look.
+      await leave(page, () => page.goBack());
+      const lookId = await card.getAttribute('data-look');
+      await card.getByRole('link', { name: /^Try changes to .* on this screen first$/ }).click();
+      await page.waitForFunction((id) => window.glowstack.mine()?.tryon?.looks?.some((l) => l.edit === id), lookId);
+
+      // The card in a frame, as a dashboard holds it: the dashboard's page served by this test at an origin of its
+      // own on this machine (Chrome lets only a page on this machine frame one on it), the card at the server's.
+      // Take off from its menu, then Undo, then its link lost.
+      const dashboard = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Home</title><link rel="icon" href="data:,"><iframe src="${gs.url}/v2/card" style="width:380px;height:900px;border:0"></iframe>`));
+      await new Promise((ok) => dashboard.listen(0, '127.0.0.1', ok));
+      cleanup.push(() => dashboard.close());
+      await goto(page, `http://localhost:${dashboard.address().port}/`);
+      let frame;
+      await until(async () => Boolean(frame = page.frames().find((f) => /\/v2\/card$/.test(f.url()))), 'the card in its frame', 10_000);
+      await frame.getByRole('link', { name: 'Open Glowstack' }).waitFor();
+      assert.equal(await frame.getByRole('link', { name: 'Open Glowstack' }).getAttribute('target'), '_blank');
+      assert.equal(await frame.evaluate(() => typeof window.__THREE__), 'undefined', 'the card loads no three.js');
+      await frame.getByRole('button', { name: /^More for / }).first().click();
+      await answered(() => frame.getByRole('menuitem', { name: /^Take off/ }).click(), 'look.take_off');
+      await frame.getByText('The house is dark.').waitFor();
+      await answered(() => frame.getByRole('button', { name: /^Undo/ }).click(), 'undo');
+      const strip = frame.getByRole('slider', { name: /^Brightness of / }).first();
+      await strip.waitFor();
+      await link.down();
+      await frame.getByText('Reconnecting…').waitFor();
+      assert.ok(await strip.isDisabled(), 'with the link lost, the strip is off');
+      assert.ok(await frame.getByRole('link', { name: 'Open Glowstack' }).isVisible(), 'and Open stays');
+      link.up();
+      assert.deepEqual(seen.errors, []);
     } finally {
+      ctl('bri', '1');
       await ctx.close();
+      for (const c of cleanup) c();
     }
   });
 
