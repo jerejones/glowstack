@@ -178,13 +178,23 @@ func lookTakeOff(x *run, a any) (CommandReply, *ErrorDetail) {
 	})
 }
 
+// quickLayer is a quick light's look, White or Dark, solid: what quick_light puts on and what the command
+// bar tries on for it (tryon.bar), one look either way. Dark is a black look, never a power command.
+func quickLayer(color string) (stack.Layer, *ErrorDetail) {
+	colors := map[string]struct{ name, hex string }{"white": {"White", "#ffffff"}, "dark": {"Dark", "#000000"}}
+	col, ok := colors[color]
+	if !ok {
+		return stack.Layer{}, &ErrorDetail{Code: "bad_request", Text: "A quick light is white or dark, not " + color + "."}
+	}
+	return stack.Layer{Name: col.name, Effect: "solid", Params: map[string]any{"color": col.hex}}, nil
+}
+
 // quickLight is quick_light.
 func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
 	c := a.(*QuickLight)
-	colors := map[string]struct{ name, hex string }{"white": {"White", "#ffffff"}, "dark": {"Dark", "#000000"}}
-	col, ok := colors[c.Color]
-	if !ok {
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A quick light is white or dark, not " + c.Color + "."}
+	l, bad := quickLayer(c.Color)
+	if bad != nil {
+		return CommandReply{}, bad
 	}
 	places := x.u.expand([]string{c.Place})
 	for _, id := range places {
@@ -192,7 +202,7 @@ func quickLight(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no place " + c.Place + "."}
 		}
 	}
-	l := stack.Layer{Name: col.name, Owner: ownerOf(x.by), Effect: "solid", Params: map[string]any{"color": col.hex}}
+	l.Owner = ownerOf(x.by)
 	l.SetPlace(places, nil)
 	if c.For != "" {
 		d, err := units.ParseDuration(c.For)

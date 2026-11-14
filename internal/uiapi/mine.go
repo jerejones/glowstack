@@ -105,7 +105,7 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 	for _, it := range st.items {
 		l := it.layer
 		f := u.lookFacts(v, site, l)
-		tl := TryOnLook{Item: it.key, Edit: it.edit, Gone: it.gone, Name: u.app.LookName(l), Look: l.Preset,
+		tl := TryOnLook{Item: it.key, Edit: it.edit, Gone: it.gone, Bar: it.bar, Seq: it.seq, Name: u.app.LookName(l), Look: l.Preset,
 			Pattern: f.pattern, Place: f.where, Brightness: f.brightness, Settings: map[string]any{}}
 		if l.Params != nil {
 			tl.Settings = l.Params

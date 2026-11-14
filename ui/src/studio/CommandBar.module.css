@@ -1,0 +1,297 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The command bar (d-command; desk.css .cmd, .reads, .keys): a field in
+ * the top bar, 420 px wide (320 in the narrow arrangement), and its panel
+ * in Looks' place while it is open. */
+
+.field {
+  position: relative;
+  flex: 0 1 420px;
+  min-width: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 1279.98px) {
+  .field {
+    flex-basis: 320px;
+  }
+}
+
+/* The pill is the input itself, so the ring the page draws on focus (base.css) is on the control that has the
+ * keyboard (plan 3.4); the glass and the key cap sit over its two ends. */
+.input {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 64px 0 42px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--t1);
+}
+
+.input::placeholder {
+  color: var(--t2);
+}
+
+.glass {
+  position: absolute;
+  left: var(--space-14);
+  color: var(--t2);
+  pointer-events: none;
+}
+
+/* The rest of the highlighted name after the caret: a copy of what was typed, unseen, then the rest in the
+ * quietest text, laid over the input's text box. */
+.mirror {
+  position: absolute;
+  inset: 0 64px 0 42px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.typed {
+  visibility: hidden;
+}
+
+.ghost {
+  color: var(--t3);
+}
+
+.field::after {
+  content: attr(data-cap);
+  position: absolute;
+  right: var(--space-12);
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-6);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--t2);
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+  font-size: var(--type-m-size);
+  line-height: var(--type-m-line);
+  pointer-events: none;
+}
+
+.kbd,
+.enter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-6);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--t2);
+  font-weight: var(--weight-semibold);
+}
+
+/* The panel: Looks' place, the same surface. */
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-12) 18px var(--space-10);
+  border-bottom: 1px solid var(--line); /* not text: the hairline under the reading */
+  /* The reading gives way first: it shrinks and scrolls so the list keeps its three rows (review 1, S1). */
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+}
+
+.capLine {
+  margin: 0;
+  color: var(--t2);
+}
+
+.hint,
+.note {
+  margin: 0;
+  color: var(--t2);
+}
+
+.ask {
+  margin: 0;
+  color: var(--t1);
+}
+
+/* How the bar reads what was typed: a sentence, the named parts in primary text. */
+.reads {
+  composes: b from '../styles/type.module.css';
+  margin: 0;
+  font-family: var(--display);
+  font-weight: var(--weight-semibold);
+  color: var(--t2);
+}
+
+.reads b {
+  font-weight: var(--weight-bold);
+  color: var(--t1);
+}
+
+/* The look not named yet: a quiet gap. */
+.gap {
+  color: var(--t3);
+}
+
+.listWrap {
+  position: relative;
+  /* Three rows, the list's title and the fade over its foot, whatever the reading above says (D4): the reading scrolls instead. */
+  flex: 1 0 calc(3 * var(--h-row) + 2 * var(--space-32));
+  min-height: 0;
+  display: flex;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-8) var(--space-24);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A row the arrows reach is scrolled clear of the fade over the list's foot. */
+  scroll-padding-bottom: var(--space-32);
+}
+
+.group {
+  padding: var(--space-10) var(--space-10) var(--space-4);
+}
+
+.option {
+  min-height: var(--h-row);
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-14);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--s2);
+}
+
+.option.hi {
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.pic {
+  flex: none;
+  display: flex;
+}
+
+/* A place not wired yet: hatched, as the stack draws it. */
+.hatch {
+  width: 48px;
+  height: 30px;
+  border-radius: var(--radius-10);
+  background: repeating-linear-gradient(135deg, var(--trough) 0 4px, var(--hatch) 4px 5.5px);
+  outline: 1px dashed var(--hatch-line);
+  outline-offset: -1px;
+}
+
+.words {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  color: var(--t2);
+}
+
+.fade {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 90%); /* not text: the list fading out above the footer */
+  pointer-events: none;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-14) var(--space-12);
+  border-top: 1px solid var(--line); /* not text: the footer's hairline */
+}
+
+/* Which keys do what, in one quiet line; it is the first thing to go when the panel is short. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0 var(--space-4);
+  color: var(--t2);
+}
+
+.keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+@media (max-height: 760px), (max-width: 1279.98px) {
+  .keys {
+    display: none;
+  }
+}
+
+.red {
+  display: flex;
+}
+
+.dark {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.darkWords {
+  display: flex;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--warn);
+}
+
+.buttonWords {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.enter {
+  color: inherit;
+  box-shadow: inset 0 0 0 1px currentColor;
+}

@@ -67,12 +67,22 @@
   min-height: max(280px, 60%);
 }
 
+/* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
+ * stack grows to what the bar's panel needs while it is open, and the stack's rows scroll. */
+.studio[data-bar] .upper {
+  min-height: max(440px, 62%);
+}
+
 .left,
 .right {
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.right[hidden] {
+  display: none;
 }
 
 .left > *,

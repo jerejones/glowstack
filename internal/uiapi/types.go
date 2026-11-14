@@ -56,6 +56,7 @@ var Wire = []any{
 	TryOnChange{},
 	TryOnItem{},
 	TryOnPutOn{},
+	TryOnBar{},
 	LooksSave{},
 	LooksRename{},
 	LooksDuplicate{},
@@ -1420,8 +1421,14 @@ type CommandReply struct {
 	// other looks that raising them lit too.
 	Raised []RaisedDimmer `json:"raised,omitempty"`
 	Also   []LookRef      `json:"also,omitempty"`
-	// Item is the try-on look tryon.start or tryon.add made.
+	// Item is the try-on look tryon.start or tryon.add made, or "b" for
+	// the one tryon.bar set.
 	Item string `json:"item,omitempty"`
+	// Why is set when tryon.bar's reading could not be tried on (a look
+	// that is gone, a place that lights nothing, the try-on full): it is
+	// answered done, the bar's look removed, and this says why (decision
+	// 30).
+	Why *ErrorDetail `json:"why,omitempty"`
 	// Look is the saved look looks.save or looks.duplicate made or
 	// changed.
 	Look string `json:"look,omitempty"`
@@ -1712,6 +1719,22 @@ type TryOnChange struct {
 	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
 }
 
+// TryOnBar is tryon.bar: the command bar's try-on (decision 30), one look
+// per screen with a fixed item ("b"), set whole by each reading. A saved
+// Look or a Quick light ("white", "dark") on Place, with Settings and a
+// Lifetime, put in place of the bar's look (or after the others); or
+// None, which takes the bar's look away. It touches no other look and is
+// not a step for Undo. A press older than the bar's last, or than a
+// Discard, a Put on or a replacing start, is skipped and changes nothing.
+type TryOnBar struct {
+	Look     string         `json:"look,omitempty"`
+	Quick    string         `json:"quick,omitempty" ts:"'white' | 'dark'"`
+	Place    *PlaceSet      `json:"place,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Lifetime *LifetimeSet   `json:"lifetime,omitempty"`
+	None     bool           `json:"none,omitempty"`
+}
+
 // TryOnItem is tryon.drop: take one look out of this screen's try-on.
 // tryon.clear has no fields: it drops them all.
 type TryOnItem struct {
@@ -1858,6 +1881,11 @@ type TryOnLook struct {
 	// Gone is set on an edit whose look is no longer on the house: it is
 	// not drawn, and Put on is refused until it is dropped.
 	Gone bool `json:"gone,omitempty"`
+	// Bar marks the command bar's look (tryon.bar, decision 30), and Seq
+	// is the seq of the press that wrote it: the screen compares it with
+	// its own newest press before Enter can put it on.
+	Bar bool   `json:"bar,omitempty"`
+	Seq uint64 `json:"seq,omitempty"`
 	// Sets is, for an edit, the values (undo.go's value keys) the try-on
 	// sets on the look it changes, sorted; the rest follow the house. An
 	// edit that sets none changes nothing yet (the desk's panel starts one

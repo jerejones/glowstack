@@ -13,8 +13,8 @@ import { pointerProblems } from './pointers.ts';
 import { parseTrees } from './ast.ts';
 
 const OWNER = { 'src/kit/press.ts': 'the owner' };
-const check = (files: Record<string, string>, views: Record<string, string> = {}, keys: Record<string, string> = {}, computed: Record<string, string> = {}) =>
-  pointerProblems(new Map(parseTrees(Object.entries(files)).map((t) => [t.file, t])), OWNER, views, keys, computed).join('\n');
+const check = (files: Record<string, string>, views: Record<string, string> = {}, keys: Record<string, string> = {}, computed: Record<string, string> = {}, outside: Record<string, string> = {}) =>
+  pointerProblems(new Map(parseTrees(Object.entries(files)).map((t) => [t.file, t])), OWNER, views, keys, computed, outside).join('\n');
 /** (a)'s message: a name of a pointer's later event, or the blur, written outside the owner. */
 const named = (name: string) => new RegExp(`${name}: a pointer's later events and the window's blur are the press's`);
 const ADAPTER = "export const gripAdapter = { down: () => [null, []], on: (s: null) => [s, []] };";
@@ -147,4 +147,16 @@ test("a key file hears the window's blur for a held key, and nothing of a pointe
   assert.match(check({ 'src/studio/keys.ts': `${held}\nexport const ev = 'blur';` }, {}, KEYS), named('blur'), 'a key file gives blur to its listeners and nothing else');
   assert.match(check({ 'src/studio/keys.ts': 'export function f(w: Window) { w.onblur = () => {}; }' }, {}, KEYS), named('onblur'));
   assert.match(check({ 'src/studio/keys.ts': 'export const k = 1;' }, {}, KEYS), /KEYS lists src\/studio\/keys.ts, which listens to no blur/);
+});
+
+test("a key that is a const string is a literal; a file in OUTSIDE adds a pointerdown listener for a press outside, and nothing later of the pointer", () => {
+  assert.equal(check({ 'src/kit/k.ts': "const KEY = 'bar'; export function f(v: unknown) { return { [KEY]: v }; }" }), '');
+  assert.equal(check({ 'src/kit/keys.ts': "export const KEY = 'bar';", 'src/kit/k.ts': "import { KEY } from './keys.ts'; export function f(v: unknown) { return { [KEY]: v }; }" }), '', 'a const imported from a module of src/');
+  assert.match(check({ 'src/kit/k.ts': "let KEY = 'bar'; export function f(v: unknown) { return { [KEY]: v }; }" }), /a computed key with what may be a function/, 'a let can change');
+  const OUT = { 'src/studio/Bar.tsx': 'a press outside closes it' };
+  const away = "export function useAway(close: () => void) { const away = () => close(); document.addEventListener('pointerdown', away, true); return () => document.removeEventListener('pointerdown', away, true); }";
+  assert.equal(check({ 'src/studio/Bar.tsx': away }, {}, {}, {}, OUT), '');
+  assert.match(check({ 'src/studio/Bar.tsx': away }), /addEventListener\('pointerdown'\)/, 'not listed');
+  assert.match(check({ 'src/studio/Bar.tsx': `${away}\nexport function g() { document.addEventListener('pointerup', () => {}); }` }, {}, {}, {}, OUT), named('pointerup'));
+  assert.match(check({ 'src/studio/Bar.tsx': 'export const x = 1;' }, {}, {}, {}, OUT), /OUTSIDE lists src\/studio\/Bar.tsx, which adds no pointerdown listener/);
 });

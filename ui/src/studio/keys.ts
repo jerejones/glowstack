@@ -7,11 +7,14 @@
 // that means something screen-wide goes through keyFor and nothing else;
 // studio/useKeys.ts is the one dispatcher that reads it. Pure, so node
 // --test runs it (keys.test.ts), and the end-to-end tests drive the same
-// cells with real key events (e2e/studio-keys.test.mjs).
+// cells with real key events (the desk case in e2e/tryon.test.mjs).
 //
 // D2 creates it with Enter, Ctrl Enter, Ctrl Z, Escape and Space held.
-// D3a, D4 and the show slices add their rows and columns; D5 audits it for
-// empty cells. Where this table differs from the design doc's prose, the
+// D4 adds the command bar's row and Ctrl K; D5 the house's walk (the
+// arrows, Enter choosing, Escape widening), Delete, and the audit: TABLE
+// is written out cell by cell, and a row or key without every cell is a
+// type error and fails keys.test.ts. D3a's stack stops and the show
+// slices' cue add their rows the same way. Where this table differs from the design doc's prose, the
 // table rules.
 //
 // The six rules it keeps (tested in keys.test.ts, cell by cell):
@@ -31,7 +34,7 @@
 //      keyboard is. Space held shows what is on now only with the
 //      keyboard on the house or on no control (holdHint says when).
 //   5. Delete takes a look off only from that look's own row (D3a's
-//      column; no cell here acts on Delete).
+//      row; every cell here leaves Delete to the focused control).
 //   6. Escape never changes the house: it closes the innermost thing, one
 //      step a press. Undo follows the keyboard (a text field's own undo
 //      there) and never falls through from an empty local history.
@@ -39,14 +42,16 @@
 /** Where the keyboard is. */
 export type Where =
   | 'text' //   a text or number field: its keys are its own
-  | 'button' // a button, link, switch, chip, tile, swatch, a look in Looks
+  | 'bar' //    the command bar (D4): a text field whose Enter, Ctrl Enter, arrows and Escape are the bar's own
+  | 'barPanel' // a button in the command bar's panel (its button, the raise): the bar is still open around it
+  | 'button' // a button, link, switch, chip, tile, swatch, a look in Looks (Space and Enter press it)
   | 'value' //  a slider, a brightness strip, a dial: Left and Right are its own
   | 'house' //  the picture of the house
   | 'menu' //   inside an open menu, list, popover or dialog
   | 'none'; //  on no control (the page, a heading)
 
-/** The keys the studio gives a meaning to. Any other key is a control's own. */
-export type Key = 'Enter' | 'CtrlEnter' | 'CtrlZ' | 'Escape' | 'Space' | 'SpaceUp';
+/** The keys the studio gives a meaning to. Any other key is a control's own. Arrow is any plain arrow key. */
+export type Key = 'Enter' | 'CtrlEnter' | 'CtrlZ' | 'Escape' | 'Space' | 'SpaceUp' | 'CtrlK' | 'Delete' | 'Arrow' | 'CtrlArrow';
 
 /** What a key does. */
 export type Action =
@@ -58,7 +63,14 @@ export type Action =
   | 'closeSub' // the panel's open setting goes back to the list of settings
   | 'unchoose' // the chosen row lets go
   | 'holdStart' // show what is on now, while held
-  | 'holdEnd'; // back to the try-on
+  | 'holdEnd' // back to the try-on
+  | 'openBar' //  the caret to the command bar, its words chosen (D4)
+  | 'closeBar' // the command bar closes, the keyboard back where it was (D4); nothing else is dropped
+  | 'walk' //     on the house, the keyboard moves to the next strip that way (D5)
+  | 'turn' //     on the house, the picture turns (Left, Right) or tilts (Up, Down): what plain arrows do on the phone (review 1, S2)
+  | 'choose' //   on the house, the strip the keyboard is on: its place is chosen (D5)
+  | 'widen' //    the chosen place one rung wider; past Everything, none (D5)
+  | 'endWalk'; // the keyboard leaves the strip it was walking (D5)
 
 /** What the screen holds that changes what a key does. */
 export interface Context {
@@ -74,6 +86,10 @@ export interface Context {
   chosen: boolean;
   /** Space is held and the house shows what is on now. */
   holding: boolean;
+  /** On the house, the keyboard is on a strip (it has walked to one). */
+  walking: boolean;
+  /** A place is chosen (Looks for it; on the house, lit). */
+  place: boolean;
 }
 
 /**
@@ -85,46 +101,55 @@ export function putOnReady(c: Pick<Context, 'waiting' | 'canPutOn' | 'pending'>)
   return c.waiting && c.canPutOn && !c.pending;
 }
 
+/** A cell: an action, or the rule that picks one from what the screen holds. */
+type Cell = Action | ((c: Context) => Action);
+
+// The rules several cells share.
+
+/** Put on's key where it has no other job: put on what is waiting, only while Put on can be pressed (rule 3, M1). */
+const putOnKey: Cell = (c) => (!c.waiting ? 'native' : putOnReady(c) ? 'putOn' : 'notNow');
+/** Escape at the screen: the innermost thing first, one step a press (rule 6). */
+const escape: Cell = (c) => (c.holding ? 'holdEnd' : c.sub ? 'closeSub' : c.waiting ? 'discard' : c.chosen ? 'unchoose' : c.place ? 'widen' : c.walking ? 'endWalk' : 'native');
+/** Space held, from where it does that (rule 4): only while something is waiting to compare with. */
+const hold: Cell = (c) => (c.waiting ? (c.holding ? 'native' : 'holdStart') : 'native');
+/** Letting go of a held Space ends the hold wherever the keyboard went. */
+const release: Cell = (c) => (c.holding ? 'holdEnd' : 'native');
+
 /**
- * keyFor is the table: what key does from where. A cell returns 'native'
- * whenever the focused thing has its own meaning for the key.
+ * TABLE is key by where the keyboard is: every cell states its result. A
+ * cell left out is a type error here and a failing test (keys.test.ts,
+ * "no empty cell"), so a row or column a later slice adds (D3a's stack
+ * stops, the show editor's cue) must say what every key does there.
  */
+export const TABLE: Record<Where, Record<Key, Cell>> = {
+  // Rule 1: a field's keys are its own, but for Escape (it cancels itself), Ctrl K and Ctrl Enter.
+  text: { Enter: 'native', CtrlEnter: putOnKey, CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // The command bar is a field (rule 1). Enter and Ctrl Enter do what its button says, Escape closes it,
+  // Up and Down move its list's highlight: all its own. Ctrl K chooses its words.
+  bar: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // A button in the bar's panel (review 1, M4): Enter and Space press it (rule 2); Escape closes the bar around it, the
+  // innermost thing, and gives the keyboard back to where it was; Ctrl K goes back to the field. Ctrl Z and Ctrl Enter
+  // do nothing while the bar is open around it: the house is the bar's to change, through its button.
+  barPanel: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'closeBar', Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // Rule 2: a button's Enter and Space press it, a look in Looks included (Space tries it on, as Enter does).
+  // Delete takes nothing off here (rule 5: only from a look's own row).
+  button: { Enter: 'native', CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // A slider's arrows step it; Enter has no other job there, so it is Put on's (after a drag the keyboard is there).
+  value: { Enter: putOnKey, CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: 'native', SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // The house (D5): arrows walk the strips; Enter chooses the strip the keyboard is on, else it is Put on's;
+  // Escape, after what is waiting, widens the chosen place a rung. Shift and an arrow, plus, minus and 0 are the picture's own.
+  house: { Enter: (c) => (c.walking ? 'choose' : (putOnKey as (c: Context) => Action)(c)), CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: hold, SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'walk', CtrlArrow: 'turn' },
+  // An open menu, list, popover or dialog is the innermost thing: every key is its own, Ctrl K and Ctrl Enter
+  // too, and Space and Enter choose its item; Delete does nothing (D5, by platform habit).
+  menu: { Enter: 'native', CtrlEnter: 'native', CtrlZ: 'native', Escape: 'native', Space: 'native', SpaceUp: release, CtrlK: 'native', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+  // On no control.
+  none: { Enter: putOnKey, CtrlEnter: putOnKey, CtrlZ: 'undo', Escape: escape, Space: hold, SpaceUp: release, CtrlK: 'openBar', Delete: 'native', Arrow: 'native', CtrlArrow: 'native' },
+};
+
+/** keyFor is the table: what a key does from where. */
 export function keyFor(key: Key, where: Where, c: Context): Action {
-  switch (key) {
-    case 'Enter':
-      // A control's own Enter wins (rule 2); in a field or a menu it is theirs (rule 1).
-      // Elsewhere it has no other job, so it puts on what is waiting: the
-      // warm button's press, and only while that button can be pressed.
-      // Not ready (a change unanswered, busy, locked): nothing, and nothing kept for later (rule 3).
-      if (where === 'value' || where === 'house' || where === 'none') return !c.waiting ? 'native' : putOnReady(c) ? 'putOn' : 'notNow';
-      return 'native';
-    case 'CtrlEnter':
-      // From anywhere but an open menu or dialog, which is the innermost thing.
-      if (where === 'menu') return 'native';
-      return !c.waiting ? 'native' : putOnReady(c) ? 'putOn' : 'notNow';
-    case 'CtrlZ':
-      // In a field it takes back typing (rule 6: undo follows the keyboard). The house's Undo is the
-      // house's newest step, not the try-on's: a change to the try-on unanswered does not hold it (the
-      // Undo button's own rules do, undoing.ts).
-      if (where === 'text' || where === 'menu') return 'native';
-      return 'undo';
-    case 'Escape':
-      // The innermost thing, one step a press (rule 6). A menu, a dialog
-      // and a field close or cancel themselves.
-      if (where === 'menu' || where === 'text') return 'native';
-      if (c.holding) return 'holdEnd';
-      if (c.sub) return 'closeSub';
-      if (c.waiting) return 'discard';
-      if (c.chosen) return 'unchoose';
-      return 'native';
-    case 'Space':
-      // Held, it shows what is on now: only from the house or no control
-      // (rule 4), and only while something is waiting to compare with.
-      if ((where === 'house' || where === 'none') && c.waiting) return c.holding ? 'native' : 'holdStart';
-      return 'native';
-    case 'SpaceUp':
-      return c.holding ? 'holdEnd' : 'native';
-  }
+  const cell = TABLE[where][key];
+  return typeof cell === 'function' ? cell(c) : cell;
 }
 
 /** holdHint says whether the hold chip shows its Space key cap: only where Space held does that (rule 4). */
@@ -138,8 +163,8 @@ export function enterHint(where: Where, c: Context): boolean {
 }
 
 /** The places the keyboard can be and the keys, every one: the table's rows and columns, for its tests and its audit. */
-export const WHERES: readonly Where[] = ['text', 'button', 'value', 'house', 'menu', 'none'];
-export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'SpaceUp'];
+export const WHERES: readonly Where[] = ['text', 'bar', 'barPanel', 'button', 'value', 'house', 'menu', 'none'];
+export const KEYS: readonly Key[] = ['Enter', 'CtrlEnter', 'CtrlZ', 'Escape', 'Space', 'SpaceUp', 'CtrlK', 'Delete', 'Arrow', 'CtrlArrow'];
 
 /** The thing a DOM element is, for the dispatcher: what keyFor calls where. */
 export interface FocusFacts {
@@ -153,6 +178,10 @@ export interface FocusFacts {
   house?: boolean;
   /** It is inside an open menu, list box, popover or dialog. */
   inMenu?: boolean;
+  /** It is the command bar's field. */
+  bar?: boolean;
+  /** It is inside the command bar's panel. */
+  barPanel?: boolean;
 }
 
 const TEXT_TYPES = new Set(['text', 'search', 'number', 'email', 'url', 'tel', 'password', 'time', '']);
@@ -162,6 +191,8 @@ const BUTTON_ROLES = new Set(['button', 'link', 'switch', 'checkbox', 'radio', '
 export function whereOf(f: FocusFacts | null): Where {
   if (!f) return 'none';
   if (f.inMenu) return 'menu';
+  if (f.bar) return 'bar';
+  if (f.barPanel) return 'barPanel';
   if (f.contentEditable || f.tag === 'textarea' || f.tag === 'select') return 'text';
   if (f.tag === 'input') {
     const t = (f.type ?? '').toLowerCase();

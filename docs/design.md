@@ -2300,6 +2300,22 @@ pointer and a keyboard.
   back typing); Escape closes the innermost thing; Space held on the
   house shows what is on now. "Hold to see what's on now" does the same
   with the pointer, and shows the Space key only where Space does that.
+- **The command bar** in the top bar (Ctrl K from anywhere): type
+  what you want, in any order (`porch white for 10 min`, `hearth glow
+  on shed at 60%`, `take off cinder walk`, `dim house to 40%`, `undo`).
+  While it is open its panel is where Looks was: "The bar reads" and the
+  whole action, the names that fit the word the caret is in (Up and Down
+  move, Tab writes one in), and one button that says what Enter does.
+  A word that fits two names asks ("Which eave?") and the button waits
+  for Tab, a click or another word; a missing look shows a gap ("Put …
+  on Porch"); a word that fits nothing is a red line saying which. The
+  look it reads is tried on as you type, on this screen only, beside
+  anything else being tried on; a tie tries on the highlighted name.
+  Enter puts it on as Put on does, everything waiting with it, once the
+  house shows what the bar reads. Escape, or a click outside, closes the
+  bar and takes away only its own look.
+- **The house from the keyboard**: the arrow keys walk the strips,
+  Enter chooses the strip's place, Escape widens it a rung at a time.
 - A phone turned sideways keeps the phone; a window 900 px and wider
   that is not a phone gets the studio. A phone's screen the studio does
   not have yet (a place, Dimmers, why it is dark) says so at a desk,

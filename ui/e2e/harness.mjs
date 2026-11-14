@@ -570,6 +570,9 @@ export async function socketSwitch(ctx) {
  */
 export const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && (typeof window.glowstack?.stamp !== 'function' || window.glowstack.stamp() !== null);
 
+/** How often a live paused hold sends the page's ping on real time: well inside the server's 4 s (commandMaxAge). */
+export const KEEP_ALIVE_MS = 300;
+
 /** Per page: whether paused has its clock stopped, and the release barriers waiting for it to run again. */
 const pauses = new WeakMap();
 
@@ -593,6 +596,19 @@ const pauses = new WeakMap();
  *
  * An answer released inside fn (holdAnswer, commandAnswer) is given to the page there; its barrier (a fresh
  * pong, once the clock runs) is waited for here, after the clock runs again, before paused returns.
+ *
+ * With live, the page is kept able to act for as long as fn runs (review 3 of WP10, R3-M1; decision 28's rule on
+ * tests that hold a command): outside paused a page proves its link by itself, pinging on its own clock; inside,
+ * that clock is stopped and so are its pings, while the server's clock runs on, so a command pressed inside a long
+ * hold would carry evidence the server rightly finds stale. So while fn runs this process sends the page's ordinary
+ * ping on real time (window.glowstack.pingNow, every KEEP_ALIVE_MS, well inside the server's 4 s), and a command
+ * pressed anywhere inside a live hold carries evidence as fresh as one pressed outside it, whatever this process's
+ * delay between steps. Without live nothing pings: a read that stops the clock to starve the page of pongs (the gate
+ * shutting, Checking, Lost) still can.
+ *
+ * What it does not cover: this process itself stopped for seconds (a loaded machine descheduling the driver). Then
+ * the keep-alive stops with it, and so does every page's socket, which runs through this process (socketSwitch, the
+ * prefix proxy), inside a hold or out of one: every test has that limit the same way, and no helper can mend it.
  */
 export async function paused(page, fn, { live = false } = {}) {
   for (;;) {
@@ -611,12 +627,15 @@ export async function paused(page, fn, { live = false } = {}) {
   }
   const state = { barriers: [] };
   pauses.set(page, state);
+  // The keep-alive (live only), on this process's real time, stopped before the clock runs again.
+  const keepAlive = live ? setInterval(() => void page.evaluate(() => window.glowstack?.pingNow?.()).catch(() => {}), KEEP_ALIVE_MS) : null;
   let ok = false;
   try {
     const out = await fn();
     ok = true;
     return out;
   } finally {
+    if (keepAlive) clearInterval(keepAlive);
     pauses.delete(page);
     await page.clock.resume();
     // Only on the way out of a fn that finished: a failure is reported as it is, not as a barrier's timeout.

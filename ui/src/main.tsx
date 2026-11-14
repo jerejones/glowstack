@@ -89,6 +89,8 @@ store.subscribe(() => {
 Object.defineProperty(window, 'glowstack', {
   value: Object.freeze({
     stamp: () => connection.stamp(),
+    /** One ping now, outside the page's clock (the harness's paused keeps a held page able to act with it). */
+    pingNow: () => connection.pingNow(),
     session: () => store.getSnapshot().session,
     epoch: () => store.getSnapshot().epoch,
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */

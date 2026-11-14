@@ -53,7 +53,7 @@ import { WORDS } from './words.ts';
 import styles from './Panel.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
-import { discardTryOn } from './actions.ts';
+import { discardTryOn, dropBarLook } from './actions.ts';
 
 export interface PanelProps {
   subject: Subject;
@@ -373,6 +373,15 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               <p className={cx(text.m, styles.line)} role="status" data-not-done>
                 {WORDS.notPutOn}
               </p>
+            )}
+            {/* The command bar's look, left behind when the bar closed without taking it away (a lost none, a reload):
+                its own remove, beside Discard of everything (WP10 review 2, S1). */}
+            {subject.kind === 'item' && subject.item.bar && (
+              <div data-bar-leftover>
+                <Button tone="quiet" size="sm" block disabled={lock ?? (main.busy ? WORDS.waitForIt : null)} onPress={dropBarLook}>
+                  {WORDS.removeBarLook(subject.item.name)}
+                </Button>
+              </div>
             )}
             <div className={styles.buttons}>
               <span className={styles.discard}>

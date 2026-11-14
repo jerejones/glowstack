@@ -1,0 +1,415 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The command bar (D4, d-command): a field in the top bar, Ctrl K from
+// anywhere, and, while it is open, its panel where Looks was, so nothing
+// is drawn over the house. What was typed is read on every key (reader.ts)
+// and the panel says the whole action, or what is missing, or which name
+// is meant, or what word fits nothing. The look it reads is tried on as
+// it is typed (decision 30; the studio's useBarTry.ts), and Enter, or the
+// panel's button, is the studio's Put on of what is shown (barTry.ts's
+// gate); Take off, Dim and Undo are one command at Enter (actions.ts).
+//
+// Keys in the field are the field's (keys.ts, rule 1): Enter and Ctrl
+// Enter do what the button says (with nothing typed, what Escape does),
+// Escape closes the bar, Up and Down move the list's highlight, Tab writes
+// the highlighted name in (a name so written is fixed, and Backspace at
+// its end takes the whole name), Ctrl Z takes back typing. The panel is
+// the bar's own (whereOf: 'menu'): its rows keep the caret in the field.
+
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { ThumbOf } from '../api/thumbs.ts';
+import type { RaisedDimmer } from '../api/types.gen.ts';
+import { raise } from '../app/lock.ts';
+import { LookRibbon } from '../app/Thumb.tsx';
+import { darkLine, raiseList, raiseWords } from '../app/tryon.ts';
+import { Button } from '../kit/Button.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { Notice } from '../kit/Notes.tsx';
+import { movePins, pinEndingAt, sentence, writeIn, type Item, type Model } from './bar.ts';
+import type { Reading } from './reader.ts';
+import { studio, type Bar } from './state.ts';
+import { WORDS } from './words.ts';
+import styles from './CommandBar.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+const LIST_ID = 'command-list';
+const optionId = (i: number) => `command-option-${i}`;
+
+/** Where the keyboard was when the bar opened: it goes back there when the bar closes without acting. */
+let returnTo: HTMLElement | null = null;
+
+/** focusBar puts the caret in the bar with its words chosen (Ctrl K, keys.ts 'openBar'). */
+export function focusBar(): void {
+  const input = document.querySelector<HTMLInputElement>('[data-command-bar] input');
+  if (!input) return;
+  const was = document.activeElement;
+  if (was instanceof HTMLElement && was !== document.body && !was.closest('[data-command-bar], [data-command-panel]')) returnTo = was;
+  input.focus();
+  input.select();
+}
+
+/** What closing the bar does to its try-on (the studio's, useBarTry.ts): cancel its unsent steps, and send "none" unless told not to. */
+let closer: ((sendNone: boolean) => void) | null = null;
+
+/** setBarCloser is the studio giving the bar's try-on its close, or taking it back. */
+export function setBarCloser(fn: ((sendNone: boolean) => void) | null): void {
+  closer = fn;
+}
+
+/**
+ * closeBar empties and closes the bar, and gives the keyboard back to where it was. Its try-on goes in the same
+ * task (decision 30): the unsent steps cancelled and one "none" sent, except after a Put on (sendNone false), which
+ * took the look.
+ */
+export function closeBar(giveBack: boolean, sendNone = true): void {
+  if (studio.get().bar.open) closer?.(sendNone);
+  studio.closeBar();
+  const to = returnTo;
+  returnTo = null;
+  if (giveBack) {
+    // The keyboard leaves the bar now; it goes back to where it was once that is drawn again (the settings panel steps
+    // aside while the bar is open, so it is shown only after this close is drawn).
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now.closest('[data-command-bar], [data-command-panel]')) now.blur();
+    if (to && !to.closest('[data-command-bar], [data-command-panel]')) {
+      to.focus();
+      if (document.activeElement !== to) requestAnimationFrame(() => to.isConnected && document.activeElement === document.body && to.focus());
+    }
+  }
+}
+
+export interface BarFieldProps {
+  bar: Bar;
+  model: Model;
+  /** Enter: the button's press, when it can be pressed. */
+  onEnter: () => void;
+}
+
+/** BarField is the field in the top bar. */
+export function BarField({ bar, model, onEnter }: BarFieldProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const ghost = useRef<HTMLSpanElement>(null);
+  // The caret where the field's own edit put it (Tab, Backspace over a name): set after React writes the value.
+  const caretTo = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (el && caretTo.current !== null) {
+      el.setSelectionRange(caretTo.current, caretTo.current);
+      caretTo.current = null;
+    }
+  });
+
+  // A click or the keyboard leaving the bar and its panel closes it (D4: "a click outside the bar and its panel").
+  useEffect(() => {
+    if (!bar.open) return;
+    const inside = (t: EventTarget | null) => t instanceof Element && t.closest('[data-command-bar], [data-command-panel]') !== null;
+    const away = (e: Event) => {
+      if (!inside(e.target)) closeBar(false);
+    };
+    document.addEventListener('focusin', away);
+    document.addEventListener('pointerdown', away, true);
+    return () => {
+      document.removeEventListener('focusin', away);
+      document.removeEventListener('pointerdown', away, true);
+    };
+  }, [bar.open]);
+
+  const composing = useRef(false);
+  const caretOf = (el: HTMLInputElement) => el.selectionStart ?? el.value.length;
+  const write = (item: Item) => {
+    if (!model.list) return;
+    const w = writeIn(bar.text, bar.pins, model.list, item);
+    caretTo.current = w.caret;
+    studio.setBar({ text: w.text, pins: w.pins, caret: w.caret, pick: null });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    // While a text composition is open (an input method, a dead key), every key is the composition's: the Enter
+    // that confirms it is not the bar's Enter, and the arrows and Tab are its own (review 1, M5). keyCode 229 is
+    // the confirming key some browsers send just after the composition ends.
+    if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    switch (e.key) {
+      case 'Enter':
+        e.preventDefault();
+        if (bar.text.trim() === '') closeBar(true);
+        else onEnter();
+        return;
+      case 'Escape':
+        e.preventDefault();
+        closeBar(true);
+        return;
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        if (model.items.length === 0) return;
+        e.preventDefault();
+        const n = model.items.length;
+        const at = model.hi < 0 ? 0 : model.hi;
+        studio.setBar({ pick: (at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+        return;
+      }
+      case 'Tab': {
+        const item = model.items[model.hi];
+        if (e.shiftKey || !item) return;
+        e.preventDefault();
+        write(item);
+        return;
+      }
+      case 'Backspace': {
+        if (el.selectionStart !== el.selectionEnd) return;
+        const pin = pinEndingAt(bar.pins, caretOf(el));
+        if (!pin) return;
+        // A name written by Tab or a click is one unit for the caret.
+        e.preventDefault();
+        const next = bar.text.slice(0, pin.start) + bar.text.slice(pin.end);
+        caretTo.current = pin.start;
+        studio.setBar({ text: next, pins: movePins(bar.text, next, bar.pins.filter((p) => p !== pin)), caret: pin.start, pick: null });
+        return;
+      }
+    }
+  };
+
+  // The rest of the highlighted name after the caret, in the quietest text, while the caret is at the end of what was typed.
+  const item = model.items[model.hi];
+  const typed = model.list ? bar.text.slice(model.list.start, model.list.end).toLowerCase() : '';
+  const rest = item && model.list && model.list.end === bar.text.length && bar.caret === bar.text.length && item.name.toLowerCase().startsWith(typed) ? item.name.slice(typed.length) : '';
+
+  return (
+    // The key cap at the field's right end is the field's own drawing (data-cap), not a box laid over the input:
+    // the input is the whole pill and has the ring; the shortcut is said by aria-keyshortcuts.
+    <div className={styles.field} data-command-bar data-open={bar.open || undefined} data-cap={bar.open ? WORDS.esc : WORDS.ctrlK}>
+      <Icon name="search" size={18} className={styles.glass} />
+        <input
+          ref={input}
+          className={cx(text.m, styles.input)}
+          type="text"
+          role="combobox"
+          aria-label={WORDS.barLabel}
+          aria-expanded={bar.open && model.items.length > 0}
+          aria-controls={LIST_ID}
+          aria-autocomplete="list"
+          aria-keyshortcuts="Control+K"
+          {...(bar.open && model.hi >= 0 ? { 'aria-activedescendant': optionId(model.hi) } : {})}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={WORDS.barHint}
+          value={bar.text}
+          onFocus={(e) => studio.setBar({ open: true, caret: caretOf(e.currentTarget) })}
+          onChange={(e) => {
+            const next = e.currentTarget.value;
+            studio.setBar({ open: true, text: next, pins: movePins(bar.text, next, bar.pins), caret: caretOf(e.currentTarget), pick: null });
+          }}
+          onSelect={(e) => {
+            const c = caretOf(e.currentTarget);
+            if (c !== bar.caret) studio.setBar({ caret: c });
+          }}
+          onScroll={(e) => {
+            if (ghost.current) ghost.current.hidden = e.currentTarget.scrollLeft > 0;
+          }}
+          onKeyDown={onKeyDown}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+        />
+        {rest && (
+          <span ref={ghost} className={cx(text.m, styles.mirror)} aria-hidden="true">
+            <span className={styles.typed}>{bar.text}</span>
+            <span className={styles.ghost} data-ghost>
+              {rest}
+            </span>
+          </span>
+        )}
+    </div>
+  );
+}
+
+export interface BarPanelProps {
+  bar: Bar;
+  model: Model;
+  /** What the button says (bar.ts, buttonWords), or null with nothing to do. */
+  words: string | null;
+  /** Why the button cannot be pressed, or null. */
+  why: string | null;
+  /** It puts a look on: the warm button, with the 0% line above it. */
+  warm: boolean;
+  busy: boolean;
+  /** Disabled with no line of its own: the reading is on its way to this screen's picture (decision 30). */
+  quiet: boolean;
+  error: string | null;
+  /** Lines under the reading: what it goes on top of, what is waiting with it. */
+  notes: readonly string[];
+  /** The dimmers at 0% that keep the reading's place dark (O2). */
+  dark: readonly RaisedDimmer[];
+  /** Each look's picture, by id. */
+  thumb: (id: string) => string | null;
+  /** Each place's line in the list ("A group · 1,612 lights"). */
+  placeLine: (id: string) => string;
+  /** What shows on each place now: its row's dots (a look's picture, or hatched when it is not wired yet). */
+  placeDots: (id: string) => { picture: ThumbOf | null; hatched: boolean };
+  /** Each look's line in the list. */
+  lookLine: (item: Item) => string;
+  onPress: () => void;
+}
+
+/** A place's dots in the list: what shows there now, hatched when it is not wired yet, off when nothing is on it. */
+function PlaceDots({ shows }: { shows: { picture: ThumbOf | null; hatched: boolean } }) {
+  return (
+    <span className={styles.pic} data-dots={shows.hatched ? 'hatched' : shows.picture ? 'lit' : 'off'}>
+      {shows.hatched ? <span className={styles.hatch} /> : <LookRibbon of={shows.picture} width={48} height={30} round={false} off={!shows.picture} />}
+    </span>
+  );
+}
+
+function Words({ parts }: { parts: ReturnType<typeof sentence> }): ReactNode {
+  return parts.map((p, i) =>
+    p.gap ? (
+      <span key={i} className={styles.gap}>
+        {p.text}
+      </span>
+    ) : p.strong ? (
+      <b key={i}>{p.text}</b>
+    ) : (
+      <span key={i}>{p.text}</span>
+    ),
+  );
+}
+
+/** BarPanel is the bar's panel: the reading, the list for the caret's word, and the button that says what Enter does. */
+export function BarPanel({ bar, model, words, why, warm, busy, quiet, error, notes, dark, thumb, placeLine, placeDots, lookLine, onPress }: BarPanelProps) {
+  const r = model.result;
+  const reading: Reading | null = 'reading' in r ? r.reading : null;
+  const list = model.list;
+  const can = words !== null && why === null && !busy;
+  const row = (item: Item, i: number) => (
+    <li
+      key={`${item.kind}:${item.id}:${i}`}
+      id={optionId(i)}
+      role="option"
+      aria-selected={i === model.hi}
+      className={cx(styles.option, i === model.hi && styles.hi)}
+      data-option={item.name}
+      // The caret stays in the field: a row is chosen with a click, never focused.
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        if (!list) return;
+        const w = writeIn(bar.text, bar.pins, list, item);
+        studio.setBar({ text: w.text, pins: w.pins, caret: w.caret, pick: null });
+        const input = document.querySelector<HTMLInputElement>('[data-command-bar] input');
+        input?.focus();
+        requestAnimationFrame(() => input?.setSelectionRange(w.caret, w.caret));
+      }}
+    >
+      {item.kind !== 'place' ? (
+        <span className={styles.pic}>
+          <LookRibbon of={thumb(item.id) ? { url: thumb(item.id) as string } : null} width={48} height={30} round={false} />
+        </span>
+      ) : (
+        <PlaceDots shows={placeDots(item.id)} />
+      )}
+      <span className={styles.words}>
+        <span className={cx(text.m, styles.name)}>{item.name}</span>
+        <span className={cx(text.m, styles.sub)}>{item.kind === 'place' ? placeLine(item.id) : lookLine(item)}</span>
+      </span>
+    </li>
+  );
+  const looksN = list?.looks.length ?? 0;
+  // The highlighted row is in view: the arrows scroll the list to it (review 1, S1).
+  useEffect(() => {
+    if (model.hi >= 0) document.getElementById(optionId(model.hi))?.scrollIntoView({ block: 'nearest' });
+  }, [model.hi, list?.start, list?.end]);
+  return (
+    <section className={styles.panel} aria-label={WORDS.barPanel} data-command-panel data-result={r.kind}>
+      <div className={styles.top}>
+        <p className={cx(text.cap, styles.capLine)}>{WORDS.barReads}</p>
+        {r.kind === 'empty' && <p className={cx(text.m, styles.hint)}>{WORDS.barEmpty}</p>}
+        {r.kind === 'ambiguous' && (
+          <p className={cx(text.d2, styles.ask)} data-ask>
+            {r.ask}
+          </p>
+        )}
+        {reading && (
+          <p className={cx(styles.reads)} data-reads aria-live="polite">
+            <Words parts={sentence(reading)} />
+          </p>
+        )}
+        {r.kind === 'invalid' && (
+          <div className={styles.red} data-red>
+            <Notice tone="bad">{r.line}</Notice>
+          </div>
+        )}
+        {reading &&
+          notes.map((n) => (
+            <p key={n} className={cx(text.m, styles.note)} data-note>
+              {n}
+            </p>
+          ))}
+      </div>
+      {list && (
+        <div className={styles.listWrap}>
+          <ul id={LIST_ID} role="listbox" aria-label={WORDS.barList} className={styles.list}>
+            {list.looks.length > 0 && (
+              <li role="presentation" className={cx(text.cap, styles.capLine, styles.group)}>
+                {WORDS.startingWith('Looks', list.typed, list.looks.length)}
+              </li>
+            )}
+            {list.looks.map((it, i) => row(it, i))}
+            {list.places.length > 0 && (
+              <li role="presentation" className={cx(text.cap, styles.capLine, styles.group)}>
+                {WORDS.startingWith('Places', list.typed, list.places.length)}
+              </li>
+            )}
+            {list.places.map((it, i) => row(it, looksN + i))}
+          </ul>
+          <div className={styles.fade} aria-hidden="true" />
+        </div>
+      )}
+      <div className={styles.foot}>
+        {list && (
+          <p className={cx(text.m, styles.keys)} data-keys>
+            <span>
+              <kbd className={styles.kbd}>Tab</kbd>
+              {WORDS.completes}
+            </span>
+            <span>
+              <kbd className={styles.kbd}>↑</kbd>
+              <kbd className={styles.kbd}>↓</kbd>
+              {WORDS.choose}
+            </span>
+          </p>
+        )}
+        {/* O2: the dimmer line sits directly above the button, in the settings panel's words. */}
+        {warm && dark.length > 0 && (
+          <div className={styles.dark} data-dark>
+            <p className={cx(text.m, styles.darkWords)}>
+              <Icon name="dimmer" size={18} />
+              <span>{darkLine(dark)}</span>
+            </p>
+            <Button tone="warn" size="sm" block changesLights {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})} onPress={() => raise(dark)}>
+              {raiseWords(dark)}
+            </Button>
+          </div>
+        )}
+        {words !== null && (
+          <span data-bar-button>
+            <Button tone={warm ? 'primary' : 'gray'} size="md" icon={warm && !busy ? 'arrowup' : undefined} block busy={busy} error={error} changesLights disabled={busy ? null : why} reasonElsewhere={quiet || r.kind === 'invalid' || r.kind === 'ambiguous'} onPress={onPress}>
+              <span className={styles.buttonWords}>
+                {words}
+                {can && (
+                  <kbd className={cx(text.m, styles.enter)} data-cap="enter">
+                    {WORDS.enter}
+                  </kbd>
+                )}
+              </span>
+            </Button>
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}

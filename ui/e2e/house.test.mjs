@@ -109,14 +109,36 @@ describe('the house', { concurrency: 1 }, () => {
       const canvas = page.locator('canvas[role="img"]');
       assert.equal(await canvas.isVisible(), true);
       // Its name, and a key reaching it: Reset view shows only once the view has moved, and the move is drawn.
-      assert.match(await canvas.getAttribute('aria-label'), /^The house, drawn from its lights\. .*Arrow keys turn it/);
+      // At a desk the plain arrows walk the strips (WP10, D5; studio/walk.ts), so Shift and an arrow, the picture's own, move it.
+      assert.match(await canvas.getAttribute('aria-label'), /^The house, drawn from its lights\. Arrow keys walk the strips.*Ctrl and an arrow turn and tilt the picture, Shift and an arrow move it/);
       const reset = page.getByRole('button', { name: 'Reset view' });
       assert.equal(await reset.count(), 0, 'no Reset view before the view moved');
       await canvas.focus();
       const before = await stats(page);
-      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Shift+ArrowRight');
       await reset.waitFor();
       await page.waitForFunction((n) => window.glowstack.house().stats().renders > n, before.renders, { timeout: 5000 });
+      await reset.click();
+      await reset.waitFor({ state: 'detached' });
+      // Review 1, S2: at a desk Ctrl and an arrow turn and tilt the picture (the plain arrows walk the strips). Turning
+      // changes the direction a line of the house is drawn in; moving would only shift it. Read from the renderer's
+      // own projection of two lines through the house: across the ground (turn), and up (tilt).
+      const lines = () => page.evaluate(() => {
+        const [o, x, z] = window.glowstack.house().project([[0, 0, 0], [20, 0, 0], [0, 0, 50]]);
+        return { across: Math.atan2(x.y - o.y, x.x - o.x), up: Math.hypot(z.x - o.x, z.y - o.y) };
+      });
+      await canvas.focus(); // Reset view, clicked, has the keyboard: the turn is the picture's key
+      const flat = await lines();
+      let n = (await stats(page)).renders;
+      await page.keyboard.press('Control+ArrowRight');
+      await page.waitForFunction((k) => window.glowstack.house().stats().renders > k, n, { timeout: 5000 });
+      const turned = await lines();
+      assert.ok(Math.abs(turned.across - flat.across) > (2 * Math.PI) / 180, `Ctrl and Right turned the picture: ${flat.across} to ${turned.across}`);
+      n = (await stats(page)).renders;
+      await page.keyboard.press('Control+ArrowUp');
+      await page.waitForFunction((k) => window.glowstack.house().stats().renders > k, n, { timeout: 5000 });
+      const tilted = await lines();
+      assert.ok(Math.abs(tilted.up - turned.up) > 3, `Ctrl and Up tilted it: the upright line ${turned.up} px, now ${tilted.up} px`);
       await reset.click();
       await reset.waitFor({ state: 'detached' });
       await page.waitForFunction(() => window.glowstack.house().key().includes('unanswered'), null, { timeout: 30_000 });

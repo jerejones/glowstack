@@ -2998,6 +2998,86 @@ Numbered by slice, so slices built side by side never collide.
   The sweep's `atRest`, which the shots also wait on, takes the app's
   word alone on the app's pages (review 1, S5; review 2, R1).
 
+- **WP10.1. The command bar's reader is a pure function** (D4,
+  `studio/reader.ts`, decision 4 in the build's records): typed text and
+  the site's names (the library and the quick lights White and Dark;
+  the places, zones and groups in the list's order; the looks on the
+  house; the chosen place) give one of four results, `resolved`,
+  `incomplete`, `ambiguous` or `invalid` (and `empty`). Nothing else
+  decides what the bar does. It never guesses between names: list order,
+  favorites and "a look before a place" settle nothing; only fewer pieces
+  and a name typed in full do, and a tie asks ("Which eave?"). Numbers
+  are taken out as a time or a level only in fixed forms (a number with
+  `%`; a number and a time unit; `until` and a clock; a bare number right
+  after `at` or `to`); any other number stays a word, so a name with a
+  number in it can be typed. "house" typed whole is Everything; "the" is
+  a small word. Its table is `reader.test.ts`, every sentence the mockup
+  reviews tried, put in the large fictional site's names, then this
+  slice's own collisions (93 rows). A strip cannot be typed.
+- **WP10.2. The bar's try-on is one slot, set whole; Enter is the
+  ordinary Put on** (decision 30). Each screen's try-on has at most one
+  look of the bar's, with a fixed item (`b`). `tryon.bar` sets it whole
+  (a saved look or a quick light on a place, with its settings and
+  lifetime) or to none; one handler, one transaction, not on Undo; the
+  item is built by the builder `tryon.add` uses (`newLayer`, `shape`) or,
+  for a quick light, from `quickLayer`, which `quick_light` puts on too;
+  it replaces the bar's item in place or is appended, never touching
+  another, the cap counted only on insert. It is ordered as a whole by
+  seq: a press below the bar's last (`tryon/b`, also marked by
+  `tryon.drop` of it) or below the try-on's mark (a Discard, a Put on, a
+  replacing start, decision 28) is skipped. None records its seq even with
+  nothing there. A reading that cannot be tried on (a look that is gone, a
+  place that lights nothing, the try-on full) answers done with `why`,
+  removes the bar's look and keeps the order; malformed arguments refuse
+  and record nothing. The item publishes `bar` and the `seq` that wrote
+  it. On the client (`studio/barTry.ts`, `useBarTry.ts`) what the bar
+  wants tried on is a pure function of what it reads (a tie: its
+  highlighted candidate; anything not a look to put on: none), sent by one
+  instance of the one sender made by the studio, key `bar`, each change a
+  paced step; closing cancels the unsent steps in the same task and sends
+  one completed none. Enter, the button and Ctrl Enter in the bar are the
+  studio's ordinary Put on (`putOn`, naming the version shown) behind
+  `barGate`: the reading resolved, the slot written by the bar's newest
+  press, the bar's sender idle, nothing waiting unanswered, no Put on
+  unanswered, the link live. The bar closes on the Put on's own outcome.
+  Take off is `look.take_off`, Dim `dimmer.set`, Undo the top bar's Undo:
+  one command each at Enter (`studio/actions.ts`, `runCommand`). An older
+  clear arriving after a newer set (WP8 review 5) removes the bar's look;
+  the gate then finds no slot written by the newest press and Enter stays
+  disabled (`TestBarAnOlderClearArrivingAfterANewerSetRemovesIt…`). A look
+  left by a lost "none" or a reload is an ordinary private item; opening
+  the bar overwrites it. `tools/senders.ts`'s `barProblems` holds the
+  sends.
+- **WP10.3. The bar lives in the top bar, its reading in the studio.**
+  The shell gives the studio its slot element (`studio/barSlot.ts`) and
+  the studio draws the field there with a portal, so one component holds
+  the reading for the field and its panel. While open, the panel takes
+  Looks' place at the left and the settings panel steps aside, kept
+  mounted (its gesture's sender too); the band above the stack grows to
+  at least 440 px or 62% so the list has room for three rows. The panel
+  counts as an open list for the key table (`[data-command-panel]`), so
+  its keys are its own and Escape there closes the bar. Closing gives the
+  keyboard back to where it was, or to no control.
+- **WP10.4. The key table is a table** (`studio/keys.ts`, `TABLE`):
+  `Record<Where, Record<Key, Cell>>`, every cell written out, an action
+  or a rule over what the screen holds. A row or a key added without
+  every cell is a type error and fails `keys.test.ts`'s "no empty cell".
+  WP10 adds the bar's row, the keys Ctrl K (to the bar from everywhere but
+  an open menu), Delete (the focused control's everywhere; D3a's row adds
+  the one cell that takes a look off) and the arrows (the house's walk;
+  everyone else's own), and the house's Enter (choose the strip the
+  keyboard is on) and Escape (widen the chosen place, then stop the walk).
+- **WP10.5. The house from the keyboard** (D5, `studio/walk.ts`): with
+  the keyboard on the house an arrow moves to the nearest strip that way
+  on the picture as it is drawn now (each strip's middle light,
+  projected; `HouseStage`'s `stripPoints`), no more than 45° off the
+  arrow's way. The strip is lit and named under the house; Enter chooses
+  its own place (`/looks?for=…`, the chosen place Looks and the bar use),
+  Escape widens it one rung of the strip's ladder, then lets it go, then
+  ends the walk. At a desk Shift and an arrow move the picture, plus and
+  minus zoom and 0 puts it back; **turning the picture is by pointer only
+  there**, since the plain arrows walk.
+
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
   never a still picture swapped for them a moment later. They were loaded

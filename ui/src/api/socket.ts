@@ -146,6 +146,12 @@ export interface Connection {
    * null unless the gate is open, checked now: then nothing may be sent.
    */
   stamp(): Freshness | null;
+  /**
+   * pingNow sends the socket's ordinary ping at once, outside the page's own pinging (for the end-to-end tests'
+   * paused holds: the page's clock is stopped there, so it sends none of its own; harness.mjs, paused). Its pong is
+   * taken as any pong is. It changes nothing a person sees and nothing about when the app itself pings.
+   */
+  pingNow(): void;
   /** close ends the connection for good. */
   close(): void;
 }
@@ -480,6 +486,10 @@ export function connect(o: ConnectOptions): Connection {
       observe(lv, t); // a press after a sleep or a clock jump proves nothing
       if (!live(lv, t) || o.store.getSnapshot().status.kind !== 'open' || lv.counted === null) return null;
       return { n: lv.counted.n, at: lv.counted.at, ago: Math.round(t - lv.counted.sent) };
+    },
+    pingNow() {
+      const lv = cur;
+      if (lv && ws === lv.sock && ready && !closed) ping(lv, mono());
     },
     wake() {
       const lv = cur;

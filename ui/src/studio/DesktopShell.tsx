@@ -22,7 +22,8 @@
 // Landmarks: a skip link first, the top bar as the banner, the screen as
 // <main>.
 
-import { lazy, Suspense, type MouseEvent } from 'react';
+import { lazy, Suspense, useState, type MouseEvent } from 'react';
+import { BarSlot } from './barSlot.ts';
 import { useTopic } from '../api/useTopic.ts';
 import { UndoButton } from '../app/UndoButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
@@ -108,6 +109,8 @@ export default function DesktopShell({ loc }: { loc: Location }) {
   const inStudio = route?.desk === 'studio';
   const atStudio = route?.path === '';
   const practice = useTopic('server')?.practice ?? false;
+  // The slot's element: the studio draws its command bar there (barSlot.ts).
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className={styles.desk}>
@@ -121,7 +124,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
             {WORDS.product}
           </span>
         </Link>
-        <div className={styles.slot}>
+        <div className={styles.slot} ref={setSlot}>
           <Slot page={page} />
         </div>
         <div className={styles.end}>
@@ -142,7 +145,9 @@ export default function DesktopShell({ loc }: { loc: Location }) {
       )}
       <GateRegion>
         <main id="main" className={styles.main} tabIndex={-1} data-studio-main={inStudio || undefined}>
-          <Screen page={page} />
+          <BarSlot.Provider value={inStudio ? slot : null}>
+            <Screen page={page} />
+          </BarSlot.Provider>
         </main>
       </GateRegion>
     </div>

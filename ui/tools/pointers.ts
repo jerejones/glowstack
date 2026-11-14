@@ -64,7 +64,9 @@
 //       nothing from React and nothing that sends, and calls no listener
 //       and no timer: an adapter is a reducer (its state is the press's).
 //   A view (VIEWS) listens to pointers to move what is seen, and imports
-//   nothing that sends.
+//   nothing that sends. A file in OUTSIDE may add a document pointerdown
+//   listener for a completed action at the press (a press outside closes
+//   the command bar), and nothing of the pointer's later events.
 //
 // What it cannot check: that an adapter's reducer is right, or that a
 // claim gives the right settings. Those are the owner's table
@@ -110,6 +112,15 @@ export const COMPUTED: Record<string, string> = {
   'src/house/geometry.ts': 'typed arrays and bounds by index: numbers',
   'src/kit/Bands.tsx': "a band's row element by index, for focus: an element, never a handler",
   'src/studio/useTryEdit.ts': "the panel's line under the key of what it was for: text",
+};
+
+/**
+ * Files whose document pointerdown listener is a completed action that keeps nothing of the pointer (a press
+ * outside closes something): they may add a 'pointerdown' listener and nothing else of rule (2); (a) still
+ * forbids every later event of the pointer there. A listing whose file adds none is stale.
+ */
+export const OUTSIDE: Record<string, string> = {
+  'src/studio/CommandBar.tsx': 'a press outside the bar and its panel closes it (WP10, D4): a completed action at the press, keeping nothing of the pointer',
 };
 
 /** The hooks whose handler claims, by the names of the handlers they give. */
@@ -176,11 +187,31 @@ function resolveFile(from: string, spec: string): string | null {
 }
 
 /** pointerProblems reads every script (path under ui/ → its tree) and returns the problems. */
-export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS, keys: Record<string, string> = KEYS, computed: Record<string, string> = COMPUTED): string[] {
+export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS, keys: Record<string, string> = KEYS, computed: Record<string, string> = COMPUTED, outsideFiles: Record<string, string> = OUTSIDE): string[] {
   const problems: string[] = [];
   const usedViews = new Set<string>();
   const usedKeys = new Set<string>();
   const usedComputed = new Set<string>();
+  const usedOutside = new Set<string>();
+  /** A name written literally: a string, or a const of the file bound to one ((a) reads it where it is written). */
+  const literal = (t: Tree, e: Node | undefined): string | null => {
+    const x = unwrap(e);
+    const s0 = str(x);
+    if (s0 !== null || x?.kind !== K.Identifier) return s0;
+    const constOf = (tree: Tree, d: Node | null | undefined) => {
+      const declList = d?.parent;
+      return d && d.kind === K.VariableDeclaration && declList && /^\s*const\b/.test(textOf(tree, declList)) ? str(field(d, 'initializer')) : null;
+    };
+    const imp = t.importOf(x);
+    if (imp) {
+      // A const another module of src/ exports: read where it is written.
+      const file = resolveFile(t.file, imp.from);
+      const mod = file ? (files.get(file) ?? files.get(`${file}.ts`) ?? files.get(`${file}.tsx`) ?? files.get(file.replace(/\.tsx?$/, '') + '.ts')) : undefined;
+      const d = mod?.all.find((n) => n.kind === K.VariableDeclaration && idText(field(n, 'name')) === imp.name);
+      return mod ? constOf(mod, d) : null;
+    }
+    return constOf(t, t.decl(x));
+  };
   const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
 
   /** A call to a claiming hook, or a name bound to one (through a destructuring, a conditional or another name). */
@@ -323,7 +354,7 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       }
       // (b) a property given a name from a value, with what may be a function under it
       if (!free && n.kind === K.PropertyAssignment && field(n, 'name')?.kind === K.ComputedPropertyName) {
-        const key = str(unwrap(field(field(n, 'name'), 'expression')));
+        const key = literal(t, field(field(n, 'name'), 'expression'));
         if (key === null && !plain(t, field(n, 'initializer'))) {
           if (computedFile) usedComputed.add(t.file);
           else at(t, n, 'a computed key with what may be a function under it: name a handler as a property, so this rule reads its name (decision 29), or list this file in COMPUTED with why its key carries data');
@@ -331,7 +362,7 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       }
       if (!free && n.kind === K.BinaryExpression && field(n, 'operatorToken')?.kind === K.EqualsToken) {
         const left = unwrap(field(n, 'left'));
-        if (left?.kind === K.ElementAccessExpression && str(unwrap(field(left, 'argumentExpression'))) === null && !plain(t, field(n, 'right'))) {
+        if (left?.kind === K.ElementAccessExpression && literal(t, field(left, 'argumentExpression')) === null && !plain(t, field(n, 'right'))) {
           if (computedFile) usedComputed.add(t.file);
           else at(t, n, 'a property named by an expression = what may be a function: this rule cannot read its name (decision 29); list this file in COMPUTED with why it carries data');
         }
@@ -357,7 +388,10 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       if (name === 'addEventListener' || name === 'removeEventListener') {
         const ev = str(list(n, 'arguments')[0]);
         if (ev === null && !free) at(t, n, `${name} with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)`);
-        else if (ev === 'pointerdown' && name === 'addEventListener' && !free) at(t, n, "addEventListener('pointerdown'): a control's pointerdown is its onPointerDown, which claims the press (decision 29)");
+        else if (ev === 'pointerdown' && name === 'addEventListener' && !free) {
+          if (outsideFiles[t.file] !== undefined) usedOutside.add(t.file);
+          else at(t, n, "addEventListener('pointerdown'): a control's pointerdown is its onPointerDown, which claims the press (decision 29)");
+        }
         continue;
       }
       if (name === 'setAttribute' && !free) {
@@ -391,6 +425,7 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
   }
   for (const v of Object.keys(views)) if (!usedViews.has(v)) problems.push(`tools/pointers.ts: VIEWS lists ${v}, which listens to no pointer: take it out`);
   for (const k of Object.keys(keys)) if (!usedKeys.has(k)) problems.push(`tools/pointers.ts: KEYS lists ${k}, which listens to no blur: take it out`);
+  for (const f of Object.keys(outsideFiles)) if (!usedOutside.has(f)) problems.push(`tools/pointers.ts: OUTSIDE lists ${f}, which adds no pointerdown listener: take it out`);
   for (const f of Object.keys(computed)) if (!usedComputed.has(f)) problems.push(`tools/pointers.ts: COMPUTED lists ${f}, which computes no key for what may be a function: take it out`);
   return problems;
 }

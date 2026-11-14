@@ -81,6 +81,9 @@ type tryItem struct {
 	life *LifetimeSet
 	// gone is set on an edit whose look is no longer on the house.
 	gone bool
+	// bar marks the command bar's item, the one with key barKey (decision 30); seq is the press that wrote it.
+	bar bool
+	seq uint64
 }
 
 // tryBy is who a try-on's changes are recorded as, where anything asks:
@@ -330,41 +333,13 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		l = cur
 		it = editItem(cur)
 	} else {
-		l = stack.Layer{Owner: stack.OwnerScreen, Preset: c.Look, Effect: c.Pattern, Target: u.gens.get(u.app).site.Everything,
-			Seed: rand.Uint64() | 1, Created: u.app.Clock.Now()}
-		if c.Look != "" {
-			if _, ok := u.app.Current().Config.Preset(c.Look); !ok {
-				return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no look " + c.Look + "."}
-			}
-		} else if _, ok := u.app.Effects.Get(c.Pattern); !ok {
-			return CommandReply{}, &ErrorDetail{Code: "not_found", Text: "There is no pattern " + c.Pattern + "."}
-		}
-	}
-	if c.Place != nil {
-		if bad := x.checkTryPlace(l, c.Place, nil); bad != nil {
+		var bad *ErrorDetail
+		if l, bad = x.newLayer(c.Look, c.Pattern); bad != nil {
 			return CommandReply{}, bad
 		}
-		l.SetPlace(c.Place.Targets, c.Place.Except)
-		it.set["place"] = true
 	}
-	l.Params = maps.Clone(l.Params)
-	if l.Params == nil {
-		l.Params = map[string]any{}
-	}
-	for k, v := range c.Settings {
-		if v == nil {
-			delete(l.Params, k)
-		} else {
-			l.Params[k] = v
-		}
-		it.set["settings/"+k] = true
-	}
-	if c.Lifetime != nil {
-		life, bad := x.settled(*c.Lifetime)
-		if bad != nil {
-			return CommandReply{}, bad
-		}
-		it.life = &life
+	if bad := x.shape(&l, &it, c.Place, c.Settings, c.Lifetime); bad != nil {
+		return CommandReply{}, bad
 	}
 	if c.Edit != "" {
 		litFirst(u.app.Current().Engine, &l)
@@ -399,6 +374,55 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 		name = "a change to " + name
 	}
 	return CommandReply{IDs: []string{it.key}, Item: it.key, Text: fmt.Sprintf("%s %s %s on %s, on this screen only", x.by.Name(), verb, name, u.app.PlaceName(l))}, nil
+}
+
+// newLayer is a new look to try, as tryon.add and tryon.bar make it: a saved look or a raw pattern, the
+// screen's, on Everything until shaped, with a seed of its own.
+func (x *run) newLayer(look, pattern string) (stack.Layer, *ErrorDetail) {
+	u := x.u
+	l := stack.Layer{Owner: stack.OwnerScreen, Preset: look, Effect: pattern, Target: u.gens.get(u.app).site.Everything,
+		Seed: rand.Uint64() | 1, Created: u.app.Clock.Now()}
+	if look != "" {
+		if _, ok := u.app.Current().Config.Preset(look); !ok {
+			return l, &ErrorDetail{Code: "not_found", Text: "There is no look " + look + "."}
+		}
+	} else if _, ok := u.app.Effects.Get(pattern); !ok {
+		return l, &ErrorDetail{Code: "not_found", Text: "There is no pattern " + pattern + "."}
+	}
+	return l, nil
+}
+
+// shape gives a look being tried its place, settings and lifetime, as tryon.add and tryon.bar both do, and
+// records on it what the try-on sets.
+func (x *run) shape(l *stack.Layer, it *tryItem, place *PlaceSet, settings map[string]any, lifetime *LifetimeSet) *ErrorDetail {
+	if place != nil {
+		if bad := x.checkTryPlace(*l, place, nil); bad != nil {
+			return bad
+		}
+		l.SetPlace(place.Targets, place.Except)
+		it.set["place"] = true
+	}
+	l.Params = maps.Clone(l.Params)
+	if l.Params == nil {
+		l.Params = map[string]any{}
+	}
+	for k, v := range settings {
+		if v == nil {
+			delete(l.Params, k)
+		} else {
+			l.Params[k] = v
+		}
+		it.set["settings/"+k] = true
+	}
+	if lifetime != nil {
+		// As it is kept: a time of day worked out now, on the server's clock (settled).
+		life, bad := x.settled(*lifetime)
+		if bad != nil {
+			return bad
+		}
+		it.life = &life
+	}
+	return nil
 }
 
 // maxTryLooks is the most looks one try-on holds.

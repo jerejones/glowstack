@@ -9,6 +9,8 @@
 
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
+import { pressUndo } from '../app/UndoButton.tsx';
+import type { Send } from './bar.ts';
 import { ending, leave, lockedFor } from '../app/lock.ts';
 import { currentLocation, navigate } from '../app/router.ts';
 import { openPanel } from './openPanel.ts';
@@ -36,3 +38,37 @@ export function discardTryOn(): void {
     if (at.length === 1 && at[0] === 'try') navigate('', { replace: true });
   });
 }
+
+/**
+ * runCommand is the command bar's Enter, or a press of its button, for an
+ * act that is not a look to put on (D4): Take off, Dim, Undo. One
+ * completed action, sent once, stamped at the press, of a reading shown in
+ * full before it. Undo presses the Undo on screen, which asks first when it
+ * must. A look, or a quick light, is tried on as the bar reads it and put
+ * on by the studio's ordinary Put on (decision 30; studio/barTry.ts).
+ */
+export function runCommand(send: Send): Promise<Outcome | 'none'> {
+  switch (send.name) {
+    case 'look.take_off':
+      return act('look.take_off', { look: send.look, ...(send.place ? { place: send.place } : {}) }).outcome;
+    case 'dimmer.set':
+      return act('dimmer.set', { zone: send.zone, level: send.level }).outcome;
+    case 'undo':
+      // The top bar's Undo, pressed as its button would be: it names its step, and asks when it must.
+      pressUndo();
+      return Promise.resolve('none');
+  }
+}
+
+/**
+ * dropBarLook takes the command bar's look out of this screen's try-on, and only it: the remove of a look the bar
+ * left behind (a "none" lost, a reload; WP10 review 2, S1). One completed press, tryon.drop of the bar's item, held
+ * like the other ends (app/lock.ts, ending), and not sent while one is unanswered.
+ */
+export function dropBarLook(): void {
+  if (lockedFor()) return;
+  void ending(act('tryon.drop', { item: BAR_ITEM }).outcome);
+}
+
+/** BAR_ITEM is the command bar's look in a try-on (decision 30; the server's barKey). */
+export const BAR_ITEM = 'b';

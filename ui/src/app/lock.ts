@@ -160,7 +160,8 @@ export function useLock(_part?: Part): string | null {
   return useSyncExternalStore(subscribeLock, () => lockedFor());
 }
 
-function subscribeLock(fn: () => void): () => void {
+/** subscribeLock is told, in the same task, whenever the hold may have begun or ended (an end pressed or answered, a Put on's state): the command bar's sender keeps its sets under it (decision 28's addendum; WP10 review 2, M2). */
+export function subscribeLock(fn: () => void): () => void {
   const off = subscribePutting(fn);
   endListeners.add(fn);
   return () => {
