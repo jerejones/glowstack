@@ -322,7 +322,11 @@ function Handle({ end, work, send, cols, gridCol, colAt, draw, reveal }: { end: 
  * place (both ends feed it), tried on first as the panel's changes are (useTryEdit.ts).
  */
 function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridCol: (ci: number) => number; colAt: (x: number) => number | null; draw: (d: Drag | null, el: HTMLElement | null) => void; reveal: (ci: number) => void }) {
-  const send = useEditSender(work.subject, (_k, text) => work.onLine(text));
+  // One sender for the instance's life: its line callback is stable, or each render would make a new sender and the
+  // old one's leave() would revoke a drag's lease under it.
+  const onLine = work.onLine;
+  const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
+  const send = useEditSender(work.subject, line);
   return (
     <>
       {(['left', 'right'] as const).map((end) => (
@@ -334,7 +338,9 @@ function Handles({ work, ...rest }: { work: RowWork; cols: readonly Col[]; gridC
 
 /** The chosen row's third line: its brightness strip (tried on first, as in its panel) and its menu button; its own sender for the row's look. */
 function ChosenTools({ work, buttonRef }: { work: RowWork; buttonRef: RefObject<HTMLButtonElement | null> }) {
-  const send = useEditSender(work.subject, (_k, text) => work.onLine(text));
+  const onLine = work.onLine;
+  const line = useCallback((_k: string, text: string | null) => onLine(text), [onLine]);
+  const send = useEditSender(work.subject, line);
   return (
     <div className={styles.tools} data-row-tools>
       <SettingValue server={work.percent} send={(v: number, phase: Phase) => send({ brightness: v / 100 }, phase)} inert={work.disabled !== null}>
