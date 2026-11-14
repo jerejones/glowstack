@@ -40,6 +40,13 @@ export const SAY = {
   tools: 'Tools',
   views: 'Views',
   viewsSays: 'Wiring: which controller feeds each strip, on the house',
+  atDesk: 'At a desk',
+  /** The Workshop's desk pages (W6a, W7): what each is, and that it is done at a desk, with no way in that ends nowhere. */
+  desk: [
+    ['places', 'Places', 'What each part of the house is called, their order, and your groups.'],
+    ['cal', 'Schedule', 'Looks that go on and come off by themselves, at a time or at sunset.'],
+  ] as const,
+  deskSays: 'Open Glowstack on a computer to change these.',
   thisPhone: 'This phone',
   hide: 'Hide owner tools on this phone',
   hideSays: 'Only this phone. Tonight and Looks stay; This phone, at the foot of Tonight, brings the Workshop back.',
@@ -233,6 +240,21 @@ export function Workshop() {
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.tools}</h2>
         <ListRow name={SAY.views} sub={SAY.viewsSays} picture={<Icon name="view" />} to="workshop/views/wiring" />
+      </section>
+      <section className={styles.section} aria-labelledby="at-desk">
+        <h2 id="at-desk" className={cx(text.cap, styles.label)}>{SAY.atDesk}</h2>
+        <ul className={styles.deskPages}>
+          {SAY.desk.map(([icon, name, says]) => (
+            <li key={name} className={styles.deskPage} data-desk-page={name}>
+              <Icon name={icon} />
+              <span className={styles.deskWords}>
+                <span className={cx(text.b, styles.deskName)}>{name}</span>
+                <span className={cx(text.m, styles.deskSays)}>{says}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className={cx(text.m, styles.deskSays, styles.deskFoot)}>{SAY.deskSays}</p>
       </section>
       <section className={styles.section}>
         <h2 className={cx(text.cap, styles.label)}>{SAY.thisPhone}</h2>

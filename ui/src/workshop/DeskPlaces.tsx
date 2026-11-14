@@ -1,0 +1,408 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Places at a desk (slice W6a; d-places): what each part of the house is
+// called, their order, and the owner's groups. The tree at the left
+// (PlaceTree.tsx, its rules in places.ts) beside the house from the front
+// and from the back, each strip in its zone's color. Clicking a row
+// chooses it: its strips are marked on both houses. Clicking a strip on a
+// house chooses its place in the tree, opens its zone and scrolls to it;
+// while a group is being made it adds or takes out that place instead.
+//
+// A group is made with "New group" (one at a time): its row becomes an
+// editor with its name, its places as chips that each take one out, Save
+// group and Cancel. Save group is disabled with the reason under it.
+//
+// What the config decides is said in one line at the tree's foot: there
+// is no control for which strips make a place, or its zone, enabled or
+// disabled. Nothing here changes the lights: every command changes the
+// places overlay, shows at once on every screen, and is one step for Undo.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { act } from '../api/client.ts';
+import type { Outcome } from '../api/commands.ts';
+import type { Site } from '../api/types.gen.ts';
+import { useWorkshopTopic } from '../api/useTopic.ts';
+import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
+import type { ScreenPoint } from '../house/house.ts';
+import type { Vec } from '../house/camera.ts';
+import { useLights } from '../app/LightsGate.tsx';
+import { Heading } from '../app/Screens.tsx';
+import { Shape } from '../app/Shape.tsx';
+import { useSite } from '../app/useSite.ts';
+import { Button, ButtonRow } from '../kit/Button.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { TextField } from '../kit/TextField.tsx';
+import type { Ink } from '../house/frame.ts';
+import { cssColor } from '../styles/color.ts';
+import { footLines, groupFigure, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
+import { RowList, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
+import { failed } from './useMoveSender.ts';
+import { wireColors } from './views/useWiring.ts';
+import { SideList } from './WorkshopPage.tsx';
+import styles from './DeskPlaces.module.css';
+import desk from './Desk.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
+
+type RGB = readonly [number, number, number];
+
+/** zoneColors gives each zone a color in the stack's order (the views' colors, one a zone), by the zone's place id. */
+function zoneColors(site: Site, colors: readonly RGB[]): Map<string, RGB> {
+  const out = new Map<string, RGB>();
+  (site.zones ?? []).forEach((z, i) => {
+    const c = colors[i % colors.length];
+    if (c) out.set(z.place, c);
+  });
+  return out;
+}
+
+/** inksFor draws each strip in its zone's color, stepped down when something is chosen and the strip is not in it. */
+function inksFor(site: Site, byZone: Map<string, RGB>, shown: readonly (readonly [number, number])[] | null): (Ink | null)[] {
+  const zonePlace = new Map((site.zones ?? []).map((z) => [z.id, z.place]));
+  const inShown = (first: number, last: number) => !shown || shown.some(([a, b]) => first <= b && last >= a);
+  return (site.strips ?? []).map((s) => {
+    const rgb = byZone.get(zonePlace.get(s.zone) ?? '');
+    return rgb ? { rgb, dim: !inShown(s.first, s.last) } : null;
+  });
+}
+
+/** spansOf is a row's lights: a place's or a group's spans, a strip's first to last. */
+function spansOf(site: Site, id: string): [number, number][] {
+  const p = site.places?.find((x) => x.id === id) ?? site.groups?.find((x) => x.id === id);
+  if (p) return (p.spans ?? []).map(([a, b]) => [a, b]);
+  const s = site.strips?.find((x) => x.place === id);
+  return s ? [[s.first, s.last]] : [];
+}
+
+/** middleOf is the light a place's name is written at: the middle of its longest run of lights. */
+function middleOf(spans: readonly (readonly [number, number])[]): number | null {
+  let best: readonly [number, number] | null = null;
+  for (const sp of spans) if (!best || sp[1] - sp[0] > best[1] - best[0]) best = sp;
+  return best ? Math.round((best[0] + best[1]) / 2) : null;
+}
+
+/**
+ * Names on the house (S1, d-places): the chosen place's name once, or each place of the group being made, written
+ * at the middle of its longest run of lights, placed by the renderer's projection on every camera move. A name
+ * whose light is behind the picture's edge, or has no known position, is not written on that side.
+ */
+function Names({ site, ids, project, position }: { site: Site; ids: readonly string[]; project: (points: readonly Vec[]) => ScreenPoint[]; position: ((pixel: number) => Vec | null) | null }) {
+  if (!position) return null;
+  const at = ids.map((id) => {
+    const m = middleOf(spansOf(site, id));
+    return { id, v: m === null ? null : position(m) };
+  }).filter((x): x is { id: string; v: Vec } => x.v !== null);
+  const seen = project(at.map((x) => x.v));
+  return (
+    <>
+      {at.map((x, i) => {
+        const p = seen[i];
+        if (!p?.visible) return null;
+        return <NameOn key={x.id} id={x.id} name={nameOf(site, x.id)} x={p.x} y={p.y} />;
+      })}
+    </>
+  );
+}
+
+/**
+ * One name on the house, kept inside its picture (review 2, R2-S1): centered over its light where it fits, else
+ * moved along until its whole pill is inside, read again at every placement (each camera move draws it again).
+ */
+function NameOn({ id, name, x, y }: { id: string; name: string; x: number; y: number }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const label = el.current;
+    const box = label?.parentElement;
+    if (!label || !box) return;
+    const room = box.clientWidth;
+    const w = label.offsetWidth;
+    const left = x - w / 2;
+    const shift = left < 4 ? 4 - left : left + w > room - 4 ? room - 4 - (left + w) : 0;
+    label.style.setProperty('--shift', `${Math.round(shift)}px`);
+  });
+  return (
+    <span ref={el} className={cx(text.m, styles.nameOn)} style={vars({ '--x': `${x}px`, '--y': `${y}px` })} data-name-on={id}>
+      <span className={styles.nameDot} aria-hidden="true" />
+      {name}
+    </span>
+  );
+}
+
+/** The group being made or changed: its name, its places as chips, Save group and Cancel, under its own subject. */
+/**
+ * The group being made or changed. gone: the group it was changing was deleted on another screen since; the editor
+ * stays, with what was typed and chosen, under a new group's subject, and offers to make it again or to leave (review
+ * 2, R2-M2): never hidden with its row, never a page stuck editing.
+ */
+function GroupEditor({ site, edit, setEditing, gone = false }: { site: Site; edit: GroupEdit; setEditing: (e: GroupEdit | null) => void; gone?: boolean }) {
+  const { id } = useSubjectOf(['group'], 'GroupEditor');
+  const lights = useLights();
+  const off = lights.live ? null : lights.reason;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Changed on another screen since the editing began: said, with both ways on, and Save waits for the choice
+  // (decision 19: Save names the group as it was shown; a silent mix of the two is never sent).
+  const now = edit.group ? shownGroup(site, edit.group) : null;
+  const moved = !gone && !!edit.base && !sameGroup(edit.base, now);
+  const problem = moved ? 'It changed on another screen: choose which to keep' : groupProblem(site, gone ? '' : edit.group, edit.name, edit.places);
+  const save = () => {
+    if (problem) return;
+    setBusy(true);
+    setError(null);
+    const name = edit.name.trim();
+    void act('place.group', id === ':new' ? { name, places: edit.places } : { place: id, name, places: edit.places, expect: edit.base ?? { name: '', places: [] } }).outcome.then((out: Outcome) => {
+      setBusy(false);
+      const words = failed(out);
+      if (words) setError(words);
+      else setEditing(null);
+    });
+  };
+  return (
+    <form className={styles.editor} aria-label={gone ? 'A deleted group, kept here' : edit.group ? `Change ${nameOf(site, edit.group)}` : 'A new group'} onSubmit={(e) => { e.preventDefault(); save(); }} data-group-editor={id}>
+      <div className={styles.editorName}>
+        <TextField label="Name" showLabel value={edit.name} onChange={(name) => setEditing({ ...edit, name })} disabled={off} />
+      </div>
+      <div className={styles.editorPlaces}>
+        <span className={cx(text.m, styles.editorLabel)}>
+          Its places · <span className={text.num}>{groupFigure(site, edit.places)}</span>
+        </span>
+        <ul className={styles.chips} aria-label="Its places">
+          {edit.places.map((p) => (
+            <li key={p} className={cx(text.m, styles.chip)}>
+              {nameOf(site, p)}
+              <IconButton icon="x" label={`Take ${nameOf(site, p)} out`} disabled={off} onPress={() => setEditing({ ...edit, places: edit.places.filter((x) => x !== p) })} />
+            </li>
+          ))}
+        </ul>
+      </div>
+      {gone && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-group-gone>
+          <p>The group was deleted on another screen while you were changing it. What you typed and chose is still here: make it again, or cancel.</p>
+        </div>
+      )}
+      {moved && now && (
+        <div className={cx(text.m, styles.conflict)} role="status" data-group-conflict>
+          <p>
+            Changed on another screen while you were changing it: now {now.name}, {now.places.map((p) => nameOf(site, p)).join(', ')}.
+          </p>
+          <ButtonRow>
+            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, name: now.name, places: [...now.places], base: now })}>Use theirs</Button>
+            <Button tone="quiet" size="sm" onPress={() => setEditing({ ...edit, base: now })}>Keep mine</Button>
+          </ButtonRow>
+        </div>
+      )}
+      <ButtonRow className={styles.editorButtons}>
+        <Button tone="gray" size="sm" submit disabled={problem ?? off} busy={busy} error={error}>{gone ? 'Make it again' : 'Save group'}</Button>
+        <Button tone="quiet" size="sm" onPress={() => setEditing(null)}>Cancel</Button>
+      </ButtonRow>
+      <p className={cx(text.m, styles.says)}>{PLACES.editorSays}</p>
+    </form>
+  );
+}
+
+/** columnOf is the row a strip on the house chooses: the column it is in under its zone. */
+function columnOf(tree: Tree, site: Site, strip: number): Row | null {
+  const s = site.strips?.[strip];
+  if (!s) return null;
+  for (const z of tree.zones) {
+    for (const r of z.children) {
+      if (!r.column) continue;
+      const p = site.places?.find((x) => x.id === r.id);
+      if ((p && (p.strips ?? []).includes(strip)) || r.id === s.place) return r;
+    }
+  }
+  return null;
+}
+
+export default function DeskPlaces({ title }: { title: string }) {
+  const site = useSite();
+  const schedule = useWorkshopTopic('schedule');
+  const tree = useMemo(() => (site ? treeOf(site) : null), [site]);
+  const colors = useMemo(() => wireColors(), []);
+  const byZone = useMemo(() => (site ? zoneColors(site, colors) : new Map<string, RGB>()), [site, colors]);
+  const [chosen, setChosen] = useState<{ key: string; id: string } | null>(null);
+  const [open, setOpen] = useState<Set<string> | null>(null);
+  const [editing, setEditing] = useState<GroupEdit | null>(null);
+  // Names being typed, by place: kept here, outside every list's remount (review 1, M3).
+  const [renames, setRenames] = useState<ReadonlyMap<string, RenameDraft>>(new Map());
+  const renameFocus = useRef<string | null>(null);
+  const [others, setOthers] = useState<ReadonlyMap<string, AlsoDraft>>(new Map());
+  const treeBox = useRef<HTMLDivElement>(null);
+  const lights = useLights();
+  const off = lights.live ? null : lights.reason;
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const [stages, setStages] = useState<{ front?: StageAPI | null; back?: StageAPI | null }>({});
+  useEffect(() => {
+    if (!scrollTo) return;
+    treeBox.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(scrollTo)}"]`)?.scrollIntoView({ block: 'nearest' });
+    setScrollTo(null);
+  }, [scrollTo]);
+
+  if (!site || !tree) return <Shape kind="workshop" />;
+  // Every zone open at first; a place of several strips closed.
+  const opened = open ?? new Set(tree.zones.map((z) => z.key));
+  const shown = editing ? union(editing.places.map((p) => spansOf(site, p))) : chosen ? spansOf(site, chosen.id) : null;
+  const ink = inksFor(site, byZone, shown && shown.length > 0 ? shown : null);
+  const swatch = (id: string) => {
+    const c = byZone.get(id);
+    return c ? cssColor(c[0], c[1], c[2]) : null;
+  };
+  const ctx: TreeContext = {
+    site,
+    tree,
+    timed: schedule?.timed ?? [],
+    chosen: chosen?.key ?? null,
+    choose: (row) => setChosen(chosen?.key === row.key ? null : { key: row.key, id: row.id }),
+    open: opened,
+    toggle: (key) => {
+      const next = new Set(opened);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      setOpen(next);
+    },
+    editing,
+    setEditing: (e) => {
+      setEditing(e);
+      if (e) setChosen(null);
+    },
+    swatch,
+    renames,
+    setRename: (id, d) =>
+      setRenames((m) => {
+        const next = new Map(m);
+        if (d) next.set(id, d);
+        else next.delete(id);
+        return next;
+      }),
+    focus: renameFocus,
+    others,
+    setOther: (id, d) =>
+      setOthers((m) => {
+        const next = new Map(m);
+        if (d) next.set(id, d);
+        else next.delete(id);
+        return next;
+      }),
+  };
+  // A name typed for a place that is gone (another screen's reload or rename of the config): said, never dropped.
+  const rowIds = new Set<string>();
+  const walk = (rows: readonly Row[]) => rows.forEach((r) => (rowIds.add(r.id), walk(r.children)));
+  walk([...(tree.everything ? [tree.everything] : []), ...tree.groups, ...tree.zones, ...tree.across]);
+  const orphans = [...renames].filter(([id]) => !rowIds.has(id));
+  const pick = (strip: number | null) => {
+    const row = strip === null ? null : columnOf(tree, site, strip);
+    if (editing) {
+      if (!row || !site.places?.some((p) => p.id === row.id)) return;
+      const has = editing.places.includes(row.id);
+      setEditing({ ...editing, places: has ? editing.places.filter((p) => p !== row.id) : [...editing.places, row.id] });
+      return;
+    }
+    if (!row) {
+      setChosen(null);
+      return;
+    }
+    const zone = tree.zones.find((z) => z.children.includes(row));
+    if (zone && !opened.has(zone.key)) ctx.toggle(zone.key);
+    setChosen({ key: row.key, id: row.id });
+    setScrollTo(row.key);
+  };
+  const [configLine, orderLine] = footLines(tree);
+  const named = editing ? editing.places : chosen ? [chosen.id] : [];
+  const house = (side: 'front' | 'back') => (
+    <figure className={styles.side} data-side={side}>
+      <figcaption className={cx(text.cap, styles.sideName)}>{side === 'front' ? 'From the front' : 'From the back'}</figcaption>
+      <HouseStage shell="desktop" show="view" ink={ink} side={side} chosen={shown && shown.length > 0 ? shown : null} keyLine={false} fill
+        keysLabel="Click a strip to choose its place. Ctrl and an arrow turn the picture." onPick={(e) => pick(e.strip)}
+        onReady={(api) => setStages((m) => (side === 'front' ? { ...m, front: api } : { ...m, back: api }))}
+        overlay={(project) => <Names site={site} ids={named} project={project} position={stages[side]?.position ?? null} />} />
+    </figure>
+  );
+  const editingNew = editing && editing.group === '';
+  // The group being changed was deleted on another screen: its editor is drawn on its own, at the head of the groups.
+  const editingGone = editing && editing.group !== '' && !tree.groups.some((g) => g.id === editing.group);
+  return (
+    <div className={cx(desk.frame)}>
+      <SideList current="places" />
+      <div className={styles.page} data-places="drawn">
+        <header className={styles.top}>
+          <div className={styles.titleBox}>
+            <span className={text.cap}>Workshop</span>
+            <Heading className={cx(text.d2, styles.title)}>{title}</Heading>
+          </div>
+          <p className={cx(text.b, styles.says)}>{PLACES.says}</p>
+          <ul className={styles.key} aria-label="Zones on the house">
+            {(site.zones ?? []).map((z) => (
+              <li key={z.id} className={cx(text.m)}>
+                <span className={styles.swatch} style={vars({ '--swatch': swatch(z.place) ?? 'transparent' })} aria-hidden="true" />
+                {nameOf(site, z.place)}
+              </li>
+            ))}
+          </ul>
+        </header>
+        <div className={styles.body}>
+          <section className={styles.treePanel} aria-label="The places">
+            <div ref={treeBox} className={styles.tree} data-tree>
+              {orphans.map(([id, d]) => (
+                <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
+                  <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>
+                  <Button tone="quiet" size="sm" onPress={() => ctx.setRename(id, null)}>Dismiss</Button>
+                </div>
+              ))}
+              {tree.everything && <RowList rows={[tree.everything]} ctx={ctx} depth={0} />}
+              <div className={styles.heading}>
+                <h2 className={cx(text.cap)}>{PLACES.groups}</h2>
+                {!editing && (
+                  <Button tone="quiet" size="sm" icon="plus" disabled={off} onPress={() => ctx.setEditing({ group: '', name: '', places: [], base: null })}>
+                    New group
+                  </Button>
+                )}
+              </div>
+              {editingGone && (
+                <Subject kind="group" id=":new">
+                  <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} gone />
+                </Subject>
+              )}
+              {editingNew && (
+                <Subject kind="group" id=":new">
+                  <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                </Subject>
+              )}
+              {tree.groups.length === 0 && !editingNew && <p className={cx(text.b, styles.empty)}>{PLACES.noGroups}</p>}
+              <RowList rows={tree.groups} ctx={ctx} depth={0} label="Groups">
+                {(row) =>
+                  editing && editing.group === row.id ? (
+                    <Subject kind="group" id={row.id}>
+                      <GroupEditor site={site} edit={editing} setEditing={ctx.setEditing} />
+                    </Subject>
+                  ) : null
+                }
+              </RowList>
+              <h2 className={cx(text.cap, styles.heading)}>{PLACES.zones}</h2>
+              {tree.zones.length === 0 && <p className={cx(text.b, styles.empty)}>{PLACES.noPlaces}</p>}
+              <RowList rows={tree.zones} ctx={ctx} depth={0} label="Zones" />
+              {tree.across.length > 0 && (
+                <>
+                  <h2 className={cx(text.cap, styles.heading)}>{PLACES.across}</h2>
+                  <RowList rows={tree.across} ctx={ctx} depth={0} label={PLACES.across} />
+                </>
+              )}
+            </div>
+            <footer className={cx(text.m, styles.foot)} data-foot>
+              <p>{configLine}</p>
+              <p>{orderLine}</p>
+            </footer>
+          </section>
+          <div className={styles.houses}>
+            {house('front')}
+            {house('back')}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

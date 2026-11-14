@@ -573,8 +573,8 @@ function Notes() {
         <Notice tone="cool">Practice mode: the real lights are not connected</Notice>
       </div>
       <div className={s.line}>
-        <ProgressRing share={36 / 103} />
-        <span className={text.b}>36 of 103 measured</span>
+        <ProgressRing share={7 / 19} />
+        <span className={text.b}>7 of 19 measured</span>
       </div>
     </Section>
   );

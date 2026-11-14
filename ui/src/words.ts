@@ -56,6 +56,7 @@ export const WORDS = {
   notAtDeskOnPhone: 'This view is not built at the desk yet. A phone has it now.',
   backToStudio: 'Back to the studio',
   backToTonight: 'Back to Tonight',
+  backToWorkshop: 'Back to the Workshop',
   /** Not found: an unknown path, or an id that no longer exists. */
 
   goTo: (shell: Shell) => (shell === 'phone' ? 'Go to Tonight' : 'Go to the studio'),

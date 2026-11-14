@@ -1,0 +1,454 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* Places at a desk (d-places): the top line with the zones' key, the tree
+ * in its box (scrolling inside, above its two foot lines) beside the house
+ * from the front and from the back. At a desk sentence-case text is 13 px
+ * or more (the m style); only labels in capitals are 12 px (W4's R6). */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-8) var(--space-24);
+}
+
+.titleBox {
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  margin: 0;
+}
+
+.says {
+  margin: 0;
+  color: var(--t2);
+}
+
+.top > .says {
+  flex: 1 1 280px;
+  padding-bottom: var(--space-4);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-16);
+  margin: 0;
+  padding: 0 0 var(--space-4);
+  list-style: none;
+  color: var(--t2);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--swatch);
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(480px, 1fr) minmax(0, 1fr);
+  gap: var(--space-16);
+  align-items: start;
+}
+
+@media (max-width: 1279px) {
+  .body {
+    grid-template-columns: minmax(440px, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+.treePanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: max(420px, calc(100vh - 170px));
+  border: 1px solid var(--line2); /* not text: the panel's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  overflow: hidden;
+}
+
+.tree {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-12) var(--space-12) var(--space-24);
+  overflow-y: auto;
+  mask-image: linear-gradient(to bottom, var(--t1) calc(100% - 24px), transparent); /* not text: the fade where the tree scrolls on */
+}
+
+.foot {
+  margin: 0;
+  padding: var(--space-12) var(--space-20) var(--space-14);
+  border-top: 1px solid var(--line); /* not text: the foot's hairline */
+  color: var(--t2);
+}
+
+.foot p {
+  margin: 0;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  margin: var(--space-20) var(--space-8) var(--space-8);
+  min-height: var(--h-btn-sm);
+}
+
+.heading h2,
+h2.heading {
+  margin: 0;
+}
+
+.heading h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.heading > :last-child {
+  flex: none;
+  white-space: nowrap;
+}
+
+h2.heading {
+  margin: var(--space-20) var(--space-8) var(--space-8);
+  min-height: 0;
+}
+
+.empty {
+  margin: 0 var(--space-8) var(--space-8);
+  color: var(--t2);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+}
+
+/* The line where a dragged row would land: only where it can (places.ts, dropAt). */
+.landBefore::before,
+.landAfter::after {
+  content: '';
+  position: absolute;
+  left: var(--space-8);
+  right: var(--space-8);
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+}
+
+.landBefore::before {
+  top: -1px;
+}
+
+.landAfter::after {
+  bottom: -1px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-6) var(--space-2) calc(var(--depth, 0) * 28px);
+  border-radius: var(--radius-14);
+}
+
+.chosen {
+  background: var(--s3);
+}
+
+.inGroup {
+  background: var(--s2);
+}
+
+.grip,
+.noGrip {
+  flex: none;
+  width: 24px;
+  height: 32px;
+}
+
+.grip {
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(circle, var(--t3) 1.5px, transparent 1.6px); /* not text: the grip's dots */
+  background-size: 6px 6px;
+  background-position: 6px 7px;
+  background-repeat: repeat;
+  clip-path: inset(6px 6px 7px 6px);
+}
+
+.gripOff {
+  cursor: default;
+}
+
+.arrow,
+.noArrow {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.arrow {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  color: var(--t2);
+}
+
+.arrow[data-hovered] {
+  background: var(--s2);
+}
+
+.arrow[data-focus-visible],
+.name[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-8);
+  flex: 1 1 auto;
+  min-width: 7em;
+  min-height: 36px;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-14);
+  color: var(--t1);
+  text-align: start;
+}
+
+.name[data-hovered] {
+  background: var(--s2);
+}
+
+.nameWords {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-weight: var(--weight-semibold);
+}
+
+.notWired {
+  flex: none;
+  color: var(--t2);
+}
+
+.lights {
+  flex: 0 1 auto;
+  color: var(--t2);
+  text-align: end;
+}
+
+.end {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 44px;
+}
+
+.second {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin: calc(-1 * var(--space-6)) 0 var(--space-4);
+  padding-left: calc(var(--depth, 0) * 28px + 68px);
+  color: var(--t2);
+}
+
+.tag {
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-6);
+  background: var(--s3);
+  color: var(--t2);
+}
+
+.rename,
+.ask,
+.error {
+  margin: var(--space-4) var(--space-8) var(--space-8) calc(var(--depth, 0) * 28px + 68px);
+}
+
+.rename {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--warn-line); /* not text: the question's edge */
+  border-radius: var(--radius-14);
+}
+
+.ask p {
+  margin: 0;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  color: var(--bad);
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-12) var(--space-16);
+  margin: 0 0 var(--space-12);
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line2); /* not text: the editor's edge */
+  border-radius: var(--radius-14);
+  background: var(--s2);
+}
+
+.editorName,
+.editorPlaces {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.editorLabel {
+  color: var(--t2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.editorButtons {
+  align-self: start;
+}
+
+.editor > .says {
+  align-self: center;
+}
+
+.houses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+  height: max(420px, calc(100vh - 170px));
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px solid var(--line2); /* not text: the picture's panel edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  min-width: 0;
+}
+
+.sideName {
+  display: block;
+  flex: none;
+  margin-bottom: var(--space-8);
+}
+
+.side > section {
+  flex: 1 1 auto;
+}
+
+/* Something changed on another screen under an editor here (review 1, M2 and M3): said, with the ways on. */
+.conflict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--warn-line); /* not text: the notice's edge */
+  border-radius: var(--radius-14);
+  color: var(--t1);
+}
+
+.conflict p {
+  margin: 0;
+}
+
+.editor > .conflict {
+  grid-column: 1 / -1;
+}
+
+/* A place's name on the house (d-places): a pill at its middle, which takes no pointer, so a click reaches the house. */
+.nameOn {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  transform: translate(calc(-50% + var(--shift, 0px)), -150%);
+  pointer-events: none;
+}
+
+.nameDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--t1);
+}

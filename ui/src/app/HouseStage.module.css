@@ -271,6 +271,14 @@
   min-width: 0;
 }
 
+/* A filled picture with an overlay (the Places page, WP18): the overlay's wrapper takes the room the stage would. */
+.house[data-fill] .withOverlay {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* On the phone each item's mark sits above its words, so three fit a row even in the try-on's frame (FX1 review 1,
    S1): rows of three, never one alone (keyRows.ts). */
 .keyPhone {

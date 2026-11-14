@@ -622,8 +622,8 @@ test('plain words: model parts, effect subtitles, and numbers with commas', asyn
   assert.equal(effectSummary({ id: 'bands', name: 'Bands', params: [{ name: 'bands', type: 'list' }] }), 'Color bands');
   assert.equal(effectSummary({ id: 'solid', name: 'Solid', params: [{ name: 'color', type: 'color' }] }), 'Solid · Single color');
   const { count, plural } = await import('./static/util.js');
-  assert.equal(count(22322), '22,322');
-  assert.equal(plural(22322, 'light'), '22,322 lights');
+  assert.equal(count(12345), '12,345');
+  assert.equal(plural(12345, 'light'), '12,345 lights');
   assert.equal(plural(1, 'light'), '1 light');
   assert.doesNotMatch(read('panel/calibrate.js'), /anchors\.yaml<\/code>/);
   assert.doesNotMatch(read('panel/status.js'), /'map draw'/);

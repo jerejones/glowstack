@@ -13,13 +13,28 @@
 // a controller unstarted, and the jobs need it from Glowstack's first check
 // (the engine checks a controller once a minute; the first check is at
 // the start, so nothing here waits on that clock). One server, one
-// browser, a page at a time. Nothing here changes the lights: the one
-// command it sends, controller.mark_off, is a note (and is put back).
+// browser, a page at a time. Nothing here changes the lights but the
+// home-automation case (WP18), which plays the home-automation system
+// through a zone's WLED device on loopback (a look on a segment and a
+// dimmer, as Home Assistant does; never a power-off): controller.mark_off
+// is a note (and is put back), and the Places and Schedule commands change
+// the places overlay and the schedule only.
+//
+// WP18 (W6a, W7) adds: a place renamed on Places changes the studio's
+// column on another screen at once, with no control for strip membership;
+// a reorder dragged while another screen reorders the same list ends,
+// sending nothing; the Schedule offers to set where the house is on the
+// small site (no location in its config) and sets it; a timed look made on
+// the page is in the schedule as the page said it; and the home-automation
+// row is drawn from the record. One more server (the small site's, for
+// the location) and five page loads.
 import { after, before, describe, test } from 'node:test';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
+import { REORDER } from '../src/workshop/places.ts';
 
 describe('the Workshop', { concurrency: 1 }, () => {
   const pw = playwright();
@@ -31,7 +46,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
   before(async () => {
     if (skip) return;
     // awning feeds working strips, so stopped it is "not answering" (E5), first in every list.
-    gs = await startGlowstack(undefined, { fakes: true, stopped: ['awning'] });
+    // wled: the zones' WLED devices on loopback, the home-automation system's way in (WP18's last row).
+    gs = await startGlowstack(undefined, { fakes: true, stopped: ['awning'], wled: true });
     browser = await chrome(pw);
     console.error(`workshop: ${browser.gl.line}`);
   });
@@ -40,13 +56,13 @@ describe('the Workshop', { concurrency: 1 }, () => {
     await gs?.stop();
   });
 
-  async function open(opts, path, { clock = false } = {}) {
+  async function open(opts, path, { clock = false, server = gs } = {}) {
     const ctx = await browser.newContext(opts);
     if (clock) await ctx.clock.install(); // the page's clock, so a held answer's window can be read with it stopped (paused)
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await goto(page, `${gs.url}/v2/${path}`);
+    await goto(page, `${server.url}/v2/${path}`);
     return { page, ctx, errors };
   }
 
@@ -329,6 +345,366 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await ctx.close();
       glowctl('bri', '1');
       glowctl('rm', 'e2e-hearth');
+    }
+  });
+
+  // W6a. Two real sessions: a rename on the Places page changes the studio's column on the other screen at once.
+  // The page shows no control for strip membership, enabled or disabled: a row's menu lists only what can be done,
+  // nothing on the page is disabled while the link is live, and the foot says where membership is set. The
+  // "From the config files" tag is 13 px or more (R6). The name is put back by "Use the config's name".
+  test('W6a: a place renamed on Places changes the studio’s column on another screen at once; no control for strip membership', { skip }, async () => {
+    const studio = await open(DESK, '');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const col = studio.page.locator('[data-col="loft-eave"]');
+      await within(studio.page, 'the studio’s Loft eave column', col.filter({ hasText: 'Loft eave' }).waitFor());
+      const { page } = places;
+      const row = page.locator('[data-row="zone:shed/loft-eave"]');
+      await within(page, 'the tree’s Loft eave row', row.waitFor());
+      await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
+      const items = await page.getByRole('menuitem').allInnerTexts();
+      // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
+      assert.deepEqual(items, ['Rename', 'Give it other names', 'Add to Way in', 'New group with this']);
+      assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
+      await row.getByRole('button', { name: 'Save' }).click();
+      await within(studio.page, 'the other screen’s column renamed', col.filter({ hasText: 'Hayloft eave' }).waitFor());
+      // The form itself, not its label: the label takes the new name from the topic before the command's answer.
+      await within(page, 'the rename answered, its form closed', page.locator('[data-rename="loft-eave"]').waitFor({ state: 'detached' }));
+      // Nothing for which strips make a place: no disabled control anywhere on the page, and the foot says so.
+      const disabled = await page.locator('main [aria-disabled="true"], main :disabled').evaluateAll((els) => els.map((e) => e.outerHTML.slice(0, 160)));
+      assert.deepEqual(disabled, [], 'no control is disabled');
+      assert.match(await page.locator('[data-foot]').innerText(), /^Which strips make a place, and its zone, are set in the config files\.\n/);
+      const tag = await page.getByText('From the config files').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(tag >= 13, `the config tag is ${tag} px`);
+      // Other names (FX1's also), given on the row: shown under it. While the field is open again another screen
+      // changes them: the field says so and keeps what was typed. Then cleared.
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Give it other names' }).click();
+      const others = page.locator('[data-also-editor="loft-eave"]');
+      await others.getByRole('textbox').fill('Hayloft, Upper eave');
+      await others.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the other names on the row', page.locator('[data-also="loft-eave"]').filter({ hasText: 'Also found as Hayloft, Upper eave' }).waitFor());
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Change its other names' }).click();
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').fill('Hayloft, Top eave');
+      const other = await studio.page.evaluate(() => window.glowstack.send('place.also', { place: 'loft-eave', also: ['Hayloft'], expect: ['Hayloft', 'Upper eave'] }));
+      assert.equal(other.kind, 'done', JSON.stringify(other));
+      await within(page, 'the field says another screen changed them', page.locator('[data-also-editor="loft-eave"] [data-also-says]').filter({ hasText: 'Changed on another screen: now Hayloft.' }).waitFor());
+      assert.equal(await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').inputValue(), 'Hayloft, Top eave', 'what was typed is kept');
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('textbox').fill('');
+      await page.locator('[data-also-editor="loft-eave"]').getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the other names cleared', page.locator('[data-also="loft-eave"]').waitFor({ state: 'detached' }));
+      // Review 1, S1: a chosen place's name is written on the house.
+      await page.locator('[data-name="loft-eave"]').click();
+      await within(page, 'the chosen place’s name on the house', page.locator('[data-name-on="loft-eave"]').first().waitFor());
+      // Review 2, R2-S1: each name is whole inside its picture.
+      const outside = await page.locator('[data-name-on]').evaluateAll((els) => els.filter((e) => {
+        const r = e.getBoundingClientRect();
+        const box = e.parentElement.getBoundingClientRect();
+        return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+      }).map((e) => e.textContent));
+      assert.deepEqual(outside, [], 'no name runs out of its picture');
+      // Put back.
+      await row.getByRole('button', { name: 'What to do with Hayloft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Use the config’s name' }).click();
+      await within(studio.page, 'the column’s config name back', col.filter({ hasText: /^Loft eave$/ }).waitFor());
+      assert.deepEqual(places.errors, []);
+      assert.deepEqual(studio.errors, []);
+    } finally {
+      await places.ctx.close();
+      await studio.ctx.close();
+    }
+  });
+
+  // Decision 31's addendum, item 3: a list written whole ends its interaction when another hand changes it. A drag
+  // of Shed ridge's grip is live (down, moved over Shed eave, the landing line drawn) when another screen swaps the
+  // Shed's last two columns: the list is drawn again from the server, and the release sends nothing (the order is
+  // the other hand's, Shed ridge where it was).
+  test('W6a: a reorder dragged while another screen reorders the same list ends, and its release sends nothing', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      if (!REORDER) {
+        // Until K2d lands the page offers no reorder (review 1, M4): no grip, nothing to drag. With K2d, REORDER is
+        // turned on and the read below runs.
+        await within(page, 'the Shed’s columns', page.locator('[data-row="zone:shed/shed-ridge"]').waitFor());
+        assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
+        return;
+      }
+      const order = () => page.locator('[data-move-row="zone:shed/columns"]').evaluateAll((els) => els.map((e) => e.dataset.place));
+      await within(page, 'the Shed’s columns', page.locator('[data-grip="shed-ridge"]').waitFor());
+      const before = await order();
+      const grip = await page.locator('[data-grip="shed-ridge"]').boundingBox();
+      const target = await page.locator('[data-row="zone:shed/shed-eave"]').boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y - 12, { steps: 3 });
+      await page.mouse.move(grip.x + grip.width / 2, target.y + 6, { steps: 3 });
+      await within(page, 'the landing line', page.locator('[data-row="zone:shed/shed-eave"][class*="landBefore"]').waitFor());
+      // The other hand swaps the last two columns: a change of the list that leaves the dragged row where it is in
+      // the page (a row moved in the page loses its pointer capture, which would end the drag by itself).
+      const [last2, last1] = before.slice(-2);
+      const moved = await other.page.evaluate(([place, before]) => window.glowstack.send('place.move', { place, before }), [last1, last2]);
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      const theirs = [...before.slice(0, -2), last1, last2];
+      await within(page, 'the list drawn again from the server', page.waitForFunction((want) => JSON.stringify([...document.querySelectorAll('[data-move-row="zone:shed/columns"]')].map((e) => e.dataset.place)) === want, JSON.stringify(theirs)));
+      assert.equal(await page.locator('[class*="landBefore"], [class*="landAfter"]').count(), 0, 'the drag ended: no landing line');
+      // What the release sends, seen as the page issues it: a command sent from the pointerup is issued within
+      // that event's handling (the one sender fires at once when nothing is in flight), so it is recorded by
+      // the time mouse.up() has returned.
+      const moves = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && moves.push(r.postData()));
+      await page.mouse.up();
+      assert.deepEqual(moves, [], 'the release sent nothing');
+      // And the server holds the other hand's order.
+      const site = await (await fetch(`${gs.url}/api/ui/v1/site`)).json();
+      const shed = site.zones.find((z) => z.id === 'shed').columns.map((c) => c.place).filter((p) => !p.startsWith('run:'));
+      assert.deepEqual(shed, theirs);
+      // Put back: the two as they were.
+      await other.page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), last2);
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
+    }
+  });
+
+  // W7, the small site (its config has no location: plan 3.7): the page offers to set where the house is, in the
+  // flags' line; set from the panel, the offer goes and the sunset flag is drawn.
+  // Review 1, M5 and M6 on the same page: the screen's own zone (Honolulu here) is never the page's; the page says
+  // whose clock its times are, and a start at 6:00 pm first runs at 6:00 pm. A sunset timed look made with no
+  // location is waiting, under "What it is doing", never "On now".
+  test('W7: with no location the Schedule offers to set one, and sets it; its times are the server’s clock; a waiting look is not on', { skip }, async () => {
+    const small = await startGlowstack(join(ROOT, 'examples/fictional'));
+    const desk = await open({ ...DESK, timezoneId: 'Pacific/Honolulu' }, 'workshop/schedule', { server: small });
+    try {
+      const { page } = desk;
+      const note = page.locator('[data-zone-note]');
+      await within(page, 'the zone line', note.waitFor());
+      assert.match(await note.innerText(), /^Times are Glowstack’s (own clock \((?!Pacific\/Honolulu)[^)]+\): no zone is set for the house|clock as it is now)/);
+      const add = async (look, place, start) => {
+        await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+        const ed = page.locator('[data-timed-editor=":new"]');
+        await within(page, 'a new timed look', ed.waitFor());
+        await ed.getByLabel('Look').selectOption(look);
+        await ed.getByLabel('Place').selectOption(place);
+        await start(ed);
+        return ed;
+      };
+      const ed = await add('aurora-drift', 'porch', async (e) => {
+        await e.getByLabel('Starts').selectOption('at');
+        await e.getByLabel('Start time').fill('18:00');
+        await e.getByLabel('Ends').selectOption('for:60');
+      });
+      await within(page, 'when it first runs, in the server’s clock', ed.locator('[data-first-runs]').filter({ hasText: /^First runs (\w{3}(, \w{3} \d+)? at )?6:00 pm$/ }).waitFor());
+      await ed.getByRole('button', { name: 'Save' }).click();
+      const sunset = await add('aurora-drift', 'yard', async (e) => e.getByLabel('Starts').selectOption('sunset:0'));
+      await sunset.getByRole('button', { name: 'Save' }).click();
+      const facts = page.locator('[data-panel-status]');
+      await within(page, 'the waiting timed look’s panel', facts.filter({ hasText: 'Waiting: no location' }).waitFor());
+      assert.match(await facts.innerText(), /^What it is doing\nWaiting: no location/);
+      const offer = page.locator('[data-no-location]');
+      await within(page, 'the offer to set where the house is', offer.waitFor());
+      assert.match(await offer.innerText(), /^Set where the house is, to use sunset\n?Set where the house is$/);
+      assert.equal(await page.locator('[data-sunset]').count(), 0, 'no sunset line without a location');
+      await offer.getByRole('button', { name: 'Set where the house is' }).click();
+      const form = page.locator('[data-locate]');
+      await form.getByLabel('Degrees north').fill('52');
+      await form.getByLabel('Degrees east').fill('5');
+      await form.getByLabel('Time zone').fill('Europe/Amsterdam');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await within(page, 'the sunset flag, once the house is located', page.locator('[data-sunset]').waitFor());
+      assert.equal(await offer.count(), 0, 'the offer is gone');
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+      await small.stop();
+    }
+  });
+
+  // W7 on the large site. The home-automation system (a zone's WLED device on loopback) puts a look on a segment
+  // and dims its zone, in one request. The last row is drawn from the record. Review 2, R2-M4: nothing here assumes
+  // where the wall clock is, or that one request is one moment: its records may fall on either side of noon (each is
+  // recorded when it is made), so the read takes the nights that hold them, today's (the page's own head) and the
+  // one before, finds both changes across them, and on each such night's page (opened by its address) compares the
+  // row with schedule.ts's marksOf over that night's recorded changes. Noon and midnight are the formatter's own
+  // words; a midnight in between is inside one noon-to-noon night.
+  test('W7: the home-automation row from the record', { skip }, async () => {
+    const porch = await gs.wled('porch');
+    const device = (body) => fetch(`http://${porch}/json/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await device({ bri: 51, seg: [{ id: 0, on: true, fx: 0, col: [[255, 120, 0]] }] })).ok, true);
+    const first = await open(DESK, 'workshop/schedule');
+    let desk = null;
+    try {
+      const head = first.page.locator('[data-page]');
+      await within(first.page, 'the page’s day', head.waitFor());
+      const today = await head.getAttribute('data-page');
+      const zone = /\(([^)]+)\)/.exec(await first.page.locator('[data-zone-note]').innerText())[1].replace(/^UTC(?=[+-])/, '');
+      await first.ctx.close();
+      const { addDays, marksOf, zoneOf } = await import('../src/workshop/schedule.ts');
+      const nights = [];
+      for (const date of [addDays(today, -1), today]) {
+        const n = await (await fetch(`${gs.url}/api/ui/v1/schedule/night?date=${date}`)).json();
+        if (n.automation.length > 0) nights.push(n);
+      }
+      const all = nights.flatMap((n) => n.automation);
+      assert.ok(all.some((c) => c.what === 'put_on') && all.some((c) => c.what === 'dimmer' && c.level === 0.2), `the record has the device's look and dimmer: ${JSON.stringify(all)}`);
+      for (const n of nights) {
+        desk = await open(DESK, `workshop/schedule?date=${n.date}`);
+        const want = marksOf(n.automation, zoneOf(zone)).map((m) => m.words);
+        const mark = desk.page.locator('[data-mark]');
+        await within(desk.page, `the home-automation system’s marks on ${n.date}`, mark.first().waitFor());
+        assert.deepEqual(await mark.allInnerTexts(), want);
+        assert.deepEqual(desk.errors, []);
+        await desk.ctx.close();
+        desk = null;
+      }
+      // Both of the request's changes are said, on whichever night each was recorded.
+      const words = nights.flatMap((n) => marksOf(n.automation, zoneOf(zone)).map((m) => m.words)).join(' | ');
+      assert.match(words, / · put on .+/);
+      assert.match(words, / · (a dimmer|dimmers) to 20%/);
+    } finally {
+      await desk?.ctx.close();
+      await first.ctx.close().catch(() => {});
+      await device({ bri: 255 });
+    }
+  });
+
+  // W7: a timed look made on the page: Save is disabled until a look is chosen, says when it first runs, and the
+  // list then says what the server kept, the times the page sent (schedule.ts's draftOf; the Go test fires the same
+  // arguments on its fake clock). Remove takes it out. Its time words are about a start the test chose, read as
+  // either the same day's or another's, so the time of day the test runs at decides nothing.
+  test('W7: a timed look made on the Schedule page is kept as the page said', { skip }, async () => {
+    const desk = await open(DESK, 'workshop/schedule');
+    try {
+      const { page } = desk;
+      await page.getByRole('button', { name: 'Add a timed look' }).first().click();
+      const ed = page.locator('[data-timed-editor=":new"]');
+      await within(page, 'the new timed look’s panel', ed.waitFor());
+      assert.equal(await ed.getByRole('button', { name: 'Save' }).isDisabled(), true, 'Save waits for a look');
+      assert.match(await ed.innerText(), /Choose a look/);
+      await ed.getByLabel('Look').selectOption('hearth-glow');
+      await ed.getByLabel('Place').selectOption('porch-steps');
+      await ed.getByLabel('Starts').selectOption('at');
+      await ed.getByLabel('Start time').fill('21:15');
+      await ed.getByLabel('Ends').selectOption('for:90');
+      await within(page, 'when it first runs', ed.locator('[data-first-runs]').filter({ hasText: /^First runs (\w{3}(, \w{3} \d+)? at )?9:15 pm$/ }).waitFor());
+      await ed.getByRole('button', { name: 'Save' }).click();
+      const row = page.locator('[data-timed]', { hasText: 'Hearth glow on Porch steps' });
+      await within(page, 'the timed look in the list', row.waitFor());
+      assert.match(await row.innerText(), /9:15 pm, for 1 h 30 min\nEvery day\n/);
+      const id = await row.getAttribute('data-timed');
+      await page.locator(`[data-timed-editor="${id}"]`).getByRole('button', { name: 'Remove' }).click();
+      await within(page, 'the timed look removed', page.waitForFunction((t) => !document.querySelector(`[data-timed="${t}"]`), id));
+      assert.deepEqual(desk.errors, []);
+    } finally {
+      await desk.ctx.close();
+    }
+  });
+
+  // Review 1, M1: A types a new length into a timed look's open form; B, on another screen, saves its place. A's
+  // form says so, keeps what A typed, and Save waits for the choice; "Use theirs" shows B's. Nothing of A's is
+  // sent with B's version.
+  test('review 1, M1: a timed look saved on another screen under an open form is a choice, never a mix', { skip }, async () => {
+    const a = await open(DESK, 'workshop/schedule');
+    const b = await open(DESK, 'workshop/schedule');
+    try {
+      for (const s of [a, b]) {
+        await within(s.page, 'the list', s.page.locator('[data-timed="t3"]').waitFor());
+        await s.page.locator('[data-timed="t3"]').getByRole('button').first().click();
+        await within(s.page, 'the panel', s.page.locator('[data-timed-editor="t3"]').waitFor());
+      }
+      const ea = a.page.locator('[data-timed-editor="t3"]');
+      const eb = b.page.locator('[data-timed-editor="t3"]');
+      const place = await ea.getByLabel('Place').inputValue();
+      await ea.getByLabel('Ends').selectOption('for:90');
+      const other = place === 'porch-rail' ? 'porch-posts' : 'porch-rail';
+      const saves = [];
+      a.page.on('request', (r) => r.url().includes('/do/schedule.save') && saves.push(r.postData()));
+      await eb.getByLabel('Place').selectOption(other);
+      await eb.getByRole('button', { name: 'Save' }).click();
+      await within(a.page, 'the open form says another screen saved it', ea.locator('[data-timed-conflict]').waitFor());
+      assert.equal(await ea.getByLabel('Ends').inputValue(), 'for:90', 'what A typed is kept');
+      assert.equal(await ea.getByRole('button', { name: 'Save' }).isDisabled(), true, 'Save waits for the choice');
+      await ea.getByRole('button', { name: 'Use theirs' }).click();
+      assert.equal(await ea.getByLabel('Place').inputValue(), other, 'theirs shown');
+      assert.deepEqual(saves, [], 'nothing of A’s was sent');
+      // Review 2, R2-M1: A types again; B removes the timed look. A's form stays with what A typed, says the timed
+      // look was removed, and offers to keep it as a new one or discard it; nothing is sent until A chooses.
+      await ea.getByLabel('Ends').selectOption('for:120');
+      await eb.getByRole('button', { name: 'Remove' }).click();
+      const kept = a.page.locator('[data-timed-editor=":new"]');
+      await within(a.page, 'the form says the timed look was removed', kept.locator('[data-timed-gone]').waitFor());
+      assert.equal(await kept.getByLabel('Ends').inputValue(), 'for:120', 'what A typed is kept');
+      assert.equal(await kept.getByLabel('Place').inputValue(), other, 'and the rest of the form');
+      assert.deepEqual(saves, [], 'nothing was sent');
+      await kept.getByRole('button', { name: 'Keep it as a new timed look' }).click();
+      const row = a.page.locator('[data-timed]', { hasText: 'for 2 h' });
+      await within(a.page, 'kept as a new timed look', row.waitFor());
+      // Its panel is open now: Remove takes it out again.
+      const made = await row.getAttribute('data-timed');
+      await a.page.locator(`[data-timed-editor="${made}"]`).getByRole('button', { name: 'Remove' }).click();
+      await within(a.page, 'the new one removed', a.page.waitForFunction((id) => !document.querySelector(`[data-timed="${id}"]`), made));
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  // Review 1, M2 and M3 on Places. A changes the name of the group Way in in its editor; B adds a place to it: A's
+  // editor says so, keeps A's name, and Save waits for the choice. A types half a new name for Loft eave; B swaps the
+  // Shed's last two columns: the list is drawn again, and A's field still holds the text, has the keyboard, and
+  // says the list changed.
+  test('review 1, M2 and M3: a group changed under its editor is a choice; a reorder from elsewhere keeps a typed name', { skip }, async () => {
+    const a = await open(DESK, 'workshop/places');
+    const b = await open(DESK, 'workshop/places');
+    try {
+      const { page } = a;
+      const way = page.locator('[data-row="group:group:way-in"]');
+      await within(page, 'the group’s row', way.waitFor());
+      await way.getByRole('button', { name: 'What to do with Way in' }).click();
+      await page.getByRole('menuitem', { name: 'Change its places' }).click();
+      const editor = page.locator('[data-group-editor="group:way-in"]');
+      await within(page, 'the group’s editor', editor.waitFor());
+      await editor.getByLabel('Name').fill('Front way');
+      const added = await b.page.evaluate(() => window.glowstack.send('place.group', { place: 'group:way-in', name: 'Way in', places: ['porch-steps', 'awning-west', 'porch-rail'] }));
+      assert.equal(added.kind, 'done', JSON.stringify(added));
+      await within(page, 'the editor says another screen changed it', editor.locator('[data-group-conflict]').waitFor());
+      assert.equal(await editor.getByLabel('Name').inputValue(), 'Front way', 'what A typed is kept');
+      assert.equal(await editor.getByRole('button', { name: 'Save group' }).isDisabled(), true, 'Save waits for the choice');
+      // Review 2, R2-M2: B deletes the group. A's editor stays, on its own, with what A typed and chose; it says so,
+      // and Make it again makes it, after which the page is out of editing (New group is back).
+      const deleted = await b.page.evaluate(() => window.glowstack.send('place.ungroup', { place: 'group:way-in' }));
+      assert.equal(deleted.kind, 'done', JSON.stringify(deleted));
+      const kept = page.locator('[data-group-editor=":new"]');
+      await within(page, 'the editor says the group was deleted', kept.locator('[data-group-gone]').waitFor());
+      assert.equal(await kept.getByLabel('Name').inputValue(), 'Front way', 'what A typed is kept');
+      assert.deepEqual(await kept.getByRole('list', { name: 'Its places' }).locator('li').allInnerTexts(), ['Porch steps', 'Awning west']);
+      await kept.getByRole('button', { name: 'Make it again' }).click();
+      await within(page, 'the group made again', page.locator('[data-kind="group"]', { hasText: 'Front way' }).waitFor());
+      await within(page, 'out of editing: New group is back', page.getByRole('button', { name: 'New group' }).waitFor());
+
+      const row = page.locator('[data-row="zone:shed/loft-eave"]');
+      await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      const field = page.locator('[data-rename="loft-eave"] input');
+      await field.fill('Half typed');
+      const order = await page.locator('[data-move-row="zone:shed/columns"]').evaluateAll((els) => els.map((e) => e.dataset.place));
+      const [x, y] = order.slice(-2);
+      const moved = await b.page.evaluate(([place, before]) => window.glowstack.send('place.move', { place, before }), [y, x]);
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      await within(page, 'the field says the list changed', page.locator('[data-rename="loft-eave"] [data-rename-says]').filter({ hasText: 'The order of this list changed' }).waitFor());
+      assert.equal(await page.locator('[data-rename="loft-eave"] input').inputValue(), 'Half typed', 'the text typed is kept');
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-rename]')?.getAttribute('data-rename') ?? null), 'loft-eave', 'the field has the keyboard');
+      await b.page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), x);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
     }
   });
 });
