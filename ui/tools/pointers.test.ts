@@ -13,8 +13,8 @@ import { pointerProblems } from './pointers.ts';
 import { parseTrees } from './ast.ts';
 
 const OWNER = { 'src/kit/press.ts': 'the owner' };
-const check = (files: Record<string, string>, views: Record<string, string> = {}) =>
-  pointerProblems(new Map(parseTrees(Object.entries(files)).map((t) => [t.file, t])), OWNER, views).join('\n');
+const check = (files: Record<string, string>, views: Record<string, string> = {}, keys: Record<string, string> = {}) =>
+  pointerProblems(new Map(parseTrees(Object.entries(files)).map((t) => [t.file, t])), OWNER, views, keys).join('\n');
 const ADAPTER = "export const gripAdapter = { down: () => [null, []], on: (s: null) => [s, []] };";
 
 test("a control that hears a pointer's later events, or the window's blur, fails, in each form", () => {
@@ -101,4 +101,14 @@ export function useGrip(el: Element) {
   assert.match(check({ 'src/kit/grip.ts': "export function f(el: Element) { el.setAttribute('onpointerup', 'go()'); }" }), /setAttribute\('onpointerup'\)/);
   // The owner's own file reads as it must.
   assert.equal(check({ 'src/kit/press.ts': "export function own(d: EventTarget) { const ev = 'pointerup'; d.addEventListener(ev, () => {}); }" }), '');
+});
+
+test("a key file hears the window's blur for a held key, and nothing of a pointer; a key file with no blur is a stale listing", () => {
+  const KEYS = { 'src/studio/keys.ts': 'a held key' };
+  const held = "export function useKeys() { window.addEventListener('blur', () => {}); window.addEventListener('keyup', () => {}); }";
+  assert.equal(check({ 'src/studio/keys.ts': held }, {}, KEYS), '');
+  assert.match(check({ 'src/studio/keys.ts': held }), /addEventListener\('blur'\)/, 'not listed: the blur is the press\'s');
+  assert.match(check({ 'src/studio/keys.ts': `${held}\nexport function f(el: Element) { el.addEventListener('pointerup', () => {}); }` }, {}, KEYS), /addEventListener\('pointerup'\)/);
+  assert.match(check({ 'src/studio/keys.ts': 'export function f(w: Window) { w.onblur = () => {}; }' }, {}, KEYS), /onblur = …/);
+  assert.match(check({ 'src/studio/keys.ts': 'export const k = 1;' }, {}, KEYS), /KEYS lists src\/studio\/keys.ts, which listens to no blur/);
 });

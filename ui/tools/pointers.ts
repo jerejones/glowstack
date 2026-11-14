@@ -15,7 +15,9 @@
 //       Capture forms), and an addEventListener of 'pointermove',
 //       'pointerup', 'pointercancel', 'lostpointercapture' or 'blur', are
 //       only in the owner's files (OWNER), and in the view files listed in
-//       VIEWS, each of which imports nothing that sends.
+//       VIEWS, each of which imports nothing that sends. A file listed in
+//       KEYS may listen to the window's blur, for a held key's ending, and
+//       to no pointer event: everything else of rule (1) holds there.
 //   (2) Every other pointerdown handler (an onPointerDown or
 //       onPointerDownCapture attribute or object property, an
 //       addEventListener('pointerdown')) claims: it is a function that
@@ -56,6 +58,14 @@ export const OWNER: Record<string, string> = {
 /** View files: their pointer listeners move what is seen and change no light, and the file imports nothing that sends. */
 export const VIEWS: Record<string, string> = {
   'src/house/house.ts': "the house's orbit and pick: it moves the camera and names a place; it sends nothing to the lights",
+};
+
+/**
+ * Key files: the window's blur ends a key held down (not a pointer), and nothing else of a pointer is heard
+ * there. Only addEventListener('blur') is allowed in them; a listing whose file has none is stale.
+ */
+export const KEYS: Record<string, string> = {
+  'src/studio/useKeys.ts': "the studio's key dispatcher: the window's blur ends a held Space (rule 4 of its keys), a key, never a pointer",
 };
 
 /** The hooks whose handler claims, by the names of the handlers they give. */
@@ -113,9 +123,10 @@ function resolveFile(from: string, spec: string): string | null {
 }
 
 /** pointerProblems reads every script (path under ui/ → its tree) and returns the problems. */
-export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS): string[] {
+export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<string, string> = OWNER, views: Record<string, string> = VIEWS, keys: Record<string, string> = KEYS): string[] {
   const problems: string[] = [];
   const usedViews = new Set<string>();
+  const usedKeys = new Set<string>();
   const at = (t: Tree, n: Node, text: string) => problems.push(`${t.file}:${t.line(n)}: ${text}`);
 
   /** A call to a claiming hook, or a name bound to one (through a destructuring, a conditional or another name). */
@@ -230,6 +241,7 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
       if (name === 'addEventListener') {
         const ev = str(list(n, 'arguments')[0]);
         if (ev === null && !ownerFile && !viewFile) at(t, n, 'addEventListener with an event named by an expression: this rule cannot read which event it hears; name it as a literal (decision 29)');
+        else if (ev === 'blur' && keys[t.file] !== undefined) usedKeys.add(t.file);
         else if (ev && LATER_EVENTS.has(ev)) outside(n, `addEventListener('${ev}')`);
         else if (ev === 'pointerdown' && !ownerFile) {
           if (viewFile) usedViews.add(t.file);
@@ -268,5 +280,6 @@ export function pointerProblems(files: ReadonlyMap<string, Tree>, owner: Record<
     if (viewFile && imports(t).some((f) => SENDERS.test(resolveFile(t.file, f) ?? f))) problems.push(`${t.file}:1: listed in VIEWS (tools/pointers.ts), but it imports what sends: its pointer must be a press's (decision 29)`);
   }
   for (const v of Object.keys(views)) if (!usedViews.has(v)) problems.push(`tools/pointers.ts: VIEWS lists ${v}, which listens to no pointer: take it out`);
+  for (const k of Object.keys(keys)) if (!usedKeys.has(k)) problems.push(`tools/pointers.ts: KEYS lists ${k}, which listens to no blur: take it out`);
   return problems;
 }
