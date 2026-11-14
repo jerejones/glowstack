@@ -18,6 +18,7 @@ import { booted, provideCommands, restart, send } from './api/client.ts';
 import { feed } from './api/feed.ts';
 import { connect } from './api/socket.ts';
 import { createTopicWants, topicsFor } from './api/topics.ts';
+import { provideNudge } from './api/retry.ts';
 import { provideTopicWants, workshopTopics } from './api/useTopic.ts';
 import { store } from './api/store.ts';
 import { App, bootShell } from './app/App.tsx';
@@ -81,6 +82,7 @@ provideTopicWants(
 followPage({ doc: document, win: window }, connection, feed);
 
 provideCommands(commands, () => connection.stamp());
+provideNudge(() => connection.nudge());
 
 // A restart of the server ends every command still waiting and every id
 // from before; what the screen was left with is what it says

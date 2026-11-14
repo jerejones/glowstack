@@ -1,0 +1,294 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* A tile's detail (p-health-detail): the back arrow, the tile's name and
+ * figure, the key, then rows with a hairline between, one open. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--space-32);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-20) var(--space-16) var(--space-12);
+}
+
+.back {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--h-btn);
+  height: var(--h-btn);
+  border-radius: 50%;
+  background: var(--s2);
+  color: var(--t1);
+}
+
+.back[data-hovered] {
+  background: var(--s3);
+}
+
+.back[data-focus-visible],
+.rowHead[data-focus-visible],
+.seeIt[data-focus-visible],
+.nameLink[data-focus-visible],
+.lastLink[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.figure {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--t1);
+}
+
+.word {
+  color: var(--t2);
+}
+
+.key {
+  padding: 0 var(--space-16) var(--space-16);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line); /* not text: the list's top hairline */
+}
+
+.row {
+  border-bottom: 1px solid var(--line); /* not text: the hairline between rows */
+}
+
+.open {
+  background: var(--s1);
+}
+
+.rowHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-12) var(--space-16) var(--space-12) var(--space-20);
+  text-align: start;
+  color: var(--t1);
+  transition: background-color var(--dur-step);
+}
+
+.rowHead[data-hovered] {
+  background: var(--s2);
+}
+
+.rowHead[data-pressed] {
+  background: var(--s2);
+}
+
+.noMark {
+  display: none;
+}
+
+.rowWords {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.rowName {
+  color: var(--t1);
+}
+
+.rowLine {
+  color: var(--t2);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.rowValue {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 45%;
+  color: var(--t2);
+  text-align: end;
+}
+
+.bolt {
+  flex: none;
+  color: var(--warn);
+}
+
+.chevron {
+  flex: none;
+  color: var(--t2);
+}
+
+.rowBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: 0 var(--space-20) var(--space-20);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-16);
+}
+
+.lineLabel {
+  color: var(--t2);
+}
+
+.lineValue {
+  flex: 1 1 50%;
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-align: end;
+}
+
+.then {
+  color: var(--t2);
+}
+
+.withBar .bar {
+  flex-basis: 100%;
+}
+
+.bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+}
+
+.fill {
+  width: var(--share);
+  background: var(--real);
+}
+
+.held {
+  background: var(--warn);
+}
+
+/* Names wrap between names, never inside one (W1). */
+.names {
+  display: block;
+  min-width: 0;
+  text-align: end;
+}
+
+.name {
+  white-space: nowrap;
+}
+
+.nameLink {
+  color: var(--t1);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.seeIt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-10);
+  min-height: var(--h-btn);
+  border: 1px solid var(--edge); /* not text: the outlined button's edge */
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.seeIt[data-hovered] {
+  background: var(--s3);
+}
+
+.mark {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+
+
+
+.markSays {
+  margin: 0;
+  color: var(--t2);
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--bad-line); /* not text: the red line's edge */
+  border-radius: var(--radius-14);
+  background: var(--bad-bg);
+  color: var(--t1);
+}
+
+.lastRow {
+  border-bottom: 0;
+}
+
+.lastLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  min-height: 56px;
+  padding: var(--space-12) var(--space-16) var(--space-12) var(--space-20);
+  color: var(--t1);
+  text-decoration: none;
+}
+
+.lastLink[data-hovered] {
+  background: var(--s2);
+}
+
+.lastText {
+  margin: 0;
+  padding: var(--space-16) var(--space-20);
+  color: var(--t2);
+}

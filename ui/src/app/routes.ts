@@ -38,7 +38,7 @@ export type DeskForm =
 export type Shape = 'tonight' | 'looks' | 'list' | 'task' | 'picture' | 'card' | 'studio' | 'editor' | 'workshop';
 
 /** What a path parameter names, so an id that does not exist gets the not-found screen. */
-export type Param = 'place' | 'strip' | 'view' | 'id';
+export type Param = 'place' | 'strip' | 'view' | 'tile' | 'id';
 
 export interface Route {
   name: string;
@@ -75,6 +75,15 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
   power: 'Power',
 };
 
+/** Health's four tiles, by the name in their path (W1). */
+export const TILE_NAMES = { controllers: 'Controllers', frames: 'Frames', power: 'Power', strips: 'Strips' } as const;
+export type Tile = keyof typeof TILE_NAMES;
+
+/** tileOf reads a tile from its path segment: one of the four, or null (only the tiles' own names). */
+export function tileOf(id: string): Tile | null {
+  return Object.hasOwn(TILE_NAMES, id) ? (id as Tile) : null;
+}
+
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
   { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
@@ -98,7 +107,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, phoneShape: 'list', deskShape: 'editor' },
   { name: 'workshop', path: 'workshop', title: 'Workshop', deskTitle: 'Health', phone: 'tab', desk: 'workshop', tab: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'id' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
+  { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'screen', parent: 'workshop', desk: 'workshop', tab: 'workshop', params: { tile: 'tile' }, query: ['row'], optional: ['row'], phoneShape: 'list', deskShape: 'workshop' },
   { name: 'calibrate', path: 'workshop/calibrate', title: 'Calibrate', phone: 'task', parent: 'workshop', desk: 'workshop', phoneShape: 'picture', deskShape: 'workshop' },
   { name: 'view', path: 'workshop/views/:view', title: 'Views', phone: 'screen', parent: 'workshop', tab: 'workshop', desk: 'workshop', params: { view: 'view' }, phoneShape: 'picture', deskShape: 'workshop' },
   { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
@@ -199,6 +208,10 @@ export function heading(m: Match, shell: Shell): string {
   if (m.route.name === 'view') {
     const view = viewName(m.params.view ?? '');
     if (view) return `The ${view} view`;
+  }
+  if (m.route.name === 'health') {
+    const tile = tileOf(m.params.tile ?? '');
+    if (tile) return TILE_NAMES[tile];
   }
   return (shell === 'desktop' && m.route.deskTitle) || m.route.title;
 }

@@ -62,6 +62,8 @@ export const WORDS = {
   noStripWhy: (id: string) => `“${id}” isn’t a strip on this house. It may have been renamed or removed since the link was made.`,
   noView: 'There’s no such view',
   noViewWhy: (id: string) => `The Workshop has no view called “${id}”.`,
+  noTile: 'There’s no such part of Health',
+  noTileWhy: (id: string) => `Health has Controllers, Frames, Power and Strips, and nothing called “${id}”.`,
   /** Tonight (phone/Tonight.tsx). */
 
   tonight: 'Tonight',

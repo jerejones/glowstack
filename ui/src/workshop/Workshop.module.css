@@ -1,0 +1,331 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The Workshop on the phone (p-health, p-health-down): the title, the
+ * needs-you cards, four tiles two by two, the tools as rows. */
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  padding: var(--space-24) var(--space-16) var(--space-32);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 0 var(--space-4);
+}
+
+/* "Workshop" breaks inside the word at 200% text and 320 px rather than leave the column (W1). */
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.label {
+  margin: 0;
+  padding: 0 var(--space-4);
+}
+
+.hiddenLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nothing {
+  margin: 0;
+  padding: 0 var(--space-4);
+  color: var(--t1);
+}
+
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.need {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: 64px;
+  padding: var(--space-14) var(--space-16) var(--space-14) var(--space-20);
+  border: 1px solid var(--warn-line); /* not text: the edge of a card that needs you */
+  border-radius: var(--radius-20);
+  background: var(--warn-bg);
+  color: var(--t1);
+  text-decoration: none;
+  transition: filter var(--dur-step);
+}
+
+.need[data-hovered],
+.need:hover {
+  filter: var(--hover); /* not text: one tone up under the pointer, words included */
+}
+
+.need[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.needIcon {
+  flex: none;
+  display: inline-flex;
+  color: var(--warn);
+}
+
+.needWords {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.needTitle {
+  color: var(--t1);
+}
+
+.needDetail {
+  color: var(--t2);
+}
+
+.arrow {
+  flex: none;
+  color: var(--t2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-12);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-16) var(--space-16) var(--space-14);
+  border: 1px solid var(--line2); /* not text: the tile's edge */
+  border-radius: var(--radius-20);
+  background: var(--s1);
+  color: var(--t1);
+  text-decoration: none;
+  transition: background-color var(--dur-step), transform var(--dur-step);
+}
+
+a.tile[data-hovered] {
+  background: var(--s2);
+}
+
+a.tile[data-pressed] {
+  transform: scale(var(--press-scale));
+}
+
+a.tile[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.tileName {
+  color: var(--t2);
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+  color: var(--t1);
+}
+
+.of {
+  color: var(--t2);
+  font-weight: var(--weight-regular);
+}
+
+.picture {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+}
+
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.tileLine {
+  overflow-wrap: anywhere;
+}
+
+.hour {
+  width: 100%;
+  height: 14px;
+  overflow: visible;
+}
+
+.hour path {
+  fill: none;
+  stroke: var(--real);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.bar {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--s3);
+}
+
+.fill {
+  width: var(--share);
+  background: var(--real);
+}
+
+.held {
+  background: var(--warn);
+}
+
+.part {
+  width: var(--share);
+  border-right: 2px solid var(--s1); /* not text: the gap between two conditions */
+}
+
+.working {
+  background: var(--real);
+}
+
+.not_wired {
+  background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 5px);
+}
+
+.repair {
+  background: var(--warn);
+}
+
+.replace {
+  background: var(--bad);
+}
+
+/* Can't reach Glowstack: the red card, the last known numbers, three things to check. */
+.cant {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-20);
+  border: 1px solid var(--bad-line); /* not text: the red card's edge */
+  border-radius: var(--radius-20);
+  background: var(--bad-bg);
+}
+
+.cantTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: 0;
+  color: var(--t1);
+}
+
+.cantTitle svg {
+  color: var(--bad);
+}
+
+.cantSays {
+  margin: 0;
+  color: var(--t2);
+}
+
+.cantActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  align-items: center;
+}
+
+.retrying {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--h-btn-md);
+  padding: 0 var(--space-16);
+  border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t2);
+}
+
+.tryNow {
+  min-height: var(--h-btn-md);
+  padding: 0 var(--space-20);
+  border: 1px solid var(--edge); /* not text: an outlined button's edge */
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+}
+
+.tryNow[data-hovered] {
+  background: var(--s3);
+}
+
+.tryNow[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+  margin: 0;
+  padding: 0 var(--space-4);
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  gap: var(--space-16);
+}
+
+.num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--edge); /* not text: the number's ring */
+  border-radius: 50%;
+  color: var(--t2);
+}
+
+.q {
+  display: block;
+  color: var(--t1);
+}
+
+.a {
+  display: block;
+  color: var(--t2);
+}

@@ -22,21 +22,39 @@
 // "Expected to be off" (controller.mark_off), is a note for Glowstack: it
 // switches nothing and sends nothing to a controller.
 
-import type { ControllerHealth, Health, MinuteFrames, Need, Site } from '../api/types.gen.ts';
+import type { ControllerHealth as WireController, Health as WireHealth, MinuteFrames, Need, Site } from '../api/types.gen.ts';
+
+/** Solid is a wire type with every list present: the wire may send null for an empty one. */
+export type Solid<T> = [T] extends [readonly (infer U)[] | null] ? Solid<U>[] : T extends object ? { [K in keyof T]: Solid<T[K]> } : T;
+export type Health = Solid<WireHealth>;
+export type ControllerHealth = Solid<WireController>;
+type Draw = NonNullable<WireController['power']>;
+
+const draw = (d: Draw | null): Solid<Draw> | null => (d ? { ...d, outputs: d.outputs ?? [] } : null);
+
+/** solid is the health topic with every list present, the one shape the rest of this file reads. */
+export function solid(h: WireHealth): Health {
+  return {
+    needs: h.needs ?? [],
+    controllers: (h.controllers ?? []).map((c) => ({
+      ...c, notes: c.notes ?? [], problems: c.problems ?? [], strips: c.strips ?? [], power: draw(c.power),
+      last: c.last ? { ...c.last, power: draw(c.last.power) } : null,
+    })),
+    unassigned: { ...h.unassigned, strips: h.unassigned.strips ?? [] },
+    strips: (h.strips ?? []).map((x) => ({ ...x, strips: x.strips ?? [] })),
+    frames: { ...h.frames, hour: h.frames.hour ?? [] },
+  };
+}
 
 export type State = ControllerHealth['state'];
-export type Tile = 'controllers' | 'frames' | 'power' | 'strips';
+import { TILE_NAMES, tileOf, type Tile } from '../app/routes.ts';
+
+export { TILE_NAMES, tileOf, type Tile };
 export type Condition = 'working' | 'not_wired' | 'repair' | 'replace';
 
 /** The four tiles, in the order the Workshop draws them. */
 export const TILES: readonly Tile[] = ['controllers', 'frames', 'power', 'strips'];
 
-/** tileOf reads a tile's id from the address: one of the four, or null (a not-found screen). */
-export function tileOf(id: string): Tile | null {
-  return (TILES as readonly string[]).includes(id) ? (id as Tile) : null;
-}
-
-export const TILE_NAMES: Readonly<Record<Tile, string>> = { controllers: 'Controllers', frames: 'Frames', power: 'Power', strips: 'Strips' };
 
 /** The words of each state: its mark in a key, and a controller's line. Four shapes, so they part in grayscale. */
 export const STATE_WORDS: Readonly<Record<State, string>> = {

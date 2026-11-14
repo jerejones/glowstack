@@ -4,8 +4,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ControllerHealth, Health, Site } from '../api/types.gen.ts';
-import { age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
+import type { Site } from '../api/types.gen.ts';
+import { solid, type ControllerHealth, type Health, age, amps, ampsOf, controllerLines, controllersTile, controllerValue, detail, framesTile, nameList, needCard, NEVER, openRow, powerTile, stateLine, stripsTile, tileOf } from './health.ts';
 
 const NOW = Date.parse('2026-11-14T21:41:00Z');
 const at = (minAgo: number) => new Date(NOW - minAgo * 60000).toISOString();
@@ -124,7 +124,7 @@ test('a controller that stopped answering: when it last answered, its figures th
   // Nothing on a stopped controller's row, card, line or value says its lights are dark.
   const words = [...lines.flatMap((l) => [l.label, l.value]), stateLine(awning, NOW), controllerValue(awning, NOW)!.text, needCard(HEALTH.needs[0]!, HEALTH, SITE, NOW).detail,
     ...detail('controllers', HEALTH, SITE, NOW).rows.flatMap((r) => [r.line, ...r.lines.map((l) => l.value)])];
-  for (const w of words) assert.doesNotMatch(w, NEVER, w);
+  for (const w of words) assert.ok(!NEVER.test(w), w);
 });
 
 test('a controller held back by its supply leads with Power and its bar', () => {
@@ -161,4 +161,9 @@ test('the row a detail opens on: the address names it, else the only row, else n
   assert.equal(openRow(c, 'nope'), null);
   assert.equal(openRow(c, null), null);
   assert.equal(openRow(detail('controllers', { ...HEALTH, controllers: [porch] }, SITE, NOW), null), 'porch');
+});
+
+test('the wire may send null for an empty list: solid makes every list present', () => {
+  const h = solid({ needs: null, controllers: [{ ...hoops, notes: null, problems: null, strips: null, power: { known: true, drawn_ma: 0, max_ma: 0, held: false, outputs: null } }], unassigned: { strips: null, lights: 0 }, strips: null, frames: { ...HEALTH.frames, hour: null } });
+  assert.deepEqual([h.needs, h.controllers[0]!.notes, h.controllers[0]!.strips, h.controllers[0]!.power!.outputs, h.unassigned.strips, h.strips, h.frames.hour], [[], [], [], [], [], [], []]);
 });
