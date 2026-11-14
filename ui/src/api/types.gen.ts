@@ -934,6 +934,7 @@ export interface State {
   undo?: string;
   undo_step?: number;
   rev: number;
+  screens?: string[];
   writing?: boolean;
 }
 

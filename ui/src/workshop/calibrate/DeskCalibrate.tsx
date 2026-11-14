@@ -22,9 +22,11 @@ import { navigate } from '../../app/router.ts';
 import { useSite } from '../../app/useSite.ts';
 import type { Match } from '../../app/routes.ts';
 import { Button } from '../../kit/Button.tsx';
+import { Icon } from '../../kit/Icon.tsx';
+import { useConnection } from '../../api/useTopic.ts';
 import { Subject } from '../../kit/subject.ts';
 import { pointKey, targetOf, type From } from './acts.ts';
-import { askedOf, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
+import { askedOf, othersOn, counts, header, leftLine, mark, pathFor, progressCount, SAY, screenOf, startAim, type Session } from './cal.ts';
 import { StartButton } from './Calibrate.tsx';
 import { Answers, DoneLine, GapControls, Locator, Photo, PointControls, Problems, Progress, useOutcome } from './Parts.tsx';
 import { useSessionActs } from './acts.ts';
@@ -140,6 +142,8 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
   const { s, practice } = useCal();
   const site = useSite();
   const now = useNow(!!s?.stops_at);
+  // Who else is on it (W8): the other screens whose press changed the session in the last ten minutes (N2).
+  const chip = othersOn(s?.screens, useConnection().screen);
   const [light, setLight] = useState<number | null>(null);
   // A strip clicked on the picture opens its corners in the list under it (W8; review 1, S4): it sends nothing.
   const [picked, setPicked] = useState<string | null>(match.route.name === 'calibrate-strips' ? (match.query.strip ?? null) : null);
@@ -160,6 +164,12 @@ export default function DeskCalibrate({ title, match }: { title: string; match: 
             <Heading className={cx(text.d2, desk.title)}>{title}</Heading>
           </div>
           <p className={cx(text.b, desk.lead)}>Move the mark onto the real corner while someone watches the house.</p>
+          {chip && (
+            <p className={cx(text.m, desk.chip)} data-others aria-label={`${chip}, pressed in this session in the last ten minutes`}>
+              <Icon name="screens" size={18} />
+              {chip}
+            </p>
+          )}
         </header>
         {!s ? (
           <p className={cx(text.b, styles.says)}>Reading the session…</p>

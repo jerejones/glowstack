@@ -633,3 +633,15 @@ export function lightsOut(s: Session): { key: string; says: string }[] {
   for (const p of s.strips ?? []) for (const o of p.out ?? []) out.push({ key: `${o.controller}:${o.index}`, says: `Light ${n(o.light)} on ${p.name}` });
   return out;
 }
+
+/**
+ * othersOn is the desk's chip (W8: "who else is on it, and is there only when another screen is"): the other screens
+ * whose press changed this session in the last ten minutes, by their public names, or null for none. It cannot say who
+ * is only looking: nothing a screen does by looking reaches the server (the watch hold is gone, review 1's ruling).
+ */
+export function othersOn(screens: readonly string[] | null | undefined, me: string): string | null {
+  const others = (screens ?? []).filter((x) => x !== me);
+  if (others.length === 0) return null;
+  const names = others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
+  return `Also on it: ${names}`;
+}

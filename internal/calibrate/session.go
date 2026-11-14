@@ -104,6 +104,10 @@ type Manager struct {
 	// keeps its measurement but neither relights nor undoes the stop
 	// (revoked, with the session as the stop left it in afterStop).
 	litGen    uint64
+	// pressed is when each screen (by its public name) last pressed in
+	// this session: who else is on it, for the desk's chip (WP17, N2).
+	// Not the session's state: no call is judged by it.
+	pressed map[string]time.Time
 	// rev is the session's revision as the screens see it (State.Rev):
 	// raised by every call that changes what they show (but Keep going),
 	// by the light ending, and by a reload. A press that changes a
@@ -419,6 +423,7 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 		m.rev++ // Keep going alone changes nothing a screen shows
 	}
 	m.touched = m.now()
+	m.seen(o.c.By) // a press that changed something: a refused or idle one leaves the session as it was
 	serr := m.sync()
 	st = m.state()
 	st.Changed = true
@@ -657,6 +662,9 @@ type State struct {
 	// Rev is the session's revision (Expect.Rev): it changes with anything
 	// a screen shows but the time left.
 	Rev uint64 `json:"rev"`
+	// Screens are the screens (by their public name) whose press changed
+	// this session in the last ten minutes, oldest first: who else is on it.
+	Screens []string `json:"screens,omitempty"`
 	// Writing is set while a call is saving to anchors.yaml: the session
 	// shown is as it was before that call, until the save is done.
 	Writing bool `json:"writing,omitempty"`
@@ -776,6 +784,7 @@ func (m *Manager) state() State {
 	}
 	st.Writing = m.writing
 	st.Rev = m.rev
+	st.Screens = m.screensNow(now)
 	return st
 }
 
@@ -929,6 +938,7 @@ func (o Op) Stop() (State, error) {
 	m.message = "stopped; nothing is lit"
 	m.litGen++
 	m.rev++
+	m.seen(o.c.By)
 	m.touched = m.now()
 	serr := m.sync()
 	st := m.state()
@@ -936,6 +946,30 @@ func (o Op) Stop() (State, error) {
 	m.mu.Unlock()
 	m.changed()
 	return st, serr
+}
+
+// seen notes that a screen pressed now (mu held).
+func (m *Manager) seen(by journal.By) {
+	if by.Kind != journal.KindScreen || by.Label == "" {
+		return
+	}
+	if m.pressed == nil {
+		m.pressed = map[string]time.Time{}
+	}
+	m.pressed[by.Label] = m.now()
+}
+
+// screensNow lists the screens that pressed in the last ten minutes,
+// oldest first (mu held).
+func (m *Manager) screensNow(now time.Time) []string {
+	var out []string
+	for name, at := range m.pressed {
+		if now.Sub(at) <= Lease {
+			out = append(out, name)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return m.pressed[a].Compare(m.pressed[b]) })
+	return out
 }
 
 // Touch is "Keep going": it starts the lease again.

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, lightsOut, othersOn, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 
@@ -182,4 +182,11 @@ test('the Strips detail lists the lights Calibrate recorded as out, keyed by con
   const s = session({ strips: [strip('shed-eave', 'Shed eave', { out: [{ light: 1352, controller: 'shed', index: 1450 }] }), strip('fence-w7', 'Fence w7')] });
   assert.deepEqual(lightsOut(s), [{ key: 'shed:1450', says: 'Light 1,352 on Shed eave' }]);
   assert.deepEqual(lightsOut(session()), []);
+});
+
+test('the desk\'s chip names the other screens that pressed in the session, and is there only when one did (W8, N2)', () => {
+  assert.equal(othersOn(['Desk'], 'Desk'), null);
+  assert.equal(othersOn(undefined, 'Desk'), null);
+  assert.equal(othersOn(['Phone 2', 'Desk'], 'Desk'), 'Also on it: Phone 2');
+  assert.equal(othersOn(['Phone 2', 'Phone 3', 'Desk', 'Kitchen tablet'], 'Desk'), 'Also on it: Phone 2, Phone 3 and 1 more');
 });
