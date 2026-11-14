@@ -13,7 +13,7 @@
 //            "Trying on · this screen only". Choosing changes the try-on's
 //            place, on this screen only: nothing reaches the house. A row
 //            being chosen says so until the server holds it, and a
-//            refusal is said under the list (phone/edits.ts).
+//            refusal is said under the list (app/edits.ts).
 //   look     opened from a card's "Change where it is" (slice P4a). "{look}
 //            is on", the live house with no frame and the warm line: one
 //            tap moves real light. Never the cool frame or the cool line.
@@ -42,12 +42,12 @@ import { IconButton } from '../kit/IconButton.tsx';
 import { ContextLine } from '../kit/Notes.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { thumbFor } from './Tonight.tsx';
-import { changeTryOn, useLock } from './lock.ts';
-import { useShownTryOn } from './putting.ts';
-import { useEdits, partOf } from './edits.ts';
-import { WORDS } from './tryWords.ts';
-import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from './places.ts';
-import { useSite } from './useSite.ts';
+import { changeTryOn, useLock } from '../app/lock.ts';
+import { useShownTryOn } from '../app/putting.ts';
+import { useEdits, partOf } from '../app/edits.ts';
+import { WORDS } from '../app/tryWords.ts';
+import { CONDITION_WORDS, chosenPlace, parentOfChosen, placeRows, placeSub, type PlaceRow } from '../app/places.ts';
+import { useSite } from '../app/useSite.ts';
 import { LOOK_GONE, lookIsOn } from '../app/page.ts';
 import styles from './PlacePicker.module.css';
 import tryStyles from './TryOn.module.css';
@@ -99,7 +99,7 @@ export function PlacePicker({ form = 'try', look: lookId, item }: { form?: Picke
     requestAnimationFrame(() => chosenRow.current?.scrollIntoView({ block: 'center' }));
   }, [subject, rows.length, parent]);
   const busy = form === 'try' ? edits.busy(partOf('place', look?.item ?? '')) : moving.busy;
-  // The try-on's lock (phone/lock.ts) for its form. From Tonight a row only
+  // The try-on's lock (app/lock.ts) for its form. From Tonight a row only
   // opens a screen: it changes no lights, so it stays live.
   const why = form === 'tonight' ? null : !lights.live ? lights.reason : form === 'try' ? lock : null;
   const error = form === 'try' ? edits.error(partOf('place', look?.item ?? '')) : moving.error;

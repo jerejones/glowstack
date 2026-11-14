@@ -263,7 +263,11 @@ test('a try-on kept across screens; the server stopped and started again', { ski
     // The bar stays in view on a screen scrolled down (its ancestors leave sticky to work), in each
     // shell: the desktop's chain of ancestors is its own (an overflow planted there was red only there).
     for (const width of [390, 1440]) {
-      await page.setViewportSize({ width, height: 500 });
+      if (width < 900) await page.setViewportSize({ width, height: 500 });
+      // Widened, a touch laptop's window on its 1440 x 900 screen. Playwright makes a resized window's screen the
+      // window, and a touch screen 500 px high is a phone's at any width (decision 6, app/shell.ts; tryon.test.mjs's
+      // C1 reads that), so the screen is set with the window here.
+      else await (await ctx.newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width, height: 500, deviceScaleFactor: 0, mobile: false, screenWidth: 1440, screenHeight: 900 });
       await page.locator(`[data-shell="${width < 900 ? 'phone' : 'desktop'}"]`).first().waitFor();
       if (width < 900) {
         // Taller than the window, so nothing but the favorites' own room is between them and the last card.
@@ -274,7 +278,13 @@ test('a try-on kept across screens; the server stopped and started again', { ski
       await page.evaluate(() => window.scrollTo(0, 400));
       assert.ok(await page.evaluate(() => scrollY > 0), `${width} px: the screen scrolled`);
       const top = await page.getByRole('status').filter({ hasText: 'Reconnecting' }).first().boundingBox();
-      assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      if (width < 900) assert.ok(top.y >= 0 && top.y < 20, `${width} px: the bar is at the top of the window after scrolling (${top.y})`);
+      else {
+        // The desk is laid out to the window (D1a, WP8): the bar sits under the top bar, both in view, the window's
+        // short 500 px scrolling the page only by what it lacks of the studio's 520.
+        const bar = await page.locator('header').first().boundingBox();
+        assert.ok(bar.y + bar.height > 0 && top.y >= bar.y + bar.height - 1 && top.y + top.height <= 500, `${width} px: the bar is under the top bar, in view (${top.y}; the top bar ends at ${bar.y + bar.height})`);
+      }
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     await page.setViewportSize(VIEWPORTS[0].viewport);

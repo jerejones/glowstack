@@ -6,6 +6,7 @@
 // (the session and the socket, api/socket.ts, whose store the shells read
 // through api/connection.ts), and draw the app (app/App.tsx picks the
 // shell).
+import { whyNotReady } from './app/ready.ts';
 import './styles/tokens.css';
 import './styles/fonts.css';
 import './styles/base.css';
@@ -36,6 +37,19 @@ function storage(): Storage | null {
 }
 
 const base = pageAPIBase(document);
+// The screen's commands (api/commands.ts): each stamped at its press and
+// sent once. Made before the socket, which gives them the session's seq
+// floor (onFloor) before it makes the screen live.
+const commands = createCommands({
+  base,
+  storage: storage(),
+  stamp: () => connection.stamp(),
+  session: () => {
+    const s = store.getSnapshot();
+    return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
+  },
+});
+
 const connection = connect({
   base,
   store,
@@ -46,6 +60,7 @@ const connection = connect({
   // Frames go straight to the picture of the house (api/feed.ts), never through React.
   onFrame: (f) => feed.frame(f),
   onWatching: (w) => feed.watching(w),
+  onFloor: (n) => commands.floor(n),
 });
 // Every topic the client reads, mine and power included, from the first socket on, with no frames
 // until a picture of the house asks for them: a screen that draws no house (the dashboard card, Manage
@@ -55,18 +70,6 @@ feed.attach((w) => connection.watch(w));
 // The page's own events: hidden or shown (the frames), stopped and running
 // again (the link wakes), online (it tries again now): app/pageEvents.ts.
 followPage({ doc: document, win: window }, connection, feed);
-
-// The screen's commands (api/commands.ts): each stamped at its press and
-// sent once. The screens that change the lights come in later slices.
-const commands = createCommands({
-  base,
-  storage: storage(),
-  stamp: () => connection.stamp(),
-  session: () => {
-    const s = store.getSnapshot();
-    return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
-  },
-});
 
 provideCommands(commands, () => connection.stamp());
 
@@ -90,6 +93,10 @@ Object.defineProperty(window, 'glowstack', {
     epoch: () => store.getSnapshot().epoch,
     /** The picture of the house on screen, read only (app/houseDiag.ts), or null. */
     house: () => houseDiag(),
+    /** Whether the screen is its route's own, settled: the sweep's and the shots' one signal (app/ready.ts). */
+    ready: () => whyNotReady(document, houseDiag()) === null,
+    /** What it still waits for, or null. */
+    notReady: () => whyNotReady(document, houseDiag()),
     /** The frames this screen asked for: null for none. */
     frames: () => feed.asked(),
     restart: () => restart(),

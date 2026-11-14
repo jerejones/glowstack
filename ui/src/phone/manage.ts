@@ -15,7 +15,7 @@
 
 import type { HouseLook, LibraryLook } from '../api/types.gen.ts';
 import { joinNames } from '../app/placeLine.ts';
-import { matches } from './looks.ts';
+import { matches } from '../app/looks.ts';
 
 /** What a row's fourth button is: Delete, Restore original, or none (a config look not changed here). */
 export type Fourth = 'delete' | 'restore' | 'none';

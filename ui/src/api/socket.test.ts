@@ -32,7 +32,7 @@ test('a frame message', () => {
 });
 
 /** A stand-in for the server: sessions it knows, sockets it opened, timers. */
-function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; pageClocks?: boolean } = {}) {
+function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; pageClocks?: boolean; onFloor?: (seq: number) => void } = {}) {
   const boot = opts.boot ?? 'B1';
   const known = new Set(opts.known ?? []);
   const posts: Record<string, unknown>[] = [];
@@ -53,6 +53,7 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; page
     storage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => void stored.set(k, v) },
     // pageClocks: none given, so the socket reads the page's own (performance.now, Date.now), which the test sets
     ...(opts.pageClocks ? {} : { mono: () => t, wall: () => t + wallOffset }),
+    ...(opts.onFloor ? { onFloor: opts.onFloor } : {}),
     fetch: async (url, init) => {
       assert.equal(url, 'https://h/p/api/ui/v1/sessions');
       const body = JSON.parse(init.body) as { resume?: string };
@@ -124,7 +125,23 @@ function rig(opts: { boot?: string; known?: string[]; hang?: () => boolean; page
 
 type Sock = SocketLike & { url: string; sent: string[]; pings: { n: number; at: number }[]; answered: number };
 
-const first = (session: string, epoch: number) => JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', topics: {}, changes: [] });
+const first = (session: string, epoch: number, seq?: number) =>
+  JSON.stringify({ type: 'state', first: true, v: 3, gen: 0, epoch, session, screen: 's1', ...(seq !== undefined ? { seq } : {}), topics: {}, changes: [] });
+
+test('each first message gives the session\'s seq floor, before it applies and before any stamp can be made', async () => {
+  const seen: { seq: number; v: number; stamp: unknown }[] = [];
+  const r = rig({ onFloor: (seq) => seen.push({ seq, v: r.store.getSnapshot().v, stamp: r.conn.stamp() }) });
+  await r.settle();
+  const s = r.sockets[0]!;
+  s.onopen!({});
+  s.onmessage!({ data: first('S1', 1, 41) });
+  assert.deepEqual(seen, [{ seq: 41, v: 0, stamp: null }], 'given before the state is applied, with no stamp yet');
+  r.answer(s);
+  assert.notEqual(r.conn.stamp(), null, 'live only after it, on a pong');
+  // A later state gives no floor.
+  s.onmessage!({ data: JSON.stringify({ type: 'state', v: 4, gen: 0, epoch: 1, seq: 99, topics: {}, changes: [] }) });
+  assert.equal(seen.length, 1);
+});
 
 test('a session, then the socket with it; the watch is sent on open', async () => {
   const r = rig();

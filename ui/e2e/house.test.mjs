@@ -396,8 +396,11 @@ describe('the house', { concurrency: 1 }, () => {
   // drawing.test.ts's); a picture that is not changing is drawn again after its WebGL context is lost
   // and restored (review 1, M1); and widened to a desk, the buffer is still its size.
   test('the quiet house on a phone: a dark first load, taps and a hold, reduced motion handed on, a lost context drawn again, and a desk\'s width', { skip }, async () => {
-    const { ctx, page, scripts } = await open(quiet, PHONE);
-    const opts = PHONE;
+    // A touch device with a tablet's screen: at 390 px wide it is the phone shell, and widened to a desk's it
+    // is the desk, since its shorter side is 600 px or more (decision 6, app/shell.ts; a phone's screen keeps
+    // the phone shell at any width, which tryon.test.mjs's C1 reads).
+    const opts = { ...PHONE, screen: { width: 1440, height: 900 } };
+    const { ctx, page, scripts } = await open(quiet, opts);
     try {
       await settled(page);
       const s = await surfaces(page);
@@ -489,6 +492,13 @@ describe('the house', { concurrency: 1 }, () => {
       // the size it is shown at.
       await page.setViewportSize(DESK.viewport);
       await page.locator('[data-shell="desktop"]').first().waitFor();
+      // The light tapped above is a phone's screen the desk does not have yet: at a desk it says so, with the way
+      // back to the studio (review 1 of WP8, S4), which is followed here to the desktop's stage.
+      assert.match(new URL(page.url()).pathname, /\/v2\/light\//);
+      await page.getByText('This view is not built at the desk yet.').waitFor();
+      assert.equal(await page.locator('canvas').count(), 0, 'no studio under a view the desk does not have');
+      await page.getByRole('link', { name: 'Back to the studio' }).click();
+      await page.waitForFunction(() => location.pathname === '/v2/');
       await page.waitForFunction(() => { const c = document.querySelector('canvas[role="img"]'); return c && window.glowstack.house()?.state === 'drawn' && c.clientWidth > 600 && c.width === Math.round(c.clientWidth * devicePixelRatio); }, null, { timeout: 10_000 });
       await settled(page);
       const wide = await surfaces(page);

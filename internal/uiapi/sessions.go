@@ -64,6 +64,12 @@ type session struct {
 	lowWater uint64
 	gone     map[string]bool // session-less only: ids evicted this boot
 	applied  map[string]uint64
+	// taken is the highest seq any command of this session has brought
+	// this boot, kept under the sessions' lock (took). A socket's first
+	// message gives it (StateMessage.Seq), so a screen resuming the
+	// session with a lower counter (a copied tab) stamps above it: a
+	// press is never below a mark or the low water it did not make.
+	taken uint64
 
 	// tag names the session in the history and state.json: its public
 	// name and the server's instance, never its id (journal.By.Session).
@@ -252,7 +258,18 @@ func (t *sessions) attach(s *session, c *conn) (epoch uint64, ok bool) {
 	}
 	s.conn = c
 	s.epoch++
+	// Read with the epoch's rise, under one lock: a command that brought
+	// a higher seq either did so before this (and is in the floor) or is
+	// admitted after it, under the old epoch, and refused stale.
+	c.floor = s.taken
 	return s.epoch, true
+}
+
+// took records seq as brought by a command of s (only rises).
+func (t *sessions) took(s *session, seq uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s.taken = max(s.taken, seq)
 }
 
 // full reports whether maxScreens sockets are open.

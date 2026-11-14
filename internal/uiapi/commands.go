@@ -246,6 +246,33 @@ func (x *run) inOrder(object string) bool {
 	return true
 }
 
+// mark records this command's seq as a mark on object, committed with
+// the command as inOrder's values are: a try-on discarded, put on or
+// replaced (object "tryon"), or one of its items dropped ("tryon/<item>").
+// A mark only rises; it refuses nothing. Every change in the edit form
+// (tryon.change {edit}) reads it (below), whether it would make the edit
+// or change one there, so a change pressed before the mark's command and
+// arriving after it makes nothing and applies nothing (decision 28); the
+// item form, the phone's, reads none.
+func (x *run) mark(object string) {
+	if x.s == nil || x.seq == 0 {
+		return
+	}
+	if last, ok := x.s.applied[object]; ok && x.seq <= last {
+		return
+	}
+	x.set = append(x.set, object)
+}
+
+// below reports whether this command was pressed before object's mark.
+func (x *run) below(object string) bool {
+	if x.s == nil || x.seq == 0 {
+		return false
+	}
+	last, ok := x.s.applied[object]
+	return ok && x.seq < last
+}
+
 // refusal turns an error from a change into what the person reads.
 func refusal(err error, code, text string) *ErrorDetail {
 	if errors.Is(err, errTooLate) {
@@ -334,6 +361,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// change when it is sent again: an id forgotten is always too old.
 	if req.Session != "" && req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
 		return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
+	}
+	if req.Session != "" && req.Seq > 0 {
+		// Before anything can refuse it: a seq brought is taken, so the
+		// session's next socket is told a floor at or above it (attach).
+		u.sessions.took(s, req.Seq)
 	}
 	if req.ID != "" {
 		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {

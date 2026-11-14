@@ -40,11 +40,16 @@ export const WORDS = {
   adjust: (look: string) => `Adjust ${look}`,
   reconnectingWhy: (shell: Shell) => `Nothing can be changed from this ${shell === 'phone' ? 'phone' : 'screen'} until it is back.`,
   connecting: 'Connecting to Glowstack…',
+  /** Output to the real lights is switched off: everything is this screen's. */
+  practice: 'Practice mode: the real lights are not connected',
   /** "This is how the house looked at 9:38 pm.": what a stale screen shows. */
   lookedAt: (ms: number) => `This is how the house looked at ${clock(ms)}.`,
   /** "A desk job": a page the phone does not do. */
 
   deskJob: 'This is done at a desk.',
+  notAtDesk: 'This view is not built at the desk yet.',
+  notAtDeskOnPhone: 'This view is not built at the desk yet. A phone has it now.',
+  backToStudio: 'Back to the studio',
   backToTonight: 'Back to Tonight',
   /** Not found: an unknown path, or an id that no longer exists. */
 

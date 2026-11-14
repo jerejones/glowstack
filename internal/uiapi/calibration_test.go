@@ -49,7 +49,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 	sc.do("dimmer.set", "", map[string]any{"zone": "", "level": 0}).must(t)
 	// The topic goes only to a screen that watches it.
 	h := uiFor(r.a).hub
-	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s"}); strings.Contains(string(b), `"calibration":{`) {
+	if b := h.message(&sent{topics: map[string]uint64{}}, allTopics, 1, &firstInfo{"x", "s", 0}); strings.Contains(string(b), `"calibration":{`) {
 		t.Errorf("the calibration topic went to a screen that didn't ask for it")
 	}
 	session := func() (calibrate.State, bool) {
@@ -58,7 +58,7 @@ func TestCalibrationIsIdleUntilStartedAndLightsOnlyItsStrip(t *testing.T) {
 				Calibration *CalibrationTopic `json:"calibration"`
 			} `json:"topics"`
 		}
-		b := h.message(&sent{topics: map[string]uint64{}}, []string{topicCalibration}, 1, &firstInfo{"x", "s"})
+		b := h.message(&sent{topics: map[string]uint64{}}, []string{topicCalibration}, 1, &firstInfo{"x", "s", 0})
 		if err := json.Unmarshal(b, &m); err != nil || m.Topics.Calibration == nil {
 			return calibrate.State{}, false
 		}

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, keepOverride, OVERRIDE_KEY, readOverride } from './shell.ts';
+import { chooseShell, DESKTOP_MIN, DESKTOP_QUERY, isPhone, keepOverride, OVERRIDE_KEY, readOverride } from './shell.ts';
 
 test('the phone shell below 900 px, the desktop from 900 px', () => {
   assert.equal(DESKTOP_MIN, 900);
@@ -21,6 +21,21 @@ test('?shell= overrides the width', () => {
   assert.equal(readOverride('?shell=auto'), null, 'auto clears it');
   assert.equal(readOverride(''), undefined, 'no word on it');
   assert.equal(readOverride('?shell=tablet'), undefined, 'an unknown shell is no word on it');
+});
+
+test('a phone turned sideways keeps the phone shell (decision 6)', () => {
+  const phone = { touch: true, shortSide: 430 };
+  assert.equal(chooseShell(932, null, phone), 'phone', 'a large phone on its side');
+  assert.equal(chooseShell(430, null, phone), 'phone', 'upright');
+  assert.equal(chooseShell(599, null, { touch: true, shortSide: 599 }), 'phone');
+  // A tablet's short side is 600 or more: width decides, as for a desk.
+  assert.equal(chooseShell(1024, null, { touch: true, shortSide: 768 }), 'desktop');
+  assert.equal(chooseShell(768, null, { touch: true, shortSide: 768 }), 'phone');
+  // A mouse never makes a phone, however small the screen.
+  assert.equal(chooseShell(1024, null, { touch: false, shortSide: 500 }), 'desktop');
+  assert.equal(isPhone(undefined), false);
+  // An override still wins.
+  assert.equal(chooseShell(932, 'desktop', phone), 'desktop');
 });
 
 test('?shell= is kept for the tab\'s session: moving around and a reload keep it, auto forgets it, a refusing storage keeps it until a reload', () => {

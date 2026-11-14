@@ -13,7 +13,7 @@
 import type { ConflictSettle, Setting, Travel } from '../api/types.gen.ts';
 import { TRAVELS, type TravelIcon } from '../kit/travels.ts';
 import type { Section } from '../kit/settings.ts';
-import { timeLeft } from './tonight.ts';
+import { timeLeft } from '../app/tonight.ts';
 
 /** Settings Adjust has its own control for, whatever the look's main ones are: brightness, travel, See-through. */
 export const ADJUST_OWN: readonly string[] = ['brightness', 'mapping', 'blend', 'opacity'];

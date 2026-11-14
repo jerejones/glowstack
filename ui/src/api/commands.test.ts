@@ -27,6 +27,7 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
     stamp,
     session: () => ({ session: 'S1', epoch: 3, boot: now.boot }),
     newID: () => 'id' + ++ids,
+    now: () => 7, // the page's clock at every press: an unconfirmed outcome says it
     fetch: (url, init) =>
       new Promise((ok, fail) => {
         const p: Post = {
@@ -62,6 +63,28 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
 
 const flush = () => new Promise((ok) => setTimeout(ok, 0));
 
+test('the floor only raises the counter, and the next press stamps above it (review 5, M2)', () => {
+  // A copied tab: its counter at 3, the session's floor at 41.
+  const r = rig(undefined, new Map([[SEQ_KEY, '3']]));
+  r.cmds.floor(41);
+  assert.equal(r.stored.get(SEQ_KEY), '41', 'kept, for a reload');
+  const p = r.cmds.press('tryon.clear', {});
+  assert.equal(p.id, '42-id1');
+  p.fire();
+  assert.equal(r.post(0).body.seq, 42);
+  // A lower floor (or none) never lowers it.
+  r.cmds.floor(5);
+  r.cmds.floor(0);
+  r.cmds.floor(Number.NaN);
+  assert.equal(r.stored.get(SEQ_KEY), '42');
+  r.cmds.send('tryon.clear', {});
+  assert.equal(r.post(1).body.seq, 43);
+  // A floor equal to the counter changes nothing; a higher one raises it again.
+  r.cmds.floor(43);
+  r.cmds.floor(60);
+  assert.equal(r.cmds.press('tryon.clear', {}).id, '61-id3');
+});
+
 test('a command carries the session, the epoch, the stamp read at the press, a seq and an id', async () => {
   const r = rig();
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { group: 'g1' });
@@ -96,7 +119,7 @@ test('no answer in 5 s is unconfirmed, and nothing is sent again', async () => {
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 });
   assert.equal(r.timer(0).ms, 5000, 'the contract: no answer in 5 s (docs/architecture.md, F5a)');
   r.fire();
-  assert.deepEqual(await sent.outcome, { kind: 'unconfirmed' });
+  assert.deepEqual(await sent.outcome, { kind: 'unconfirmed', pressed: 7 });
   assert.ok(r.post(0).aborted);
   await flush();
   assert.equal(r.posts.length, 1, 'never sent again by itself');
@@ -115,7 +138,7 @@ test('a failed request, a server error or an answer that is not one is unconfirm
   r.post(1).answer(502, { error: { code: 'bad_gateway', text: 'Bad gateway' } });
   const c = r.cmds.send('dimmer.set', { zone: '', level: 1 });
   r.post(2).answer(200, { hello: 1 });
-  for (const s of [a, b, c]) assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  for (const s of [a, b, c]) assert.deepEqual(await s.outcome, { kind: 'unconfirmed', pressed: 7 });
   assert.equal(r.posts.length, 3);
 });
 
@@ -204,7 +227,7 @@ test('an unconfirmed command is still unanswered at a restart', async () => {
   r.cmds.booted('B1');
   const s = r.cmds.send('dimmer.set', { zone: '', level: 0.2 });
   r.fire();
-  assert.deepEqual(await s.outcome, { kind: 'unconfirmed' });
+  assert.deepEqual(await s.outcome, { kind: 'unconfirmed', pressed: 7 });
   r.now.boot = 'B2';
   assert.deepEqual(r.cmds.booted('B2'), { hadUndo: false, hadPending: true });
 });

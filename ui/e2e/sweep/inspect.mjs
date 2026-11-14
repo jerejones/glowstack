@@ -332,7 +332,10 @@ export function inspect({ minTarget, viewport, T }) {
     const flat = (c) => { const p = pmOver(c, white); return { r: p.r, g: p.g, b: p.b, a: 1 }; };
     return { text: flat(text), on: flat(bare) };
   };
-  // The sweep's own: text rectangles of an element (its text nodes'), for overlap.
+  // The sweep's own: text rectangles of an element (its text nodes'), for
+  // overlap: the part of each that its overflow clips leave painted
+  // (shownOf), as the contrast reading takes it. Words scrolled out of a
+  // panel lie under whatever is beyond the panel without being drawn there.
   const textRects = (e) => {
     const rects = [];
     const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
@@ -340,7 +343,10 @@ export function inspect({ minTarget, viewport, T }) {
       if (!t.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(t);
-      for (const r of range.getClientRects()) if (r.width > T.clipMinBox && r.height > T.clipMinBox) rects.push(r);
+      for (const q of range.getClientRects()) {
+        const r = t.parentElement ? shownOf(t.parentElement, q) : q;
+        if (r && r.width > T.clipMinBox && r.height > T.clipMinBox) rects.push(r);
+      }
     }
     return rects;
   };
@@ -422,7 +428,11 @@ export function inspect({ minTarget, viewport, T }) {
       lines.push(...range.getClientRects());
     }
     if (!lines.length) lines.push(e.getBoundingClientRect());
-    for (const r of lines) {
+    for (const q of lines) {
+      // Only the part of a line its overflow clips leave painted: what lies past a scroller's edge is not on
+      // screen to be covered (a panel or the stack's rows scrolled beside other things; WP8).
+      const r = shownOf(e, q);
+      if (!r || (r.width <= T.clipMinBox && r.width < q.width) || (r.height <= T.clipMinBox && r.height < q.height)) continue;
       for (const [x, y] of T.behindPoints) {
         const top = coverAt(e, r.left + r.width * x, r.top + r.height * y);
         if (top) return top;
@@ -747,7 +757,8 @@ export function inspect({ minTarget, viewport, T }) {
  * incomplete, never passed as clean.
  */
 /**
- * atRest runs in the page: whether it says it is ready to be measured,
+ * atRest runs in the page: whether it says it is ready to be measured
+ * (the app's own window.glowstack.ready, on the app's pages),
  * which the sweep waits for after a load instead of a fixed time (it was
  * measure.js's settle time). Its fonts are loaded; its gate, where it has one,
  * is live (the first state is in and a ping was answered); a house, where
@@ -759,6 +770,10 @@ export function inspect({ minTarget, viewport, T }) {
  * stands (plants.mjs, midAnimation).
  */
 export function atRest() {
+  // The app says itself when its screen is its route's own, settled (app/ready.ts: its fonts, its shell, nothing on
+  // the way still loading, its gates live, its house drawn or absent): the one signal the sweep and the shots wait
+  // for (review 1, S5; review 2, R1). A page without the app's #root (a planted one) is read as below.
+  if (document.getElementById('root')) return window.glowstack?.ready?.() === true;
   if (document.fonts.status !== 'loaded') return false;
   for (const g of document.querySelectorAll('[data-gate]')) if (g.getAttribute('data-live') !== 'true') return false;
   if (document.querySelector('[data-house="loading"]')) return false;
@@ -1062,7 +1077,7 @@ export function markTexts({ mode, T } = {}) {
     let l = Math.ceil(x0), t = Math.ceil(y0), r = Math.floor(x1), b = Math.floor(y1);
     if (r <= l) { l = Math.floor((x0 + x1) / 2); r = l + 1; }
     if (b <= t) { t = Math.floor((y0 + y1) / 2); b = t + 1; }
-    // cut: the window's edge cuts this line, so its words may not show.
+    // cut: the window's edge cuts this line, so its words may not show (markTexts also marks a line its ancestors' overflow cuts).
     const cut = l < 0 || t < 0 || r > vv.width || b > vv.height;
     l = Math.max(0, l); t = Math.max(0, t); r = Math.min(vv.width, r); b = Math.min(vv.height, b);
     return r > l && b > t ? { x: l, y: t, width: r - l, height: b - t, cut } : null;
@@ -1122,8 +1137,12 @@ export function markTexts({ mode, T } = {}) {
       range.selectNodeContents(n);
       for (const q of range.getClientRects()) {
         // Only the part its ancestors' overflow leaves on screen is read (shownOf), less what covers it (outside).
+        // A line its ancestors' overflow cuts is cut as one the window's edge cuts: what shows of it may hold
+        // none of its ink (the space above its letters). The pictures decide (judgeContrast): words that show
+        // are read, words that never show in a cut line are not (WP8; review 1, M2: never its size).
         const shown = shownOf(e, q);
         const f = shown && inward(shown);
+        if (f && (shown.width < q.width - 0.5 || shown.height < q.height - 0.5)) f.cut = true;
         if (f) frags.push(...outside(f, e));
       }
     }

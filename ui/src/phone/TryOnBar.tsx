@@ -10,8 +10,8 @@
 // with the session (a restart) is said here, by name, until dismissed.
 
 import { useLostTryOn, useMine } from '../api/mine.ts';
-import { usePutting, useShownTryOn } from './putting.ts';
-import { tryOnName } from './tryName.ts';
+import { usePutting, useShownTryOn } from '../app/putting.ts';
+import { tryOnName } from '../app/tryName.ts';
 import { IconButton } from '../kit/IconButton.tsx';
 import { Link } from '../app/Link.tsx';
 import { pathTo } from '../app/routes.ts';

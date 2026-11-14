@@ -38,7 +38,7 @@ import { WORDS } from '../words.ts';
 import { CHECKING, useClaim } from './claim.ts';
 import { flowTo } from './why.ts';
 import { LOOK_GONE, whyTitle } from '../app/page.ts';
-import { useSite } from './useSite.ts';
+import { useSite } from '../app/useSite.ts';
 import styles from './Why.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';

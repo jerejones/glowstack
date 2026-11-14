@@ -20,7 +20,7 @@ import { clock } from '../words.ts';
 import { dimmerRows, type DimmerRow } from './dimmers.ts';
 import { tagText } from './others.ts';
 import { useMark } from './useOthers.ts';
-import { useSite } from './useSite.ts';
+import { useSite } from '../app/useSite.ts';
 import styles from './Dimmers.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';

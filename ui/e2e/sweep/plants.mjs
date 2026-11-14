@@ -291,6 +291,51 @@ export const PLANTS = {
     expect: { occluded: EVERYWHERE },
     html: '<div style="position: relative"><p style="color: #fff; background: linear-gradient(#fff, #fff)">Words under a cover</p><div style="position: absolute; inset: 0; background: #101010"></div></div>',
   },
+  // A panel that scrolls, its lower lines clipped away, and words right under it (WP8: the studio's Looks panel and stack).
+  // The clipped lines lie under the words below without being drawn there: no overlap, nothing covered.
+  scrolledAbove: {
+    expect: {},
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p><p style="margin: 0">Fourth line</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
+  // A line scrolled so that only its top pixel shows above the words under the panel: a sliver, not covered words.
+  scrolledSliver: {
+    expect: {},
+    html: '<div><div style="height: 37px; overflow-y: auto; scrollbar-width: none; line-height: 18px"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
+  // A 4 px sliver of a line whose letters reach no higher than an "x" (the space above them): it shows none of the
+  // words in any picture, so it is not read and the screen is measured (WP8, the stack's rows scrolled under the
+  // result row; before, the screen was incomplete). Its ink decides, not its size (review 1, M2: scrolledInkLow).
+  // The gradient behind them is so that its pixels are read, not its styles (exactBackdrop).
+  scrolledSliverTop: {
+    expect: {},
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none; line-height: 18px; background: linear-gradient(#101010, #1c1c1c)"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">a woman sew a canoe</p></div><p style="margin: 0">Words under the panel</p></div>',
+  },
+  // Review 1, M2: light capitals cut by their box to their top 8 px, on a near-white gradient: what shows is ink,
+  // and it is read and fails (1.18 to 1), however little of the line is left. Its twin in dark ink reads well.
+  scrolledInkLow: {
+    expect: { contrast: EVERYWHERE },
+    html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #ddd">MMMMMMMM</span></div>',
+  },
+  // Review 2, S1: the same light capitals cut to their box's top 2 px, where none of their ink is: nothing of them
+  // is on screen, so they are not judged, though their styles read low (the pixels read 1.21 to 1 before).
+  scrolledBlankLow: {
+    expect: {},
+    html: '<div style="height: 2px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #ddd">MMMMMMMM</span></div>',
+  },
+  // Its other side: words drawn in their backdrop's own color, not cut, show in no picture and are reported low.
+  sameColorLow: {
+    expect: { contrast: EVERYWHERE },
+    html: '<p style="margin: 0; color: #e8e8e8; background: linear-gradient(#e8e8e8, #e8e8e8)">Words in their backdrop\'s own color</p>',
+  },
+  scrolledInkGood: {
+    expect: {},
+    html: '<div style="height: 8px; overflow: hidden; background: linear-gradient(white, #eeeeee)"><span style="font: 30px/30px sans-serif; color: #222">MMMMMMMM</span></div>',
+  },
+  // The same words pulled up over the panel's painted part: an overlap, and words covered.
+  scrolledAboveCrossed: {
+    expect: { overlap: EVERYWHERE, occluded: EVERYWHERE },
+    html: '<div><div style="height: 40px; overflow-y: auto; scrollbar-width: none"><p style="margin: 0">First line</p><p style="margin: 0">Second line</p><p style="margin: 0">Third line</p></div><p style="margin: -1.2em 0 0">Words over the panel</p></div>',
+  },
   narrowOver: { // WP4 review 1, M6: a fixed element one pixel wide over the start of low-contrast words; the words beside it are read, and fail
     bare: true, expect: { contrast: EVERYWHERE },
     html: '<body style="margin: 0; background: #000"><p style="margin: 0; font: 20px sans-serif; color: #ddd; background: linear-gradient(#fff, #fff)">Visible low contrast words</p><i id="narrow" style="position: fixed; left: 0; top: 0; width: 1px; height: 30px; background: #000"></i><script>const r = document.querySelector("p").getBoundingClientRect(); const n = document.getElementById("narrow"); n.style.left = r.left + "px"; n.style.top = r.top - 2 + "px"; n.style.height = r.height + 4 + "px";</script></body>',

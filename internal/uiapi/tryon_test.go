@@ -382,3 +382,84 @@ func (sc *screen) withTryFor(name string, fields map[string]any) map[string]any 
 	}
 	return fields
 }
+
+// A try-on says the settings it plays with and its pitch, as the house
+// says them for a look that is on, so a settings panel shows every
+// setting of a try-on (WP8: the studio's settings panel). An edit of a
+// look that is on starts from the house's values, with its own change
+// over them.
+func TestATryOnSaysItsValues(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"edit": under, "settings": map[string]any{"brightness": 0.4}}).must(t)
+	m := sc.mineAt(0, "the try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	got := m.TryOn.Looks[0]
+	house := r.uiOf().house().Looks[0]
+	if got.Values["color"] != house.Values["color"] || got.Values["brightness"] != 0.4 {
+		t.Errorf("the edit's values: %v; the house's: %v", got.Values, house.Values)
+	}
+	if got.Pitch <= 0 || got.Pitch != house.Pitch {
+		t.Errorf("the edit's pitch %v, the house's %v", got.Pitch, house.Pitch)
+	}
+}
+
+// Review 1, M3: a try-on says its own See-through reading, the engine's, from
+// its own settings: a sparkle over what is under it leaves gaps (Mixes), a
+// solid covers (Off), and an edit's own blend is read, not its look's on the
+// house.
+func TestATryOnSaysItsSeeThrough(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"pattern": "sparkle", "settings": map[string]any{"blend": "over"}}).must(t)
+	m := sc.mineAt(0, "the sparkle try-on", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if st := m.TryOn.Looks[0].SeeThrough; st == nil || !st.Gaps || st.Mode == "off" {
+		t.Errorf("a sparkle tried on over what is under it: %+v, want gaps and not off", st)
+	}
+	sc.do("tryon.clear", "", map[string]any{}).must(t)
+	sc.mineAt(0, "cleared", func(m *Mine) bool { return m.TryOn == nil })
+	sc.do("tryon.start", "", map[string]any{"edit": under}).must(t)
+	m = sc.mineAt(0, "the edit", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if st := m.TryOn.Looks[0].SeeThrough; st == nil || st.Gaps || st.Mode != "off" {
+		t.Errorf("a solid's edit: %+v, want off", st)
+	}
+	it := m.TryOn.Looks[0]
+	sc.do("tryon.change", m.TryOn.Version, map[string]any{"item": it.Item, "settings": map[string]any{"blend": "add"}}).must(t)
+	m = sc.mineAt(0, "the edit adds", func(m *Mine) bool {
+		return m.TryOn != nil && m.TryOn.Looks[0].SeeThrough != nil && m.TryOn.Looks[0].SeeThrough.Mode != "off"
+	})
+	if st := m.TryOn.Looks[0].SeeThrough; st.Mode != "adds" {
+		t.Errorf("the edit set to add: %+v, want adds", st)
+	}
+	if h := r.uiOf().house().Looks[0].About.SeeThrough; h.Mode != "off" {
+		t.Errorf("the look on the house changed: %+v", h)
+	}
+}
+
+// WP8 after decision 27: an edit says what it sets on its look. Started with
+// nothing (the desk's panel opening on a look that is on), it sets nothing;
+// a change makes it set that value, and only that one.
+func TestATryOnEditSaysWhatItSets(t *testing.T) {
+	r := newRig(t, rigOptions{})
+	under := r.push("shed", "#00ff00")
+	sc := r.screen("")
+	sc.do("tryon.start", "", map[string]any{"edit": under}).must(t)
+	m := sc.mineAt(0, "the edit", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if s := m.TryOn.Looks[0].Sets; len(s) != 0 {
+		t.Errorf("an edit started with nothing sets %v", s)
+	}
+	it := m.TryOn.Looks[0]
+	sc.do("tryon.change", m.TryOn.Version, map[string]any{"item": it.Item, "settings": map[string]any{"brightness": 0.4}}).must(t)
+	m = sc.mineAt(0, "the edit changed", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks[0].Sets) > 0 })
+	if s := m.TryOn.Looks[0].Sets; len(s) != 1 {
+		t.Errorf("a brightness changed: sets %v, want that one value", s)
+	}
+	sc.do("tryon.clear", "", map[string]any{}).must(t)
+	sc.mineAt(0, "cleared", func(m *Mine) bool { return m.TryOn == nil })
+	sc.do("tryon.start", "", map[string]any{"pattern": "solid"}).must(t)
+	m = sc.mineAt(0, "a new look", func(m *Mine) bool { return m.TryOn != nil && len(m.TryOn.Looks) == 1 })
+	if s := m.TryOn.Looks[0].Sets; s == nil || len(s) != 0 {
+		t.Errorf("a new look sets %v, want []", s)
+	}
+}

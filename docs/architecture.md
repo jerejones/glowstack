@@ -863,9 +863,16 @@ Numbered by slice, so slices built side by side never collide.
      element that paints solid there (an opaque background color, or
      gradients whose every stop is opaque) or blurs what is behind it
      (a backdrop filter), with nothing up to the root making it
-     see-through. A transparent box over words is no cover. Rows:
-     `stickyTop`, `covered`, `overlap`, `clearOverTop`.
-  6. Sibling texts that overlap are reported. Rows: `overlap`.
+     see-through. A transparent box over words is no cover. Only the part
+     of a line its overflow clips leave painted is looked at (as in 19):
+     words scrolled out of a panel are not covered by what lies beyond
+     it, nor is a sliver of two pixels or less left at a scroller's edge
+     (WP8). Rows: `stickyTop`, `covered`, `overlap`, `clearOverTop`,
+     `scrolledAboveCrossed`, `scrolledSliver`.
+  6. Sibling texts that overlap are reported, each text by the part its
+     overflow clips leave painted (WP8: a panel or the stack scrolls
+     beside other text). Rows: `overlap`, `scrolledAbove`,
+     `scrolledAboveCrossed`.
      What is drawn above words removes from their reading exactly the
      region where it hides them (item 5's test), in both dimensions; what
      it does not hide is still read. So a narrow element over low-contrast
@@ -886,12 +893,21 @@ Numbered by slice, so slices built side by side never collide.
      words covers are read, rounded inward, so a child's background
      between its runs is not taken for its own, and only from pictures
      that pass the consistency check of sentence 18. The comparison is
-     before any rounding. Where a touch browser has shrunk the page, the pixels
+     before any rounding. A line its ancestors' overflow cuts is read as one the
+     window's edge cuts: where its words show in the pictures (any ink of
+     theirs appears and goes), the part left is read, however small, and a
+     low one is reported. A cut text none of whose ink shows in any picture
+     (only the space above its letters is left) is not judged at all, by
+     its pixels or by its styles, whatever they say (WP8; review 1, M2;
+     review 2, S1). Words drawn in their backdrop's color, not cut, are
+     still reported low. Where a touch browser has shrunk the page, the pixels
      are not read: the other screens still report it, and on the shrunk
      screen `measure.js`'s estimate from styles decides. Rows: `contrast`,
      `light`, `runtime`, `mixOpaque`, `gradient`, `gradientEdge`,
      `gradientLarge`, `canvas`, `image`, `layer`, `pseudo`, `inline`,
-     `shrunkContrast`, `shrunkStyle`, `alpha`, `alpha20`, `mixAlpha`.
+     `shrunkContrast`, `shrunkStyle`, `alpha`, `alpha20`, `mixAlpha`,
+     `scrolledSliverTop`, `scrolledInkLow`, `scrolledInkGood`,
+     `scrolledBlankLow`, `sameColorLow`.
   8. Faded text is reported whatever contrast it keeps: an opacity of its
      own or an ancestor's, or a color with alpha. Rows: `faded`,
      `fadedOwn`, `fadedAncestor`, `alpha`, `alpha20`, `alpha80`,
@@ -2419,7 +2435,14 @@ Numbered by slice, so slices built side by side never collide.
   with the seq it was made with, and the server, keeping the highest seq
   it has forgotten, refuses it once forgotten; the same id with another
   seq is refused. The client keeps its seq with the session, across
-  reloads. A command with no session has no seq: every id it forgets is
+  reloads. A tab copied earlier can resume the session with a lower
+  counter, so the server keeps the highest seq each session's commands
+  have brought this boot (`session.taken`, raised before anything can
+  refuse the command) and gives it on the socket's first message
+  (`StateMessage.seq`, read under the same lock as the epoch's rise);
+  the client raises its counter to it (`Commands.floor`, only up) before
+  that message makes the screen live, so no press stamps below a mark or
+  the low water it did not make (review 5, M2). A command with no session has no seq: every id it forgets is
   kept, as expired, for the rest of the boot, and once 65,536 are kept a
   new id is refused rather than one forgotten ever being run (fail
   closed). `glowctl do` fetches the boot once per run (or takes `--boot`):
@@ -2730,7 +2753,7 @@ Numbered by slice, so slices built side by side never collide.
     the screen did not show.
   - *The raise* carries its whole meaning: the zones at 0% and the levels
     its button names, read at the press, sent as `dimmer.set` in one undo
-    group (`phone/lock.ts`), so it needs no version. Its words say what
+    group (`app/lock.ts`), so it needs no version. Its words say what
     it sets: "Raise Porch to 80%" for one dimmer; for more, "Raise 3
     dimmers", with each dimmer and its level on a line of its own under
     the button (and in the button's accessible name). The line above it
@@ -2751,15 +2774,15 @@ Numbered by slice, so slices built side by side never collide.
     try-on; a part being changed shows the person's value only while its
     change is unanswered (the brightness under a thumb), then the server's,
     with a refusal or "couldn't confirm" said at that part
-    (`phone/edits.ts`). Put on waits while a change is unanswered, so the
+    (`app/edits.ts`). Put on waits while a change is unanswered, so the
     sentence it names is not one the person is still changing. From the
     press of Put on until its answer the sentence holds still: it shows
-    the try-on as it was pressed (`phone/putting.ts`, `useShownTryOn`),
+    the try-on as it was pressed (`app/putting.ts`, `useShownTryOn`),
     whatever state arrives meanwhile, and the new state shows with the
     answer (one line under it says why). The list of places, the time
     sheet and the cool bar read the same. Nothing else is locked: the locks built for
     reviews 1 and 2 are gone, since the server's check makes them
-    unnecessary. The Put-on state lives in `phone/putting.ts`, so Back
+    unnecessary. The Put-on state lives in `app/putting.ts`, so Back
     does not drop it; the cool bar says "Putting on…" or "Checking…".
   - *Tested as a rule* in `ui/e2e/sentence.test.mjs`: each part (look,
     place, time, brightness) against a refused change, an unanswered one,
@@ -2776,6 +2799,204 @@ Numbered by slice, so slices built side by side never collide.
     raise against the place changed meanwhile. Each checks the command named what was on screen,
     and that the house holds exactly that or nothing new, read from the
     server.
+
+- **WP8.1. The studio is one screen, laid out to the window.** At a desk
+  every route the studio shows (`/`, `/try` and its place and time,
+  `/look/{id}` and its settings and place, `/looks`) is the same screen
+  in another state, so moving between them keeps the keyboard where it
+  is. A route whose desk view a later package builds (`/place/…`,
+  `/light/…`, `/places`, `/dimmers`, `/device`, `/why/…`: the desk form
+  `later`, `app/routes.ts`) says at a desk what it is, that its view is
+  not built there yet, and "Back to the studio" (`page.ts`, `notAtDesk`),
+  never an unrelated studio (review 1, S4). The desktop shell is the
+  window's height (at least 520 px, below which the page scrolls): the
+  top bar, the state bars under it (Reconnecting, Practice mode), then
+  the studio. The house keeps at least 240 px; the stack takes what it
+  needs up to the rest and its rows scroll between the place names and
+  the result row. With the settings panel open the band above the stack
+  keeps 60% of the studio, so a long stack does not leave the panel no
+  room (the design gives the panel no floor; this is the build's).
+- **WP8.2. What the phone and the studio share is in `app/`.** The
+  try-on's state and commands (`putting.ts`, `edits.ts`, `lock.ts`,
+  `useSeed.ts`, `useBrightness.ts`), its sentence and words (`tryon.ts`,
+  `tryWords.ts`), Looks' filters (`looks.ts`), the list of places
+  (`places.ts`), Tonight's figures (`tonight.ts`), `useSite`, `later()`,
+  Undo (`UndoButton.tsx`, which the studio's Ctrl Z presses) and one
+  setting's editor (`SettingEditor.tsx`, the phone's setting screen and
+  the studio's panel). The shells differ; the meaning does not.
+- **WP8.3. At a desk an edit is tried on first, made by its first change**
+  (`studio/useTryEdit.ts`, `studio/tryEdit.ts`; decisions 27 and 28).
+  The panel's look is the chosen row's (`/look/{id}`) or the newest look
+  tried on. Opening or closing a row's panel, another row and leaving
+  the studio send nothing: a chosen row is drawn from the house topic,
+  its controls ready, with nothing waiting (no Put on, no "this screen
+  only") until `mine` holds its edit. Every change of a look that is on
+  names the look, first step and later steps alike, through the one
+  sender (`api/sender.ts`: one queue per setting, paced while dragged,
+  its end sent once, an abandoned gesture's unsent steps retired, the
+  panel's leaving retiring what was not sent while an end let go of
+  still goes); no change depends on an earlier one having landed, and
+  the client keeps no lifetime of the edit. The sender and the subject
+  are keyed by the look's id, so the gesture that makes the edit keeps
+  its queue, and an open setting stays open, when the edit appears. A
+  new look's changes name its item, as the phone's do. A change the
+  panel cannot send (a Put on unanswered) is the gesture's cancel, and
+  its control says why (`guarded`).
+  - **The panel's controls are on the press** (WP7's merge of WP8; P6.3).
+    The brightness strip and every control of `SettingEditor` and
+    `SettingsColumn` take a `setting` (`kit/useSetting.ts`), which a
+    press the control claims feeds, as on the phone; none passes the
+    three callbacks any more. `guarded` passes a press's claim of its key
+    through without asking the lock (a claim sends nothing; its steps
+    are asked), so the sender-level binding per key holds in the panel as
+    everywhere: a second press on a key a live press holds is refused.
+    The panel is drawn in one place whatever its subject, so when the
+    edit appears under a drag its first change began, the strip, its
+    press and its setting stay, and the drag's held value and queue with
+    them (the desk case of `ui/e2e/tryon.test.mjs` holds the drag until
+    the edit appears, then finishes it). While the lock holds
+    (`app/lock.ts`: a Put on, a clear or a replacing start unanswered)
+    the panel's controls are disabled by it (`controlsWait`, passed to
+    `SettingEditor` as `disabled`), so they are inert: the render that
+    shows the lock voids every permit (`gestures.draw`), a press under
+    way ends at the next thing it is given, and at that render's commit
+    if nothing comes first (P6.3's ending at commit). It is not ended
+    at the lock's own source (`ending()`, a Put on's press); between that
+    and the render a step that reaches `guarded` is made the gesture's
+    cancel, so nothing of it is sent. The phone's try-on settings
+    screens take the same lock as `disabled` (`useTryScreen`'s `lock`).
+  Each command is tracked with the
+  try-on's other changes, the first one's too, so Put on waits for them
+  and then names the try-on's version (decision 19); M1's rule is
+  unchanged. Escape and Discard count a change still unanswered as
+  something to discard: Discard retires the open panel's unsent steps
+  (`studio/openPanel.ts`) and sends `tryon.clear`. The place and the
+  time are one press each (`changeEdit`); a look pressed or dropped is
+  `studio/actions.ts`'s. Nothing in the panel reaches the house but Put
+  on and the amber line's raise. The server says a try-on's `values`,
+  `pitch` and `see_through` as it says a look's on the house, so the
+  panel shows every setting.
+  - **The wire (additive):** `tryon.change` takes `edit` (a look on the
+    house) in place of `item`, exactly one of the two, else
+    `bad_request`. With `edit: L` it changes this session's edit of L,
+    and if there is none it makes it (built as `tryon.add {edit}` builds
+    it, `editItem`), applies the change and stages both as one state,
+    appended, replacing nothing; it answers `item: "e"+L`. It refuses
+    `not_found` (L not on the house), `too_many` at the cap, a swap
+    (`bad_request`), and whatever the change is refused for: every
+    refusal stages nothing and records no ordering state. It is not on
+    Undo.
+  - **The marks:** `tryon.clear` (also on an empty try-on, which it no
+    longer refuses), `tryon.put_on` and a replacing `tryon.start` record
+    their seq as the session's try-on mark, and `tryon.drop` records its
+    seq for its item, each committed with its command and only rising
+    (`run.mark`). A change naming `edit` whose seq is below either mark
+    answers `skipped` and makes and applies nothing: pressed before a
+    Discard, a Put on, a replacing start or its edit's drop, it never
+    remakes the edit after. (Read for every `edit` form, not only one
+    that would create: an edit there now was made after the mark, so an
+    older change must not reach it either.) The `item` form, the phone's,
+    reads no mark. `internal/uiapi/decision28_test.go` holds each path
+    with explicit seqs on the manual clock.
+  - **The other crossing, held at the screen:** the marks order a change
+    pressed before an end; a change pressed after an end and arriving
+    before it would be emptied by it, and the server cannot tell. So
+    from the press of an end (`tryon.clear`, a replacing `tryon.start`;
+    Put on has its own hold) the screen sends no change (`app/lock.ts`,
+    `ending`), until the end's outcome is definite (done, a refusal the
+    server's handler wrote, nothing sent, a restart) or, unconfirmed
+    (the fetch rejected, an answer that is not JSON, a 5xx, the confirm
+    timer), until `CONFIRM_MS` (5 s) after its press on the page's
+    clock (`Outcome.pressed`). The server admits a command until
+    `commandMaxAge` (4 s) after the pong its stamp names, which came
+    before the press, so by then the end has been done or can never be
+    (review 6, M1). The command itself is not stamped, sent or put off
+    again. `app/lock.test.ts` plays each outcome against the clock.
+  - **Tests that hold a command:** a browser test holds the answer,
+    never the request (`ui/e2e/harness.mjs`, `commandAnswer` and
+    `holdAnswer`: fetched at once, answered on release; a refusal or a
+    request that never arrives is fabricated there too).
+    `ui/tools/holds.test.ts` holds every test file to it.
+- **WP8.4. Keys: one dispatcher, one table** (`studio/keys.ts`,
+  `studio/useKeys.ts`; the build's decisions, section 4). Enter puts on
+  what is waiting only where it has no other job (a slider, the house,
+  no control); Ctrl Enter from anywhere but an open menu or dialog; Ctrl
+  Z presses Undo except in a text field; Escape closes the innermost
+  thing (a hold, an open setting, then everything waiting, then the
+  chosen row); Space held shows what is on now from the house or no
+  control. Put on has one rule, `putOnReady`: something waiting, Put on
+  pressable (the lights live, no lock, not putting or checking) and no
+  change to the try-on unanswered. Its key (`keyFor`), its button
+  (enabled, else disabled with why) and its Enter cap (`enterHint`) all
+  ask it. A press of its key while it is false does nothing, now or
+  later (`notNow`; nothing is kept for when a change is answered), and
+  says "Nothing was put on…" if the cap was showing (review 1, M1). The
+  table is tested cell by cell for the six rules, a change unanswered
+  among the facts (`keys.test.ts`), and with real key events in the
+  desk case of `e2e/tryon.test.mjs` (a held `tryon.change` answered done
+  and refused: no `tryon.put_on` follows).
+- **WP8.5. A pointer that starts a try-on gives the keyboard to Put on.**
+  A click on a look (or a look dropped on the house) starts the try-on
+  and, once it is in the panel, focuses Put on the house, so "click it,
+  Enter" presses that button. Space there presses it too (rule 2), so
+  the hold chip shows no Space key cap then (rule 4); the cap shows only
+  with the keyboard on the house or on no control.
+- **WP8.6. The stack's model is pure** (`studio/stack.ts`). Columns are
+  the site document's: each zone's own, a place across zones under each,
+  then the columns in no zone. A look on the house has the server's cells
+  and its measured `covered`; a look being tried on has its cells worked
+  out from its lights. While something is tried on the result row is
+  "After you put it on", worked out from the rows' places (which look
+  covers which place: structure, not light); otherwise "The house
+  shows" follows the measure. The lit count under the house is
+  measured from the frames (`studio/lit.ts`): a light counts only on a
+  strip that can light.
+- **WP8.7. A phone on its side is still a phone** (decision 6,
+  `app/shell.ts`): a touch device whose shorter side is under 600 px
+  keeps the phone shell at any rotation.
+- **WP8.8. The first load.** The studio's code is lazy from the desktop
+  shell down, and three.js and the show editor stay out of the phone's
+  first load. The first load is watched, not a limit (decision 23):
+  257.5 kB at WP8's tip (WP6's additions in it). The phone's try-on bar is in it (a static
+  import in `phone/PhoneShell.tsx`). The phone's sheet frame
+  (`kit/Sheet.tsx`) is not: it is `later()`'s, fetched when a sheet is
+  first shown or when the page is idle, as `main` had it; while it is on
+  its way its Suspense boundary counts as loading (`Waiting`, WP8.12),
+  so a sheet's route is not ready, and is not recorded, before its sheet
+  is there (review 2, R1). Loading it with the shell would close that
+  one gap only; counting every boundary closes it for every lazy part.
+- **WP8.9. The settings panel** (`studio/Panel.tsx`). The sentence and
+  the settings scroll together; the foot never scrolls: the amber line's
+  consequence ("… at 0% now, so this won't show.") and its one-press
+  raise, then Discard and Put on, so they stay beside Put on in a panel
+  of any height. What the raise sets, dimmer by dimmer, and the other
+  looks on those dimmers are first in the scroll (review 1, M4).
+  See-through reads the try-on's own reading, which the server says for
+  each look tried on (`TryOnLook.see_through`, the engine's from its own
+  settings, as a house look's `About.SeeThrough`); the stack's row reads
+  the same (`stack.ts`, `seenThrough`; review 1, M3).
+- **WP8.10. The panel's open setting is in the address**
+  (`studio/subRoute.ts`): a chosen row's setting and place on the
+  phone's routes (`look/{id}/setting?name=…&band=…`, `look/{id}/place`),
+  a try-on's on `try?setting=…&band=…`, `try/place` and `try/time`. The
+  studio keeps the two in step, so a reload or a link opens the editor
+  and Back closes it; a closed one gives the keyboard back to its row,
+  or to its part of the sentence (review 1, S3).
+- **WP8.11. A cut place name** in the stack (`FitName`, two lines then
+  "…", never inside a word) is a stop of the keyboard: assistive
+  technology reads it whole, and on focus or under the pointer the
+  stack shows it whole above it (review 1, S1). The studio's heading
+  draws no title, but shows where the keyboard is when navigation or
+  "Skip to the screen" gives it focus (review 1, S2).
+- **WP8.12. Ready means the route's own screen** (`app/ready.ts`,
+  `window.glowstack.ready()`): its fonts are loaded, its shell has
+  drawn, nothing on the way to it is still loading (every Suspense
+  boundary's fallback counts while shown, whatever it draws: a loading
+  `Shape` counts itself, `Waiting` draws nothing and counts;
+  `ui/tools/suspense.test.ts` holds every boundary to one of them), its
+  gates are live and its house is drawn with a server frame or absent.
+  The sweep's `atRest`, which the shots also wait on, takes the app's
+  word alone on the app's pages (review 1, S5; review 2, R1).
 
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,

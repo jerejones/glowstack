@@ -175,7 +175,7 @@ func TestStateMessageIsTheType(t *testing.T) {
 	r.push("porch", "#ff0000")
 	u := r.uiOf()
 	u.hub.update()
-	for _, first := range []*firstInfo{{"secret", "s1"}, nil} {
+	for _, first := range []*firstInfo{{"secret", "s1", 7}, nil} {
 		st := sent{topics: map[string]uint64{}}
 		b := u.hub.message(&st, allTopics, 3, first)
 		dec := json.NewDecoder(bytes.NewReader(b))
@@ -191,7 +191,7 @@ func TestStateMessageIsTheType(t *testing.T) {
 		if xb, _ := json.Marshal(x); !bytes.Equal(xb, mustJSON(y)) {
 			t.Errorf("the message does not round-trip:\n%s\n%s", b, again)
 		}
-		if m.Epoch != 3 || m.Topics.House == nil || m.Topics.Presence == nil || (first != nil) != m.First {
+		if m.Epoch != 3 || m.Topics.House == nil || m.Topics.Presence == nil || (first != nil) != m.First || first != nil && m.Seq != 7 {
 			t.Errorf("message %+v", m)
 		}
 		// Up to date: nothing more to send.
@@ -203,7 +203,7 @@ func TestStateMessageIsTheType(t *testing.T) {
 	// WorkshopTopics has it.
 	st := sent{topics: map[string]uint64{}}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(u.hub.message(&st, append(slices.Clone(allTopics), topicHealth), 3, &firstInfo{"secret", "s1"}), &raw); err != nil {
+	if err := json.Unmarshal(u.hub.message(&st, append(slices.Clone(allTopics), topicHealth), 3, &firstInfo{"secret", "s1", 0}), &raw); err != nil {
 		t.Fatal(err)
 	}
 	td := json.NewDecoder(bytes.NewReader(raw["topics"]))
@@ -322,7 +322,7 @@ func TestAScreenUpToDateIsSentNothingMore(t *testing.T) {
 	watched := append(slices.Clone(allTopics), topicMine)
 	st := sent{topics: map[string]uint64{}, sess: s}
 	var first StateMessage
-	if err := json.Unmarshal(u.hub.message(&st, watched, 1, &firstInfo{s.id, s.screen}), &first); err != nil {
+	if err := json.Unmarshal(u.hub.message(&st, watched, 1, &firstInfo{s.id, s.screen, 0}), &first); err != nil {
 		t.Fatal(err)
 	}
 	if first.Topics.Mine == nil {

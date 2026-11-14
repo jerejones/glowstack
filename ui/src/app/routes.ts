@@ -30,6 +30,7 @@ export type PhoneForm =
 /** How the desktop shows a route. */
 export type DeskForm =
   | 'studio' //   the studio, in some state (a place chosen, a panel or popover open)
+  | 'later' //    a later package's view at the desk: its name, that it is not built here yet, the way back (review 1, S4)
   | 'editor' //   the show editor (lazy)
   | 'workshop'; // a Workshop page (lazy)
 
@@ -76,15 +77,15 @@ const VIEW_NAMES: Readonly<Record<string, string>> = {
 
 export const ROUTES: readonly Route[] = [
   { name: 'tonight', path: '', title: 'Tonight', deskTitle: 'Studio', phone: 'tab', desk: 'studio', tab: 'tonight', phoneShape: 'tonight', deskShape: 'studio' },
-  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'studio', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
-  { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'place', path: 'place/:place', title: 'A place', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { place: 'place' }, query: ['strip'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'light', path: 'light/:pixel', title: 'A light', phone: 'screen', parent: '', desk: 'later', tab: 'tonight', params: { pixel: 'id' }, phoneShape: 'list', deskShape: 'studio' },
+  { name: 'house-places', path: 'places', title: 'Places', phone: 'task', parent: '', desk: 'later', phoneShape: 'list', deskShape: 'studio' },
   { name: 'looks', path: 'looks', title: 'Looks', phone: 'tab', desk: 'studio', tab: 'looks', query: ['for', 'add', 'swap'], optional: ['add', 'swap'], phoneShape: 'looks', deskShape: 'studio' },
-  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'studio', phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add'], optional: ['add', 'edit'], phoneShape: 'task', deskShape: 'studio' },
+  { name: 'looks-manage', path: 'looks/manage', title: 'Manage looks', phone: 'task', parent: 'looks', desk: 'later', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try', path: 'try', title: 'Not on the house yet', deskTitle: 'Trying on', phone: 'task', parent: 'looks', desk: 'studio', query: ['look', 'pattern', 'edit', 'on', 'swap', 'add', 'setting', 'band'], optional: ['add', 'edit', 'setting', 'band'], phoneShape: 'task', deskShape: 'studio' },
   { name: 'try-time', path: 'try/time', title: 'For how long', phone: 'sheet', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try-more', path: 'try/more', title: 'More settings', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
-  { name: 'try-setting', path: 'try/setting', title: 'A setting', phone: 'task', parent: 'try/more', desk: 'studio', query: ['item', 'name', 'band'], optional: ['item', 'band'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try-more', path: 'try/more', title: 'More settings', phone: 'task', parent: 'try', desk: 'later', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'try-setting', path: 'try/setting', title: 'A setting', phone: 'task', parent: 'try/more', desk: 'later', query: ['item', 'name', 'band'], optional: ['item', 'band'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'try-place', path: 'try/place', title: 'Choose a place', phone: 'task', parent: 'try', desk: 'studio', query: ['item'], optional: ['item'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'look', path: 'look/:look', title: 'Adjust', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
   { name: 'look-time', path: 'look/:look/time', title: 'Stays on', phone: 'sheet', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
@@ -92,9 +93,9 @@ export const ROUTES: readonly Route[] = [
   { name: 'look-more', path: 'look/:look/more', title: 'More settings', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'list', deskShape: 'studio' },
   { name: 'look-setting', path: 'look/:look/setting', title: 'A setting', phone: 'task', parent: 'look/:look/more', desk: 'studio', params: { look: 'id' }, query: ['name', 'band'], optional: ['band'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'eyes-up', path: 'look/:look/eyes-up', title: 'Eyes up', phone: 'task', parent: 'look/:look', desk: 'studio', params: { look: 'id' }, phoneShape: 'task', deskShape: 'studio' },
-  { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'studio', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },
-  { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
-  { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'studio', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
+  { name: 'dimmers', path: 'dimmers', title: 'Dimmers', phone: 'sheet', parent: '', desk: 'later', tab: 'tonight', phoneShape: 'list', deskShape: 'studio' },
+  { name: 'why-look', path: 'why/look/:look', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { look: 'id' }, phoneShape: 'picture', deskShape: 'studio' },
+  { name: 'why-strip', path: 'why/strip/:strip', title: 'Why is it dark?', phone: 'task', parent: '', desk: 'later', params: { strip: 'strip' }, phoneShape: 'picture', deskShape: 'studio' },
   { name: 'show', path: 'shows/:show', title: 'Show editor', phone: 'deskJob', desk: 'editor', params: { show: 'id' }, phoneShape: 'list', deskShape: 'editor' },
   { name: 'workshop', path: 'workshop', title: 'Workshop', phone: 'screen', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'health', path: 'workshop/health/:tile', title: 'Health', phone: 'task', parent: 'workshop', desk: 'workshop', params: { tile: 'id' }, phoneShape: 'list', deskShape: 'workshop' },
@@ -103,7 +104,7 @@ export const ROUTES: readonly Route[] = [
   { name: 'places', path: 'workshop/places', title: 'Places', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'travel', path: 'workshop/travel', title: 'Travel paths', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
   { name: 'schedule', path: 'workshop/schedule', title: 'Schedule', phone: 'deskJob', desk: 'workshop', phoneShape: 'list', deskShape: 'workshop' },
-  { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'studio', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
+  { name: 'device', path: 'device', title: 'This phone', deskTitle: 'This device', phone: 'screen', desk: 'later', query: ['tools'], phoneShape: 'list', deskShape: 'studio' },
   { name: 'card', path: 'card', title: 'Glowstack', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'card', deskShape: 'card' },
   { name: 'kit', path: 'kit', title: 'Every control', phone: 'screen', desk: 'studio', bare: true, phoneShape: 'list', deskShape: 'list' },
 ];

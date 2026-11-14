@@ -6,7 +6,7 @@
 // part (look, place, time, brightness, the raise, leaving), and the last
 // answer of each when it was not done. Kept outside any one screen, so
 // every route reads the same: the trying-on screen, the list of places,
-// the time sheet, Looks, and a link that arrives at /try (phone/lock.ts).
+// the time sheet, Looks, and a link that arrives at /try (app/lock.ts).
 //
 // A change is resolved when its answer is settled (api/settle.ts). A lost
 // answer leaves the sentence showing what the server has said so far; if
@@ -21,12 +21,12 @@ import { WORDS } from './tryWords.ts';
 /**
  * A part of the try-on: a part of one sentence, named with its item
  * (partOf: "place:3"), or one of the whole try-on's ('raise', 'leave',
- * 'add', 'drop:3').
+ * 'add', 'drop:3', and the desk's 'settings').
  */
 export type Part = string;
 
-/** The four parts of one sentence. */
-export type SentencePart = 'look' | 'place' | 'time' | 'bright';
+/** The parts of one sentence. */
+export type SentencePart = 'look' | 'place' | 'time' | 'bright' | 'settings';
 
 /** partOf names a part of one sentence: its kind and its item. */
 export const partOf = (kind: SentencePart, item: string): Part => `${kind}:${item}`;

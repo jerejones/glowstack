@@ -11,6 +11,11 @@
 //   900 to 1279 px    the desktop shell, narrow (the brand is its mark alone)
 //   1280 px and up    the desktop shell, full
 //
+// A phone stays a phone when it is turned (decision 6): a touch device
+// whose shorter side is under 600 px gets the phone shell at any
+// rotation, so a large phone on its side (932 × 430) is still the remote.
+// Width alone decides only for devices with a larger short side.
+//
 // ?shell=phone or ?shell=desktop overrides the width for the rest of the
 // tab's session; ?shell=auto goes back to the width. The narrow and full
 // arrangements are the same components under a media query, so only the
@@ -56,7 +61,28 @@ export function keepOverride(search: string, storage: () => Pick<Storage, 'getIt
   }
 }
 
-/** chooseShell picks the shell for a window width and an override. */
-export function chooseShell(width: number, override: Override): Shell {
-  return override ?? (width >= DESKTOP_MIN ? 'desktop' : 'phone');
+/** PHONE_SIDE: a touch device whose shorter side is under this, in CSS px, is a phone at any rotation. */
+export const PHONE_SIDE = 600;
+
+/** The media query for a device whose main pointer is a finger. */
+export const TOUCH_QUERY = '(pointer: coarse)';
+
+/** Device is what the shell asks of the device besides the window's width. */
+export interface Device {
+  /** The main pointer is a finger. */
+  touch: boolean;
+  /** The screen's shorter side, in CSS px. */
+  shortSide: number;
+}
+
+/** isPhone says whether a device is a phone at any rotation (decision 6). */
+export function isPhone(d: Device | undefined): boolean {
+  return d !== undefined && d.touch && d.shortSide < PHONE_SIDE;
+}
+
+/** chooseShell picks the shell for a window width, an override and the device. */
+export function chooseShell(width: number, override: Override, device?: Device): Shell {
+  if (override) return override;
+  if (isPhone(device)) return 'phone';
+  return width >= DESKTOP_MIN ? 'desktop' : 'phone';
 }

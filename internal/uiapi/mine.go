@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/jerejones/glowstack/internal/app"
+	lookdesc "github.com/jerejones/glowstack/internal/describe"
 	"github.com/jerejones/glowstack/internal/stack"
 )
 
@@ -110,14 +111,14 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 			tl.Settings = l.Params
 		}
 		// What its settings screens show and convert with, as for a look that is on (topics.go).
-		tl.Values = tl.Settings
-		if f.values != nil {
-			tl.Values = f.values
+		tl.Values = f.values
+		if tl.Values == nil {
+			tl.Values = tl.Settings
 		}
 		if L, err := v.Engine.Inspect(&l); err == nil && L != nil {
 			tl.Pitch = L.Pitch
-			named, kind := travelOf(v, L, &l)
-			tl.SeeThrough = about(L, tl.Name, travelWord(v.Config, named), kind).SeeThrough
+			st := lookdesc.ReadSeeThrough(L.Def, L.Params, L.Common)
+			tl.SeeThrough = &SeeThrough{Mode: st.Mode, Amount: st.Amount, Gaps: st.Gaps}
 		}
 		if it.life != nil {
 			life := *it.life
@@ -125,6 +126,15 @@ func (u *ui) tryOnTopic(s *session, t *tryOn, house []stack.Layer, version func(
 		}
 		if it.life != nil && it.life.Until != nil {
 			tl.Ends = u.wallEnd(*it.life.Until, u.app.Clock.Now(), it.life.Asked)
+		}
+		tl.Sets = []string{}
+		if it.edit != "" {
+			for k, on := range it.set {
+				if on {
+					tl.Sets = append(tl.Sets, k)
+				}
+			}
+			slices.Sort(tl.Sets)
 		}
 		out.Looks = append(out.Looks, tl)
 	}

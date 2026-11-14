@@ -26,7 +26,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch, goto } from './harness.mjs';
+import { livePage, paused, ROOT, chrome, playwright, socketSwitch, startGlowstack, touchActions, watch, goto } from './harness.mjs';
 import { THRESHOLDS, focusState } from './sweep/inspect.mjs';
 import { moreOf } from '../src/kit/chipRow.ts';
 import { sections } from '../src/kit/settings.ts';
@@ -903,45 +903,7 @@ describe('the controls kit', () => {
   });
   const heardSoFar = (page) => page.evaluate(() => window.__heard);
 
-  /** livePage: the gate open and, where the page has one, a stamp a command could carry (what a press needs). */
-  const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && (typeof window.glowstack?.stamp !== 'function' || window.glowstack.stamp() !== null);
-
-  /**
-   * paused runs fn with the page's clock stopped, then lets it run again (in finally): no timer of the page
-   * fires and no time passes as the page sees it, however long this process takes between two commands
-   * (review 9, finding 6). pauseAt needs a time ahead of the page's: it stops the clock, moves every timer
-   * already overdue to that time and services each once (it does not replay missed intervals as runFor
-   * does), then pauses there. So the page's time first moves on by up to 1 s. If this process is held up
-   * for more than that between reading the time and pausing, pauseAt refuses the past time but has already
-   * stopped the clock, and the time read again is current.
-   *
-   * With live, fn starts only on a page that can act: the gate open and the stamp fresh, as the clock stands
-   * when it stops (review 10). This page's socket runs through this process (socketSwitch), so while the
-   * process is held up and the clock runs, no pong arrives: after 3000 ms without evidence the gate shuts,
-   * and after 1500 ms of Checking the link is Lost. A page found not able to act is let run until it is,
-   * then stopped again. Inside fn, page.clock.runFor(ms) advances the page's time by exactly ms.
-   */
-  async function paused(page, fn, { live = false } = {}) {
-    for (;;) {
-      for (;;) {
-        const now = await page.evaluate(() => Date.now());
-        try {
-          await page.clock.pauseAt(now + 1000);
-          break;
-        } catch (err) {
-          if (!/to the past/.test(String(err))) throw err;
-        }
-      }
-      if (!live || (await page.evaluate(livePage))) break;
-      await page.clock.resume();
-      await page.waitForFunction(livePage);
-    }
-    try {
-      return await fn();
-    } finally {
-      await page.clock.resume();
-    }
-  }
+  // paused and livePage: harness.mjs (the one place a test stops a page's clock).
 
   /**
    * committed waits until React has committed what the page's events and timers asked of it: two of the

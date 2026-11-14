@@ -1,0 +1,399 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The settings panel, on the right of the studio (d-travel): the look
+// being tried on, or the chosen row's look. Its first line is the
+// sentence ("Put Ember sweep on Everything"), each part a control; then
+// the brightness strip; then every setting of the look, generated from
+// its pattern's schema (kit/SettingsColumn), each opening its own editor
+// in the panel where the phone opens a screen (app/SettingEditor). At its
+// foot: what Put on is doing, the amber 0% line with its one-press raise,
+// Discard, and Put on the house.
+//
+// At a desk an edit is tried on first (studio/useTryEdit.ts): nothing in
+// this panel changes the house except Put on, the raise (whose words say
+// what it sets) and nothing else. Discard and Escape drop what is waiting
+// (all of it, as one try-on), which changes nothing on the house.
+//
+// Put on names the try-on's version as shown (decision 19, app/putting.ts),
+// waits while a change is unanswered, and from the press until the answer
+// the panel's sentence holds still.
+
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { restColors } from '../api/thumbs.ts';
+import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
+import { useTopic } from '../api/useTopic.ts';
+import { useEdits } from '../app/edits.ts';
+import { useLights } from '../app/LightsGate.tsx';
+import { raise, useLock } from '../app/lock.ts';
+import { placeRows } from '../app/places.ts';
+import { putOn, refusedText, usePutting } from '../app/putting.ts';
+import { SettingEditor } from '../app/SettingEditor.tsx';
+import { LookRibbon, useSprite } from '../app/Thumb.tsx';
+import { alsoLine, conditionLine, darkLine, raiseList, raiseWords, TIMES, timeKey, timeWords, unlit } from '../app/tryon.ts';
+import { placeLine } from '../app/placeLine.ts';
+import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
+import { SettingValue, type Phase } from '../kit/useSetting.ts';
+import { Button } from '../kit/Button.tsx';
+import { ChoiceList } from '../kit/ChoiceList.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
+import { Notice } from '../kit/Notes.tsx';
+import { SettingsColumn, errorFor } from '../kit/SettingsColumn.tsx';
+import { Token } from '../kit/Settings.tsx';
+import { sections } from '../kit/settings.ts';
+import type { Reading } from '../kit/seeThrough.ts';
+import { clock } from '../words.ts';
+import { enterHint, putOnReady, type Context } from './keys.ts';
+import { studio, useStudio } from './state.ts';
+import { changing, footOf } from './tryEdit.ts';
+import { shownOf, useEditSender, useLines, useTryEdit, type Subject } from './useTryEdit.ts';
+import { WORDS } from './words.ts';
+import styles from './Panel.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+import { discardTryOn } from './actions.ts';
+
+export interface PanelProps {
+  subject: Subject;
+  site: Site;
+  /** The try-on as the panel shows it (held still from the press of Put on), or null. */
+  tryon: TryOn | null;
+  /** The look on the house this one changes, for See-through's reading and what is under it. */
+  onHouse: HouseLook | null;
+  context: Omit<Context, 'holding'>;
+  /** Put on's key was pressed while it could not be: nothing was put on (review 1, M1). */
+  notDone: boolean;
+  /** Let go of the chosen row. */
+  onClose: () => void;
+  /** Put on's button, so a pointer that starts a try-on can give it the keyboard. */
+  putOnRef: Ref<HTMLButtonElement>;
+}
+
+function Sub({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
+  return (
+    <div className={styles.sub}>
+      <div className={styles.subHead}>
+        <IconButton icon="left" label={WORDS.backToSettings} onPress={onBack} buttonRef={back} />
+        <h3 className={cx(text.h, styles.subTitle)}>{title}</h3>
+      </div>
+      <div className={styles.subBody}>{children}</div>
+    </div>
+  );
+}
+
+export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose, putOnRef }: PanelProps) {
+  // Three parts, so a control's gesture reaches only the one sender (decision 27): the lines, the subject's
+  // edit (its start, its place and time, its values), and the controls' path.
+  const lines = useLines();
+  const edit = useTryEdit(subject, lines.line);
+  const set = useEditSender(subject, lines.line);
+  const shown = shownOf(subject);
+  const put = usePutting();
+  const edits = useEdits();
+  const lock = useLock();
+  // A control waits, saying why, while a Put on is unanswered (the lock). A chosen row's controls are ready at once:
+  // their first change makes its edit (decision 28).
+  const controlsWait = lock;
+  const house = useTopic('house');
+  const server = useTopic('server');
+  const st = useStudio();
+  const lights = useLights();
+  const look = subject.kind === 'item' ? subject.item : subject.look;
+  const sprite = useSprite(look.look ? { look: look.look } : { pattern: look.pattern });
+  const colors = sprite ? restColors(sprite, 8) : undefined;
+  const pattern = site.patterns?.find((p) => p.id === look.pattern);
+  const schema = [...(pattern?.settings ?? []), ...(site.common_settings ?? [])];
+  const perMeter = look.pitch ? 1 / look.pitch : null;
+  const isEdit = subject.kind === 'house' || Boolean(subject.item.edit);
+  // What waits to be put on: the try-on's looks, less one that is gone (tryEdit.ts); and what the foot shows: with
+  // a first change unanswered and nothing yet to put on, Discard alone (footOf, review 5, S1).
+  const waiting = changing(tryon?.looks).length > 0;
+  const foot = footOf(tryon?.looks, edits.pending);
+  const where = placeLine(look.place, { places: site.places });
+  const underneath = (() => {
+    const list = house?.looks ?? [];
+    const at = onHouse ? list.findIndex((l) => l.id === onHouse.id) : -1;
+    return at >= 0 ? (list[at + 1]?.name ?? null) : (list[0]?.name ?? null);
+  })();
+  // See-through's reading: the try-on's own, the engine's from its settings (TryOnLook.see_through, as the stack's
+  // row reads it, stack.ts seenThrough); a row chosen and not changed, the look on the house's (review 1, M3).
+  const own = subject.kind === 'item' ? subject.item.see_through : subject.look.see_through;
+  const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? (own?.gaps ?? null) : null, replaceBelowFull: 'over' });
+  const secs = sections(look.name, pattern?.settings ?? [], site.common_settings ?? [], new Set(['brightness']));
+  const rows = secs.flatMap((s) => s.rows);
+  const sub = st.sub;
+  const close = () => studio.open(null);
+  // A setting, the place or the time closed (Back, Escape, a choice, the address): the keyboard goes back to what
+  // opened it, its row in the list or its part of the sentence, never to the page (review 1, S3).
+  const panelRef = useRef<HTMLElement>(null);
+  const was = useRef(sub);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = sub;
+    if (!before || sub) return;
+    const p = panelRef.current;
+    const at = before.kind === 'setting' ? p?.querySelector(`[data-setting="${CSS.escape(before.key)}"]`) : p?.querySelector(`[data-part="${before.kind}"]`)?.closest('button');
+    const target = at?.matches('button, input, [tabindex]') ? at : at?.querySelector<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])');
+    const now = document.activeElement;
+    if (target instanceof HTMLElement && (!now || now === document.body || p?.contains(now))) target.focus();
+  }, [sub]);
+
+  // Put on: the warm button, or Try again; it waits for every change to settle.
+  let main: { words: string; busy: boolean };
+  if (put.kind === 'checking') main = { words: WORDS.checking, busy: true };
+  else if (put.kind === 'putting') main = { words: WORDS.puttingOn, busy: true };
+  else if (put.kind === 'notOn') main = { words: WORDS.tryAgain, busy: false };
+  else main = { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
+  // Put on's one rule (keys.ts, putOnReady), as its key and its cap read it: not ready and not busy, it is disabled and says why.
+  const ready = putOnReady(context);
+  const wait = !main.busy && !ready ? (lock ?? (edits.pending ? WORDS.waitForChange : null)) : null;
+  const press = () => {
+    if (!tryon) return;
+    if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
+    else putOn(tryon, false);
+  };
+  // The Enter cap: only where Enter presses this button (keys.ts), or with the keyboard on it.
+  const focusedHere = st.where === 'button' && document.activeElement?.closest('[data-put-on]') !== null;
+  const cap = ready && (enterHint(st.where, { ...context, holding: st.holding }) || focusedHere);
+  const dark = tryon?.dark ?? [];
+  const showDark = dark.length > 0 && (waiting || subject.kind !== 'house');
+  const cannot = conditionLine(unlit(look.place.spans, site.strips));
+
+  let body;
+  if (sub?.kind === 'place') {
+    const choices = placeRows(site, house?.looks ?? []).map((r) => ({ id: r.id, name: r.depth ? `   ${r.name}` : r.name, says: WORDS.lights(r.lights) }));
+    const now = look.place.targets?.length === 1 && !(look.place.except?.length) ? (look.place.targets[0]?.id ?? '') : '';
+    body = (
+      <Sub title={WORDS.chooseOn} onBack={close}>
+        <ChoiceList
+          label={WORDS.chooseOn}
+          rows={choices}
+          value={now}
+          changesLights
+          disabled={controlsWait}
+          onChange={(id) => {
+            edit.change({ place: { targets: [id], except: [] } }, 'place');
+            close();
+          }}
+        />
+      </Sub>
+    );
+  } else if (sub?.kind === 'time') {
+    body = (
+      <Sub title={WORDS.forHowLong} onBack={close}>
+        <ChoiceList
+          label={WORDS.forHowLong}
+          rows={TIMES.map((t) => ({ id: t.key, name: t.label }))}
+          value={timeKey(subject.kind === 'item' ? subject.item.lifetime : null) ?? ''}
+          changesLights
+          disabled={controlsWait}
+          onChange={(k) => {
+            const t = TIMES.find((x) => x.key === k);
+            edit.change({ lifetime: (t?.lifetime ?? {}) as { for?: string; until?: string } }, 'time');
+            close();
+          }}
+        />
+      </Sub>
+    );
+  } else if (sub?.kind === 'setting' && perMeter !== null) {
+    const row = rows.find((r) => r.key === sub.key);
+    body = row ? (
+      <Sub title={sub.band !== null ? 'Color' : row.label} onBack={() => (sub.band !== null ? studio.open({ ...sub, band: null }) : close())}>
+        <SettingEditor
+          row={row}
+          values={shown.values}
+          schema={schema}
+          perMeter={perMeter}
+          palettes={site.palettes ?? []}
+          travels={site.travels ?? []}
+          reading={reading}
+          band={sub.band}
+          set={set}
+          disabled={controlsWait}
+          onRecolor={(i) => studio.open({ kind: 'setting', key: row.key, band: i })}
+        />
+        {errorFor(lines.errors, row) && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {errorFor(lines.errors, row)}
+          </p>
+        )}
+      </Sub>
+    ) : null;
+  }
+
+  return (
+    <section ref={panelRef} className={styles.panel} aria-label={WORDS.settingsOf(look.name)} data-panel="settings" data-subject={subject.kind === 'item' ? (subject.item.edit ?? subject.item.item) : subject.look.id}>
+      {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
+          amber line's consequence and raise beside it, stay in view in a panel of any height. */}
+      <div className={styles.scroll}>
+        <div className={styles.sentence} data-sentence>
+          <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
+          <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
+            <LookRibbon of={look.look ? { look: look.look } : { pattern: look.pattern }} width={22} height={22} />
+            <span className={styles.lookWords}>{look.name}</span>
+          </span>
+          <span className={cx(text.b, styles.word)}>{WORDS.sOn}</span>
+          <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'place' })}>
+            <span data-part="place">{where}</span>
+          </Token>
+          {!isEdit && (
+            <>
+              <span className={cx(text.b, styles.word)}>{WORDS.sFor}</span>
+              <Token changesLights disabled={controlsWait} reasonElsewhere onPress={() => studio.open({ kind: 'time' })}>
+                <span data-part="time">{timeWords(subject.kind === 'item' ? subject.item.lifetime : null, clock)}</span>
+              </Token>
+            </>
+          )}
+          {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
+        </div>
+        {(lines.errors.place || lines.errors.time) && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {lines.errors.place ?? lines.errors.time}
+          </p>
+        )}
+
+        {/* What the raise sets and what else is on those dimmers: the long part of the amber line, first in the scroll
+            (review 1, M4); the consequence and the raise stay beside Put on, in the foot. */}
+        {showDark && (raiseList(dark).length > 0 || alsoLine(dark, tryon?.also)) && (
+          <div className={styles.darkMore} data-dark-more>
+            {raiseList(dark).length > 0 && (
+              <>
+                <p className={cx(text.m, styles.darkMoreHead)}>{WORDS.raiseSets}</p>
+                <ul className={cx(text.m, styles.darkList)}>
+                  {raiseList(dark).map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {alsoLine(dark, tryon?.also) && <p className={cx(text.m, styles.darkAlso)}>{alsoLine(dark, tryon?.also)}</p>}
+          </div>
+        )}
+        {body ?? (
+          <>
+            {cannot && <p className={cx(text.m, styles.line, styles.cannot)}>{cannot}</p>}
+            <div className={styles.group}>
+              <SettingValue server={Math.round(shown.brightness * 100)} send={(v: number, phase: Phase) => set({ brightness: v / 100 }, phase)} inert={controlsWait !== null}>
+                {(h) => <BrightnessStrip heading={WORDS.brightness} label={WORDS.brightnessOf(look.name)} value={h.value} colors={colors} changesLights disabled={controlsWait} setting={h} />}
+              </SettingValue>
+              {lines.errors.brightness && (
+                <p className={cx(text.m, styles.error)} role="alert">
+                  {lines.errors.brightness}
+                </p>
+              )}
+            </div>
+            {perMeter === null ? (
+              <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
+            ) : (
+              <div className={styles.settings}>
+              <SettingsColumn
+                sections={secs}
+                values={shown.values}
+                errors={lines.errors}
+                schema={schema}
+                perMeter={perMeter}
+                palettes={site.palettes ?? []}
+                travels={site.travels ?? []}
+                reading={reading}
+                underneath={underneath}
+                changesLights
+                disabled={controlsWait}
+                onSet={set}
+                onOpen={(row) => studio.open({ kind: 'setting', key: row.key, band: null })}
+              />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className={styles.foot}>
+        {foot.triedFirst ? (
+          <p className={cx(text.m, styles.line)}>{WORDS.triedFirst}</p>
+        ) : !foot.putOn ? (
+          <div className={styles.buttons}>
+            <span className={styles.discard}>
+              <Button tone="quiet" size="md" reasonElsewhere onPress={discardTryOn}>
+                {WORDS.discard}
+              </Button>
+            </span>
+          </div>
+        ) : (
+          <>
+            {put.kind === 'checking' && (
+              <Notice tone="bad" live>
+                <strong>{WORDS.couldNotConfirm(put.name)}</strong> {WORDS.checkingKept}
+              </Notice>
+            )}
+            {put.kind === 'notOn' && (
+              <Notice tone="bad" live>
+                <strong>{WORDS.didNotGoOn(put.name)}</strong> {WORDS.tryAgainWhy}
+              </Notice>
+            )}
+            {put.kind === 'refused' && (
+              <Notice tone="bad" live>
+                {refusedText(put, tryon)}
+              </Notice>
+            )}
+            {put.kind === 'restarted' && (
+              <Notice tone="bad" live>
+                {WORDS.restartedPending}
+              </Notice>
+            )}
+            {/* The amber line, from P3a: why it won't show and the one-press raise, beside Put on whatever the settings
+                scroll to (review 1, M4); what the raise sets in full is first in the scroll (data-dark-more). */}
+            {showDark && (
+              <div className={styles.dark} data-dark>
+                <p className={cx(text.m, styles.darkWords)}>
+                  <Icon name="dimmer" size={18} className={styles.darkIcon} />
+                  <span>{darkLine(dark)}</span>
+                </p>
+                <Button
+                  tone="warn"
+                  size="sm"
+                  block
+                  busy={edits.busy('raise')}
+                  error={edits.error('raise')}
+                  changesLights
+                  disabled={edits.busy('raise') ? null : lock}
+                  {...(raiseList(dark).length > 0 ? { label: `${raiseWords(dark)}: ${raiseList(dark).join(', ')}` } : {})}
+                  onPress={() => raise(dark)}
+                >
+                  {raiseWords(dark)}
+                </Button>
+              </div>
+            )}
+            {notDone && (
+              <p className={cx(text.m, styles.line)} role="status" data-not-done>
+                {WORDS.notPutOn}
+              </p>
+            )}
+            <div className={styles.buttons}>
+              <span className={styles.discard}>
+                <Button tone="quiet" size="md" disabled={main.busy ? WORDS.waitForIt : null} reasonElsewhere onPress={discardTryOn}>
+                  {WORDS.discard}
+                </Button>
+              </span>
+              <span className={styles.main} data-put-on>
+                <Button tone="primary" size="md" icon={main.busy ? undefined : 'arrowup'} busy={main.busy} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
+                  <span className={styles.putWords}>
+                    {main.words}
+                    {cap && (
+                      <kbd className={cx(text.m, styles.cap)} data-cap="enter">
+                        {WORDS.enter}
+                      </kbd>
+                    )}
+                  </span>
+                </Button>
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

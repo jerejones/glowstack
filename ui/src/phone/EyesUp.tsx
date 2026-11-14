@@ -39,7 +39,7 @@ import { eyesAdapter, problemLine, mainRate, rateLine, rateValue, rateWords, ste
 import { Gone } from './settings/Frame.tsx';
 import { useLookScreen, type LookScreen } from './settings/useLookScreen.ts';
 import { thumbFor } from './Tonight.tsx';
-import { UndoButton } from './UndoButton.tsx';
+import { UndoButton } from '../app/UndoButton.tsx';
 import styles from './EyesUp.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';

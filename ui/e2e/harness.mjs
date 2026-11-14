@@ -286,25 +286,6 @@ export async function prefixed(server, prefix = '/prefix') {
   return { ...server, px, stop: async () => { await px.close(); await server.stop(); } };
 }
 
-/**
- * stopClock stops the page's time where it is now (Playwright's clock,
- * installed before the page loaded): from then on it moves only with
- * clock.runFor and friends. pauseAt needs a moment still to come, and the
- * page's time moves on while the request travels, so it aims a little
- * ahead, and further if it missed.
- */
-export async function stopClock(page) {
-  for (let ahead = 50; ; ahead *= 2) {
-    const now = await page.evaluate(() => Date.now());
-    try {
-      await page.clock.pauseAt(now + ahead);
-      return;
-    } catch (e) {
-      if (!/to the past/.test(String(e)) || ahead > 5000) throw e;
-    }
-  }
-}
-
 let builtCtl;
 /** glowctlBin is $GLOWCTL_BIN, else one built into the system's temporary directory and removed on exit. */
 export function glowctlBin() {
@@ -580,5 +561,158 @@ export async function socketSwitch(ctx) {
       }
     },
     up: () => { isUp = true; },
+  };
+}
+
+/**
+ * livePage (evaluated in the page): the gate open and, where the page has one, a stamp a command could carry
+ * (what a press needs), as the page's clock stands.
+ */
+export const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && (typeof window.glowstack?.stamp !== 'function' || window.glowstack.stamp() !== null);
+
+/** Per page: whether paused has its clock stopped, and the release barriers waiting for it to run again. */
+const pauses = new WeakMap();
+
+/**
+ * paused runs fn with the page's clock stopped (Playwright's, installed on the context before the page loads,
+ * running as real time does otherwise), then lets it run again (in finally): no timer of the page fires and no
+ * time passes as the page sees it inside fn, however long this process is held up (review 9 of WP5, finding 6).
+ * It is the one place a test stops a page's clock (ui/tools/holds.test.ts).
+ *
+ * pauseAt needs a time ahead of the page's: it stops the clock, moves every timer already overdue to that time
+ * and services each once (it does not replay missed intervals as runFor does), then pauses there, so the page's
+ * time first moves on by up to 1 s. If this process is held up for more than that between reading the time and
+ * pausing, pauseAt refuses the past time with the clock already stopped, and the time read again is current.
+ *
+ * With live, fn starts only on a page that can act (livePage): a page's socket runs through this process
+ * (socketSwitch, the prefix proxy), so while the process is held up and the clock runs no pong arrives (after
+ * 3000 ms without evidence the gate shuts, after 1500 ms of Checking the link is Lost); a page found not able to
+ * act is let run until it is, then stopped again. A staged answer inside fn therefore comes before the command's
+ * 5 s confirm timer, which does not run (review 10, finding 2). Inside fn, page.clock.runFor(ms) advances the
+ * page's time by exactly ms.
+ *
+ * An answer released inside fn (holdAnswer, commandAnswer) is given to the page there; its barrier (a fresh
+ * pong, once the clock runs) is waited for here, after the clock runs again, before paused returns.
+ */
+export async function paused(page, fn, { live = false } = {}) {
+  for (;;) {
+    for (;;) {
+      const now = await page.evaluate(() => Date.now());
+      try {
+        await page.clock.pauseAt(now + 1000);
+        break;
+      } catch (err) {
+        if (!/to the past/.test(String(err))) throw err;
+      }
+    }
+    if (!live || (await page.evaluate(livePage))) break;
+    await page.clock.resume();
+    await page.waitForFunction(livePage);
+  }
+  const state = { barriers: [] };
+  pauses.set(page, state);
+  let ok = false;
+  try {
+    const out = await fn();
+    ok = true;
+    return out;
+  } finally {
+    pauses.delete(page);
+    await page.clock.resume();
+    // Only on the way out of a fn that finished: a failure is reported as it is, not as a barrier's timeout.
+    if (ok) for (const b of state.barriers) await b();
+  }
+}
+
+/**
+ * freshPong waits until the page has taken a pong to a ping it sent after its own clock read at (performance.now(),
+ * the clock the socket measures with): its stamp's ping (now - ago) came later. While the page's clock is stopped
+ * no such ping can be sent, so this waits for the clock to run again (review 5 of WP8, M3). A press after it
+ * carries evidence of the link from after the hold, never one counted before a long pause (which reads as pressed
+ * while the link was failing: stale).
+ */
+function freshPong(page, at) {
+  return page.waitForFunction((t) => {
+    const s = typeof window.glowstack?.stamp === 'function' ? window.glowstack.stamp() : null;
+    return s !== null && performance.now() - s.ago > t + 1; // ago is rounded to the ms
+  }, at, { polling: 50 });
+}
+
+/**
+ * holdAnswer holds the answers to this page's requests matching pattern
+ * (decision 28, item 5; review 4 of WP8, M2): each request goes on at once
+ * (route.fetch), so whatever answers it (the server, an asset) has it as
+ * the page sent it, and its answer reaches the page only on release(). A
+ * held request is never sent late: a command's freshness stamp is checked
+ * by the server when the page pressed it, not when a test let it go. times
+ * is how many requests it takes (1), 0 for every one until stop().
+ * Resolves to { arrived, release, stop }: arrived resolves as the first is
+ * fetched; release() answers every one held and resolves once they are
+ * answered and the page has taken a fresh pong once its clock runs (freshPong:
+ * review 5 of WP8, M3), so a press after it is as fresh as any. Inside paused
+ * it resolves once they are answered, and paused waits for the pong after it
+ * lets the clock run.
+ */
+export async function holdAnswer(page, pattern, { times = 1 } = {}) {
+  return intercept(page, pattern, { hold: true }, times);
+}
+
+/**
+ * commandAnswer is the one way a test holds or fakes a command's answer
+ * (ui/tools/holds.test.ts holds every test file to it). name is a command
+ * ("tryon.change"); form is one of:
+ *   { hold: true }                  the server does it at once; its answer reaches the page on release()
+ *   { refuse: { code, text, fix? }, hold? }
+ *                                   the server never sees it; the page is answered 409 with that, at once
+ *                                   or (hold) on release()
+ *   { lost: true }                  the server does it; the page's request fails: an answer that never arrives
+ *   { unsent: true }                the request fails before the server sees it
+ * Resolves to { arrived, release, stop }, as holdAnswer's.
+ */
+export async function commandAnswer(page, name, form, { times = 1 } = {}) {
+  return intercept(page, new RegExp(`/api/ui/v1/do/${name.replace(/\./g, '\\.')}$`), form, times);
+}
+
+async function intercept(page, pattern, form, times) {
+  let first;
+  const arrived = new Promise((ok) => (first = ok));
+  const held = [];
+  let releasing = null;
+  const handler = async (route) => {
+    if (form.unsent) {
+      first();
+      await route.abort('failed');
+      return;
+    }
+    if (form.refuse && !form.hold) {
+      first();
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: form.refuse }) });
+      return;
+    }
+    // Fetched at once (a refusal is the server's never-seen request: nothing fetched).
+    const response = form.refuse ? null : await route.fetch();
+    first();
+    if (form.lost) {
+      await route.abort('failed');
+      return;
+    }
+    const answer = () =>
+      response ? route.fulfill({ response }) : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: form.refuse }) });
+    if (releasing) await answer();
+    else held.push(answer);
+  };
+  await page.route(pattern, handler, times ? { times } : undefined);
+  return {
+    arrived,
+    async release() {
+      const at = await page.evaluate(() => performance.now());
+      releasing = true;
+      for (const a of held.splice(0)) await a();
+      const barrier = () => freshPong(page, at);
+      const p = pauses.get(page);
+      if (p) p.barriers.push(barrier);
+      else await barrier();
+    },
+    stop: () => page.unroute(pattern, handler),
   };
 }

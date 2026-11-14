@@ -13,12 +13,14 @@
 // stays under the prefix. The rules behind each step are unit and Go tests'
 // (putting.test.ts, router, shell.test.ts, pageEvents.test.ts,
 // internal/uiapi); this holds that the page wires them, once.
+import { atRest } from './sweep/inspect.mjs';
 import { after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { ROOT, VIEWPORTS, chrome, glowctlBin, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
+import { livePage, paused, ROOT, VIEWPORTS, busy, chrome, commandAnswer, glowctlBin, holdAnswer, ownServers, planAborted, planBlobs, playwright, prefixed, socketSwitch, startGlowstack, touchActions, watch, goto, leave } from './harness.mjs';
+import { chooseShell, DESKTOP_MIN } from '../src/app/shell.ts';
 
 /**
  * topics opens one socket to a server as a screen of its own and keeps the newest copy of every topic:
@@ -63,7 +65,13 @@ describe('the try-on', { concurrency: 16 }, () => {
   // WP4's case: the small site with its fakes, no proxy.
   const w4 = ownServers(() => startGlowstack(SMALL, { fakes: true }));
   const y2 = ownServers(() => startGlowstack());
-  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { return y2.gs[key]; } } });
+  // The studio's (WP8): the large site with its twelve standard looks on, no output (nothing here reaches the fakes; C1 holds that chain).
+  const d1 = ownServers(async () => {
+    const g = await startGlowstack();
+    busy(g.url);
+    return g;
+  });
+  const gs = new Proxy({}, { get: (_, key) => { try { return c1.gs[key]; } catch { try { return y2.gs[key]; } catch { return d1.gs[key]; } } } });
   let browser, site, small;
   const ctl = (...args) => execFileSync(glowctlBin(), ['--server', gs.url, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
   const layers = async () => (await (await fetch(gs.url + '/api/v1/layers')).json()).layers;
@@ -109,43 +117,7 @@ describe('the try-on', { concurrency: 16 }, () => {
   }
   const live = (page) => page.waitForFunction(() => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true', null, { timeout: 20_000 });
 
-  /** livePage: the gate open and a stamp a command could carry, as the page's clock stands. */
-  const livePage = () => document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack?.stamp?.() !== null;
-
-  /**
-   * paused runs fn with the page's clock stopped (Playwright's, installed on C1's phone before it loads, running
-   * as real time does otherwise), then lets it run again (in finally): no timer of the page fires inside fn,
-   * however long this process is held up. pauseAt needs a time ahead of the page's: it stops the clock, moves
-   * every timer already overdue to that time and services each once (it does not replay missed intervals),
-   * then pauses there, so the page's time first moves on by up to 1 s; a time that has gone past meanwhile is
-   * refused with the clock already stopped, and read again. With live, fn starts only on a page that can act:
-   * this phone's socket runs through the prefix proxy in this process, so while the process is held up and the
-   * clock runs, no pong arrives (after 3000 ms without evidence the gate shuts, after 1500 ms of Checking the
-   * link is Lost); a page not able to act is let run until it is, then stopped again. A staged answer inside fn
-   * (a refusal, an abort, a held reply) therefore comes before the command's 5 s confirm timer, which does not
-   * run (review 10, finding 2).
-   */
-  async function paused(page, fn, { live = false } = {}) {
-    for (;;) {
-      for (;;) {
-        const now = await page.evaluate(() => Date.now());
-        try {
-          await page.clock.pauseAt(now + 1000);
-          break;
-        } catch (err) {
-          if (!/to the past/.test(String(err))) throw err;
-        }
-      }
-      if (!live || (await page.evaluate(livePage))) break;
-      await page.clock.resume();
-      await page.waitForFunction(livePage);
-    }
-    try {
-      return await fn();
-    } finally {
-      await page.clock.resume();
-    }
-  }
+  // paused and livePage: harness.mjs (the one place a test stops a page's clock).
   /** notices is what the screen's own notices say (role alert, outside the sentence's parts). */
   const notices = (page) => page.evaluate(() => [...document.querySelectorAll('[role="alert"]')].filter((e) => !e.closest('[data-sentence]')).map((e) => e.textContent.trim()).join(' | '));
 
@@ -289,8 +261,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await sends(page, () => page.getByRole('button', { name: /^Shed eave/ }).click({ timeout: 2_000 }), 'the place was sent');
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
       // the time, refused once: the refusal is shown and the sentence is the server's; then taken
-      const refuse = (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } }) });
-      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      const refuse = { refuse: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } };
+      await commandAnswer(page, 'tryon.change', refuse);
       const time = () => page.getByRole('button', { name: /until I take it off/ });
       await reach(page, () => time().click({ timeout: 2_000 }), /\/try\/time$/);
       await paused(page, async () => {
@@ -312,7 +284,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const alert = page.locator('[data-sentence] [role="alert"]').filter({ hasText: 'came too late' });
       assert.equal(await alert.count(), 0, 'no refusal shown before the brightness is changed');
       const brightWas = (await held(page)).bright;
-      await page.route(/\/do\/tryon\.change$/, refuse, { times: 1 });
+      await commandAnswer(page, 'tryon.change', refuse);
       await paused(page, async () => {
         await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent, to be refused');
         await alert.waitFor();
@@ -321,13 +293,13 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal((await held(page)).bright, brightWas, 'the refused brightness changed nothing');
       // Then a step down taken, its answer held a moment: while it is unanswered, Put on waits (the deleted
       // sentence case: putOnHeld's rule is putting.test.ts's, this is TryOn handing it the edits).
-      let answerChange;
-      const changeAnswered = new Promise((ok) => (answerChange = ok));
-      await page.route(/\/do\/tryon\.change$/, async (r) => { await changeAnswered; await r.continue(); }, { times: 1 });
+      // (Its answer held, not the request: the server has it as pressed; harness.mjs, commandAnswer.)
+      const change = await commandAnswer(page, 'tryon.change', { hold: true });
       const putOnWaits = await paused(page, async () => {
         await sends(page, async () => { await slider.focus(); await page.keyboard.press('ArrowLeft'); }, 'the brightness was sent');
+        await change.arrived;
         const waits = await page.getByRole('button', { name: 'Put on the house', exact: true }).isDisabled();
-        answerChange();
+        await change.release();
         return waits;
       }, { live: true });
       assert.equal(putOnWaits, true, 'Put on waits while a change to the sentence is unanswered');
@@ -345,7 +317,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Put on refused once (the deleted sentence case): the server's words are shown, the page stays on the
       // try-on, and every part can be changed again (refusedText and the settle are putting.test.ts's; this is
       // TryOn drawing Put on's refusal). Then the real Put on below.
-      await page.route(/\/do\/tryon\.put_on$/, refuse, { times: 1 });
+      await commandAnswer(page, 'tryon.put_on', refuse);
       // Settled once Put on is no longer putting (the press commits "Putting on…" before it returns, and the answer
       // ends it), or once the page has left the try-on: either ends the wait, so a wrong turn is named below.
       const afterRefusal = await paused(page, async () => {
@@ -360,7 +332,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       // clock stopped it is Checking and says it could not confirm; let run, a ping answered after the press finds
       // the try-on still here, and it says it did not go on, with Try again (TryOn's checking and notOn notices;
       // which comes when is putting.test.ts's). The real Put on below is that Try again.
-      await page.route(/\/do\/tryon\.put_on$/, (r) => r.abort('failed'), { times: 1 });
+      await commandAnswer(page, 'tryon.put_on', { unsent: true });
       const checking = await paused(page, async () => {
         await page.getByRole('button', { name: 'Put on the house', exact: true }).click();
         await page.waitForFunction(() => !/\/try$/.test(location.pathname) || [...document.querySelectorAll('button')].some((b) => /^Checking/.test(b.textContent.trim())));
@@ -373,21 +345,27 @@ describe('the try-on', { concurrency: 16 }, () => {
       // From the press until its answer, every part's control is off (the deleted sentence cases, for each
       // part: each control is wired to the lock, lockedFor's rule is putting.test.ts's). The answer is held
       // until the four are read, then let go.
-      let answer;
-      const answered = new Promise((ok) => (answer = ok));
-      await page.route(/\/do\/tryon\.put_on$/, async (r) => { await answered; await r.continue(); }, { times: 1 });
+      // The press is answered by a refusal held until the read is done: one the server never sees, so the try-on is
+      // still the page's while it waits (a Put on the server has done sends its state ahead of a held answer, and
+      // the read would be of that). The real Put on is the next press. (harness.mjs, commandAnswer.)
+      const putting = await commandAnswer(page, 'tryon.put_on', { hold: true, refuse: { code: 'busy', text: 'Held for the read, then refused.' } });
       const frozen = await paused(page, async () => {
         await page.getByRole('button', { name: 'Try again', exact: true }).click();
         await page.getByRole('button', { name: /^Putting on/ }).waitFor();
+        await putting.arrived;
         const read = await page.evaluate(() => ['look', 'place', 'time', 'bright'].map((p) => {
           const at = document.querySelector(`[data-part="${p}"]`);
           const c = at?.closest('button') ?? at?.querySelector('input');
           return [p, !!c && (c.disabled || c.getAttribute('aria-disabled') === 'true')];
         }));
-        answer();
+        await putting.release();
+        await page.getByText('Held for the read, then refused.').waitFor();
         return read;
       }, { live: true });
       assert.deepEqual(frozen, [['look', true], ['place', true], ['time', true], ['bright', true]], 'every part is off from the press of Put on until its answer');
+      // The real Put on: pressed after the release's fresh pong (waited for as paused returned, harness.mjs; review
+      // 5, M3), so its stamp is from after the hold.
+      await page.getByRole('button', { name: /^(Put on the house|Try again)$/ }).first().click();
       await page.waitForURL(base, { timeout: 15_000 });
       await until(async () => warm(await ridge()), 'the eave turns warm white on the fake');
       assert.deepEqual(await applied(stackBefore), atPress, 'what went on is the sentence shown at the press');
@@ -412,11 +390,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         const id = await undo.getAttribute('aria-describedby');
         return id ? page.locator(`[id="${id}"]`).innerText() : '';
       };
-      await page.route(/\/do\/undo$/, (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'changed', text: 'That changed.' } }) }), { times: 1 });
+      await commandAnswer(page, 'undo', { refuse: { code: 'changed', text: 'That changed.' } });
       // Each from the press to its line with the page's clock stopped: the staged answer comes before the
       // command's 5 s confirm timer however long this process takes to give it (review 10, finding 2).
       const changedLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
-      await page.route(/\/do\/undo$/, (r) => r.abort('failed'), { times: 1 });
+      await commandAnswer(page, 'undo', { unsent: true });
       const lostLine = await paused(page, async () => { await undo.click(); return undoLine(); }, { live: true });
       assert.equal(changedLine, 'That changed.', 'Undo refused as changed: its line');
       assert.equal(lostLine, "We couldn't confirm the undo. Check what is on before you undo again.", 'Undo unanswered: its line');
@@ -431,6 +409,17 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.ok(drawn.size > 0, `${who}: the page drew its plan from a blob, whose abort alone is allowed`);
         assert.deepEqual(w.errors.filter((e) => !/http 409: .*\/do\/(tryon\.change|tryon\.put_on|undo)$|status of 409 \(Conflict\)|^failed: \S+\/do\/(tryon\.put_on|undo) net::ERR_FAILED$|^console: Failed to load resource: net::ERR_FAILED$/.test(e) && !planAborted(e, drawn)), [], `${who}: no error but the refusal`);
       }
+      // A phone turned sideways keeps the phone shell (decision 6; chooseShell is shell.test.ts's): the
+      // browser's own answers (a finger, the screen's shorter side, a window now 932 px wide) and the shell
+      // the page then draws.
+      await other.page.setViewportSize({ width: 932, height: 430 });
+      await other.page.waitForFunction((min) => matchMedia(`(min-width: ${min}px)`).matches, DESKTOP_MIN);
+      const sideways = await other.page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok({
+        touch: matchMedia('(pointer: coarse)').matches, shortSide: Math.min(screen.width, screen.height), shell: document.documentElement.dataset.shell,
+      }))));
+      // (Playwright turns a mobile screen with its window: the shorter side is now 430.)
+      assert.deepEqual({ ...sideways, phoneSized: sideways.shortSide < 600 }, { touch: true, shortSide: 430, shell: 'phone', phoneSized: true }, 'a phone on its side');
+      assert.equal(chooseShell(932, null, { touch: sideways.touch, shortSide: sideways.shortSide }), 'phone', 'the rule, on what the browser says');
     } finally {
       await ctx.close();
       await other.ctx.close();
@@ -472,6 +461,30 @@ describe('the try-on', { concurrency: 16 }, () => {
             assert.match(await raise.innerText(), /^Raise Shed to \d+%$/, 'the raise names the shed and its level');
             assert.equal(await page.getByRole('button', { name: /^Raise Shed to \d+%$/ }).count(), 1, 'the raise, by its accessible name');
             assert.equal(await page.getByText(/also lights/i).count(), 0, 'nothing on the page says what will light');
+            // The studio's settings panel draws the same line and raise from the same words (studio/Panel.tsx; WP8):
+            // a desk, from the same link.
+            const desk = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+            try {
+              const d = await desk.newPage();
+              await goto(d, `${gs.url}/v2/try?look=${DARK_LOOK}&on=${encodeURIComponent(c.on)}`, { waitUntil: 'load' });
+              const deskRaise = d.locator('[data-panel="settings"] [data-dark] button');
+              await deskRaise.waitFor();
+              assert.match(await d.locator('[data-panel="settings"] [data-dark] p').innerText(), /^Shed is at 0% now, so this won't show\./, 'the studio\'s amber line');
+              assert.match(await deskRaise.innerText(), /^Raise Shed to \d+%$/, 'the studio\'s raise names the shed and its level');
+              assert.equal(await d.getByText(/also lights/i).count(), 0, 'nothing in the studio says what will light');
+              // Review 1, M4: the consequence and the raise stay beside Put on, in view, with the settings scrolled to
+              // their end at 1024 x 768 (the foot never scrolls; Panel.tsx).
+              await d.locator('[data-panel="settings"] [data-setting]').last().scrollIntoViewIfNeeded();
+              const seen = await d.evaluate(() => {
+                const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
+                const inView = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= panel.top && r.bottom <= panel.bottom && r.bottom <= innerHeight; };
+                const scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
+              });
+              assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
+            } finally {
+              await desk.close();
+            }
           }
           for (const width of [320, 390, 430]) {
             for (const text of [1, 1.3]) {
@@ -805,6 +818,425 @@ describe('the try-on', { concurrency: 16 }, () => {
     }
   });
 
+  // The studio at a desk (WP8: D1a, D1b, D2), on the large site with its twelve looks, one page. The rules are
+  // unit tests' (studio/stack.test.ts for the stack's columns, rows, cells and result; keys.test.ts for the key
+  // table and where the keyboard is; editQueue.test.ts for edits tried on first; lit.test.ts; shell.test.ts);
+  // the server's are Go's (TestATryOnSaysItsValues, TestPutOnInOrderAndOneUndo). This holds that the studio
+  // lays itself out to the window and wires them: what only a browser works out (sizes, focus, a drag's drop on
+  // the canvas) and each rule's one rendered read.
+  // Review 2, R1: the one ready signal (app/ready.ts), which the sweep and the shots wait on, waits for the fonts and
+  // for every lazy part on the way to the route's own screen, whatever its fallback draws: a phone's /dimmers with
+  // its fonts and its sheet's chunk held is not ready (though Tonight under it is drawn, live), until both come.
+  d1.test('ready waits for the fonts and for a sheet whose chunk has not come', { skip }, async () => {
+    const ctx = await browser.newContext(VIEWPORTS[0]);
+    try {
+      const page = await ctx.newPage();
+      // Their answers held (fetched at once, given to the page on release: harness.mjs, holdAnswer).
+      const fonts = await holdAnswer(page, /\/assets\/[^/]*\.woff2$/, { times: 0 });
+      const sheet = await holdAnswer(page, /\/assets\/Sheet-[^/]*\.js$/, { times: 0 });
+      await goto(page, `${gs.url}/v2/dimmers`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.glowstack && document.fonts.status === 'loading');
+      assert.equal(await page.evaluate(atRest), false, 'fonts loading: not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /fonts/);
+      await fonts.release();
+      // Tonight under the sheet drawn and live, the sheet's chunk still held.
+      await page.waitForFunction(() => document.fonts.status === 'loaded' && document.querySelector('[data-gate]')?.getAttribute('data-live') === 'true' && window.glowstack.house()?.state === 'drawn');
+      assert.equal(await page.locator('dialog').count(), 0, 'no sheet yet');
+      assert.equal(await page.evaluate(atRest), false, 'the sheet not come: not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /still loading/);
+      await sheet.release();
+      await page.waitForFunction(atRest, null, { polling: 50 });
+      assert.equal(await page.locator('dialog[open]').count(), 1, 'at rest: the sheet is there, open');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  d1.test('the studio at a desk: laid out to the window at 1440 and 1024 px; click a look, Enter, Ctrl Z; an edit in its row; Space held; a field keeps its keys; a look dropped on the house', { skip }, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      await ctx.clock.install(); // this desk's clock, so the held edit's reads can stop it (paused)
+      const page = await ctx.newPage();
+      const sent = [];
+      page.on('request', (r) => { const m = /\/api\/ui\/v1\/do\/([^?]+)$/.exec(r.url()); if (m) sent.push(m[1]); });
+      const seen = watch(page);
+      // Review 1, S5: with the studio's chunk held, the page is its loading shape, and the sweep's and the shots'
+      // wait (atRest, on the app's own signal, app/ready.ts) does not take it for settled; let go, it does.
+      const chunk = await holdAnswer(page, /\/assets\/DesktopShell-[^/]*\.js$/); // its answer held (harness.mjs)
+      await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator('[data-shape="studio"]').waitFor();
+      assert.equal(await page.evaluate(atRest), false, 'the loading shape is not at rest');
+      assert.match(await page.evaluate(() => window.glowstack.notReady()), /loading shape/);
+      await chunk.release();
+      await page.waitForFunction(atRest, null, { polling: 50 });
+      assert.equal(await page.locator('[data-shape]').count(), 0, 'at rest: no shape on screen');
+      await chunk.stop();
+      await live(page);
+      await page.waitForSelector('[data-stack] [data-row-name]');
+      const mine = () => page.evaluate(() => window.glowstack.mine());
+      const waiting = async () => ((await mine())?.tryon?.looks?.length ?? 0) > 0;
+      const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+
+      // Laid out to the window, at each width: a row per look and every column (the model's, drawn), the house
+      // at least 240 px, nothing past the window, the result row in view, the Looks list ending above its footer.
+      const columns = site.zones.reduce((n, z) => n + (z.columns?.length ?? 0), 0) + site.columns.filter((c) => !site.zones.some((z) => z.columns.some((x) => x.place === c.place))).length;
+      for (const [w, h] of [[1440, 900], [1024, 768]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        const g = await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => {
+          const box = (s) => { const e = document.querySelector(s); const r = e?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, height: r.height } : null; };
+          ok({
+            rows: document.querySelectorAll('[data-stack] [data-row-name]').length,
+            cols: document.querySelectorAll('[data-stack] [data-col]').length,
+            house: box('[data-house]'), result: box('[data-stack] [data-result]'),
+            list: box('[data-panel="looks"] ul'), foot: (() => { const f = document.querySelector('[data-panel="looks"]')?.lastElementChild?.getBoundingClientRect(); return f ? { top: f.top } : null; })(),
+            scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1,
+          });
+        })));
+        const at = `${w}×${h}`;
+        assert.equal(g.rows, (await layers()).length, `${at}: a row for each look`);
+        assert.equal(g.cols, columns, `${at}: every column`);
+        assert.ok(g.house.height >= 240, `${at}: the house is ${g.house.height} px tall`);
+        assert.equal(g.scrolls, false, `${at}: the page does not scroll`);
+        assert.ok(g.result.bottom <= h, `${at}: the result row is in view`);
+        assert.ok(g.list.bottom <= g.foot.top + 1, `${at}: the Looks list ends above its footer`);
+      }
+      // Review 1, S2: "Skip to the screen" puts the keyboard on the studio's heading, which shows while it has it.
+      await page.locator('body').evaluate((e) => { e.tabIndex = -1; e.focus(); e.removeAttribute('tabindex'); });
+      await page.keyboard.press('Tab');
+      await page.getByRole('link', { name: 'Skip to the screen' }).waitFor();
+      await page.keyboard.press('Enter');
+      const h = await page.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return { tag: e.tagName, text: e.textContent, x: r.x, y: r.y, w: r.width, h: r.height }; });
+      assert.equal(h.tag, 'H1', 'the heading has the keyboard');
+      assert.ok(h.w > 40 && h.h > 16 && h.x >= 0 && h.y >= 0 && h.x + h.w <= 1440 && h.y + h.h <= 900, `the heading is shown where the keyboard is: ${JSON.stringify(h)}`);
+      await blur();
+      assert.ok(await page.locator('h1').evaluate((e) => e.getBoundingClientRect().width <= 1), 'and is not drawn otherwise');
+
+      // Review 1, S1: at 900 and 1024 px a cut place name is a stop of the keyboard, read whole by assistive
+      // technology and shown whole above it on focus; names stand at least 8 px apart.
+      for (const w of [900, 1024]) {
+        await page.setViewportSize({ width: w, height: 768 });
+        await page.waitForFunction((width) => document.documentElement.clientWidth === width, w);
+        const gaps = await page.evaluate(() => {
+          const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); const q = [...r.getClientRects()]; return [Math.min(...q.map((x) => x.left)), Math.max(...q.map((x) => x.right))]; };
+          const ws = [...document.querySelectorAll('[data-stack] [data-col] > span')].map((e) => ink(e.querySelector('[aria-hidden]') ?? e));
+          return ws.slice(1).map((b, i) => b[0] - ws[i][1]);
+        });
+        assert.ok(Math.min(...gaps) >= 8, `${w} px: names ${Math.min(...gaps)} px apart`);
+        await page.locator('[data-stack] header').evaluate((e) => { e.tabIndex = -1; e.focus(); e.removeAttribute('tabindex'); });
+        for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-cut'))); i++) await page.keyboard.press('Tab');
+        const whole = await page.evaluate(() => document.activeElement?.getAttribute('data-cut'));
+        assert.ok(whole, `${w} px: a cut name took the keyboard`);
+        const cutName = page.locator(`[data-stack] [data-cut="${whole}"]`);
+        assert.ok(/…$/.test(await cutName.locator('[aria-hidden]').innerText()), 'drawn cut');
+        assert.equal(await page.getByRole('tooltip').innerText(), whole, `${w} px: the whole name above it, on focus`);
+        assert.ok(await page.getByRole('tooltip').isVisible());
+        assert.equal(await cutName.evaluate((e) => e.textContent.replace(e.querySelector('[aria-hidden]').textContent, '')), whole, 'its words for assistive technology are the whole name');
+        assert.equal(await cutName.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
+        await page.keyboard.press('Shift+Tab');
+        await page.getByRole('tooltip').waitFor({ state: 'detached' });
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+
+      // "N more" moves the columns one zone along (nextZoneStart is stack.test.ts's).
+      const scrolled = () => page.locator('[data-stack-scroller]').evaluate((e) => e.scrollLeft);
+      await page.getByRole('button', { name: /more places? to the right/ }).click();
+      await page.waitForFunction(() => document.querySelector('[data-stack-scroller]').scrollLeft > 0);
+      assert.ok((await scrolled()) > 0);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForFunction(() => document.documentElement.clientWidth === 1440);
+
+      // E1 and E10: click a look; the keyboard goes to Put on (Studio.tsx, WP8.5), so the hold chip has no Space
+      // cap and Put on shows Enter (keys.ts's holdHint and enterHint); the stack shows the try-on and "After you
+      // put it on"; nothing on the house changed. Enter puts it on, on top; Ctrl Z takes it back.
+      const before = (await layers()).map((l) => l.id);
+      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
+      assert.equal(await page.locator('[data-hold] [data-cap="space"]').count(), 0, 'no Space cap while the keyboard is on Put on');
+      assert.equal(await page.locator('[data-put-on] [data-cap="enter"]').count(), 1, 'Put on shows Enter');
+      assert.ok(await page.locator('[data-stack]').getByText('Trying on · this screen only').isVisible(), 'the try-on under its own heading');
+      assert.ok(await page.locator('[data-stack]').getByText('After you put it on').isVisible(), 'the result row renamed');
+      assert.deepEqual((await layers()).map((l) => l.id), before, 'a try-on changes nothing on the house');
+      await page.keyboard.press('Enter');
+      await until(async () => (await layers()).length === before.length + 1, 'Enter put it on');
+      assert.equal((await layers())[0].preset, 'quiet-blue', 'on top');
+      await page.waitForFunction(() => !document.querySelector('[data-panel="settings"]'));
+      await blur();
+      await page.waitForFunction(() => window.glowstack.mine()?.undo);
+      await page.keyboard.press('Control+z');
+      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'Ctrl Z took it back');
+
+      // Space held on the house shows what is on now; release, or focus moving, ends it (keys.ts, rule 4).
+      await page.locator('[data-look="quiet-blue"] button').click();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-put-on]') !== null);
+      const shows = () => page.locator('[data-house]').first().getAttribute('data-show');
+      assert.equal(await shows(), 'mine', 'the try-on');
+      await page.locator('[data-house] canvas').focus();
+      assert.equal(await page.locator('[data-hold] [data-cap="space"]').count(), 1, 'the Space cap, with the keyboard on the house');
+      await page.keyboard.down(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'house');
+      await page.keyboard.up(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'mine');
+      await page.keyboard.down(' ');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'house');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => document.querySelector('[data-house]').getAttribute('data-show') === 'mine');
+      await page.keyboard.up(' ');
+
+      // Review 1, M1: Enter while a change to the try-on is unanswered does nothing, now or when the answer comes
+      // (keys.ts, putOnReady; the pending cells of keys.test.ts). The change is held at the network, Enter pressed
+      // on its slider, then the change answered: once done, once refused. Neither answer sends tryon.put_on.
+      const range = page.locator('[data-panel="settings"] input[type=range]').first();
+      for (const answer of ['done', 'refused']) {
+        // Done: the server has the change as pressed, its answer held (harness.mjs, commandAnswer). Refused: a
+        // refusal the server never saw, released at the same moment.
+        const held = await commandAnswer(page, 'tryon.change', answer === 'done' ? { hold: true } : { hold: true, refuse: { code: 'busy', text: 'Another change to this look is still being made.' } });
+        await range.focus();
+        await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
+        // With the page's clock stopped (paused, on a live page): the change is unanswered for as long as the read
+        // takes, never given up by its 5 s confirm timer (review 2, R2). The answer is staged and served, and the
+        // screen has taken it (Put on's cap back), before the clock runs again.
+        const from = await paused(page, async () => {
+          await page.keyboard.press(Number(await range.inputValue()) > 10 ? 'ArrowLeft' : 'ArrowRight');
+          await held.arrived;
+          await page.waitForFunction(() => !document.querySelector('[data-put-on] [data-cap="enter"]'));
+          const n = sent.length;
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('Control+Enter');
+          await held.release();
+          // Settled: Put on can be pressed again, and its cap is back with the keyboard on the slider. A press kept
+          // for the answer would go out as it settled; the page's own request after that marks the end of the read.
+          await page.waitForFunction(() => document.querySelector('[data-put-on] [data-cap="enter"]') || !window.glowstack.mine()?.tryon);
+          const marker = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?m1'));
+          await page.evaluate(() => fetch('/api/ui/v1/site?m1'));
+          await marker;
+          return n;
+        }, { live: true });
+        assert.deepEqual(sent.slice(from).filter((c) => c === 'tryon.put_on'), [], `${answer}: the keys pressed while the change was unanswered put nothing on`);
+        assert.equal(await waiting(), true, `${answer}: still trying on`);
+      }
+      assert.deepEqual((await layers()).map((l) => l.id), before, 'the house never changed');
+      // On from a page that can act now: each release's barrier (a pong to a ping sent once the clock ran again,
+      // harness.mjs) was waited for as paused returned.
+
+      // A field of the settings panel keeps its keys (rule 1, whereOf on a real field): typing, Space, Delete and
+      // Ctrl Z there send nothing to the house; one Escape closes the field; with two things waiting, the next
+      // Escape drops both.
+      const typeIt = page.locator('[data-panel="settings"]').getByRole('button', { name: /Type it in/ }).first();
+      await typeIt.scrollIntoViewIfNeeded();
+      await typeIt.click();
+      const field = page.locator('[data-panel="settings"] input[inputmode], [data-panel="settings"] input[type=text]').first();
+      await field.waitFor();
+      await field.focus();
+      const count = sent.length;
+      for (const k of ['Delete', 'Backspace', 'ArrowLeft', 'Space', 'Control+z', '1', 'Backspace']) await page.keyboard.press(k);
+      assert.deepEqual(sent.slice(count).filter((c) => c === 'undo' || c === 'tryon.put_on' || c === 'tryon.clear'), [], 'nothing went to the house from the field');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('[data-panel="settings"] input[inputmode], [data-panel="settings"] input[type=text]'));
+      assert.equal(await waiting(), true, 'one Escape closed the field and kept the try-on');
+      const stack = await layers();
+      await page.evaluate((id) => window.glowstack.send('tryon.add', { edit: id, settings: { brightness: 0.5 } }), stack[0].id);
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 2);
+      await blur();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'the house never changed');
+
+      // E5 and decision 28: a look that is on, changed from its row. Opening its row sends nothing: the panel shows the
+      // look as the house has it, its controls ready, nothing waiting (no Put on, its row as it was, the house what is
+      // on). The first change makes the edit (tryon.change {edit}, the server's: decision28_test.go): a drag here. It
+      // shows in its row (stack.ts's edit in place); Enter puts it on without changing its order (the server's:
+      // TestPutOnInOrderAndOneUndo); Ctrl Z takes it back; Escape, nothing waiting, lets the row go and sends nothing.
+      const editOf = (id) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === id && !l.gone) ?? null;
+      const marked = async (name) => {
+        // The page's own request after what came before it: the end of a read of what the page sent.
+        const m = page.waitForRequest((r) => r.url().endsWith(`/api/ui/v1/site?${name}`));
+        await page.evaluate((n) => fetch(`/api/ui/v1/site?${n}`), name);
+        await m;
+      };
+      const rowOf = (id) => page.locator(`[data-row-name="${id}"] button`);
+      const second = stack[1];
+      const opened = sent.length;
+      await rowOf(second.id).click();
+      await page.waitForSelector(`[data-panel="settings"][data-subject="${second.id}"]`);
+      assert.match(new URL(page.url()).pathname, new RegExp(`/look/${second.id}$`));
+      await marked('opened');
+      assert.deepEqual(sent.slice(opened), [], 'opening a row sends nothing');
+      assert.equal(await page.evaluate(editOf, second.id), null, 'no edit before a change');
+      assert.equal(await page.locator('[data-put-on]').count(), 0, 'nothing waits: no Put on');
+      assert.equal(await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only').count(), 0, 'its row as it was');
+      assert.equal(await page.locator('[data-house]').first().getAttribute('data-show'), 'house', 'the house shows what is on');
+      const strip = page.locator('[data-panel="settings"] input[type=range]').first();
+      assert.equal(await strip.isDisabled(), false, 'its controls are ready');
+      await strip.scrollIntoViewIfNeeded();
+      const sb = await strip.boundingBox();
+      await page.mouse.move(sb.x + sb.width * 0.8, sb.y + sb.height / 2);
+      await page.mouse.down();
+      await strip.evaluate((el) => { el.__beforeEdit = true; });
+      await page.mouse.move(sb.x + sb.width * 0.6, sb.y + sb.height / 2, { steps: 2 });
+      // The drag's first step makes the edit while the button is still down (WP7, the studio's controls on the
+      // press): the panel's subject turns from the house's look into its edit, and the strip is the same control,
+      // its press and its setting alive, the sender the same (keyed by the look's id), so the rest of the drag
+      // goes on and its end is sent. Had the edit's appearance remounted the strip, the press would have ended
+      // with it, and the brightness would stay at the first step's.
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
+      assert.equal(await strip.evaluate((el) => el.__beforeEdit === true), true, 'the same strip once the edit appeared');
+      await page.mouse.move(sb.x + sb.width * 0.35, sb.y + sb.height / 2, { steps: 2 });
+      await page.mouse.up();
+      await page.waitForFunction((id) => { const l = (window.glowstack.mine()?.tryon?.looks ?? []).find((x) => x.edit === id && !x.gone); return l && l.brightness < 0.5; }, second.id);
+      await page.locator(`[data-row-name="${second.id}"]`).getByText('This screen only · Enter puts it on the house · Esc drops it').waitFor();
+      assert.ok(sent.slice(opened).every((c) => c === 'tryon.change'), `the drag sent changes only, no start: ${sent.slice(opened)}`);
+      assert.deepEqual((await layers()).map((l) => [l.id, l.params?.brightness]), stack.map((l) => [l.id, l.params?.brightness]), 'nothing on the house yet');
+      // Enter once every change is answered: Put on shows its cap only then (a press before does nothing, M1).
+      await strip.focus();
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
+      await page.keyboard.press('Enter');
+      await until(async () => (await layers())[1].params?.brightness !== stack[1].params?.brightness, 'Enter put the edit on');
+      // and the page has the state after it (its Undo): Ctrl Z presses what the screen shows.
+      await page.waitForFunction(() => window.glowstack.mine()?.undo);
+      const after = await layers();
+      assert.deepEqual(after.map((l) => l.id), stack.map((l) => l.id), 'it kept its place');
+      assert.ok(after[1].params?.brightness < 0.5, `the dragged brightness went on: ${after[1].params?.brightness}`);
+      await blur();
+      const undone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo')); // answered before the page is loaded again (S3)
+      await page.keyboard.press('Control+z');
+      await until(async () => (await layers())[1].params?.brightness === stack[1].params?.brightness, 'Ctrl Z took the edit back');
+      await undone;
+      const leaving = sent.length;
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      await marked('left');
+      assert.deepEqual(sent.slice(leaving), [], 'letting the row go sends nothing');
+
+      // Decision 28 (review 4, M1): row A changed, then row B changed: both edits are there, each with its value; the
+      // second row's first change replaces nothing. Escape, something waiting, discards them both.
+      const [rowA, rowB] = [stack[1], stack[2]];
+      const step = async (id) => {
+        await rowOf(id).click();
+        await page.waitForSelector(`[data-panel="settings"][data-subject="${id}"]`);
+        const s2 = page.locator('[data-panel="settings"] input[type=range]').first();
+        await s2.focus();
+        const v = Number(await s2.inputValue());
+        await page.keyboard.press(v > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await page.waitForFunction((x) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === x && !l.gone), id);
+        return v;
+      };
+      const wasA = await step(rowA.id);
+      const wasB = await step(rowB.id);
+      await page.waitForFunction(([a, b]) => { const looks = window.glowstack.mine()?.tryon?.looks ?? []; return [a, b].every((x) => looks.some((l) => l.edit === x && !l.gone)); }, [rowA.id, rowB.id]);
+      const both = await page.evaluate(([a, b]) => [a, b].map((x) => (window.glowstack.mine()?.tryon?.looks ?? []).find((l) => l.edit === x && !l.gone)?.brightness), [rowA.id, rowB.id]);
+      assert.deepEqual(both.map((b) => Math.round(b * 100)), [wasA > 10 ? wasA - 1 : wasA + 1, wasB > 10 ? wasB - 1 : wasB + 1], 'both edits, each with its own value');
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor(); // every change answered
+      // Review 5, M1: while Discard (tryon.clear) is unanswered this screen's changes are held (app/lock.ts, ending): the
+      // panel's range is disabled with its words; answered, it is enabled, and a change makes a fresh edit. Discard's
+      // answer is held (harness.mjs: the server has it as pressed).
+      const discarding = await commandAnswer(page, 'tryon.clear', { hold: true });
+      const whileHeld = await paused(page, async () => {
+        await blur();
+        await page.keyboard.press('Escape');
+        await discarding.arrived;
+        await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === true);
+        const read = await page.evaluate(() => {
+          const r = document.querySelector('[data-panel="settings"] input[type=range]');
+          return (r.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+        });
+        await discarding.release();
+        return read;
+      }, { live: true });
+      assert.match(whileHeld, /Wait a moment: this screen's try-on is being started or discarded\./, 'the range says why it waits');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+      const freshRange = page.locator('[data-panel="settings"] input[type=range]').first();
+      await page.waitForFunction(() => document.querySelector('[data-panel="settings"] input[type=range]')?.disabled === false);
+      await freshRange.focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), rowB.id);
+      await page.locator('[data-put-on] [data-cap="enter"]').waitFor();
+      await blur();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // Decision 28: a change whose answer is held (the server has it as pressed; harness.mjs, commandAnswer), then
+      // the row left by the brand's link (not Discard, not Escape): the edit and its value stay.
+      await rowOf(rowA.id).click();
+      await page.waitForSelector(`[data-panel="settings"][data-subject="${rowA.id}"]`);
+      const strip3 = page.locator('[data-panel="settings"] input[type=range]').first();
+      await strip3.focus();
+      const was3 = Number(await strip3.inputValue());
+      const change = await commandAnswer(page, 'tryon.change', { hold: true });
+      await paused(page, async () => {
+        await page.keyboard.press(was3 > 10 ? 'ArrowLeft' : 'ArrowRight');
+        await change.arrived;
+        await page.getByRole('link', { name: 'Glowstack: the studio' }).click();
+        await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+        await change.release();
+        await page.waitForFunction((id) => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), rowA.id);
+        await marked('held');
+      }, { live: true });
+      const kept = await page.evaluate(editOf, rowA.id);
+      assert.equal(Math.round(kept.brightness * 100), was3 > 10 ? was3 - 1 : was3 + 1, 'the edit and its value survive leaving the row');
+      // On from a page that can act now: the release's fresh pong, waited for as paused returned (harness.mjs).
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // Review 1, S3: a setting open in the panel is in the address (subRoute.ts, its unit test): loaded straight, it
+      // opens; closed (Enter on Back, then Escape), the address follows and the keyboard is back on its row.
+      const settingAt = `/v2/look/${second.id}/setting?name=see-through`;
+      await goto(page, `${gs.url}${settingAt}`, { waitUntil: 'load' });
+      await live(page);
+      await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest('[data-panel="settings"]') !== null);
+      await page.keyboard.press('Enter'); // Back to the settings, where the editor put the keyboard
+      await page.waitForFunction((id) => location.pathname.endsWith(`/look/${id}`), second.id);
+      await page.waitForFunction(() => document.activeElement?.closest('[data-setting="see-through"]') !== null);
+      await page.keyboard.press('Enter'); // open it again from its row
+      await page.waitForFunction(() => location.search === '?name=see-through' && /\/setting$/.test(location.pathname));
+      await page.locator('[data-panel="settings"]').getByRole('heading', { name: 'See-through' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction((id) => location.pathname.endsWith(`/look/${id}`), second.id);
+      await page.waitForFunction(() => document.activeElement?.closest('[data-setting="see-through"]') !== null);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !/\/look\//.test(location.pathname));
+      await page.waitForFunction((id) => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.edit === id && !l.gone), second.id);
+
+      // A look dropped on the house is tried on at the place of the strip it was dropped on (placeFor is
+      // stack.test.ts's; the pick is the renderer's, which only the browser has).
+      await page.waitForFunction(() => window.glowstack.house()?.state === 'drawn');
+      const box = await page.locator('[data-house] canvas').boundingBox();
+      const target = await page.evaluate(([w, h]) => {
+        for (let y = 8; y < h; y += 6) for (let x = 8; x < w; x += 6) {
+          const p = window.glowstack.house().pick(x, y);
+          if (p && p.strip !== null) return { x, y, strip: p.strip };
+        }
+        return null;
+      }, [box.width, box.height]);
+      assert.ok(target, 'a strip on screen');
+      const s = site.strips[target.strip];
+      const want = s.ladder.find((r) => !r.strip)?.place ?? s.place;
+      await page.locator('[data-look="quiet-blue"]').dragTo(page.locator('[data-house] canvas'), { targetPosition: { x: target.x, y: target.y } });
+      await page.waitForFunction((p) => window.glowstack.mine()?.tryon?.looks?.[0]?.place?.targets?.[0]?.id === p, want);
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // Review 1, M3: a look that leaves gaps, tried on: the panel's See-through and the stack's row read the try-on's
+      // own reading (the server's, TestATryOnSaysItsSeeThrough; stack.test.ts), both see-through.
+      await page.locator('[data-look="hoarfrost-twinkle"] button').click();
+      await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.[0]?.see_through?.gaps === true);
+      const item = (await mine()).tryon.looks[0].item;
+      await page.locator(`[data-row-name="${item}"]`).getByText('See-through').waitFor();
+      const seeThrough = page.locator('[data-panel="settings"] [data-setting="see-through"]');
+      await seeThrough.scrollIntoViewIfNeeded();
+      assert.match(await seeThrough.innerText(), /\bOn\b/, 'the panel\'s See-through is On for a look that leaves gaps');
+      assert.doesNotMatch(await seeThrough.innerText(), /\bOff\b/);
+      await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      // The one refusal planted for M1, as the browser logs it, and nothing else.
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusals');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // WP5's settings screens of a look that is on, on a phone, once: the screens wire what unit tests hold
   // (kit/gesture.ts, api/sender.ts, phone/settings/visit.ts, kit/settings.ts, kit/seeThrough.ts) and
   // what /kit's reads show of each control (kit.test.mjs, settingKinds), to the house: the site document
@@ -833,7 +1265,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await press();
       await (await reply).finished();
     };
-    const refuse = (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Another change to this look is still being made.' } }) });
+    const busyChange = { refuse: { code: 'busy', text: 'Another change to this look is still being made.' } };
     try {
       // The site document refused: the screen says so, and comes with Try again.
       // Brightness, the look's main settings and See-through are Adjust's (WP6); More settings has the rest.
@@ -873,12 +1305,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await live(page);
       await api('PATCH', `/api/v1/layers/${id}`, { params: { brightness: 0.4 } });
       await until(async () => /^40 percent/.test(await says()), 'a change from elsewhere shows');
-      await page.route('**/do/look.change', refuse);
+      const refusing = await commandAnswer(page, 'look.change', busyChange, { times: 0 });
       await bright.focus();
       await page.keyboard.press('ArrowRight');
       await page.getByText('Another change to this look is still being made.').waitFor();
       await until(async () => /^40 percent/.test(await says()), "refused: the house's value shows");
-      await page.unroute('**/do/look.change');
+      await refusing.stop();
       // A drag abandoned while its next step waits behind the command in flight (review 4, M1): its first
       // step's reply is held; the pacer hands the next to the queue; the window blurs. The strip shows
       // the house's value, and when the held reply comes nothing more is sent (sender.test.ts holds
@@ -886,12 +1318,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const posts = [];
       const post = (r) => r.method() === 'POST' && r.url().includes('/do/look.change') && posts.push(JSON.parse(r.postData() ?? '{}').settings);
       page.on('request', post);
-      let answer;
-      const held = new Promise((ok) => (answer = ok));
-      await page.route('**/do/look.change', async (r) => {
-        await held;
-        await r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'busy', text: 'Held, then refused.' } }) });
-      });
+      // A refusal the server never saw, given on release (harness.mjs, commandAnswer).
+      const held = await commandAnswer(page, 'look.change', { hold: true, refuse: { code: 'busy', text: 'Held, then refused.' } }, { times: 0 });
       await bright.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       const b = await bright.boundingBox();
       const y = b.y + b.height / 2;
@@ -905,11 +1333,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         await until(async () => /^40 percent/.test(await says()), "the abandoned drag shows the house's value");
         await page.mouse.up();
         assert.equal(posts.length, 1, 'only the first step was sent');
-        answer();
+        await held.release();
         await page.getByText('Held, then refused.').waitFor();
       }, { live: true });
       page.off('request', post);
-      await page.unroute('**/do/look.change');
+      await held.stop();
       assert.equal(posts.length, 1, `nothing sent after the held reply: ${JSON.stringify(posts)}`);
       assert.equal((await params()).brightness, 0.4, 'and the house keeps its value');
       // 60 lights typed on Porch, of mixed pitches, is what the renderer reads as 60: 0.625 m at its 96 a meter.
@@ -1062,11 +1490,11 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
       });
       await until(async () => (await layer(eyes)).params.brightness > up.params.brightness + 0.1, 'an up drag is brighter');
-      await page.route('**/do/look.change', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }) }));
+      const late = await commandAnswer(page, 'look.change', { refuse: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }, { times: 0 });
       await surface.focus();
       await page.keyboard.press('ArrowUp');
       await page.getByRole('alert').filter({ hasText: 'That change arrived too late. Please try it again.' }).waitFor();
-      await page.unroute('**/do/look.change');
+      await late.stop();
       await answered(() => page.keyboard.press('ArrowUp'));
       await api('PATCH', `/api/v1/layers/${eyes}`, { params: { brightness: 0.3 } });
       await until(async () => (await page.locator('#eyes-now').innerText()).startsWith('30'), 'the other change shows');
@@ -1140,19 +1568,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       const answeredCount = () => page.evaluate(() => window.__sent.answered);
       /** hold holds the next look.change's reply until release() answers it, as the server answered. */
       const hold = async () => {
-        let release;
-        let ok;
-        const got = new Promise((r) => (ok = r));
-        await page.route('**/do/look.change', async (r) => {
-          const response = await r.fetch();
-          release = () => r.fulfill({ response });
-          ok();
-        }, { times: 1 });
+        const h = await commandAnswer(page, 'look.change', { hold: true }); // fetched at once, answered on release
         return {
-          got,
+          got: h.arrived,
           answer: async () => {
             const was = await answeredCount();
-            await release();
+            await h.release();
             await until(async () => (await answeredCount()) > was, 'the held reply handled');
           },
         };
@@ -1460,9 +1881,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       }));
       page.off('request', onWheel);
       assert.equal(wheelSent.length, 1, `only the new press's tap was sent: ${JSON.stringify(wheelSent)}`);
-      let release;
-      const held = new Promise((ok) => (release = ok));
-      await page.route(/\/do\/tryon\.change$/, async (r) => { await held; await r.continue(); }, { times: 1 });
+      // The color's answer held (the harness's: the server does it at once; the page hears on release).
+      const held = await commandAnswer(page, 'tryon.change', { hold: true });
       const color = page.waitForResponse((r) => r.request().method() === 'POST' && /\/do\//.test(r.url()));
       color.catch(() => {}); // awaited below; a failure before then is the one reported
       await page.getByRole('radio', { name: 'Green' }).click();
@@ -1472,7 +1892,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       const save = page.getByRole('menuitem', { name: /^Save the changes to Signal amber/ });
       assert.equal(await save.getAttribute('aria-disabled'), 'true', 'Save waits while a change to the try-on is unanswered');
       await page.keyboard.press('Escape');
-      release();
+      await held.release();
       const sent = await color;
       await sent.finished();
       assert.match(sent.url(), /\/do\/tryon\.change$/, 'a try-on\'s color is sent to the try-on');
@@ -1586,9 +2006,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       const looked = [];
       const onLook = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.change') && looked.push(JSON.parse(r.postData()).settings?.brightness);
       page.on('request', onLook);
-      let letGo;
-      const answer = new Promise((ok) => (letGo = ok));
-      await page.route(/\/do\/look\.change$/, async (r) => { await answer; await r.continue(); }, { times: 1 });
+      // The first command's answer held (the harness's): the step behind it waits in the page's queue.
+      const answer = await commandAnswer(page, 'look.change', { hold: true });
       const firstAnswer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
       const press = (type, at) => page.evaluate(([type, at]) => {
         const input = document.querySelector('li[data-look] input[type=range]');
@@ -1603,7 +2022,7 @@ describe('the try-on', { concurrency: 16 }, () => {
         input.parentElement.dispatchEvent(ev('pointermove', 0.7));
         window.dispatchEvent(new Event('blur'));
       });
-      letGo();
+      await answer.release();
       await (await firstAnswer).finished();
       const control = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change') && Math.abs(JSON.parse(r.request().postData()).settings?.brightness - 0.5) < 0.05);
       await press('pointerdown', 0.52);

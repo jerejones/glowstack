@@ -22,11 +22,11 @@
 //     shows the person's value only while its change is unsettled (the
 //     brightness under a thumb); once settled it is the server's again,
 //     with the answer under it when the change was refused or not
-//     confirmed (phone/edits.ts).
+//     confirmed (app/edits.ts).
 //   - Put on waits while any change is unsettled, so the server's try-on
 //     is the sentence shown when it is pressed; from the press until the
 //     truth is known the sentence is frozen: every part of it, and
-//     leaving, are disabled (phone/putting.ts).
+//     leaving, are disabled (app/putting.ts).
 //   - Every answer is settled before the screen acts on it (api/settle.ts):
 //     Tonight is entered once the store holds the state the reply names,
 //     and a raise or a change is shown done only then.
@@ -60,12 +60,13 @@ import { ConfirmDialog, Menu } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
 import { Token } from '../kit/Settings.tsx';
 import { clock } from '../words.ts';
-import { WORDS } from './tryWords.ts';
-import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from './edits.ts';
-import { addTryOn, changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from './lock.ts';
-import { forget, putOn, refusedText, usePutting, useShownTryOn } from './putting.ts';
-import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from './tryon.ts';
-import { useSite } from './useSite.ts';
+import { WORDS } from '../app/tryWords.ts';
+import { clearEdits, partOf, putOnHeld, refuse, track, useEdits } from '../app/edits.ts';
+import { changeTryOn, dropTryOn, leave as leaveTryOn, lockedFor, raise, useLock } from '../app/lock.ts';
+import { useSeed } from '../app/useSeed.ts';
+import { forget, putOn, refusedText, usePutting, useShownTryOn } from '../app/putting.ts';
+import { alsoLine, conditionLine, darkLine, overLine, raiseList, raiseWords, TIMES, timeKey, timeSheet, timeWords, tryOnName, UNTIL_KEY, atOf, unlit } from '../app/tryon.ts';
+import { useSite } from '../app/useSite.ts';
 import { endWords, houseTime, movedWords, phoneZone } from '../app/wallEnd.ts';
 import { serverNow } from '../api/serverClock.ts';
 import { settingsPart } from './settings/useTryScreen.ts';
@@ -73,51 +74,8 @@ import styles from './TryOn.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
-/** placeSet is a try-on's place as one place id. */
-const onPlace = (id: string) => ({ targets: [id], except: [] });
-
-// changeTryOn is the lock's (phone/lock.ts); kept here too for the screens that import it from here.
-export { changeTryOn } from './lock.ts';
-
-/** useSeed starts the try-on a link asks for (?look= or ?pattern=, ?on=), only when this screen has none (plan decision 8). */
-function useSeed(query: Record<string, string>): { error: string | null; starting: boolean } {
-  const mine = useMine();
-  const lights = useLights();
-  // Each link is followed once: a new link arriving while this screen is open is a new request.
-  const key = JSON.stringify(query);
-  const done = useRef<string | null>(null);
-  const [state, setState] = useState<{ error: string | null; starting: boolean }>({ error: null, starting: false });
-  const wants = Boolean(query.look || query.pattern || query.edit);
-  useEffect(() => {
-    if (done.current === key || !wants || mine === undefined || !lights.live) return;
-    done.current = key;
-    const items = mine.tryon?.looks ?? [];
-    // ?edit= is a look on the house, tried on as a change to it (This phone's "Try changes on screen first").
-    const what = query.look ? { look: query.look } : query.edit ? { edit: query.edit } : { pattern: query.pattern ?? '' };
-    const place = query.on ? { place: onPlace(query.on) } : {};
-    // A try-on is open: "Try another look with it" (?add=1) adds a sentence; a look chosen with
-    // ?swap= (1 for the first sentence, or a sentence's item) takes the place of that sentence's look,
-    // through the lock, which refuses it while Put on is unanswered; any other link leaves the try-on as it is.
-    if (items.length > 0) {
-      const swap = query.swap;
-      if (query.add === '1' || query.edit) addTryOn({ ...what, ...place });
-      else if (swap) {
-        const target = items.find((i) => i.item === swap) ?? items[0];
-        if (target) changeTryOn(partOf('look', target.item), { item: target.item, ...what });
-      }
-      navigate(pathTo('try'), { replace: true });
-      return;
-    }
-    setState({ error: null, starting: true });
-    forget();
-    clearEdits();
-    void act('tryon.start', { ...what, ...place }).outcome.then((out) => {
-      setState({ error: out.kind === 'refused' ? out.text : out.kind === 'done' ? null : WORDS.tryOnNotStarted, starting: false });
-      if (out.kind === 'done') navigate(pathTo('try'), { replace: true });
-    });
-  }, [key, wants, mine, lights.live, query]);
-  return { ...state, starting: state.starting || (wants && done.current !== key) };
-}
+// changeTryOn is the lock's (app/lock.ts); kept here too for the screens that import it from here.
+export { changeTryOn } from '../app/lock.ts';
 
 /**
  * The time sheet's rows (a sheet over the try-on, /try/time?item=): 10

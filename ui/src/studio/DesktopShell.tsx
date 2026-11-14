@@ -10,6 +10,11 @@
 // arrive with the slices that build them; until then their places are
 // empty, and the last button is there only where it leads somewhere built.
 //
+// The desktop is laid out to the window: the top bar, the state bars
+// under it (Reconnecting, Practice mode), then the screen, which takes
+// the rest. A window too short for the studio (under about 520 px) lets
+// the page scroll instead.
+//
 // This module and everything it imports are loaded only on a desktop
 // (App.tsx loads it with lazy()), and the show editor and the Workshop's
 // pages are lazy again inside it.
@@ -18,10 +23,15 @@
 // <main>.
 
 import { lazy, Suspense, type MouseEvent } from 'react';
+import { useTopic } from '../api/useTopic.ts';
+import { UndoButton } from '../app/UndoButton.tsx';
+import { Notice } from '../kit/Notes.tsx';
+import Studio from './Studio.tsx';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { Link } from '../app/Link.tsx';
 import type { Location } from '../app/router.ts';
-import { NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
+import { Message, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange, type Page } from '../app/Screens.tsx';
+import { notAtDesk } from '../app/page.ts';
 import { Shape } from '../app/Shape.tsx';
 import { HouseStage } from '../app/HouseStage.tsx';
 import { Icon } from '../kit/Icon.tsx';
@@ -65,33 +75,39 @@ function Slot({ page }: { page: Page }) {
 function Screen({ page }: { page: Page }) {
   if (page.kind !== 'page') return <NotFound page={page} shell="desktop" />;
   const { route } = page.match;
-  const shape = <Shape kind={route.deskShape} />;
   switch (route.desk) {
     case 'editor':
       return (
-        <Suspense fallback={shape}>
+        <Suspense fallback={<Shape kind={route.deskShape} />}>
           <ShowEditor title={page.heading} />
         </Suspense>
       );
     case 'workshop':
       return (
-        <Suspense fallback={shape}>
+        <Suspense fallback={<Shape kind={route.deskShape} />}>
           <WorkshopPage title={page.heading} />
         </Suspense>
       );
+    case 'later':
+      // Not the studio: a link here says what it is and that its desk view is not built yet (review 1, S4).
+      return <Message {...notAtDesk(page.heading, route.name)} shell="desktop" />;
     default:
-      // The studio, in whatever state: the live picture of the house in its place.
-      return <Placeholder title={page.heading} shape={route.deskShape} shell="desktop" picture={route.deskShape === 'studio' ? <HouseStage shell="desktop" /> : undefined} />;
+      // The studio, in whatever state (a row chosen, a try-on): the same screen.
+      if (route.deskShape === 'studio') return <Studio match={page.match} title={page.heading} />;
+      return <Placeholder title={page.heading} shape={route.deskShape} shell="desktop" picture={<HouseStage shell="desktop" />} />;
   }
 }
 
 export default function DesktopShell({ loc }: { loc: Location }) {
   const page = usePage(loc, 'desktop');
-  useScreenChange(pageKey(page, loc), pageTitle(page), loc);
+  // Every route the studio shows (a try-on, a chosen row, Looks for a place) is one screen: moving between them keeps the keyboard where it is.
+  const studioRoute = page.kind === 'page' && page.match.route.desk === 'studio';
+  useScreenChange(studioRoute ? 'studio' : pageKey(page, loc), pageTitle(page), loc);
   // The studio's last button is the Workshop, which arrives with its first page (W4).
   const route = page.kind === 'page' ? page.match.route : null;
   const inStudio = route?.desk === 'studio';
   const atStudio = route?.path === '';
+  const practice = useTopic('server')?.practice ?? false;
 
   return (
     <div className={styles.desk}>
@@ -109,6 +125,7 @@ export default function DesktopShell({ loc }: { loc: Location }) {
           <Slot page={page} />
         </div>
         <div className={styles.end}>
+          <UndoButton className={styles.undo} />
           {!inStudio && (
             <Link to="" className={cx(styles.last)}>
               <Icon name="home" size={18} />
@@ -118,8 +135,13 @@ export default function DesktopShell({ loc }: { loc: Location }) {
         </div>
       </header>
       <ConnectionBar shell="desktop" />
+      {practice && (
+        <div className={styles.practice}>
+          <Notice tone="cool">{WORDS.practice}</Notice>
+        </div>
+      )}
       <GateRegion>
-        <main id="main" className={styles.main} tabIndex={-1}>
+        <main id="main" className={styles.main} tabIndex={-1} data-studio-main={inStudio || undefined}>
           <Screen page={page} />
         </main>
       </GateRegion>

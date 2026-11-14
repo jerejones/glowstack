@@ -636,7 +636,12 @@ type StateMessage struct {
 	First   bool   `json:"first,omitempty"`
 	Session string `json:"session,omitempty"`
 	Screen  string `json:"screen,omitempty"`
-	Topics  Topics `json:"topics"`
+	// Seq is set only on the first message: the highest seq this
+	// session's commands have brought this boot. The client raises its
+	// counter above it before it enables a command, so a screen resuming
+	// the session with a lower counter never stamps below it.
+	Seq    uint64 `json:"seq,omitempty"`
+	Topics Topics `json:"topics"`
 	// Changes are the changes listed since the socket's last message,
 	// oldest first, each with the V it was listed at; the topics in this
 	// message or an earlier one already hold their effect. The first
@@ -1693,7 +1698,12 @@ type TryOnLookSet struct {
 // its place and lifetime and dropping its settings; a try-on of a change
 // to a look on the house cannot swap. Add puts it on one more place.
 type TryOnChange struct {
-	Item     string         `json:"item"`
+	// Item names the look in the try-on to change; or Edit names a look on
+	// the house, and the change is made to this session's edit of it, which
+	// the change makes if there is none (appended, replacing nothing;
+	// decision 28). Exactly one of the two.
+	Item     string         `json:"item,omitempty"`
+	Edit     string         `json:"edit,omitempty"`
 	Look     string         `json:"look,omitempty"`
 	Pattern  string         `json:"pattern,omitempty"`
 	Settings map[string]any `json:"settings,omitempty"`
@@ -1827,16 +1837,18 @@ type TryOnLook struct {
 	Place   Where  `json:"place"`
 	// Settings are the settings it sets itself, over its look's.
 	Settings map[string]any `json:"settings"`
-	// Values are the settings it plays with: its saved look's, with its own
-	// over them, as the house topic gives a look that is on (HouseLook.Values);
-	// what a try-on's settings screens show.
+	// Values are the settings it plays with: its look's, with its own
+	// over them (as HouseLook.Values), for a settings panel to show.
 	Values map[string]any `json:"values"`
-	// Pitch is the meters a light of it takes, as the renderer turns a length
-	// into lights (HouseLook.Pitch); 0 while it cannot be worked out.
+	// Pitch is the meters a light of it takes, as HouseLook.Pitch; 0 when
+	// it cannot be inspected.
 	Pitch float64 `json:"pitch"`
-	// SeeThrough is how it would combine with what is under it.
-	SeeThrough SeeThrough `json:"see_through"`
-	Brightness float64    `json:"brightness"`
+	// SeeThrough is its own See-through reading, as the engine reads the
+	// try-on's settings (as HouseLook's About.SeeThrough): a settings
+	// panel and the stack read it, never the look on the house it changes.
+	// Null only when the engine cannot inspect it.
+	SeeThrough *SeeThrough `json:"see_through"`
+	Brightness float64     `json:"brightness"`
 	// Lifetime is how long it stays on once put on: For ("10 min") or
 	// Until; neither for until taken off. For an edit, null keeps the
 	// look's own.
@@ -1846,6 +1858,11 @@ type TryOnLook struct {
 	// Gone is set on an edit whose look is no longer on the house: it is
 	// not drawn, and Put on is refused until it is dropped.
 	Gone bool `json:"gone,omitempty"`
+	// Sets is, for an edit, the values (undo.go's value keys) the try-on
+	// sets on the look it changes, sorted; the rest follow the house. An
+	// edit that sets none changes nothing yet (the desk's panel starts one
+	// as it opens on a look that is on). Empty for a new look.
+	Sets []string `json:"sets"`
 }
 
 // Conflict is a look this screen changed that someone else then changed

@@ -18,8 +18,9 @@
 // and follows them live, whoever made the change. While the topics have
 // not come, the screen is its own shape in gray.
 
+import type { UndoButtonProps } from '../app/UndoButton.tsx';
 import { createContext, Suspense, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { later } from './later.ts';
+import { later } from '../app/later.ts';
 import { useLink } from '../api/connection.ts';
 import { pressAct, useUndo } from '../api/client.ts';
 import { createSender, type Sender } from '../api/sender.ts';
@@ -30,7 +31,7 @@ import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import { Link } from '../app/Link.tsx';
 import { navigate } from '../app/router.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon, LookThumb } from '../app/Thumb.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { Button } from '../kit/Button.tsx';
@@ -46,8 +47,8 @@ import { storedTryFirst } from '../app/deviceStore.ts';
 import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
-import { useSite } from './useSite.ts';
-import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { useSite } from '../app/useSite.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -59,7 +60,7 @@ import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 
 // Undo is drawn only once there is something to undo, so it loads then: Tonight is the first load.
-const UndoButton = later(() => import('./UndoButton.tsx').then((m) => m.UndoButton), () => null);
+const UndoButton = later<UndoButtonProps>(() => import('../app/UndoButton.tsx').then((m) => m.UndoButton), () => null);
 
 /**
  * InCard says these cards are the dashboard card's (/card, phone/DashCard.tsx):
@@ -512,7 +513,7 @@ export function Tonight() {
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
           {undo.text || undo.restarted ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<Waiting />}>
               <UndoButton />
             </Suspense>
           ) : null}

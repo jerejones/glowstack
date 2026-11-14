@@ -31,15 +31,15 @@ import { useTopic } from '../api/useTopic.ts';
 import { closeTo, navigate } from '../app/router.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookThumb } from '../app/Thumb.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
 import { ConfirmDialog, TaskTop } from '../kit/Overlays.tsx';
 import { TextField } from '../kit/TextField.tsx';
-import { WORDS } from './tryWords.ts';
-import { UndoButton } from './UndoButton.tsx';
+import { WORDS } from '../app/tryWords.ts';
+import { UndoButton } from '../app/UndoButton.tsx';
 import { countLine, deleteLine, facts, order, reasonLine, restoreLine, rove, starLabel, wherePlaces } from './manage.ts';
 import styles from './ManageLooks.module.css';
 import text from '../styles/type.module.css';
@@ -213,7 +213,7 @@ export function ManageLooks() {
       {/* Undo stays in thumb reach at the foot while the list scrolls: every change here is one step. */}
       {(undo.text || undo.restarted) && (
         <div className={styles.undo}>
-          <Suspense fallback={null}>
+          <Suspense fallback={<Waiting />}>
             <UndoButton />
           </Suspense>
         </div>

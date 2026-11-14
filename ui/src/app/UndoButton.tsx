@@ -2,21 +2,31 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Tonight's Undo: the kit's quiet button, "Undo: {what}", taking back this
-// screen's newest change; it asks first when someone else changed it since,
-// and is busy until its answer is settled. Loaded only when there is
-// something to undo (phone/Tonight.tsx).
+// Undo, on Tonight and in the studio's top bar: the kit's quiet button,
+// "Undo: {what}", taking back this screen's newest change; it asks first
+// when someone else changed it since, and is busy until its answer is
+// settled. Loaded only when there is something to undo on the phone
+// (phone/Tonight.tsx); the studio's Ctrl Z presses it (pressUndo).
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { later } from './later.ts';
 import { act, useUndo } from '../api/client.ts';
 import { Button } from '../kit/Button.tsx';
+import { useLights } from './LightsGate.tsx';
 import { WORDS } from './tryWords.ts';
 import { answered, IDLE, undoCommand, undoLine, type Undoing } from './undoing.ts';
-import styles from './Tonight.module.css';
 import { cx } from '../styles/cx.ts';
+import { Waiting } from './Shape.tsx';
 
 const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.ConfirmDialog), () => null);
+
+/** The Undo on screen, pressed as its button would be: the studio's Ctrl Z (studio/useKeys.ts). */
+let pressOnScreen: (() => boolean) | null = null;
+
+/** pressUndo presses the Undo on screen, as a press of its button; false when there is none, or it cannot be pressed now. */
+export function pressUndo(): boolean {
+  return pressOnScreen?.() ?? false;
+}
 
 /**
  * UndoButton takes back the step its words describe: the press names that
@@ -33,19 +43,37 @@ const ConfirmDialog = later(() => import('../kit/Overlays.tsx').then((m) => m.Co
  * said to assistive technology, and `className` is the button's.
  * `onAsking` is told when its question opens and closes, so the screen can
  * stop taking gestures meanwhile; `armAfter` arms the question's confirm
- * only that long after it opens (the kit's ConfirmDialog).
+ * only that long after it opens (the kit's ConfirmDialog). Otherwise
+ * `className` is the wrapper's, and `size` the button's (the studio's top
+ * bar, Tonight).
  */
-export function UndoButton({ short = false, className, onAsking, armAfter = 0 }: { short?: boolean; className?: string | undefined; onAsking?: (open: boolean) => void; armAfter?: number } = {}) {
+export interface UndoButtonProps {
+  short?: boolean;
+  className?: string | undefined;
+  size?: 'sm' | 'md';
+  onAsking?: (open: boolean) => void;
+  armAfter?: number;
+}
+
+export function UndoButton({ short = false, className, size = 'sm', onAsking, armAfter = 0 }: UndoButtonProps = {}) {
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
   // The last answer's line, a "changed" refusal's step, the question (undoing.ts).
   const [u, setU] = useState<Undoing>(IDLE);
+  const lights = useLights();
+  const press = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    const mine = () => press.current();
+    pressOnScreen = mine;
+    return () => {
+      if (pressOnScreen === mine) pressOnScreen = null;
+    };
+  }, []);
   const asking = u.ask !== null;
   useEffect(() => {
     onAsking?.(asking);
   }, [asking, onAsking]);
   useEffect(() => () => onAsking?.(false), [onAsking]);
-  if (!undo.text && !undo.restarted) return null;
   const go = (step: string | null, confirm: boolean) => {
     const sent = undoCommand(step, confirm);
     if (!sent) return;
@@ -58,12 +86,19 @@ export function UndoButton({ short = false, className, onAsking, armAfter = 0 }:
     });
   };
   const ask = u.ask;
+  // A key presses it only as the button could be pressed: enabled, not busy, not asking, with a step to name.
+  press.current = () => {
+    if (!lights.live || busy || ask || !undo.text || !undo.step) return false;
+    go(undo.step, false);
+    return true;
+  };
+  if (!undo.text && !undo.restarted) return null;
   return (
-    <div className={cx(styles.undo)}>
+    <div className={cx(!short && className)}>
       <Button
         tone="quiet"
-        size={short ? 'lg' : 'sm'}
-        className={className}
+        size={short ? 'lg' : size}
+        className={short ? className : undefined}
         label={short && undo.text ? WORDS.undoWhat(undo.text) : undefined}
         icon="undo"
         busy={busy}
@@ -75,7 +110,7 @@ export function UndoButton({ short = false, className, onAsking, armAfter = 0 }:
         {short ? WORDS.undo : undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo}
       </Button>
       {ask && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Waiting />}>
           <ConfirmDialog
         open={ask !== null}
         title={WORDS.undoAskTitle}

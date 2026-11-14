@@ -50,6 +50,7 @@ const sent: { name: string; args: unknown; opts: unknown; answer: (o: Outcome) =
 let n = 0;
 let ago: number | null = null; // the stamp's age; null: no stamp (the gate shut)
 const cmds: Commands = {
+  floor() {},
   send(name, args, opts) {
     let answer!: (o: Outcome) => void;
     const outcome = new Promise<Outcome>((ok) => (answer = ok));
@@ -307,7 +308,7 @@ test('Put on waits while a change to the sentence is unsettled or the sentence i
 // TryOn asks putOnHeld with the edits whole, as useEdits gives them: no field is picked at the call
 // (a pending change dropped there was red only in a browser case before), and nothing is written in.
 test('TryOn asks putOnHeld with the edits useEdits gives, whole', () => {
-  const src = readFileSync(join(import.meta.dirname, 'TryOn.tsx'), 'utf8');
+  const src = readFileSync(join(import.meta.dirname, '../phone/TryOn.tsx'), 'utf8');
   const calls = [...src.matchAll(/\bputOnHeld\(([^)]*)\)/g)].map((m) => m[1]);
   // Put on's, and Save's (the same rule: WP7 review 2, M2)
   assert.deepEqual(calls, ['main.busy, edits, lock', 'main.busy, edits, lock']);

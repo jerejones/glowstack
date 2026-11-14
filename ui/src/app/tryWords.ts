@@ -65,6 +65,7 @@ export const WORDS = {
   putOnOnly: 'Put on, and take everything else off',
   putOnOnlySays: 'Undo puts everything back.',
   waitForIt: 'Wait for the house to answer.',
+  waitForEnd: "Wait a moment: this screen's try-on is being started or discarded.",
   waitForChange: 'Wait for your last change to reach Glowstack.',
   notChanged: (why: string) => `That wasn't changed. ${why}`,
   editUnconfirmed: "We couldn't confirm that change. The sentence shows what Glowstack has said; Put on puts on only what it shows.",
@@ -74,6 +75,7 @@ export const WORDS = {
   tryAgainWhy: 'Your try-on is still here. Try again puts it on once.',
   tryOnNotStarted: "We couldn't confirm the try-on started. Pick the look again.",
   nothingTriedOn: 'Nothing is being tried on',
+  tryOnGone: 'That look is no longer being tried on here.',
   nothingTriedOnWhy: 'Pick a look to see it on this screen before it goes on the house.',
 
   places: 'Places',

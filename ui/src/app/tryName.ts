@@ -4,7 +4,7 @@
 
 // The name of a try-on in a line, in a module of its own: the cool bar
 // above the tabs and putting.ts say it, and they are in the first load,
-// which phone/tryon.ts is not.
+// which app/tryon.ts is not.
 
 /** tryOnName names a try-on in a line: "Aurora", "Aurora and Tide", "Aurora and 2 more". */
 export function tryOnName(looks: readonly { name: string }[] | null | undefined): string {

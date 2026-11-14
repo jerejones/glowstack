@@ -405,7 +405,18 @@ func refusals() []refusalCase {
 		{"tryon.change", map[string]any{"item": "t1", "place": place("nowhere")}, "not_found", nil},
 		{"tryon.change", map[string]any{"item": "t1", "lifetime": map[string]any{"for": "soon"}}, "bad_request", nil},
 		{"tryon.drop", map[string]any{"item": "nope"}, "not_found", nil},
-		{"tryon.clear", nil, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
+		// tryon.clear of an empty try-on is not refused: it records its mark, so a first change still on its way makes
+		// nothing (decision 28; decision28_test.go).
+		{"tryon.change", map[string]any{"edit": "nope", "settings": map[string]any{"brightness": 0.2}}, "not_found", nil},
+		{"tryon.change", map[string]any{"item": "t1", "edit": "LOOK", "settings": map[string]any{"brightness": 0.2}}, "bad_request", nil},
+		{"tryon.change", map[string]any{"settings": map[string]any{"brightness": 0.2}}, "bad_request", nil},
+		{"tryon.change", map[string]any{"edit": "LOOK", "look": "glitter"}, "bad_request", nil},
+		{"tryon.change", map[string]any{"edit": "LOOK", "settings": map[string]any{"brightness": 0.2}}, "too_many", func(w *world) {
+			w.sc.do("tryon.drop", "", map[string]any{"item": "e" + w.look}).must(w.t)
+			for range maxTryLooks - 1 {
+				w.sc.do("tryon.add", "", map[string]any{"look": "glitter"}).must(w.t)
+			}
+		}},
 		{"tryon.drop", map[string]any{"item": "t1"}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
 		{"tryon.change", map[string]any{"item": "t1", "settings": map[string]any{"brightness": 0.2}}, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
 		{"tryon.put_on", nil, "no_tryon", func(w *world) { w.sc.do("tryon.clear", "", nil).must(w.t) }},
@@ -457,8 +468,12 @@ func refusals() []refusalCase {
 func TestEveryRefusalChangesNothing(t *testing.T) {
 	t.Parallel()
 	refusals := refusals()
-	// Every new command has a refusal here.
+	// Every new command has a refusal here, but tryon.clear: it refuses nothing of its own since decision 28 (an
+	// empty try-on is cleared, recording its mark); admission's refusals (stale, no session) are every command's.
 	for _, c := range newCommands {
+		if c.name == "tryon.clear" {
+			continue
+		}
 		if !slices.ContainsFunc(refusals, func(r refusalCase) bool { return r.name == c.name }) {
 			t.Errorf("no refusal of %s is tested", c.name)
 		}

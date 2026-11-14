@@ -283,6 +283,13 @@ func (x *run) expected(st *tryState, expect string) *ErrorDetail {
 	return nil
 }
 
+// editItem is the try-on's edit of cur, a look on the house, as it starts:
+// what tryon.add {edit} and a creating tryon.change {edit} both make (its
+// layer is made by the caller, from cur, through layerFor).
+func editItem(cur stack.Layer) tryItem {
+	return tryItem{edit: cur.ID, base: cur.Revision, key: "e" + cur.ID, set: map[string]bool{}}
+}
+
 // tryOnStart is tryon.start: the try-on becomes this one look.
 func tryOnStart(x *run, a any) (CommandReply, *ErrorDetail) {
 	return x.tryOnAdd(a.(*TryOnLookSet), true)
@@ -321,7 +328,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 			return CommandReply{}, &ErrorDetail{Code: "already", Text: u.app.LookName(cur) + " is already being tried on here."}
 		}
 		l = cur
-		it.edit, it.base, it.key = cur.ID, cur.Revision, "e"+cur.ID
+		it = editItem(cur)
 	} else {
 		l = stack.Layer{Owner: stack.OwnerScreen, Preset: c.Look, Effect: c.Pattern, Target: u.gens.get(u.app).site.Everything,
 			Seed: rand.Uint64() | 1, Created: u.app.Clock.Now()}
@@ -366,6 +373,7 @@ func (x *run) tryOnAdd(c *TryOnLookSet, start bool) (CommandReply, *ErrorDetail)
 	next := st.next
 	if start {
 		items = nil
+		x.mark("tryon") // what it replaces is ended: a change pressed before makes nothing (decision 28)
 	} else if len(items) >= maxTryLooks {
 		return CommandReply{}, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("A try-on holds at most %d looks.", maxTryLooks),
 			Fix: "Put these on, or drop one first."}
@@ -428,12 +436,59 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		c.Place = &PlaceSet{Targets: u.expand(c.Place.Targets), Except: u.expand(c.Place.Except)}
 	}
 	adds := u.expand([]string{c.Add})
-	t := x.s.try.Load()
-	if !t.has() {
+	if (c.Item == "") == (c.Edit == "") {
+		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Name the look in the try-on, or the look on the house to change, not both or neither."}
+	}
+	var t *tryOn
+	if c.Edit != "" {
+		t = u.tryOnOf(x.s) // a change of a look on the house makes its edit if there is none
+	} else if t = x.s.try.Load(); !t.has() {
 		return CommandReply{}, &errNoTryOn
 	}
 	st := u.synced(t, t.load(), x.h.Stack.List())
+	if c.Edit != "" {
+		c.Item = "e" + c.Edit
+	}
 	i := st.find(c.Item)
+	if c.Edit != "" && (x.below("tryon") || x.below("tryon/"+c.Item)) {
+		// Pressed before this screen's try-on was discarded, put on or replaced, or this edit dropped: any edit of
+		// the look there is now was made after, so this change is neither made nor applied (decision 28; the item
+		// form, the phone's, reads no mark).
+		name := c.Edit
+		if on, ok := x.h.Stack.Get(c.Edit); ok {
+			name = u.app.LookName(on)
+		}
+		return CommandReply{Skipped: true, IDs: []string{c.Item}, Item: c.Item,
+			Text: "That change to " + name + " was made before this screen's try-on was discarded, put on or dropped, so it wasn't kept."}, nil
+	}
+	made := false
+	if i < 0 && c.Edit != "" {
+		// Decision 28: this session's edit of the look, made by this change, appended, replacing nothing; staged with
+		// the change as one state. Every refusal below stages nothing and records no ordering state.
+		on, ok := x.h.Stack.Get(c.Edit)
+		if !ok {
+			return CommandReply{}, &errGone
+		}
+		if c.Look != "" || c.Pattern != "" {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "This is a change to " + u.app.LookName(on) + " on the house, so it can't become another look.",
+				Fix: "Try the other look with it instead."}
+		}
+		if len(st.items) >= maxTryLooks {
+			return CommandReply{}, &ErrorDetail{Code: "too_many", Text: fmt.Sprintf("A try-on holds at most %d looks.", maxTryLooks),
+				Fix: "Put these on, or drop one first."}
+		}
+		it := editItem(on)
+		l := on
+		litFirst(u.app.Current().Engine, &l)
+		l.ID = it.key
+		l, err := u.layerFor(t, l)
+		if err != nil {
+			return CommandReply{}, x.refused(err)
+		}
+		it.layer = l
+		st = st.with(append(slices.Clone(st.items), it))
+		i, made = len(st.items)-1, true
+	}
 	if i < 0 {
 		return CommandReply{}, &errNoItem
 	}
@@ -533,6 +588,10 @@ func tryOnChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	items := slices.Clone(st.items)
 	items[i] = next
 	x.stage(t, st.with(items))
+	if made {
+		x.then = func() { u.tries.assign() }
+		return CommandReply{IDs: ids, Item: c.Item, Text: fmt.Sprintf("%s is trying on a change to %s on %s, on this screen only", x.by.Name(), u.app.LookName(l), u.app.PlaceName(l))}, nil
+	}
 	return CommandReply{IDs: ids, Item: c.Item, Text: fmt.Sprintf("%s changed %s in this screen's try-on", x.by.Name(), u.app.LookName(l))}, nil
 }
 
@@ -550,6 +609,7 @@ func tryOnDrop(x *run, a any) (CommandReply, *ErrorDetail) {
 		return CommandReply{}, &errNoItem
 	}
 	name := x.u.app.LookName(st.items[i].layer)
+	x.mark("tryon/" + c.Item) // a change of it pressed before makes nothing (decision 28)
 	x.stage(t, st.with(slices.Delete(slices.Clone(st.items), i, i+1)))
 	x.then = func() { x.u.tries.assign() }
 	return CommandReply{IDs: []string{c.Item}, Text: fmt.Sprintf("%s stopped trying on %s", x.by.Name(), name)}, nil
@@ -558,9 +618,12 @@ func tryOnDrop(x *run, a any) (CommandReply, *ErrorDetail) {
 // tryOnClear is tryon.clear.
 func tryOnClear(x *run, _ any) (CommandReply, *ErrorDetail) {
 	x.noUndo = true
+	// Recorded even with nothing tried on, so a Discard pressed while a first change is on its way ends it too
+	// (decision 28): that change, arriving after, makes nothing.
+	x.mark("tryon")
 	t := x.s.try.Load()
 	if !t.has() {
-		return CommandReply{}, &errNoTryOn
+		return CommandReply{Text: x.by.Name() + " has nothing tried on"}, nil
 	}
 	st := t.load()
 	var ids []string
@@ -677,7 +740,8 @@ func tryOnPutOn(x *run, a any) (CommandReply, *ErrorDetail) {
 		ids = append(ids, put.ID)
 		said = append(said, u.app.LookName(put)+" on "+u.app.PlaceName(put))
 	}
-	// Cleared in the same commit as the house gets it.
+	// Cleared in the same commit as the house gets it; a change pressed before makes nothing after (decision 28).
+	x.mark("tryon")
 	x.stage(t, st.with(nil))
 	x.then = func() { u.tries.assign() }
 	text := x.by.Name() + " put " + joinAnd(said)

@@ -20,10 +20,10 @@ import { createSender, type Sender, type Values } from '../../api/sender.ts';
 import type { Pattern, Setting, Site } from '../../api/types.gen.ts';
 import type { Phase } from '../../kit/setting.ts';
 import type { Reading } from '../../kit/seeThrough.ts';
-import { lockedFor } from '../lock.ts';
-import { forget, useShownTryOn } from '../putting.ts';
-import { refuse, track } from '../edits.ts';
-import { WORDS } from '../tryWords.ts';
+import { lockedFor, useLock } from '../../app/lock.ts';
+import { forget, useShownTryOn } from '../../app/putting.ts';
+import { refuse, track } from '../../app/edits.ts';
+import { WORDS } from '../../app/tryWords.ts';
 import { useSiteDoc } from './useLookScreen.ts';
 
 /** A try-on's look as its settings screens read it. */
@@ -51,6 +51,8 @@ export interface TryScreen {
   perMeter: number | null;
   underneath: string | null;
   reading: (prefix: string) => Reading;
+  /** Why the try-on cannot be changed now (app/lock.ts: a Put on, a clear or a replacing start unanswered): its controls are inert. */
+  lock: string | null;
 }
 
 /** settingsPart is the part of the try-on a sentence's settings are tracked as (edits.ts). */
@@ -110,5 +112,6 @@ export function useTryScreen(named: string | undefined): TryScreen {
   const perMeter = tried?.pitch ? 1 / tried.pitch : null;
   const gaps = tried?.see_through?.gaps ?? null;
   const reading = (prefix: string): Reading => ({ leavesGaps: prefix === '' ? gaps : null, replaceBelowFull: 'over' });
-  return { item, look, values: tried?.values ?? tried?.settings ?? {}, errors, set, site, siteFailed, retry, pattern, schema, perMeter, underneath: null, reading };
+  const lock = useLock();
+  return { item, look, values: tried?.values ?? tried?.settings ?? {}, errors, set, site, siteFailed, retry, pattern, schema, perMeter, underneath: null, reading, lock };
 }

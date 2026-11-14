@@ -14,13 +14,13 @@
 
 import { Suspense, useEffect, type ReactNode } from 'react';
 import { useTopic } from '../api/useTopic.ts';
-import { later, preload } from './later.ts';
+import { later, preload } from '../app/later.ts';
 import { Button } from 'react-aria-components';
 import { ConnectionBar, GateRegion } from '../app/LightsGate.tsx';
 import { closeTo, type Location } from '../app/router.ts';
 import { heading, parentPath, ROUTES, type Match } from '../app/routes.ts';
 import { DeskJob, NotFound, pageKey, pageTitle, Placeholder, usePage, useScreenChange } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LazyHouse as HouseStage } from './LazyHouse.tsx';
 import type { Shape as Kind } from '../app/routes.ts';
 import { Icon } from '../kit/Icon.tsx';
@@ -145,7 +145,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
             </Suspense>
           );
           sheet = (
-            <Suspense fallback={null}>
+            <Suspense fallback={<Waiting />}>
               <Sheet title={page.heading} onClose={close}>
                 <Suspense fallback={<Shape kind="list" />}>
                   <TimeRows item={m.query.item} />
@@ -166,7 +166,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           );
           sheet = (
             <IfOn look={id}>
-              <Suspense fallback={null}>
+              <Suspense fallback={<Waiting />}>
                 <Sheet title={page.heading} onClose={close}>
                   <Suspense fallback={<Shape kind="list" />}>
                     <StaysOnRows id={id} />
@@ -181,7 +181,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
           <Placeholder title={heading(under, 'phone')} shape={under.route.phoneShape} shell="phone" picture={pictureFor(under.route.phoneShape)} />
         );
         sheet = (
-          <Suspense fallback={null}>
+          <Suspense fallback={<Waiting />}>
             <Sheet title={page.heading} onClose={close}>
               {m.route.name === 'dimmers' ? (
                 <Suspense fallback={<Shape kind="list" />}>
@@ -190,7 +190,7 @@ export function PhoneShell({ loc }: { loc: Location }) {
               ) : (
                 <>
                   <p className={cx(text.m, styles.sheetLine)}>{WORDS.notBuilt}</p>
-                  <Shape kind={m.route.phoneShape} />
+                  <Shape kind={m.route.phoneShape} still />
                 </>
               )}
             </Sheet>

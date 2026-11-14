@@ -33,14 +33,14 @@ import { PracticeBar } from '../app/PracticeBar.tsx';
 import { placeLine } from '../app/placeLine.ts';
 import { pathTo } from '../app/routes.ts';
 import { Heading } from '../app/Screens.tsx';
-import { Shape } from '../app/Shape.tsx';
+import { Shape, Waiting } from '../app/Shape.tsx';
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { WORDS } from '../words.ts';
 import { InCard, LookCard, LookLine, outward, Over, thumbFor, useNow, useTakeOff, withLeaving, type Acts } from './Tonight.tsx';
-import { cardForm, favoritesRow, onTheHouse, percent, stack } from './tonight.ts';
-import { UndoButton } from './UndoButton.tsx';
-import { useSite } from './useSite.ts';
+import { cardForm, favoritesRow, onTheHouse, percent, stack } from '../app/tonight.ts';
+import { UndoButton } from '../app/UndoButton.tsx';
+import { useSite } from '../app/useSite.ts';
 import styles from './DashCard.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
@@ -120,7 +120,7 @@ export function DashCard() {
           </span>
           <span className={styles.headEnd}>
             {(undo.text || undo.restarted) && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Waiting />}>
                 <UndoButton short />
               </Suspense>
             )}

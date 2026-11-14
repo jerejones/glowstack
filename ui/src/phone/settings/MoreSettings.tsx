@@ -59,6 +59,7 @@ function MoreBody({ d, subject, hide }: { d: LookScreen | TryScreen; subject: Su
         reading={d.reading}
         underneath={d.underneath}
         changesLights
+        disabled={'lock' in d ? d.lock : null}
         onSet={d.set}
         onOpen={(row) => navigate(at.setting(row.key))}
       />

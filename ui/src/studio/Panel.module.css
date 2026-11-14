@@ -1,0 +1,232 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* The settings panel (d-travel's .panel.insp): 356 px on the right, the
+ * sentence first and the settings under it, scrolling together above the
+ * foot, which never scrolls: Put on, and the amber line's consequence and
+ * raise beside it (review 1, M4). */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-20);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The sentence: Put [look] on [place] for [time], each part a control. */
+.sentence {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-14) 18px var(--space-12);
+  border-bottom: 1px solid var(--line); /* not text: the sentence's hairline */
+}
+
+.word {
+  font-family: var(--display);
+  color: var(--t2);
+}
+
+.lookToken {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 var(--space-10) 0 var(--space-4);
+  border-radius: var(--radius-10);
+  background: var(--s3);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+.lookWords {
+  min-width: 0;
+  font-family: var(--display);
+  font-weight: var(--weight-bold);
+  font-size: var(--type-b-size);
+  line-height: var(--type-b-line);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.closeBtn {
+  margin-left: auto;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0; /* the foot (the buttons, the amber line's consequence and raise) is never pushed out of the panel */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.group {
+  padding: var(--space-12) 18px;
+  border-bottom: 1px solid var(--line); /* not text: a hairline between groups */
+}
+
+.settings {
+  padding: 0 18px;
+}
+
+.label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-8);
+  font-weight: var(--weight-semibold);
+  color: var(--t1);
+}
+
+.labelName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.line {
+  margin: 0;
+  padding: var(--space-4) 18px;
+  color: var(--t2);
+}
+
+.cannot {
+  padding-top: var(--space-10);
+}
+
+.error {
+  margin: var(--space-6) 18px 0;
+  color: var(--bad);
+}
+
+/* One setting open by itself, in the panel. */
+.sub {
+  display: flex;
+  flex-direction: column;
+}
+
+.subHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--line); /* not text: the hairline under the setting's name */
+}
+
+.subTitle {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.subBody {
+  padding: var(--space-12) var(--space-14);
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-14) var(--space-14);
+  border-top: 1px solid var(--line); /* not text: the buttons' hairline */
+}
+
+.foot .line {
+  padding: 0 var(--space-4);
+}
+
+.dark {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-14);
+  background: var(--warn-bg);
+}
+
+/* The long part of the amber line, first in the scroll: what the raise sets, what else is on those dimmers. */
+.darkMore {
+  margin: var(--space-12) 18px 0;
+  padding-left: var(--space-10);
+  border-left: 2px solid var(--warn); /* not text: marks these lines as the amber line's */
+  color: var(--t2);
+}
+
+.darkMoreHead,
+.darkAlso {
+  margin: 0;
+}
+
+.darkAlso {
+  margin-top: var(--space-6);
+}
+
+.darkList {
+  margin: var(--space-4) 0 0;
+  padding-left: var(--space-16);
+}
+
+.darkWords {
+  display: flex;
+  gap: var(--space-8);
+  margin: 0;
+  color: var(--t1);
+}
+
+.darkIcon {
+  flex: none;
+  color: var(--warn);
+}
+
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.discard {
+  flex: none;
+}
+
+.putWords {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* The key cap on Put on: shown only while Enter presses it (rule 4). */
+.cap {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-6); /* its outline clear of its words, above and below */
+  border-radius: var(--radius-6);
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: inherit;
+  font-family: var(--text);
+  font-weight: var(--weight-semibold);
+}

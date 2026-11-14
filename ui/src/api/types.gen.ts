@@ -57,6 +57,7 @@ export interface StateMessage {
   first?: boolean;
   session?: string;
   screen?: string;
+  seq?: number;
   topics: Topics;
   changes: Change[] | null;
 }
@@ -260,7 +261,8 @@ export interface TryOnLookSet {
 }
 
 export interface TryOnChange {
-  item: string;
+  item?: string;
+  edit?: string;
   look?: string;
   pattern?: string;
   settings?: Record<string, unknown>;
@@ -1377,11 +1379,12 @@ export interface TryOnLook {
   settings: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
   pitch: number;
-  see_through: SeeThrough;
+  see_through: SeeThrough | null;
   brightness: number;
   lifetime: LifetimeSet | null;
   ends: WallEnd | null;
   gone?: boolean;
+  sets: string[] | null;
 }
 
 export interface ShowDraftAct {

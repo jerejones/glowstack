@@ -37,7 +37,12 @@
 import type { CommandReply, ConflictSettle, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, QuickLight, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Undo } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
-/** How long a command has to answer before it is "unconfirmed". */
+/**
+ * How long a command has to answer before it is "unconfirmed": the
+ * server's commandMaxAge (4 s after the pong a command's stamp names,
+ * internal/uiapi/sessions.go) and 1 s more, so past CONFIRM_MS after its
+ * press a command can no longer be admitted (app/lock.ts relies on it).
+ */
 export const CONFIRM_MS = 5000;
 
 /** Where the tab keeps its last seq. */
@@ -70,7 +75,10 @@ export interface CommandArgs {
 export type Outcome =
   | { kind: 'done'; reply: CommandReply }
   | { kind: 'refused'; code: string; text: string; fix?: string }
-  | { kind: 'unconfirmed' }
+  // pressed: when the command was pressed (its stamp read), on the page's
+  // monotonic clock (CommandsOptions.now). It may still be admitted until
+  // CONFIRM_MS after that (app/lock.ts holds an end that long).
+  | { kind: 'unconfirmed'; pressed?: number }
   | { kind: 'restarted' };
 
 /** The refusal for a press made while the link is not live: nothing was sent. */
@@ -121,9 +129,17 @@ export interface CommandsOptions {
   clearTimeout?: (handle: unknown) => void;
   /** A new id; random by default. */
   newID?: () => string;
+  /** The page's monotonic clock (performance.now()): an unconfirmed outcome says when it was pressed on it. */
+  now?: () => number;
 }
 
 export interface Commands {
+  /**
+   * floor raises the seq counter to at least n, the session's floor from a
+   * socket's first message (StateMessage.seq); it never lowers it. The
+   * socket calls it before that message enables any command (socket.ts).
+   */
+  floor(n: number): void;
   /** send presses and sends at once. */
   send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Sent;
   /**
@@ -153,6 +169,7 @@ export function createCommands(o: CommandsOptions): Commands {
   const later = o.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cancel = o.clearTimeout ?? ((h: unknown) => clearTimeout(h as number));
   const newID = o.newID ?? randomID;
+  const now = o.now ?? (() => performance.now());
   let seq = 0;
   try {
     seq = Number(o.storage?.getItem(SEQ_KEY)) || 0;
@@ -165,6 +182,19 @@ export function createCommands(o: CommandsOptions): Commands {
   const unanswered = new Map<string, (out: Outcome) => void>(); // settle, by id
   let hadUndo = false;
 
+  // floor raises the counter to the session's floor (the highest seq its
+  // commands have brought, StateMessage.seq): it only rises, so a counter
+  // copied with a tab, lower than the session's, never stamps below it.
+  const floor = (n: number) => {
+    if (!(n > seq)) return;
+    seq = n;
+    try {
+      o.storage?.setItem(SEQ_KEY, String(seq));
+    } catch {
+      // as above
+    }
+  };
+
   const nextSeq = () => {
     seq += 1;
     try {
@@ -175,7 +205,7 @@ export function createCommands(o: CommandsOptions): Commands {
     return seq;
   };
 
-  const post = (name: string, id: string, body: string): Promise<Outcome> => {
+  const post = (name: string, id: string, body: string, pressed: number): Promise<Outcome> => {
     const abort = new AbortController();
     return new Promise<Outcome>((resolve) => {
       let settled = false;
@@ -197,7 +227,7 @@ export function createCommands(o: CommandsOptions): Commands {
         // have been done. Either way the state will say; nothing is sent
         // again.
         abort.abort();
-        settle({ kind: 'unconfirmed' });
+        settle({ kind: 'unconfirmed', pressed });
       }, CONFIRM_MS);
       doFetch(apiURL(o.base, 'do/' + name), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: abort.signal,
@@ -210,9 +240,9 @@ export function createCommands(o: CommandsOptions): Commands {
           if (e.code === 'restarted') settle({ kind: 'restarted' });
           else settle({ kind: 'refused', code: e.code, text: e.text, ...(e.fix ? { fix: e.fix } : {}) });
         } else {
-          settle({ kind: 'unconfirmed' }); // an answer that says nothing for sure
+          settle({ kind: 'unconfirmed', pressed }); // an answer that says nothing for sure
         }
-      }).catch(() => settle({ kind: 'unconfirmed' }));
+      }).catch(() => settle({ kind: 'unconfirmed', pressed }));
     });
   };
 
@@ -224,15 +254,16 @@ export function createCommands(o: CommandsOptions): Commands {
     const seqNow = again || nextSeq();
     const id = opts.id !== undefined && again ? opts.id : `${seqNow}-${newID()}`;
     const fresh = o.stamp();
-    const now = o.session();
-    if (boot === null && now.boot) boot = now.boot;
+    const pressed = now(); // with the stamp: the server admits it until commandMaxAge after the pong it names, which came before this
+    const at = o.session();
+    if (boot === null && at.boot) boot = at.boot;
     let sent: Sent | null = null;
     // An id sent before a restart is never sent again.
-    if (dead.has(id) || (boot !== null && now.boot !== boot)) {
+    if (dead.has(id) || (boot !== null && at.boot !== boot)) {
       return { id, fire: () => (sent ??= { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) }) };
     }
     const body = fresh && JSON.stringify({
-      ...args, boot: now.boot, session: now.session, epoch: now.epoch, fresh, seq: seqNow, id,
+      ...args, boot: at.boot, session: at.session, epoch: at.epoch, fresh, seq: seqNow, id,
       ...(opts.group ? { group: opts.group } : {}),
       ...(opts.confirm ? { confirm: true } : {}),
     });
@@ -241,12 +272,12 @@ export function createCommands(o: CommandsOptions): Commands {
       fire() {
         // Pressed before a restart and fired after (a drag's held value):
         // nothing more comes of it.
-        if (!sent && (dead.has(id) || (boot !== null && now.boot !== boot))) {
+        if (!sent && (dead.has(id) || (boot !== null && at.boot !== boot))) {
           sent = { id, outcome: Promise.resolve<Outcome>({ kind: 'restarted' }) };
         }
         if (!sent) {
           if (body) sentIDs.add(id);
-          sent = { id, outcome: body ? post(name, id, body) : Promise.resolve(NOT_SENT) };
+          sent = { id, outcome: body ? post(name, id, body, pressed) : Promise.resolve(NOT_SENT) };
         }
         return sent;
       },
@@ -254,6 +285,7 @@ export function createCommands(o: CommandsOptions): Commands {
   };
 
   return {
+    floor,
     press,
     send: (name, args, opts) => press(name, args, opts).fire(),
     booted(next) {

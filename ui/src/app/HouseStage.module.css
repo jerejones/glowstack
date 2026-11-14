@@ -22,6 +22,61 @@
   height: 440px;
 }
 
+/* The studio's: the picture takes the room it is given, and its key line
+ * sits under it; from 1280 px the key sits over the top right corner
+ * instead (d-studio), and under it in the narrow arrangement. */
+.house[data-fill] {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.house[data-fill] .stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.house[data-fill] .keyline {
+  flex: none;
+  min-height: 36px;
+  padding: 0 var(--space-8);
+}
+
+.house[data-fill] .end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+/* With the hold chip at its start (a try-on), the line wraps: the chip, then the key, centered. */
+.house[data-key-below] .keyline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4) var(--space-16);
+  padding: var(--space-4) var(--space-8);
+}
+
+@media (min-width: 1280px) {
+  .house[data-fill]:not([data-key-below]) .keyline {
+    position: absolute;
+    top: 0;
+    right: 0;
+    grid-template-columns: auto auto auto;
+    justify-content: end;
+    padding: var(--space-4) var(--space-8);
+    /* Over the picture: the page's dark under the words, so lit dots behind never cut their contrast. */
+    border-radius: 0 var(--radius-24) 0 var(--radius-14);
+    background: var(--bg);
+  }
+
+  .house[data-fill]:not([data-key-below]) .key {
+    justify-content: flex-end;
+  }
+}
+
 .canvas {
   display: block;
   width: 100%;
@@ -74,6 +129,8 @@
   flex: 1 1 0;
   min-width: max-content;
   display: flex;
+  align-items: center;
+  gap: var(--space-8);
 }
 
 .start {
