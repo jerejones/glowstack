@@ -155,10 +155,9 @@ func TestAKeptWriteHeldOnTheDiskHoldsUpNoFrame(t *testing.T) {
 			return answered(sc.r.send("looks.rename", sc.req(""), map[string]any{"look": "glitter", "name": "Sparkles"}))
 		}},
 		{"show.save", config.SavedShowsFileName, func(sc *screen) {
-			sc.do("show.open", "", sc.replacing(map[string]any{"show": "evening"})).must(sc.r.t)
-			sc.do("show.set", "", sc.on(map[string]any{"speed": 2.0})).must(sc.r.t)
+			sc.do("show.set", "", sc.of("evening", map[string]any{"speed": 2.0})).must(sc.r.t)
 		}, func(r *rig, sc *screen) error {
-			return answered(sc.r.send("show.save", sc.req(""), map[string]any{"expect": sc.expect()}))
+			return answered(sc.r.send("show.save", sc.req(""), sc.saving("evening", "")))
 		}},
 		{"place.rename", config.PlacesFileName, nil, func(r *rig, sc *screen) error {
 			return answered(sc.r.send("place.rename", sc.req(""), map[string]any{"place": "yard", "name": "Garden"}))
@@ -417,8 +416,7 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		config.Reading.Store(nil)
 	})
 	a := s.screen("Phone")
-	a.do("show.open", "", a.replacing(map[string]any{"show": "evening"})).must(t)
-	a.do("show.set", "", a.on(map[string]any{"speed": 2.0})).must(t)
+	a.do("show.set", "", a.of("evening", map[string]any{"speed": 2.0})).must(t)
 	rig.Store(s)
 	took := func() []string {
 		mu.Lock()
@@ -439,7 +437,7 @@ func TestNoKeptFileIsTouchedUnderAHouseOrPublicationLock(t *testing.T) {
 		{"looks.rename", func() { a.do("looks.rename", "", map[string]any{"look": "glitter", "name": "Sparkles"}).must(t) },
 			append(written(config.SavedPresetsFileName), written(libraryFile)...), nil},
 		{"the library's undo", undo, written(config.SavedPresetsFileName), nil},
-		{"show.save", func() { a.do("show.save", "", map[string]any{"expect": a.expect()}).must(t) }, written(config.SavedShowsFileName), nil},
+		{"show.save", func() { a.do("show.save", "", a.saving("evening", "")).must(t) }, written(config.SavedShowsFileName), nil},
 		{"a show's undo", undo, written(config.SavedShowsFileName), nil},
 		{"place.rename", func() { a.do("place.rename", "", map[string]any{"place": "yard", "name": "Back garden"}).must(t) },
 			written(config.PlacesFileName), []string{"read " + schedule.File, "read " + descriptionsFile}},

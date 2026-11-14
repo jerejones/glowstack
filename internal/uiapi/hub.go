@@ -149,6 +149,9 @@ func (h *hub) record(e journal.Entry) {
 	h.dirty[topicPresence] = true
 	if t := entryTopic(e.What); t != "" {
 		h.dirty[t] = true
+		if t == topicLooks {
+			h.dirty[topicShows] = true // the shows, with their cues
+		}
 	}
 	if e.By.Kind == journal.KindSchedule {
 		h.dirty[topicSchedule] = true // a run put on or ended: its status

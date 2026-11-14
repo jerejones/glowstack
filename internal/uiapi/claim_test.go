@@ -48,6 +48,14 @@ var claimExempt = map[string]string{
 	"so shows can't be kept":         "E9b: shows, the noun",
 	" out of the shows":              "E9b: shows, the noun",
 	" back to the shows":             "E9b: shows, the noun",
+	"the most it holds":              "decision 32: a session's drafts of shows, the noun",
+	"in the shows to undo":           "decision 32: the editor's undo, shows the noun",
+	"The shows changed since":        "decision 32: a save refused, shows the noun",
+}
+
+// claimExact are whole strings that use a light word and are not claims.
+var claimExact = map[string]string{
+	"shows": "decision 32: the shows topic's name",
 }
 
 // No string in the package says what the lights do except through package
@@ -78,6 +86,9 @@ func TestEveryLightSentenceIsAClaim(t *testing.T) {
 			}
 			s, err := strconv.Unquote(lit.Value)
 			if err != nil || !lightWords.MatchString(s) {
+				return true
+			}
+			if _, ok := claimExact[s]; ok {
 				return true
 			}
 			for k := range claimExempt {

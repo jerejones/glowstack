@@ -66,6 +66,7 @@ export interface WorkshopTopics {
   health?: Health;
   calibration?: CalibrationTopic;
   schedule?: ScheduleTopic;
+  shows?: ShowsTopic;
 }
 
 export interface WatchingMessage {
@@ -73,7 +74,8 @@ export interface WatchingMessage {
   gen: number;
   topics: string[] | null;
   fps: number;
-  show: 'mine' | 'house';
+  show: 'mine' | 'house' | 'rehearsal';
+  of?: string;
   count: number;
   ranges: [number, number][] | null;
   unknown: string[] | null;
@@ -291,110 +293,6 @@ export interface TryOnBar {
   none?: boolean;
 }
 
-export interface ShowOpen {
-  replace?: string;
-  show?: string;
-  name?: string;
-}
-
-export interface ShowClose {
-  draft: string;
-}
-
-export interface ShowSet {
-  draft: string;
-  name?: string;
-  length?: number;
-  loop?: boolean;
-  hold?: boolean;
-  speed?: number;
-}
-
-export interface ShowCueAdd {
-  draft: string;
-  look?: string;
-  pattern?: string;
-  name?: string;
-  at: number;
-  for?: number;
-  fade_in?: number;
-  fade_out?: number;
-  place?: string;
-  settings?: Record<string, unknown>;
-  before?: string;
-}
-
-export interface ShowCueChange {
-  draft: string;
-  cue: string;
-  name?: string;
-  at?: number;
-  for?: number;
-  fade_in?: number;
-  fade_out?: number;
-  place?: string;
-  travel?: string;
-  blend?: string;
-  opacity?: number;
-  reverse?: boolean;
-  settings?: Record<string, unknown>;
-}
-
-export interface ShowCueMove {
-  draft: string;
-  cue: string;
-  before?: string;
-}
-
-export interface ShowPart {
-  draft: string;
-  cue?: string;
-  act?: string;
-}
-
-export interface ShowActAdd {
-  draft: string;
-  name: string;
-  at: number;
-  for?: number;
-}
-
-export interface ShowActChange {
-  draft: string;
-  act: string;
-  name?: string;
-  at?: number;
-  for?: number;
-}
-
-export interface ShowExpect {
-  expect: string;
-}
-
-export interface ShowSave {
-  expect: string;
-  name?: string;
-}
-
-export interface ShowID {
-  show: string;
-}
-
-export interface ShowPutOn {
-  show: string;
-  expect: string;
-  place?: PlaceSet;
-}
-
-export interface Rehearse {
-  draft: string;
-  play?: boolean;
-  at?: number;
-  step?: number;
-  loop?: boolean;
-  speed?: number;
-}
-
 export interface LooksSave {
   item?: string;
   look?: string;
@@ -543,6 +441,113 @@ export interface CalPhoto {
   zone?: string;
   bright?: number;
   off?: boolean;
+}
+
+export interface ShowSet {
+  show: string;
+  base?: string;
+  name?: string;
+  length?: number;
+  loop?: boolean;
+  hold?: boolean;
+  speed?: number;
+}
+
+export interface ShowCueAdd {
+  show: string;
+  base?: string;
+  look?: string;
+  pattern?: string;
+  name?: string;
+  at: number;
+  for?: number;
+  fade_in?: number;
+  fade_out?: number;
+  place?: string;
+  settings?: Record<string, unknown>;
+  before?: string;
+}
+
+export interface ShowCueChange {
+  show: string;
+  base?: string;
+  cue: string;
+  name?: string;
+  at?: number;
+  for?: number;
+  fade_in?: number;
+  fade_out?: number;
+  place?: string;
+  travel?: string;
+  blend?: string;
+  opacity?: number;
+  reverse?: boolean;
+  settings?: Record<string, unknown>;
+}
+
+export interface ShowCueMove {
+  show: string;
+  base?: string;
+  cue: string;
+  before?: string;
+}
+
+export interface ShowPart {
+  show: string;
+  base?: string;
+  cue?: string;
+  act?: string;
+}
+
+export interface ShowActAdd {
+  show: string;
+  base?: string;
+  name: string;
+  at: number;
+  for?: number;
+}
+
+export interface ShowActChange {
+  show: string;
+  base?: string;
+  act: string;
+  name?: string;
+  at?: number;
+  for?: number;
+}
+
+export interface ShowUndo {
+  expect: string;
+}
+
+export interface ShowDiscard {
+  show: string;
+  expect: string;
+}
+
+export interface ShowSave {
+  show: string;
+  expect: ShowSaveShown[] | null;
+  name?: string;
+}
+
+export interface ShowID {
+  show: string;
+}
+
+export interface ShowPutOn {
+  show: string;
+  expect: string;
+  place?: PlaceSet;
+}
+
+export interface Rehearse {
+  show: string;
+  play?: boolean;
+  at?: number;
+  step?: number;
+  loop?: boolean;
+  speed?: number;
 }
 
 export interface ErrorDetail {
@@ -727,6 +732,10 @@ export interface ScheduleTopic {
   record_from: string | null;
 }
 
+export interface ShowsTopic {
+  shows: ShowView[] | null;
+}
+
 export interface RaisedDimmer {
   zone: string;
   name: string;
@@ -806,7 +815,8 @@ export interface TimedSkip {
 
 export interface FrameWatch {
   fps: number;
-  show: 'mine' | 'house';
+  show: 'mine' | 'house' | 'rehearsal';
+  of?: string;
   areas: string[] | null;
 }
 
@@ -853,6 +863,12 @@ export interface Target {
   to?: string;
   controller?: string;
   indices?: number[];
+}
+
+export interface ShowSaveShown {
+  show: string;
+  version: string;
+  saved: string;
 }
 
 export interface Rung {
@@ -958,7 +974,8 @@ export interface Power {
 
 export interface Mine {
   tryon: TryOn | null;
-  show: ShowDraft | null;
+  editing?: ShowEditing;
+  rehearsal?: RehearsalState;
   undo: string | null;
   undo_step: string | null;
   conflict: Conflict | null;
@@ -1040,6 +1057,31 @@ export interface TimedLook {
   text: string;
   problem?: string;
   next: TimedRun | null;
+}
+
+export interface ShowView {
+  show: string;
+  version: string;
+  draft: boolean;
+  base: string;
+  source: 'config' | 'saved' | 'new';
+  name: string;
+  changed: boolean;
+  gone?: boolean;
+  moved?: boolean;
+  unsaved: boolean;
+  length: number;
+  length_set: number;
+  loop: boolean;
+  hold: boolean;
+  speed: number;
+  acts: ShowViewAct[] | null;
+  cues: ShowViewCue[] | null;
+  saved: ShowSavedInfo | null;
+  drawn: string;
+  problem: ShowDraftProblem | null;
+  contains: string[] | null;
+  in: string[] | null;
 }
 
 export interface WhyFix {
@@ -1319,26 +1361,20 @@ export interface TryOn {
   too_many?: string;
 }
 
-export interface ShowDraft {
-  draft: string;
+export interface ShowEditing {
   version: string;
-  show: string;
-  source: 'config' | 'saved' | 'new';
-  name: string;
-  changed: boolean;
-  gone?: boolean;
-  moved?: boolean;
-  length: number;
-  length_set: number;
-  loop: boolean;
-  hold: boolean;
-  speed: number;
-  acts: ShowDraftAct[] | null;
-  cues: ShowDraftCue[] | null;
   undo: string | null;
+  undo_show: string | null;
+  shows: ShowView[] | null;
+}
+
+export interface RehearsalState {
+  show: string;
+  too_many?: string;
   clock: RehearsalClock;
-  saved: ShowSavedInfo | null;
-  problem: ShowDraftProblem | null;
+  length: number;
+  version: string;
+  problem?: string;
 }
 
 export interface Conflict {
@@ -1373,6 +1409,44 @@ export interface MinuteFrames {
   at: string;
   fps: number;
   late: number;
+}
+
+export interface ShowViewAct {
+  key: string;
+  name: string;
+  at: number;
+  for: number;
+  end: number;
+}
+
+export interface ShowViewCue {
+  key: string;
+  name: string;
+  pattern: string;
+  is_show: boolean;
+  at: number;
+  for: number;
+  end: number;
+  fade_in: number;
+  fade_out: number;
+  place: string;
+  place_name: string;
+  travel: string;
+  blend: string;
+  opacity: number;
+  reverse: boolean;
+  settings: Record<string, unknown> | null;
+  light: string[] | null;
+}
+
+export interface ShowSavedInfo {
+  version: string;
+  revision: string;
+  name: string;
+}
+
+export interface ShowDraftProblem {
+  text: string;
 }
 
 export interface Bound {
@@ -1511,34 +1585,6 @@ export interface TryOnLook {
   sets: string[] | null;
 }
 
-export interface ShowDraftAct {
-  key: string;
-  name: string;
-  at: number;
-  for: number;
-  end: number;
-}
-
-export interface ShowDraftCue {
-  key: string;
-  name: string;
-  pattern: string;
-  is_show: boolean;
-  at: number;
-  for: number;
-  end: number;
-  fade_in: number;
-  fade_out: number;
-  place: string;
-  place_name: string;
-  travel: string;
-  blend: string;
-  opacity: number;
-  reverse: boolean;
-  settings: Record<string, unknown> | null;
-  light: string[] | null;
-}
-
 export interface RehearsalClock {
   playing: boolean;
   at: number;
@@ -1546,16 +1592,6 @@ export interface RehearsalClock {
   rate: number;
   speed: number;
   loop: boolean;
-  too_many?: string;
-}
-
-export interface ShowSavedInfo {
-  version: string;
-  name: string;
-}
-
-export interface ShowDraftProblem {
-  text: string;
 }
 
 export interface OutputDraw {
