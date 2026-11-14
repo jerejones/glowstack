@@ -1222,6 +1222,7 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 		}
 		out.Runs = append(out.Runs, r)
 	}
+	out.Automation = automationIn(entries, n.From, n.To, now)
 	var oldest time.Time
 	if len(entries) > 0 {
 		oldest = entries[0].At
@@ -1236,6 +1237,34 @@ func (u *ui) night(d schedule.Date, doc schedule.Doc, site schedule.Site, now ti
 				out.Runs = append(out.Runs, tr)
 			}
 		}
+	}
+	return out
+}
+
+// automationIn is what the home-automation system did from from to to,
+// before now, as the history recorded it (slice W7; the plan's R4): each
+// change to the house's looks or a dimmer made through a WLED device, in
+// the order recorded, edits included. Nothing here is worked out from
+// what was planned or from the house as it is now.
+func automationIn(entries []journal.Entry, from, to, now time.Time) []AutomationChange {
+	out := []AutomationChange{}
+	for _, e := range entries {
+		if e.By.Kind != journal.KindAutomation || e.At.Before(from) || !e.At.Before(to) || e.At.After(now) {
+			continue
+		}
+		switch e.What {
+		case journal.PutOn, journal.Change, journal.TakeOff, journal.TakeOffAll, journal.PutBack, journal.Dimmer:
+		default:
+			continue
+		}
+		c := AutomationChange{At: e.At, What: string(e.What), Text: e.Text, Looks: e.Looks, Level: e.Level}
+		if c.Looks == nil {
+			c.Looks = []string{}
+		}
+		if e.What == journal.Dimmer && len(e.IDs) > 0 {
+			c.Zone = e.IDs[0]
+		}
+		out = append(out, c)
 	}
 	return out
 }

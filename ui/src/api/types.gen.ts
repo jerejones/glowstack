@@ -367,6 +367,7 @@ export interface ScheduleNight {
   to: string;
   sunset: string | null;
   runs: TimedRun[] | null;
+  automation: AutomationChange[] | null;
 }
 
 export interface Light {
@@ -831,6 +832,15 @@ export interface TimedSkip {
   from: string;
   to: string;
   why: string;
+}
+
+export interface AutomationChange {
+  at: string;
+  what: 'put_on' | 'change' | 'take_off' | 'take_off_all' | 'put_back' | 'dimmer';
+  text: string;
+  looks: string[] | null;
+  zone?: string;
+  level: number | null;
 }
 
 export interface FrameWatch {

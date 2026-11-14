@@ -2382,6 +2382,28 @@ type ScheduleNight struct {
 	To     time.Time  `json:"to"`
 	Sunset *time.Time `json:"sunset"`
 	Runs   []TimedRun `json:"runs"`
+	// Automation is what the home-automation system did in it, before
+	// now, from the record (the history), in the order recorded: the
+	// Schedule page's last row. A night ahead has none.
+	Automation []AutomationChange `json:"automation"`
+}
+
+// AutomationChange is one change the home-automation system made, as the
+// history recorded it.
+type AutomationChange struct {
+	At time.Time `json:"at"`
+	// What is put_on, change, take_off, take_off_all, put_back or dimmer.
+	What string `json:"what" ts:"'put_on' | 'change' | 'take_off' | 'take_off_all' | 'put_back' | 'dimmer'"`
+	// Text is the change as a person reads it ("Home Assistant put Warm
+	// white on Everything").
+	Text string `json:"text"`
+	// Looks are the looks' names as they were then (none for a dimmer, or
+	// a change recorded before the history kept names).
+	Looks []string `json:"looks"`
+	// Zone and Level, for a dimmer: which ("" for the whole house) and the
+	// level it was set to, 0 to 1 (null if the record has none).
+	Zone  string   `json:"zone,omitempty"`
+	Level *float64 `json:"level"`
 }
 
 // TimedRun is one run of a timed look.

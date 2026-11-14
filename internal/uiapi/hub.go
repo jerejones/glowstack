@@ -153,8 +153,13 @@ func (h *hub) record(e journal.Entry) {
 			h.dirty[topicShows] = true // the shows, with their cues
 		}
 	}
-	if e.By.Kind == journal.KindSchedule {
+	switch {
+	case e.By.Kind == journal.KindSchedule:
 		h.dirty[topicSchedule] = true // a run put on or ended: its status
+	case e.By.Kind == journal.KindAutomation && entryTopic(e.What) != topicLooks:
+		h.dirty[topicSchedule] = true // the night's record of what the home-automation system did (W7)
+	case e.What == journal.TakeOff || e.What == journal.TakeOffAll || e.What == journal.Reinstate || e.What == journal.Drop:
+		h.dirty[topicSchedule] = true // a look a run put on may have come off: "Taken off at 8:12 pm" (W7)
 	}
 	h.mu.Unlock()
 	h.poke()
