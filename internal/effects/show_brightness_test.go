@@ -5,11 +5,13 @@
 package effects
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/jerejones/glowstack/internal/color"
 	"github.com/jerejones/glowstack/internal/config"
+	"github.com/jerejones/glowstack/internal/render"
 )
 
 // A cue's brightness (WP20b) scales its own light before it is blended, as
@@ -90,5 +92,47 @@ func TestRegisterShowsCueBrightness(t *testing.T) {
 	}
 	if _, ok := d.Param("b.brightness"); ok {
 		t.Error("b, with none, has a brightness parameter")
+	}
+}
+
+// WP20b review, M1: the brightness cache is made with the show, never grown
+// on the frame path; a show with no brightness anywhere has none, and its
+// frames, the first included, do nothing more than they did.
+func TestShowBrightnessCacheIsMadeWithTheShow(t *testing.T) {
+	s := newStrip(10, 1.0/60, 1)
+	half := 0.5
+	build := func(b *float64) (*show, *render.Values) {
+		t.Helper()
+		var cues []Cue
+		for i := range 30 {
+			cues = append(cues, Cue{Name: fmt.Sprintf("c%d", i), Effect: Solid(), Opacity: 1, Brightness: map[bool]*float64{true: b}[i == 7], Params: map[string]any{"color": "#ffffff"}})
+		}
+		d, err := Show("x", "X", ShowSpec{Length: 10, Cues: cues})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.New().(*show), resolve(t, d, nil, s.pitch)
+	}
+	out := make([]color.Color, len(s.pixels))
+	plain, pv := build(nil)
+	plain.Render(s.showCtx(pv, 1), out)
+	if plain.bri != nil {
+		t.Errorf("a show with no brightness has a cache of %d after its first frame", len(plain.bri))
+	}
+	dim, dv := build(&half)
+	if len(dim.bri) != 30 {
+		t.Fatalf("made with the show: %d, want 30", len(dim.bri))
+	}
+	at := &dim.bri[0]
+	dim.Render(s.showCtx(dv, 1), out)
+	if &dim.bri[0] != at || dim.bri[7] != 0.5 || dim.bri[0] != 1 {
+		t.Errorf("the first frame grew or misread the cache: %v", dim.bri)
+	}
+	// Warm frames: the same allocations with brightness as without.
+	warm := func(sh *show, v *render.Values) float64 {
+		return testing.AllocsPerRun(20, func() { sh.Render(s.showCtx(v, 2), out) })
+	}
+	if a, b := warm(plain, pv), warm(dim, dv); a != b {
+		t.Errorf("warm frame allocations: %v without brightness, %v with", a, b)
 	}
 }

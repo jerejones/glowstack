@@ -252,6 +252,11 @@ func Show(id, name string, spec ShowSpec) (*render.Def, error) {
 		for _, c := range cues {
 			s.fx = append(s.fx, c.Effect.New())
 		}
+		// The cues' own brightness, made with the show and only for a show that has any (WP20b): a show with none
+		// has no such cache and does nothing more per frame than it did.
+		if slices.ContainsFunc(cues, func(c Cue) bool { return c.Brightness != nil }) {
+			s.bri = make([]float32, len(cues))
+		}
 		return s
 	}
 	return d, nil
@@ -278,7 +283,7 @@ type show struct {
 	timing []cueTiming
 	blend  []string
 	op     []float32
-	bri    []float32
+	bri    []float32 // each cue's own brightness; nil when no cue has one (made in New, never grown in Render)
 	rev    []bool
 
 	acc, pc []color.Color
@@ -301,18 +306,21 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 	v := ctx.Params
 	if ctx.Params != s.params {
 		s.params = ctx.Params
-		s.sub, s.timing, s.blend, s.op, s.bri, s.rev = s.sub[:0], s.timing[:0], s.blend[:0], s.op[:0], s.bri[:0], s.rev[:0]
+		s.sub, s.timing, s.blend, s.op, s.rev = s.sub[:0], s.timing[:0], s.blend[:0], s.op[:0], s.rev[:0]
 		for _, c := range s.cues {
 			s.sub = append(s.sub, v.Sub(c.Name))
 			s.timing = append(s.timing, timingOf(v, c.Name))
 			s.blend = append(s.blend, v.Enum(c.Name+".blend"))
 			s.op = append(s.op, float32(v.Fraction(c.Name+".opacity")))
-			bri := float32(1)
-			if c.Brightness != nil {
-				bri = float32(v.Fraction(c.Name + ".brightness"))
-			}
-			s.bri = append(s.bri, bri)
 			s.rev = append(s.rev, v.Bool(c.Name+".reverse"))
+		}
+		if s.bri != nil {
+			for k, c := range s.cues {
+				s.bri[k] = 1
+				if c.Brightness != nil {
+					s.bri[k] = float32(v.Fraction(c.Name + ".brightness"))
+				}
+			}
 		}
 	}
 	t, length, lap := showClock(v, s.timing, ctx.LayerT)
@@ -361,7 +369,10 @@ func (s *show) Render(ctx *render.Context, out []color.Color) {
 		pc := s.pc[:len(g.pix)]
 		clear(pc)
 		s.fx[k].Render(&child, pc)
-		bri := s.bri[k]
+		bri := float32(1)
+		if s.bri != nil {
+			bri = s.bri[k]
+		}
 		for j, i := range g.src {
 			col := pc[j]
 			if bri != 1 {
