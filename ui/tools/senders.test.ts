@@ -155,7 +155,20 @@ test('nothing subscribes to fired commands: no onFired, and the sender exports n
   const { parseTrees } = await import('./ast.ts');
   const read = (files: [string, string][]) => firedProblems(new Map(parseTrees(files).map((t) => [t.file, t])));
   assert.match(read([['src/kit/members.ts', "import { onFired } from '../api/sender.ts';\nexport const x = onFired;"]]).join('\n'), /onFired: nothing subscribes to fired commands/);
-  assert.match(read([['src/api/sender.ts', 'export function onSent(fn: () => void) { return fn; }']]).join('\n'), /onSent: the sender exports no subscription/);
+  assert.match(read([['src/api/sender.ts', 'export function onSent(fn: () => void) { return fn; }']]).join('\n'), /onSent: the sender exports only createSender and under/);
   assert.deepEqual(read([['src/api/sender.ts', 'export function createSender() {}\nfunction onInner() {}']]), []);
   assert.deepEqual(read([['src/api/sender.test.ts', 'const onFired = 1;']]), [], 'a test may name it');
+});
+
+// K2d review 1, S1: the sender's subscription surface, checked for what it is: its value exports.
+test("the sender exports only createSender and under as values: a subscription under any name is refused", async () => {
+  const { firedProblems } = await import('./senders.ts');
+  const { parseTrees } = await import('./ast.ts');
+  const read = (src: string) => firedProblems(new Map(parseTrees([['src/api/sender.ts', src]]).map((t) => [t.file, t]))).join('\n');
+  // The reviewer's: an exported const that keeps listeners.
+  assert.match(read('const listeners = new Set<() => void>();\nexport const subscribeFired = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); };'), /subscribeFired: the sender exports only createSender and under/);
+  assert.match(read('function watch() {}\nexport { watch };'), /watch: the sender exports only/);
+  assert.match(read('export class Bus {}'), /Bus: the sender exports only/);
+  assert.match(read('export default function () {}'), /default: the sender exports only/);
+  assert.equal(read('export function createSender() {}\nexport function under() {}\nexport type Values = Record<string, unknown>;\nexport interface Sender { set(): void }\nfunction inner() {}'), '');
 });

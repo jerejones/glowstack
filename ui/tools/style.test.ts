@@ -955,3 +955,26 @@ test('a component or hook writes no member and calls no listed mutator in its re
   assert.deepEqual(read('function helper(o: { a: number }) { o.a = 1; }'), []);
   assert.deepEqual(read("export function Renders() { (window as any).x = 1; return null; }").length, 1, 'the kit fixture is refused unless listed');
 });
+
+// K2d review 1, S1: a callback run during the render writes in the render too; ++, -- and delete write; and a
+// module's own names are written by no render (the reviewer's plants first).
+test('a render write is found in a callback the render runs, as ++ or delete, and on a module name', async () => {
+  const { renderWriteProblems } = await import('./style.ts');
+  const { parseTree } = await import('./ast.ts');
+  const read = (src: string) => renderWriteProblems('src/kit/X.tsx', parseTree('src/kit/X.tsx', src)).join('\n');
+  // The reviewer's three.
+  assert.match(read('export function usePressRepeat(step: () => void) { const latest = useRef(step); useMemo(() => { latest.current = step; }, [step]); }'), /latest.current is written in the render/);
+  assert.match(read('export function Box() { const r = useRef(0); r.current++; return null; }'), /r.current is written in the render/);
+  assert.match(read('let latest = 0;\nexport function Box({ v }: { v: number }) { latest = v; return null; }'), /latest \(the module's\) is written in the render/);
+  // Their kin: a row's function in a .map, a state's initializer, useSyncExternalStore's getSnapshot, a JSX child, delete.
+  assert.match(read('export function Box({ xs }: { xs: number[] }) { const r = useRef(0); return xs.map((x) => { r.current = x; return null; }); }'), /r.current is written/);
+  assert.match(read('export function Box() { const r = useRef(0); const [s] = useState(() => { r.current = 1; return 0; }); return s; }'), /r.current is written/);
+  assert.match(read('export function Box() { const r = useRef(0); useSyncExternalStore(() => () => {}, () => { r.current = 1; return 0; }); return null; }'), /r.current is written/);
+  assert.match(read('export function Box() { const r = useRef({ a: 1 }); delete r.current.a; return null; }'), /r.current.a is written/);
+  // Later: an effect, a handler, a subscription (useSyncExternalStore's subscribe, an on… call), a stored function,
+  // a callback of an object, a timer; and a local the function made itself.
+  assert.equal(read('export function Box() { const r = useRef(0); useEffect(() => { r.current = 1; }); const go = () => { r.current = 2; }; return <b onClick={() => { r.current = 3; }} />; }'), '');
+  assert.equal(read('export function Box({ s }: { s: { onMove(f: () => void): () => void } }) { const n = useRef(0); useSyncExternalStore((fn) => s.onMove(() => { n.current++; fn(); }), () => n.current); return null; }'), '');
+  assert.equal(read('export function Box() { const r = useRef(0); useSetting(0, { send: () => { r.current = 1; } }); setTimeout(() => { r.current = 2; }, 1); return null; }'), '');
+  assert.equal(read('export function useM() { return useMemo(() => { const ctx = make(); ctx.font = "x"; return ctx; }, []); }'), '');
+});

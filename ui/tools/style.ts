@@ -1215,31 +1215,107 @@ export const RENDER_MUTATORS = new Set(['gestures.draw']);
 /** A render's write that is no event's, by file and component, with why. */
 export const RENDER_WRITES: Record<string, string> = {
   'src/kit/KitSubjects.tsx Renders': "/kit's count of the renders it is given, committed or not (kit.test.mjs reads it, no event does): it must see the render React abandons",
+  'src/kit/KitSubjects.tsx Instance': "/kit's count of the instances made (each instance's number, read by kit.test.mjs; no event reads it)",
 };
+/**
+ * The calls whose function argument runs later, never during the render (renderWriteProblems): effects, a stable
+ * callback, timers, a listener, a promise's continuation, a subscription. A function passed to any other call is
+ * taken to run during the render (useMemo, a state's initializer or updater, a .map's row, an unknown helper):
+ * fail-closed.
+ */
+export const DEFERRING_CALLS = new Set([
+  'useEffect', 'useLayoutEffect', 'useInsertionEffect', 'useCallback', 'useImperativeHandle',
+  'setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask', 'addEventListener', 'removeEventListener',
+  'then', 'catch', 'finally', 'subscribe', 'createSender', 'createLive', 'createSetting', 'createLoads', 'derive',
+]);
 export function renderWriteProblems(file: string, t: Tree): string[] {
   const K = SyntaxKind;
   const out: string[] = [];
   const fnKinds = new Set([K.ArrowFunction, K.FunctionExpression, K.FunctionDeclaration, K.MethodDeclaration, K.GetAccessor, K.SetAccessor, K.Constructor]);
+  // The names a module declares at its top (let, var): a render writes none of them.
+  const moduleNames = new Set<string>();
+  for (const st of list(t.sf, 'statements')) {
+    if (st.kind !== K.VariableStatement) continue;
+    for (const d of list(field(st, 'declarationList'), 'declarations')) {
+      const n = idText(field(d, 'name'));
+      if (n) moduleNames.add(n);
+    }
+  }
+  /**
+   * ownLocal: a member written on an object the same function made, not by a hook (const ctx = canvas.getContext;
+   * const f = (…) => …, then f.idle =): nothing an event reaches holds it before it is returned. A hook's value (a
+   * ref, a memo, a state) persists across renders and is not one.
+   */
+  const ownLocal = (left: Node): boolean => {
+    let base = unwrap(field(left, 'expression'));
+    while (base && (base.kind === K.PropertyAccessExpression || base.kind === K.ElementAccessExpression)) base = unwrap(field(base, 'expression'));
+    if (base?.kind !== K.Identifier) return false;
+    const d = t.decl(base);
+    if (d?.kind !== K.VariableDeclaration) return false;
+    const init = unwrap(field(d, 'initializer'));
+    if (init?.kind === K.CallExpression) {
+      const c = unwrap(field(init, 'expression'));
+      if (c?.kind === K.Identifier && /^use[A-Z]/.test(idText(c) ?? '')) return false;
+    }
+    // declared in the same function the write is in
+    const fnOf = (n: Node) => { for (let a = n.parent; a; a = a.parent) if (fnKinds.has(a.kind)) return a; return null; };
+    return fnOf(d) === fnOf(left);
+  };
+  /** Whether a nested function runs later (an event, an effect, a stored callback), never during the render. */
+  const later = (f: Node): boolean => {
+    let p = f.parent;
+    while (p && p.kind === K.ParenthesizedExpression) p = p.parent;
+    if (!p) return false;
+    if (p.kind === K.JsxExpression && p.parent?.kind === K.JsxAttribute) {
+      const name = textOf(t, field(p.parent, 'name')!);
+      return /^on[A-Z]/.test(name) || name === 'ref';
+    }
+    if (p.kind === K.VariableDeclaration && field(p, 'initializer') && unwrap(field(p, 'initializer')) === f) return true; // a stored function
+    if (p.kind === K.PropertyAssignment || p.kind === K.ShorthandPropertyAssignment || p.kind === K.MethodDeclaration) return true; // an object's callback
+    if (p.kind === K.CallExpression && list(p, 'arguments').includes(f)) {
+      const c = unwrap(field(p, 'expression'));
+      const name = c?.kind === K.Identifier ? idText(c) : c?.kind === K.PropertyAccessExpression ? idText(field(c, 'name')) : null;
+      // useSyncExternalStore's subscribe runs at commit; its getSnapshot, in the render. A call named on… subscribes.
+      if (name === 'useSyncExternalStore') return list(p, 'arguments')[0] === f;
+      return !!name && (DEFERRING_CALLS.has(name) || /^on[A-Z]/.test(name));
+    }
+    return false; // a JSX child, a .map's row, useMemo's, a state's initializer: run in the render
+  };
   for (const d of topLevel(t)) {
     if (!/^(use[A-Z]|[A-Z])/.test(d.name) || RENDER_WRITES[`${file} ${d.name}`] !== undefined) continue;
     const fn = d.kind === 'function' ? d.node : unwrap(field(d.node, 'initializer'));
     if (!fn || !fnKinds.has(fn.kind)) continue;
-    const body = (n: Node) => {
+    const inRender = (n: Node) => {
       for (let a = n.parent; a; a = a.parent) {
         if (a === fn) return true;
-        if (fnKinds.has(a.kind)) return false;
+        if (fnKinds.has(a.kind) && later(a)) return false;
       }
       return false;
     };
+    const say = (n: Node, what: string) =>
+      out.push(`${file}:${t.line(n)}: ${d.name}: ${what} is written in the render: a render writes nothing an event can reach (decision 34): put it in the committed record (report) or useCommitted`);
     for (const n of within(t, fn)) {
-      if (!body(n)) continue;
+      if (!inRender(n)) continue;
       if (n.kind === K.BinaryExpression) {
         const op = field(n, 'operatorToken')?.kind ?? 0;
         if (op < K.FirstAssignment || op > K.LastAssignment) continue;
         const left = unwrap(field(n, 'left'));
+        if (left?.kind === K.Identifier && moduleNames.has(idText(left) ?? '') && t.decl(left)?.parent?.parent?.parent === t.sf) {
+          say(n, `${idText(left)} (the module's)`);
+          continue;
+        }
         if (left?.kind !== K.PropertyAccessExpression && left?.kind !== K.ElementAccessExpression) continue;
         if (op === K.QuestionQuestionEqualsToken && left.kind === K.PropertyAccessExpression && idText(field(left, 'name')) === 'current') continue;
-        out.push(`${file}:${t.line(n)}: ${d.name}: ${textOf(t, left)} is written in the render: a render writes nothing an event can reach (decision 34): put it in the committed record (report) or useCommitted`);
+        if (ownLocal(left)) continue;
+        say(n, textOf(t, left));
+      } else if (n.kind === K.PrefixUnaryExpression || n.kind === K.PostfixUnaryExpression) {
+        const op = (n as unknown as { operator: number }).operator;
+        if (op !== K.PlusPlusToken && op !== K.MinusMinusToken) continue;
+        const x = unwrap(field(n, 'operand'));
+        if (x?.kind === K.PropertyAccessExpression || x?.kind === K.ElementAccessExpression) say(n, textOf(t, x));
+        else if (x?.kind === K.Identifier && moduleNames.has(idText(x) ?? '') && t.decl(x)?.parent?.parent?.parent === t.sf) say(n, `${idText(x)} (the module's)`);
+      } else if (n.kind === K.DeleteExpression) {
+        say(n, textOf(t, field(n, 'expression')!));
       } else if (n.kind === K.CallExpression) {
         const callee = textOf(t, field(n, 'expression')!);
         if (RENDER_MUTATORS.has(callee)) out.push(`${file}:${t.line(n)}: ${d.name}: ${callee} is called in the render: a render writes nothing an event can reach (decision 34): call it in the layout effect that publishes the record`);
