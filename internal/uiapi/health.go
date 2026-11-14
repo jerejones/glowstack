@@ -35,6 +35,73 @@ import (
 // healthHour is how long the frame history is kept, a minute a point.
 const healthHour = 60
 
+// windowStart is the first minute of the window every hour's figure is
+// counted over, at now: the last healthHour whole minutes, and the minute
+// under way (FX3a review 1, M5). A minute is in the window by its start,
+// however long ago the last sample was.
+func windowStart(now time.Time) time.Time {
+	return now.Truncate(time.Minute).Add(-healthHour * time.Minute)
+}
+
+// minuteCount is one controller's late and sent frames over the minute
+// that starts at at.
+type minuteCount struct {
+	at         time.Time
+	late, sent uint64
+}
+
+// frameHour is one controller's frames over the window, a minute a count
+// (FX3a, WS2): the late share's part and its whole, aged together by each
+// minute's start (review 1, M5).
+type frameHour struct {
+	done []minuteCount // finished minutes, oldest first
+	cur  minuteCount   // the minute under way
+}
+
+// add counts frames into the minute that starts at minute; a new minute
+// finishes the one under way.
+func (f *frameHour) add(minute time.Time, late, sent uint64) {
+	if !f.cur.at.Equal(minute) {
+		if !f.cur.at.IsZero() && (f.cur.late > 0 || f.cur.sent > 0) {
+			f.done = append(f.done, f.cur)
+		}
+		f.cur = minuteCount{at: minute}
+	}
+	f.cur.late += late
+	f.cur.sent += sent
+}
+
+// prune drops the minutes that started before the window at now.
+func (f *frameHour) prune(now time.Time) {
+	start := windowStart(now)
+	i := 0
+	for i < len(f.done) && f.done[i].at.Before(start) {
+		i++
+	}
+	if i > 0 {
+		f.done = slices.Clone(f.done[i:])
+	}
+}
+
+// total is the late and sent frames of the minutes in the window at now.
+func (f *frameHour) total(now time.Time) (late, sent uint64) {
+	if f == nil {
+		return 0, 0
+	}
+	start := windowStart(now)
+	in := func(c minuteCount) {
+		if !c.at.IsZero() && !c.at.Before(start) {
+			late += c.late
+			sent += c.sent
+		}
+	}
+	for _, c := range f.done {
+		in(c)
+	}
+	in(f.cur)
+	return late, sent
+}
+
 // healthModel keeps what Health needs between reads: each
 // controller's last good figures and its state's start, the frames
 // counted a second ago, and the last hour by the minute.
@@ -53,14 +120,11 @@ type healthModel struct {
 	state map[string]string
 	late  uint64 // the ticker's count at the last sample
 	// Late frames by controller (WP16): the sender's count at the last
-	// sample, this minute's, and the hour's finished minutes.
-	ctlLate    map[string]uint64
-	ctlMinute  map[string]uint64
-	ctlMinutes map[string][]uint64
-	// Frames sent by controller, this minute and the hour's finished
-	// minutes: the late share's whole (FX3a, WS2).
-	ctlSentMinute  map[string]uint64
-	ctlSentMinutes map[string][]uint64
+	// sample. ctlHour is each controller's late and sent frames over the
+	// window, by the minute, each minute with its start (FX3a, WS2; review
+	// 1, M5).
+	ctlLate map[string]uint64
+	ctlHour map[string]*frameHour
 	// lateNeed is the share of a controller's frames over the window
 	// that, when late, makes a need (FX3a, WS2); lateNeedMin the frames
 	// sent before a share is judged. Parameters, never on a screen.
@@ -89,8 +153,8 @@ const DefaultLateNeedMin = 200
 
 func newHealthModel(a *app.App) *healthModel {
 	m := &healthModel{a: a, now: a.Clock.Now, sent: map[string]uint64{},
-		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlMinute: map[string]uint64{}, ctlMinutes: map[string][]uint64{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{},
-		ctlSentMinute: map[string]uint64{}, ctlSentMinutes: map[string][]uint64{}, lateNeed: DefaultLateNeed, lateNeedMin: DefaultLateNeedMin}
+		fps: map[string]float64{}, last: map[string]*LastFigures{}, ctlLate: map[string]uint64{}, ctlHour: map[string]*frameHour{}, seen: map[string]time.Time{}, since: map[string]time.Time{}, state: map[string]string{},
+		lateNeed: DefaultLateNeed, lateNeedMin: DefaultLateNeedMin}
 	return m
 }
 
@@ -177,18 +241,31 @@ func (m *healthModel) sample() {
 	stats := m.a.Stats()
 	late := m.a.Ticker.Late()
 	dt := now.Sub(m.at).Seconds()
+	if m.minute.IsZero() {
+		m.minute = now.Truncate(time.Minute)
+	}
+	// What was counted since the last sample goes into that sample's minute, the minute under way until it closes below:
+	// counts across a gap (a process suspended, a hub stopped) age with the minute before the gap, so after more than
+	// an hour they are no part of the window (FX3a review 1, M5).
 	for id, h := range checks {
+		var sent, lateN uint64
 		if prev, ok := m.sent[id]; ok && h.Frames >= prev {
 			if dt > 0 {
 				m.fps[id] = math.Round(float64(h.Frames-prev) / dt)
 			}
-			m.ctlSentMinute[id] += h.Frames - prev
+			sent = h.Frames - prev
 		}
 		m.sent[id] = h.Frames
 		if prev, ok := m.ctlLate[id]; ok && h.Late >= prev {
-			m.ctlMinute[id] += h.Late - prev
+			lateN = h.Late - prev
 		}
 		m.ctlLate[id] = h.Late
+		fh := m.ctlHour[id]
+		if fh == nil {
+			fh = &frameHour{}
+			m.ctlHour[id] = fh
+		}
+		fh.add(m.minute, lateN, sent)
 		m.keepLast(id, h, power[id])
 	}
 	// The minute's frames: late frames counted, the rate averaged.
@@ -201,28 +278,16 @@ func (m *healthModel) sample() {
 	m.drawn = stats.Frames
 	m.minFPS += stats.FPS
 	m.minCount++
-	if m.minute.IsZero() {
-		m.minute = now.Truncate(time.Minute)
-	}
 	if now.Sub(m.minute) >= time.Minute {
 		m.minutes = append(m.minutes, MinuteFrames{At: m.minute, FPS: math.Round(m.minFPS / float64(m.minCount)), Late: m.minLate, Drawn: m.minDrawn})
-		keep := func(minute map[string]uint64, minutes map[string][]uint64) {
-			for id, n := range minute {
-				mins := append(minutes[id], n)
-				if len(mins) > healthHour {
-					mins = slices.Clone(mins[len(mins)-healthHour:])
-				}
-				minutes[id] = mins
-			}
-			clear(minute)
-		}
-		keep(m.ctlMinute, m.ctlMinutes)
-		keep(m.ctlSentMinute, m.ctlSentMinutes)
 		m.minDrawn = 0
-		if len(m.minutes) > healthHour {
-			m.minutes = slices.Clone(m.minutes[len(m.minutes)-healthHour:])
-		}
 		m.minute, m.minLate, m.minFPS, m.minCount = now.Truncate(time.Minute), 0, 0, 0
+	}
+	// Every figure of the hour is aged by its minute's start, together (M5).
+	start := windowStart(now)
+	m.minutes = slices.DeleteFunc(m.minutes, func(mf MinuteFrames) bool { return mf.At.Before(start) })
+	for _, fh := range m.ctlHour {
+		fh.prune(now)
 	}
 	m.at, m.late = now, late
 }
@@ -360,13 +425,8 @@ func (u *ui) healthTopic() Health {
 				if cc, ok := cfg.Controller(c.ID); ok {
 					max = cc.MaxFPS
 				}
-				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late, LateHour: m.ctlMinute[c.ID], SentHour: m.ctlSentMinute[c.ID]}
-				for _, n := range m.ctlMinutes[c.ID] {
-					ch.Frames.LateHour += n
-				}
-				for _, n := range m.ctlSentMinutes[c.ID] {
-					ch.Frames.SentHour += n
-				}
+				ch.Frames = &ControllerFrames{FPS: m.fps[c.ID], Max: max, Dropped: h.Coalesced, Late: h.Late}
+				ch.Frames.LateHour, ch.Frames.SentHour = m.ctlHour[c.ID].total(now)
 			}
 		} else {
 			ch.Last = m.last[c.ID]
@@ -428,19 +488,20 @@ func (u *ui) healthTopic() Health {
 
 	// Frames.
 	stats := u.app.Stats()
-	out.Frames = HouseFrames{FPS: math.Round(stats.FPS), Target: u.app.Ticker.FPS(), Late: u.app.Ticker.Late(),
-		Hour: slices.Clone(m.minutes)}
-	if out.Frames.Hour == nil {
-		out.Frames.Hour = []MinuteFrames{}
-	}
+	// The house's hour, over the same window as the controllers' (M5).
+	start := windowStart(now)
+	out.Frames = HouseFrames{FPS: math.Round(stats.FPS), Target: u.app.Ticker.FPS(), Late: u.app.Ticker.Late(), Hour: []MinuteFrames{}}
 	for _, mf := range m.minutes {
-		if now.Sub(mf.At) <= time.Hour {
+		if !mf.At.Before(start) {
+			out.Frames.Hour = append(out.Frames.Hour, mf)
 			out.Frames.LateHour += mf.Late
 			out.Frames.DrawnHour += mf.Drawn
 		}
 	}
-	out.Frames.LateHour += m.minLate
-	out.Frames.DrawnHour += m.minDrawn
+	if !m.minute.IsZero() && !m.minute.Before(start) {
+		out.Frames.LateHour += m.minLate
+		out.Frames.DrawnHour += m.minDrawn
+	}
 	return out
 }
 

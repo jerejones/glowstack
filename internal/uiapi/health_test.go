@@ -811,9 +811,7 @@ func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
 		{"too few sent to judge", 50, DefaultLateNeedMin - 1, false},
 	} {
 		u.health.mu.Lock()
-		clear(u.health.ctlMinutes)
-		clear(u.health.ctlSentMinutes)
-		u.health.ctlMinute["porch"], u.health.ctlSentMinute["porch"] = tc.late, tc.sent
+		u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: tc.late, sent: tc.sent}}
 		u.health.mu.Unlock()
 		h := u.healthTopic()
 		var got *Need
@@ -832,5 +830,86 @@ func TestLateFramesAreANeedAboveTheThreshold(t *testing.T) {
 		if got != nil && (got.Controller != "porch" || got.Tile != "frames") {
 			t.Errorf("%s: the need %+v, want porch's, opening Frames", tc.name, got)
 		}
+	}
+}
+
+// FX3a review 1, M5: a controller's hour is aged by each minute's start,
+// its late frames and the frames sent together. Minute by minute, a burst
+// is counted while its minute is one of the window's (the last 60 whole
+// minutes and the minute under way) and then not; across a gap of two
+// hours it is not counted at all.
+func TestAControllersHourAgesByTheMinute(t *testing.T) {
+	t0 := time.Unix(1_790_000_000, 0).Truncate(time.Minute)
+	var f frameHour
+	f.add(t0, 100, 4000) // the burst, in its minute
+	for k := 1; k <= 61; k++ {
+		at := t0.Add(time.Duration(k) * time.Minute)
+		f.add(at, 0, 2400)
+		f.prune(at)
+		late, sent := f.total(at)
+		want := uint64(0)
+		if k <= healthHour {
+			want = 100
+		}
+		if late != want {
+			t.Errorf("%d minutes on: %d late, want %d", k, late, want)
+		}
+		// The window's minutes: the burst's and k after it while it is in it, then the last 61 of 2,400 each.
+		wantSent := 4000 + uint64(k)*2400
+		if k > healthHour {
+			wantSent = (healthHour + 1) * 2400
+		}
+		if sent != wantSent {
+			t.Errorf("%d minutes on: %d sent, want %d", k, sent, wantSent)
+		}
+	}
+	var g frameHour
+	g.add(t0, 100, 4000)
+	later := t0.Add(2 * time.Hour)
+	if late, sent := g.total(later); late != 0 || sent != 0 {
+		t.Errorf("two hours on, before any sample: %d late of %d, want none", late, sent)
+	}
+	g.add(later, 0, 0)
+	g.prune(later)
+	if late, sent := g.total(later); late != 0 || sent != 0 || len(g.done) != 0 {
+		t.Errorf("two hours on: %d late of %d (%d minutes kept), want none", late, sent, len(g.done))
+	}
+}
+
+// FX3a review 1, M5, through the hub's sample: a burst that made a need,
+// then two hours with no sample (a process suspended). The first sample
+// after the gap neither keeps the burst nor counts what was sent during
+// the gap (the porch's frames, set as unseen) as in the window: they go to
+// the minute before the gap, more than an hour ago. No figure, no need.
+func TestALateBurstIsNotANeedAfterAGapOfTwoHours(t *testing.T) {
+	t.Parallel()
+	data := t.TempDir()
+	copyTree(t, "../../examples/fictional-large/data", data)
+	clk := clock.NewManual(time.Unix(1_790_000_000, 0))
+	r, _ := healthRig(t, data, rigOptions{clock: clk})
+	r.waitHealth("checked every started fake", checked)
+	u := r.uiOf()
+	u.health.mu.Lock()
+	u.health.ctlHour["porch"] = &frameHour{cur: minuteCount{at: u.health.now().Truncate(time.Minute), late: 100, sent: 4000}}
+	u.health.mu.Unlock()
+	need := func(h Health) bool {
+		return slices.ContainsFunc(h.Needs, func(n Need) bool { return n.Kind == "late_frames" && n.Controller == "porch" })
+	}
+	if h := u.healthTopic(); !need(h) {
+		t.Fatalf("the burst: no need; porch's frames %+v", h.controller(t, "porch").Frames)
+	}
+	// Frames sent during the gap: the porch's sender has sent some, and the last sample before the gap saw none of them.
+	sent := healthOf(r.a)["porch"].Frames
+	if sent == 0 {
+		t.Fatal("the porch's sender has sent nothing yet")
+	}
+	u.health.mu.Lock()
+	u.health.sent["porch"] = 0
+	u.health.mu.Unlock()
+	clk.Advance(2 * time.Hour)
+	u.health.sample()
+	h := u.healthTopic()
+	if f := h.controller(t, "porch").Frames; f == nil || f.LateHour != 0 || f.SentHour != 0 || need(h) {
+		t.Errorf("two hours on: porch's frames %+v, need %v; want none counted and no need", f, need(h))
 	}
 }
