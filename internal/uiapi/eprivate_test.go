@@ -6,6 +6,8 @@ package uiapi
 
 import (
 	"testing"
+
+	"github.com/jerejones/glowstack/internal/app"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -79,6 +81,7 @@ func TestAPrivateCommandHoldsNothingOfTheHouse(t *testing.T) {
 			case <-time.After(5 * time.Second): // a watchdog: the house waits on the held command
 				release()
 				<-done
+				<-house // the house's work ends too, so the failure reports, not hangs
 				t.Fatalf("the house's frame and a house command waited for %s held in its build", c)
 			}
 			if said != "" {
@@ -162,4 +165,30 @@ func TestAPrivateShowEditCrossedByAReload(t *testing.T) {
 	if st := sc.slot().state.Load(); st.cfg != r.a.Current().Config || st.ed != sc.sess().editingOf() {
 		t.Fatal("the rehearsal isn't built on the config and the drafts there are")
 	}
+}
+
+// E-private review 1, N2: run.house and run.houseLook inside a house
+// transaction read that transaction's stack (no production caller is
+// there now; a bulk replace once made them call themselves).
+func TestRunHouseReadsTheTransactionsStack(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, rigOptions{})
+	id := r.push("porch", "#ff0000")
+	notify, err := r.a.Change(nil, func(h *app.House) error {
+		x := &run{u: r.uiOf(), h: h}
+		if got := x.house(); len(got) != 1 || got[0].ID != id {
+			t.Errorf("house: %v", got)
+		}
+		if l, ok := x.houseLook(id); !ok || l.ID != id {
+			t.Errorf("houseLook(%s): %v %v", id, l.ID, ok)
+		}
+		if _, ok := x.houseLook("none"); ok {
+			t.Error("houseLook found a look that isn't there")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notify()
 }
