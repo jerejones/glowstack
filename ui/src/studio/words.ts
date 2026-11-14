@@ -119,6 +119,8 @@ export const WORDS = {
   handleStart: 'Where the path starts',
   handleTurn: 'Which way it sweeps',
   handlePin: 'Where it spreads from',
+  /** A handle off the picture: its marker at the edge (S49). */
+  offPicture: (handle: string) => `${handle}: off the picture. Show it`,
   handleMiddle: 'What it goes around',
   handleDown: 'Points down',
   down: 'Down',

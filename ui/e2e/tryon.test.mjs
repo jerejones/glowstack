@@ -4373,6 +4373,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         }, before)
       ).jsonValue();
       assert.ok(turned, 'turned, the pin is still on its point');
+      // S49 (FX2): moved until the pin is off the picture, a marker at the edge points to it; pressed, the picture's own
+      // view comes back and the pin with it.
+      await page.locator('canvas').focus();
+      for (let i = 0; i < 40 && (await page.locator('[data-handle-off]').count()) === 0; i++) await page.keyboard.press('Shift+ArrowLeft');
+      await within(page, 'the marker of the pin off the picture', page.locator('[data-handle-off]').waitFor());
+      assert.equal(await page.locator('[data-handle="pin"]').count(), 0, 'the pin itself is off the picture');
+      await page.locator('[data-handle-off]').click();
+      await within(page, 'the pin back in view', page.locator('[data-handle="pin"]').waitFor());
       // A handle's change refused (review 3, M3): said under Travels, with its fix; the pin stays at the server's travel;
       // the next change that is done clears it.
       const startWords = await pin.getAttribute('aria-valuetext');

@@ -55,6 +55,7 @@ import styles from './Handles.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
 import { vars } from '../styles/vars.ts';
+import { Icon } from '../kit/Icon.tsx';
 
 export interface HandlesProps {
   /** The house's overlay, over its canvas, and what the picture can be asked. */
@@ -122,6 +123,7 @@ interface DrawnProps {
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
 function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: DrawnProps) {
+  bringBack = () => stage.resetView();
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -183,7 +185,8 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: D
               </marker>
             </defs>
             <polyline points={`${xy(tail)} ${xy(head)}`} className={styles.line} markerEnd="url(#travel-arrowhead)" data-arrow={model.upright ? 'upright' : 'ground'} />
-            <circle cx={tail.x} cy={tail.y} r={6} className={styles.tail} />
+            {/* No mark at the tail: it read as a second grip that turned nothing (S48). The turn grip is at the head; an
+                upright arrow has its switch. */}
           </svg>
           {model.upright ? (
             <Flip h={h} place={switchAt(a.tail, a.head, lens, box, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
@@ -408,6 +411,31 @@ interface GripProps {
   keys: (e: KeyboardEvent) => Def | null;
 }
 
+/** What the stage does to bring a handle off the picture back: its own view again (set where the handles are drawn). */
+let bringBack: () => void = () => {};
+
+/**
+ * OffPicture is a handle that is off the picture (FX2, S49: from a turned view a travel's pin could be off the screen
+ * with nothing pointing to it): a marker at the picture's edge, pointing toward it, which brings the picture's own
+ * view back, where the handle is in view.
+ */
+function OffPicture({ at, lens, label }: { at: Vec | null; lens: Lens; label: string }) {
+  const s = at ? lens.project(at) : null;
+  if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || !Number.isFinite(box.w) || !Number.isFinite(box.h)) return null;
+  // Behind the camera, a point projects mirrored: point the other way.
+  const dx = (s.visible ? 1 : -1) * (s.x - box.w / 2);
+  const dy = (s.visible ? 1 : -1) * (s.y - box.h / 2);
+  const k = Math.min(Math.abs((box.w / 2 - EDGE - 8) / (dx || 1e-9)), Math.abs((box.h / 2 - EDGE - 8) / (dy || 1e-9)));
+  const x = box.w / 2 + dx * Math.min(1, k);
+  const y = box.h / 2 + dy * Math.min(1, k);
+  const turn = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return (
+    <button type="button" className={cx(styles.off, text.m)} style={vars({ '--x': `${x.toFixed(1)}px`, '--y': `${y.toFixed(1)}px`, '--turn': `${turn.toFixed(0)}deg` })} aria-label={WORDS.offPicture(label)} title={WORDS.offPicture(label)} onClick={() => bringBack()} data-handle-off>
+      <Icon name="right" size={18} className={styles.offArrow} />
+    </button>
+  );
+}
+
 /** A grip: dragged by a pointer (claimed at its own pointer-down), stepped by its keys. */
 function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: GripProps) {
   const { isDisabled, claim, touched, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
@@ -434,7 +462,7 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
     },
   });
   const p = placed(at, lens);
-  if (!p.shown) return null;
+  if (!p.shown) return <OffPicture at={at} lens={lens} label={label} />;
   return (
     <Guarded guard={guard}>
     <div

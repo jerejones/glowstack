@@ -159,6 +159,8 @@ export interface StageAPI {
   stripPoints(): { points: { strip: number; x: number; y: number }[]; middle: { x: number; y: number } };
   /** Where a light is in the site shown, in meters, or null when its position is not known (a view's overlay, W2a). */
   position(pixel: number): Vec | null;
+  /** The picture's own view again (its Reset view): what a handle off the picture's marker brings back (FX2, S49). */
+  resetView(): void;
 }
 
 /** middlesOf is each strip's middle light with a known position, in the geometry's order. */
@@ -382,6 +384,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
           return h.pick(x - r.left, y - r.top);
         },
         project: (p) => h.project([[p[0], p[1], p[2]]])[0] ?? { x: NaN, y: NaN, visible: false },
+        resetView: () => h.resetView(),
         unproject: (x, y, onto) => {
           const v = h.unproject(x, y, onto);
           return v ? [v[0], v[1], v[2]] : null;
