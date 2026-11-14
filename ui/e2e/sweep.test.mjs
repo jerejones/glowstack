@@ -226,3 +226,46 @@ test('the try-on routes with their seed held, at 390 px', { skip, timeout: 5 * 6
   assert.equal(findings(result).length, 0, '\n' + text);
   assert.deepEqual(notHeld(result), [], 'every screen was read while its seed was held');
 });
+
+// A held press on the phone's Redo does what Redo showed at its down (decision 34; the desk's read is FX2's, B4):
+// the page's session makes three changes and undoes the newest, so Redo offers it; the pointer held on Redo, an older
+// step is undone, so Redo offers another; the release names the step pressed, which the server refuses since it is
+// no longer the newest. Never the step offered since. The same holds for Undo (the same button, its offer the step).
+test("the phone's Redo, held while what it offers changes, sends the step pressed", { skip, timeout: 2 * 60_000 }, async () => {
+  const look = (await (await fetch(gs.url + '/api/v1/layers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ effect: 'solid', target: (await (await fetch(gs.url + '/api/ui/v1/site')).json()).places.find((p) => !p.everything && p.lights > 0).id, params: { color: '#40a0ff' } }) })).json()).id;
+  const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+    await within(page, 'the page live, the look on', page.waitForFunction((id) => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().includes(id), look, { timeout: 0 }));
+    const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
+    // Three changes: after the two undos below an older step is still offered, so Undo stays and Redo stays under the
+    // held pointer (were Undo to go, Redo would move up from under it, and a release off it presses nothing).
+    for (const b of [0.27, 0.31, 0.62]) assert.equal((await send('look.change', { look, settings: { brightness: b } })).kind, 'done', `the change to ${b}`);
+    assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the newer change undone');
+    const redo = page.locator('[data-undo] button', { hasText: /^Redo: / });
+    await within(page, 'Redo offered, its answer taken', redo.and(page.locator(':not([data-pending])')).waitFor({ timeout: 0 }));
+    const pressed = await page.evaluate(() => window.glowstack.mine().redo_step);
+    const bodies = [];
+    const onRedo = (r) => r.method() === 'POST' && r.url().endsWith('/do/redo') && bodies.push(JSON.parse(r.postData() ?? '{}'));
+    page.on('request', onRedo);
+    try {
+      const box = await redo.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      // An older step undone under the held pointer: Redo now offers it.
+      assert.equal((await send('undo', { step: await page.evaluate(() => window.glowstack.mine().undo_step) })).kind, 'done', 'the older change undone');
+      await within(page, 'Redo offers another step under the held pointer', page.waitForFunction((st) => { const m = window.glowstack.mine(); return !!m?.redo_step && m.redo_step !== st; }, pressed, { timeout: 0 }));
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/do/redo'), { timeout: 0 });
+      await page.mouse.up();
+      await within(page, 'the release sent its redo', sent);
+      assert.equal(bodies.length, 1, 'one redo sent');
+      assert.equal(bodies[0].step, pressed, `the release names the step pressed, never the one offered since (${JSON.stringify(bodies)})`);
+    } finally {
+      page.off('request', onRedo);
+    }
+  } finally {
+    await ctx.close();
+    await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
+  }
+});

@@ -132,8 +132,11 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
         error={undoLine(u, undo.step)}
         changesLights
         disabled={said || (undo.text && undo.step) ? null : WORDS.restartedUndo}
-        onPress={() => {
-          if (!said) go(undo.step, false);
+        // The step shown is the press's offer, kept at its down (decision 34; as FX2's 0d8b4a2b): a held press released
+        // after the offer changed attempts the step pressed, which the server may refuse ("changed"), never one offered since.
+        offer={undo.step ?? ''}
+        onPress={(pressed) => {
+          if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
         }}
       >
         {said ?? (undo.text ? WORDS.undoWhat(undo.text) : WORDS.nothingToUndo)}
@@ -144,7 +147,10 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
         open={ask !== null}
         title={WORDS.undoAskTitle}
         confirm={ask?.fix ?? WORDS.undoAnyway}
-        onConfirm={() => go(ask?.step ?? null, true)}
+        confirmOffer={ask?.step ?? ''}
+        onConfirm={(asked) => {
+          if (typeof asked === 'string' && asked) go(asked, true);
+        }}
         onCancel={() => setU({ ...u, ask: null })}
         changesLights
         armAfter={armAfter}
@@ -265,8 +271,11 @@ function UndoRow({ undo, busy, said, u, go, cancelAsk, armAfter, className }: Ro
           error={undoLine(u, undo.step)}
           changesLights
           disabled={said || (undo.text && undo.step) ? null : WORDS.restartedUndo}
-          onPress={() => {
-            if (!said) go(undo.step, false);
+          // The step shown is the press's offer, kept at its down (decision 34; as FX2's 0d8b4a2b): a held press released
+        // after the offer changed attempts the step pressed, which the server may refuse ("changed"), never one offered since.
+          offer={undo.step ?? ''}
+          onPress={(pressed) => {
+            if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
           }}
         >
           <Fitted text={undoWords} or={said ? undoneShort(u, Date.now()) : null} />
@@ -285,21 +294,24 @@ function UndoRow({ undo, busy, said, u, go, cancelAsk, armAfter, className }: Ro
           changesLights
           disabled={lights.live ? null : WORDS.restartedUndo}
           reasonElsewhere
-          onPress={() => redoGo(redoStep, false)}
+          offer={redoStep ?? ''}
+          onPress={(pressed) => {
+            if (typeof pressed === 'string' && pressed) redoGo(pressed, false);
+          }}
         >
           <Fitted text={WORDS.redoWhat(redo)} />
         </Button>
       )}
       {u.ask && (
         <Suspense fallback={<Waiting />}>
-          <ConfirmDialog open title={WORDS.undoAskTitle} confirm={u.ask.fix ?? WORDS.undoAnyway} onConfirm={() => go(u.ask?.step ?? null, true)} onCancel={cancelAsk} changesLights armAfter={armAfter}>
+          <ConfirmDialog open title={WORDS.undoAskTitle} confirm={u.ask.fix ?? WORDS.undoAnyway} confirmOffer={u.ask.step} onConfirm={(asked) => typeof asked === 'string' && asked && go(asked, true)} onCancel={cancelAsk} changesLights armAfter={armAfter}>
             {u.ask.text}
           </ConfirmDialog>
         </Suspense>
       )}
       {r.ask && (
         <Suspense fallback={<Waiting />}>
-          <ConfirmDialog open title={WORDS.redoAskTitle} confirm={r.ask.fix ?? WORDS.redoAnyway} onConfirm={() => redoGo(r.ask?.step ?? null, true)} onCancel={() => setR({ ...r, ask: null })} changesLights armAfter={armAfter}>
+          <ConfirmDialog open title={WORDS.redoAskTitle} confirm={r.ask.fix ?? WORDS.redoAnyway} confirmOffer={r.ask.step} onConfirm={(asked) => typeof asked === 'string' && asked && redoGo(asked, true)} onCancel={() => setR({ ...r, ask: null })} changesLights armAfter={armAfter}>
             {r.ask.text}
           </ConfirmDialog>
         </Suspense>

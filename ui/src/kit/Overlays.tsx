@@ -170,7 +170,9 @@ export interface ConfirmDialogProps {
   error?: string | null | undefined;
   /** The way on is not available now, and why (said under it): what it would act on is still changing. */
   held?: string | null | undefined;
-  onConfirm: () => void;
+  onConfirm: (offer?: unknown) => void;
+  /** What the confirm does, as a plain value: onConfirm is given the one kept at the press's down (the kit's Button). */
+  confirmOffer?: unknown;
   onCancel: () => void;
   /**
    * The confirm changes the lights: inert, with the gate's reason, while the
@@ -190,7 +192,7 @@ export interface ConfirmDialogProps {
 /** The confirm's reason while a dialog that must be read first is arming. */
 const ARMING = 'Read this first: it can be pressed in a moment.';
 
-export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, held = null, onConfirm, onCancel, changesLights = false, armAfter = 0 }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, held = null, onConfirm, confirmOffer, onCancel, changesLights = false, armAfter = 0 }: ConfirmDialogProps) {
   const [armed, setArmed] = useState(armAfter === 0);
   useEffect(() => {
     if (!open || armAfter === 0) return;
@@ -211,7 +213,7 @@ export function ConfirmDialog({ open, title, children, confirm, warn = false, se
               <Button tone="quiet" size="md" onPress={onCancel}>
                 Cancel
               </Button>
-              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={changesLights || sends} busy={busy} error={error} disabled={armed ? held : ARMING} onPress={onConfirm}>
+              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={changesLights || sends} busy={busy} error={error} disabled={armed ? held : ARMING} offer={confirmOffer} onPress={onConfirm}>
                 {confirm}
               </Button>
             </ButtonRow>
