@@ -23,7 +23,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { act } from '../api/client.ts';
 import type { Outcome } from '../api/commands.ts';
 import type { Site } from '../api/types.gen.ts';
-import { useWorkshopTopic } from '../api/useTopic.ts';
+import { useTopic, useWorkshopTopic } from '../api/useTopic.ts';
+import { useCommitted } from '../kit/committed.ts';
+import { foreign, storeAttribution } from '../kit/members.ts';
 import { HouseStage, type StageAPI } from '../app/HouseStage.tsx';
 import type { ScreenPoint } from '../house/house.ts';
 import type { Vec } from '../house/camera.ts';
@@ -37,7 +39,7 @@ import { Subject, useSubjectOf } from '../kit/subject.ts';
 import { TextField } from '../kit/TextField.tsx';
 import type { Ink } from '../house/frame.ts';
 import { cssColor } from '../styles/color.ts';
-import { footLines, groupFigure, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
+import { FENCED, fenceAt, footLines, noticeIn, type Fence, groupFigure, treeThings, groupProblem, nameOf, PLACES, sameGroup, shownGroup, treeOf, union, type Row, type Tree } from './places.ts';
 import { RowList, type AlsoDraft, type GroupEdit, type RenameDraft, type TreeContext } from './PlaceTree.tsx';
 import { failed } from './useMoveSender.ts';
 import { wireColors } from './views/useWiring.ts';
@@ -231,6 +233,25 @@ export default function DeskPlaces({ title }: { title: string }) {
   const [renames, setRenames] = useState<ReadonlyMap<string, RenameDraft>>(new Map());
   const renameFocus = useRef<string | null>(null);
   const [others, setOthers] = useState<ReadonlyMap<string, AlsoDraft>>(new Map());
+  // The fence (WP18c): another screen's write of an order shown here, noticed at the site document's generation then;
+  // until a document read after it is drawn a reorder waits, and when it is drawn every list remounts on it.
+  const server = useTopic('server');
+  const shownGen = useCommitted(site?.gen ?? 0);
+  const things = useCommitted(site && tree ? treeThings(site, tree) : []);
+  const [fence, setFence] = useState<Fence>({ noticed: null, epoch: 0 });
+  useEffect(
+    () =>
+      storeAttribution.onTouched((touched, gap) => {
+        if (foreign(touched, gap, things(), storeAttribution.me())) setFence((f) => noticeIn(f, shownGen()));
+      }),
+    [things, shownGen],
+  );
+  // In the render that lets a notice go (a newer document drawn, or nothing to wait for), every list remounts (the
+  // epoch) and the fence lifts together, so no render shows the new tree with live grips under the old lists.
+  const at = fenceAt(fence, site?.gen ?? 0, server?.gen ?? site?.gen ?? 0);
+  const fenced = !!site && at.fenced;
+  if (at.fence !== fence) setFence(at.fence);
+  const { epoch } = at.fence;
   const treeBox = useRef<HTMLDivElement>(null);
   const lights = useLights();
   const off = lights.live ? null : lights.reason;
@@ -279,6 +300,8 @@ export default function DeskPlaces({ title }: { title: string }) {
         return next;
       }),
     focus: renameFocus,
+    fenced: fenced ? FENCED : null,
+    epoch,
     others,
     setOther: (id, d) =>
       setOthers((m) => {
@@ -345,7 +368,7 @@ export default function DeskPlaces({ title }: { title: string }) {
         </header>
         <div className={styles.body}>
           <section className={styles.treePanel} aria-label="The places">
-            <div ref={treeBox} className={styles.tree} data-tree>
+            <div ref={treeBox} className={styles.tree} data-tree data-epoch={epoch} data-fenced={fenced || undefined}>
               {orphans.map(([id, d]) => (
                 <div key={id} className={cx(text.m, styles.conflict)} role="status" data-rename-orphan={id}>
                   <p>“{d.value}” was typed as a new name for {d.was}, which is no longer a place here.</p>

@@ -83,6 +83,13 @@ export interface TreeContext {
   /** Other names being typed, by place id, kept as names are. */
   others: ReadonlyMap<string, AlsoDraft>;
   setOther: (id: string, draft: AlsoDraft | null) => void;
+  /**
+   * Why a reorder can't be pressed now, or null (WP18c): another screen wrote an order this page shows, and the
+   * site document the tree is drawn from has not been read again yet, so what is shown is not what the server holds.
+   */
+  fenced: string | null;
+  /** Raised when a tree read again after another hand's write is drawn: every list remounts on it, ending what was under way. */
+  epoch: number;
 }
 
 /** The grip: a press on it drags the row along its list, and a drop sends place.move; a line shows only where it can land. */
@@ -196,7 +203,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
       if (g) answered(act('place.group', { place: a.slice(4), name: g.name, places: [...g.places.filter((p) => p !== id), id], expect: g }).outcome);
     }
   };
-  const menu = menuOf(row, tree);
+  const menu = menuOf(row, tree, REORDER, ctx.fenced);
   const inGroup = editing?.places.includes(id) ?? false;
   const canJoin = row.kind === 'zone' || row.kind === 'place';
   const problem = renaming ? nameProblem(site, id, renaming.value, strip) : null;
@@ -229,7 +236,7 @@ function RowBody({ row, ctx, depth, setLanding, list }: { row: Row; ctx: TreeCon
   return (
     <>
       <div className={cx(styles.line, chosen && styles.chosen, editing && inGroup && styles.inGroup)} style={vars({ '--depth': depth })}>
-        {REORDER && row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off} onLanding={setLanding} /> : <span className={styles.noGrip} />}
+        {REORDER && row.list && !editing ? <Grip row={row} list={list} order={order} send={send} disabled={off ?? ctx.fenced} onLanding={setLanding} /> : <span className={styles.noGrip} />}
         {opens ? (
           <AriaButton className={cx(styles.arrow)} aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${row.name}`} onPress={() => ctx.toggle(row.key)}>
             <Icon name={isOpen ? 'down' : 'right'} size={18} />
@@ -313,17 +320,28 @@ export interface Landing {
  * what is under way here and draws the lists again from the server, and nothing is sent by ending.
  */
 export function RowList({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: (row: Row) => ReactNode }) {
+  const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
+  // What these lists are as the server's writes name them (a places list is no look's: its things are given).
+  const things = [...new Set(lists.flatMap((l) => listThings(ctx.site, l, ctx.tree.lists[l] ?? [])))];
+  // Keyed by the epoch too (WP18c): a tree read again after another hand's write remounts every list as it commits.
+  return (
+    <WholeList key={ctx.epoch} setting="places" things={things}>
+      <Rows rows={rows} ctx={ctx} depth={depth} {...(label ? { label } : {})}>
+        {children}
+      </Rows>
+    </WholeList>
+  );
+}
+
+/** A list's rows, inside its WholeList's keyed element: the landing line is theirs, so a remount clears it with them. */
+function Rows({ rows, ctx, depth, label, children }: { rows: readonly Row[]; ctx: TreeContext; depth: number; label?: string; children?: ((row: Row) => ReactNode) | undefined }) {
   const [landing, setLanding] = useState<Landing | null>(null);
   // An inert grip reports nothing, its ending included: the line goes with the link (a press ends with it, press.ts).
   const live = useLights().live;
   useEffect(() => {
     if (!live) setLanding(null);
   }, [live]);
-  const lists = [...new Set(rows.map((r) => r.list).filter((l): l is string => !!l))];
-  // What these lists are as the server's writes name them (a places list is no look's: its things are given).
-  const things = [...new Set(lists.flatMap((l) => listThings(ctx.site, l, ctx.tree.lists[l] ?? [])))];
   return (
-    <WholeList setting="places" things={things}>
         <ul className={styles.list} data-move-list="" {...(label ? { 'aria-label': label } : {})}>
           {rows.map((row) => {
             const list = row.list ? (ctx.tree.lists[row.list] ?? []) : [];
@@ -341,6 +359,5 @@ export function RowList({ rows, ctx, depth, label, children }: { rows: readonly 
             );
           })}
         </ul>
-    </WholeList>
   );
 }

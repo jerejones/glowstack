@@ -97,8 +97,11 @@ test('a menu lists only what can be done', () => {
   assert.deepEqual(ids(find(t.zones[1]!.children, 'porch-rail')), ['rename', 'also', 'down', 'add:group:way-in', 'new-group', 'config-name']);
   // A strip: Rename, and nothing that moves it or groups it.
   assert.deepEqual(ids(find(t.zones[0]!.children, 'run:door')), ['rename']);
-  // Until K2d (review 1, M4) the page offers no reorder: no Move up or Move down.
-  assert.deepEqual(menuOf(t.groups[0]!, t).items.map((i) => i.id), ['rename', 'change', 'delete']);
+  // With the reorder on (WP18c) the menu moves; switched off, it offers none.
+  assert.deepEqual(menuOf(t.groups[0]!, t).items.map((i) => i.id), ['rename', 'down', 'change', 'delete']);
+  assert.deepEqual(menuOf(t.groups[0]!, t, false).items.map((i) => i.id), ['rename', 'change', 'delete']);
+  // While the order shown lags the server's (fenced), a move is there, disabled with the reason.
+  assert.deepEqual(menuOf(t.groups[0]!, t, true, 'being read again').items.find((i) => i.id === 'down'), { id: 'down', label: 'Move down', disabled: 'being read again' });
 });
 
 test('Move up and Move down name the row shown before which it goes', () => {
@@ -190,4 +193,78 @@ test("each of the tree's lists names what the server's writes of it touch, and t
   assert.deepEqual(listThings(site, 'zones', ['porch', 'yard']).sort(), ['order:zone', 'reload:places']);
   assert.deepEqual(listThings(site, 'zone:porch/columns', ['porch-rail']).sort(), ['order:place/porch', 'reload:places']);
   assert.deepEqual(listThings(site, 'across:porch+yard', ['gate']).sort(), ['order:place/porch,yard', 'reload:places']);
+});
+
+test('WP18c: a reorder waits while the tree shown lags another screen’s write of an order it shows', async () => {
+  const { fencedWhile, treeThings } = await import('./places.ts');
+  // noticed at the document shown then; the document shown now; the server's generation now.
+  assert.equal(fencedWhile(null, 7, 8), false, 'no notice: this screen’s own write, whose echo keeps the interaction');
+  assert.equal(fencedWhile(7, 7, 8), true, 'noticed, the server moved on, the document not yet read again');
+  assert.equal(fencedWhile(7, 7, 7), false, 'noticed, but the write moved no generation (a gap): nothing to wait for');
+  assert.equal(fencedWhile(7, 8, 8), false, 'the document read after it is drawn');
+  assert.equal(fencedWhile(7, 8, 9), false, 'a later document is drawn; a newer write is its own notice');
+  const t = treeOf(SITE);
+  assert.deepEqual(treeThings(SITE, t).sort(), ['group:group:way-in', 'group:rail-and-steps', 'order:group', 'order:place/porch', 'order:place/shed', 'order:place/shed,porch', 'order:zone', 'reload:places']);
+});
+
+// The hub's rule (34369454, K2d review 2): a write's topics are built in the pass that takes its touch and it is listed
+// with its value; a write landing during a build is listed twice, early (its value may not be in that message) and
+// again with its value. The page's fence through each, the generation shown and the server's as each message leaves
+// them. A press is free where fenced is false; what it names then is the order shown, which the server's expect
+// refuses if it is stale (internal/uiapi/wp18_test.go).
+test('WP18c: the fence through the hub’s listings: once with its value, or early and again; the document after both', async () => {
+  const { fenceAt, noticeIn } = await import('./places.ts');
+  const run = (steps: ({ notice: true } | { shown: number; server: number })[]) => {
+    let f = { noticed: null as number | null, epoch: 0 };
+    let shown = 0;
+    const out: { fenced: boolean; epoch: number }[] = [];
+    for (const s of steps) {
+      if ('notice' in s) f = noticeIn(f, shown);
+      else {
+        shown = s.shown;
+        const at = fenceAt(f, s.shown, s.server);
+        f = at.fence;
+        out.push({ fenced: at.fenced, epoch: f.epoch });
+      }
+    }
+    return out;
+  };
+  // Listed with its value: the server is past the tree shown; the reorder waits until the document is drawn, which
+  // remounts every list.
+  assert.deepEqual(run([{ shown: 7, server: 7 }, { notice: true }, { shown: 7, server: 8 }, { shown: 8, server: 8 }]), [
+    { fenced: false, epoch: 0 },
+    { fenced: true, epoch: 0 },
+    { fenced: false, epoch: 1 },
+  ]);
+  // Landed during a build: the early listing comes before the server's generation moves. It ends what was under way
+  // (every list remounts) and fences nothing; a fresh down between the two listings is free, and names the order
+  // shown, which the server refuses if the write changed it. The listing with its value fences until the document,
+  // fetched after both, is drawn; that remounts every list again.
+  assert.deepEqual(
+    run([{ shown: 7, server: 7 }, { notice: true }, { shown: 7, server: 7 }, { notice: true }, { shown: 7, server: 8 }, { shown: 7, server: 8 }, { shown: 8, server: 8 }]),
+    [
+      { fenced: false, epoch: 0 },
+      { fenced: false, epoch: 1 },
+      { fenced: true, epoch: 1 },
+      { fenced: true, epoch: 1 },
+      { fenced: false, epoch: 2 },
+    ],
+  );
+  // Both listings before the page draws: one notice, kept at the generation shown, fenced until the document.
+  assert.deepEqual(run([{ shown: 7, server: 7 }, { notice: true }, { notice: true }, { shown: 7, server: 8 }, { shown: 8, server: 8 }]), [
+    { fenced: false, epoch: 0 },
+    { fenced: true, epoch: 0 },
+    { fenced: false, epoch: 1 },
+  ]);
+  // An equal value, or a gap, moves no generation: it ends what was under way and fences nothing.
+  assert.deepEqual(run([{ shown: 7, server: 7 }, { notice: true }, { shown: 7, server: 7 }]), [
+    { fenced: false, epoch: 0 },
+    { fenced: false, epoch: 1 },
+  ]);
+  // No notice (this screen's own echo, or a write of nothing shown): the server moves on, nothing remounts, nothing waits.
+  assert.deepEqual(run([{ shown: 7, server: 7 }, { shown: 7, server: 8 }, { shown: 8, server: 8 }]), [
+    { fenced: false, epoch: 0 },
+    { fenced: false, epoch: 0 },
+    { fenced: false, epoch: 0 },
+  ]);
 });

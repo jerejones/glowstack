@@ -5223,10 +5223,23 @@ sends), each with a node test; `DeskPlaces.tsx`, `PlaceTree.tsx`,
   subject); Move up and Move down are its completed changes. The lists are
   inside `WholeList`: another hand's reorder while a drag or a field is
   live ends it and draws the list from the server, sending nothing.
-- **WP18.2a. Until K2d, no reorder is offered** (review 1, M4; decision 34):
-  `places.ts`'s `REORDER` is off, so neither the grips nor Move up / Move
-  down are drawn. Decision 34 replaces `WholeList`'s contract with the
-  server's word of who changed a list; the move's code waits for it.
+- **WP18.2a. The reorder is offered again since K2d, behind the site
+  document's fence** (WP18c; review 1, M4; decision 34). Off from review 1
+  until K2d gave `WholeList` the server's word of who changed a list; now
+  `REORDER` is on. The tree is drawn from the site document, fetched after
+  the server's notice, so for a moment after another hand's write of an
+  order shown here the tree still shows the old one. `DeskPlaces` notes
+  such a notice (`foreign` over `treeThings`) with the generation shown;
+  while the server is past it and no newer document is drawn
+  (`fencedWhile`), the grips are off and Move up / Move down are disabled
+  with the reason (`FENCED`). In the render that draws the newer document
+  the fence lifts and every list remounts (`RowList` keyed by the
+  epoch), so nothing pressed on the old tree lives on and the landing
+  line goes with it. Drafts (a rename, other names) and the rename's
+  keyboard are the page's, so they outlive it. The server's `expect`
+  still refuses a move that names a stale order. The kit's guard takes
+  a click that React Aria's menu item makes while Enter's down is handled
+  as that key's (`gestures.ts`), so a menu's action works from the keys.
 - **WP18.3. Names and groups are checked before Save** by the server's
   own rules (`nameProblem`, `groupProblem`), and Save is disabled with the
   reason; the server still decides. A rename open while another screen

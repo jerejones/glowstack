@@ -235,26 +235,29 @@ export type Action = 'rename' | 'also' | 'up' | 'down' | 'config-name' | 'change
 export interface MenuItem {
   id: Action;
   label: string;
+  /** Why it can't be done now; the menu draws it disabled with the reason. */
+  disabled?: string;
 }
 
 /**
- * REORDER: whether the page offers to reorder (the grips, Move up and Move down). Off until K2d lands (WP18 review
- * 1, M4; decision 34): a list written whole must end its interactions on the server's word of who changed it, which
- * K2d builds; until then a reorder here could take another screen's order for its own echo, so it is not offered.
- * The order is still shown, and kept by the server; the rest of the page is unchanged.
+ * REORDER: whether the page offers to reorder (the grips, Move up and Move down). Off from WP18 review 1 until K2d
+ * landed (decision 34: a list written whole ends its interactions on the server's word of who changed it); on again
+ * from WP18c, with the site document's fence (fencedWhile) for the time the tree shown lags the server's.
  */
-export const REORDER = false;
+export const REORDER = true;
 
 /** menuOf is what a row's menu offers: only what can be done (Everything has none). */
-export function menuOf(row: Row, tree: Tree, reorder: boolean = REORDER): { items: MenuItem[]; title: string | null } {
+export function menuOf(row: Row, tree: Tree, reorder: boolean = REORDER, fenced: string | null = null): { items: MenuItem[]; title: string | null } {
   if (row.kind === 'everything') return { items: [], title: null };
   const items: MenuItem[] = [{ id: 'rename', label: 'Rename' }];
   if (row.kind === 'zone' || row.kind === 'place') items.push({ id: 'also', label: row.also.length ? 'Change its other names' : 'Give it other names' });
   const list = reorder && row.list ? tree.lists[row.list] : undefined;
   if (list) {
     const at = list.indexOf(row.id);
-    if (at > 0) items.push({ id: 'up', label: 'Move up' });
-    if (at >= 0 && at < list.length - 1) items.push({ id: 'down', label: 'Move down' });
+    // While the order shown is not the server's (fenced, WP18c) a move waits, with the reason.
+    const why = fenced ? { disabled: fenced } : {};
+    if (at > 0) items.push({ id: 'up', label: 'Move up', ...why });
+    if (at >= 0 && at < list.length - 1) items.push({ id: 'down', label: 'Move down', ...why });
   }
   if (row.kind === 'zone' || row.kind === 'place') {
     for (const g of tree.groups) if (!g.fromConfig) items.push({ id: `add:${g.id}`, label: `Add to ${g.name}` });
@@ -424,4 +427,45 @@ export function alsoProblem(site: Site, names: readonly string[]): string | null
     if (taken) return `${taken.replace(/^Another place is called (.+)\.$/, 'A place is called $1')}, so it can’t be another name.`;
   }
   return null;
+}
+
+/**
+ * fencedWhile says whether the tree shown lags what the server holds after another screen wrote an order it shows
+ * (WP18c): the page took the server's notice of that write when its site document was at generation noticed; until
+ * a document read after it is drawn (the server is past the one shown), a press here would act on an order that is
+ * no longer the server's, so a reorder waits. A notice whose write moved no generation (a gap, say) fences nothing.
+ */
+export function fencedWhile(noticed: number | null, shown: number, server: number): boolean {
+  return noticed !== null && shown <= noticed && server > shown;
+}
+
+/** The fence's state (WP18c): the generation shown when another hand's write was noticed, and the lists' epoch. */
+export interface Fence {
+  noticed: number | null;
+  epoch: number;
+}
+
+/** noticeIn is the fence after another hand's write of an order shown here is noticed, with generation shown drawn. */
+export function noticeIn(f: Fence, shown: number): Fence {
+  return f.noticed === null ? { ...f, noticed: shown } : f;
+}
+
+/**
+ * fenceAt is the fence as a render draws generation shown while the server is at server: whether a reorder waits,
+ * and the fence after it. A notice that fences nothing (the server is not past what is shown: the early listing
+ * of a write that landed during a build, an equal value, a gap) or no longer does (a newer document is drawn) is
+ * let go in that render, and every list remounts (the epoch), ending what was under way.
+ */
+export function fenceAt(f: Fence, shown: number, server: number): { fence: Fence; fenced: boolean } {
+  const fenced = fencedWhile(f.noticed, shown, server);
+  if (f.noticed !== null && !fenced) return { fence: { noticed: null, epoch: f.epoch + 1 }, fenced };
+  return { fence: f, fenced };
+}
+
+/** FENCED is what a reorder says while it waits for the tree to be read again. */
+export const FENCED = 'The order changed on another screen; this list is being read again.';
+
+/** treeThings is every list's things the page shows (listThings), for the notice that fences a reorder. */
+export function treeThings(site: Site, tree: Pick<Tree, 'lists'>): string[] {
+  return [...new Set(Object.entries(tree.lists).flatMap(([l, ids]) => listThings(site, l, ids)))];
 }

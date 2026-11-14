@@ -32,7 +32,7 @@ import { after, before, describe, test } from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chrome, commandAnswer, glowctlBin, goto, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
+import { chrome, commandAnswer, glowctlBin, goto, holdAnswer, paused, playwright, ROOT, startGlowstack, within } from './harness.mjs';
 import { ROUTES } from '../src/app/routes.ts';
 import { fixedNowOf } from './sweep/sweep.mjs';
 import { REORDER } from '../src/workshop/places.ts';
@@ -363,9 +363,7 @@ describe('the Workshop', { concurrency: 1 }, () => {
       await within(page, 'the tree’s Loft eave row', row.waitFor());
       await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
       const items = await page.getByRole('menuitem').allInnerTexts();
-      // No Move up or Move down until K2d lands (review 1, M4: places.ts, REORDER).
-      assert.deepEqual(items, ['Rename', 'Give it other names', 'Add to Way in', 'New group with this']);
-      assert.equal(await page.locator('[data-grip]').count(), 0, 'no grip is offered');
+      assert.deepEqual(items, ['Rename', 'Give it other names', 'Move up', 'Move down', 'Add to Way in', 'New group with this']);
       await page.getByRole('menuitem', { name: 'Rename' }).click();
       await row.getByLabel('New name for Loft eave').fill('Hayloft eave');
       await row.getByRole('button', { name: 'Save' }).click();
@@ -705,6 +703,157 @@ describe('the Workshop', { concurrency: 1 }, () => {
     } finally {
       await a.ctx.close();
       await b.ctx.close();
+    }
+  });
+
+  // WP18c: the reorder back on. Helpers: a row's order in its list as drawn, and a drag of one row's grip onto another.
+  const shownOrder = (page, list) => page.locator(`[data-move-row="${list}"]`).evaluateAll((els) => els.map((e) => e.dataset.place));
+  const dragOnto = async (page, id, onto, { release = true } = {}) => {
+    // Both where the pointer can reach them (a zone's row may be below an open zone's places): the target's top first.
+    await page.locator(onto).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    const h = page.viewportSize()?.height ?? 900;
+    let g = await page.locator(`[data-grip="${id}"]`).boundingBox();
+    if (g.y < 0 || g.y + g.height > h) {
+      await page.locator(`[data-grip="${id}"]`).scrollIntoViewIfNeeded();
+      g = await page.locator(`[data-grip="${id}"]`).boundingBox();
+    }
+    const t = await page.locator(onto).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + (t.y < g.y ? -12 : 12), { steps: 3 });
+    await page.mouse.move(g.x + g.width / 2, t.y + 6, { steps: 3 }); // its top
+    if (release) await page.mouse.up();
+  };
+
+  // A drag in each kind of list the large site has one of (groups, zones, a zone's places), each sent once as the
+  // place.move the page shows, and the keyboard's way: the row's menu by keys, Move down. Each put back after. (The
+  // large site's one place across zones, North fence, has no sibling to move among: listThings's cross-zone scope is
+  // unit-tested.)
+  test('WP18c: a row is reordered by its grip in the groups, the zones and a zone’s places, and by the keyboard', { skip }, async () => {
+    const { page, ctx, errors } = await open(DESK, 'workshop/places');
+    try {
+      const moves = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && moves.push(JSON.parse(r.postData())));
+      for (const [list, scope] of [['groups', '[data-move-list] > [data-move-row="groups"]'], ['zones', '[data-move-row="zones"]'], ['zone:shed/columns', '[data-move-row="zone:shed/columns"]']]) {
+        await within(page, `the ${list} list`, page.locator(scope).nth(1).waitFor());
+        const before = await shownOrder(page, list);
+        const [first, second] = before;
+        await dragOnto(page, second, `[data-move-row="${list}"][data-place="${first}"]`);
+        const want = [second, first, ...before.slice(2)];
+        await within(page, `${list}: the row moved, as the server keeps it`, page.waitForFunction(([l, w]) => JSON.stringify([...document.querySelectorAll(`[data-move-row="${l}"]`)].map((e) => e.dataset.place)) === w, [list, JSON.stringify(want)]));
+        assert.deepEqual(moves.at(-1)?.place, second);
+        assert.deepEqual(moves.at(-1)?.before, first);
+        assert.ok(Array.isArray(moves.at(-1)?.expect) && moves.at(-1).expect.length >= 2, 'the move names the order shown');
+        // Put back, by the keyboard: the row's menu, Move down, from the keys alone.
+        await page.locator(`[data-move-row="${list}"][data-place="${second}"]`).getByRole('button', { name: /^What to do with / }).first().focus();
+        await page.keyboard.press('Enter');
+        await within(page, 'the menu', page.getByRole('menuitem', { name: 'Move down' }).waitFor());
+        // Down the menu's lines to Move down by the arrow keys, then Enter (the guard takes the item's own click as Enter's).
+        for (let i = 0; i < 8 && !(await page.getByRole('menuitem', { name: 'Move down' }).evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        await within(page, `${list}: put back by the keyboard`, page.waitForFunction(([l, w]) => JSON.stringify([...document.querySelectorAll(`[data-move-row="${l}"]`)].map((e) => e.dataset.place)) === w, [list, JSON.stringify(before)]));
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WP18c, this screen's own echo keeps the interaction: a drag is live (its landing line drawn) when this screen's
+  // own write of the same list comes back (sent from this page, as a second hand on the same screen would); the drag
+  // stays, its release is sent. Then Escape during a drag ends it: the landing line goes, nothing is sent.
+  test('WP18c: this screen’s own echo keeps a drag; Escape ends one, its line cleared, nothing sent', { skip }, async () => {
+    const { page, ctx, errors } = await open(DESK, 'workshop/places');
+    try {
+      const list = 'zone:shed/columns';
+      await within(page, 'the Shed’s columns', page.locator(`[data-move-row="${list}"]`).nth(3).waitFor());
+      const before = await shownOrder(page, list);
+      await dragOnto(page, before[2], `[data-move-row="${list}"][data-place="${before[0]}"]`, { release: false });
+      await within(page, 'the landing line', page.locator('[class*="landBefore"]').waitFor());
+      // This screen's own write of the list: the last two swapped.
+      const [x, y] = before.slice(-2);
+      const own = await page.evaluate(([place, b]) => window.glowstack.send('place.move', { place, before: b }), [y, x]);
+      assert.equal(own.kind, 'done', JSON.stringify(own));
+      const swapped = [...before.slice(0, -2), y, x];
+      await within(page, 'the own write drawn', page.waitForFunction(([l, w]) => JSON.stringify([...document.querySelectorAll(`[data-move-row="${l}"]`)].map((e) => e.dataset.place)) === w, [list, JSON.stringify(swapped)]));
+      assert.equal(await page.locator('[class*="landBefore"]').count(), 1, 'the drag is still live after its own echo');
+      const sent = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && sent.push(JSON.parse(r.postData())));
+      await page.mouse.up();
+      await within(page, 'the drag’s move drawn', page.waitForFunction(([l, w]) => [...document.querySelectorAll(`[data-move-row="${l}"]`)][0]?.dataset.place === w, [list, before[2]]));
+      assert.equal(sent.length, 1, 'the release sent its move');
+      // Escape during a drag: the line goes, nothing is sent.
+      const now = await shownOrder(page, list);
+      await dragOnto(page, now[3], `[data-move-row="${list}"][data-place="${now[1]}"]`, { release: false });
+      await within(page, 'a second landing line', page.locator('[class*="landBefore"]').waitFor());
+      await page.keyboard.press('Escape');
+      await within(page, 'the line cleared by Escape', page.locator('[class*="landBefore"], [class*="landAfter"]').first().waitFor({ state: 'detached' }));
+      await page.mouse.up();
+      assert.equal(sent.length, 1, 'nothing sent by the ended drag');
+      // Put back.
+      for (const id of before.slice().reverse()) await page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
+      for (const id of before) await page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // WP18c, the site document's boundary (K2d review 2, Note 2): Places draws from the site document, fetched after the
+  // server's notice. The fetch is held; another screen moves a zone; once the notice has come, a fresh press finds the
+  // reorder waiting (the menu's moves disabled with the reason, the grips off), and a rename typed meanwhile is kept.
+  // Released, the new tree is drawn, every list remounts on it, the rename's text and keyboard come back, and a fresh
+  // press acts on what is now shown.
+  test('WP18c: while the tree shown lags another screen’s write, a reorder waits; the new tree ends it and acts anew', { skip }, async () => {
+    const other = await open(DESK, 'workshop/places');
+    const places = await open(DESK, 'workshop/places');
+    try {
+      const { page } = places;
+      await within(page, 'the zones', page.locator('[data-move-row="zones"]').nth(1).waitFor());
+      const before = await shownOrder(page, 'zones');
+      // A rename typed, to outlive the remounts.
+      const row = page.locator('[data-row="zone:shed/loft-eave"]');
+      await row.getByRole('button', { name: 'What to do with Loft eave' }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await page.locator('[data-rename="loft-eave"] input').fill('Typed while it waits');
+      const held = await holdAnswer(page, /\/api\/ui\/v1\/site\?gen=/);
+      const moved = await other.page.evaluate(([place, b]) => window.glowstack.send('place.move', { place, before: b }), [before[1], before[0]]);
+      assert.equal(moved.kind, 'done', JSON.stringify(moved));
+      await held.arrived;
+      // The notice has come and the document is held: the order shown is the old one, and a reorder waits.
+      assert.deepEqual(await shownOrder(page, 'zones'), before, 'the old tree is still drawn');
+      await within(page, 'the grips waiting', page.locator(`[data-grip="${before[0]}"][class*="gripOff"]`).waitFor());
+      await page.locator(`[data-move-row="zones"][data-place="${before[2]}"]`).getByRole('button', { name: /^What to do with / }).first().click();
+      const up = page.getByRole('menuitem', { name: /^Move up/ });
+      await within(page, 'the menu', up.waitFor());
+      assert.equal(await up.getAttribute('aria-disabled'), 'true', 'Move up waits');
+      assert.match(await up.innerText(), /The order changed on another screen; this list is being read again\./);
+      await page.keyboard.press('Escape');
+      const sent = [];
+      page.on('request', (r) => r.url().includes('/do/place.move') && sent.push(r.postData()));
+      await dragOnto(page, before[2], `[data-move-row="zones"][data-place="${before[0]}"]`);
+      assert.deepEqual(sent, [], 'a press on a waiting grip sends nothing');
+      const tree = page.locator('[data-epoch]');
+      const epoch = Number(await tree.getAttribute('data-epoch'));
+      await held.release();
+      const now = [before[1], before[0], ...before.slice(2)];
+      await within(page, 'the new tree drawn', page.waitForFunction((w) => JSON.stringify([...document.querySelectorAll('[data-move-row="zones"]')].map((e) => e.dataset.place)) === w, JSON.stringify(now)));
+      // Every list remounted on the new tree, at the commit that drew it unfenced (no press of the old tree lives on).
+      await within(page, 'the lists remounted on the new tree', page.waitForFunction((e) => Number(document.querySelector('[data-epoch]')?.dataset.epoch) > e && !document.querySelector('[data-fenced]'), epoch));
+      await within(page, 'the grips live again', page.locator(`[data-grip="${now[0]}"]:not([class*="gripOff"])`).waitFor());
+      assert.equal(await page.locator('[data-rename="loft-eave"] input').inputValue(), 'Typed while it waits', 'the typed name is kept');
+      // A fresh press acts on what is shown now, naming it.
+      await dragOnto(page, now[2], `[data-move-row="zones"][data-place="${now[0]}"]`);
+      await within(page, 'the fresh move drawn', page.waitForFunction((w) => [...document.querySelectorAll('[data-move-row="zones"]')][0]?.dataset.place === w, now[2]));
+      assert.equal(sent.length, 1);
+      assert.deepEqual(JSON.parse(sent[0]).expect, now, 'the move names the order now shown');
+      // Put back.
+      for (const id of before) await other.page.evaluate((place) => window.glowstack.send('place.move', { place, before: '' }), id);
+      await page.locator('[data-rename="loft-eave"]').getByRole('button', { name: 'Cancel' }).click();
+      assert.deepEqual(places.errors, []);
+    } finally {
+      await places.ctx.close();
+      await other.ctx.close();
     }
   });
 });
