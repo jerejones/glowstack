@@ -20,6 +20,7 @@ import { availableParallelism } from 'node:os';
 import { launch } from '../launch.mjs';
 import { atRest, checkBehind, focusState, hideTexts, inspect, markTexts, ready, showTexts, THRESHOLDS as T } from './inspect.mjs';
 import { goto } from '../navigate.mjs';
+import { loadCommands } from '../harness.mjs';
 import { checkpoint } from '../progress.mjs';
 
 /**
@@ -311,6 +312,28 @@ export function fixedNowOf(listed) {
 }
 
 /**
+ * loadRoute is the one way the sweep, its motion pass and the shots open a route: the fixed now its page is given
+ * (fixedNowOf, WP18b), set before it loads; the load; then, once the page says it is at rest (rest: atRest, the
+ * caller's wait), the route's own commands answered (T-seed: a link's try-on sends tryon.start as the screen opens,
+ * and until it is answered the screen is in its lock's window, what waits for it drawn disabled; harness.mjs,
+ * loadCommands), bounded and named, and at rest again. It returns { rested, commands }: whether the page came to
+ * rest, and the commands the load sent (the routes that send one: /try?look=…&on=…, ?pattern=, ?edit=, ?add=,
+ * ?swap=; at a desk and on a phone). To read the lock's window on purpose (FX1b), a case holds the seed's answer
+ * (commandAnswer, before loadRoute) and passes held: true: loadRoute then returns at rest without waiting for it.
+ */
+export async function loadRoute(page, base, listed, { rest = (p) => p.waitForFunction(atRest, null, { timeout: T.readyCapMs }), held = false, timeout = 20_000 } = {}) {
+  const { route, now } = fixedNowOf(listed);
+  if (now) await page.context().addInitScript((n) => { window.__glowstackNow = n; }, now);
+  const own = loadCommands(page);
+  await goto(page, base + route, { waitUntil: 'load', timeout });
+  const rested = await Promise.resolve(rest(page)).then(() => true, () => false);
+  if (!rested || held) return { rested, commands: own.names() };
+  const commands = await own.answered();
+  if (!commands.length) return { rested, commands };
+  return { rested: await Promise.resolve(rest(page)).then(() => true, () => false), commands };
+}
+
+/**
  * measureLoad loads one route at one width and measures it in every
  * setting, each with its own focus walk, once it says it is at rest
  * (atRest). With boot, the page is
@@ -322,7 +345,6 @@ export function fixedNowOf(listed) {
  * first walk's, at 100% with motion, as measure.js counts them.
  */
 export async function measureLoad(browser, base, listed, w, { settings = SETTINGS, edges = true, boot = null, expect }) {
-  const { route, now: fixedNow } = fixedNowOf(listed);
   const ctx = await browser.newContext({
     viewport: { width: w.width, height: w.height }, hasTouch: w.touch, isMobile: w.touch,
     ...(boot ? { reducedMotion: boot.motion } : {}),
@@ -335,7 +357,6 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
       if (!set()) new MutationObserver((_, o) => { if (set()) o.disconnect(); }).observe(document, { childList: true });
     }, boot.text);
   }
-  if (fixedNow) await ctx.addInitScript((n) => { window.__glowstackNow = n; }, fixedNow);
   const page = await ctx.newPage();
   const errors = [];
   const fonts = [];
@@ -374,12 +395,14 @@ export async function measureLoad(browser, base, listed, w, { settings = SETTING
     return stops;
   };
   try {
-    await goto(page, base + route, { waitUntil: 'load', timeout: 20_000 });
     // Until the page says it is ready (atRest: its fonts, its first state and
-    // a ping answered, its house drawn, no animation under way), then until
-    // its structure holds still, within a bound: a screen measured before it
-    // has rendered is incomplete, never clean.
-    const rested = await page.waitForFunction(atRest, null, { timeout: T.readyCapMs }).then(() => true, () => false);
+    // a ping answered, its house drawn, no animation under way) and its own
+    // commands are answered (loadRoute), then until its structure holds still,
+    // within a bound: a screen measured before it has rendered is incomplete,
+    // never clean.
+    const loaded = await loadRoute(page, base, listed);
+    const rested = loaded.rested;
+    if (loaded.commands.length) entry.commands = loaded.commands;
     const shown = rested ? await page.evaluate(ready, T) : { ready: false, why: `not at rest after ${T.readyCapMs} ms (fonts, the first state, the house or an animation)` };
     // The landmarks the caller's expect asks to be counted ({ role, name? }), as the page was first drawn at
     // this load's width (before any setting or edge changes it), each counted by Playwright's own role and
