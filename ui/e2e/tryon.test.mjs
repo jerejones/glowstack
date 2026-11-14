@@ -1550,8 +1550,9 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await walked.count(), 1, 'the walk goes on after the place is let go');
       await page.keyboard.press('Escape');
       await walked.waitFor({ state: 'detached' });
-      // The one refusal planted for M1, as the browser logs it, and nothing else.
-      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusals');
+      // The one refusal planted for M1, and the bar's none planted unsent for review 2's S1, as the browser logs them,
+      // and nothing else.
+      assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\)|failed: .*\/do\/tryon\.bar net::ERR_FAILED|console: Failed to load resource: net::ERR_FAILED)$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {
       await ctx.close();
     }
