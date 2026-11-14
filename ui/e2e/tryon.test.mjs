@@ -1796,6 +1796,38 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(sentTo.filter((x) => x.url === 'quick_light'), [], `the held White sent nothing: ${JSON.stringify(sentTo)}`);
       assert.deepEqual(sentTo.filter((x) => x.url === 'tryon.change' && x.body.lifetime?.at === '23:47'), [], `the time typed for the first sentence went nowhere: ${JSON.stringify(sentTo)}`);
 
+      // K2b, item 1 (review 2, M3: save-library-destination.json): Save the changes to a sentence's library look, a name
+      // typed, Space held on Save, the same sentence's look swapped to another library look by a link, Space let go: the
+      // save names the look it named when pressed (or is refused by its version); the other look is never written.
+      const saves = [];
+      const onSave = (r) => r.method() === 'POST' && r.url().endsWith('/do/looks.save') && saves.push(JSON.parse(r.postData()));
+      page.on('request', onSave);
+      await page.evaluate(async (first) => {
+        await window.glowstack.send('tryon.clear', {});
+        await window.glowstack.send('tryon.start', { look: first });
+      }, library[0].id);
+      await goto(page, `${url}/v2/try`);
+      await live(page);
+      await page.getByRole('button', { name: `More for ${library[0].name}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: new RegExp(`^Save the changes to ${library[0].name}`) }).click();
+      await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Draft for the first');
+      const save = page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true });
+      await save.focus();
+      await page.keyboard.down('Space');
+      await page.evaluate((to) => {
+        history.pushState(null, '', to);
+        dispatchEvent(new PopStateEvent('popstate'));
+      }, `/v2/try?look=${library[1].id}&swap=1`);
+      await page.waitForFunction((l) => window.glowstack.mine()?.tryon?.looks?.[0]?.look === l, library[1].id);
+      await page.keyboard.up('Space');
+      const saveMark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2b-save'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2b-save'));
+      await saveMark;
+      page.off('request', onSave);
+      assert.deepEqual(saves.filter((x) => x.replace === library[1].id), [], `nothing was saved over the look swapped in: ${JSON.stringify(saves)}`);
+      const after = (await (await fetch(url + '/api/v1/presets')).json()).presets.find((l) => l.id === library[1].id);
+      assert.equal(after?.name, library[1].name, 'the look swapped in keeps its name in Looks');
+
       // Review 8's schedule: a press held on Adjust of one look, the route changed to another by history, the press's
       // move and lift, then a fresh press on the other look's control. Which side of the change a command is on is the
       // page's to say, not this driver's (K2 review 1, M4): each look.change is recorded in the page as it is sent,

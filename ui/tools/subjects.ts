@@ -66,6 +66,7 @@ export const SUBJECTS: Record<string, string> = {
   'src/phone/PhoneShell.tsx setting `${m.query.name ?? \'\'}&${m.query.band ?? \'\'}`': "a setting's screen, inside its look or its sentence: the setting's name and band (a band's color is a position)",
   'src/phone/settings/TryItem.tsx item tryItemOf(shown, named)': "a try-on settings screen's sentence: the item named, or the first, resolved before the boundary ('' while the try-on loads: it sends nothing)",
   'src/phone/TryOn.tsx item l.item': "a try-on's sentence on its screen: its item",
+  'src/phone/TryOn.tsx replace saving === \'replace\' ? (saved?.id ?? \'\') : \'\'': "a sentence's save dialog: the library look it replaces ('' for a new look), inside the sentence's item",
   'src/phone/Tonight.tsx look l.id': "a card or a line on Tonight: its look",
   'src/phone/DashCard.tsx look l.id': 'a card on the dashboard card: its look',
   'src/phone/Dimmers.tsx zone r.zone': "a dimmer's row: its zone",

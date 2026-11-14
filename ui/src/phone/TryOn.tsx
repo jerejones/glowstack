@@ -338,7 +338,12 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
         </span>
         <PartLine error={said.error(settingsPart(item))} />
       </div>
-      {saving && <SaveTryOnDialog look={look} version={version} held={saveHeld} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />}
+      {/* The library look it replaces is a subject inside the sentence's (K2b, M3): another is another dialog, its draft ended. */}
+      {saving && (
+        <Subject kind="replace" id={saving === 'replace' ? (saved?.id ?? '') : ''}>
+          <SaveTryOnDialog look={look} version={version} held={saveHeld} replace={saving === 'replace' ? saved : null} onDone={() => setSaving(null)} />
+        </Subject>
+      )}
     </section>
   );
 }
@@ -351,6 +356,8 @@ function Sentence({ look, index, count, over, before, version, saveHeld }: { loo
  */
 function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOnLook; version: string; held: string | null; replace: { id: string; name: string } | null; onDone: () => void }) {
   const { id: item } = useSubjectOf(['item'], 'SaveTryOnDialog');
+  // The library look it replaces, from its own boundary ('' for a new look).
+  const { id: replacing } = useSubjectOf(['replace'], 'SaveTryOnDialog');
   const [name, setName] = useState(replace ? replace.name : look.name);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -364,7 +371,7 @@ function SaveTryOnDialog({ look, version, held, replace, onDone }: { look: TryOn
     setError(null);
     if (held) return; // what it would save is still changing (the button says so)
     // It names the try-on as shown (decision 19): one changed since is refused, and nothing is saved.
-    void act('looks.save', replace ? { item, replace: replace.id, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
+    void act('looks.save', replacing ? { item, replace: replacing, name: n, expect: version } : { item, name: n, expect: version }).outcome.then((out) => {
       setBusy(false);
       if (out.kind === 'done') onDone();
       else setError(out.kind === 'refused' ? (out.fix ? `${out.text} ${out.fix}` : out.text) : out.kind === 'restarted' ? WORDS.restartedPending : WORDS.saveUnconfirmed);
