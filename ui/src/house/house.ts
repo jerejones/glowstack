@@ -46,7 +46,7 @@ import { parseColor } from '../styles/color.ts';
 import { behind, merge, planView, poseFor, thinning, type Pose, type SiteCamera, type Vec } from './camera.ts';
 import { applyFrame, inkColors, inkOf, litStrips, type Ink, type Range } from './frame.ts';
 import { bounds, nextDead, NO_STRIP, placed, spacing, stripIndex, type Box, type Geometry } from './geometry.ts';
-import { nearest, press, HOLD_MS, TAP_SLOP } from './pick.ts';
+import { nearest } from './pick.ts';
 import { createPacer } from './pacer.ts';
 import { createSites } from './newest.ts';
 import * as S from './shaders.ts';
@@ -209,6 +209,8 @@ export interface House {
   resetView(): void;
   resize(): void;
   pick(x: number, y: number): Picked | null;
+  /** A tap or a hold the stage's press made (house/tapHold.ts), at a point on the canvas: told to the pick listeners, when it is on a light. */
+  tell(x: number, y: number, hold: boolean): void;
   project(points: readonly Vec[]): ScreenPoint[];
   /** distance is how far points (meters, Z up) are from the camera, in meters (W5b: a place is named on the house that sees it nearer). */
   distance(points: readonly Vec[]): number[];
@@ -848,52 +850,21 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
     }
   }
 
-  // ---- pointer: taps, holds and hover ----
-
-  let down: { id: number; x: number; y: number; t: number; moved: number; timer: ReturnType<typeof setTimeout> | null } | null = null;
+  // ---- pointer: hover ----
+  //
+  // A tap and a hold on the picture are a press of the kit's one owner (house/tapHold.ts, claimed by the stage,
+  // HouseStage.tsx, with the hold's timer the press's own, WP9 review 2, M2); the stage tells them back here (tell),
+  // so every listener hears them as before. Here only a mouse with no button down is pointing at a strip.
   const local = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const onDown = (e: PointerEvent) => {
-    if (!e.isPrimary) return;
-    const p = local(e);
-    if (down?.timer) clearTimeout(down.timer);
-    down = { id: e.pointerId, x: p.x, y: p.y, t: performance.now(), moved: 0, timer: null };
-    const d = down;
-    d.timer = setTimeout(() => {
-      if (down !== d || d.moved >= TAP_SLOP) return;
-      d.timer = null;
-      const hit = pick(d.x, d.y);
-      down = null; // the hold is the gesture; its release picks nothing more
-      if (hit) emit('pick', { ...hit, hold: true });
-    }, HOLD_MS);
-  };
   const onMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || e.buttons !== 0 || listeners.hover.size === 0) return;
     const p = local(e);
-    if (down && e.pointerId === down.id) {
-      down.moved = Math.max(down.moved, Math.hypot(p.x - down.x, p.y - down.y));
-      return;
-    }
-    if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', pick(p.x, p.y));
+    emit('hover', pick(p.x, p.y));
   };
-  const onUp = (e: PointerEvent) => {
-    const d = down;
-    if (!d || e.pointerId !== d.id) return;
-    down = null;
-    if (d.timer) clearTimeout(d.timer);
-    if (press(d.moved, performance.now() - d.t) !== 'tap') return;
-    const hit = pick(d.x, d.y);
-    if (hit) emit('pick', { ...hit, hold: false });
-  };
-  const onCancel = () => {
-    if (down?.timer) clearTimeout(down.timer);
-    down = null;
-  };
-  canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onCancel);
   // The pointer leaving the canvas is over no strip.
   const onLeave = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && listeners.hover.size > 0) emit('hover', null);
@@ -1280,6 +1251,10 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (t < 0) return null;
       return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, onto];
     },
+    tell(x, y, hold) {
+      const hit = pick(x, y);
+      if (hit) emit('pick', { ...hit, hold });
+    },
     on(event, fn) {
       listeners[event].add(fn);
       return () => listeners[event].delete(fn);
@@ -1289,11 +1264,7 @@ export function createHouse(canvas: HTMLCanvasElement, options: HouseOptions): H
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       pacer.drop();
-      if (down?.timer) clearTimeout(down.timer);
-      canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onCancel);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);

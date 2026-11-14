@@ -468,6 +468,7 @@ export const LAYOUT_READS: Record<string, string> = {
   'src/workshop/views/DeskViews.tsx': "a view's overlay reads its picture's canvas size when it is drawn, and it is drawn again at every move the renderer reports (HouseStage's overlay, which a ResizeObserver on the canvas drives): where the place names go (WP16)",
   'src/workshop/paths/TravelPaths.tsx': "the path's overlay reads its picture's canvas size when it is drawn, again at every move the renderer reports (HouseStage's overlay, driven by a ResizeObserver on the canvas) (WP16)",
   'src/house/house.ts': 'it reads its canvas at each draw and pick; HouseStage observes the canvas and calls resize()',
+  'src/app/HouseCanvas.tsx': 'it reads the canvas at the pointerdown it handles, to put a tap or a hold in the canvas\'s own pixels',
   'src/kit/rangeInput.ts': 'it reads the track at the pointer event it handles',
   'src/kit/Bands.tsx': 'it reads the strip at the pointer event it handles',
   'src/kit/Dial.tsx': 'it reads the dial at the pointer event it handles',
