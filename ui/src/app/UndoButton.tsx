@@ -158,8 +158,11 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
         error={undoLine(u, step)}
         changesLights
         disabled={said || (label && step) ? null : WORDS.restartedUndo}
-        onPress={() => {
-          if (!said) go(step, false);
+        // The step shown is the press's offer, kept at its down (decision 34; FX2 review 2, B4): a release attempts the
+        // step pressed, which the server may refuse ("changed"), never one offered since.
+        offer={step ?? ''}
+        onPress={(pressed) => {
+          if (!said && typeof pressed === 'string' && pressed) go(pressed, false);
         }}
       >
         {words ?? WORDS.nothingToUndo}
@@ -177,7 +180,10 @@ function StepButton({ short = false, className, size = 'sm', onAsking, armAfter 
         open={ask !== null}
         title={WORDS.undoAskTitle}
         confirm={ask?.fix ?? w.anyway}
-        onConfirm={() => go(ask?.step ?? null, true)}
+        confirmOffer={ask?.step ?? ''}
+        onConfirm={(asked) => {
+          if (typeof asked === 'string' && asked) go(asked, true);
+        }}
         onCancel={() => setU({ ...u, ask: null })}
         changesLights
         armAfter={armAfter}

@@ -1149,10 +1149,19 @@ describe('the try-on', { concurrency: 16 }, () => {
           const redoneName = redone.steps.find((x) => x.kind === 'redo')?.name ?? '';
           assert.ok(redoneName.startsWith('Redone: ') && redoneName.includes(L60), `Redone says what the redo did: ${redoneName}`);
           await within(page, 'the look back on the house, as the undo found it', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && l.params?.brightness === 0.35), 'put back'));
+          // Each key is pressed once its control offers what it will do, by its committed state (FX2 review 2, B5): the
+          // button not busy (its answer taken), and its name the step the key will name. Never on the server's effect.
+          const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const control = (kind, re) => within(page, `the ${kind} control offers ${re.source}`, page.waitForFunction(([k, src]) => {
+            const b = document.querySelector(`header [data-step-button="${k}"] button`);
+            return !!b && !b.hasAttribute('data-pending') && new RegExp(src).test(b.getAttribute('aria-label') ?? '');
+          }, [kind, re.source]));
+          const lookPutOn = new RegExp(`^Undo: ${esc(L60)} put on`);
           // Ctrl Z takes the redo back; Ctrl Y puts it back again.
+          await control('undo', lookPutOn);
           await page.keyboard.press('Control+z');
+          await control('redo', new RegExp(`^Redo: ${esc(L60)}`));
           await within(page, 'Ctrl Z took the redo back', until(async () => !(await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'off again'));
-          await within(page, 'Redo offered again', page.locator('header [data-step-button="redo"] button', { hasText: /^Redo: / }).waitFor());
           const redoneAgain = await paused(page, async () => {
             await page.keyboard.press('Control+y');
             await within(page, 'Redone again, said', page.locator('header [data-step-button="redo"] button', { hasText: /^Redone: / }).waitFor());
@@ -1161,9 +1170,34 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'Ctrl Y put it back', until(async () => (await layers()).some((l) => l.preset === 'quiet-blue' && !before.includes(l.id)), 'on again'));
           worst(redoneAgain, 'after Ctrl Z and Ctrl Y');
           // The redo is the newest step: Undo offers it before Ctrl Z takes it back (a key presses the step shown).
-          await within(page, 'Undo offers the redo', page.locator('header [data-step-button="undo"] button', { hasText: /^Undo: / }).waitFor());
+          await control('undo', lookPutOn);
           await page.keyboard.press('Control+z');
+          await control('redo', new RegExp(`^Redo: ${esc(L60)}`));
           await within(page, 'the house as before', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(before), 'as before'));
+          // FX2 review 2, B4: a held Redo does what it showed at its down. The pointer held on Redo (the look's entry);
+          // Ctrl Z undoes an older step (the place's rename), so Redo now offers that one; the release attempts the step
+          // pressed, which the server refuses, since it is no longer the newest, or sends nothing. Never the new one.
+          const pressedStep = await page.evaluate(() => window.glowstack.mine()?.redo_step);
+          const redoBodies = [];
+          const onRedo = (r) => r.method() === 'POST' && r.url().endsWith('/do/redo') && redoBodies.push(JSON.parse(r.postData() ?? '{}'));
+          page.on('request', onRedo);
+          try {
+            const box = await page.locator('header [data-step-button="redo"] button').boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await control('undo', /^Undo: /);
+            await page.keyboard.press('Control+z');
+            await within(page, 'Redo offers another step under the held pointer', page.waitForFunction((st) => { const m = window.glowstack.mine(); return !!m?.redo_step && m.redo_step !== st; }, pressedStep));
+            await control('redo', new RegExp(`^Redo: (?!${esc(L60)})`));
+            await page.mouse.up();
+            // This screen's Redo attempts the step pressed (its offer, kept at the down).
+            await within(page, 'the release sent its redo', until(async () => redoBodies.length === 1, 'one redo'));
+            assert.equal(redoBodies[0].step, pressedStep, `the release names the step pressed, never the new one (${JSON.stringify(redoBodies)})`);
+            await within(page, 'its answer taken', page.waitForFunction(() => !document.querySelector('header [data-step-button="redo"] button[data-pending]')));
+            assert.equal(JSON.stringify((await layers()).map((l) => l.id)), JSON.stringify(before), 'the house unchanged by the release');
+          } finally {
+            page.off('request', onRedo);
+          }
         } finally {
           await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
           await page.setViewportSize({ width: 1440, height: 900 });
@@ -3096,7 +3130,7 @@ describe('the try-on', { concurrency: 16 }, () => {
           await within(page, 'put on from the question', until(async () => !((await mine())?.tryon?.looks ?? []).some((l) => !l.gone), 'nothing waits'));
           assert.equal(putOns(), before + 1, 'one Put on, from the question');
           // Undo offers the Put on (the screen has the step) before Ctrl Z takes it back.
-          await within(page, 'Undo offers the five put on', page.locator('header [data-step-button="undo"] button[aria-label*="put on"]').waitFor());
+          await within(page, 'Undo offers the five put on', page.locator('header [data-step-button="undo"] button[aria-label^="Undo: "][aria-label*="put on"]:not([data-pending])').waitFor());
           await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.keyboard.press('Control+z');
           await within(page, 'one Undo takes back the five', until(async () => JSON.stringify((await layers()).map((l) => l.id)) === onBefore, 'the house as before the five'));
