@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jerejones/glowstack/internal/clock"
@@ -60,6 +61,11 @@ type Pipeline struct {
 	// asks Process to keep the next (frame goroutine only).
 	captured *Capture
 	capNext  bool
+	// stripsWanted asks the next frame for each strip's estimate (WP16,
+	// RequestStrips): only that frame makes the pass over its lights, so
+	// the frames between pay one load and nothing else.
+	stripsWanted atomic.Bool
+	stripsKnown  bool // a frame has made them, under mu
 }
 
 // pipe is the Pipeline state only the frame goroutine touches.
@@ -82,8 +88,9 @@ type pipe struct {
 	pixMA     []float32    // per global pixel: channel current at full scale, mA
 	lastT     float64
 	// Per strip (a layout run), for the estimate of what each strip draws
-	// (WP16): each pixel's run (or -1), and the current its pixels draw
-	// after limiting this frame, without idle current (runIdle).
+	// (WP16), made only on a frame that was asked for it: each pixel's run
+	// (or -1), and the current its pixels draw after limiting that frame,
+	// without idle current (runIdle).
 	pixRun   []int32
 	runDrawn []float64
 	runIdle  []float64
@@ -112,7 +119,8 @@ type PowerReport struct {
 	Controllers []MeterReport // every controller's total
 	// Strips are each strip's estimate (WP16): the same figure as an
 	// output's, worked out from what its own lights show, summed over
-	// them, with their idle current. In the layout's run order.
+	// them, with their idle current, in the layout's run order; from the
+	// last frame asked for them (StripRequester), nil before one has been.
 	Strips []StripReport
 }
 
@@ -149,6 +157,12 @@ type MeterReport struct {
 // PowerReporter is implemented by stages that power-limit.
 type PowerReporter interface {
 	Power() PowerReport
+}
+
+// StripRequester is implemented by stages that estimate each strip's
+// current on a frame asked for it (WP16): asked, the next frame does.
+type StripRequester interface {
+	RequestStrips()
 }
 
 // LightScales is what the power limit did to each light in the latest
@@ -301,6 +315,7 @@ func (p *Pipeline) Rebuild(cfg *config.Config, l *layout.Layout) error {
 	p.mu.Lock()
 	p.report = q.report
 	p.scales = q.scales
+	p.stripsKnown = false
 	p.mu.Unlock()
 	return nil
 }
@@ -400,8 +415,6 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 	for i := range p.meters {
 		p.meters[i].varMA, p.meters[i].drawn = 0, 0
 	}
-	clear(p.runDrawn)
-
 	// 1. White handling and current estimate.
 	for ci, c := range p.l.Controllers {
 		ch := 3
@@ -495,9 +508,6 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 				p.meters[pm[0]].drawn += drawn
 			}
 			p.meters[pm[1]].drawn += drawn
-			if r := p.pixRun[g]; r >= 0 {
-				p.runDrawn[r] += drawn
-			}
 			j := k * ch
 			for x := j; x < j+ch; x++ {
 				v := w[x] * s
@@ -509,13 +519,38 @@ func (p *Pipeline) Process(f clock.Frame, buf *render.Buffer, out []Frame) {
 			}
 		}
 	}
-	p.publish(when, lowest)
+	strips := p.stripsWanted.Swap(false)
+	if strips {
+		p.stripPass(out)
+	}
+	p.publish(when, lowest, strips)
 	if capture != nil {
 		p.finishCapture(capture, out)
 	}
 }
 
-func (p *Pipeline) publish(when time.Time, lowest float64) {
+// stripPass sums, for each strip, what its lights drew this frame after
+// the limit, over the controllers sent to: the same figures the outputs'
+// meters summed, cut by strip. Only on a frame asked for (RequestStrips).
+func (p *Pipeline) stripPass(out []Frame) {
+	clear(p.runDrawn)
+	for i := range out {
+		c := p.l.Controllers[out[i].Controller]
+		for k := range c.Pixels {
+			g := int(c.Base) + k
+			if r := p.pixRun[g]; r >= 0 {
+				p.runDrawn[r] += float64(p.pixMA[g] * p.classK[p.pixClass[g]])
+			}
+		}
+	}
+}
+
+// RequestStrips asks the next frame to estimate each strip's current
+// (PowerReport.Strips). The health topic asks once a second, when it reads
+// the report, so a strip's figure is from a frame within the last second.
+func (p *Pipeline) RequestStrips() { p.stripsWanted.Store(true) }
+
+func (p *Pipeline) publish(when time.Time, lowest float64, strips bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.report.Time, p.report.Scale = when, lowest
@@ -532,8 +567,11 @@ func (p *Pipeline) publish(when time.Time, lowest float64) {
 		r.RequestedMA, r.DrawnMA = m.idle+m.varMA, m.idle+m.drawn
 		r.Need, r.Applied = m.scale, m.minApp
 	}
-	for i := range p.report.Strips {
-		p.report.Strips[i].DrawnMA = p.runIdle[i] + p.runDrawn[i]
+	if strips {
+		for i := range p.report.Strips {
+			p.report.Strips[i].DrawnMA = p.runIdle[i] + p.runDrawn[i]
+		}
+		p.stripsKnown = true
 	}
 	copy(p.scales.Scale, p.classK)
 	for i, m := range p.meters {
@@ -548,7 +586,11 @@ func (p *Pipeline) Power() PowerReport {
 	r := p.report
 	r.Outputs = slices.Clone(r.Outputs)
 	r.Controllers = slices.Clone(r.Controllers)
-	r.Strips = slices.Clone(r.Strips)
+	if p.stripsKnown {
+		r.Strips = slices.Clone(r.Strips)
+	} else {
+		r.Strips = nil // no frame has made them yet: not known, never a zero
+	}
 	return r
 }
 

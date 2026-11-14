@@ -506,8 +506,9 @@ func TestHealthGivesEachStripAndEachControllersLateFrames(t *testing.T) {
 	r.push("shed-eave", "#ffffff")
 	r.frame()
 	clk.Advance(10 * time.Second) // past its fade
-	r.frame()
 	u := r.uiOf()
+	u.healthTopic() // asks the stage for strips' estimates on the next frame
+	r.frame()
 	h := u.healthTopic()
 	c := h.controller(t, "shed-low")
 	if c.Power == nil || !c.Power.Known || len(c.Power.Strips) != 4 {

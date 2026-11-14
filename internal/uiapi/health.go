@@ -87,6 +87,10 @@ func powerOf(a *app.App) map[string]*ControllerDraw {
 		return nil
 	}
 	r := pr.Power()
+	// Each strip's estimate is made on a frame asked for it (WP16): ask for the next, read when health is read again.
+	if sr, ok := a.Stage().(output.StripRequester); ok {
+		sr.RequestStrips()
+	}
 	cfg := a.Current().Config
 	out := map[string]*ControllerDraw{}
 	for _, c := range r.Controllers {

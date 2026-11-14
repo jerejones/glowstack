@@ -503,6 +503,11 @@ func TestStripEstimate(t *testing.T) {
 	buf := render.NewBuffer(len(l.Pixels))
 	fill(buf, color.Color{R: 1, A: 1}) // 10 mA a light at full
 	run(t, p, l, buf, 1, 1)
+	if r := p.Power(); r.Strips != nil {
+		t.Fatalf("strips before any frame was asked for them: %+v, want none (not known, never zero)", r.Strips)
+	}
+	p.RequestStrips()
+	run(t, p, l, buf, 2, 1.025)
 	r := p.Power()
 	if len(r.Strips) != 4 {
 		t.Fatalf("strips %+v", r.Strips)
