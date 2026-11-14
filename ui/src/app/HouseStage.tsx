@@ -631,7 +631,7 @@ export function HouseStage({ shell, show = 'house', ink, side = 'front', overlay
             {key.map((k, i) => (
               <Fragment key={k}>
                 {/* Four or more go in two balanced rows, so no item is left alone on a line (FX1, D37). */}
-                {keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
+                {shell === 'phone' && keyBreaks(key.length).includes(i) && <li className={styles.keyBreak} aria-hidden="true" />}
                 <li className={cx(text.m, styles.entry)}>
                   <KeyMark entry={k} />
                   {WORDS.keys[k]}
