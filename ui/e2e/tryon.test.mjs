@@ -1690,6 +1690,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       // The phone's routes with an id, but those it does not build (a placeholder, no control) and the desk's jobs. A
       // place's and a light's screen keep their house picture across a change of place (P5): what is read there is
       // the part that owns the actions, under the place's subject (decision 31's addendum, item 1).
+      // Health's detail (its row's Expected to be off) is walked in workshop.test.mjs, on a server with a controller
+      // stopped, where the switch is drawn; a view sends nothing (the house in a view, the wiring's lists).
       const NOT_BUILT = new Set(['health', 'view']);
       const walked = ROUTES.filter((r) => r.phone && r.phone !== 'deskJob' && !r.bare && !NOT_BUILT.has(r.name) && (Object.keys(r.params ?? {}).length > 0 || (r.query ?? []).includes('item')));
       assert.ok(walked.length >= 14, `routes walked: ${walked.map((r) => r.name)}`);

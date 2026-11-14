@@ -75,6 +75,8 @@ export const SUBJECTS: Record<string, string> = {
   'src/phone/PhoneShell.tsx look m.params.look ?? \'\'': "a look's place picker (look/:look/place): the route's look",
   'src/phone/Place.tsx place place': "a place's or a light's screen, below its house picture (kept, P5): the place resolved (the one asked for, or the light's strip's); its quick lights, Take off here and its light field",
   'src/phone/Place.tsx look r.id': "a look shown on a place: its Take off here (inside the place's subject)",
+  'src/workshop/HealthDetail.tsx controller c.id': "the phone's Health detail: the row's controller (its Expected to be off switch)",
+  'src/workshop/DeskHealth.tsx controller c.id': "the desk's Health, its open row: the row's controller (its Expected to be off switch)",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };

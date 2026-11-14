@@ -3466,6 +3466,7 @@ Numbered by slice, so slices built side by side never collide.
   | Phone: a place's or a light's screen, below its house picture (kept, P5) | `place`: the place resolved (the one asked for, or the light's strip's); each look's Take off here, `look` inside it |
   | Phone: Manage looks' rows and their dialogs | `library`: the look in the library |
   | Studio: the settings panel (its controls, its place and time) | `edit`: the look's id (a look on the house and its edit); `item`: a new look's item (the bar's leftover too) |
+  | Workshop: Health's open row, on the phone (its detail) and at the desk | `controller`: the row's controller (its Expected to be off switch, WP15) |
   | `/kit` | `demo`: the page; `demo-part`: the remount demo |
   | Bands' rows, ListEditor's parts, a band's color editor | a key, not a subject: `gen:length:index` (`memberKey`), inside `WholeList` |
 
