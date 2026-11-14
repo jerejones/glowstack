@@ -691,7 +691,9 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 	cue := &spec.Cues[i]
 	was := cueWords(*cue)
 	obj := d.obj + "cue/" + c.Cue + "/"
-	changed, other := false, false
+	// What the step was, for its words: other is a change of anything but
+	// the name and the brightness.
+	changed, other, level, renamed := false, false, false, false
 	setTime := func(what, field string, v *float64, dst *string) *ErrorDetail {
 		if v == nil || !x.inOrder(obj+field) {
 			return nil
@@ -719,7 +721,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		}
 		// Its settings are kept under its name: the anchors of its speeds
 		// go with it.
-		cue.Name, changed = name, true
+		cue.Name, changed, renamed = name, true, name != was
 	}
 	if c.Place != nil && x.inOrder(obj+"place") {
 		if bad := x.cuePlace(*c.Place); bad != nil {
@@ -757,7 +759,7 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A cue's brightness is 0 to 1."}
 		}
 		b := *c.Brightness
-		cue.Brightness, changed = &b, true
+		cue.Brightness, changed, level = &b, true, true
 		if b == 1 {
 			cue.Brightness = nil // full, as a cue without it: the file stays as it was
 		}
@@ -788,7 +790,11 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 		x.renamed = &[3]string{st.key, was, cue.Name}
 	}
 	did := editOp{kind: wCueSet, part: c.Cue}
-	if !other {
+	switch {
+	case other || (renamed && level):
+	case level:
+		did.kind = wCueLevel
+	case renamed:
 		did.kind = wCueName
 	}
 	if bad := x.changeDraft(d, spec, st.cues, st.acts, did); bad != nil {

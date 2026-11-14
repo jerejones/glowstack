@@ -602,6 +602,18 @@ func TestEShowEachKindOfStepIsSaid(t *testing.T) {
 		}, "lamp moved"},
 		{func() { sc.moveCue(t, "evening", 0, 4) }, "lamp changed"},
 		{func() {
+			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "brightness": 0.5})).must(t)
+		}, "lamp changed: Brightness 50%"},
+		{func() {
+			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "brightness": 1.0})).must(t)
+		}, "lamp changed: Brightness 100%"},
+		{func() {
+			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "name": "lumen", "brightness": 0.7})).must(t)
+		}, "lumen changed"},
+		{func() {
+			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "name": "lamp"})).must(t)
+		}, "lumen renamed lamp"},
+		{func() {
 			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "name": "lantern"})).must(t)
 		}, "lamp renamed lantern"},
 		{func() { sc.do("show.cue.remove", "", ev(map[string]any{"cue": sc.cueOf("evening", 0)})).must(t) }, "lantern taken out"},
@@ -640,6 +652,7 @@ func TestEShowTheWords(t *testing.T) {
 		{wCueMove, "lamp", nil, "lamp moved"},
 		{wCueSet, "lamp", nil, "lamp changed"},
 		{wCueName, "lamp", []string{"lantern"}, "lamp renamed lantern"},
+		{wCueLevel, "lamp", []string{"70%"}, "lamp changed: Brightness 70%"},
 		{wCueOut, "lamp", nil, "lamp taken out"},
 		{wActAdd, "Opening", nil, "Act Opening added"},
 		{wActAdd, "Act 3", nil, "Act 3 added"},

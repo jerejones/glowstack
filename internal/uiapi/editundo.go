@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -518,7 +519,8 @@ const (
 	wCueAdd   = "cue.add"
 	wCueMove  = "cue.move"
 	wCueSet   = "cue.change"
-	wCueName  = "cue.rename" // was, now
+	wCueName  = "cue.rename"     // was, now
+	wCueLevel = "cue.brightness" // its brightness: what it is set to, said
 	wCueOut   = "cue.remove"
 	wActAdd   = "act.add"
 	wActSet   = "act.change"
@@ -543,6 +545,8 @@ func editWords(kind string, name string, more ...string) string {
 		return name + " changed"
 	case wCueName:
 		return name + " renamed " + more[0]
+	case wCueLevel:
+		return name + " changed: Brightness " + more[0]
 	case wCueOut:
 		return name + " taken out"
 	case wActAdd:
@@ -647,6 +651,14 @@ func opWords(op editOp, key string, from, to parts) string {
 		return editWords(op.kind, cmp.Or(cue(from), cue(to), "A cue"))
 	case wCueName:
 		return editWords(op.kind, cue(from), cue(to))
+	case wCueLevel:
+		// What it goes to, said as the house says a level (E-words' form:
+		// "Solid changed: Brightness 70%").
+		level := 1.0
+		if i := slices.Index(to.cues, op.part); i >= 0 && i < len(to.spec.Cues) && to.spec.Cues[i].Brightness != nil {
+			level = *to.spec.Cues[i].Brightness
+		}
+		return editWords(op.kind, cmp.Or(cue(to), cue(from), "A cue"), strconv.Itoa(int(math.Round(level*100)))+"%")
 	case wCueAdd, wCueMove, wCueSet:
 		return editWords(op.kind, cmp.Or(cue(to), cue(from), "A cue"))
 	case wActOut:
