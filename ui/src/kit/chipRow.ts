@@ -22,3 +22,21 @@ export function moreOf(r: RowBox): { left: boolean; right: boolean } {
 export function stepOf(shown: number, dir: 1 | -1): number {
   return dir * shown * 0.8;
 }
+
+/**
+ * startFor is where a row scrolls to show its chosen chip (FX1, D26): at
+ * the start of a chip, never mid-word, the first chip whose start leaves
+ * the chosen one whole and clear of the fade at the right, so the row
+ * shows as much as it can before it. chips are each chip's start and end
+ * in the row's own coordinates (as offsetLeft gives them); shown the row's
+ * width; fade the fade at its right edge.
+ */
+export function startFor(chips: readonly { start: number; end: number }[], chosen: number, shown: number, fade: number): number {
+  const c = chips[chosen];
+  if (!c) return 0;
+  for (let j = 0; j <= chosen; j++) {
+    const s = (chips[j] as { start: number }).start;
+    if (c.end - s <= shown - fade) return j === 0 ? 0 : s;
+  }
+  return c.start;
+}

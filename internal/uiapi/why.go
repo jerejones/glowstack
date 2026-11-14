@@ -93,11 +93,16 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	step.Text = hl.Name + " is on " + hl.Place.Name + "."
 	switch _, cause := topCause(res, stepLook); {
 	case !lp.measured():
-		step.Status = "not_applicable"
+		step.Status = "not_checked"
 		step.Text += " It was put on or changed a moment ago and has not been measured yet."
 	case step.Lights == 0:
 		if len(lp.hiddenBy) == 0 {
 			step.Text += " Nothing is over it."
+		} else if lp.rec.Covered() > 0 {
+			// Over lights that cannot light: where the other looks are, as a fact, and no
+			// advice to take them off, which cannot light it (FX1, D6).
+			step.Status = "not_applicable"
+			step.Text += " " + capFirst(joinAnd(lp.hiddenBy)) + " " + isAre(len(lp.hiddenBy)) + " on top of it there."
 		}
 	case cause == "no_light":
 		step.Status, step.Cause = "blocking", cause
@@ -118,7 +123,7 @@ func (u *ui) whyLookIn(g *genData, h House, paths []lookPath, id string) (Why, b
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(lp.lights, lit)
 	out.Unknown = lit.NotKnown()
-	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true)
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), true, firstConfirmed(out))
 	return out, true
 }
 
@@ -173,7 +178,7 @@ func (u *ui) whyLight(g *genData, p int) (Why, bool) {
 		return Why{}, false
 	}
 	h, paths := u.houseDetail()
-	return u.whySelIn(g, h, paths, "light", strconv.Itoa(p), "Light "+strconv.Itoa(p), []int32{int32(p)}), true
+	return u.whySelIn(g, h, paths, "light", strconv.Itoa(p), "Light "+claim.Count(p), []int32{int32(p)}), true
 }
 
 // whySelIn is the light path of some lights (sorted global ids), named
@@ -296,7 +301,7 @@ func (u *ui) whySelIn(g *genData, h House, paths []lookPath, kind, id, name stri
 	out.First = firstBlocking(out.Steps)
 	out.DarkStrips, out.UnknownStrips = path.stripsOf(in.lights, lit)
 	out.Unknown = lit.NotKnown()
-	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), false)
+	out.Shows, out.Says = claim.Kind(lit), claim.Summary(lit, blockingSteps(out.Steps), firstTitle(out), false, firstConfirmed(out))
 	// Each look there, top first, with its own claim over exactly its
 	// lights there: the record's for those lights, never the place's.
 	out.Looks = []WhyLook{}
@@ -325,6 +330,19 @@ func firstTitle(w Why) string {
 		return ""
 	}
 	return w.Steps[w.First].Title
+}
+
+// firstConfirmed says the first step that stops the light is one known
+// to: the look, a dimmer or the power limit (FX1, D11).
+func firstConfirmed(w Why) bool {
+	if w.First < 0 || w.First >= len(w.Steps) {
+		return false
+	}
+	switch w.Steps[w.First].Step {
+	case stepLook, stepDimmers, stepPower:
+		return true
+	}
+	return false
 }
 
 // blockingSteps is how many steps stop any light, the house left out.

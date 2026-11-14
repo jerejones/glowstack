@@ -4,6 +4,17 @@
 schema: 1
 names:
   group:way-in: Way in
+also:
+  porch:
+    - Doorstep
+    - Veranda
+  porch-steps:
+    - Stoop
+  shed:
+    - Barn
+    - Garden shed
+  tower:
+    - Mast
 groups:
   - id: group:way-in
     places:

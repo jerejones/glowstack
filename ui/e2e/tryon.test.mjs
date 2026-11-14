@@ -269,20 +269,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.locator('canvas').waitFor({ state: 'attached' });
       assert.deepEqual(await touchActions(page), ['<button> "Hold to see what\'s on now": none', "a range's grip: pan-y", "the house's canvas: none"], 'touch-action on the try-on, as computed');
       assert.equal(await page.getByRole('navigation').count(), 0, 'a task screen has the column to itself');
+      // Put on the house and its menu stay in view wherever the page is scrolled (FX1, D7), as laid out at 390 by 844.
+      const inView = () => page.evaluate(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Put on the house');
+        const m = document.querySelector('[aria-label="More ways to put it on"]');
+        return [b, m].map((e) => { const r = e?.getBoundingClientRect(); return r ? r.top >= 0 && r.bottom <= innerHeight : false; });
+      });
+      for (const to of [0, 1e6]) {
+        await page.evaluate((y) => scrollTo(0, y), to);
+        assert.deepEqual(await inView(), [true, true], `Put on and its menu in view, scrolled to ${to ? 'the end' : 'the top'} (${JSON.stringify(page.viewportSize())})`);
+      }
+      await page.evaluate(() => scrollTo(0, 0));
       // the place, from the list of places: a strip first, then the list reopened on it opens the place
       // that holds it, not Everything, and shows it chosen (PlacePicker); then the shed's eave
       await reach(page, () => page.getByRole('button', { name: /^Everything/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       await live(page);
       await page.getByRole('button', { name: /^Show the strips of Shed$/ }).click();
+      // Choosing completes the choice (FX1, D8): the list closes itself, back at the try-on.
       await sends(page, () => page.getByRole('button', { name: /^Tower/ }).click({ timeout: 2_000 }), 'a strip was sent');
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await page.waitForURL(/\/try$/);
       await reach(page, () => page.getByRole('button', { name: /^Tower/ }).first().click({ timeout: 2_000 }), /\/try\/place$/);
       const chosenStrip = page.locator('[aria-pressed="true"]').filter({ hasText: 'Tower' });
       await chosenStrip.waitFor();
       assert.notEqual(await page.locator('ul[aria-label^="The strips of"]').getAttribute('aria-label'), 'The strips of Everything', 'the nearest place opens, not Everything');
       assert.ok(await chosenStrip.isVisible(), 'the chosen strip is on screen');
       await sends(page, () => page.getByRole('button', { name: /^Shed eave/ }).click({ timeout: 2_000 }), 'the place was sent');
-      await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/try$/);
+      await page.waitForURL(/\/try$/);
       // the time, refused once: the refusal is shown and the sentence is the server's; then taken
       const refuse = { refuse: { code: 'stale', text: 'That change came too late, so nothing changed.', fix: 'Try again.' } };
       await commandAnswer(page, 'tryon.change', refuse);
@@ -783,6 +795,16 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(await rowName(), 'Shed', 'Tab reaches the row the filter leaves');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/v2\/place\/shed$/);
+      // The place's ladder opens on a whole chip, never one cut mid-word (FX1, D26): its rule is chipRow.test.ts's.
+      const cut = await page.locator('[role="radiogroup"], [class*="ladder"]').first().evaluate((g) => {
+        let row = g.parentElement;
+        while (row && !/auto|scroll/.test(getComputedStyle(row).overflowX)) row = row.parentElement;
+        if (!row) return null;
+        const v = row.getBoundingClientRect();
+        const first = [...g.querySelectorAll('button')].find((b) => b.getBoundingClientRect().right > v.left + 1);
+        return first ? Math.round(v.left - first.getBoundingClientRect().left) : null;
+      });
+      assert.ok(cut === null || cut <= 1, `the first chip shown is cut by ${cut} px`);
       const here = page.locator(`li[data-look="${id}"] [data-claim]`);
       const shows = async (text) => {
         const w = await measured('place=shed');
@@ -794,6 +816,17 @@ describe('the try-on', { concurrency: 16 }, () => {
       ctl4('edit', id, 'color="#000000"');
       const black = await shows('Dark here.');
       await page.getByText(black.says, { exact: true }).waitFor();
+      // Its Why answers for the shed, not one strip (FX1, D18): its strips counted by state and each named, under a
+      // heading true of it (D11). The counting is why.test.ts's; this is the link and the screen wiring it.
+      await page.getByRole('link', { name: /^Why is (part of )?this dark\?$/ }).click();
+      await page.waitForURL(/\/v2\/why\/place\/shed$/);
+      const ofShed = page.locator('[data-place-strips]');
+      await ofShed.waitFor();
+      assert.match(await ofShed.locator('h2').innerText(), /^(\d+ of its \d+ strips: dark|Of its \d+ strips: .+)$/, 'its strips counted');
+      assert.ok((await ofShed.locator('li').count()) >= 2, 'each strip named');
+      assert.match(await page.locator('main h1').first().innerText(), /^Why is (part of )?Shed dark\?$/);
+      await leave(page, () => page.goBack());
+      await page.waitForURL(/\/v2\/place\/shed$/);
       ctl4('edit', id, 'color="#ff9a40"');
       await shows('Shows here.');
       // Take off here (review 3, S3), on part of the shed: its command names the look and this place, and the
@@ -826,7 +859,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(version(), vAt, 'the house did not change');
       await until(async () => reads.length > rAt, 'the page asks the light path again when the measurement changes');
       ctl4('rm', breath);
-      await page.getByRole('button', { name: 'Close' }).first().click();
+      // Its look gone, the light path is the one "no longer on" screen, whose way is back to Tonight (FX1, D23).
+      await page.getByRole('link', { name: 'Back to Tonight' }).click();
       await page.waitForURL(g.url + '/v2/');
 
       // S1: a look that has gone: its light path leads back to Tonight by a 44 px target. It goes by its card's
@@ -835,9 +869,12 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('menuitem', { name: /^Take off/ }).click();
       await until(async () => !(await on()).some((l) => l.id === id), 'the menu\'s Take off takes the look off');
       await page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, `why/look/${id}`);
-      const back = page.getByRole('link', { name: 'Go to Tonight' });
+      // The one "no longer on" screen every look's screen uses (FX1, D23).
+      const back = page.getByRole('link', { name: 'Back to Tonight' });
       await back.waitFor();
       assert.ok((await back.boundingBox()).height >= 44, 'the way back is 44 px tall');
+      // And the tabs, the way on every screen has (FX1 review 1, S2).
+      await page.getByRole('navigation', { name: 'Tabs' }).waitFor();
     } finally {
       probe.close();
       await ctx.close();
@@ -1876,11 +1913,14 @@ describe('the try-on', { concurrency: 16 }, () => {
         window.fetch = function (input, init) {
           if (String(input).endsWith('/do/look.change')) {
             let look = null;
+            let v = null;
             try {
-              look = JSON.parse(String(init?.body ?? '{}')).look;
+              const body = JSON.parse(String(init?.body ?? '{}'));
+              look = body.look;
+              v = body.settings?.brightness ?? null;
             } catch {}
             const old = window.__k2old;
-            window.__k2posts.push({ look, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
+            window.__k2posts.push({ look, v, when: window.__k2fresh ? 'fresh' : old === undefined ? 'before' : old.isConnected ? 'old shown' : 'old gone' });
             window.__k2open = (window.__k2open ?? 0) + 1;
             const done = () => (window.__k2open -= 1);
             const sent = real.apply(this, arguments);
@@ -1927,15 +1967,19 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
 
       // K2b, item 3 (review 2, M4: phone-escape.json): on Adjust, a brightness drag, a native Escape, then the drag's move
-      // and lift: the owner ended the press at the Escape, and nothing more is sent. The down's step fires at once and
-      // the move's waits behind it (held by the pacer, then queued: api/sender.ts's table) and fires when the first is
-      // answered; so the Escape is pressed once the page has sent both and both are answered, and nothing of the drag
-      // is still to come but what the Escape must retire. (Waiting on the first's answer alone let the move's step,
-      // sent from the queue on that same answer, be counted after the Escape: K2b's landing run.)
+      // and lift: the owner ended the press at the Escape, and nothing more is sent. The Escape is pressed once the
+      // drag's work so far is settled: something of it sent, nothing unanswered, and the last value sent the one the
+      // strip shows. That is one request or two: the pacer keeps its last send across gestures, so a down and a move
+      // within its gap of the previous send are one (FX1 review 1, M2: a count of two waited forever on that legal
+      // schedule, which failed a landing run). Fixed here, on K2b's read, by the thread that held the diagnosis.
       const beforeDrag = (await page.evaluate(() => window.__k2posts)).length;
       await strip('pointerdown', 0.3, 9);
       await strip('pointermove', 0.35, 9);
-      await page.waitForFunction((n) => window.__k2posts.length >= n + 2 && window.__k2open === 0, beforeDrag);
+      await page.waitForFunction((n) => {
+        const mine = window.__k2posts.slice(n);
+        const shown = Number(document.querySelector('main input[type=range]')?.value);
+        return mine.length > 0 && window.__k2open === 0 && Math.round((mine.at(-1).v ?? -1) * 100) === Math.round(shown);
+      }, beforeDrag);
       const atEscape = (await page.evaluate(() => window.__k2posts)).length;
       await page.keyboard.press('Escape');
       await strip('pointermove', 0.7, 9);
@@ -2759,8 +2803,8 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByRole('button', { name: /Change where it is/ }).click();
       assert.equal(await page.getByText('Trying on · this screen only').count(), 0, 'the list that moves real light has no cool line');
       await page.getByRole('textbox', { name: /Search places/ }).fill('Porch');
+      // Choosing a place completes the choice (FX1, D8): back at Adjust, with no Close to find.
       await answered(() => page.getByRole('button', { name: /^Porch\b/ }).first().click());
-      await page.getByRole('button', { name: 'Close' }).first().click();
       await onAdjust(id);
       await page.getByRole('button', { name: /^Stays on/ }).click();
       await answered(() => page.getByRole('radio', { name: 'For 1 hour from now' }).click());
@@ -2769,7 +2813,24 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual([changed.params.brightness, changed.params.mapping, changed.target, Boolean(changed.lifetime)], [0.51, 'from-the-tower', 'porch', true], 'the visit reached the house');
       await page.getByRole('button', { name: 'Close' }).first().click();
       await page.locator('main h1', { hasText: 'Tonight' }).waitFor();
-      await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
+      // Done, the button says what it undid before it offers anything older, and a second tap then undoes nothing
+      // (FX1, D14), read with the page's clock stopped so the reading time cannot run out under the read.
+      const undoPosts = [];
+      const onUndo = (r) => r.method() === 'POST' && r.url().endsWith('/do/undo') && undoPosts.push(r.url());
+      page.on('request', onUndo);
+      // Undo's row keeps its height and the button its one line, Undo and Undone alike (FX1, D9).
+      const undoRow = page.locator('[data-undo-row]');
+      const rowAt = await undoRow.evaluate((e) => e.getBoundingClientRect().height);
+      assert.ok((await page.getByRole('button', { name: /^Undo: / }).evaluate((b) => b.getBoundingClientRect().height)) <= 48, 'Undo is one line');
+      await paused(page, async () => {
+        await answered(() => page.getByRole('button', { name: /^Undo: / }).click(), 'undo');
+        const doneButton = page.getByRole('button', { name: /^Undone: / });
+        await doneButton.waitFor();
+        assert.equal(await undoRow.evaluate((e) => e.getBoundingClientRect().height), rowAt, 'the row did not change height');
+        await doneButton.click();
+      }, { live: true });
+      page.off('request', onUndo);
+      assert.equal(undoPosts.length, 1, 'a tap on "Undone" undoes nothing more');
       await until(async () => {
         const l = await layer(id);
         return l.params.brightness === 0.5 && !l.params.mapping && l.target === 'porch-rail' && !l.lifetime;
@@ -2788,6 +2849,38 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(JSON.parse((await settle).postData()).expect, shownVersion, 'the press names the conflict shown');
       await until(async () => (await layer(solid)).params.color === '#00ff40', 'mine back');
 
+      // A look that crawls a light every 8 seconds (FX1, D1): Adjust's slider and Eyes up say the one speed, at
+      // the look's lights per meter, and neither says Stopped; the thumb stands off the zero mark. The words are
+      // units.test.ts's; this is each screen's wiring of them. Two page loads.
+      const { id: crawl } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '1 px/8s' } });
+      await goto(page, `${gs.url}/v2/look/${crawl}`);
+      await onAdjust(crawl);
+      const speed = page.getByRole('slider', { name: 'Speed', exact: true });
+      const [spokenAdjust, thumb] = [await speed.getAttribute('aria-valuetext'), Number(await speed.inputValue())];
+      await goto(page, `${gs.url}/v2/look/${crawl}/eyes-up`);
+      await page.getByText('Drag anywhere on the screen.').waitFor();
+      const eyesWords = await page.locator('#eyes-speed').innerText();
+      // Before a change here, Eyes up offers no Undo (FX1, D5): a bare "Undo" there took the look off the house.
+      assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0, 'no Undo on Eyes up before a change there');
+      assert.match(spokenAdjust, /^1 inch every \d+ seconds, forward$/, `Adjust says the crawl (${spokenAdjust})`);
+      assert.equal(eyesWords, `1 in every ${spokenAdjust.match(/every (\d+)/)[1]} s`, 'Eyes up says the speed Adjust says');
+      assert.ok(thumb >= 0.05, `the thumb stands off Stopped (${thumb})`);
+      // Its light path, with the server's own answer but for the controllers step, marked not checked as it is
+      // before any controller is heard from (FX1, D4; practice mode never is): that step draws its own mark and
+      // words, never the tick. The rule is the Go test's (TestAFactAboutTheHouseComesBeforeAChoice). One page load.
+      await page.route('**/api/ui/v1/why?*', async (r) => {
+        const w = await (await r.fetch()).json();
+        w.steps[3] = { ...w.steps[3], status: 'not_checked', text: 'Shed high: not checked yet.' };
+        await r.fulfill({ json: w });
+      });
+      await goto(page, `${gs.url}/v2/why/look/${crawl}`);
+      const ctl = page.locator('[data-step="controllers"]');
+      await ctl.waitFor();
+      const marks = await ctl.evaluate((e) => ({ tick: e.innerText.includes('Fine'), mark: e.querySelector('[data-mark="not-checked"]')?.textContent ?? null }));
+      await page.unroute('**/api/ui/v1/why?*');
+      assert.deepEqual(marks, { tick: false, mark: 'Not checked yet' }, 'a step not checked has its own mark, never a tick');
+      await api('DELETE', `/api/v1/layers/${crawl}`);
+
       // Eyes up: computed values, a drag, a refusal said, and Undo's question.
       const { id: eyes } = await api('POST', '/api/v1/layers', { effect: 'chase', target: 'porch', params: { speed: '0.6 m/s', brightness: 0.5 } });
       await goto(page, `${gs.url}/v2/look/${eyes}/eyes-up`);
@@ -2805,6 +2898,8 @@ describe('the try-on', { concurrency: 16 }, () => {
         await page.mouse.up();
       });
       await until(async () => (await layer(eyes)).params.brightness > up.params.brightness + 0.1, 'an up drag is brighter');
+      // After one, its words say what it takes back, in full (FX1, D5).
+      assert.match(await page.getByRole('button', { name: /^Undo/ }).innerText(), /^Undo: \S/, 'the Undo on Eyes up says what it undoes');
       const late = await commandAnswer(page, 'look.change', { refuse: { code: 'stale', text: 'That change arrived too late.', fix: 'Please try it again.' } }, { times: 0 });
       await surface.focus();
       await page.keyboard.press('ArrowUp');
@@ -3134,6 +3229,72 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.ok(changes.at(-1) < 0.35, `the first finger's own end went last: ${JSON.stringify(changes)}`);
       assert.ok(changes.every((v) => v < 0.85), `nothing of the second finger: ${JSON.stringify(changes)}`);
 
+      // A link to try another look while this try-on has work in it (FX1, D3): the screen says what the link asks
+      // for and that what it shows is the try-on already open, and Keep leaves it as it is. The rule's cases are
+      // seedRule.test.ts's; this is the screen wiring it. One page load.
+      await goto(page, `${gs.url}/v2/try?look=hearth-glow&on=porch`);
+      const asks = page.getByRole('status').filter({ hasText: 'This link asks for Hearth glow on Porch. You are trying on Signal amber, shown below.' });
+      await asks.waitFor();
+      assert.equal(await page.locator('[data-part="look"][data-look="signal-amber"]').count(), 1, 'the try-on open is what is shown');
+      await page.getByRole('button', { name: 'Keep it as it is' }).click();
+      await page.waitForURL(/\/v2\/try$/);
+      assert.equal(await asks.count(), 0, 'kept: the question is gone with the link');
+
+      // FX1 review 1, M1: an answer never consumes an address newer than the one it answered. Each case holds the
+      // answer of an end or a start, opens a link meanwhile by the router's own path, then releases it: the newer link
+      // is handled (started, or asked about), never dropped. The rule is useSeed's, lock.ts's and putting.ts's.
+      const open = (p) => page.evaluate((p) => { history.pushState(null, '', p); dispatchEvent(new PopStateEvent('popstate')); }, p);
+      const sentence = (look) => page.locator(`[data-part="look"][data-look="${look}"]`);
+      // A link arriving during Discard: the Discard's answer leaves the link's address, and the link starts.
+      // Each hold is made and released inside a live pause (harness.mjs, holds.test.ts).
+      await paused(page, async () => {
+        const clearHeld = await commandAnswer(page, 'tryon.clear', { hold: true });
+        await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+        await clearHeld.arrived;
+        await open('try?look=hearth-glow&on=porch');
+        await clearHeld.release();
+      }, { live: true });
+      await sentence('hearth-glow').waitFor();
+      await page.waitForURL(/\/v2\/try$/);
+      // Two links in a row, the first's start held: its answer does not take the second's address, which is asked about.
+      await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+      await page.waitForURL((u) => !/\/try/.test(u.pathname));
+      await paused(page, async () => {
+        const startHeld = await commandAnswer(page, 'tryon.start', { hold: true });
+        await open('try?look=meadow-crawl&on=porch');
+        await startHeld.arrived;
+        await open('try?look=signal-amber&on=porch');
+        await startHeld.release();
+      }, { live: true });
+      await page.getByRole('status').filter({ hasText: 'This link asks for Signal amber on Porch. You are trying on Meadow crawl, shown below.' }).waitFor();
+      assert.match(page.url(), /\/v2\/try\?look=signal-amber&on=porch$/, 'the newer link keeps its address');
+      await page.getByRole('button', { name: 'Try Signal amber with it' }).click();
+      await page.waitForURL(/\/v2\/try$/);
+      await sentence('signal-amber').waitFor();
+      // Two sentences tried on: the try-on's own key at 390 px, as laid out (FX1 review 1, S1): no item alone on a line. The rows are keyRows.test.ts's.
+      const keyRows = await page.locator('ul[aria-label="Key"]').evaluate((ul) => {
+        const rows = new Map();
+        for (const li of ul.querySelectorAll('li')) if (li.textContent) rows.set(Math.round(li.getBoundingClientRect().top), (rows.get(Math.round(li.getBoundingClientRect().top)) ?? 0) + 1);
+        return [...rows.values()];
+      });
+      assert.ok(keyRows.length > 0 && keyRows.every((n) => n > 1 || keyRows.length === 1), `the try-on's key at 390 px leaves none alone: ${JSON.stringify(keyRows)}`);
+      // A link arriving during Put on: Put on's answer leaves the link's address, and the link starts on the empty try-on.
+      await paused(page, async () => {
+        const putHeld = await commandAnswer(page, 'tryon.put_on', { hold: true });
+        await page.getByRole('button', { name: /^Put (on|\d+ looks on)/ }).first().click();
+        await putHeld.arrived;
+        await open('try?look=hearth-glow&on=porch');
+        await putHeld.release();
+      }, { live: true });
+      await sentence('hearth-glow').waitFor();
+      await page.waitForURL(/\/v2\/try$/);
+      // The try-on the rest of this case reads, as it began.
+      await page.getByRole('button', { name: 'Leave, and drop the try-on' }).click();
+      await page.waitForURL((u) => !/\/try/.test(u.pathname));
+      await goto(page, `${gs.url}/v2/try?look=signal-amber&on=porch`);
+      await sentence('signal-amber').waitFor();
+      await live(page);
+
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
       // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is
       // compared with a clock, and no two answers are: each Until then is the server's next 23:30 as it answers, which
@@ -3325,11 +3486,27 @@ describe('the try-on', { concurrency: 16 }, () => {
       // E2 from a dark house (the whole house's dimmer at 0): quick White on a place, its ten minutes counted on the
       // server's clock (N2; the phone's calendar is 2030, so its own clock would say "ending now"), its Not showing
       // line, and the raise that line leads to.
+      // D27 (FX1): a look on the whole house, part of whose strips are not wired, is said once under the house on
+      // Tonight, and the line leads to its light path. The words are tonight.test.ts's and the Go test's. One page load.
+      ctl('rm', '--all');
+      ctl('push', 'everything', 'solid', 'color="#40ff80"');
+      await goto(page, `${gs.url}/v2/`);
+      const partLine = page.locator('[data-part-dark]');
+      await partLine.filter({ hasText: /wired yet, so part of .+ stays dark\. Why\?$/ }).waitFor();
+      assert.match(await partLine.getAttribute('href'), /\/v2\/why\/look\/[^/]+$/, 'the line leads to the light path');
+      // D19 (FX1): the list of places finds the porch by another name it is given, and says so. The rule is places.test.ts's.
+      await page.getByRole('button', { name: 'Places', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Search places' }).fill('doorstep');
+      await page.getByRole('button', { name: /^Porch\b/ }).filter({ hasText: 'Also called Doorstep' }).first().waitFor();
+      await leave(page, () => page.goBack());
+      await page.waitForURL(`${gs.url}/v2/`);
       ctl('rm', '--all');
       ctl('bri', '0');
       await goto(page, `${gs.url}/v2/place/porch-rail`);
       await live(page);
       await answered(() => page.getByRole('button', { name: 'White on Porch rail' }).click(), 'quick_light');
+      // Its ten minutes are said where it was pressed, as Tonight says them (FX1, D12).
+      await page.locator('[data-look] [data-left]').filter({ hasText: /^ · (9|10) min left$/ }).waitFor();
       // Left by its own Close (in the app, so nothing of the place's is cut off).
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/v2\/$/);
       const card = page.locator('li[data-look]').first();

@@ -12,7 +12,7 @@ test('the manage menu: the phone\'s actions by the look\'s kind, with why a conf
   const ids = (a: ReturnType<typeof manageActions>) => a.map((x) => `${x.id}${x.disabled ? '(off)' : ''}`);
   assert.deepEqual(ids(manageActions(look({}), [])), ['rename', 'duplicate', 'favorite', 'delete']);
   assert.deepEqual(ids(manageActions(look({ source: 'config' }), [])), ['rename', 'duplicate', 'favorite', 'delete(off)']);
-  assert.match(manageActions(look({ source: 'config' }), [])[3]?.disabled ?? '', /config files/);
+  assert.match(manageActions(look({ source: 'config' }), [])[3]?.disabled ?? '', /built-in look/); // the shared line's words (app/manage.ts; FX1, D15)
   assert.deepEqual(ids(manageActions(look({ source: 'config', shadows: true }), [])), ['rename', 'duplicate', 'favorite', 'restore']);
   assert.equal(manageActions(look({ favorite: true }), [])[2]?.label, 'No longer a favorite');
   assert.match(manageActions(look({}), ['Porch'])[3]?.says ?? '', /It is on Porch now/);

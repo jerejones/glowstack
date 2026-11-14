@@ -49,7 +49,7 @@ import { clock, WORDS } from '../words.ts';
 import { onServerClock, serverNow } from '../api/serverClock.ts';
 import { endWords, phoneZone } from '../app/wallEnd.ts';
 import { useSite } from '../app/useSite.ts';
-import { cardForm, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
+import { cardForm, partDark, spansMeet, favoritesRow, onTheHouse, percent, stack, timeLeft } from '../app/tonight.ts';
 import { swipeAdapter, type SwipeView } from './swipe.ts';
 import { CardMenu, CardStrip } from './CardControls.tsx';
 import { tapped } from './place.ts';
@@ -216,7 +216,7 @@ export function LookCard({ look, of, place, now, stale, acts, leaving }: { look:
         )}
         {/* The strip owns every touch that starts on it: a brightness drag is never a swipe. */}
         <div className={cx(styles.own)} data-own-touch data-stays-live>
-          <CardStrip look={look} of={of} />
+          <CardStrip look={look} of={of} quiet={Boolean(error)} />
         </div>
         {error && (
           <p className={cx(text.m, styles.error)} role="alert">
@@ -269,34 +269,34 @@ export function LookLine({ look, of, place, now, stale, acts, leaving }: { look:
         <LookRibbon of={of} width={28} height={20} round={false} off={stale || form.kind === 'unwired'} />
         <p className={cx(text.b, styles.lineWords)}>
           <span className={cx(styles.lineName)}>{look.name}</span> on {place}
-          {form.kind === 'unwired' && ` · ${WORDS.notWiredYet}`}
-          {form.kind === 'hidden' && ` · ${form.text}`}
-          {form.kind === 'amber' && <span className={cx(styles.amberWords)}> · {WORDS.notShowing(form.text)}</span>}
-          {left && ` · ${left}`}
-          {mark.tag && (
-            <>
-              {' '}
-              <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
-            </>
-          )}
         </p>
         {form.kind === 'unwired' || form.kind === 'amber' ? (
           <Link to={pathTo('why-look', { look: look.id })} className={cx(text.b, styles.lineAct)} aria-label={WORDS.whyDark(look.name)} data-stays-live {...(inCard ? outward : {})}>
             {WORDS.why}
           </Link>
-        ) : form.kind === 'hidden' ? (
-          <Button tone="quiet" size="sm" changesLights onPress={takeOff}>
-            {WORDS.takeOff}
-          </Button>
-        ) : (
+        ) : form.kind === 'hidden' ? null : (
           <span className={cx(text.b, styles.linePct)} role="img" aria-label={`Brightness ${percent(look.brightness)}`}>
             {percent(look.brightness)}
           </span>
         )}
+        {/* Take off is in "…" on every card, covered or showing (FX1, D25). */}
         <span className={cx(styles.own)} data-own-touch data-stays-live>
           <CardMenu look={look} onTakeOff={takeOff} inCard={inCard} />
           <ToAdjust look={look} />
         </span>
+        {/* Its state on a full-width row under its name, never squeezed beside its buttons (FX1, D10). */}
+        {(form.kind !== 'card' || left || mark.tag) && (
+          <p className={cx(text.m, styles.lineState)} data-line-state>
+            {[form.kind === 'unwired' ? WORDS.notWiredYet : form.kind === 'hidden' ? capital(form.text) : null, left].filter(Boolean).join(' · ')}
+            {form.kind === 'amber' && <span className={cx(styles.amberWords)}>{WORDS.notShowing(form.text)}</span>}
+            {mark.tag && (
+              <>
+                {' '}
+                <span className={cx(text.m, styles.left)}>{tagText({ label: mark.tag })}</span>
+              </>
+            )}
+          </p>
+        )}
       </div>
       {error && (
         <p className={cx(text.m, styles.error)} role="alert">
@@ -325,7 +325,7 @@ function DimmersButton() {
   return (
     <span className={cx(styles.pillWith)}>
       <span className={cx(mark.pulse && styles.pillPulse)} data-pulse={mark.pulse || undefined}>
-        <Button tone="pill" size="sm" icon="sun" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
+        <Button tone="pill" size="sm" icon="dimmer" trail="right" warn={anyOff} onPress={() => navigate(pathTo('dimmers'))}>
           {WORDS.dimmersPill(percent(house))}
         </Button>
       </span>
@@ -357,6 +357,13 @@ function Favorites({ looks, onHouse }: { looks: readonly LibraryLook[] | null | 
             </li>
           ))}
         </ul>
+        {/* Every favorite reachable: those past the three shown are said and led to (FX1, D32). */}
+        {row.looks.length > 3 && (
+          <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)} data-more-favorites>
+            <Icon name="star" size={22} />
+            {WORDS.moreFavorites(row.looks.length - 3)}
+          </Link>
+        )}
         <Link to={pathTo('looks')} className={cx(text.b, styles.seeAll)}>
           <Icon name="looks" size={22} />
           {WORDS.seeAllLooks}
@@ -419,6 +426,22 @@ export function withLeaving(looks: readonly HouseLook[], leaving: ReadonlyMap<st
 export function useTakeOff(looks: readonly HouseLook[] | null) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  // A take-off's failure line goes when the look next changes, by anyone: it is said until a change is done (FX1, D40).
+  const seenAt = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const l of looks ?? []) {
+      const at = `${l.changed_at ?? ''}|${l.brightness}`;
+      const was = seenAt.current.get(l.id);
+      seenAt.current.set(l.id, at);
+      if (was !== undefined && was !== at)
+        setErrors((m) => {
+          if (!m.has(l.id)) return m;
+          const n = new Map(m);
+          n.delete(l.id);
+          return n;
+        });
+    }
+  }, [looks]);
   const looksRef = useRef(looks);
   useLayoutEffect(() => {
     looksRef.current = looks;
@@ -466,6 +489,11 @@ export function useTakeOff(looks: readonly HouseLook[] | null) {
 
 export function Tonight() {
   const undo = useUndo();
+  const seen = useRef(false);
+  const undoSeen = seen.current || Boolean(undo.text || undo.restarted);
+  useLayoutEffect(() => {
+    if (undoSeen) seen.current = true; // kept from its commit (decision 34)
+  });
   const house = useTopic('house');
   const library = useTopic('looks');
   const link = useLink();
@@ -476,6 +504,7 @@ export function Tonight() {
   const places = site?.places ?? null;
   const where = (l: HouseLook) => placeLine(l.place, { places });
   const { leaving, errors, takeOff } = useTakeOff(looks);
+  const dark = partDark(looks);
 
   let body;
   if (!house) {
@@ -503,7 +532,7 @@ export function Tonight() {
           <DimmersButton />
         </div>
         <ol className={cx(styles.cards)} aria-label={WORDS.topFirst}>
-          {stack(withLeaving(looks, leaving)).map(({ look: l, kind, over }) => (
+          {stack(withLeaving(looks, leaving), (a, b) => spansMeet(a.place.spans, b.place.spans)).map(({ look: l, kind, over }) => (
             <li key={l.id} data-look={l.id}>
               {over && <Over words={over} />}
               {/* The card's look is its subject (decision 31): its strip, its swipe and its controls send to it. */}
@@ -522,17 +551,23 @@ export function Tonight() {
       <header className={cx(styles.head)}>
         <Heading className={text.d1}>{WORDS.tonight}</Heading>
         <span className={cx(styles.headEnd)}>
-          {undo.text || undo.restarted ? (
-            <Suspense fallback={<Waiting />}>
-              <UndoButton />
-            </Suspense>
-          ) : null}
           {/* This phone's own settings: here whether or not the Workshop's tab is shown (decision O1). */}
-          <Link to={pathTo('device')} className={cx(styles.device)} aria-label={WORDS.thisPhone}>
+          <Link to={pathTo('device')} className={cx(text.b, styles.device)}>
             <Icon name="screens" size={22} />
+            {/* Its name in words, as every header control has (FX1, D35). */}
+            <span>{WORDS.thisPhone}</span>
           </Link>
         </span>
       </header>
+      {/* Undo's own row, its height kept whether or not there is anything to undo (FX1, D9): nothing moves when
+          it comes or goes. Loaded once there is something to undo, then kept, to say "Undone: …" (D14). */}
+      <div className={cx(styles.undoRow)} data-undo-row>
+        {undoSeen ? (
+          <Suspense fallback={<Waiting />}>
+            <UndoButton />
+          </Suspense>
+        ) : null}
+      </div>
       <HouseStage
         shell="phone"
         onPick={(e) => {
@@ -550,8 +585,20 @@ export function Tonight() {
           </Button>
         }
       />
+      {/* A look that is on, part of which cannot show: said once, under the house, leading to its light path (FX1, D27). */}
+      {dark && (
+        <Link to={pathTo('why-look', { look: dark.look })} className={cx(text.b, styles.partDark)} data-part-dark>
+          <Icon name="stripgap" size={18} />
+          <span>
+            {dark.says} <span className={cx(styles.partDarkWhy)}>{WORDS.why}</span>
+          </span>
+        </Link>
+      )}
       {body}
       {house && <Favorites looks={library?.looks} onHouse={(looks?.length ?? 0) > 0} />}
     </div>
   );
 }
+
+/** capital starts words with a capital letter, as a line of their own does. */
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

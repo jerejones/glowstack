@@ -16,20 +16,13 @@
 
 .head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8) var(--space-12);
   padding: var(--space-16) var(--space-16) var(--space-8) var(--space-20);
 }
 
-/* Undo keeps to the right of the title, and takes a line of its own when its words need it. */
-.undo {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  margin-left: auto;
-}
 
 .cap {
   color: var(--t3);
@@ -158,6 +151,7 @@
 /* A look folded to one line: ui.css's .lk1, growing when its words wrap. */
 .line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
   min-height: var(--h-row-sm);
@@ -592,8 +586,12 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: var(--hit-phone);
+  gap: var(--space-6);
+  min-width: var(--hit-phone);
   height: var(--hit-phone);
+  padding: 0 var(--space-12);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
   border-radius: var(--radius-pill);
   color: var(--t2);
   transition: background-color var(--dur-step);
@@ -612,4 +610,51 @@
 .device[data-focus-visible] {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
+}
+
+/* Under the house: what keeps part of a look dark, a fact about the house, in the text tones (amber is for
+   what is unexpectedly wrong), its "Why?" underlined as the link it is (FX1, D27, D34). */
+.partDark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--hit-phone);
+  margin: 0 var(--space-16);
+  color: var(--t2);
+  text-decoration: none;
+}
+
+.partDark .partDarkWhy {
+  color: var(--t1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.partDark[data-hovered] .partDarkWhy {
+  text-decoration-thickness: 2px;
+}
+
+.partDark[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-8);
+}
+
+/* A line's state (not wired yet, hidden under…, time left) on its own full-width row, under its name (FX1, D10). */
+.lineState {
+  flex-basis: 100%;
+  margin: calc(var(--space-6) * -1) 0 var(--space-2);
+  padding-left: calc(28px + var(--space-8));
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* Undo's own row under the title, right-aligned, of fixed height: the same place and shape as on a place's
+   screen and Manage looks (FX1, D9). */
+.undoRow {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: var(--h-btn);
+  padding: 0 var(--space-16);
 }

@@ -29,8 +29,11 @@ test('the time token', () => {
 });
 
 test('what it goes on top of', () => {
-  assert.equal(overLine([{ id: '1', name: 'Tide breath', place: 'Everything' }, { id: '2', name: 'Cinder walk', place: 'Fence' }], 'Fence'), 'Goes on top of Tide breath and Cinder walk on Fence.');
-  assert.equal(overLine([], 'Porch'), 'Nothing else is on Porch now.');
+  // Each look where it is (FX1, D16), and "now" without naming the place again (D38).
+  assert.equal(overLine([{ id: '1', name: 'Tide breath', place: 'Everything' }, { id: '2', name: 'Cinder walk', place: 'Fence' }], 'Fence'), 'Goes on top of Tide breath on Everything, and Cinder walk on Fence.');
+  assert.equal(overLine([{ id: '1', name: 'White', place: 'Porch' }, { id: '2', name: 'White', place: 'Shed eave' }, { id: '3', name: 'Glitter', place: 'Everything' }], 'Everything'), 'Goes on top of White on Porch and Shed eave, and Glitter on Everything.');
+  assert.equal(overLine([{ id: '1', name: 'Tide breath', place: 'Fence' }], 'Fence'), 'Goes on top of Tide breath on Fence.');
+  assert.equal(overLine([], 'Porch'), 'Nothing else is on there now.');
 });
 
 test('the strips of a place that cannot light', () => {

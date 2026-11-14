@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -643,6 +644,16 @@ func libName(it *libItem) string {
 	return names.Humanize(it.id)
 }
 
+// sameSaved reports whether two saved entries are the same look, as values:
+// a favorite's star changes nothing else, however the entry is held (FX1,
+// D31: its undo says so, not "Put … back as it was").
+func sameSaved(a, b *config.Preset) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return reflect.DeepEqual(*a, *b)
+}
+
 // libText says what undoing a library change does.
 func libText(it *libItem) string {
 	name := libName(it)
@@ -651,7 +662,7 @@ func libText(it *libItem) string {
 		return "Take " + name + " out of the looks"
 	case it.before.saved != nil && it.after.saved == nil && it.after.orig == "" && it.before.orig == "":
 		return "Bring " + name + " back to the looks"
-	case it.before.pinned != it.after.pinned && it.before.saved == it.after.saved:
+	case it.before.pinned != it.after.pinned && sameSaved(it.before.saved, it.after.saved) && it.before.orig == it.after.orig:
 		if it.before.pinned {
 			return "Make " + name + " a favorite again"
 		}
