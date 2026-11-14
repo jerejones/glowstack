@@ -279,7 +279,11 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   else main = { words: server?.practice ? WORDS.putOnPractice : WORDS.putOnHouse, busy: false };
   // Put on's one rule (keys.ts, putOnReady), as its key and its cap read it: not ready and not busy, it is disabled and says why.
   const ready = putOnReady(context);
-  const wait = !main.busy && !ready ? (lock ?? (edits.pending ? WORDS.waitForChange : null)) : null;
+  // A change on its way (no lock) is a moment's wait: Put on turns busy (its ring, inert, no line), so the foot keeps its
+  // height and the settings above it do not move on a first change (S19; FX2 review 2: its reason line under Put on
+  // grew the foot by two lines for the answer's time). A lock is not a moment's: disabled, its reason said.
+  const changeOnItsWay = !main.busy && !ready && !lock && edits.pending;
+  const wait = !main.busy && !ready && !changeOnItsWay ? lock : null;
   const press = () => {
     if (!tryon) return;
     if (put.kind === 'notOn') putOn(put.held, put.only, put.id);
@@ -623,7 +627,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </Button>
               </span>
               <span className={styles.main} data-put-on>
-                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
+                <Button tone="primary" size="md" icon={main.busy || cap ? undefined : 'arrowup'} busy={main.busy || changeOnItsWay} label={changeOnItsWay ? `${main.words}: ${WORDS.waitForChange}` : undefined} block changesLights disabled={wait} buttonRef={putOnRef} onPress={press}>
                   <span className={styles.putWords}>
                     {main.words}
                     {cap && (
