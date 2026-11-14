@@ -96,3 +96,19 @@
 .all {
   flex: none;
 }
+
+/* A show's row: the row, then its button that opens it in the show editor. */
+.withEdit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.withEdit > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.edit {
+  flex: none;
+}

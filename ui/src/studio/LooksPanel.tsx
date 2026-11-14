@@ -16,6 +16,7 @@ import { chips, defaultFilter, filterKey, pick, type Filter } from '../app/looks
 import { LookRibbon } from '../app/Thumb.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
 import { Button } from '../kit/Button.tsx';
+import { IconButton } from '../kit/IconButton.tsx';
 import { Chip, ChipRow } from '../kit/Chip.tsx';
 import { ListRow } from '../kit/ListRow.tsx';
 import { Shape } from '../app/Shape.tsx';
@@ -49,16 +50,18 @@ function Seen({ url }: { url: string }) {
   return <span ref={ref}>{seen ? <LookRibbon of={{ url }} width={64} height={34} round={false} /> : <Ribbon colors={[[255, 217, 168]]} width={64} height={34} round={false} off />}</span>;
 }
 
-const Item = memo(function Item({ look, on, disabled, own, onTry }: { look: LibraryLook; on: boolean; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void }) {
+const Item = memo(function Item({ look, on, disabled, own, onTry, onEdit }: { look: LibraryLook; on: boolean; disabled: string | null; own: string | null; onTry: (l: LibraryLook) => void; onEdit: ((l: LibraryLook) => void) | undefined }) {
   const drag = (e: DragEvent) => {
     e.dataTransfer.setData(LOOK_DRAG, look.id);
     e.dataTransfer.setData('text/plain', look.name);
     e.dataTransfer.effectAllowed = 'copy';
   };
   return (
-    <li className={styles.item} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
+    <li className={cx(styles.item, look.show && onEdit && styles.withEdit)} draggable={disabled === null && own === null} onDragStart={drag} data-look={look.id}>
       {/* The panel's one reason is drawn in its foot; a reason of this look's own (own), under its row. */}
       <ListRow name={look.name} sub={on ? WORDS.onTheHouseNow : look.line} picture={<Seen url={look.thumb} />} arrow={false} disabled={disabled ?? own} reasonElsewhere={disabled !== null || own === null} onPress={() => onTry(look)} />
+      {/* A show is a look (the design's Looks: "Shows are looks, so they are here too"); at a desk it also opens in the show editor. */}
+      {look.show && onEdit && <IconButton icon="sliders" label={WORDS.editShow(look.name)} onPress={() => onEdit(look)} className={styles.edit} />}
     </li>
   );
 });
@@ -70,6 +73,8 @@ export const LooksPanel = memo(function LooksPanel({
   reasonFor,
   hint,
   head,
+  onEdit,
+  onNew,
 }: {
   forName: string | null;
   onTry: (look: LibraryLook) => void;
@@ -80,6 +85,10 @@ export const LooksPanel = memo(function LooksPanel({
   hint?: string | undefined;
   /** More under the title (the show editor's row to add to). */
   head?: ReactNode;
+  /** The studio's: a show's row opens it in the show editor. */
+  onEdit?: ((look: LibraryLook) => void) | undefined;
+  /** The studio's: "New show", in the panel's footer, opens the show editor on a new show. */
+  onNew?: (() => void) | undefined;
 }) {
   const library = useTopic('looks');
   const house = useTopic('house');
@@ -115,13 +124,18 @@ export const LooksPanel = memo(function LooksPanel({
           <div className={styles.listWrap}>
             <ul className={styles.list} aria-label={WORDS.looks}>
               {list.map((l) => (
-                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} />
+                <Item key={l.id} look={l} on={on.has(l.id)} disabled={disabled} own={reasonFor?.(l) ?? null} onTry={onTry} onEdit={onEdit} />
               ))}
             </ul>
             <div className={styles.fade} aria-hidden="true" />
           </div>
           <div className={styles.foot}>
             <span className={cx(text.m, styles.hint)}>{disabled ?? hint ?? WORDS.clickToTry}</span>
+            {onNew && (
+              <Button tone="quiet" size="sm" icon="plus" className={styles.all} onPress={onNew}>
+                {WORDS.newShow}
+              </Button>
+            )}
             {filter.kind !== 'all' && (
               <Button tone="quiet" size="sm" trail="right" className={styles.all} onPress={() => setChosen({ kind: 'all' })}>
                 {WORDS.allN(looks.length)}

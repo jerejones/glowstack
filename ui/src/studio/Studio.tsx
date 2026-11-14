@@ -202,6 +202,10 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (r.id) navigate(pathTo('look', { look: r.id }));
   }, []);
   const onTryLook = useCallback((l: LibraryLook) => onTry(l), [onTry]);
+  // The show editor's ways in (WP20, review 1, M6): a show's row opens its show (a look that plays a show opens that
+  // show); New show opens the editor on a new one. Navigation: nothing is sent.
+  const editShow = useCallback((l: LibraryLook) => navigate(pathTo('show', { show: l.pattern || l.id })), []);
+  const newShow = useCallback(() => navigate(pathTo('show', { show: 'new' })), []);
 
 
   // The command bar (D4): the names it reads, what it reads now, and what its button says and does.
@@ -443,7 +447,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
         ) : (
           !panelOpen && (
             <div className={styles.left}>
-              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} />
+              <LooksPanel forName={forName} onTry={onTryLook} disabled={lights.live ? null : lights.reason} onEdit={editShow} onNew={newShow} />
             </div>
           )
         )}
