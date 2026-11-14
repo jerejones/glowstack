@@ -894,6 +894,7 @@ export interface State {
   done?: Done;
   undo?: string;
   undo_step?: number;
+  rev: number;
   writing?: boolean;
 }
 
@@ -915,6 +916,7 @@ export interface Expect {
   idle?: boolean;
   lighting?: boolean;
   point?: string;
+  rev?: number;
   photo?: string;
 }
 

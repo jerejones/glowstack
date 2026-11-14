@@ -104,6 +104,12 @@ type Manager struct {
 	// keeps its measurement but neither relights nor undoes the stop
 	// (revoked, with the session as the stop left it in afterStop).
 	litGen    uint64
+	// rev is the session's revision as the screens see it (State.Rev):
+	// raised by every call that changes what they show (but Keep going),
+	// by the light ending, and by a reload. A press that changes a
+	// measurement names the rev its screen showed (Expect.Rev; review 1,
+	// M4), so a second screen's press on the same view is refused.
+	rev       uint64
 	revoked   bool
 	afterStop session
 	lighting bool
@@ -235,6 +241,9 @@ type Expect struct {
 	// Point is the point shown as a screen keys it (PointOf), when it
 	// names one that way in place of Target.
 	Point string `json:"point,omitempty"`
+	// Rev is the session's revision the screen showed (State.Rev); 0:
+	// not asked.
+	Rev uint64 `json:"rev,omitempty"`
 	// Photo is wall photo mode's scope shown, "strip:shed-eave",
 	// "zone:porch" or "everything:" (a change of its brightness).
 	Photo string `json:"photo,omitempty"`
@@ -260,6 +269,9 @@ func (m *Manager) expected(e *Expect) error {
 	}
 	moved := func(now string) error {
 		return refused("changed", "Calibrate moved on before this press arrived (%s); nothing was done", now)
+	}
+	if e.Rev != 0 && e.Rev != m.rev {
+		return moved("another screen or hand changed it since this screen showed it")
 	}
 	if e.Idle && m.lighting {
 		return moved("it is lighting now")
@@ -398,6 +410,9 @@ func (o Op) run(guarded bool, fn func() error) (st State, err error) {
 	}
 	if m.revoked {
 		m.idle() // saved, and still stopped: no ruler, no flash
+	}
+	if m.wrote || m.fingerprint() != print {
+		m.rev++ // Keep going alone changes nothing a screen shows
 	}
 	m.touched = m.now()
 	serr := m.sync()
@@ -635,6 +650,9 @@ type State struct {
 	// UndoStep names the step Undo would take back now (0 for none), for a
 	// screen's cal.undo to name what it showed (Expect.Step).
 	UndoStep uint64 `json:"undo_step,omitempty"`
+	// Rev is the session's revision (Expect.Rev): it changes with anything
+	// a screen shows but the time left.
+	Rev uint64 `json:"rev"`
 	// Writing is set while a call is saving to anchors.yaml: the session
 	// shown is as it was before that call, until the save is done.
 	Writing bool `json:"writing,omitempty"`
@@ -753,6 +771,7 @@ func (m *Manager) state() State {
 		st.Undo, st.UndoStep = s.undoText, s.id
 	}
 	st.Writing = m.writing
+	st.Rev = m.rev
 	return st
 }
 
@@ -905,6 +924,7 @@ func (o Op) Stop() (State, error) {
 	}
 	m.message = "stopped; nothing is lit"
 	m.litGen++
+	m.rev++
 	m.touched = m.now()
 	serr := m.sync()
 	st := m.state()
@@ -1375,6 +1395,7 @@ func (o Op) End() State {
 	m.mu.Lock() // not the call lock: ending never waits on a save (Stop)
 	m.idle()
 	m.litGen++
+	m.rev++
 	m.removeLayers()
 	m.target, m.plan, m.side = nil, nil, 0
 	m.previous, m.pass, m.origin, m.back = nil, nil, "", nil
@@ -1397,6 +1418,7 @@ func (m *Manager) Keep() error {
 	if m.lighting && !m.now().Before(m.touched.Add(Lease)) {
 		m.idle()
 		m.litGen++
+		m.rev++
 		m.message = "stopped by itself after " + Lease.String() + " untouched; nothing is lit"
 		m.doneN++
 		m.done = &Done{Seq: m.doneN, Text: "Calibrate stopped by itself; nothing measured was lost", By: journal.Calibration.Name(), At: m.now()}
@@ -1427,6 +1449,7 @@ func (m *Manager) refresh() {
 	if !m.reloaded.Swap(false) && m.view.Gen == v.Gen {
 		return
 	}
+	m.rev++ // a reload (a hand edit, or a save) changes what the screens show
 	m.cache = cache{}
 	if m.target == nil {
 		m.view = v

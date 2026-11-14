@@ -5161,8 +5161,21 @@ button and sends nothing), `workshop/calibrate/strips`,
   keeps a saved measurement but ends as the stop left the session: on
   success it is idle (no ruler, no flash), on a refusal it goes back to the
   stopped session, never to the lit one it began on.
-- **WP17.10. What a press names** (review 1, M4) is in WP17.3 and the
-  table under it.
+- **WP17.10. The session's revision** (review 1, M4). `State.Rev` goes up
+  with every call that changes what a screen shows (but Keep going), with
+  the light ending and with a reload. Every press that changes a
+  measurement or the walk names the rev its screen showed (`expect.rev`):
+  confirm (with the light), That's the gap, Skip and No change, That light
+  is out or works, The whole strip is dark, the config's figure again, Back,
+  Measure all again. Two screens pressing on the same view, the second is
+  refused `changed` with no write, no step and no flash, whether the target
+  stayed the same (a corner from progress, a gap) or came back. The others:
+  Start names the point and that the screen showed it idle; Strip ends
+  early and a list tap while lit name the point and that it lit; the pad
+  names the point; Undo the step; a photo scope that it lit, its brightness
+  the scope; Stop, Keep going and Turn the blocks off name nothing, since
+  each means "now, whatever is shown" and does nothing when there is
+  nothing to stop, renew or turn off.
 
 What each command lights, and what puts the house back:
 

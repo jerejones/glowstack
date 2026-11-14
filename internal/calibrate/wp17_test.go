@@ -292,3 +292,68 @@ func TestEndingTheLightNeverWaitsOnASave(t *testing.T) {
 		})
 	}
 }
+
+// A press names the session's revision its screen showed (review 1, M4):
+// two screens on the same view, the second's press arrives after the
+// first's and is refused "changed", with no write, no step and no flash.
+// The target may be the same before and after (a corner opened from
+// progress stays the target; a gap measured twice), or come back to it.
+func TestASecondPressOnTheSameViewIsRefusedByItsRevision(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, exampleDir+"/data", nil)
+	phone := f.m.As(screenA)
+	both := func() (Call, Call) {
+		rev := f.m.State().Rev
+		return Call{By: screenA.By, Expect: &Expect{Rev: rev}}, Call{By: screenB.By, Expect: &Expect{Rev: rev}}
+	}
+	refused := func(what string, err error, file string, steps uint64) {
+		t.Helper()
+		if !isCode(err, "changed") {
+			t.Fatalf("%s: %v, want changed", what, err)
+		}
+		if f.file() != file || f.m.State().UndoStep != steps {
+			t.Fatalf("%s wrote or stepped", what)
+		}
+	}
+
+	// The same corner opened from progress: it stays the target after the first confirm.
+	f.ok(phone.Aim(eaveMid, AimOptions{From: "progress"}))
+	f.ok(phone.Start(nil))
+	a, b := both()
+	f.ok(f.m.As(a).Confirm(ConfirmOptions{}))
+	if st := f.m.State(); st.Target == nil || !sameTarget(*st.Target, eaveMid) {
+		t.Fatalf("a corner from progress moved on to %v", st.Target)
+	}
+	_, err := f.m.As(b).Confirm(ConfirmOptions{})
+	refused("the desk's confirm of the same progress corner", err, f.file(), f.m.State().UndoStep)
+
+	// A gap: the phone saves 1.5 m; the desk's old view of it then confirms 1.3 m.
+	f.ok(phone.Aim(gate, AimOptions{From: "progress"}))
+	a, b = both()
+	f.ok(f.m.As(a).Confirm(ConfirmOptions{Length: "1.5 m"}))
+	file := f.file()
+	_, err = f.m.As(b).Confirm(ConfirmOptions{Length: "1.3 m"})
+	refused("an old view's length for a gap just measured", err, file, f.m.State().UndoStep)
+	if !strings.Contains(file, "1.5") {
+		t.Fatalf("the phone's 1.5 m is not saved:\n%s", file)
+	}
+
+	// Measure all again, pressed on two screens at once: the second is refused.
+	a, b = both()
+	f.ok(f.m.As(a).Pass("shed-eave"))
+	_, err = f.m.As(b).Pass("shed-eave")
+	refused("a second Measure all again", err, f.file(), f.m.State().UndoStep)
+	f.ok(phone.Stop())
+
+	// Revisited: the desk shows the corner; the phone saves it again; the desk's press on its old view is refused.
+	f.ok(phone.Aim(eaveMid, AimOptions{From: "progress"}))
+	f.ok(phone.Start(nil))
+	a, b = both()
+	f.ok(f.m.As(a).Nudge(-1, 1))
+	f.ok(phone.Confirm(ConfirmOptions{}))
+	_, err = f.m.As(b).Out(false)
+	refused("the desk's light out on its old view of a corner saved since", err, f.file(), f.m.State().UndoStep)
+	if _, err := f.m.As(b).Skip(); !isCode(err, "changed") {
+		t.Fatalf("the desk's skip on its old view: %v, want changed", err)
+	}
+}

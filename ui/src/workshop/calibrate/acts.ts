@@ -8,7 +8,13 @@
 // kind="cal" id={pointKey(…)}>), so another point is another instance, and
 // every press names it in `expect` (decision 19), so a press that reaches
 // the server after another screen has moved the session on does nothing
-// and the screen shows where it is. The one press that lights anything
+// and the screen shows where it is. A press that changes a measurement or
+// the walk also names the session's revision shown (`rev`; review 1, M4):
+// two screens pressing on the same view, the second is refused. Stop, Keep
+// going and Turn the blocks off name nothing: each means "now, whatever is
+// shown" and does nothing when there is nothing to stop, renew or turn off;
+// a photo scope names that the screen showed Calibrate lighting, its
+// brightness the scope shown; Undo the step shown. The one press that lights anything
 // is Start. What each sends, what it lights and what puts the house back
 // is in the report and docs/architecture.md (WP17).
 
@@ -51,25 +57,25 @@ export function useCalActs() {
     /** The warm Start: the one press that lights anything (the ruler on this point), from a screen that showed the session idle. */
     start: (from: From): Sent => act('cal.start', { point: id, from, expect: { idle: true } }),
     /** "It's on the corner" / "It's the last light": saves the light the mark was shown on. */
-    confirm: (light: number): Sent => act('cal.confirm', { expect: { point: id, light } }),
+    confirm: (light: number, rev: number): Sent => act('cal.confirm', { expect: { point: id, light, rev } }),
     /** "That's the gap": saves the length on the screen, between the two points the session names. */
-    confirmGap: (meters: number): Sent => act('cal.confirm', { length: `${Math.round(meters * 10000) / 10000} m`, between: 'points', expect: { point: id } }),
+    confirmGap: (meters: number, rev: number): Sent => act('cal.confirm', { length: `${Math.round(meters * 10000) / 10000} m`, between: 'points', expect: { point: id, rev } }),
     /** Skip, "Something is in the way", an end's "No change", a gap's Skip: records nothing. */
-    skip: (): Sent => act('cal.skip', { expect: { point: id } }),
+    skip: (rev: number): Sent => act('cal.skip', { expect: { point: id, rev } }),
     /** "That light is out" (or, works, "That light works after all"): the light shown. */
-    out: (works: boolean, light: number): Sent => act('cal.out', { works, expect: { point: id, light } }),
+    out: (works: boolean, light: number, rev: number): Sent => act('cal.out', { works, expect: { point: id, light, rev } }),
     /** "The whole strip is dark": records nothing; the walk leaves the strip for now. */
-    dark: (): Sent => act('cal.dark', { expect: { point: id } }),
+    dark: (rev: number): Sent => act('cal.dark', { expect: { point: id, rev } }),
     /** "Strip ends early": the ruler moves to this point's strip's far end, opened from this corner. */
     endsEarly: (end: string): Sent => act('cal.aim', { target: { kind: 'end' }, point: id, end, from: 'corner', expect: { point: id, lighting: true } }),
     /** "Use the config's … again": the measurement of this point taken back (a step Calibrate's Undo takes back). */
-    restore: (): Sent => act('cal.restore', { point: id, expect: { point: id } }),
+    restore: (rev: number): Sent => act('cal.restore', { point: id, expect: { point: id, rev } }),
     /** Inside "measure all again", Back takes back the last corner held. */
-    back: (): Sent => act('cal.back', { expect: { point: id } }),
+    back: (rev: number): Sent => act('cal.back', { expect: { point: id, rev } }),
     /** A point tapped in progress by strip while lighting: the ruler moves there. */
     aim: (): Sent => act('cal.aim', { target: { kind: 'none' }, point: id, from: 'progress', expect: { lighting: true } }),
     /** "Measure all N again" on this point's strip: aims at its first corner and lights nothing that was not lit. */
-    pass: (): Sent => act('cal.pass', { point: id }),
+    pass: (rev: number): Sent => act('cal.pass', { point: id, expect: { rev } }),
   };
 }
 

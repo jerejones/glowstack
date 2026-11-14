@@ -275,7 +275,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
         error={error}
         onPress={() => {
           tick();
-          run(acts.confirm(shown));
+          run(acts.confirm(shown, s.rev));
         }}
       >
         {end ? SAY.confirmEnd : practice ? SAY.confirmPractice : SAY.confirm}
@@ -287,11 +287,11 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
             {ends.line}
           </p>
           <div className={cx(styles.others)}>
-            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip())}>
+            <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev))}>
               {ends.noChange}
             </Button>
             {ends.config && (
-              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} onPress={() => other.run(acts.restore())}>
+              <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} onPress={() => other.run(acts.restore(s.rev))}>
                 {ends.config}
               </Button>
             )}
@@ -319,7 +319,7 @@ export function Problems({ s, shell, onCantSee }: { s: Session; shell: Shell; on
       <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={ends.busy} error={ends.error} disabled={inPass ? 'Finish or stop measuring all again first.' : null} onPress={() => ends.run(acts.endsEarly(end))}>
         {SAY.endsEarly}
       </Button>
-      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip())}>
+      <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'md'} className={cx(shell === 'phone' && styles.big)} changesLights busy={skip.busy} error={skip.error} onPress={() => skip.run(acts.skip(s.rev))}>
         {SAY.skip}
       </Button>
     </div>
@@ -345,7 +345,7 @@ export function Answers({ s, shell, onDone }: { s: Session; shell: Shell; onDone
               changesLights
               busy={busy}
               onPress={() =>
-                run(a.id === 'way' ? acts.skip() : a.id === 'dark' ? acts.dark() : acts.out(a.id === 'works', m?.light ?? 0), (out) => {
+                run(a.id === 'way' ? acts.skip(s.rev) : a.id === 'dark' ? acts.dark(s.rev) : acts.out(a.id === 'works', m?.light ?? 0, s.rev), (out) => {
                   if (out.kind === 'done') onDone();
                 })
               }
@@ -383,7 +383,7 @@ export function DoneLine({ s, now, shell }: { s: Session; now: number; shell: Sh
         <div className={cx(styles.done, shell === 'desktop' && styles.deskDone)} data-done>
           <p className={cx(text.b, styles.doneText)}>{d.text}</p>
           {d.back && s.target ? (
-            <BackButton back={d.back} shell={shell} />
+            <BackButton back={d.back} shell={shell} rev={s.rev} />
           ) : d.undo && d.step ? (
             <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Undo calibration’s last step: ${d.undo}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={undo.busy} error={undo.error} onPress={() => undo.run(acts.undo(d.step!))}>
               {d.undoWords}
@@ -404,11 +404,11 @@ export function DoneLine({ s, now, shell }: { s: Session; now: number; shell: Sh
 }
 
 /** Inside "measure all again", Back takes back the last corner held, not saved yet (a separate Undo from the saved pass's). Under the point's subject. */
-function BackButton({ back, shell }: { back: string; shell: Shell }) {
+function BackButton({ back, shell, rev }: { back: string; shell: Shell; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
-    <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Back: ${back}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={busy} error={error} onPress={() => run(acts.back())}>
+    <Button tone="quiet" size={shell === 'phone' ? 'lg' : 'sm'} icon="undo" label={`Back: ${back}`} className={cx(shell === 'phone' && styles.big)} changesLights busy={busy} error={error} onPress={() => run(acts.back(rev))}>
       {SAY.back}
     </Button>
   );
@@ -483,17 +483,17 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
         </div>
       </div>
 <div className={cx(shell === 'phone' && styles.sticky)}>
-      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len))}>
+      <Button tone="primary" size="lg" block icon="check" className={cx(styles.main, shell === 'phone' && styles.big)} changesLights disabled={typing ? 'Apply the length typed first.' : null} busy={main.busy || s.writing === true} error={main.error} onPress={() => main.run(acts.confirmGap(len, s.rev))}>
         {SAY.confirmGap}
       </Button>
       </div>
       <p className={cx(text.b, styles.says)}>{says.line}</p>
       <div className={cx(styles.others)}>
-        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip())}>
+        <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} error={other.error} onPress={() => other.run(acts.skip(s.rev))}>
           {says.skip}
         </Button>
         {says.restore && (
-          <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} onPress={() => other.run(acts.restore())}>
+          <Button tone="quiet" size="lg" block className={cx(shell === 'phone' && styles.big)} changesLights busy={other.busy} onPress={() => other.run(acts.restore(s.rev))}>
             {says.restore}
           </Button>
         )}
@@ -738,7 +738,7 @@ function StripRow({ p, site, s, open, onOpen, onPoint, shell }: { p: StripProgre
               </ul>
               {p.measured > 0 && (
                 <Subject kind="cal" id={pointKey({ kind: 'anchor', run: p.run, node: p.corners?.[0]?.node ?? '' }, 'progress')}>
-                  <PassButton total={p.total} shell={shell} />
+                  <PassButton total={p.total} shell={shell} rev={s.rev} />
                 </Subject>
               )}
             </>
@@ -801,11 +801,11 @@ function PointRow({ name, sub, verb, lighting, onPoint, shell }: { name: string;
 }
 
 /** "Measure all N again": aims the session at the strip's first corner for a pass; it lights nothing that was not lit. */
-function PassButton({ total, shell }: { total: number; shell: Shell }) {
+function PassButton({ total, shell, rev }: { total: number; shell: Shell; rev: number }) {
   const acts = useCalActs();
   const { busy, error, run } = useOutcome();
   return (
-    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.pass())}>
+    <Button tone="quiet" size="lg" block className={cx(styles.passBtn, shell === 'phone' && styles.big)} busy={busy} error={error} onPress={() => run(acts.pass(rev))}>
       Measure all {total} again
     </Button>
   );
