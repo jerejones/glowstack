@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jerejones/glowstack/internal/calibrate"
+	"github.com/jerejones/glowstack/internal/clock"
 )
 
 // A Start pressed on an idle view that is no longer the session's is
@@ -312,5 +313,34 @@ func TestOnlyStopSkipsTheCommandLocks(t *testing.T) {
 		if c.ends != (name == "cal.stop") {
 			t.Errorf("the ui's table: %s ends %v", name, c.ends)
 		}
+	}
+}
+
+// The revision is the boot's, and the boot is the fence (WP17 review 3,
+// N3): two starts of Glowstack on a frozen clock begin at the same
+// revision, and a Start made for the first, naming it, is refused
+// "restarted" by the second before its revision is read; on a clock rolled
+// back to 1970 the revision is still never 0.
+func TestTheBootFencesARevisionSeenBeforeARestart(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(time.Unix(1790000000, 0))
+	before := newRig(t, rigOptions{manual: true, clock: clk})
+	shown := before.cal().State().Rev
+	old := before.screen("Phone").req("")
+	after := newRig(t, rigOptions{manual: true, clock: clk})
+	if got := after.cal().State().Rev; got != shown {
+		t.Logf("on a frozen clock the revisions differ (%d, %d); the test still holds", shown, got)
+	}
+	fields := map[string]any{"target": eaveMid, "expect": map[string]any{"idle": true, "rev": shown}}
+	after.send("cal.start", old, fields).refused(t, "restarted")
+	if after.cal().State().Lighting {
+		t.Fatal("a Start made before the restart lit")
+	}
+	after.screen("Desk").do("cal.start", "", map[string]any{"target": eaveMid, "expect": map[string]any{"idle": true, "rev": after.cal().State().Rev}}).must(t)
+	after.screen("Desk").do("cal.stop", "", map[string]any{}).must(t)
+
+	rolled := clock.NewManual(time.Unix(0, 0))
+	if rev := newRig(t, rigOptions{manual: true, clock: rolled}).cal().State().Rev; rev == 0 {
+		t.Fatal("a clock rolled back to 1970 started the revision at 0")
 	}
 }

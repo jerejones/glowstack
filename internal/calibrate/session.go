@@ -177,9 +177,12 @@ func For(a *app.App) *Manager {
 // be registered in the App's effects (see Register). Use For to share one.
 func New(a *app.App) *Manager {
 	m := &Manager{app: a, now: a.Clock.Now, timers: clock.TimersOf(a.Clock)}
-	// The revision starts from the clock (WP17 review 2, M1): never 0, which
-	// a press uses for "not asked", and past any a screen saw before a
-	// restart (whose commands the boot refuses besides).
+	// The revision is this boot's (WP17 review 3, N3): it starts at 1 or
+	// more, never 0, which a press uses for "not asked". Starting from
+	// the clock is a convenience, not a fence: a frozen or rolled-back
+	// clock can give a revision a screen saw before a restart. The fence
+	// is the boot: a screen's command made for an earlier start of
+	// Glowstack is refused "restarted" before its revision is read.
 	m.rev = uint64(max(1, a.Clock.Now().UnixMilli()))
 	m.view = a.Current()
 	a.OnReload(func() { m.reloaded.Store(true); m.changed() })
