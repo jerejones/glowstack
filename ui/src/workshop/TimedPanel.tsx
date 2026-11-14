@@ -16,7 +16,7 @@
 // timed look open here, its subject (decision 31), and the version shown
 // (decision 19). Nothing here puts light on the house when it is pressed.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { act } from '../api/client.ts';
 import { apiURL, pageAPIBase } from '../api/base.ts';
 import type { Outcome } from '../api/commands.ts';
@@ -89,25 +89,45 @@ function Pick({ label, value, onChange, disabled, children }: { label: string; v
   );
 }
 
+/** Why a time field holds Save back: its words are not a time (review 1, M6). */
+const clockReason = (what: string) => `Write the ${what} as a time, like 6:30 pm`;
+
 /**
  * ClockField is a time of day as the page writes every time ("6:00 pm"), not the browser's own field (FX3c, WS65): it
- * takes what is typed in the forms a person writes (readClock), sets the time as soon as the words read as one, and
- * says back what it understood, or how to write one.
+ * takes what is typed in the forms a person writes (readClock) and sets the time as soon as the words read as one,
+ * showing beside it what it read. What it shows is part of what Save checks (review 1, M6): blank or unreadable
+ * words are the form's problem (onBad), never the last time that read. Leaving the field (review 1, S1), a time
+ * typed some other way takes the page's form, and a polite status says what it was read as.
  */
-function ClockField({ label, value, onSet, disabled }: { label: string; value: string; onSet: (at: string) => void; disabled: string | null }) {
+function ClockField({ label, what, value, onSet, onBad, disabled }: { label: string; /** What it is, in Save's reason ("start time"). */ what: string; value: string; onSet: (at: string) => void; onBad: (bad: boolean) => void; disabled: string | null }) {
   // What is being typed, while it is not the time shown; dropped when the time changes elsewhere.
   const [typed, setTyped] = useState<{ text: string; at: string } | null>(null);
+  // What leaving the field read the words as, said once (a live region), until typing starts again.
+  const [said, setSaid] = useState<string | null>(null);
   const mine = typed && (readClock(typed.text) ?? typed.at) === value ? typed : null;
   const read = mine ? readClock(mine.text) : null;
+  const bad = !!mine && !read;
+  useEffect(() => {
+    onBad(bad);
+  }, [bad, onBad]);
+  // Gone (its start or end no longer a time of day): it holds Save back no more.
+  useEffect(() => () => onBad(false), [onBad]);
   const change = (text: string) => {
+    setSaid(null);
     const at = readClock(text);
     setTyped({ text, at: at ?? value });
     if (at && at !== value) onSet(at);
   };
+  const leave = () => {
+    if (!mine || !read) return;
+    if (mine.text.trim() !== clockWords(read)) setSaid(`Read “${mine.text.trim()}” as ${clockWords(read)}.`);
+    setTyped(null);
+  };
   return (
-    <span className={styles.clockField} data-clock-field={label}>
-      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={mine && !read ? 'Write a time like 6:30 pm' : null} />
-      {mine && read && mine.text.trim() !== clockWords(read) && <span className={cx(text.m, styles.note)} data-clock-reads>{clockWords(read)}</span>}
+    <span className={styles.clockField} data-clock-field={label} onBlur={leave}>
+      <TextField label={label} value={mine ? mine.text : clockWords(value)} onChange={change} disabled={disabled} error={bad ? clockReason(what) : null} />
+      {mine && read && mine.text.trim() !== clockWords(read) && <span className={cx(text.m, styles.note)} aria-hidden="true" data-clock-reads>{clockWords(read)}</span>}
+      <span className={cx(text.m, styles.note)} role="status" aria-live="polite" data-clock-said>{said ?? ''}</span>
     </span>
   );
 }
@@ -168,6 +188,10 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
   // Nothing typed that differs from what it was read from: it shows the timed look as it is now.
   const form = typed && (state !== 'shown' || !t) ? typed.form : t ? formOf(t) : fresh;
   const [busy, setBusy] = useState<'save' | 'switch' | 'remove' | null>(null);
+  // Whether each time field shows words that are not a time (ClockField's onBad).
+  const [badClock, setBadClock] = useState({ start: false, end: false });
+  const badStart = useCallback((b: boolean) => setBadClock((c) => (c.start === b ? c : { ...c, start: b })), []);
+  const badEnd = useCallback((b: boolean) => setBadClock((c) => (c.end === b ? c : { ...c, end: b })), []);
   const [error, setError] = useState<string | null>(null);
   // The house's date, as its clock reads now: the check looks a year ahead from it.
   const today = wall(now, z);
@@ -194,7 +218,9 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
       else done?.(out);
     });
   };
-  const problem = moved ? 'It changed on another screen: choose which to keep' : (formProblem(form) ?? check?.problems?.[0] ?? null);
+  // A time field showing words that are not a time holds Save back, with its reason (review 1, M6).
+  const clockProblem = form.startKind === 'at' && badClock.start ? clockReason('start time') : form.endKind === 'at' && badClock.end ? clockReason('end time') : null;
+  const problem = moved ? 'It changed on another screen: choose which to keep' : (formProblem(form) ?? clockProblem ?? check?.problems?.[0] ?? null);
   const save = () => {
     if (problem) return;
     // The version the fields were read from, never a later one (decision 19).
@@ -258,14 +284,14 @@ function TimedEditor({ t, topic, site, library, night, now, house, setPanel, typ
             <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
           ))}
         </Pick>
-        {!sunset && <ClockField label="Start time" value={form.startAt} onSet={(startAt) => set({ startAt })} disabled={off} />}
+        {!sunset && <ClockField label="Start time" what="start time" value={form.startAt} onSet={(startAt) => set({ startAt })} onBad={badStart} disabled={off} />}
         <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
           <option value="at">until a time of day</option>
           {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
             <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
           ))}
         </Pick>
-        {form.endKind === 'at' && <ClockField label="Until" value={form.endAt} onSet={(endAt) => set({ endAt })} disabled={off} />}
+        {form.endKind === 'at' && <ClockField label="Until" what="end time" value={form.endAt} onSet={(endAt) => set({ endAt })} onBad={badEnd} disabled={off} />}
       </div>
       {moved && t && (
         <div className={cx(text.m, styles.conflict)} role="status" data-timed-conflict>
@@ -413,7 +439,6 @@ function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
     setPasted('');
     setFields((f) => ({ ...f, lon: v }));
   };
-
   const setZone = (v: string) => setFields((f) => ({ ...f, zone: v }));
   // A pair pasted at once: read, it fills the two fields; what is pasted stays to say what was read.
   const [pasted, setPasted] = useState('');

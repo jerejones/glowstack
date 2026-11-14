@@ -2086,13 +2086,39 @@ describe('the Workshop', { concurrency: 1 }, () => {
       assert.equal(await start.inputValue(), '6:00 pm');
       await start.fill('7.30pm');
       await within(page, 'what it read, said back', ed.locator('[data-clock-reads]').filter({ hasText: '7:30 pm' }).waitFor());
-      await start.fill('7:75');
-      await within(page, 'how to write one', ed.getByText('Write a time like 6:30 pm').waitFor());
+      // Review 1, S1: leaving the field, what was read takes the page's form and a polite status says so.
+      await start.fill('730');
+      await start.press('Tab');
+      assert.equal(await start.inputValue(), '7:30 am');
+      assert.equal(await ed.locator('[data-clock-field="Start time"] [data-clock-said][role="status"][aria-live="polite"]').innerText(), 'Read “730” as 7:30 am.');
+      // Review 1, M6: what each time field shows is part of what Save checks. A look chosen, the start and then the
+      // end each go valid → unreadable → cleared: Save is held back with the field's reason, by pointer and by
+      // Enter, and nothing is sent; never the last time that read.
+      const looks = await ed.getByLabel('Look').locator('option').evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      await ed.getByLabel('Look').selectOption(looks[0]);
+      await ed.getByLabel('Ends').selectOption('at');
+      const until = ed.getByRole('textbox', { name: 'Until' });
+      const saveBtn = ed.getByRole('button', { name: 'Save' });
+      const held = async (field, text, reason) => {
+        await field.fill(text);
+        await within(page, `Save held back: ${reason}`, ed.getByText(reason, { exact: true }).first().waitFor());
+        await saveBtn.click({ force: true }).catch(() => {});
+        await field.press('Enter');
+        assert.deepEqual(saves, [], `nothing sent: ${text || 'cleared'}`);
+      };
+      await start.fill('7:30 pm');
+      await held(start, '7:75', 'Write the start time as a time, like 6:30 pm');
+      await held(start, '', 'Write the start time as a time, like 6:30 pm');
+      await start.fill('7:30 pm');
+      await held(until, 'nonsense', 'Write the end time as a time, like 6:30 pm');
+      await held(until, '', 'Write the end time as a time, like 6:30 pm');
+      await until.fill('11 pm');
+      await within(page, 'Save free again', page.waitForFunction(() => { const b = [...document.querySelectorAll('[data-timed-editor=":new"] button')].find((x) => x.textContent?.trim() === 'Save'); return !!b && b.getAttribute('aria-disabled') !== 'true' && !b.disabled; }));
       // WS43: Discard closes it; Escape does the same; nothing is sent.
       await ed.getByRole('button', { name: 'Discard' }).click();
       await within(page, 'discarded', ed.waitFor({ state: 'detached' }));
       ed = await fresh();
-      await ed.getByRole('button', { name: 'Discard' }).focus(); // not a list, whose Escape is its own
+      await ed.getByRole('button', { name: 'Discard' }).focus();
       await page.keyboard.press('Escape');
       await within(page, 'Escape discards', ed.waitFor({ state: 'detached' }));
       assert.deepEqual(saves, [], 'nothing sent');
