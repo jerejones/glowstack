@@ -175,6 +175,8 @@ export interface Presses {
   abandonOn(token: object): void;
   /** The link is lost: every press ends, abandoned, and every setting holding a value lapses. */
   abandonAll(): void;
+  /** Escape: every claimed press still live ends, abandoned; whether there was one. A pointer down on nothing is not a gesture, and is left. */
+  abandonClaimed(): boolean;
   /** A timer of the control's live press (a held stepper's): stopped when the press ends. Its own stop, or null when there is no live press. */
   timer(token: object, fn: () => void, ms: number): (() => void) | null;
   /** Whether the control has a live press (a hold's touch is its own until it lifts). */
@@ -197,6 +199,19 @@ const owners = new Set<Presses>();
 export function abandonEverywhere(): void {
   for (const o of [...owners]) o.abandonAll();
   lapseAll();
+}
+
+/**
+ * escapePress is the first rule of Escape at a desk, for every screen's key dispatcher (the studio's and the show
+ * editor's): "Escape undoes one thing, the innermost first: a drag in progress". When a control's press is live, it
+ * ends abandoned through its owner (what it holds is retired; its release, later, is no one's and sends nothing),
+ * and the key does nothing else; true when it did. With no press live it does nothing, and Escape goes on to the
+ * next innermost thing.
+ */
+export function escapePress(): boolean {
+  let any = false;
+  for (const o of [...owners]) any = o.abandonClaimed() || any;
+  return any;
 }
 
 export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) } }: PressSources): Presses {
@@ -368,6 +383,15 @@ export function createPresses({ doc, win, clock = { setTimeout: (fn, ms) => setT
     abandonAll() {
       for (const p of [...byId.values()]) finish(p, 'abandon');
       lapseAll();
+    },
+    abandonClaimed() {
+      let any = false;
+      for (const p of [...byId.values()]) {
+        if (p.over || !p.claim) continue;
+        any = true;
+        finish(p, 'abandon');
+      }
+      return any;
     },
     timer(token, fn, ms) {
       const p = byToken.get(token);

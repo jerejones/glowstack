@@ -25,7 +25,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPresses, type Adapter, type Effect, type PressEvent } from './press.ts';
+import { createPresses, escapePress, type Adapter, type Effect, type PressEvent } from './press.ts';
 import { createSetting, FEED, type Phase } from './setting.ts';
 import { createSender, under, type Lease } from '../api/sender.ts';
 import type { Outcome, Pressed } from '../api/commands.ts';
@@ -855,4 +855,33 @@ test("review 7, M1: once the panel has turned, another pointer may claim the con
   t.up(2, 22);
   await t.settle();
   assert.deepEqual(t.fired, [{ look: 'a', level: 55 }, { look: 'b', level: 22 }]);
+});
+
+// Escape (WP20 review 1, M3): "Escape undoes one thing, the innermost first: a drag in progress". The one rule both
+// desk dispatchers ask first (escapePress): a live claimed press ends abandoned through the owner, and its later
+// events and its release reach nothing.
+test('Escape, values given: the press ends; the adapter hears nothing after, and the release sends nothing', async () => {
+  const r = rig();
+  assert.ok(r.down(1, 0, 'mouse'));
+  r.move(1, 25, 1, 'mouse');
+  r.advance(40);
+  r.move(1, 75, 1, 'mouse'); // a step waiting behind 25
+  const heard = r.calls.length;
+  assert.equal(escapePress(), true, 'Escape ended a drag');
+  r.move(1, 90, 1, 'mouse');
+  r.up(1, 90);
+  assert.equal(r.calls.length, heard, 'the adapter hears nothing after Escape');
+  await r.settle();
+  assert.deepEqual(r.fired, [25], 'neither the waiting step nor the release fires');
+  assert.equal(escapePress(), false, 'a second Escape finds no press: it goes on to the next thing');
+  r.presses.stop();
+});
+
+test('Escape with a pointer down on nothing (no claim), or no pointer at all: nothing is ended, and Escape goes on', () => {
+  const r = rig();
+  assert.equal(escapePress(), false);
+  r.downOnly(1, 0, 'mouse');
+  assert.equal(escapePress(), false, 'an unclaimed press is not a gesture');
+  assert.ok(r.presses.claim(1, r.token, () => true, { adapter: { down: () => [null, []], on: (st) => [st, []] }, ctx: null }), 'and it can still be claimed');
+  r.presses.stop();
 });

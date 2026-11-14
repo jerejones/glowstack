@@ -17,6 +17,7 @@
 import { useEffect, useRef } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../studio/keys.ts';
 import { factsOf } from '../studio/useKeys.ts';
+import { escapePress } from '../kit/press.ts';
 
 export type ShowDoers = Record<Exclude<ShowAction, 'native' | 'quiet'>, (e: KeyboardEvent) => void>;
 
@@ -52,6 +53,12 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void 
       if (e.isComposing || e.defaultPrevented) return;
       const key = keyOf(e);
       if (!key) return;
+      // Escape's first rule (kit/press.ts, escapePress): a drag in progress ends, and this Escape does nothing else.
+      if (key === 'Escape' && escapePress()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       // A held Space repeats: the rehearsal is played or paused once a press.
       if (key === 'Space' && e.repeat) {
         if (showKeyFor('Space', showWhereOf(showFactsOf(document.activeElement)), ctx.current()) === 'play') e.preventDefault();

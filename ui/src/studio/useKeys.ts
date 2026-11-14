@@ -16,6 +16,7 @@
 import { useEffect, useRef } from 'react';
 import { keyFor, whereOf, type Action, type Context, type FocusFacts, type Key, type Where } from './keys.ts';
 import { studio } from './state.ts';
+import { escapePress } from '../kit/press.ts';
 
 /** What the screen does for each action the table can name; 'native' and the hold are the dispatcher's own. */
 export type Doers = Record<Exclude<Action, 'native' | 'holdStart' | 'holdEnd'>, (e: KeyboardEvent) => void>;
@@ -85,6 +86,13 @@ export function useKeys(context: Omit<Context, 'holding'>, doers: Doers): void {
       if (e.isComposing || e.defaultPrevented || passOn.has(e)) return;
       const key = keyOf(e);
       if (!key) return;
+      // Escape's first rule, the same in every desk screen (kit/press.ts, escapePress): a drag in progress is the
+      // innermost thing; it ends, abandoned, and this Escape does nothing else.
+      if (key === 'Escape' && escapePress()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const where = whereNow();
       const c = now();
       // A held Space repeats: while it shows what is on now, the repeats are swallowed, never typed or pressed.
