@@ -940,3 +940,18 @@ test("a control reports each handler in its render, by a name of its own", () =>
   // Two names, one handler each, pass; the same name on two gates is each gate's own.
   assert.deepEqual(problems(`const a = report('change', onChange); const b = report('away', onAway);`, 'a'), []);
 });
+
+// Decision 34 (K2d): a render writes nothing an event can reach.
+test('a component or hook writes no member and calls no listed mutator in its render, outside a nested function', async () => {
+  const { renderWriteProblems } = await import('./style.ts');
+  const { parseTree } = await import('./ast.ts');
+  const read = (src: string) => renderWriteProblems('src/kit/X.tsx', parseTree('src/kit/X.tsx', src));
+  assert.match(read('export function Box({ v }: { v: number }) { const r = useRef(v); r.current = v; return null; }').join('\n'), /Box: r.current is written in the render/);
+  assert.match(read('export function useThing(v: number) { const o = useMemo(() => ({ a: 0 }), []); o.a = v; }').join('\n'), /useThing: o.a is written in the render/);
+  assert.match(read('export function Box() { gestures.draw(seen, true); return null; }').join('\n'), /gestures.draw is called in the render/);
+  assert.match(read('export const Box = () => { const r = useRef(0); r.current += 1; return null; };').join('\n'), /Box: r.current is written/);
+  // Allowed: a ref's first value, a write in an effect or a handler, a local's own field, a function not a component.
+  assert.deepEqual(read('export function Box({ v }: { v: number }) { const r = useRef<number | null>(null); r.current ??= v; useLayoutEffect(() => { r.current = v; }); const go = () => { r.current = 0; }; return null; }'), []);
+  assert.deepEqual(read('function helper(o: { a: number }) { o.a = 1; }'), []);
+  assert.deepEqual(read("export function Renders() { (window as any).x = 1; return null; }").length, 1, 'the kit fixture is refused unless listed');
+});

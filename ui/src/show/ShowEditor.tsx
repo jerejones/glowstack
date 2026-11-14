@@ -280,8 +280,10 @@ export default function ShowEditor({ title, match }: { title: string; match: Mat
   // rather than falling back to its loading shape and losing what is open.
   const fresh = useWorkshopTopic('shows');
   const lastShows = useRef(fresh);
-  if (fresh !== undefined) lastShows.current = fresh;
   const shows = fresh ?? lastShows.current;
+  useLayoutEffect(() => {
+    if (fresh !== undefined) lastShows.current = fresh; // what it last had, kept from its commit (decision 34)
+  });
   const library = useTopic('looks');
   const site = useSite();
   const lights = useLights();
@@ -363,7 +365,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const mineSlot = rehearsal?.show === draft.show ? rehearsal : null;
   const clock = mineSlot?.clock ?? AT_START;
   const clockRef = useRef({ clock, length: mineSlot?.length ?? draft.length, loop: draft.loop });
-  clockRef.current = { clock, length: mineSlot?.length ?? draft.length, loop: draft.loop };
+  useLayoutEffect(() => {
+    clockRef.current = { clock, length: mineSlot?.length ?? draft.length, loop: draft.loop };
+  });
   // While the link is not live the pictures are frozen at their last frame, so the playhead holds where it was when
   // the link went, and carries on from the server's clock when it is back (review 1, S6).
   const link = useLink();
@@ -427,7 +431,9 @@ function Editing({ draft, steps, title, reason, live, editing, rehearsal, viewOf
   const unsettled = useEditsUnsettled();
   const editorRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef({ changed, root });
-  shownRef.current = { changed, root };
+  useLayoutEffect(() => {
+    shownRef.current = { changed, root };
+  });
   const save = {
     words: changed.length ? W.saves(joinNames(changed.map((v) => v.name))) : null,
     held: rootGone ?? saveHeld({ lock: null, unsettled, pressing: false }, W.waitToSave),

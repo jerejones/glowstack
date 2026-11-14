@@ -22,7 +22,7 @@
 // with lazy()). Disabled or last known, its dots are the gray of a light
 // with nothing on, and the thumb goes flat.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, useLayoutEffect } from 'react';
 import { usePointerDrag } from './usePointerDrag.ts';
 import type { Point } from './arbiter.ts';
 import type { Setting } from './setting.ts';
@@ -66,7 +66,9 @@ export function Wheel({ value, setting, size = 264, demo, ...gate }: WheelProps)
   const disc = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const latest = useRef(value);
-  latest.current = value;
+  useLayoutEffect(() => {
+    latest.current = value;
+  });
 
   // The dots, drawn once per size and state: in their colors, or gray.
   useEffect(() => {

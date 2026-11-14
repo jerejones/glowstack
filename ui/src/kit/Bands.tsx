@@ -28,7 +28,7 @@
 // With `widths` off it is a list of colors with no widths: the same screen
 // without the stepper or the handles, each color drawn the same width.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, useLayoutEffect } from 'react';
 import { usePointerDrag } from './usePointerDrag.ts';
 import type { Point } from './arbiter.ts';
 import type { Effect } from './press.ts';
@@ -90,7 +90,9 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   const { isDisabled, reason, report, claim, touched, guard } = useGated(gate);
   // What a press reads when it acts: the bands and the chosen band as drawn now.
   const now = useRef({ bands, chosen });
-  now.current = { bands, chosen };
+  useLayoutEffect(() => {
+    now.current = { bands, chosen };
+  });
   const box = useRef<HTMLDivElement | null>(null);
   const n = bands.length;
   const sum = widths ? total(bands) : n;
@@ -119,7 +121,7 @@ export function BandsStrip({ bands, chosen, widths = true, onChoose, onOpen, set
   // press (press.ts), not here: a new press starts from its own.
   type Start = { bands: Band[]; x: number; i: number; moved?: boolean };
   const settings = setting ? [setting] : [];
-  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
   const moved = report('moved', onMoved);
   const opened = report('open', onOpen);
   const chose = report('choose', onChoose);
@@ -285,7 +287,7 @@ interface RowsProps extends Gated {
 /** The list in words, left to right: one row per band, one open. */
 export function BandRows({ bands, open, widths = true, perMeter, onOpen, onChange, onRecolor, recolorOpens, ...gate }: RowsProps) {
   const { reason, report, guard } = useGated(gate);
-  // What it reports, in its render (shown.ts): a press runs the ones shown when it went down.
+  // What it reports, in its render (committed.ts): each event of a press runs the one committed then.
   const change = report('change', onChange);
   const recolor = report('recolor', onRecolor);
   const n = bands.length;
