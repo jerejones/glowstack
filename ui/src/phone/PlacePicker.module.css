@@ -208,3 +208,13 @@
 .warm {
   padding: 0 var(--space-20) var(--space-6);
 }
+
+/* Several looks, or one on part of the place: a swatch that is no one look's (FX1, D2), stripes of the text tones. */
+.mixed {
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border-radius: 6px;
+  background: repeating-linear-gradient(135deg, var(--t2) 0 4px, transparent 4px 8px);
+  opacity: 0.6;
+}

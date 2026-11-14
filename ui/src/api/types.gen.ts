@@ -944,6 +944,7 @@ export interface Plan {
 export interface House {
   looks: HouseLook[] | null;
   version: string;
+  places: HousePlace[] | null;
 }
 
 export interface Strips {
@@ -1268,6 +1269,12 @@ export interface HouseLook {
   cells: ('on' | 'part' | 'off')[] | null;
   covered: ('none' | 'part' | 'all' | 'unknown')[] | null;
   not_showing: NotShowing | null;
+}
+
+export interface HousePlace {
+  id: string;
+  looks: string[] | null;
+  whole: boolean;
 }
 
 export interface StripState {

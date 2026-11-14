@@ -931,6 +931,25 @@ type House struct {
 	// screen showing a claim (GET /why) asks again when it or the power
 	// topic's Measured changes (decision 20).
 	Version string `json:"version"`
+	// Places say, for each place of the site document that any look shows
+	// on, which looks show there and whether they show on all of it
+	// (placeshow.go; FX1, D2), in the site document's order. A place no
+	// look shows on is not listed.
+	Places []HousePlace `json:"places"`
+}
+
+// HousePlace is what shows on one place: by coverage from place sets, as
+// the place sheet's core sample (a see-through look shows with what is
+// under it).
+type HousePlace struct {
+	// ID is the place's id in the site document.
+	ID string `json:"id"`
+	// Looks are the ids of the looks that show on any of its lights, top
+	// first.
+	Looks []string `json:"looks"`
+	// Whole is set when every one of its lights shows the same looks: one
+	// look that is Whole is what the whole place shows.
+	Whole bool `json:"whole"`
 }
 
 // Power is the power topic: what the power limit lets through, from one

@@ -94,7 +94,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
   const subject = look ?? onHouse;
   const close = () => closeTo(form === 'try' ? pathTo('try') : '');
   const chosen = form !== 'tonight' && subject ? chosenPlace(subject.place) : null;
-  const rows = site ? placeRows(site, house?.looks, query) : [];
+  const rows = site ? placeRows(site, house, query) : [];
 
   // Reopened on a strip: its place opens and the list scrolls to it, once, on arrival (never on a later update).
   // The place that holds it with the fewest strips: the nearest, not Everything (places.ts).
@@ -138,7 +138,9 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
     const on = id === chosen;
     const waiting = busy && asked === id;
     const r = extra?.r;
-    const pic = r?.showing && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
+    // One look's picture only for a place that one look shows on all of; several, or one on part, a swatch of its own (FX1, D2).
+    const pic = r?.showing?.kind === 'one' && !r.condition ? thumbFor({ look: r.showing.look }, library?.looks) : null;
+    const mixed = r?.showing && r.showing.kind !== 'one' && !r.condition;
     return (
       <div className={styles.rowLine}>
         <AriaButton
@@ -158,6 +160,7 @@ export function PlacePicker({ form = 'try' }: { form?: PickerForm }) {
             </span>
           </span>
           {pic && <LookRibbon of={pic} width={40} height={22} round />}
+          {mixed && <span className={styles.mixed} aria-hidden="true" data-mixed />}
         </AriaButton>
         {r && r.strips.length > 0 && (
           <IconButton

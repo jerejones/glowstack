@@ -26,7 +26,8 @@ const SITE = {
   strips: [strip('Eave', 0, 19, 'working'), strip('Upper', 20, 59, 'not_wired'), strip('Gate', 60, 79, 'repair'), strip('Arch', 80, 99, 'replace')],
 } as never;
 
-const looks = [{ id: '1', name: 'Tide breath', look: 'tide', place: { targets: null, except: null, name: 'Everything', spans: [[0, 99]], lights: 100 } }] as never;
+const look = (id: string, name: string) => ({ id, name, look: name.toLowerCase().replace(/ /g, '-') });
+const looks = { looks: [look('1', 'Tide breath')], places: ['all', 'fence', 'eave', 'upper', 'yard'].map((id) => ({ id, looks: ['1'], whole: true })) } as never;
 
 test('Everything, then each zone with its places under it', () => {
   const rows = placeRows(SITE, looks);
@@ -37,20 +38,41 @@ test('Everything, then each zone with its places under it', () => {
   assert.equal(placeSub(rows[3]!, false), 'Not wired yet · 40 lights');
 });
 
+test('a row names one look only when it shows on all of the place: else on part, or how many (FX1, D2)', () => {
+  // White on the shed eave only; Tide breath on the yard under nothing: as the server's house.places says.
+  const house = {
+    looks: [look('w', 'White'), look('t', 'Tide breath')],
+    places: [
+      { id: 'all', looks: ['w', 't'], whole: false },
+      { id: 'fence', looks: ['w'], whole: false },
+      { id: 'eave', looks: ['w'], whole: true },
+      { id: 'yard', looks: ['t'], whole: true },
+    ],
+  } as never;
+  const sub = Object.fromEntries(placeRows(SITE, house).map((r) => [r.id, [placeSub(r, false), r.showing?.kind ?? null]]));
+  assert.deepEqual(sub, {
+    all: ['100 lights · 2 looks', 'mixed'],
+    fence: ['2 places · 60 lights · White on part', 'part'],
+    eave: ['20 lights · White', 'one'],
+    upper: ['Not wired yet · 40 lights', null],
+    yard: ["Can't light yet · 40 lights", 'one'],
+  });
+});
+
 test('a search is flat, with the zone in the second line', () => {
-  const rows = placeRows(SITE, [], 'SHED');
+  const rows = placeRows(SITE, null, 'SHED');
   assert.deepEqual(rows.map((r) => [r.name, r.depth]), [['Shed eave', 0]]);
   assert.equal(placeSub(rows[0]!, true), 'Fence · 20 lights');
 });
 
 test('a place that cannot light says why, by its strips\' own condition', () => {
-  const rows = placeRows(SITE, []);
+  const rows = placeRows(SITE, null);
   const yard = rows.find((r) => r.id === 'yard')!;
   assert.equal(yard.condition, 'mixed');
   assert.equal(placeSub(yard, false), "Can't light yet · 40 lights");
   assert.deepEqual(yard.strips.map((s) => [s.name, s.condition]), [['Gate', 'repair'], ['Arch', 'replace']]);
   const site = { ...(SITE as object), places: [{ id: 'gate', name: 'Gate', lights: 20, spans: [[60, 79]], strips: [2], partial: null, zones: null }] } as never;
-  const gate = placeRows(site, [])[0]!;
+  const gate = placeRows(site, null)[0]!;
   assert.equal(placeSub(gate, false), 'Needs repair · 20 lights');
   assert.deepEqual(gate.strips, [], 'a place of one strip does not open');
 });
@@ -60,11 +82,11 @@ test('a place that names no zone sits under the zone whose lights hold its own',
     ...(SITE as object),
     places: [...(SITE as { places: object[] }).places, { id: 'porch-steps', name: 'Fence posts', lights: 10, spans: [[40, 49]], strips: [], partial: null, zones: null }],
   } as never;
-  const rows = placeRows(site, []);
+  const rows = placeRows(site, null);
   const i = rows.findIndex((r) => r.id === 'porch-steps');
   assert.equal(rows[i]?.depth, 1);
   assert.ok(i > rows.findIndex((r) => r.id === 'fence') && i < rows.findIndex((r) => r.id === 'yard'));
-  assert.equal(placeRows(site, [], 'posts')[0]?.zone, 'Fence');
+  assert.equal(placeRows(site, null, 'posts')[0]?.zone, 'Fence');
 });
 
 test('the chosen place: one target and nothing excepted, else none', () => {

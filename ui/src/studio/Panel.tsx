@@ -165,7 +165,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
 
   let body;
   if (sub?.kind === 'place') {
-    const choices = placeRows(site, house?.looks ?? []).map((r) => ({ id: r.id, name: r.depth ? `   ${r.name}` : r.name, says: WORDS.lights(r.lights) }));
+    const choices = placeRows(site, house).map((r) => ({ id: r.id, name: r.depth ? `   ${r.name}` : r.name, says: WORDS.lights(r.lights) }));
     const now = look.place.targets?.length === 1 && !(look.place.except?.length) ? (look.place.targets[0]?.id ?? '') : '';
     body = (
       <Sub title={WORDS.chooseOn} onBack={close}>
