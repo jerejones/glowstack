@@ -36,6 +36,8 @@
 
 import type { Column, HouseLook, Site, StripState, TryOn, TryOnLook, Where } from '../api/types.gen.ts';
 import { placeLine } from '../app/placeLine.ts';
+import { timeLeft } from '../app/tonight.ts';
+import { clock } from '../words.ts';
 import { rowOf } from '../kit/seeThrough.ts';
 import { changing } from './tryEdit.ts';
 
@@ -82,6 +84,8 @@ export interface Row {
   id: string | null;
   name: string;
   picture: Picture;
+  /** The one color it is drawn in, when it has no saved picture (a quick light: ownColor), else null. */
+  color: string | null;
   percent: number;
   /** Where it is, the stack's way (commas). */
   place: string;
@@ -103,8 +107,8 @@ export interface ResultCell {
   picture: Picture | null;
 }
 
-/** The marks the stack's key names, in its order, each only when some cell shows it. */
-export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap';
+/** The marks the stack's key names, in its order, each only when some cell shows it ('dimmed': a place put out at 0%, S8, which the stack adds from the dimmers). */
+export type KeyMark = 'covered' | 'notWired' | 'tryingOn' | 'gap' | 'dimmed';
 
 export interface Model {
   cols: Col[];
@@ -200,13 +204,14 @@ export function sheerOf(values: Readonly<Record<string, unknown>> | null | undef
   return rowOf(blend, opacity, { leavesGaps: gaps }) !== 'off';
 }
 
-/** minutesLeft is "9 min left" for a look that takes itself off, from now. */
+/**
+ * minutesLeft is "9 min left" for a look that takes itself off, from now: the phone's one function (tonight.ts
+ * timeLeft), so a ten-minute look never starts at "11 min left" (S14: the stack rounded up, on a clock up to half a
+ * minute old). now is the server's time (serverClock.ts), at most ten seconds old (Studio.tsx).
+ */
 export function minutesLeft(until: string | null, now: number): string | null {
-  if (!until) return null;
-  const ms = Date.parse(until) - now;
-  if (!(ms > 0)) return null;
-  const min = Math.ceil(ms / 60000);
-  return min >= 120 ? `${Math.round(min / 60)} h left` : `${min} min left`;
+  if (!until || !(Date.parse(until) - now > 0)) return null;
+  return timeLeft(until, now, (ms) => clock(ms));
 }
 
 export interface Inputs {
@@ -224,6 +229,7 @@ interface Built {
   id: string | null;
   name: string;
   picture: Picture;
+  color: string | null;
   percent: number;
   where: Where;
   until: string | null;
@@ -235,6 +241,15 @@ interface Built {
 }
 
 const pictureOf = (look: string, pattern: string): Picture => (look ? { look } : { pattern });
+
+/**
+ * ownColor is the one color a look with no saved picture is drawn in (S46): a quick light ("White") carries its color
+ * in its values, and its pattern's picture is of the pattern's default (amber), not of the look. Null for the rest.
+ */
+export function ownColor(l: Pick<TryOnLook, 'look' | 'values'>): string | null {
+  const c = l.look ? null : l.values?.color;
+  return typeof c === 'string' && c !== '' ? c : null;
+}
 
 /** model builds the stack: columns, rows (the try-on's, then the house's), the result row and the key. */
 export function model(i: Inputs): Model {
@@ -254,6 +269,7 @@ export function model(i: Inputs): Model {
       id: null,
       name: l.name,
       picture: pictureOf(l.look, l.pattern),
+      color: ownColor(l),
       percent: percentOf(l.brightness),
       where: l.place,
       until: null,
@@ -271,6 +287,7 @@ export function model(i: Inputs): Model {
       id: h.id,
       name: h.name,
       picture: pictureOf(h.look, h.pattern),
+      color: ownColor(h),
       percent: percentOf(e ? e.brightness : h.brightness),
       where: e ? e.place : h.place,
       until: minutesLeft(h.until, i.now),
@@ -307,6 +324,7 @@ export function model(i: Inputs): Model {
       id: b.id,
       name: b.name,
       picture: b.picture,
+      color: b.color,
       percent: b.percent,
       place: placeLine(b.where, { places: i.site.places, joiner: 'commas' }),
       where: b.where,
@@ -383,4 +401,140 @@ export function placeFor(site: Pick<Site, 'strips'>, strip: number | null): stri
   const s = site.strips?.[strip];
   if (!s) return null;
   return s.ladder?.find((r) => !r.strip)?.place ?? s.place ?? null;
+}
+
+export interface TryLineWords {
+  /** A look on every place of the house: the one case "everything" is said of (S9). */
+  overAll: (name: string) => string;
+  /** A look on part of the house, and what is on there now that it goes on top of. */
+  over: (name: string, place: string, under: readonly string[]) => string;
+  /** A look on part of the house where nothing is on now. */
+  alone: (name: string, place: string) => string;
+  /** Looks already on that change in their place. */
+  change: (names: string) => string;
+}
+
+/**
+ * tryLine is the stack's heading while something is being tried on (S9): for each new look, the place it will go on
+ * and what is on there now that it goes on top of, by name; "everything" only of a look on every place; then the
+ * looks already on that will change in their place. From the rows' bars (structure, not light, as the result row
+ * is): a look on the house is under a new look where their bars share a column.
+ */
+export function tryLine(rows: readonly Row[], w: TryLineWords): string {
+  const inBar = (c: Cell) => c.mark !== 'empty' && c.mark !== 'gap';
+  const house = rows.filter((r) => r.section === 'house');
+  const parts: string[] = [];
+  for (const t of rows.filter((r) => r.section === 'try')) {
+    if (t.cells.length > 0 && t.cells.every(inBar)) {
+      parts.push(w.overAll(t.name));
+      continue;
+    }
+    const under = house.filter((h) => h.cells.some((c, i) => inBar(c) && t.cells[i] !== undefined && inBar(t.cells[i] as Cell))).map((h) => h.name);
+    parts.push(under.length > 0 ? w.over(t.name, t.place, under) : w.alone(t.name, t.place));
+  }
+  const edits = rows.filter((r) => r.edit !== null && r.section === 'house').map((r) => r.name);
+  if (edits.length > 0) parts.push(w.change(edits.join(', ')));
+  return parts.join(' ');
+}
+
+/** What the dimmers are, for the stack: the whole house's level, and each zone's by its id. */
+export interface DimmerLevels {
+  house: { level: number };
+  zones: readonly { zone: string; name: string; level: number }[] | null;
+}
+
+/** outputOf is the share of a look's light a column puts out: the whole house's dimmer times its zone's (S8). */
+export function outputOf(col: Pick<Col, 'zone'>, d: DimmerLevels | null | undefined): number {
+  if (!d) return 1;
+  const zone = col.zone ? (d.zones ?? []).find((z) => z.zone === col.zone) : undefined;
+  return d.house.level * (zone ? zone.level : 1);
+}
+
+/** SWATCH_FLOOR is the least a swatch is drawn at, so a look at 1% can still be told from another (S22). */
+export const SWATCH_FLOOR = 0.3;
+
+/**
+ * swatchLevel is how strongly a swatch is drawn for a light level from 0 to 1 (S8, S22): in proportion above the
+ * floor, so a look at half reads darker than one at full and either can still be told by its colors. 0 is drawn by
+ * the dark mark, never by this.
+ */
+export function swatchLevel(level: number): number {
+  const l = Math.max(0, Math.min(1, level));
+  return SWATCH_FLOOR + (1 - SWATCH_FLOOR) * l;
+}
+
+/**
+ * dimmersSay is the Dimmers button's words (S8): the whole house's level, and, when a zone's dimmer is at 0% or
+ * lower than the whole house's, that zone by name ("Street off", "Street 40%"), or how many.
+ */
+export function dimmersSay(d: DimmerLevels | null | undefined, pct: (level: number) => string): string {
+  const house = d?.house.level ?? 1;
+  const zones = d?.zones ?? [];
+  const off = zones.filter((z) => z.level <= 0);
+  const low = zones.filter((z) => z.level > 0 && z.level < house);
+  const parts = [`Dimmers · ${pct(house)}`];
+  if (off.length === 1) parts.push(`${(off[0] as (typeof zones)[number]).name} off`);
+  else if (off.length > 1) parts.push(`${off.length} zones off`);
+  if (low.length === 1) parts.push(`${(low[0] as (typeof zones)[number]).name} ${pct((low[0] as (typeof zones)[number]).level)}`);
+  else if (low.length > 1) parts.push(`${low.length} zones lower`);
+  return parts.join(' · ');
+}
+
+/**
+ * whyLine is a row's line when its look has lights that do not show (S1), whether or not the row is chosen: the
+ * server's reason in its own words, with "Why?" to the light path beside it. A look that shows nothing for a cause
+ * the app can fix (a dimmer, power, a controller) has its amber reason; one on places not wired yet says so plainly;
+ * one that shows in part, some of its lights unable to light, says what stops them. A look covered by a newer look
+ * has none: the stack draws that, cell by cell.
+ */
+export function whyLine(l: Pick<HouseLook, 'showing' | 'not_showing' | 'cant_light'>, w: { notShowing: (why: string) => string; notWired: string; partDark: (why: string, known: boolean) => string }): { words: string; tone: 'warn' | 'plain' } | null {
+  const ns = l.not_showing;
+  // Some of its lights cannot light (FX2 review 1, S-F1): a look that shows in part has its line too, from cant_light,
+  // as the phone's Tonight says it (tonight.ts partDark): what stops them, and that part stays dark, or that what
+  // part shows is not known.
+  if (!ns) return l.cant_light ? { words: w.partDark(l.cant_light.text, l.cant_light.step === 'strips'), tone: 'warn' } : null;
+  if (ns.step === 'look' && ns.cause === 'covered') return null;
+  if (ns.step === 'strips' && ns.cause === 'not_wired') return { words: w.notWired, tone: 'plain' };
+  return { words: w.notShowing(ns.text), tone: 'warn' };
+}
+
+/**
+ * cutName is a place's name as its column can show it (S12): whole when it fits; else its start and its last word
+ * whole, joined by "…" ("Front d… lane"), so two names that differ only at the end stay apart; else, when even the
+ * last word with a start does not fit, as much of its start as fits, then "…". Never cut inside the last word.
+ * fits says whether a text fits the column's lines.
+ */
+export function cutName(name: string, fits: (text: string) => boolean): string {
+  if (fits(name)) return name;
+  const words = name.trim().split(/\s+/);
+  const last = words.length > 1 ? (words[words.length - 1] as string) : '';
+  const head = last ? name.slice(0, name.length - last.length).trimEnd() : name;
+  const longest = (make: (k: number) => string, max: number): number => {
+    let lo = 0;
+    let hi = max;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (fits(make(mid))) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  if (last) {
+    const withLast = (k: number) => `${head.slice(0, k).trimEnd()}… ${last}`;
+    const k = longest(withLast, head.length - 1);
+    if (k > 0 && fits(withLast(k))) return withLast(k);
+  }
+  const end = (k: number) => `${name.slice(0, k).trimEnd()}…`;
+  return end(longest(end, name.length - 1));
+}
+
+/**
+ * onWords is what Looks says of a saved look that is on the house (S38): "On the house now" when any of it shows,
+ * or, when a newer look covers it everywhere, that it is on and hidden, under which look. Null when it is not on.
+ */
+export function onWords(on: readonly Pick<HouseLook, 'showing' | 'hidden_by'>[], w: { on: string; hidden: (under: string) => string }): string | null {
+  if (on.length === 0) return null;
+  if (on.some((l) => l.showing !== 'hidden')) return w.on;
+  const under = on.flatMap((l) => l.hidden_by ?? []).map((x) => x.name);
+  return w.hidden([...new Set(under)].join(' and '));
 }

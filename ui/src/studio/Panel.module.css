@@ -4,13 +4,15 @@
 
 /* The settings panel (d-travel's .panel.insp): 356 px on the right, the
  * sentence first and the settings under it, scrolling together above the
- * foot, which never scrolls: Put on, and the amber line's consequence and
- * raise beside it (review 1, M4). */
+ * foot: Put on, and the amber line's consequence and raise beside it
+ * (review 1, M4), whose buttons are never cut (FX2 review 1, M2). */
 .panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
+  container-type: size; /* the foot's upper part is held to a share of its height (.footMore) */
   border: 1px solid var(--line);
   border-radius: var(--radius-20);
   background: var(--panel);
@@ -65,12 +67,22 @@
 }
 
 .closeBtn {
-  margin-left: auto;
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+  z-index: 1;
+}
+
+.panel:has(.closeBtn) .sentence {
+  padding-right: 56px;
 }
 
 .scroll {
-  flex: 1 1 auto;
-  min-height: 0; /* the foot (the buttons, the amber line's consequence and raise) is never pushed out of the panel */
+  /* From nothing: it takes the room the foot leaves, so the foot gives way only when the panel is short (M2), never
+     because the settings are long. */
+  flex: 1 1 0;
+  /* The settings keep a floor: never squeezed to a row (S13). The foot's upper part gives way first (.footMore). */
+  min-height: min(140px, 30%);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -124,7 +136,7 @@
 .subHead {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-14); /* the back button's ring, 3 px out, clear of the title by 8 (S69) */
   padding: var(--space-8) var(--space-12);
   border-bottom: 1px solid var(--line); /* not text: the hairline under the setting's name */
 }
@@ -139,13 +151,28 @@
   padding: var(--space-12) var(--space-14);
 }
 
+/* The foot gives way before it is cut (M2): it shrinks to the room the panel has, its upper part first (.footMore
+   scrolls), and never its buttons. What that leaves out of view is said whole in Put on's question (sendsSeen.ts). */
 .foot {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
   padding: var(--space-12) var(--space-14) var(--space-14);
   border-top: 1px solid var(--line); /* not text: the buttons' hairline */
+}
+
+/* The foot's part above the buttons: as tall as it needs, up to half the panel and the room left, then it scrolls inside itself. */
+.footMore {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50cqh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .foot .line {
@@ -196,14 +223,16 @@
 }
 
 .buttons {
+  flex: none;
   display: flex;
+  flex-wrap: wrap; /* Put on takes a row of its own when its words and key cap do not fit beside Discard (130% text) */
   align-items: center;
   gap: var(--space-8);
 }
 
 .main {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .discard {
@@ -212,7 +241,9 @@
 
 .putWords {
   display: inline-flex;
-  flex-wrap: wrap;
+  /* The key cap stays on the label's line at every panel width (S67): with it shown the arrow gives way. */
+  flex-wrap: nowrap;
+  white-space: nowrap;
   justify-content: center;
   row-gap: var(--space-2);
   align-items: center;
@@ -256,6 +287,7 @@
 
 .travelTitle {
   margin: 0;
+  color: var(--t2);
 }
 
 .travelMoved,
@@ -272,8 +304,12 @@
   padding: 0;
 }
 
-.travelMoved .line {
+.travelMoved .lineScreen {
   color: var(--screen);
+}
+
+.follows {
+  color: var(--t2);
 }
 
 .travelSave {
@@ -292,4 +328,62 @@
 .travelNote {
   margin-top: var(--space-8);
   padding: 0;
+}
+
+/* A typed length or end time under the time's three choices (S30). */
+.typedTime {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+}
+
+/* The settings go on below what is in view (S20): the foot's edge turns into a firmer line with a shade under it,
+   inside the foot's own top room, so it covers nothing of what scrolls. */
+.foot[data-more] {
+  border-top-color: var(--edge);
+  background: linear-gradient(to bottom, var(--s3), var(--bg-clear) var(--space-12));
+}
+
+/* The foot of a look that is on before its first change: its line over a ghost the height of the Put on it will
+   have (Sends' head line and one item, the buttons), in one grid cell, so nothing moves when the change makes the edit. */
+.footHold {
+  display: grid;
+}
+
+.footHold > * {
+  grid-area: 1 / 1;
+}
+
+.footGhost {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  visibility: hidden;
+}
+
+.ghostHead {
+  height: 32px;
+}
+
+.ghostLine {
+  margin-bottom: var(--space-10);
+}
+
+.ghostButtons {
+  height: 44px;
+}
+
+/* Where it goes (S31): the filter, then the list; a place under its zone is set in. */
+.placeChoice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-12);
+}
+
+.indent {
+  flex: none;
+  width: var(--space-16);
 }

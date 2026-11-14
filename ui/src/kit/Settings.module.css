@@ -13,12 +13,12 @@
 .tile {
   position: relative;
   display: flex;
-  /* Where a tile is too narrow for its pictogram and its word on one line (the studio's panel at 130% text), the
-     word goes under the pictogram, whole, never out of the tile's fill. */
-  flex-wrap: wrap;
+  /* Every tile one way, its pictogram over its word (FX2, S62): a narrow tile ("Each strip") wrapped its word under
+     its pictogram while its neighbours sat side by side. */
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0 var(--space-6);
+  gap: var(--space-2);
   min-height: var(--hit-phone);
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-12);
@@ -56,8 +56,8 @@
 /* The check sits in the tile's corner, out of the row of words. */
 .cornerCheck {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: var(--space-4);
+  right: var(--space-4); /* inside the tile's rounded corner, never over its edge (S62) */
 }
 
 .tile[data-focus-visible],

@@ -118,7 +118,9 @@ test('a light, a light path and a look\'s list of places are named by what they 
 
 test('review 1, S4: a view a later package builds at the desk says so there, with the way back to the studio', () => {
   const later = ROUTES.filter((r) => r.desk === 'later').map((r) => r.name).sort();
-  assert.deepEqual(later, ['device', 'house-places', 'try-more', 'try-setting', 'why-place']); // one light's card is the studio's (WP9 review 1, S1)
+  // FX2, S10: a try-on's More settings and a named setting open the panel there, and Places the studio with the
+  // place names in hand, and a place's light path opens in the panel (S1); only This device is later.
+  assert.deepEqual(later, ['device']); // one light's card is the studio's (WP9 review 1, S1)
   assert.deepEqual(notAtDesk('Places', 'house-places'), { title: 'Places', line: 'This view is not built at the desk yet. A phone has it now.', to: '', action: 'Back to the studio' });
   // Review 2, S2: no promise of a view the phone has not built. Every 'later' route is one it has (WP4's
   // screens; This phone, Manage looks and a try-on's settings screens are WP7's).

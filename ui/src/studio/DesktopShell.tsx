@@ -26,7 +26,7 @@ import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import { BarSlot } from './barSlot.ts';
 import { EditorSlot } from './editorSlot.ts';
 import { useTopic } from '../api/useTopic.ts';
-import { UndoButton } from '../app/UndoButton.tsx';
+import { RedoButton, UndoButton } from '../app/UndoButton.tsx';
 import { Notice } from '../kit/Notes.tsx';
 import Studio from './Studio.tsx';
 import { WhoElse } from './WhoElse.tsx';
@@ -133,7 +133,16 @@ export default function DesktopShell({ loc }: { loc: Location }) {
           {!inEditor && <Slot page={page} />}
         </div>
         <div className={styles.end}>
-          {inEditor ? <div className={styles.undo} ref={setUndoSlot} /> : <UndoButton className={styles.undo} />}
+          {inEditor ? (
+            <div className={styles.undo} ref={setUndoSlot} />
+          ) : (
+            // Undo and Redo share one box of a fixed width, so neither moves another control as it comes and goes; each is
+            // one line, cut to its share, and says its words whole on its tip (S11).
+            <div className={styles.steps}>
+              <UndoButton className={styles.step} />
+              <RedoButton className={styles.step} />
+            </div>
+          )}
           <WhoElse />
           {inStudio ? (
             <Link to="workshop" className={cx(styles.last)}>

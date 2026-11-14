@@ -319,7 +319,7 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   const m = mark(s)!;
   const acts = useCalActs();
   const lim = padLimits(m);
-  const live = useLive(['cal'], m.light, (v, _group, id) => press('cal.set', { light: v, expect: { point: id } }));
+  const live = useLive(['cal'], m.light, (v, _group, id) => press('cal.set', { light: v, expect: { point: id } }), { things: [] }); // the walk's own point: no other hand writes it
   const shown = live.value;
   useEffect(() => onLight?.(shown), [shown, onLight]);
   // At a desk, the key table's Calibrate row: on the picture, the arrows move the mark one light, as the pad does.
@@ -704,7 +704,7 @@ export function Photo({ s, site, shell, onOff }: { s: Session; site: Site | null
 
 /** The photo's brightness: 40% of full to begin with, whatever the dimmers are set to. A drag sends through the one sender. */
 function PhotoBright({ bright }: { bright: number }) {
-  const live = useLive(['cal'], Math.round(bright * 100), (v, _group, id) => press('cal.photo', { bright: v / 100, expect: { photo: id.replace(/^photo:/, '') } }));
+  const live = useLive(['cal'], Math.round(bright * 100), (v, _group, id) => press('cal.photo', { bright: v / 100, expect: { photo: id.replace(/^photo:/, '') } }), { things: [] }); // the photo's own
   return (
     <>
       <BrightnessStrip label={SAY.brightness} heading={SAY.brightness} value={live.value} changesLights setting={live.setting} />

@@ -42,13 +42,14 @@ import { Icon, type IconName } from './Icon.tsx';
 import { Guarded, useGated, type Gated } from './control.tsx';
 import styles from './Overlays.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 import { menuOf, type MenuAction as MenuWords } from './menu.ts';
 
 export interface MenuAction extends MenuWords {
   icon?: IconName | undefined;
 }
 
-export function Menu({ label, title, actions, onAction, trigger = 'more', words, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined }) {
+export function Menu({ label, title, actions, onAction, trigger = 'more', words, within, ...gate }: Gated & { label: string; title?: string; actions: readonly MenuAction[]; onAction: (id: string) => void; trigger?: IconName; /** A word on the trigger, where two menus on one screen must be told apart (FX1, D22). */ words?: string | undefined; /** The panel it opens in, and its width: it stays inside it, as narrow as it (FX2, S66). */ within?: { el: Element; width: number } | null | undefined }) {
   const m = menuOf(actions);
   // An action goes through the menu's guard: it needs the permit of the press or key that chose it (control.tsx).
   const { report, keyed: keyAct, guard } = useGated(gate);
@@ -90,7 +91,14 @@ export function Menu({ label, title, actions, onAction, trigger = 'more', words,
       ) : (
         <IconButton icon={trigger} label={label} filled />
       )}
-      <Popover className={cx(styles.popover)} placement="bottom end" offset={6}>
+      <Popover
+        className={cx(styles.popover, within && styles.within)}
+        placement="bottom end"
+        offset={6}
+        // No wider than the panel it opens in, its right end on the trigger's: so inside the panel across, and inside the
+        // window (its boundary) every way.
+        {...(within ? { style: vars({ '--within': `${Math.round(within.width) - 16}px` }) } : {})}
+      >
         <GateRegion>
           {title && <p className={cx(styles.menuTitle)}>{title}</p>}
           <div onKeyDownCapture={keyed} className={cx(styles.lines)}>
@@ -199,7 +207,9 @@ export interface ConfirmDialogProps {
   error?: string | null | undefined;
   /** The way on is not available now, and why (said under it): what it would act on is still changing. */
   held?: string | null | undefined;
-  onConfirm: () => void;
+  onConfirm: (offer?: unknown) => void;
+  /** What the confirm does, as a plain value: onConfirm is given the one kept at the press's down (the kit's Button). */
+  confirmOffer?: unknown;
   onCancel: () => void;
   /**
    * The confirm changes the lights: inert, with the gate's reason, while the
@@ -219,7 +229,7 @@ export interface ConfirmDialogProps {
 /** The confirm's reason while a dialog that must be read first is arming. */
 const ARMING = 'Read this first: it can be pressed in a moment.';
 
-export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, held = null, onConfirm, onCancel, changesLights = false, armAfter = 0 }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirm, warn = false, sends = false, busy = false, error, held = null, onConfirm, confirmOffer, onCancel, changesLights = false, armAfter = 0 }: ConfirmDialogProps) {
   const [armed, setArmed] = useState(armAfter === 0);
   useEffect(() => {
     if (!open || armAfter === 0) return;
@@ -240,7 +250,7 @@ export function ConfirmDialog({ open, title, children, confirm, warn = false, se
               <Button tone="quiet" size="md" onPress={onCancel}>
                 Cancel
               </Button>
-              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={changesLights || sends} busy={busy} error={error} disabled={armed ? held : ARMING} onPress={onConfirm}>
+              <Button tone={warn ? 'warn' : 'gray'} size="md" changesLights={changesLights || sends} busy={busy} error={error} disabled={armed ? held : ARMING} offer={confirmOffer} onPress={onConfirm}>
                 {confirm}
               </Button>
             </ButtonRow>

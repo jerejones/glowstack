@@ -58,6 +58,8 @@ export function keyOf(e: KeyboardEvent): Key | null {
   if (e.key === 'Enter' && ctrl && !e.altKey) return 'CtrlEnter';
   if (e.key === 'Enter' && !ctrl && !e.altKey && !e.shiftKey) return 'Enter';
   if ((e.key === 'z' || e.key === 'Z') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlZ';
+  // Redo: the platform's two keys (the design names none).
+  if ((((e.key === 'z' || e.key === 'Z') && e.shiftKey) || ((e.key === 'y' || e.key === 'Y') && !e.shiftKey)) && ctrl && !e.altKey) return 'Redo';
   if (e.key === 'Escape') return 'Escape';
   if (e.key === ' ' && !ctrl && !e.altKey) return 'Space';
   if ((e.key === 'k' || e.key === 'K') && ctrl && !e.shiftKey && !e.altKey) return 'CtrlK';

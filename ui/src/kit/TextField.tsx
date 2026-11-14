@@ -14,7 +14,7 @@
 // keyboard on a phone. The field reports every keystroke (onChange) and
 // holds no value of its own.
 
-import { useId, type Ref } from 'react';
+import { useId, type KeyboardEvent, type Ref } from 'react';
 import { Icon, type IconName } from './Icon.tsx';
 import { defined, demoAttrs, Reasoned, useGated, useSharedReason, type Demo, type Gated } from './control.tsx';
 import styles from './TextField.module.css';
@@ -36,12 +36,20 @@ export interface TextFieldProps extends Gated {
   inputRef?: Ref<HTMLInputElement> | undefined;
   /** A time of day is the browser's own time field (plan 3.4: no date or time component of React Aria's). */
   type?: 'text' | 'time';
+  /**
+   * Enter in the field does this, as a press of the field (decision 34): judged by its guard (not while disabled or
+   * inert), and given the offer drawn with it (enterOffer), kept at the key's down. In place of a form's submit,
+   * which no control's record holds (FX2 review 1, M3). Without an offer, it is not offered.
+   */
+  onEnter?: ((offer: unknown) => void) | undefined;
+  enterOffer?: unknown;
   demo?: Demo | undefined;
 }
 
-export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, type = 'text', demo, ...gate }: TextFieldProps) {
+export function TextField({ label, showLabel = false, value, onChange, placeholder, icon, error, invalid = false, numeric = false, decimal = false, inputRef, type = 'text', onEnter, enterOffer, demo, ...gate }: TextFieldProps) {
   const { isDisabled, reason, report, guard } = useGated(gate);
   const change = report('change', onChange);
+  const enter = onEnter && enterOffer !== undefined ? report('enter', onEnter, enterOffer) : null;
   const id = useId();
   const shared = useSharedReason();
   return (
@@ -62,6 +70,15 @@ export function TextField({ label, showLabel = false, value, onChange, placehold
               value={value}
               disabled={isDisabled}
               onChange={(e) => change(e.currentTarget.value)}
+              {...(enter
+                ? {
+                    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+                      if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+                      e.preventDefault();
+                      enter();
+                    },
+                  }
+                : {})}
               aria-invalid={error || invalid ? true : undefined}
               {...(showLabel ? {} : { 'aria-label': label })}
               {...(decimal ? { inputMode: 'decimal' as const } : numeric ? { inputMode: 'numeric' as const } : {})}
