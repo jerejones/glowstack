@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -98,6 +99,7 @@ func init() {
 		"dimmer.set":          {args: func() any { return &DimmerSet{} }, run: dimmerSet},
 		"dimmer.raise":        {args: func() any { return &DimmerRaise{} }, run: dimmerRaise},
 		"undo":                {args: func() any { return &Undo{} }, run: undoRun, screen: true},
+		"redo":                {args: func() any { return &Redo{} }, run: undoRun, screen: true},
 		"conflict.settle":     {args: func() any { return &ConflictSettle{} }, run: conflictSettle, screen: true},
 		"looks.describe":      {args: func() any { return &LooksDescribe{} }, run: lookDescribe, kept: true},
 		"tryon.start":         {args: func() any { return &TryOnLookSet{} }, run: tryOnStart, screen: true, private: true},
@@ -209,6 +211,12 @@ type run struct {
 	// told, if set, is a library change's telling of the listeners, which
 	// is run after the command is recorded, as the house's is.
 	told func()
+	// did is what a command that registers inside its write did, without
+	// who: the words its step keeps (undoStep.did), set before its write,
+	// since its reply is made only after (E-redo review 1, S1). A
+	// command registered after it returns needs none: its reply's text is
+	// used.
+	did string
 	// register, for a command outside the house, registers its undo items
 	// and their marks: once, at its write's marking point (the Commit of
 	// app.ShowChange, app.LibraryChange or app.PlacesWrite), with the data
@@ -222,6 +230,14 @@ type run struct {
 	priv  bool
 	alsos []func()
 	snap  []stack.Layer
+	// redoing is set for redo (decision 33): the step it applies is the
+	// newest of the session's redo list (run.target). redoAfter changes
+	// that list, as after the undo list; pushUndo and pushRedo, when set,
+	// are the step an undo or a redo made of what it replaced (inverse),
+	// put on the undo list or the redo list at the commit.
+	redoing            bool
+	redoAfter          func([]*undoStep) []*undoStep
+	pushUndo, pushRedo *undoStep
 	// renamed is a cue a show command renames (its show, old and new
 	// names), for the anchors of the session's rehearsal (show.go).
 	renamed *[3]string
@@ -459,7 +475,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			return nil, &errNoSession
 		}
 		if fresh {
-			x.s.steps = nil
+			x.s.steps, x.s.redos = nil, nil
 		}
 		life = l
 	}
@@ -483,8 +499,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if cmd.direct != nil {
 		run, outside = cmd.direct, true // a calibration command
 	}
-	if name == "undo" {
-		if step := x.s.lastStep(); step != nil && step.kind != stepOfHouse {
+	if name == "redo" {
+		x.redoing = true
+	}
+	if name == "undo" || name == "redo" {
+		if step := x.target(); step != nil && step.kind != stepOfHouse {
 			run, gated, outside, kind = libraryUndo, true, true, step.kind
 			switch step.kind {
 			case stepOfPlaces:
@@ -521,7 +540,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// commit: a failure there changes nothing.
 	var out CommandReply
 	var said *ErrorDetail
-	var steps []*undoStep
+	var steps, redos []*undoStep
 	// The marks the new undo list lets go of and adds, registered at the
 	// commit with the house's locks held, never for a command that is
 	// not committed (S10).
@@ -530,15 +549,30 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	// the session's undo list, changed on a copy, its marks, and the reply.
 	prepare := func() {
 		if x.s != nil {
-			steps = cloneSteps(x.s.steps)
+			steps, redos = cloneSteps(x.s.steps), cloneSteps(x.s.redos)
 			if x.after != nil {
 				steps = x.after(steps)
 			}
-			if !x.noUndo {
-				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo)
+			if x.redoAfter != nil {
+				redos = x.redoAfter(redos)
+			}
+			if !x.noUndo && len(x.undo) > 0 {
+				did := x.did
+				if did == "" {
+					did = didText(x.mine, out.Text)
+				}
+				steps = u.addStep(x.mine, x.s, steps, x.group, x.undo, did)
+				redos = nil // a change of its own: nothing left to redo (decision 33)
+			}
+			if x.pushUndo != nil {
+				steps = u.pushStep(x.mine, x.s, steps, x.pushUndo)
+			}
+			if x.pushRedo != nil {
+				redos = u.pushStep(x.mine, x.s, redos, x.pushRedo)
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
-			marksOff, marksOn = changedMarks(x.s.steps, steps)
+			out.Redo, out.RedoStep = u.redoText(redos)
+			marksOff, marksOn = changedMarks(append(slices.Clone(x.s.steps), x.s.redos...), append(slices.Clone(steps), redos...))
 		}
 		if out.IDs == nil {
 			out.IDs = []string{}
@@ -591,6 +625,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 				x.register() // it wrote nothing: just after it ran
 			}
 			out.Undo, out.UndoStep = u.stepsText(steps)
+			out.Redo, out.RedoStep = u.redoText(redos)
 			if out.IDs == nil {
 				out.IDs = []string{}
 			}
@@ -598,8 +633,8 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 			// no step of it (its undo starts again when it comes back),
 			// and the command is still done.
 			if lost {
-				steps = nil
-				out.Undo, out.UndoStep = nil, nil
+				steps, redos = nil, nil
+				out.Undo, out.UndoStep, out.Redo, out.RedoStep = nil, nil, nil, nil
 			}
 			if x.told != nil {
 				notify = x.told
@@ -715,7 +750,7 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 		for _, o := range x.set {
 			x.s.applied[o] = x.seq
 		}
-		x.s.steps = steps
+		x.s.steps, x.s.redos = steps, redos
 	}
 	if x.savedNote != "" {
 		// Committed all the same: the reply says what is not yet safe.

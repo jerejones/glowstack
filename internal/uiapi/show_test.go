@@ -104,7 +104,7 @@ func (sc *screen) watchRehearsal(of string) {
 	if err := sc.c.send(WatchMessage{Type: "watch", Topics: watchable, Frames: &FrameWatch{FPS: 20, Show: "rehearsal", Of: of, Areas: []string{"porch"}}}); err != nil {
 		sc.r.t.Fatal(err)
 	}
-	sc.c.until(5*time.Second, "watching "+of, func() bool {
+	sc.c.until("watching "+of, func() bool {
 		return len(sc.c.watch) > 0 && sc.c.watch[len(sc.c.watch)-1].Show == "rehearsal" && sc.c.watch[len(sc.c.watch)-1].Of == of
 	})
 }
@@ -300,7 +300,7 @@ func (sc *screen) libraryShow(id string) LibraryShow {
 func (sc *screen) libraryShowWhere(id string, ok func(LibraryShow) bool) LibraryShow {
 	sc.r.t.Helper()
 	var out LibraryShow
-	sc.c.until(5*time.Second, "show "+id+" in the library", func() bool {
+	sc.c.until("show "+id+" in the library", func() bool {
 		l, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
 		if l == nil {
 			return false
@@ -708,7 +708,7 @@ func TestTheLibrarysRulesForShows(t *testing.T) {
 	sc.libraryShowWhere("evening", func(s LibraryShow) bool { return s.Shadows && s.Source == "config" && s.Loop })
 	sc.do("show.delete", "", map[string]any{"show": "evening"}).refused(t, "config_show")
 	sc.do("show.restore", "", map[string]any{"show": "evening"}).must(t)
-	sc.c.until(5*time.Second, "evening restored", func() bool {
+	sc.c.until("evening restored", func() bool {
 		l, _ := last(sc.c, func(t Topics) *Library { return t.Looks })
 		return l != nil && slices.ContainsFunc(l.Shows, func(s LibraryShow) bool { return s.ID == "evening" && !s.Shadows && !s.Loop })
 	})

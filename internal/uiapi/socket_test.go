@@ -155,7 +155,7 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 	// house can hold all the looks a message before the last of their
 	// changes is listed (decision F3b.2).
 	for _, c := range []*client{a, b} {
-		c.until(5*time.Second, "every look on, and every change listed", func() bool {
+		c.until("every look on, and every change listed", func() bool {
 			h, _ := last(c, house)
 			puts := 0
 			for _, s := range c.states {
@@ -196,7 +196,7 @@ func TestTwoScreensSeeTheSameHouse(t *testing.T) {
 	// Both end up showing the same house, the one with every look on
 	// (waited for: a reread can change the house, its amber lines, for one
 	// screen a moment before the other).
-	a.until(5*time.Second, "both screens showing the same house, with every look", func() bool {
+	a.until("both screens showing the same house, with every look", func() bool {
 		ha, _ := last(a, house)
 		hb, _ := latest(b, house) // b's lock, inside a's: nothing takes them the other way round
 		ra, _ := json.Marshal(ha)
@@ -282,7 +282,7 @@ func TestOtherHandsArriveQuickly(t *testing.T) {
 		do(r)
 		done := time.Now()
 		var at time.Time
-		c.until(5*time.Second, name+"'s change", func() bool {
+		c.until(name+"'s change", func() bool {
 			for _, s := range c.states[from:] {
 				for _, ch := range s.msg.Changes {
 					if ch.By == by && (what == "" || ch.What == what) {
@@ -352,7 +352,7 @@ func TestDuplicatedTabGetsItsOwnSession(t *testing.T) {
 	}
 	// The first tab is still open and still its session's.
 	r.push("porch", "#ffffff")
-	a.until(5*time.Second, "the first tab to hear of the change", func() bool { return len(a.states) > 1 })
+	a.until("the first tab to hear of the change", func() bool { return len(a.states) > 1 })
 	if err := a.isClosed(); err != nil {
 		t.Errorf("the first tab was closed: %v", err)
 	}
@@ -426,7 +426,7 @@ func watchAll(c *client, fps float64) WatchingMessage {
 	if err := c.send(WatchMessage{Type: "watch", Topics: allTopics, Frames: &FrameWatch{FPS: fps, Show: "house"}}); err != nil {
 		c.t.Fatal(err)
 	}
-	c.until(5*time.Second, "watching", func() bool { return len(c.watch) > n })
+	c.until("watching", func() bool { return len(c.watch) > n })
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.watch[n]
@@ -467,7 +467,7 @@ func TestFrames(t *testing.T) {
 	// The fade in (300 ms) over, the same frame drawn again and again.
 	clk.Advance(time.Second)
 	r.frame()
-	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	c.until("a frame", func() bool { return len(c.frames) == 1 })
 	for range 3 {
 		clk.Advance(100 * time.Millisecond)
 		r.frame()
@@ -490,7 +490,7 @@ func TestFrames(t *testing.T) {
 	r.push("everything", "#ff0000")
 	clk.Advance(time.Second)
 	r.frame()
-	c.until(5*time.Second, "a red frame", func() bool {
+	c.until("a red frame", func() bool {
 		f := c.frames[len(c.frames)-1].msg
 		return f[frames.HeaderSize] == 0xff && f[frames.HeaderSize+1] == 0
 	})
@@ -498,7 +498,7 @@ func TestFrames(t *testing.T) {
 	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 5, Areas: []string{"porch", "nowhere"}}}); err != nil {
 		t.Fatal(err)
 	}
-	c.until(5*time.Second, "watching porch", func() bool { return len(c.watch) == 2 })
+	c.until("watching porch", func() bool { return len(c.watch) == 2 })
 	c.mu.Lock()
 	w = c.watch[1]
 	c.mu.Unlock()
@@ -508,7 +508,7 @@ func TestFrames(t *testing.T) {
 	}
 	clk.Advance(time.Second)
 	r.frame()
-	c.until(5*time.Second, "a porch frame", func() bool {
+	c.until("a porch frame", func() bool {
 		return len(c.frames[len(c.frames)-1].msg) == frames.HeaderSize+3*len(porch.Pixels)
 	})
 	watchAll(c, 0)
@@ -538,13 +538,13 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 	if err := c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: frameFPS, Show: "house"}}); err != nil {
 		t.Fatal(err)
 	}
-	c.until(5*time.Second, "watching", func() bool { return len(c.watch) > 0 && c.watch[len(c.watch)-1].FPS > 0 })
+	c.until("watching", func() bool { return len(c.watch) > 0 && c.watch[len(c.watch)-1].FPS > 0 })
 	draw := func() {
 		clk.Advance(100 * time.Millisecond) // the chase moves: each frame is new
 		r.frame()
 	}
 	draw()
-	c.until(5*time.Second, "the first frame", func() bool { return len(c.frames) == 1 })
+	c.until("the first frame", func() bool { return len(c.frames) == 1 })
 	seq := func(b []byte) uint32 { return uint32(b[4]) | uint32(b[5])<<8 | uint32(b[6])<<16 | uint32(b[7])<<24 }
 	c.mu.Lock()
 	first := seq(c.frames[0].msg)
@@ -558,7 +558,7 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 		draw()
 	}
 	r.push("porch", "#00ff00")
-	c.until(5*time.Second, "the change", func() bool {
+	c.until("the change", func() bool {
 		for _, st := range c.states[from:] {
 			if st.msg.Topics.House != nil && len(st.msg.Changes) > 0 {
 				return true
@@ -583,7 +583,7 @@ func TestStateAheadOfAFrameOnItsWay(t *testing.T) {
 	if err := c.send(AckMessage{Type: "ack", Frame: first}); err != nil {
 		t.Fatal(err)
 	}
-	c.until(5*time.Second, "the next frame", func() bool { return len(c.frames) == 2 })
+	c.until("the next frame", func() bool { return len(c.frames) == 2 })
 	c.mu.Lock()
 	next := seq(c.frames[1].msg)
 	c.mu.Unlock()
@@ -766,7 +766,7 @@ func TestReorderOnlyUndoRaisesV(t *testing.T) {
 	r.a.Stack.OnEvent(func(e stack.Event) { mu.Lock(); evs = append(evs, e); mu.Unlock() })
 	ls := r.a.Stack.List() // top first; Reinstate takes bottom first, so this swaps them
 	r.a.Stack.Reinstate(journal.API, ls)
-	c.until(5*time.Second, "the reordered house", func() bool {
+	c.until("the reordered house", func() bool {
 		h, v := last(c, house)
 		return v > first.V && len(h.Looks) == 2 && h.Looks[0].ID == ls[1].ID
 	})
@@ -969,7 +969,7 @@ func TestDuplicateOverTheLimitEvictsNobody(t *testing.T) {
 		// it has, and then the newcomer takes that session over, as the
 		// contract says. Neither makes a session, so neither evicts one.
 		c := r.dial(live)
-		c.until(15*time.Second, "a refusal or a takeover", func() bool { return c.closed != nil || len(c.states) > 0 })
+		c.until("a refusal or a takeover", func() bool { return c.closed != nil || len(c.states) > 0 })
 		c.mu.Lock()
 		closed, took := c.closed, len(c.states) > 0
 		c.mu.Unlock()
@@ -1033,9 +1033,9 @@ func TestLiveTabWithAFrameOnItsWayKeepsItsSession(t *testing.T) {
 	if err := a.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: frameFPS, Show: "house"}}); err != nil {
 		t.Fatal(err)
 	}
-	a.until(5*time.Second, "watching", func() bool { return len(a.watch) > 0 && a.watch[len(a.watch)-1].FPS > 0 })
+	a.until("watching", func() bool { return len(a.watch) > 0 && a.watch[len(a.watch)-1].FPS > 0 })
 	r.frame()
-	a.until(5*time.Second, "a frame", func() bool { return len(a.frames) == 1 })
+	a.until("a frame", func() bool { return len(a.frames) == 1 })
 	a.mu.Lock()
 	f := a.frames[0].msg
 	a.mu.Unlock()
@@ -1200,13 +1200,13 @@ func TestAReloadResubscribesTheFrames(t *testing.T) {
 	w := watchAll(c, 20)
 	clk.Advance(10 * time.Second)
 	r.frame()
-	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) == 1 })
+	c.until("a frame", func() bool { return len(c.frames) == 1 })
 	if _, err := r.a.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(time.Second)
 	r.frame()
-	c.until(5*time.Second, "watching again", func() bool { return len(c.watch) == 2 })
+	c.until("watching again", func() bool { return len(c.watch) == 2 })
 	c.mu.Lock()
 	again := c.watch[1]
 	c.mu.Unlock()
@@ -1224,7 +1224,7 @@ func TestStoppingStopsTheTryOnsDrawn(t *testing.T) {
 	if err := sc.c.send(WatchMessage{Type: "watch", Frames: &FrameWatch{FPS: 5, Show: "mine"}}); err != nil {
 		t.Fatal(err)
 	}
-	sc.c.until(5*time.Second, "its own frame", func() bool {
+	sc.c.until("its own frame", func() bool {
 		for _, f := range sc.c.frames {
 			if f.msg[1]&frames.FlagOwn != 0 {
 				return true
@@ -1276,7 +1276,7 @@ func TestAClosedSocketLeavesNoPacingTimer(t *testing.T) {
 	sess := c.first().Session
 	watchAll(c, 5) // a frame each 200 ms
 	r.frame()
-	c.until(5*time.Second, "a frame", func() bool { return len(c.frames) > 0 })
+	c.until("a frame", func() bool { return len(c.frames) > 0 })
 	clk.Advance(100 * time.Millisecond)
 	r.frame() // due in 100 ms: the writer waits for it
 	<-timers.paced

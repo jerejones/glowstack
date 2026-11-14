@@ -740,6 +740,7 @@ func (x *run) schedChange(next schedule.Doc, items []timedItem, text string, ids
 	site, from := u.siteOf(next)
 	var things []string
 	n := len(x.undo)
+	x.did = didText(x.by, text) // its step's words, before it registers
 	for _, it := range items {
 		things = append(things, it.things()...)
 		x.undo = append(x.undo, undoItem{timed: &it})
@@ -1019,30 +1020,18 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 	// of the marks (do): a reload, which needs the gate, and its marking
 	// come wholly before (and are asked about) or after.
 	x.noUndo = true
-	step := x.s.lastStep()
-	switch want := a.(*Undo).Step; {
-	case want == "":
-		return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "Undo must say which step it means (step: the undo_step this screen was showing)."}
-	case step.id != want:
-		return CommandReply{}, &ErrorDetail{Code: "changed", Text: "What Undo would take back changed before your press arrived, so nothing was undone.",
-			Fix: "Check what Undo says now."}
+	step, text, bad := x.judgeStep(a, "Undo puts back what you changed as it was before.")
+	if bad != nil {
+		return CommandReply{}, bad
 	}
-	text := x.u.stepText(step)
-	if by := setBy(step); len(by) > 0 && !x.confirm {
-		var said []string
-		for _, t := range by {
-			said = append(said, x.u.sayTouch(t))
-		}
-		return CommandReply{}, &ErrorDetail{Code: "needs_confirm",
-			Text: "Since your change, " + joinAnd(uniq(said)) + ". Undo puts back what you changed as it was before.",
-			Fix:  text + " anyway?"}
-	}
+	w := x.words()
 	doc, bad := x.current()
 	if bad != nil {
 		return CommandReply{}, bad
 	}
 	now := x.u.app.Clock.Now()
 	var items []timedItem
+	var inv []undoItem // what it replaced: the step that takes it back (decision 33)
 	ids := []string{}
 	for _, it := range slices.Backward(step.items) {
 		t := it.timed
@@ -1050,6 +1039,7 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 			was, _ := t.before.(*schedule.Location)
 			if !sameLocation(doc.Location, was) {
 				items = append(items, timedItem{key: "location", before: doc.Location, after: was})
+				inv = append(inv, undoItem{timed: &timedItem{key: "location", before: doc.Location, after: was, text: t.text}})
 				doc.Location = was
 			}
 			continue
@@ -1057,9 +1047,11 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 		id := strings.TrimPrefix(t.key, "timed/")
 		cur, i := doc.Find(id)
 		was, _ := t.before.(*schedule.Entry)
+		var wrote any // what it leaves there: the entry put back, or none
 		switch {
 		case was == nil && i >= 0:
 			doc.Entries = slices.Delete(doc.Entries, i, i+1)
+			wrote = (*schedule.Entry)(nil)
 		case was != nil:
 			back := was.Clone()
 			if now, _ := t.after.(*schedule.Entry); now != nil && i >= 0 {
@@ -1075,22 +1067,28 @@ func scheduleUndo(x *run, a any) (CommandReply, *ErrorDetail) {
 			} else {
 				doc.Insert(back) // at its own key: between the same neighbors
 			}
+			wrote = entryValue(back, true)
 		default:
 			continue // already gone
 		}
 		items = append(items, timedItem{key: t.key, before: entryValue(cur, i >= 0)})
+		inv = append(inv, undoItem{timed: &timedItem{key: t.key, before: entryValue(cur, i >= 0), after: wrote, text: t.text}})
 		ids = append(ids, id)
 	}
-	x.after = func(st []*undoStep) []*undoStep { return st[:len(st)-1] }
+	x.consume()
+	x.inverse(step, text, inv)
 	if len(items) == 0 {
-		return CommandReply{IDs: ids, Text: "That was already as it was before, so there was nothing to take back"}, nil
+		return CommandReply{IDs: ids, Text: w.already}, nil
 	}
-	said := x.by.Name() + " undid: " + lowerFirst(text)
-	if bad := x.schedChange(doc, items, "undid: "+lowerFirst(text), ids); bad != nil {
+	said := x.by.Name() + " " + w.verb + ": " + lowerFirst(text)
+	if bad := x.schedChange(doc, items, w.verb+": "+lowerFirst(text), ids); bad != nil {
+		x.unconsume()
+		x.pushUndo, x.pushRedo = nil, nil
 		if bad.Code == errNotValid {
-			return CommandReply{}, &ErrorDetail{Code: "cannot_undo", Text: "Undo would leave a schedule Glowstack can't load (" +
+			// Said as what refused it: Undo, or Redo (E-redo review 1, S2).
+			return CommandReply{}, &ErrorDetail{Code: "cannot_" + strings.ToLower(w.button), Text: w.button + " would leave a schedule Glowstack can't load (" +
 				strings.TrimSuffix(strings.TrimPrefix(bad.Text, "That would leave a schedule Glowstack can't load ("), "), so nothing changed.") +
-				"), so nothing was taken back.", Fix: "Change the timed look as you want it instead."}
+				"), so nothing was " + w.done + ".", Fix: "Change the timed look as you want it instead."}
 		}
 		return CommandReply{}, bad
 	}
