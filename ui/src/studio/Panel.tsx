@@ -20,7 +20,7 @@
 // waits while a change is unanswered, and from the press until the answer
 // the panel's sentence holds still.
 
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react';
 import { restColors } from '../api/thumbs.ts';
 import type { HouseLook, Site, TryOn } from '../api/types.gen.ts';
 import { useTopic } from '../api/useTopic.ts';
@@ -36,7 +36,7 @@ import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { Button } from '../kit/Button.tsx';
-import { Reasoned } from '../kit/control.tsx';
+import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
@@ -103,6 +103,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
   // A control waits, saying why, while a Put on is unanswered (the lock). A chosen row's controls are ready at once:
   // their first change makes its edit (decision 28).
   const controlsWait = lock;
+  // The lock's one line (under the sentence), which the travel's group shares: its token says its reason elsewhere.
+  const lockLine = useId();
   const house = useTopic('house');
   const server = useTopic('server');
   const st = useStudio();
@@ -243,7 +245,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
         {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
-        <Reasoned reason={controlsWait} block>
+        <Reasoned reason={controlsWait} block lineId={lockLine}>
           {() => (
         <div className={styles.sentence} data-sentence>
           <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
@@ -303,6 +305,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
                 </p>
               )}
             </div>
+            {/* The lock disables the travel's group too: it is described by the lock's line (K2b, item 8, after D6). */}
+            <ShareReason id={controlsWait ? lockLine : undefined}>
             <PanelTravel
               site={site}
               values={shown.values}
@@ -316,6 +320,7 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
               house={houseAt}
               onChoose={() => studio.open({ kind: 'setting', key: 'mapping', band: null })}
             />
+            </ShareReason>
             {perMeter === null ? (
               <p className={cx(text.m, styles.line)}>{WORDS.waitForChange}</p>
             ) : (
