@@ -5289,6 +5289,75 @@ node test); the screens draw them.
   page's own). `workshop/views/useViewKeys.ts` is the view page's
   dispatcher over that row.
 
+### The Workshop: the other five views and Travel paths (WP16: W5a, W5b, W6b)
+
+Travel, Stretch, Measured, Places and Power beside Wiring, the phone's list
+form for all six, and the Travel paths page. `ui/src/workshop/views/`
+(`path.ts`, `measured.ts`, `places.ts`, `power.ts`, `list.ts`) and
+`ui/src/workshop/paths/paths.ts` are pure, each with a node table; the
+pages draw them.
+
+- **W5a.1. A path's figures are the engine's.** `GET /views/travel` (and
+  `/views/stretch`, the same document; `internal/uiapi/views.go`) reads
+  the solved mapping's distance and stretch at each light, for a saved
+  travel (`?path=`) or a definition not saved (`?def=`, the moved path),
+  and says how a view draws them: the scale's ends by how the path
+  travels, a distance within one lap on a path that laps (a closed route,
+  around the house), a distance past an open route's end at the lightest
+  color, the engine's own unreached strips as hairlines whatever they
+  carry, each strip's straight parts cut where the distance turns or a lap
+  starts over with an arrow where the distance changes by a tenth of the
+  part's length or more, each strip's ranges (two across a lap's start),
+  ties to the earliest light in the house's order. Levels and stretch steps
+  are one byte a light, base64. Read-only; `TestThePathViewsRules` and
+  `TestTheTravelViewOnTheLargeSite`.
+- **W5a.2. One page and one screen for all six views.** The desk's
+  `DeskViews.tsx` and the phone's `PhoneViews.tsx` are not keyed by the
+  view or the address, so a chip keeps the pictures and their cameras.
+  They send nothing; what the address names (the strip, the controller,
+  the path) is what they show, and a chip's link carries the chosen strip
+  and path. Views opens on the view last used on the device
+  (`views/remember.ts`, localStorage).
+- **W5a.3. A view's answer light by light.** `house.setLightInk(rgb)` and
+  `house.distance(points)` are added to the renderer (nothing changed):
+  in view mode the lights take 3 bytes each over the strips' inks, 0 for
+  no answer; a place's name goes on the house whose camera is nearer it.
+- **W5b.1. Power's top** is the largest, over every output with figures,
+  of the least of its own limit, its controller's limit and its draw with
+  every light fully on (`OutputDraw.full_ma`, from the config). The
+  config's stand-ins are not in the health topic and count for nothing; a
+  controller whose config gives no current for a light has no figures.
+- **W5b.2. What the engine adds for Health and Power.** The output stage
+  estimates each strip's current by the same estimate as its output's,
+  summed over its own lights after the limit, with their idle current
+  (`PowerReport.Strips`; +49 µs a frame on 25,000 lights, no allocation,
+  `BenchmarkPipeline` medians of five), said as an estimate. The DDP
+  sender counts a frame still being sent when the next was ready as late
+  for that controller (`Stats.Late`); the health topic carries both, and
+  late frames this hour by controller.
+- **W6b.1. A moved path is this screen's draft on the server.**
+  `travel.draft {travel, def}` (private, through the page's one sender,
+  `paths/usePathSender.ts`, under the path's subject) sets it whole; the
+  first change makes it with the saved version it moved from; nothing
+  opens or closes one. `travel.discard`, and a `travel.save`, `.delete` or
+  `.restore` that names it (`ends`), end it, held by the ending lock;
+  each records the travel's mark, and a move pressed before the mark makes
+  nothing (decision 28's marks; `TestATravelsDraft`). It changes no file,
+  no look and no light, and is not on Undo. The mine topic lists the
+  screen's drafts (`Mine.paths`).
+- **W6b.3. A path deleted elsewhere keeps this screen's move** (review 1,
+  M4; review 2, R2-M1). The page shows it gone under its own address, with
+  no handle; the draft, named, is listed and offered to Save as a new path
+  or Discard. A move still on its way when the path went is counted by its
+  path outside the components that send it (`paths/moves.ts`): Save as a
+  new path waits for every answer, and a move refused or not confirmed is
+  said, with only the last accepted move kept. A screen holds at most 32
+  moved paths: a new one past that is refused `too_many`, and none is
+  dropped.
+- **W6b.2. What Travel paths lists:** the travels that are paths. The
+  built-in each strip by itself, wiring order and plan are not paths and
+  are not listed.
+
 ### Calibrate on the phone and at a desk (WP17: W3a, W3b, W8)
 
 The one tool that lights the house on purpose. `ui/src/workshop/calibrate/`:

@@ -159,6 +159,24 @@ func main() {
 			}
 		}
 	}()
+	// SIGUSR1 checks the controllers now, only with --loopback: a test
+	// server sending to cmd/fakewled, whose harness stops a fake and asks
+	// rather than waiting for the minute's check (WP16 review 1, M5). A
+	// deployed Glowstack never runs with --loopback, and a signal comes
+	// only from this machine's same user, never from the network.
+	if *loopback > 0 && out != nil {
+		usr1 := make(chan os.Signal, 1)
+		signal.Notify(usr1, syscall.SIGUSR1)
+		go func() {
+			for range usr1 {
+				done := out.CheckNow()
+				go func() {
+					<-done
+					log.Info("controllers checked now, asked by a signal")
+				}()
+			}
+		}()
+	}
 	log.Info("running", "fps", a.Ticker.FPS())
 	if err := a.Run(ctx); err != nil {
 		logs.Last("stopped", "err", err)

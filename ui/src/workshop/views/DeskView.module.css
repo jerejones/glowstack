@@ -22,14 +22,22 @@
   gap: var(--space-8) var(--space-20);
 }
 
+/* As wide as the longest view's name, so the chips are in the same place in every view and never leave the pointer. */
 .name {
   display: flex;
   flex-direction: column;
-  min-width: 96px;
+  flex: none;
+  width: 8.2em;
 }
 
 .title {
   margin: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
 }
 
 .chip {
@@ -39,9 +47,86 @@
   min-height: var(--h-chip);
   padding: 0 var(--space-12);
   border-radius: var(--radius-pill);
+  background: var(--s2);
+  color: var(--t1);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.chip[data-hovered] {
+  background: var(--s3);
+}
+
+/* Chosen is a fill with a check (standing difference 9). */
+.chip[aria-current] {
   background: var(--t1);
   color: var(--on-chosen);
-  font-weight: var(--weight-semibold);
+}
+
+.chip[data-focus-visible],
+.path[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.path {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6) var(--space-8);
+  min-height: var(--h-chip);
+  max-width: 360px;
+  padding: var(--space-4) var(--space-14);
+  border: 1px solid var(--line2); /* not text: the path button's edge */
+  border-radius: var(--radius-pill);
+  color: var(--t1);
+  text-align: start;
+}
+
+.path[data-hovered] {
+  background: var(--s2);
+}
+
+.path[data-disabled] {
+  background: var(--dis-fill);
+  color: var(--dis-text);
+}
+
+.pathWord {
+  color: var(--t2);
+}
+
+/* A long name wraps the top line; it is never cut. */
+.pathName {
+  overflow-wrap: anywhere;
+}
+
+.pathList {
+  min-width: 260px;
+  padding: var(--space-6);
+  border: 1px solid var(--line2); /* not text: the list's edge */
+  border-radius: var(--radius-16);
+  background: var(--panel);
+}
+
+.pathItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: var(--h-row-sm);
+  padding: var(--space-6) var(--space-10);
+  border-radius: var(--radius-10);
+  color: var(--t1);
+}
+
+.pathItem[data-focused],
+.pathItem[data-hovered] {
+  background: var(--s2);
+}
+
+.pathItem[data-focus-visible] {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
 }
 
 .question {
@@ -57,7 +142,8 @@
   gap: var(--space-16);
 }
 
-@media (min-width: 1280px) {
+/* Side by side from 960 px: stacked, the two pictures pushed the key and the list a long way down (review 1, S8). */
+@media (min-width: 960px) {
   .houses {
     grid-template-columns: 1fr 1fr;
   }
@@ -156,4 +242,13 @@
 
 .cardIdle {
   margin: 0;
+}
+
+/* Ten em wide and nothing else: its size changes with the text size, so the page places the names again. */
+.emProbe {
+  position: absolute;
+  width: 10em;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
