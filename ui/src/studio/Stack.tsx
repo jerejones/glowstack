@@ -65,7 +65,7 @@ import { percent } from '../app/tonight.ts';
 import { Button } from '../kit/Button.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { Ribbon } from '../kit/Ribbon.tsx';
-import { StackRow } from '../kit/StackRow.tsx';
+import { LookRow } from './LookRow.tsx';
 import { vars } from '../styles/vars.ts';
 import { reducedMotion } from '../styles/motion.ts';
 import type { Cell, Col, KeyMark, Model, Picture, ResultCell, Row } from './stack.ts';
@@ -84,6 +84,8 @@ import { cx } from '../styles/cx.ts';
 export const COL = 60;
 const GAP = 3;
 const ZONE_GAP = 7;
+/** A section heading's height over the rows (Stack.module.css .section). */
+const SECTION_H = 24;
 /** The name column's width (the design's 250 px). */
 export const NAMES = 250;
 
@@ -482,6 +484,11 @@ export interface StackProps {
   dimmersButton: (label: string) => ReactNode;
   /** A dark or hatched place in the result row: its light path (S1). */
   onWhy: (place: string) => void;
+  /**
+   * The height the stack needs to show the chosen row whole (FX2b, SB2), with room for its first change counted (the
+   * cool line, a heading): the studio gives it that, down to the house's floor. Null with no row chosen.
+   */
+  onNeed?: (px: number | null) => void;
 }
 
 /** RowLine is one look's line: its name and its cells. Someone else's change pulses it once and tags it for a minute. */
@@ -534,13 +541,13 @@ function ResultCell({ place, onWhy, className, gc, band, onHover, shows, out, re
   );
 }
 
-export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy }: StackProps) {
+export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, place, placeCols, onPlace, onBarMenu, work, dimmersButton, onWhy, onNeed }: StackProps) {
   const { cols, zones, rows, result, key, trying } = model;
   const lockLine = useId(); // the chosen row's line for the lock's reason (ChosenTools)
   const dimmers = useTopic('dimmers');
   const houseTopic = useTopic('house');
   const houseLook = new Map((houseTopic?.looks ?? []).map((l) => [l.id, l]));
-  const [edges, setEdges] = useState({ before: 0, after: 0, below: false, part: '' });
+  const [edges, setEdges] = useState({ before: 0, after: 0, below: 0, belowAt: 0, part: '' });
   // A cut place name's whole name, while it has the keyboard or the pointer (FitName).
   const tipId = useId();
   const [tip, setTip] = useState<NameTip | null>(null);
@@ -607,12 +614,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     const b = body.current;
     if (!f || !win) return;
     const p = pillCounts(lefts, COL, at.current, at.current + win.clientWidth);
-    const below = b ? b.scrollTop + b.clientHeight < b.scrollHeight - 1 : false;
+    // The fade at the rows' foot (FX2b, SB25): over the lowest row in view only where that row is cut, as tall as the
+    // cut part shows up to its own height, and never over the chosen row (which is brought in whole) or a row that ends
+    // at the edge. Its height in px; 0 for none.
+    let below = 0;
+    let belowAt = 0;
+    if (b && b.scrollTop + b.clientHeight < b.scrollHeight - 1) {
+      const edge = b.getBoundingClientRect().bottom;
+      const cut = [...b.querySelectorAll<HTMLElement>('[data-row-line]')].find((l) => {
+        const r = l.getBoundingClientRect();
+        return r.top < edge - 1 && r.bottom > edge + 1;
+      });
+      if (cut && !cut.querySelector('[data-row][aria-current="true"]')) below = Math.round(Math.min(32, edge - cut.getBoundingClientRect().top));
+      belowAt = Math.round(f.getBoundingClientRect().bottom - edge); // the result row's height, at the text's size
+    }
     // The columns wholly in the window: a name only partly in it is not shown (S12).
     const from = at.current;
     const to = at.current + win.clientWidth;
     const part = lefts.flatMap((l, i) => (l + COL > from + 0.5 && l < to - 0.5 && (l < from - 0.5 || l + COL > to + 0.5) ? [i] : [])).join(',');
-    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.part === part ? e : { ...p, below, part }));
+    setEdges((e) => (e.before === p.before && e.after === p.after && e.below === below && e.belowAt === belowAt && e.part === part ? e : { ...p, below, belowAt, part }));
   }, [lefts]);
   const scrollTo = useCallback(
     (x: number) => {
@@ -635,6 +655,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
     if (!f) return;
     const ro = new ResizeObserver(() => {
       scrollTo(at.current);
+      needRef.current();
       const k = brought.current;
       if (k && body.current) bringRef.current(k.key);
     });
@@ -811,6 +832,28 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
   useLayoutEffect(() => {
     bringRef.current = bring;
   });
+  // What the stack needs for the chosen row whole (FX2b, SB2): its parts outside the rows' window, the row, and the
+  // room of its first change (the cool line, measured by its probe while no edit waits, and one heading), so staging
+  // an edit grows nothing the studio must make room for (S19). Published at the commit and when anything resizes.
+  const needAt = useRef<number | null>(null);
+  const needRef = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    needRef.current = () => {
+      const b = body.current;
+      const stack = frame.current?.closest<HTMLElement>('section[data-stack]');
+      const key = chosen !== null ? rows.find((r) => r.id === chosen)?.key : undefined;
+      const line = key && b ? b.querySelector<HTMLElement>(`[data-row-line="${CSS.escape(key)}"]`) : null;
+      let need: number | null = null;
+      if (b && stack && line) {
+        const probe = line.querySelector<HTMLElement>('[data-note-probe]')?.offsetHeight ?? 0;
+        need = Math.ceil(stack.offsetHeight - b.clientHeight + line.offsetHeight + probe + SECTION_H);
+      }
+      if (need === needAt.current) return;
+      needAt.current = need;
+      onNeed?.(need);
+    };
+    needRef.current();
+  });
   // Once each, when it becomes the one: the chosen row, and the newest row to start waiting.
   useEffect(() => bring(chosen), [chosen, rows.length > 0]);
   useEffect(() => bring(lastNew?.key ?? null), [lastNew]);
@@ -953,7 +996,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                     <div className={cx(styles.line, isChosen && styles.chosenLine, m.pulse && styles.pulse)} data-row-line={r.key} data-pulse={m.pulse || undefined}>
                       <div className={styles.names} data-row-name={r.key}>
                         <div className={styles.rowWords}>
-                          <StackRow
+                          <LookRow
                             name={r.name}
                             percent={r.percent}
                             place={r.until ? `${r.place} · ${r.until}` : r.place}
@@ -967,6 +1010,25 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                             onPress={() => onChoose(r)}
                             onHover={(on) => hoverRow(on ? r : null)}
                           />
+                          {/* The design's order (FX2b, SB2): the row's third line (its tools), then the cool line, then the amber why. */}
+                          {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
+                          {w && (
+                            <Subject kind="edit" id={w.rowKey}>
+                              <ChosenTools work={w} buttonRef={menuButton} lockLine={lockLine} />
+                            </Subject>
+                          )}
+                          {r.edit !== null ? (
+                            <p className={cx(text.m, styles.editNote)} data-row-note={r.key}>
+                              {WORDS.editWaiting}
+                            </p>
+                          ) : (
+                            isChosen && (
+                              // The cool line's room, measured and never seen (SB2: the stack takes it before an edit waits).
+                              <p className={cx(text.m, styles.editNote, styles.noteProbe)} aria-hidden="true" data-note-probe>
+                                {WORDS.editWaiting}
+                              </p>
+                            )
+                          )}
                           {/* Its look does not show, some or all: why, a press away, chosen or not (S1). */}
                           {(() => {
                             const l = r.section === 'house' && r.id ? houseLook.get(r.id) : undefined;
@@ -980,12 +1042,6 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
                               </p>
                             ) : null;
                           })()}
-                          {/* The chosen row's own parts, one instance for its look (decision 31): kind edit with the look's id, as the panel's. */}
-                          {w && (
-                            <Subject kind="edit" id={w.rowKey}>
-                              <ChosenTools work={w} buttonRef={menuButton} lockLine={lockLine} />
-                            </Subject>
-                          )}
                         </div>
                       </div>
                       <div className={styles.pill} />
@@ -1090,7 +1146,7 @@ export const Stack = memo(function Stack({ model, chosen, onChoose, hot, onHot, 
         {/* The fades at the windows' edges where there is more (over pictures only: the words are clipped by their windows). */}
         {edges.before > 0 && <div className={cx(styles.fade, styles.fadeBefore)} aria-hidden="true" />}
         {edges.after > 0 && <div className={cx(styles.fade, styles.fadeAfter)} aria-hidden="true" />}
-        {edges.below && <div className={styles.below} aria-hidden="true" />}
+        {edges.below > 0 && <div className={styles.below} style={vars({ '--below': `${edges.below}px`, '--below-at': `${edges.belowAt}px` })} aria-hidden="true" />}
       </div>
       {note && (
         <div className={cx(text.m, styles.endNote)} style={vars({ '--tx': `${note.x}px`, '--ty': `${note.y}px` })} data-end-note role="status">

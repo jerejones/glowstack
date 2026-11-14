@@ -85,6 +85,7 @@ import { Sends } from './Sends.tsx';
 import styles from './Studio.module.css';
 import text from '../styles/type.module.css';
 import { cx } from '../styles/cx.ts';
+import { vars } from '../styles/vars.ts';
 
 /** The routes that choose a look's row: its settings open in the panel. */
 // A look's own addresses choose its row, so they show its panel and never another look's (S6).
@@ -117,6 +118,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const [hot, setHot] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [stackNeed, setStackNeed] = useState<number | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   // The strips the last frame of the house showed lit (S1's place line); none while a try-on is drawn instead.
   const [litIds, setLitIds] = useState<ReadonlySet<string> | null>(null);
@@ -722,7 +724,15 @@ export default function Studio({ match, title }: { match: Match; title: string }
   }
 
   return (
-    <div className={styles.studio} data-studio data-trying={waiting || undefined} data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'} data-bar={bar.open || undefined}>
+    <div
+      className={styles.studio}
+      data-studio
+      data-trying={waiting || undefined}
+      data-side={sideOpen && !bar.open ? (adding ? 'both' : 'settings') : 'looks'}
+      data-bar={bar.open || undefined}
+      // What the stack needs for the chosen row whole (FX2b, SB2): the band above it gives that up, down to the house's floor.
+      style={vars({ '--stack-need': stackNeed !== null ? `${stackNeed}px` : '0px' })}
+    >
       <div className={styles.upper}>
         <Heading className={cx(text.d2, styles.hide)}>{heading}</Heading>
         {bar.open && cmd ? (
@@ -908,6 +918,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
           onWhy={stable.onWhy}
           work={work}
           dimmersButton={dimmersButton}
+          onNeed={setStackNeed}
         />
       )}
     </div>

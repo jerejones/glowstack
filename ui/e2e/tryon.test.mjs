@@ -4466,6 +4466,69 @@ describe('the try-on', { concurrency: 16 }, () => {
   // putting.test.ts's ("no answer: Checking…"): going straight to "did not go on", and Try again
   // with a new id, are each red there.
 
+  // FX2b, SB2 (S19's second half): a chosen row is whole in the rows' window with the settings panel open, its own
+  // controls hit at their centers, its lines in the design's order (the row, its third line, the cool line, the amber
+  // why), and Take off reached from its menu. At 1440x900, and at 1024x768 with 130% text: the large fictional site,
+  // busy, a look whose row carries the why line (it reaches strips that cannot light). Holds: the band the stack takes
+  // for the chosen row (Stack.tsx onNeed, Studio.module.css --stack-need), the lines' order, the fade only over a cut
+  // row. Not: the panel's own window (SB5, section 2).
+  d1.test('FX2b SB2: a chosen row whole in the rows\' window, its controls hit at their centers, its lines in order, at 1440 and at 1024 with 130% text', { skip }, async () => {
+    for (const [w, h, size] of [[1440, 900, null], [1024, 768, '130%']]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+      try {
+        const page = await ctx.newPage();
+        await goto(page, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await live(page);
+        if (size) await page.evaluate((z) => { document.documentElement.style.fontSize = z; }, size);
+        await within(page, 'a row with its why line', page.locator('[data-stack] [data-row-why]').first().waitFor());
+        const key = await page.locator('[data-stack] [data-row-why]').first().getAttribute('data-row-why');
+        await page.locator(`[data-stack] [data-row="${key}"]`).click();
+        await within(page, `${key}'s tools`, page.locator(`[data-row-line="${key}"] [data-row-tools] button`).first().waitFor());
+        await within(page, 'the settings panel open', page.locator('[data-panel="settings"]').waitFor());
+        // Settled: two frames with the row's box unchanged.
+        await within(page, 'the stack settled', page.waitForFunction(async (k) => {
+          const at = () => JSON.stringify(document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect());
+          const a = at();
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          return a === at();
+        }, key));
+        const read = await page.evaluate((k) => {
+          const box = (e) => e.getBoundingClientRect();
+          const win = box(document.querySelector('[data-stack-rows]'));
+          const line = document.querySelector(`[data-row-line="${k}"]`);
+          const tools = line.querySelector('[data-row-tools]');
+          const strip = tools.querySelector('[data-track="strip"]');
+          const menu = tools.querySelector('button');
+          const inside = (b) => b.top >= win.top - 0.5 && b.bottom <= win.bottom + 0.5;
+          const atCenter = (e, own) => { const b = box(e); const x = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2); return own.contains(x) ? 'itself' : (x?.outerHTML ?? 'nothing').slice(0, 120); };
+          const parts = [...line.querySelectorAll('[data-row], [data-row-tools], [data-row-note], [data-row-why]')].map((e) => (e.hasAttribute('data-row-tools') ? 'tools' : e.hasAttribute('data-row-note') ? 'note' : e.hasAttribute('data-row-why') ? 'why' : 'row'));
+          return { menuAt: atCenter(menu, menu), stripAt: atCenter(strip, tools.firstElementChild), menuIn: inside(box(menu)), stripIn: inside(box(strip)), rowIn: inside(box(line)), parts, win: [win.top, win.bottom], line: [box(line).top, box(line).bottom] };
+        }, key);
+        const at = `${w}x${h}${size ? ` at ${size} text` : ''}: ${JSON.stringify(read)}`;
+        assert.equal(read.menuAt, 'itself', `the menu button is hit at its center, ${at}`);
+        assert.equal(read.stripAt, 'itself', `the strip is hit at its center, ${at}`);
+        assert.ok(read.menuIn && read.stripIn, `the strip and the menu button are inside the rows' window, ${at}`);
+        assert.ok(read.rowIn, `the chosen row is whole in the rows' window, ${at}`);
+        assert.deepEqual(read.parts.filter((x) => x !== 'note'), ['row', 'tools', 'why'], `the row's lines in the design's order, ${at}`);
+        // The fade at the foot is never over the chosen row.
+        const fade = await page.evaluate((k) => {
+          const f = document.querySelector('[data-stack] [class*="_below_"]');
+          if (!f) return null;
+          const a = f.getBoundingClientRect();
+          const b = document.querySelector(`[data-row-line="${k}"]`).getBoundingClientRect();
+          return a.top < b.bottom && a.bottom > b.top ? 'over' : 'clear';
+        }, key);
+        assert.notEqual(fade, 'over', `the fade is not over the chosen row, ${at}`);
+        // Take off from its menu.
+        await page.locator(`[data-row-line="${key}"] [data-row-tools] button`).first().click();
+        await page.locator('[data-row-menu-open] [data-action^="takeOff:"]').click();
+        await within(page, `${key} taken off`, until(async () => !(await layers()).some((l) => l.id === key), `${key} off the house`));
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   // WP20, the show editor on the engine of decision 32 (one desk page on the d1 server: the large site, busy). The
   // rendered reads of its rules, each unit-tested in ui/src/show (timeline, drags, playhead, closure, trail, around)
   // and studio/keys.test.ts: arriving sends nothing and both pictures draw the show's rehearsal; the thirty-act show

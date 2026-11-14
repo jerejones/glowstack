@@ -430,6 +430,7 @@
 }
 
 .rowWords {
+  position: relative; /* for the cool line's probe */
   flex: 1;
   min-width: 0;
   display: flex;
@@ -681,14 +682,32 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 56px;
-  height: 32px;
+  bottom: var(--below-at, 56px);
+  height: var(--below, 32px); /* the cut part of the lowest row, up to 32 px (Stack.tsx measure; FX2b, SB25) */
   /* Over the names too (S33): a row cut at the fold is under the fade, never cut bare. */
   background: linear-gradient(to bottom, var(--bg-clear), var(--s1) 80%); /* not text: rows scrolled out of view, above the result row */
   pointer-events: none;
 }
 
 /* A row's why (S1): its look's reason in one line, with Why? to the light path. */
+/* The cool line's room in a chosen row with no edit waiting: measured (Stack.tsx needRef), never seen. */
+.noteProbe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The cool line of a row with an edit waiting: under the row's third line, before its why (FX2b, SB2). */
+.editNote {
+  margin: 0;
+  padding: 0 var(--space-12) var(--space-4) var(--space-20);
+  color: var(--screen);
+  font-weight: var(--weight-semibold);
+}
+
 .rowWhy {
   margin: 0;
   padding: 0 var(--space-12) var(--space-4) var(--space-20);

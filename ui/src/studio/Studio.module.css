@@ -68,22 +68,24 @@
 
 .studio[data-side='both'] .upper {
   grid-template-columns: var(--looks-w) minmax(0, 1fr) 356px;
-  min-height: max(280px, min(60%, 100% - var(--stack-least)));
+  min-height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
   flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - var(--stack-least)));
+  height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
 }
 
 .studio[data-side='settings'] .upper {
   /* With the settings panel open the band's height is fixed (S19): staging an edit adds the stack's try-on heading,
-     and nothing a person is holding or reading moves for it; the stack has the rest, and its rows scroll. */
+     and nothing a person is holding or reading moves for it; the stack has the rest, and its rows scroll. The stack
+     takes what the chosen row needs whole (--stack-need, Stack.tsx onNeed; FX2b, SB2), down to the house's floor; that
+     need counts the room of the row's first change, so staging an edit still moves nothing. */
   flex: 0 0 auto;
-  height: max(280px, min(60%, 100% - var(--stack-least)));
+  height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
   grid-template-columns: minmax(0, 1fr) 356px;
   /* The settings panel needs room for its settings: with a long stack the
    * band keeps 60% of the studio, and the stack's rows scroll; but never so
    * much that the stack cannot show its names, one row and the result row
    * (S33: no row cut mid-line). */
-  min-height: max(280px, min(60%, 100% - var(--stack-least)));
+  min-height: max(280px, min(60%, 100% - max(var(--stack-least), var(--stack-need, 0px))));
 }
 
 /* The command bar open (D4): its list has room for at least three rows at every width, so the band above the
