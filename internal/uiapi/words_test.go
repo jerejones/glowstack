@@ -244,12 +244,13 @@ func TestAControllersMarkIsSaid(t *testing.T) {
 	}
 }
 
-// The longest label the grammar makes, with names at their limits (a look
-// or show 60 characters, a place, group or travel 40): two looks put on
-// together, 132 characters. A saved look renamed is 129; a setting with a
-// travel's name for its value 117. (A palette's name, which the config
-// does not bound, can make a setting's label longer.)
-func TestTheLongestLabel(t *testing.T) {
+// Examples of long labels, with names at their limits (a look or show 60
+// characters, a place, group or travel 40): two looks put on together,
+// 132 characters; a saved look renamed, 129; a setting with a travel's
+// name for its value, 117. They are examples, not a bound: a palette's
+// name, which the config does not bound, can be a setting's value, and no
+// name is ever cut on the server (E-words review 1, S2).
+func TestLongLabelsWithNamesAtTheirLimits(t *testing.T) {
 	t.Parallel()
 	look := strings.Repeat("l", maxLookName)
 	place := strings.Repeat("p", maxPlaceName)

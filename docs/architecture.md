@@ -2488,26 +2488,29 @@ Numbered by slice, so slices built side by side never collide.
     and `redo_full`, on the mine topic and every reply. `undo` and
     `redo`, an undo's reply, its question and the journal are as they
     were.
-  - **The longest label,** with names at their limits, is two looks put
-    on together: 132 characters.
-- **F5a.12c. One adjustment, one step** (package E-words, rule 2). A
-  `dimmer.set` or a `look.change` that sends no group, whose one item
-  changes one control (a dimmer's level, or one setting of one look on
-  the house), joins the screen's newest step when that step is the
-  screen's open run on the same control (`session.run`) and nothing has
-  marked it. It joins as a drag's group does, under a group no screen
-  can send. No clock is involved.
-  - **What ends a run:** any other step of the screen, an undo or a
-    redo, and another source's change to that control, whose mark
-    (decision 18, unchanged) keeps the step from being joined, so the
-    mark stays where it was set.
-  - **What does not end a run:** a refused command, a command that
-    changes nothing, and a private one.
-  - **The joined step** is a group's: the run's first before and the
-    union of the footprints (`merge`, `marks.extend`, unchanged).
-  - **A run that takes a dimmer to 0** leaves the level before the run
-    for the light path's raise (`House.KeepLastLit`), not the level one
-    key before 0.
+  - **No label has a fixed bound.** A palette's name, which the config
+    does not bound, can be a setting's value, and the full form adds the
+    look's place line. With names at their limits (a look 60 characters,
+    a place, group or travel 40) and no palette, the longest is two looks
+    put on together, 132 characters. The server never cuts a name to fit.
+- **F5a.12c. One adjustment, one step** (decision 36; package E-words).
+  The screen says which adjustment a command belongs to, by its `group`,
+  as it does for a drag. The server joins by group only. A command with a
+  group joins that group's step on the screen's undo list (`addStep`,
+  decision 18 unchanged: the earliest before, the footprints' union,
+  every mark kept). A command with no group is a step of its own, which
+  is all the old interfaces send.
+  - **No clock, and no rule of the server's own:** what ends an
+    adjustment is the screen's to see (decision 36, items 2 to 5). A key
+    sent before the news of another hand's write joins the marked step,
+    as a drag crossed by another hand does.
+  - **A step a redo puts back carries no group** (`inverse` makes it
+    with none), so a stale group never rejoins it.
+  - **The raise target** (item 7): a grouped command that leaves a dimmer
+    at 0 keeps, for the light path's raise, the before-level of the step
+    it landed in, when that is above 0 and nothing has marked the step
+    (`keepStepLit`, `House.KeepLastLit`). Otherwise the level stays as
+    tracked: the one before the write that reached 0.
 - **F5a.13. What "never late" means.** It is the hub's own deadline at
   the moment the change is made to the stack or the dimmers (decision 8
   in the build's records, items 5 and 6): a command changes the house
