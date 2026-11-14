@@ -2321,6 +2321,37 @@ pointer and a keyboard.
   not have yet (a place, Dimmers, why it is dark) says so at a desk,
   with the way back to the studio.
 
+### The show editor (the desk)
+
+A show is a look that changes over time, so the editor is the studio
+with time added (`/shows/{id}`, at a desk; on the phone, a desk job).
+
+- **Open it here first.** The editor shows this screen's own copy of the
+  show, and that copy is made by pressing "Open … here" ("Start a new
+  show here" for a new one); nothing is sent by opening the page or by
+  leaving it. "Put the show away" drops the copy, changes and all.
+- **The house twice,** from the street and from the back, in the cool
+  frame: rehearsing is on this screen only. The transport sits on the
+  picture: play, pause, step by act, the moment and its act, loop, speed.
+- **The timeline:** acts along the top, the ruler and the playhead (drag
+  it, or press on the ruler, to scrub), then a row for Everything and one
+  for each zone. A cue sits in its place's row in its own light, with
+  sloped ends for its fades and its name on a plate inside it, cut with
+  "…" when the cue is short and shown whole on hover and focus. Drag a
+  cue to move it; choose it, and drag its ends and its slopes. Drag a
+  look from Looks onto a row to add a cue there; or choose a row in Looks
+  and press a look to add it at the playhead.
+- **The panel** shows the chosen cue (where, starts at, lasts, fades,
+  see-through in the list's words; a show inside the show has Open), the
+  chosen act, or the show's own settings and Save. At its foot is the one
+  warm button, "Put the show on the house", which puts on the show as
+  saved, and waits for Save while there are changes.
+- **Keys:** Space plays and pauses; the arrows move what the keyboard is
+  on (Shift by ten seconds, Alt by a tenth); Delete takes out the cue the
+  keyboard is on; Ctrl Z is the editor's own undo, never the house's;
+  Escape lets go, then backs out of a show inside a show. No key puts the
+  show on the house.
+
 ### Adjust and Eyes up (the phone)
 
 - **Adjust** is a look's own screen, opened by the arrow on its card on

@@ -3093,6 +3093,60 @@ Numbered by slice, so slices built side by side never collide.
   minus zoom and 0 puts it back; **turning the picture is by pointer only
   there**, since the plain arrows walk.
 
+- **WP20.1. The show editor shows this screen's draft show** (`show/`,
+  lazy: its own chunk, out of the phone's first load and the studio's).
+  `/shows/{id}` (`/shows/new` for a new one; `?in=a,b` names the shows
+  around one opened from inside them) draws the `mine` topic's `show`
+  when it is the draft of that show. It is made by a press, "Open … here"
+  (or "Start a new show here"), and put away by a press ("Put the show
+  away"); **nothing is sent when the editor opens or closes.** WP19's
+  engine needs a draft opened before it can be changed; whether the first
+  change should make it instead (decision 28's shape) is an open
+  question, in WP20's report. An open that replaces a draft and a put
+  away are ends of private work, held by `app/lock.ts`'s `ending()`; a
+  draft with changes not kept is replaced only by the press that says so
+  (`replace`). While a draft is open this screen's own frames are its
+  rehearsal (E9a.1), so the studio says so on its picture, with the way
+  back to the show.
+- **WP20.2. What each control sends** (`show/send.ts`). Only "Put the
+  show on the house" (`show.put_on`, naming the saved show's version
+  shown, decision 19) reaches the house; it waits for Save when the draft
+  has changes not kept, since the house plays the show as saved. Every
+  other control changes the draft (`show.cue.*`, `show.act.*`,
+  `show.set`, `show.undo`, `show.save`) or this screen's rehearsal clock
+  (`rehearse`). Every change asks the lock first.
+- **WP20.3. The timeline is a pure function** (`show/timeline.ts`) of the
+  show, the site's zones and the zoom: rows (Everything, then each zone;
+  a cue sits in its place's zone's row, else Everything), lanes (a cue
+  takes the first lane of its row whose last cue, drawn at least
+  `MIN_W` wide, ends `GAP` before it), names cut to their cue with "…"
+  and left out below `MIN_CHARS` (tipped whole on hover and focus), the
+  ruler's step. Zoom and scroll are view state and send nothing; nothing
+  listens to the wheel.
+- **WP20.4. Every drag is an adapter of the one press** (`show/drags.ts`,
+  decision 29): a cue's middle, ends and slopes and an act's middle and
+  ends (release-only: one drag is one step of the draft's undo), and the
+  playhead's scrub (paced steps to `rehearse at`, the end once). A blur,
+  a lost link or the handle going ends the press: the scrub's unsent
+  steps are retired, the moments already sent stand (the rehearsal stays
+  where the server took it), and a cue's drag sends nothing. Every cue,
+  act and handle is its own control, keyed by its draft and its id, and
+  makes its own sender (decision 31); a press that adds, takes out or
+  undoes members ends every press first.
+- **WP20.5. One clock** (`show/playhead.ts`): the playhead is the
+  server's rehearsal clock (`at`, `since`, `rate`) carried on with the
+  server's time as this screen estimates it; both pictures draw this
+  screen's own frames, which the server draws by that clock.
+- **WP20.6. The editor's keys** (`studio/keys.ts`, `SHOW_TABLE`, one
+  dispatcher `show/useShowKeys.ts`): Space plays and pauses from the
+  timeline, the playhead, a handle, the house or nothing; Ctrl Z is the
+  editor's undo (`show.undo`), never the house's; Delete takes out a cue
+  only from that cue; the arrows move the cue, handle, act or playhead
+  the keyboard is on (Shift ten seconds, Alt a tenth); Escape lets go,
+  then backs out of a show inside a show; Enter opens a chosen show
+  inside the show; Ctrl Enter does nothing. No key puts anything on.
+  The top bar's Undo is the editor's there (`studio/editorSlot.ts`).
+
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
   never a still picture swapped for them a moment later. They were loaded
