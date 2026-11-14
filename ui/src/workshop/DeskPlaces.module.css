@@ -187,7 +187,7 @@ h2.heading {
 
 .grip {
   cursor: grab;
-  touch-action: pan-y;
+  touch-action: none;
   background-image: radial-gradient(circle, var(--t3) 1.5px, transparent 1.6px); /* not text: the grip's dots */
   background-size: 6px 6px;
   background-position: 6px 7px;

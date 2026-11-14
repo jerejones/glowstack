@@ -1,0 +1,349 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Schedule's panel (slice W7; d-schedule): one timed look, as the
+// sentence with a start ("Put Hearth glow on Everything at sunset until
+// 11:00 pm"), its days, its brightness and its switch; what it is doing;
+// and Remove. A change shows Save and Discard at the foot with when it
+// first runs and the dates it will not run; nothing on the house changes,
+// and what a run put on stays until the end it started with. The switch
+// and Remove act at once and are each one step for Undo; neither takes off
+// what is on. "Add a timed look" opens a new one with "Choose a look".
+// With no location it offers to set where the house is.
+//
+// Every command here changes the schedule (schedule.json) and names the
+// timed look open here, its subject (decision 31), and the version shown
+// (decision 19). Nothing here puts light on the house when it is pressed.
+
+import { useEffect, useState, type ReactNode } from 'react';
+import { act } from '../api/client.ts';
+import { apiURL, pageAPIBase } from '../api/base.ts';
+import type { Outcome } from '../api/commands.ts';
+import type { HouseLook, LibraryLook, ScheduleCheckReply, ScheduleNight, ScheduleTopic, Site, TimedLook } from '../api/types.gen.ts';
+import { Link } from '../app/Link.tsx';
+import { useLights } from '../app/LightsGate.tsx';
+import { Button, ButtonRow } from '../kit/Button.tsx';
+import { Chip, ChipRow } from '../kit/Chip.tsx';
+import { Icon } from '../kit/Icon.tsx';
+import { Slider } from '../kit/Slider.tsx';
+import { Subject, useSubjectOf } from '../kit/subject.ts';
+import { Switch } from '../kit/Switch.tsx';
+import { TextField } from '../kit/TextField.tsx';
+import { useSetting } from '../kit/useSetting.ts';
+import {
+  AUTOMATION, daysOf, draftOf, formOf, formProblem, lengthWords, marksOf, newForm, nightNote, offsetWords, saveOf, SCHEDULE, skipWords, statusOf,
+  timeOf, whenOf, zoneOf, type Form,
+} from './schedule.ts';
+import { failed } from './useMoveSender.ts';
+import styles from './DeskSchedule.module.css';
+import text from '../styles/type.module.css';
+import { cx } from '../styles/cx.ts';
+
+export type Panel = { kind: 'timed'; id: string } | { kind: 'new' } | { kind: 'locate' };
+
+interface PanelProps {
+  panel: Panel | null;
+  setPanel: (p: Panel | null) => void;
+  topic: ScheduleTopic;
+  site: Site;
+  library: readonly LibraryLook[];
+  night: ScheduleNight | null;
+  now: number;
+  house: readonly HouseLook[];
+}
+
+/** The days as the chips show them, Sunday first (d-schedule): a letter, with the day's name spoken. */
+const DAY_CHIPS: readonly (readonly [string, string, string])[] = [
+  ['sun', 'S', 'Sunday'], ['mon', 'M', 'Monday'], ['tue', 'T', 'Tuesday'], ['wed', 'W', 'Wednesday'], ['thu', 'T', 'Thursday'], ['fri', 'F', 'Friday'], ['sat', 'S', 'Saturday'],
+];
+const OFFSETS = Array.from({ length: 49 }, (_, i) => -120 + i * 5);
+const LENGTHS = [3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
+
+/** A place, a group, a zone or Everything, for the sentence's place. */
+function placeOptions(site: Site): { label: string; options: { id: string; name: string }[] }[] {
+  const places = site.places ?? [];
+  const zones = new Set((site.zones ?? []).map((z) => z.place));
+  const groups = site.groups ?? [];
+  const groupIds = new Set(groups.map((g) => g.id));
+  return [
+    { label: 'The house', options: places.filter((p) => p.everything).map((p) => ({ id: p.id, name: p.name })) },
+    { label: 'Groups', options: groups.map((g) => ({ id: g.id, name: g.name })) },
+    { label: 'Zones', options: places.filter((p) => zones.has(p.id)).map((p) => ({ id: p.id, name: p.name })) },
+    { label: 'Places', options: places.filter((p) => !p.everything && !zones.has(p.id) && !groupIds.has(p.id)).map((p) => ({ id: p.id, name: p.name })) },
+  ].filter((g) => g.options.length > 0);
+}
+
+/** A native select in the sentence: its words, its choices. It changes this panel's form only. */
+function Pick({ label, value, onChange, disabled, children }: { label: string; value: string; onChange: (v: string) => void; disabled: boolean; children: ReactNode }) {
+  return (
+    <label className={styles.pick}>
+      <span className={styles.pickLabel}>{label}</span>
+      <select className={cx(text.m, styles.select)} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        {children}
+      </select>
+      <Icon name="down" size={18} className={styles.pickArrow} />
+    </label>
+  );
+}
+
+/** The check Save is told first (POST schedule/check): problems, when it first runs, the dates it does not. */
+function useCheck(timed: string | null, form: Form): ScheduleCheckReply | null {
+  const [got, setGot] = useState<{ key: string; reply: ScheduleCheckReply } | null>(null);
+  const draft = draftOf(form);
+  const key = JSON.stringify([timed, draft]);
+  useEffect(() => {
+    if (!form.look) return;
+    let live = true;
+    fetch(apiURL(pageAPIBase(document), 'schedule/check'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(timed ? { timed } : {}), draft }) })
+      .then(async (res) => (res.ok ? ((await res.json()) as ScheduleCheckReply) : null))
+      .catch(() => null)
+      .then((reply) => live && reply && setGot({ key, reply }));
+    return () => {
+      live = false;
+    };
+    // key names the draft exactly.
+  }, [key]);
+  return got?.key === key ? got.reply : null;
+}
+
+/** The timed look open in the panel (its subject), or a new one (':new'). */
+function TimedEditor({ t, topic, site, library, night, now, house, setPanel }: { t: TimedLook | null } & Omit<PanelProps, 'panel'>) {
+  const { id } = useSubjectOf(['timed'], 'TimedEditor');
+  const lights = useLights();
+  const off = lights.live ? null : lights.reason;
+  const z = zoneOf(topic.time_zone);
+  const everything = site.places?.find((p) => p.everything)?.id ?? 'everything';
+  const [form, setForm] = useState<Form>(() => (t ? formOf(t) : newForm(everything)));
+  const [busy, setBusy] = useState<'save' | 'switch' | 'remove' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const check = useCheck(t ? id : null, form);
+  const base = t ? JSON.stringify(draftOf(formOf(t))) : null;
+  const dirty = !t || JSON.stringify(draftOf(form)) !== base;
+  const own = useSetting<number>(Math.round((form.brightness ?? 1) * 100), {
+    send: (v, phase) => {
+      if (typeof phase === 'boolean') setForm((f) => ({ ...f, brightness: v / 100 }));
+    },
+  });
+  const set = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
+  const answered = (what: 'save' | 'switch' | 'remove', p: Promise<Outcome>, done?: (o: Outcome) => void) => {
+    setBusy(what);
+    setError(null);
+    void p.then((out) => {
+      setBusy(null);
+      const words = failed(out);
+      if (words) setError(words);
+      else done?.(out);
+    });
+  };
+  const problem = formProblem(form) ?? check?.problems?.[0] ?? null;
+  const save = () => {
+    if (problem) return;
+    answered('save', act('schedule.save', saveOf(form, t ? { id, rev: t.rev } : null)).outcome, (out) => {
+      if (out.kind === 'done' && !t && out.reply.ids?.[0]) setPanel({ kind: 'timed', id: out.reply.ids[0] });
+    });
+  };
+  const run = t ? night?.runs?.find((r) => r.timed === t.id) : undefined;
+  const status = t && night ? statusOf(t, run, house, night, now, z) : null;
+  const onNow = run?.status === 'on' && run.start && run.end;
+  const sameMinute = run?.start && night ? marksOf(night.automation ?? [], z).find((m) => Math.abs(m.at - Date.parse(run.start!)) < 60_000) : undefined;
+  const sunset = form.startKind === 'sunset';
+  const noLocation = sunset && !topic.location;
+  return (
+    <form className={styles.editor} aria-label={t ? `${t.look_name} on ${t.place_name}` : 'A new timed look'} onSubmit={(e) => { e.preventDefault(); save(); }} data-timed-editor={id}>
+      <h2 className={cx(text.cap, styles.panelHead)}>{t ? 'Timed look' : 'A new timed look'}</h2>
+      <div className={cx(text.m, styles.sentence)}>
+        <span>Put</span>
+        <Pick label="Look" value={form.look} onChange={(look) => set({ look })} disabled={!!off}>
+          {!form.look && <option value="">Choose a look</option>}
+          {library.map((l) => (
+            <option key={l.id} value={l.id}>{l.name}</option>
+          ))}
+        </Pick>
+        <span>on</span>
+        <Pick label="Place" value={form.place} onChange={(place) => set({ place })} disabled={!!off}>
+          {placeOptions(site).map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.options.map((o) => (
+                <option key={o.id} value={o.id}>{o.name}</option>
+              ))}
+            </optgroup>
+          ))}
+        </Pick>
+        <span>at</span>
+        <Pick label="Starts" value={sunset ? `sunset:${form.offset}` : 'at'} onChange={(v) => (v === 'at' ? set({ startKind: 'at' }) : set({ startKind: 'sunset', offset: Number(v.slice(7)) }))} disabled={!!off}>
+          <option value="at">a time of day</option>
+          {OFFSETS.map((o) => (
+            <option key={o} value={`sunset:${o}`}>{offsetWords(o, false)}</option>
+          ))}
+        </Pick>
+        {!sunset && <TextField label="Start time" type="time" value={form.startAt} onChange={(startAt) => set({ startAt })} disabled={off} />}
+        <Pick label="Ends" value={form.endKind === 'at' ? 'at' : `for:${form.length}`} onChange={(v) => (v === 'at' ? set({ endKind: 'at' }) : set({ endKind: 'for', length: Number(v.slice(4)) }))} disabled={!!off}>
+          <option value="at">until a time of day</option>
+          {[...new Set([...LENGTHS, form.length])].sort((a, b) => a - b).map((m) => (
+            <option key={m} value={`for:${m}`}>for {lengthWords(m)}</option>
+          ))}
+        </Pick>
+        {form.endKind === 'at' && <TextField label="Until" type="time" value={form.endAt} onChange={(endAt) => set({ endAt })} disabled={off} />}
+      </div>
+      {noLocation && <p className={cx(text.m, styles.warnLine)}>Waiting: no location. {SCHEDULE.noLocation}.</p>}
+      <div className={styles.daysField}>
+        <div className={styles.daysHead}>
+          <span className={cx(text.m, styles.fieldName)}>Days</span>
+          <span className={cx(text.m, styles.fieldValue)}>{daysOf(form.days)}</span>
+        </div>
+        <ChipRow label="Days" reason={off}>
+          {DAY_CHIPS.map(([d, letter, name]) => (
+            <Chip key={d} label={name} chosen={form.days.includes(d)} disabled={off} reasonElsewhere onChange={(on) => set({ days: on ? [...form.days, d] : form.days.filter((x) => x !== d) })}>
+              {letter}
+            </Chip>
+          ))}
+        </ChipRow>
+        {nightNote(draftOf(form)) && <p className={cx(text.m, styles.note)}>{nightNote(draftOf(form))}</p>}
+      </div>
+      <div className={styles.brightness}>
+        <Slider label="Brightness" valueText={form.brightness === null ? 'Its own' : `${Math.round(form.brightness * 100)}%`} value={own.value} setting={own} disabled={off} />
+        {form.brightness !== null && (
+          <Button tone="quiet" size="sm" onPress={() => set({ brightness: null })}>
+            Use the look’s own
+          </Button>
+        )}
+      </div>
+      {t && (
+        <div className={styles.switchField}>
+          <Switch label="Switched on" on={t.on} busy={busy === 'switch'} disabled={off} onChange={(on) => answered('switch', act('schedule.switch', { timed: id, on, expect: t.rev }).outcome)} />
+          <p className={cx(text.m, styles.note)}>{SCHEDULE.switchSays}</p>
+        </div>
+      )}
+      {t && status && (
+        <dl className={cx(text.m, styles.facts)} data-panel-status>
+          <dt>{status.words === 'On now' || status.warn ? 'On now' : 'What it is doing'}</dt>
+          <dd>{onNow ? `Since ${timeOf(Date.parse(run!.start!), z)}, until ${timeOf(Date.parse(run!.end!), z)}` : status.words}</dd>
+          {status.detail && (
+            <dd className={cx(status.warn && styles.warn, styles.detail)}>
+              {status.warn && <Icon name="alert" size={18} />}
+              <span>{status.detail}</span>
+              {status.warn && run?.status === 'on' && run.look && (
+                <Link to={`why/look/${run.look}`} className={cx(text.m, styles.why)}>
+                  Why?
+                </Link>
+              )}
+            </dd>
+          )}
+          {sameMinute && (
+            <dd className={styles.detail}>
+              In the same minute {AUTOMATION}: {sameMinute.words.split(' · ').slice(1).join(', ')}. The house lists whichever went on last on top.
+            </dd>
+          )}
+          {t.next?.start && run?.status !== 'upcoming' && (
+            <>
+              <dt>Next</dt>
+              <dd>{whenOf(Date.parse(t.next.start), now, z)}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      <div className={styles.panelFoot}>
+        {dirty && (
+          <>
+            <ButtonRow>
+              <Button tone="gray" size="sm" submit busy={busy === 'save'} disabled={problem ?? off} error={busy ? null : error}>
+                Save
+              </Button>
+              {t && (
+                <Button tone="quiet" size="sm" onPress={() => setForm(formOf(t))}>
+                  Discard
+                </Button>
+              )}
+            </ButtonRow>
+            {!problem && check?.first?.start && <p className={cx(text.m, styles.note)} data-first-runs>First runs {whenOf(Date.parse(check.first.start), now, z)}</p>}
+            {!problem && skipWords(check?.skips ?? []) && <p className={cx(text.m, styles.note)}>{skipWords(check?.skips ?? [])}</p>}
+            {t && onNow && <p className={cx(text.m, styles.note)}>{SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}</p>}
+          </>
+        )}
+        {t && (
+          <Button tone="quiet" size="sm" busy={busy === 'remove'} disabled={off} onPress={() => answered('remove', act('schedule.remove', { timed: id, expect: t.rev }).outcome, () => setPanel(null))}>
+            Remove
+          </Button>
+        )}
+        {!dirty && t && (
+          <p className={cx(text.m, styles.note)}>
+            {SCHEDULE.changeFoot}
+            {onNow ? ` ${SCHEDULE.stays(timeOf(Date.parse(run!.end!), z))}` : ''}
+          </p>
+        )}
+        {!dirty && error && (
+          <p className={cx(text.m, styles.error)} role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** Where the house is (schedule.locate): degrees north and east, and its time zone; kept in the data folder. */
+function Locate({ topic, setPanel }: Pick<PanelProps, 'topic' | 'setPanel'>) {
+  const lights = useLights();
+  const off = lights.live ? null : lights.reason;
+  const [lat, setLat] = useState(topic.location ? String(topic.location.latitude) : '');
+  const [lon, setLon] = useState(topic.location ? String(topic.location.longitude) : '');
+  const [zone, setZone] = useState(topic.location?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const la = Number(lat);
+  const lo = Number(lon);
+  const problem = lat.trim() === '' || !Number.isFinite(la) || la < -90 || la > 90 ? 'Type degrees north, from -90 to 90' : lon.trim() === '' || !Number.isFinite(lo) || lo < -180 || lo > 180 ? 'Type degrees east, from -180 to 180' : null;
+  const save = () => {
+    if (problem) return;
+    setBusy(true);
+    setError(null);
+    void act('schedule.locate', { location: { latitude: la, longitude: lo, time_zone: zone.trim() } }).outcome.then((out: Outcome) => {
+      setBusy(false);
+      const words = failed(out);
+      if (words) setError(words);
+      else setPanel(null);
+    });
+  };
+  return (
+    <form className={styles.editor} aria-label="Where the house is" onSubmit={(e) => { e.preventDefault(); save(); }} data-locate>
+      <h2 className={cx(text.cap, styles.panelHead)}>Where the house is</h2>
+      <p className={cx(text.m, styles.note)}>Sunset is worked out from it. It is kept in Glowstack’s data folder and used only here.</p>
+      <TextField label="Degrees north" showLabel numeric decimal value={lat} onChange={setLat} disabled={off} />
+      <TextField label="Degrees east" showLabel numeric decimal value={lon} onChange={setLon} disabled={off} />
+      <TextField label="Time zone" showLabel value={zone} onChange={setZone} disabled={off} />
+      <ButtonRow>
+        <Button tone="gray" size="sm" submit busy={busy} disabled={problem ?? off} error={error}>
+          Save
+        </Button>
+        <Button tone="quiet" size="sm" onPress={() => setPanel(null)}>
+          Cancel
+        </Button>
+      </ButtonRow>
+    </form>
+  );
+}
+
+export function TimedPanel(props: PanelProps) {
+  const { panel, topic } = props;
+  const t = panel?.kind === 'timed' ? (topic.timed ?? []).find((x) => x.id === panel.id) ?? null : null;
+  return (
+    <aside className={styles.panel} aria-label="The timed look">
+      {panel?.kind === 'locate' ? (
+        <Locate topic={topic} setPanel={props.setPanel} />
+      ) : panel?.kind === 'new' ? (
+        <Subject kind="timed" id=":new">
+          <TimedEditor t={null} {...props} />
+        </Subject>
+      ) : t ? (
+        <Subject kind="timed" id={t.id}>
+          <TimedEditor t={t} {...props} />
+        </Subject>
+      ) : (
+        <p className={cx(text.m, styles.panelIdle)}>
+          {panel?.kind === 'timed' ? 'That timed look is gone: someone removed it.' : `Choose a timed look on the day or in the list, or ${SCHEDULE.add.toLowerCase()}.`}
+        </p>
+      )}
+    </aside>
+  );
+}

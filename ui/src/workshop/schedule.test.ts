@@ -1,0 +1,205 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { AutomationChange, HouseLook, Site, TimedLook, TimedRun } from '../api/types.gen.ts';
+import {
+  addDays, axisOf, barsOf, daysOf, draftOf, formOf, formProblem, headOf, lengthWords, marksOf, nameSpot, newForm, nightNote,
+  nowFlagLeft, rowFor, saveOf, skipWords, statusOf, timesOf, wall, whenOf,
+} from './schedule.ts';
+
+// A made-up site's clock: the large fictional site's zone (52° N, 5° E).
+const Z = 'Europe/Amsterdam';
+const at = (s: string) => Date.parse(s);
+
+test('words about time are the house clock’s, and about the clock, not the page', () => {
+  const now = at('2026-11-10T22:24:00+01:00');
+  assert.equal(whenOf(at('2026-11-10T23:00:00+01:00'), now, Z), '11:00 pm');
+  // After midnight the page is still the night before, but a start that day is a bare time when it is today.
+  assert.equal(whenOf(at('2026-11-11T17:32:00+01:00'), at('2026-11-11T00:30:00+01:00'), Z), '5:32 pm');
+  assert.equal(whenOf(at('2026-11-11T17:32:00+01:00'), now, Z), 'Wed at 5:32 pm');
+  assert.equal(whenOf(at('2026-11-24T17:32:00+01:00'), now, Z), 'Tue, Nov 24 at 5:32 pm');
+  assert.equal(whenOf(at('2026-11-11T00:00:00+01:00'), now, Z), 'Wed at midnight');
+  assert.equal(headOf('2026-11-10'), 'Tue, Nov 10, noon to Wed, noon');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(wall(at('2026-11-10T12:00:00Z'), 'UTC').hour, 12);
+});
+
+test('the axis: every two hours by the clock, placed by elapsed time; 23 or 25 hours on a clock change', () => {
+  const plain = axisOf(at('2026-11-10T12:00:00+01:00'), at('2026-11-11T12:00:00+01:00'), Z);
+  assert.deepEqual(plain.map((t) => t.label), ['Noon', '2 pm', '4 pm', '6 pm', '8 pm', '10 pm', '12 am', '2 am', '4 am', '6 am', '8 am', '10 am']);
+  assert.equal(plain[1]!.at, 2 / 24);
+  // The night the clocks go forward (Mar 28 to 29, 2026): 23 hours, 2 am is absent.
+  const spring = axisOf(at('2026-03-28T12:00:00+01:00'), at('2026-03-29T12:00:00+02:00'), Z);
+  assert.deepEqual(spring.map((t) => t.label), ['Noon', '2 pm', '4 pm', '6 pm', '8 pm', '10 pm', '12 am', '4 am', '6 am', '8 am', '10 am']);
+  assert.equal(spring[1]!.at, 2 / 23);
+  // The night they go back (Oct 24 to 25, 2026): 25 hours, 2 am is there twice.
+  const autumn = axisOf(at('2026-10-24T12:00:00+02:00'), at('2026-10-25T12:00:00+01:00'), Z);
+  assert.equal(autumn.filter((t) => t.label === '2 am').length, 2);
+  assert.equal(autumn[1]!.at, 2 / 25);
+});
+
+const SITE = {
+  places: [
+    { id: 'everything', name: 'Everything', everything: true, zones: ['shed', 'porch'] },
+    { id: 'shed', name: 'Shed', zone: 'shed', zones: ['shed'] },
+    { id: 'porch', name: 'Porch', zone: 'porch', zones: ['porch'] },
+    { id: 'porch-steps', name: 'Porch steps', zones: ['porch'] },
+    { id: 'under-roof', name: 'Under the roof', zones: ['shed', 'porch'] },
+  ],
+  groups: [{ id: 'group:way-in', name: 'Way in', places: ['porch-steps'] }, { id: 'group:both', name: 'Both', places: ['porch-steps', 'shed'] }],
+  zones: [{ id: 'shed', place: 'shed', columns: [] }, { id: 'porch', place: 'porch', columns: [] }],
+  strips: [],
+} as unknown as Site;
+
+test('a bar is in its zone’s row, or Everything’s when its place reaches across zones', () => {
+  assert.equal(rowFor(SITE, 'porch-steps'), 'porch');
+  assert.equal(rowFor(SITE, 'porch'), 'porch');
+  assert.equal(rowFor(SITE, 'under-roof'), 'everything');
+  assert.equal(rowFor(SITE, 'group:way-in'), 'porch');
+  assert.equal(rowFor(SITE, 'group:both'), 'everything');
+  assert.equal(rowFor(SITE, 'everything'), 'everything');
+});
+
+const run = (timed: string, start: string, end: string, status: TimedRun['status'] = 'upcoming'): TimedRun => ({ timed, date: '2026-11-10', start, end, status });
+
+test('bars: cut to the page, never narrower than their least, overlapping ones a lane each; no bar for a run that does not run', () => {
+  const night = {
+    from: '2026-11-10T12:00:00+01:00', to: '2026-11-11T12:00:00+01:00',
+    runs: [
+      run('a', '2026-11-10T18:00:00+01:00', '2026-11-10T21:00:00+01:00', 'off'),
+      run('b', '2026-11-10T20:00:00+01:00', '2026-11-10T20:03:00+01:00'),
+      run('c', '2026-11-10T20:30:00+01:00', '2026-11-11T13:00:00+01:00'),
+      run('d', '2026-11-10T22:00:00+01:00', '2026-11-10T23:00:00+01:00', 'switched_off'),
+      run('e', '2026-11-10T17:00:00+01:00', '2026-11-10T18:00:00+01:00', 'missed'),
+      { timed: 'f', date: '2026-11-10', start: null, end: null, status: 'waiting' } as TimedRun,
+      run('g', '2026-11-10T19:00:00+01:00', '2026-11-10T19:30:00+01:00', 'does_not_run'),
+    ],
+  };
+  const timed = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id, place: 'porch-steps' }));
+  const bars = barsOf(SITE, night, timed, 0.02);
+  assert.deepEqual(bars.map((b) => [b.timed, b.kind, b.lane, b.cutEnd]), [
+    ['e', 'missed', 0, false],
+    ['a', 'lit', 0, false], // e ends as a starts: one lane
+    ['b', 'lit', 1, false],
+    ['c', 'lit', 1, true], // b is 3 min, drawn at its least width, and c begins after it
+    ['d', 'off', 0, false],
+  ]);
+  assert.equal(bars.find((b) => b.timed === 'c')!.to, 1);
+});
+
+test('a bar’s name: inside when it fits, after it when that is free, else on pointing only; its place only where that fits too', () => {
+  const page = 1000;
+  const a = { from: 0.1, to: 0.3, row: 'r', lane: 0 };
+  const short = { from: 0.5, to: 0.502, row: 'r', lane: 0 };
+  const next = { from: 0.53, to: 0.6, row: 'r', lane: 0 };
+  assert.deepEqual(nameSpot(a, [a, short, next], 100, page), { spot: 'inside', full: true });
+  assert.deepEqual(nameSpot(a, [a, short, next], 100, page, 300), { spot: 'inside', full: false });
+  assert.deepEqual(nameSpot(short, [a, short, next], 80, page), { spot: 'none', full: false }); // 24 px, then 6 px to the next
+  assert.deepEqual(nameSpot(short, [a, short], 80, page), { spot: 'after', full: true });
+});
+
+test('the Now flag goes left of its line where it would touch Sunset’s, or run off the page', () => {
+  assert.equal(nowFlagLeft(0.2, 0.5, 1000, 110, 140), false);
+  assert.equal(nowFlagLeft(0.45, 0.5, 1000, 110, 140), true);
+  assert.equal(nowFlagLeft(0.55, 0.5, 1000, 110, 140), true);
+  assert.equal(nowFlagLeft(0.7, 0.5, 1000, 110, 140), false);
+  assert.equal(nowFlagLeft(0.95, null, 1000, 110, 140), true);
+});
+
+const timedLook = (more: Partial<TimedLook> = {}): TimedLook =>
+  ({ id: 't1', rev: 'r1', look: 'hearth-glow', place: 'porch', start: { at: '21:30' }, end: { at: '23:00' }, days: ['mon'], brightness: null, on: true,
+    armed: '2026-01-01T00:00:00Z', look_name: 'Hearth glow', place_name: 'Porch', text: '', next: null, ...more }) as TimedLook;
+const NIGHT = { from: '2026-11-10T12:00:00+01:00' };
+const NOW = at('2026-11-10T22:24:00+01:00');
+
+test('what a timed look is doing, in Tonight’s words, from its run and the house', () => {
+  const s = (t: TimedLook, r?: TimedRun, house: HouseLook[] = []) => {
+    const x = statusOf(t, r, house, NIGHT, NOW, Z);
+    return [x.words, x.warn, x.detail];
+  };
+  const on = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'on');
+  on.look = 'L1';
+  const look = (more: Partial<HouseLook>) => ({ id: 'L1', showing: 'all', hidden_by: null, not_showing: null, ...more }) as HouseLook;
+  assert.deepEqual(s(timedLook(), on, [look({})]), ['On now', false, null]);
+  assert.deepEqual(s(timedLook(), on, [look({ showing: 'hidden', hidden_by: [{ id: 'L2', name: 'Standard night' }] as never })]), ['On, hidden', true, 'Hidden under Standard night']);
+  assert.deepEqual(s(timedLook(), on, [look({ not_showing: { step: 'dimmers', cause: 'x', text: 'the dimmers are at 0%' } })]), ['On, not showing', true, 'Not showing: the dimmers are at 0%']);
+  const ran = run('t1', '2026-11-10T19:00:00+01:00', '2026-11-10T22:00:00+01:00', 'off');
+  ran.off = { at: '2026-11-10T22:00:00+01:00', by: { kind: 'schedule', label: 'Schedule' }, what: 'expire', text: '' };
+  assert.deepEqual(s(timedLook(), ran), ['Ran 7:00 pm to 10:00 pm', false, null]);
+  ran.off = { at: '2026-11-10T20:12:00+01:00', by: { kind: 'screen', label: 'Kitchen tablet' }, what: 'take_off', text: '' };
+  assert.deepEqual(s(timedLook(), ran), ['Taken off at 8:12 pm', false, 'By Kitchen tablet']);
+  assert.deepEqual(s(timedLook(), run('t1', '2026-11-10T23:30:00+01:00', '2026-11-11T01:00:00+01:00')), ['Starts at 11:30 pm', false, null]);
+  const missed = run('t1', '2026-11-10T17:33:00+01:00', '2026-11-10T23:00:00+01:00', 'missed');
+  missed.why = 'Glowstack was not running at 5:33 pm';
+  assert.deepEqual(s(timedLook(), missed), ['Missed', true, 'Missed: Glowstack was not running at 5:33 pm']);
+  assert.deepEqual(s(timedLook({ on: false })), ['Switched off', false, 'Off keeps it here and stops it starting.']);
+  const next = { ...run('t1', '2026-11-13T21:30:00+01:00', '2026-11-13T23:00:00+01:00') };
+  assert.deepEqual(s(timedLook({ next })), ['Next: Fri at 9:30 pm', false, null]);
+  // Added after this page's start: it was not missed, and says when it first runs.
+  assert.deepEqual(s(timedLook({ next, armed: '2026-11-10T22:20:00+01:00' })), ['First runs Fri at 9:30 pm', false, null]);
+  assert.deepEqual(s(timedLook({ start: { sunset: 0 }, problem: 'Set where the house is, to use sunset' })), ['Waiting: no location', true, 'Set where the house is, to use sunset']);
+});
+
+test('a timed look’s times and days in the list, and the line beside Days', () => {
+  assert.equal(timesOf({ start: { at: '16:30' }, end: { at: '20:00' } }), '4:30 pm to 8:00 pm');
+  assert.equal(timesOf({ start: { sunset: -15 }, end: { at: '06:30' } }), '15 min before sunset to 6:30 am');
+  assert.equal(timesOf({ start: { sunset: 0 }, end: { at: '23:00' } }), 'Sunset to 11:00 pm');
+  assert.equal(timesOf({ start: { at: '20:00' }, end: { for: '3 min' } }), '8:00 pm, for 3 min');
+  assert.equal(timesOf({ start: { at: '21:30' }, end: { at: '00:00' } }), '9:30 pm to midnight');
+  assert.equal(timesOf({ start: { sunset: 90 }, end: { for: '1.5 h' } }), '1 h 30 min after sunset, for 1 h 30 min');
+  assert.equal(daysOf(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']), 'Every day');
+  assert.equal(daysOf(['thu', 'mon', 'tue', 'wed']), 'Mon to Thu');
+  assert.equal(daysOf(['fri', 'sat']), 'Fri, Sat');
+  assert.equal(nightNote({ start: { at: '02:00' }, days: ['wed', 'thu'] }), 'Starts at 2:00 am, so Wed is the night of Tue.');
+  assert.equal(nightNote({ start: { at: '22:00' }, days: ['wed'] }), null);
+  assert.equal(lengthWords(180), '3 h');
+});
+
+test('the home-automation row: changes less than a minute apart are one mark, its words the time and the kinds in order', () => {
+  const c = (atS: string, what: AutomationChange['what'], more: Partial<AutomationChange> = {}): AutomationChange =>
+    ({ at: atS, what, text: `Home Assistant ${what}`, looks: [], level: null, ...more }) as AutomationChange;
+  const marks = marksOf([
+    c('2026-11-10T17:33:05+01:00', 'dimmer', { zone: 'shed', level: 1 }),
+    c('2026-11-10T17:33:01+01:00', 'put_on', { looks: ['Standard night'] }),
+    c('2026-11-10T17:33:40+01:00', 'dimmer', { zone: 'porch', level: 1 }),
+    c('2026-11-10T17:34:30+01:00', 'change', { looks: ['Standard night'] }), // 50 s after the one before: the same mark
+    c('2026-11-10T22:00:00+01:00', 'dimmer', { zone: 'shed', level: 0.4 }),
+    c('2026-11-10T22:00:10+01:00', 'dimmer', { zone: 'shed', level: 0 }),
+    c('2026-11-10T23:10:00+01:00', 'take_off', { looks: ['Standard night'] }),
+  ], Z);
+  assert.deepEqual(marks.map((m) => m.words), [
+    '5:33 pm · put on Standard night · changed Standard night · dimmers to 100%',
+    '10:00 pm · a dimmer to 0%', // the level it ended at
+    '11:10 pm · took off Standard night',
+  ]);
+  assert.equal(marks[0]!.detail, 'Home Assistant put_on; Home Assistant dimmer; Home Assistant dimmer; Home Assistant change');
+  assert.deepEqual(marksOf([], Z), []);
+});
+
+test('Save sends the timed look the form says; the page’s new one is the server test’s (testdata/schedule-page-save.json)', () => {
+  const f = { ...newForm('porch'), look: 'aurora-drift', startKind: 'at' as const, startAt: '18:00', endKind: 'for' as const, length: 60 };
+  const want = JSON.parse(readFileSync(new URL('../../../internal/uiapi/testdata/schedule-page-save.json', import.meta.url).pathname, 'utf8'));
+  assert.deepEqual(saveOf(f, null), want);
+  // A change names the version it was made to.
+  assert.deepEqual(saveOf(f, { id: 't3', rev: 'r9' }), { timed: 't3', expect: 'r9', draft: want.draft });
+  // A form read back from what it saved is the same form.
+  assert.deepEqual(draftOf(formOf(draftOf(f))), draftOf(f));
+  assert.deepEqual(draftOf({ ...f, startKind: 'sunset', offset: -30, endKind: 'at', endAt: '06:30', days: ['sat', 'fri'] }),
+    { look: 'aurora-drift', place: 'porch', start: { sunset: -30 }, end: { at: '06:30' }, days: ['fri', 'sat'], brightness: null });
+  assert.equal(draftOf({ ...f, length: 90 }).end.for, '90 min');
+});
+
+test('Save is disabled with the reason until the timed look can be saved', () => {
+  const f = newForm('porch');
+  assert.equal(formProblem(f), 'Choose a look');
+  assert.equal(formProblem({ ...f, look: 'x', days: [] }), 'Choose a day or more');
+  assert.equal(formProblem({ ...f, look: 'x', endKind: 'for', length: 24 * 60 }), 'A length is under 24 hours');
+  assert.equal(formProblem({ ...f, look: 'x', startKind: 'at', startAt: '22:00', endAt: '22:00' }), 'It needs to end at a different time');
+  assert.equal(formProblem({ ...f, look: 'x' }), null);
+  assert.equal(skipWords([{ from: '2027-04-27', to: '2027-08-24', why: 'sunset is not before 8:00 pm' }]), 'From Apr 27 to Aug 24 sunset is not before 8:00 pm, so it does not run then.');
+  assert.equal(skipWords([]), null);
+});

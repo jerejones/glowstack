@@ -423,6 +423,8 @@ export const BUILT_URLS: Record<string, string> = {
   'src/api/site.ts': 'fetches apiURL(base(), …) only',
   'src/api/thumbs.ts': "fetches a thumbnail's URL that apiURL made",
   'src/studio/Handles.tsx': "fetches apiURL(pageAPIBase(document), 'travels/path?def=…') only: a roofline's path for the handles to draw",
+  'src/workshop/DeskSchedule.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/night?date=…') only: another day's page",
+  'src/workshop/TimedPanel.tsx': "fetches apiURL(pageAPIBase(document), 'schedule/check') only: what Save is told before it saves",
   'src/api/socket.ts': "the socket's URL is apiURL(base, 'ws'), its scheme changed to ws or wss; fetch and the socket are handed in for tests",
   'src/api/commands.ts': 'fetch is handed in for tests; the URL is apiURL',
   'src/app/router.ts': "the mount is new URL('./', the page's base URI); the router reads location.href and writes the base's href from the mount",

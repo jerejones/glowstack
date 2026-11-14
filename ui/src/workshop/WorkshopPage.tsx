@@ -24,12 +24,14 @@ import { cx } from '../styles/cx.ts';
 const DeskHealth = lazy(() => import('./DeskHealth.tsx'));
 const DeskView = lazy(() => import('./views/DeskView.tsx'));
 const DeskPlaces = lazy(() => import('./DeskPlaces.tsx'));
+const DeskSchedule = lazy(() => import('./DeskSchedule.tsx'));
 
 /** The pages that are built, in the Workshop's order. */
 const PAGES: readonly { name: string; to: string; icon: IconName; routes: readonly string[] }[] = [
   { name: 'Health', to: 'workshop', icon: 'pulse', routes: ['workshop', 'health'] },
   { name: 'Views', to: 'workshop/views/wiring', icon: 'view', routes: ['view'] },
   { name: 'Places', to: 'workshop/places', icon: 'places', routes: ['places'] },
+  { name: 'Schedule', to: 'workshop/schedule', icon: 'cal', routes: ['schedule'] },
 ];
 
 /** The Workshop's pages at the left, the current one marked; Health carries how many things need you. */
@@ -85,6 +87,13 @@ export default function WorkshopPage({ title, match }: { title: string; match: M
     return (
       <Suspense fallback={<Shape kind="workshop" />}>
         <DeskPlaces title={title} />
+      </Suspense>
+    );
+  }
+  if (name === 'schedule') {
+    return (
+      <Suspense fallback={<Shape kind="workshop" />}>
+        <DeskSchedule title={title} />
       </Suspense>
     );
   }

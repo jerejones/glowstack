@@ -49,6 +49,11 @@ import { ancestors, field, idText, isFunction, keyName, list, str, SyntaxKind, t
  * route; the test hook. `*` is a command named by a value.
  */
 export const COMPLETED_ACTIONS: Record<string, string> = {
+  'workshop/DeskSchedule.tsx schedule.switch flip': "a press: a timed look's switch in the list switches it on or off; it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.switch TimedEditor': "a press: the panel's Switched on switches the timed look on or off; it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.save save': "a press: the panel's Save keeps the timed look as set, naming the version shown; nothing on the house changes",
+  'workshop/TimedPanel.tsx schedule.remove TimedEditor': "a press: Remove takes the timed look out of the schedule (Undo brings it back); it takes nothing off the house",
+  'workshop/TimedPanel.tsx schedule.locate save': "a press: Where the house is's Save keeps the location, for sunset; it changes no light",
   'workshop/PlaceTree.tsx place.rename run': "a press: a row's menu's Use the config's name gives the place its config name back; it changes no light",
   'workshop/PlaceTree.tsx place.rename save': "a press: Rename's Save gives the place, group, zone or strip the name typed; it changes no light",
   'workshop/PlaceTree.tsx place.group run': "a press: a row's menu's Add to {group} adds the place to that group; it changes no light",

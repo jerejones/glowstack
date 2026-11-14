@@ -87,6 +87,9 @@ export const SUBJECTS: Record<string, string> = {
   'src/workshop/PlaceTree.tsx place row.id': "a row of the Places tree: its place, group, zone or strip's own place (its rename, move, group and delete)",
   'src/workshop/DeskPlaces.tsx group ":new"': "the group editor for a new group (place.group with no group)",
   'src/workshop/DeskPlaces.tsx group row.id': "the group editor in a group's row: the group it changes",
+  'src/workshop/DeskSchedule.tsx timed t.id': "a row of the Schedule's list: its timed look (its switch)",
+  'src/workshop/TimedPanel.tsx timed ":new"': "the Schedule's panel for a new timed look (schedule.save with no timed look)",
+  'src/workshop/TimedPanel.tsx timed t.id': "the Schedule's panel: the timed look chosen (its Save, switch and Remove)",
   'src/kit/KitPage.tsx demo "kit"': "/kit's demos: every control sends to the page's own state",
   'src/kit/KitSubjects.tsx demo-part which': "/kit's demo of a boundary whose id changes (kit.test.mjs reads the remount)",
 };
@@ -154,6 +157,7 @@ const COMMAND_CALLS = new Set(['act', 'press', 'pressAct', 'changeTryOn', 'dropT
  * function: each with why (decision 31's addendum, item 1).
  */
 export const COMMANDS: Record<string, string> = {
+  'src/workshop/TimedPanel.tsx schedule.locate Locate': "where the house is: one location for the site, named by nothing; the fields typed are what it sets",
   'src/app/UndoButton.tsx undo UndoButton': 'Undo names the step this screen shows (decision 19): one per screen; the server undoes exactly it or nothing',
   'src/app/putting.ts tryon.put_on putOn': "Put on names this screen's try-on by the version shown (decision 19): one per screen; the server puts on exactly that or refuses",
   'src/app/useSeed.ts tryon.start useSeed': 'a start from the route: the look, pattern or edit the link names, once, as the screen opens; no control is pressed',

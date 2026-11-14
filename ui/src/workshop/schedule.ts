@@ -1,0 +1,518 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Schedule page (slice W7; d-schedule), as rules: words about time in
+// the house's own clock, the day's axis from noon to noon (23 or 25 hours
+// on a clock change), which row a timed look's bar is in and its lane,
+// where its name goes, what each timed look is doing in Tonight's words,
+// the home-automation system's marks from the record, and the arguments
+// Save sends. Pure, so node --test runs it (schedule.test.ts).
+//
+// Nothing here predicts light. A status says what the schedule put on and
+// whether it is on (the house topic says whether it shows); a start to
+// come says when it starts ("Starts at 9:30 pm"), never what will light.
+// The last row is what the home-automation system did, from the record of
+// what happened, never from what was planned.
+
+import type { AutomationChange, HouseLook, ScheduleNight, ScheduleSave, Site, TimedLook, TimedLookDraft, TimedRun } from '../api/types.gen.ts';
+import { joinNames } from '../app/placeLine.ts';
+
+const HOUR = 3600_000;
+const MINUTE = 60_000;
+
+/** The house's clock: an IANA zone, or undefined for this screen's own (the server's "Local"). */
+export type Zone = string | undefined;
+export const zoneOf = (name: string | null | undefined): Zone => (name && name !== 'Local' ? name : undefined);
+
+export interface Wall {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  /** 0 Sunday … 6 Saturday. */
+  weekday: number;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/** wall is what the house's clock reads at ms. */
+export function wall(ms: number, zone: Zone): Wall {
+  const key = zone ?? '';
+  let f = formats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' });
+    formats.set(key, f);
+  }
+  const ps = f.formatToParts(new Date(ms));
+  const part = (type: Intl.DateTimeFormatPartTypes) => ps.find((p) => p.type === type)?.value ?? '';
+  const parts = { year: part('year'), month: part('month'), day: part('day'), hour: part('hour'), minute: part('minute'), weekday: part('weekday') };
+  return {
+    year: Number(parts.year), month: Number(parts.month), day: Number(parts.day),
+    hour: Number(parts.hour) % 24, minute: Number(parts.minute), weekday: WEEKDAYS.indexOf(parts.weekday ?? ''),
+  };
+}
+
+/** hm writes a time of day: "5:32 pm", "midnight", "noon". */
+export function hm(hour: number, minute: number): string {
+  if (minute === 0 && hour === 0) return 'midnight';
+  if (minute === 0 && hour === 12) return 'noon';
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+/** timeOf is a moment as the house's clock reads it: "5:32 pm". */
+export function timeOf(ms: number, zone: Zone): string {
+  const w = wall(ms, zone);
+  return hm(w.hour, w.minute);
+}
+
+const sameDay = (a: Wall, b: Wall) => a.year === b.year && a.month === b.month && a.day === b.day;
+
+/**
+ * whenOf is a moment in words about the clock, not the page: a bare time on the same calendar day as now, its
+ * weekday within the week ahead or behind ("Wed at 5:32 pm"), else its date ("Tue, Nov 24 at 5:32 pm"). Never
+ * "today" or "tomorrow".
+ */
+export function whenOf(ms: number, now: number, zone: Zone): string {
+  const w = wall(ms, zone);
+  const n = wall(now, zone);
+  const t = hm(w.hour, w.minute);
+  if (sameDay(w, n)) return t;
+  if (Math.abs(ms - now) < 6 * 24 * HOUR) return `${WEEKDAYS[w.weekday]} at ${t}`;
+  return `${WEEKDAYS[w.weekday]}, ${MONTHS[w.month - 1]} ${w.day} at ${t}`;
+}
+
+/** A calendar date, "2026-11-10", moved by days. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y!, m! - 1, d! + days));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+}
+
+const dateWords = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y!, m! - 1, d!));
+  return { weekday: WEEKDAYS[t.getUTCDay()]!, month: MONTHS[m! - 1]!, day: d! };
+};
+
+/** headOf names both ends of a page: "Tue, Nov 10, noon to Wed, noon". */
+export function headOf(date: string): string {
+  const a = dateWords(date);
+  const b = dateWords(addDays(date, 1));
+  return `${a.weekday}, ${a.month} ${a.day}, noon to ${b.weekday}, noon`;
+}
+
+export interface Tick {
+  /** Where on the page, 0 to 1. */
+  at: number;
+  label: string;
+}
+
+/**
+ * axisOf is the page's hours: a mark every two hours of the clock, placed by elapsed time from noon to noon, so
+ * a page of 23 or 25 hours is drawn at the same width with the hours it has: the missing hour is absent, the
+ * repeated one is there twice.
+ */
+export function axisOf(from: number, to: number, zone: Zone): Tick[] {
+  const out: Tick[] = [];
+  const span = to - from;
+  if (span <= 0) return out;
+  for (let t = from; t < to; t += HOUR) {
+    const w = wall(t, zone);
+    if (w.minute !== 0 || w.hour % 2 !== 0) continue;
+    out.push({ at: (t - from) / span, label: w.hour === 12 ? 'Noon' : `${w.hour % 12 || 12} ${w.hour < 12 ? 'am' : 'pm'}` });
+  }
+  return out;
+}
+
+/** at is where a moment falls on the page, 0 to 1 (outside: below 0 or above 1). */
+export const placeOn = (ms: number, from: number, to: number) => (ms - from) / (to - from);
+
+/** The rows of the day: Everything, then each zone in the stack's order. */
+export interface DayRow {
+  /** The row's place: Everything's, or a zone's place. */
+  place: string;
+  name: string;
+  /** A zone's count of places, for its second line. */
+  places: number | null;
+}
+
+export function rowsOf(site: Site): DayRow[] {
+  const ev = site.places?.find((p) => p.everything);
+  return [
+    { place: ev?.id ?? 'everything', name: ev?.name ?? 'Everything', places: null },
+    ...(site.zones ?? []).map((z) => ({ place: z.place, name: site.places?.find((p) => p.id === z.place)?.name ?? z.name, places: z.columns?.length ?? 0 })),
+  ];
+}
+
+/** rowFor is the row a timed look's bar is in: its zone's, or Everything's when its place reaches across zones. */
+export function rowFor(site: Site, place: string): string {
+  const ev = site.places?.find((p) => p.everything)?.id ?? 'everything';
+  const zonesOf = (id: string): string[] => {
+    const p = site.places?.find((x) => x.id === id);
+    if (p) return p.zones ?? [];
+    const g = site.groups?.find((x) => x.id === id);
+    if (g) return [...new Set((g.places ?? []).flatMap(zonesOf))];
+    const s = site.strips?.find((x) => x.place === id);
+    return s?.zone ? [s.zone] : [];
+  };
+  const zones = zonesOf(place);
+  if (zones.length !== 1) return ev;
+  return site.zones?.find((z) => z.id === zones[0])?.place ?? ev;
+}
+
+/** A bar as the page draws it. */
+export interface Bar {
+  timed: string;
+  row: string;
+  /** Its start and end on the page, 0 to 1, cut to the page. */
+  from: number;
+  to: number;
+  /** Runs off the page's start or end. */
+  cutStart: boolean;
+  cutEnd: boolean;
+  kind: 'lit' | 'off' | 'missed';
+  lane: number;
+}
+
+/** BARRED: the statuses a run draws a bar for. A run that does not run, or waits for a location, has none. */
+const BARRED: Record<TimedRun['status'], Bar['kind'] | null> = {
+  upcoming: 'lit', on: 'lit', off: 'lit', missed: 'missed', switched_off: 'off', does_not_run: null, waiting: null, unknown: null,
+};
+
+/**
+ * barsOf lays the night's runs out: one bar per run with a start and end, in its row, never narrower than
+ * minWidth (a share of the page), and bars that would overlap in a row (as drawn) each on a lane of their own.
+ */
+export function barsOf(site: Site, night: Pick<ScheduleNight, 'from' | 'to' | 'runs'>, timed: readonly Pick<TimedLook, 'id' | 'place'>[], minWidth: number): Bar[] {
+  const from = Date.parse(night.from);
+  const to = Date.parse(night.to);
+  const bars: Bar[] = [];
+  for (const r of night.runs ?? []) {
+    const kind = BARRED[r.status];
+    const t = timed.find((x) => x.id === r.timed);
+    if (!kind || !r.start || !r.end || !t) continue;
+    const a = placeOn(Date.parse(r.start), from, to);
+    const b = placeOn(Date.parse(r.end), from, to);
+    if (b <= 0 || a >= 1) continue;
+    bars.push({ timed: r.timed, row: rowFor(site, t.place), from: Math.max(0, a), to: Math.min(1, b), cutStart: a < 0, cutEnd: b > 1, kind, lane: 0 });
+  }
+  bars.sort((x, y) => x.from - y.from || x.to - y.to);
+  const ends = new Map<string, number[]>();
+  for (const bar of bars) {
+    const lanes = ends.get(bar.row) ?? [];
+    const drawnTo = Math.max(bar.to, bar.from + minWidth);
+    let lane = lanes.findIndex((end) => end <= bar.from);
+    if (lane < 0) lane = lanes.length;
+    lanes[lane] = drawnTo;
+    ends.set(bar.row, lanes);
+    bar.lane = lane;
+  }
+  return bars;
+}
+
+/**
+ * nameSpot is where a bar's name goes: on a plate inside it when it fits, after it when that is free up to the
+ * next bar in its lane (or the page's end), else nowhere (it is shown on pointing and in the list). Its place is
+ * written beside it only where that fits too (full), else the name alone. Widths are in pixels.
+ */
+export function nameSpot(bar: Pick<Bar, 'from' | 'to' | 'row' | 'lane'>, others: readonly Pick<Bar, 'from' | 'to' | 'row' | 'lane'>[], words: number, page: number, full = words): { spot: 'inside' | 'after' | 'none'; full: boolean } {
+  const width = Math.max(24, (bar.to - bar.from) * page);
+  const end = bar.from * page + width;
+  const next = others.filter((o) => o !== bar && o.row === bar.row && o.lane === bar.lane && o.from * page >= end).reduce((m, o) => Math.min(m, o.from * page), page);
+  for (const [w, isFull] of [[full, true], [words, false]] as const) {
+    if (w + 16 <= width) return { spot: 'inside', full: isFull };
+    if (end + 8 + w <= next) return { spot: 'after', full: isFull };
+  }
+  return { spot: 'none', full: false };
+}
+
+/**
+ * flagsOf says where the Now flag goes: right of its line, or left of it where it would touch Sunset's flag or run
+ * off the page. Widths are in pixels.
+ */
+export function nowFlagLeft(now: number, sunset: number | null, page: number, nowWidth: number, sunsetWidth: number): boolean {
+  const x = now * page;
+  if (x + nowWidth > page) return true;
+  if (sunset === null) return false;
+  const s = sunset * page - 12;
+  return x < s + sunsetWidth && x + nowWidth > s;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const clockOf = (at: string) => {
+  const [h, m] = at.split(':').map(Number);
+  return hm(h ?? 0, m ?? 0);
+};
+
+/** lengthWords writes a length as the end's control says it: "3 min", "1 h", "1 h 30 min". */
+export function lengthWords(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h ? `${h} h` : '', m ? `${m} min` : ''].filter(Boolean).join(' ') || '0 min';
+}
+
+/** lengthOf reads the server's length ("3 h", "90 min", "1.5 h") in minutes, or null. */
+export function lengthOf(text: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(min|h|s)\s*$/.exec(text);
+  if (!m) return null;
+  const v = Number(m[1]);
+  return Math.round(m[2] === 'h' ? v * 60 : m[2] === 's' ? v / 60 : v);
+}
+
+/** offsetWords writes a sunset start: "Sunset", "15 min before sunset", "1 h after sunset". */
+export function offsetWords(offset: number, capital = true): string {
+  if (offset === 0) return capital ? 'Sunset' : 'sunset';
+  return `${lengthWords(Math.abs(offset))} ${offset < 0 ? 'before' : 'after'} sunset`;
+}
+
+/** timesOf is a timed look's times in the list: "4:30 pm to 8:00 pm", "15 min before sunset to 6:30 am", "8:00 pm, for 3 min". */
+export function timesOf(d: Pick<TimedLookDraft, 'start' | 'end'>): string {
+  const start = d.start.sunset !== undefined && d.start.sunset !== null ? offsetWords(d.start.sunset) : clockOf(d.start.at ?? '00:00');
+  if (d.end.for) return `${start}, for ${lengthWords(lengthOf(d.end.for) ?? 0)}`;
+  return `${start} to ${clockOf(d.end.at ?? '00:00')}`;
+}
+
+const ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const SHORT: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+
+/** daysOf writes its days: "Every day", "Mon to Thu", "Fri, Sat". */
+export function daysOf(days: readonly string[] | null | undefined): string {
+  const set = ORDER.filter((d) => days?.includes(d));
+  if (set.length === 7) return 'Every day';
+  if (set.length === 0) return 'No days';
+  const idx = set.map((d) => ORDER.indexOf(d));
+  const run = idx.every((v, i) => i === 0 || v === idx[i - 1]! + 1);
+  if (run && set.length >= 3) return `${SHORT[set[0]!]} to ${SHORT[set[set.length - 1]!]}`;
+  return set.map((d) => SHORT[d]).join(', ');
+}
+
+/**
+ * nightNote is the line beside Days for a start between midnight and noon: its days are the calendar days it
+ * starts on, drawn on the page of the night before ("Starts at 2:00 am, so Wed is the night of Tue.").
+ */
+export function nightNote(d: Pick<TimedLookDraft, 'start' | 'days'>): string | null {
+  const at = d.start.at;
+  if (!at || (d.start.sunset !== undefined && d.start.sunset !== null)) return null;
+  const [h] = at.split(':').map(Number);
+  if ((h ?? 12) >= 12) return null;
+  const first = ORDER.find((x) => d.days?.includes(x)) ?? 'wed';
+  const before = ORDER[(ORDER.indexOf(first) + 6) % 7]!;
+  return `Starts at ${clockOf(at)}, so ${SHORT[first]} is the night of ${SHORT[before]}.`;
+}
+
+/** What a timed look is doing on the page shown: its words in the list, and whether they need you (amber). */
+export interface Status {
+  words: string;
+  warn: boolean;
+  /** The panel's longer line: who took it off, why it was missed, what hides it. */
+  detail: string | null;
+}
+
+/**
+ * statusOf is what a timed look is doing, in Tonight's words: On now; On, hidden; On, not showing; Ran 7:00 to
+ * 10:00 pm; Taken off at 8:12 pm; Starts at 9:30 pm; Next: Fri at 9:30 pm; First runs Wed at 5:32 pm; Does not
+ * run; Switched off; Missed; Waiting: no location. From its run on the page (the record for what ran) and the
+ * house topic's look for one that is on.
+ */
+export function statusOf(t: TimedLook, run: TimedRun | undefined, house: readonly HouseLook[], night: Pick<ScheduleNight, 'from'>, now: number, zone: Zone): Status {
+  if (!t.on) return { words: 'Switched off', warn: false, detail: 'Off keeps it here and stops it starting.' };
+  if (run?.status === 'waiting' || (!run && t.problem && t.start.sunset !== undefined && !t.next)) return { words: 'Waiting: no location', warn: true, detail: t.problem ?? null };
+  if (run) {
+    switch (run.status) {
+      case 'on': {
+        const look = house.find((l) => l.id === run.look);
+        if (look?.showing === 'hidden') {
+          const by = joinNames((look.hidden_by ?? []).map((h) => h.name));
+          return { words: 'On, hidden', warn: true, detail: by ? `Hidden under ${by}` : 'Hidden under another look' };
+        }
+        if (look?.not_showing) return { words: 'On, not showing', warn: true, detail: `Not showing: ${look.not_showing.text}` };
+        return { words: 'On now', warn: false, detail: null };
+      }
+      case 'off': {
+        const range = run.start && run.end ? `${timeOf(Date.parse(run.start), zone)} to ${timeOf(Date.parse(run.end), zone)}` : '';
+        if (run.off && run.off.what !== 'expire') return { words: `Taken off at ${timeOf(Date.parse(run.off.at), zone)}`, warn: false, detail: `By ${run.off.by.label}` };
+        return { words: run.start && run.end && run.start !== run.end ? `Ran ${range}` : `Ran at ${run.start ? timeOf(Date.parse(run.start), zone) : ''}`, warn: false, detail: null };
+      }
+      case 'upcoming':
+        return { words: run.start ? `Starts at ${whenOf(Date.parse(run.start), now, zone)}` : 'Starts later', warn: false, detail: null };
+      case 'missed':
+        return { words: 'Missed', warn: true, detail: run.why ? `Missed: ${run.why}` : null };
+      case 'does_not_run':
+        return { words: 'Does not run', warn: false, detail: run.why ? `Does not run: ${run.why}` : null };
+      case 'switched_off':
+        return { words: 'Switched off', warn: false, detail: null };
+      case 'unknown':
+        return { words: 'Not known', warn: false, detail: run.why ?? null };
+    }
+  }
+  if (t.problem) return { words: 'Does not run', warn: true, detail: t.problem };
+  if (t.next?.start) {
+    const at = whenOf(Date.parse(t.next.start), now, zone);
+    return Date.parse(t.armed) > Date.parse(night.from) ? { words: `First runs ${at}`, warn: false, detail: null } : { words: `Next: ${at}`, warn: false, detail: null };
+  }
+  return { words: 'Does not run', warn: false, detail: null };
+}
+
+/** The order of the list: by when each starts on the page shown (or next), by the clock from noon. */
+export function listOrder(timed: readonly TimedLook[], night: Pick<ScheduleNight, 'runs'>, zone: Zone): TimedLook[] {
+  const startOf = (t: TimedLook) => {
+    const r = night.runs?.find((x) => x.timed === t.id && x.start);
+    const s = r?.start ?? t.next?.start;
+    if (!s) return Infinity;
+    const w = wall(Date.parse(s), zone);
+    return (w.hour * 60 + w.minute + 12 * 60) % (24 * 60);
+  };
+  return [...timed].sort((a, b) => startOf(a) - startOf(b));
+}
+
+/** The home-automation system's name, as the record says it (journal.HomeAutomation). */
+export const AUTOMATION = 'Home Assistant';
+
+/** A mark in the last row: changes less than a minute apart, as one. */
+export interface Mark {
+  at: number;
+  /** Its words: the time, then the kinds in order: "5:33 pm · put on Standard look · dimmers to 100%". */
+  words: string;
+  /** The rest, on pointing: every change it folds, as the record says each. */
+  detail: string;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/**
+ * marksOf folds the record's changes into marks: a change less than a minute after the one before it joins its
+ * mark. Its words begin with the time and join the kinds in this order: looks put on, looks changed, looks taken
+ * off, dimmers.
+ */
+export function marksOf(changes: readonly AutomationChange[], zone: Zone): Mark[] {
+  const groups: AutomationChange[][] = [];
+  let last = -Infinity;
+  for (const c of [...changes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const at = Date.parse(c.at);
+    if (at - last < MINUTE && groups.length > 0) groups[groups.length - 1]!.push(c);
+    else groups.push([c]);
+    last = at;
+  }
+  return groups.map((g) => {
+    const names = (what: string) => [...new Set(g.filter((c) => c.what === what).flatMap((c) => c.looks ?? []))];
+    const parts: string[] = [];
+    const on = names('put_on');
+    if (on.length) parts.push(`put on ${joinNames(on)}`);
+    else if (g.some((c) => c.what === 'put_on')) parts.push('put a look on');
+    const back = names('put_back');
+    if (back.length) parts.push(`put back ${joinNames(back)}`);
+    const changed = names('change');
+    if (changed.length) parts.push(`changed ${joinNames(changed)}`);
+    else if (g.some((c) => c.what === 'change')) parts.push('changed a look');
+    const off = names('take_off');
+    if (off.length) parts.push(`took off ${joinNames(off)}`);
+    if (g.some((c) => c.what === 'take_off_all')) parts.push('took everything off');
+    const dims = g.filter((c) => c.what === 'dimmer');
+    if (dims.length) {
+      // The level each dimmer ended at in this mark.
+      const end = new Map<string, number | null>();
+      for (const c of dims) end.set(c.zone ?? '', c.level ?? null);
+      const levels = [...new Set([...end.values()].filter((v): v is number => v !== null).map(pct))];
+      parts.push(levels.length === 1 ? `${end.size > 1 ? 'dimmers' : 'a dimmer'} to ${levels[0]}` : levels.length > 1 ? `dimmers to ${joinNames(levels)}` : 'dimmers changed');
+    }
+    const at = Date.parse(g[0]!.at);
+    return { at, words: [timeOf(at, zone), ...parts].join(' · '), detail: g.map((c) => c.text).join('; ') };
+  });
+}
+
+/** The form a timed look is set in: what the panel's controls hold. */
+export interface Form {
+  look: string;
+  place: string;
+  startKind: 'at' | 'sunset';
+  /** "18:30" */
+  startAt: string;
+  /** minutes from sunset, -120 to 120 in steps of 5 */
+  offset: number;
+  endKind: 'at' | 'for';
+  endAt: string;
+  /** minutes, under 24 hours */
+  length: number;
+  days: string[];
+  /** 0 to 1, or null for the look's own */
+  brightness: number | null;
+}
+
+export const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/** A new timed look's form: "Choose a look" where the look goes. */
+export function newForm(place: string): Form {
+  return { look: '', place, startKind: 'sunset', startAt: '18:00', offset: 0, endKind: 'at', endAt: '23:00', length: 60, days: [...ALL_DAYS], brightness: null };
+}
+
+/** formOf is a timed look's form. */
+export function formOf(d: TimedLookDraft): Form {
+  const sunset = d.start.sunset !== undefined && d.start.sunset !== null;
+  return {
+    look: d.look, place: d.place,
+    startKind: sunset ? 'sunset' : 'at', startAt: d.start.at ?? '18:00', offset: d.start.sunset ?? 0,
+    endKind: d.end.for ? 'for' : 'at', endAt: d.end.at ?? '23:00', length: d.end.for ? (lengthOf(d.end.for) ?? 60) : 60,
+    days: ALL_DAYS.filter((x) => d.days?.includes(x)), brightness: d.brightness ?? null,
+  };
+}
+
+/** lengthText is a length as the server reads it: whole hours as "3 h", else minutes ("90 min"). */
+export const lengthText = (minutes: number) => (minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`);
+
+/** draftOf is the timed look a form says, as schedule.save takes it. */
+export function draftOf(f: Form): TimedLookDraft {
+  return {
+    look: f.look,
+    place: f.place,
+    start: f.startKind === 'sunset' ? { sunset: f.offset } : { at: f.startAt },
+    end: f.endKind === 'for' ? { for: lengthText(f.length) } : { at: f.endAt },
+    days: ALL_DAYS.filter((x) => f.days.includes(x)),
+    brightness: f.brightness,
+  };
+}
+
+/** saveOf is what Save sends: a new timed look, or the one shown changed, naming the version shown (decision 19). */
+export function saveOf(f: Form, shown: Pick<TimedLook, 'id' | 'rev'> | null): ScheduleSave {
+  return shown ? { timed: shown.id, expect: shown.rev, draft: draftOf(f) } : { draft: draftOf(f) };
+}
+
+/** formProblem is why Save is disabled before the server is asked, or null. */
+export function formProblem(f: Form): string | null {
+  if (!f.look) return 'Choose a look';
+  if (!f.place) return 'Choose a place';
+  if (f.days.length === 0) return 'Choose a day or more';
+  if (f.endKind === 'for' && (f.length <= 0 || f.length >= 24 * 60)) return 'A length is under 24 hours';
+  if (f.endKind === 'at' && f.startKind === 'at' && f.endAt === f.startAt) return 'It needs to end at a different time';
+  return null;
+}
+
+/** skipWords is Save's line for the stretches a timed look does not run: "From Apr 27 to Aug 24 …, so it does not run then." */
+export function skipWords(skips: readonly { from: string; to: string; why: string }[]): string | null {
+  if (skips.length === 0) return null;
+  const d = (s: string) => {
+    const w = dateWords(s);
+    return `${w.month} ${w.day}`;
+  };
+  return skips.map((k) => (k.from === k.to ? `On ${d(k.from)}` : `From ${d(k.from)} to ${d(k.to)}`) + ` ${k.why}`).join('. ') + ', so it does not run then.';
+}
+
+export const SCHEDULE = {
+  says: 'Looks that go on and come off by themselves.',
+  add: 'Add a timed look',
+  empty: 'Nothing is timed yet. A timed look goes on and comes off by itself, at a time or at sunset.',
+  noLocation: 'Set where the house is, to use sunset',
+  noRecord: 'No record this far back.',
+  nothingFrom: `Nothing from ${AUTOMATION}.`,
+  changeFoot: 'A change here starts with the next start.',
+  stays: (until: string) => `What is on now stays until ${until}.`,
+  switchSays: 'Off keeps it here and stops it starting.',
+  list: (n: number) => `Every timed look · ${n} · in the order they start`,
+  today: 'Today',
+};
+
+/** pad2 for times typed into a native time field. */
+export const asClock = (h: number, m: number) => `${pad(h)}:${pad(m)}`;
