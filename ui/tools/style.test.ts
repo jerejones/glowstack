@@ -1043,3 +1043,16 @@ test("a render calls only listed reads of the kit's own objects, and a listed re
   // A map the render made itself is its own, whatever its method is named (FX2's merge: LooksPanel's on.set).
   assert.equal(render('const on = new Map(); on.claim(); return null;'), '');
 });
+
+// Decision 36 (K2e): only the kit's stepped-value code makes an adjustment identity.
+test('an adjustment is made only by the kit stepped-value code: createAdjustment, useAdjustment and noteCommand where they belong', async () => {
+  const { adjustmentProblems } = await import('./style.ts');
+  const { parseTrees } = await import('./ast.ts');
+  const read = (files: [string, string][], adjusters: Record<string, string> = { 'src/kit/Dial.tsx': 'keys' }) => adjustmentProblems(new Map(parseTrees(files).map((t) => [t.file, t])), adjusters).join('\n');
+  const dial: [string, string] = ['src/kit/Dial.tsx', 'export function Dial() { const a = useAdjustment([]); return null; }'];
+  assert.equal(read([dial]), '');
+  assert.match(read([dial, ['src/kit/Chip.tsx', 'export function Chip() { useAdjustment([]); return null; }']]), /Chip.tsx:1: useAdjustment: only the kit's stepped-value code/);
+  assert.match(read([dial, ['src/phone/Card.tsx', "import { createAdjustment } from '../kit/adjustment.ts'; const a = createAdjustment(() => 'x');"]]), /Card.tsx:1: createAdjustment/);
+  assert.match(read([dial, ['src/app/Undo.tsx', "noteCommand('x');"]]), /Undo.tsx:1: noteCommand/);
+  assert.match(read([['src/kit/Other.tsx', 'export const x = 1;']]), /ADJUSTERS lists src\/kit\/Dial.tsx, which calls no useAdjustment/);
+});

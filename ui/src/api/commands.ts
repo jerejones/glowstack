@@ -34,6 +34,7 @@
 // (sessionStorage), since the server orders a resumed session's values by
 // it and refuses an id older than its records.
 
+import { noteCommand } from '../kit/adjustment.ts';
 import type { CalAim, CalAt, CalConfirm, CalNudge, CalOut, CalPass, CalPhoto, CalRestore, CalSet, CalSide, CalStart, CommandReply, ConflictSettle, ControllerMarkOff, DimmerRaise, DimmerSet, ErrorReply, Freshness, LookChange, LookID, LooksDuplicate, LooksFavorite, LooksRename, LooksSave, LookTakeOff, PlaceAlso, PlaceGroupSet, PlaceMove, PlaceRename, PlaceUngroup, QuickLight, Rehearse, ScheduleLocate, ScheduleRemove, ScheduleSave, ScheduleSwitch, ShowActAdd, ShowActChange, ShowCueAdd, ShowCueChange, ShowCueMove, ShowDiscard, ShowPart, ShowPutOn, ShowRedo, ShowSave, ShowSet, ShowUndo, TravelDuplicate, TravelID, TravelMove, TravelRename, TravelSave, TryOnBar, TryOnChange, TryOnItem, TryOnLookSet, TryOnPutOn, Redo, Undo, TravelDiscard, TravelDraft } from './types.gen.ts';
 import { apiURL } from './base.ts';
 
@@ -378,6 +379,9 @@ export function createCommands(o: CommandsOptions): Commands {
     let sent: Sent | null = null;
     // An id sent before a restart is never sent again.
     pressedNow(id);
+    // Any command this screen sends that does not carry an open adjustment's identity ends it (decision 36): another
+    // control's, an undo, a redo. Told at the press, never of what it did.
+    noteCommand(opts.group);
     if (dead.has(id) || (boot !== null && at.boot !== boot)) {
       return {
         id,

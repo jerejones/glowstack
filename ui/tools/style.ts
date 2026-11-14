@@ -1508,6 +1508,45 @@ export function renderWriteProblems(file: string, t: Tree, methods: ReadonlySet<
   return out;
 }
 
+/**
+ * The kit's stepped-value code, which alone makes an adjustment (decision 36, item 5: a chip, a choice, a switch, a
+ * color, a palette, a travel, Raise, put on and take off never do): each file that calls useAdjustment, with why.
+ */
+export const ADJUSTERS: Record<string, string> = {
+  'src/kit/rangeInput.ts': "a slider's and a strip's keys: arrows, Page, Home and End, each a stepped value",
+  'src/kit/Dial.tsx': "a dial's keys: arrows, Page and Home, each a stepped value",
+  'src/kit/Settings.tsx': "a stepper's minus and plus, tapped or held, and its typed number",
+};
+
+/**
+ * adjustmentProblems (decision 36, K2e): only the kit's stepped-value code makes an adjustment identity. A cell is made
+ * (createAdjustment) only by useAdjustment's binding; useAdjustment is called only in ADJUSTERS; and a command's
+ * press tells the open adjustments (noteCommand) only from api/commands.ts. A listing whose file calls no
+ * useAdjustment is stale.
+ */
+export function adjustmentProblems(trees: ReadonlyMap<string, Tree>, adjusters: Record<string, string> = ADJUSTERS): string[] {
+  const out: string[] = [];
+  const used = new Set<string>();
+  for (const t of trees.values()) {
+    if (!t.file.startsWith('src/') || /\.test\.tsx?$/.test(t.file)) continue;
+    for (const n of t.all) {
+      if (n.kind !== SyntaxKind.CallExpression) continue;
+      const c = unwrap(field(n, 'expression'));
+      const name = c?.kind === SyntaxKind.Identifier ? idText(c) : null;
+      if (name === 'createAdjustment' && t.file !== 'src/kit/useAdjustment.ts')
+        out.push(`${t.file}:${t.line(n)}: createAdjustment: an adjustment's cell is made by useAdjustment alone (decision 36), on a stepped control instance`);
+      if (name === 'noteCommand' && t.file !== 'src/api/commands.ts')
+        out.push(`${t.file}:${t.line(n)}: noteCommand: a command's press tells the open adjustments, from api/commands.ts alone (decision 36)`);
+      if (name === 'useAdjustment') {
+        if (adjusters[t.file] !== undefined) used.add(t.file);
+        else out.push(`${t.file}:${t.line(n)}: useAdjustment: only the kit's stepped-value code makes an adjustment (decision 36, item 5): list the file in ADJUSTERS (tools/style.ts) with the stepped values it gives, or send without one`);
+      }
+    }
+  }
+  for (const f of Object.keys(adjusters)) if (!used.has(f)) out.push(`tools/style.ts: ADJUSTERS lists ${f}, which calls no useAdjustment: take it out`);
+  return out;
+}
+
 export function guardProblems(file: string, source: string, gated?: ReadonlySet<string>, own?: ReadonlySet<string>, tree?: Tree): string[] {
   const t = tree ?? parseTree(file, source);
   gated ??= gatedComponents(source, t);
@@ -1810,6 +1849,8 @@ function main(ui: string): number {
   // The methods of the kit's own objects, by name: a render calls only those listed in RENDER_READS (K2e).
   const methods = new Set([...trees.values()].flatMap((t) => factoryMethods(t).map((m) => m.name)));
   problems.push(...renderReadProblems(trees));
+  // Only the kit's stepped-value code makes an adjustment identity (decision 36).
+  problems.push(...adjustmentProblems(trees));
   for (const [f, text] of texts) {
     if (!f.endsWith('.css')) {
       problems.push(...tsProblems(f, text, trees.get(f)), ...guardProblems(f, text, gated, own, trees.get(f)), ...renderWriteProblems(f, trees.get(f) ?? parseTree(f, text), methods));

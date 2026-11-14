@@ -11,9 +11,11 @@
 //     waiting, an end let go of always sent, an abandoned gesture's steps
 //     and the screen's on leaving retired. Nothing here queues.
 //   - The undo group: a gesture's changes share one group, so one drag is
-//     one step for Undo; a key's step (an end with no step before it) is
-//     a group of its own. The group is read when a value is pressed, which
-//     the sender does while the gesture lasts.
+//     one step for Undo. A stepped value (a key's step, a tap on a plus)
+//     carries its control's adjustment (decision 36, kit/adjustment.ts: one
+//     visit to a stepped control), so a visit's keys are one step; a
+//     completed change with none is a group of its own. A value keeps the
+//     group it had when it entered the queue, whenever the sender fires it.
 //   - The acknowledgement: after the release the control keeps showing
 //     the released value until the house holds it (the store reaches the
 //     version the last done reply named, with nothing left to send), so
@@ -33,7 +35,8 @@
 import type { Outcome, Pressed } from './commands.ts';
 import type { PacedOptions } from './paced.ts';
 import { createSender } from './sender.ts';
-import type { Phase } from '../kit/setting.ts';
+import type { Phase, SendMeta } from '../kit/setting.ts';
+import type { Values } from './sender.ts';
 
 export interface LiveOptions {
   /** Press a value, in an undo group. */
@@ -49,8 +52,8 @@ export interface LiveOptions {
 }
 
 export interface Live {
-  /** The gesture owner's send: a step (false), the end (true), or the gesture abandoned ('cancel'). */
-  send(value: number, phase: Phase): void;
+  /** The gesture owner's send: a step (false), the end (true), or the gesture abandoned ('cancel'); a stepped value with its adjustment (meta). */
+  send(value: number, phase: Phase, meta?: SendMeta): void;
   /** The screen goes: steps not yet sent are retired; an end let go of still goes. */
   leave(): void;
   /** The released value to show until the house holds it, or null to show the server's. */
@@ -73,7 +76,10 @@ export function createLive(o: LiveOptions): Live {
   let released: number | null = null;
   let needV = 0; // the version that holds the last done change
   let failed: Outcome | null = null;
-  const sender = createSender((v) => o.press(v.level as number, group ?? o.newGroup()), {
+  // Each value's group, as it entered the queue (decision 36, item 4): the sender fires a value later, after a drag's
+  // group is let go or an adjustment ended, and the command carries the group the value was given with.
+  const groupOf = new WeakMap<Values, string>();
+  const sender = createSender((v) => o.press(v.level as number, groupOf.get(v) ?? group ?? o.newGroup()), {
     ...o.pace,
     outcome(_key, _v, out) {
       if (out.kind === 'done') {
@@ -94,7 +100,7 @@ export function createLive(o: LiveOptions): Live {
     }
   };
   return {
-    send(value, phase) {
+    send(value, phase, meta) {
       if (phase === 'claim') {
         sender.set({ level: value }, 'claim'); // the gesture's claim of the key: nothing is sent
         return;
@@ -105,13 +111,18 @@ export function createLive(o: LiveOptions): Live {
         o.changed();
         return;
       }
-      if (group === null) {
+      if (meta) {
+        // A stepped value: its adjustment's group, not the gesture's (a key's step has no gesture before it).
+        failed = null;
+      } else if (group === null) {
         group = o.newGroup(); // a new gesture: a new undo step
         failed = null;
       }
-      sender.set({ level: value }, phase);
+      const values = { level: value };
+      groupOf.set(values, meta?.group ?? group!);
+      sender.set(values, phase);
       if (phase) {
-        group = null;
+        if (!meta) group = null;
         released = value;
         settle();
       }

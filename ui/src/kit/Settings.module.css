@@ -343,3 +343,8 @@
 .hold {
   display: contents;
 }
+
+/* A stepper's root for its adjustment (decision 36: Settings.tsx, Stepper): it draws nothing. */
+.adjusting {
+  display: contents;
+}
