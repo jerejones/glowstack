@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { barGate, desired, NONE, type GateIn } from './barTry.ts';
+import { barGate, desired, finishes, NONE, type GateIn } from './barTry.ts';
 import { barModel, namesOf } from './bar.ts';
 
 const SITE = {
@@ -49,4 +49,10 @@ test('the gate: one row per condition that keeps Enter from putting on', () => {
     ['nothing pressed yet', { newest: 0, slot: 0 }, null],
   ];
   for (const [name, change, why] of rows) assert.deepEqual(barGate({ ...OPEN, ...change }), { ok: false, why }, name);
+});
+
+test('review 2, M1: an answer finishes only the opening that pressed it', () => {
+  assert.equal(finishes(3, { open: true, opening: 3 }), true, 'the same opening, still open');
+  assert.equal(finishes(3, { open: true, opening: 4 }), false, 'closed and opened again since: new work, left alone');
+  assert.equal(finishes(3, { open: false, opening: 3 }), false, 'closed since');
 });

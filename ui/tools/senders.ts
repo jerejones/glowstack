@@ -462,6 +462,18 @@ export function barProblems(files: ReadonlyMap<string, Tree>): string[] {
       if (sends && command === 'tryon.bar' && t.file !== BAR_SENDER) at(t, call, `tryon.bar is pressed only by the bar's sender (${BAR_SENDER}; decision 30)`);
       if (sends && (command === 'tryon.start' || command === 'tryon.add' || command === 'quick_light') && (BAR_FILES.has(t.file) || (t.file === 'src/studio/actions.ts' && fnName(call) === 'runCommand')))
         at(t, call, `the command bar sends no ${command}: its look is tried on by tryon.bar and put on by the ordinary Put on (decision 30)`);
+      // An answer's callback never sends the bar's try-on, directly or by closing the bar with its none (review 2, M1).
+      const answerOf = ancestors(call).find((a) => {
+        if (!isFunction(a) || a.parent?.kind !== K.CallExpression) return false;
+        const host = unwrap(field(a.parent, 'expression'));
+        return host?.kind === K.PropertyAccessExpression && ENDS_OF_A_PROMISE.has(idText(field(host, 'name')) ?? '');
+      });
+      if (answerOf) {
+        const second = list(call, 'arguments')[1];
+        const closesWithNone = name === 'closeBar' && !(second && unwrap(second)?.kind === K.FalseKeyword);
+        if ((sends && command === 'tryon.bar') || name === 'dropBarTry' || closesWithNone)
+          at(t, call, "an answer's callback sends the bar's try-on (a none, by closing the bar without closeBar(…, false)): only a key or a press does (review 2, M1)");
+      }
       const putsOn = (from === PUTTING && name === 'putOn') || (t.file === PUTTING && name === 'putOn' && !imp) || (sends && command === 'tryon.put_on');
       if (!putsOn) continue;
       const fn = ancestors(call).find((a) => isFunction(a));

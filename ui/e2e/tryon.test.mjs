@@ -1349,6 +1349,44 @@ describe('the try-on', { concurrency: 16 }, () => {
         await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(beforeBar.map((l) => l.id)), 'Ctrl Z took it back');
       }
 
+      // Review 2, M1: an old answer finishes only the opening that pressed it. Enter on a Dim, its answer held; Escape,
+      // the bar opened again and a look typed and shown; the old answer released: the new text, the new opening and
+      // its try-on stay, and the answer makes no command (barTry.ts finishes; barTry.test.ts and the source rule).
+      {
+        await blur();
+        await page.keyboard.press('Control+k');
+        await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+        await page.keyboard.type('dim house to 42%');
+        await page.locator('[data-command-panel] [data-reads]').getByText('Dim the whole house to 42%').waitFor();
+        const dim = await commandAnswer(page, 'dimmer.set', { hold: true });
+        const atRelease = await paused(page, async () => {
+          await page.keyboard.press('Enter');
+          await dim.arrived;
+          await page.keyboard.press('Escape');
+          await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+          await page.keyboard.press('Control+k');
+          await page.locator('[data-command-bar] input').fill('hearth glow on porch');
+          await page.clock.runFor(100); // the pacer's gap: the typed reading's step goes
+          await page.waitForFunction(() => (window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'));
+          const n = sent.length;
+          await dim.release();
+          return n;
+        }, { live: true });
+        await page.waitForFunction(() => /42%/.test(JSON.stringify(window.glowstack.mine()?.undo ?? '')));
+        await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+        assert.equal(await page.locator('[data-command-bar] input').inputValue(), 'hearth glow on porch', 'the new opening\'s text stays');
+        assert.equal(await page.locator('[data-command-panel]').count(), 1, 'the new opening stays open');
+        assert.ok(((await mine())?.tryon?.looks ?? []).some((l) => l.bar && l.name === 'Hearth glow'), 'its try-on stays');
+        assert.deepEqual(sent.slice(atRelease), [], 'the old answer made no command');
+        await page.keyboard.press('Escape');
+        await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => !(window.glowstack.mine()?.tryon?.looks ?? []).some((l) => l.bar));
+        await blur();
+        const dimUndone = page.waitForResponse((r) => r.url().endsWith('/api/ui/v1/do/undo'));
+        await page.keyboard.press('Control+z');
+        await dimUndone;
+      }
+
       // Review 1, M5: the Enter that confirms a text composition (an input method) is the composition's, not the bar's:
       // nothing is sent and the bar stays as it was; the ordinary Enter after it sends the reading once.
       const dimsBefore = sent.filter((c) => c === 'dimmer.set').length;

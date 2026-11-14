@@ -140,6 +140,11 @@ test('decision 30: tryon.bar only from the bar\'s sender; the bar sends no start
   assert.match(bar({ 'src/studio/actions.ts': `${CLIENT_IMPORT} ${PUT} export async function chain(t){ await act('tryon.add',{}).outcome; putOn(t,false); }` }), /a Put on from a function that awaits/);
   assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} ${PUT} export function chain(t){ act('tryon.add',{}).outcome.then(() => putOn(t,false)); }` }), /an answer's callback/);
   assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} export function chain(t){ act('tryon.add',{}).outcome.then(() => act('tryon.put_on',{expect:t})); }` }), /an answer's callback/);
+  // An answer's callback that closes the bar with its none, or sends the bar's try-on (review 2, M1).
+  const CLOSE = `import {closeBar} from './CommandBar.tsx';`;
+  assert.match(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} ${CLOSE} export function runBar(){ act('dimmer.set',{zone:'',level:1}).outcome.then(() => closeBar(true)); }` }), /an answer's callback sends the bar's try-on/);
+  assert.match(bar({ 'src/studio/useBarTry.ts': `${CLIENT_IMPORT} export function f(){ act('dimmer.set',{zone:'',level:1}).outcome.then(() => act('tryon.bar',{none:true})); }` }), /an answer's callback sends the bar's try-on/);
+  assert.equal(bar({ 'src/studio/Studio.tsx': `${CLIENT_IMPORT} ${CLOSE} export function runBar(){ act('dimmer.set',{zone:'',level:1}).outcome.then(() => closeBar(true, false)); }` }), '', 'closing without the none passes');
   // A press of Put on passes.
   assert.equal(bar({ 'src/studio/Studio.tsx': `${PUT} export function runBar(t){ putOn(t,false); }` }), '');
 });

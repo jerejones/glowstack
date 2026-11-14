@@ -28,7 +28,7 @@ import { discardTryOn, runCommand, startTryOn } from './actions.ts';
 import { actOf, barModel, buttonWords, darkFor, namesOf, onTop, sendOf, type Item } from './bar.ts';
 import { BarSlot } from './barSlot.ts';
 import { BarField, BarPanel, closeBar, focusBar, setBarCloser } from './CommandBar.tsx';
-import { barGate, desired } from './barTry.ts';
+import { barGate, desired, finishes } from './barTry.ts';
 import { createBarTry } from './useBarTry.ts';
 import { directionOf, step, wider } from './walk.ts';
 import { useUndo } from '../api/client.ts';
@@ -266,15 +266,18 @@ export default function Studio({ match, title }: { match: Match; title: string }
   const barDark = reading?.act === 'put' && names ? darkFor(reading.place, dimmers, names.places) : [];
   useEffect(() => setBarError(null), [bar.text]);
   // A Put on pressed from the bar: the bar closes on its own outcome, or stays open with why.
-  const barPut = useRef(false);
+  // The opening a Put on was pressed in, or 0: its outcome finishes only that opening, and sends nothing (review 2, M1).
+  const barPut = useRef(0);
   useEffect(() => {
     if (!barPut.current) return;
+    const pressed = barPut.current;
     if (put.kind === 'idle') {
-      barPut.current = false;
-      closeBar(true, false);
+      barPut.current = 0;
+      // The Put on took the look: closing sends no none.
+      if (finishes(pressed, studio.get().bar)) closeBar(true, false);
     } else if (put.kind === 'refused' || put.kind === 'notOn' || put.kind === 'restarted') {
-      barPut.current = false;
-      setBarError(put.kind === 'refused' ? refusedText(put, shown) : put.kind === 'notOn' ? WORDS.barUnconfirmed : WORDS.restartedPending);
+      barPut.current = 0;
+      if (finishes(pressed, studio.get().bar)) setBarError(put.kind === 'refused' ? refusedText(put, shown) : put.kind === 'notOn' ? WORDS.barUnconfirmed : WORDS.restartedPending);
     }
   }, [put.kind]);
   const runBar = () => {
@@ -284,7 +287,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
       if (!gate.ok || !shown) return;
       forget();
       setBarError(null);
-      barPut.current = true;
+      barPut.current = bar.opening;
       putOn(shown, false);
       return;
     }
@@ -292,9 +295,13 @@ export default function Studio({ match, title }: { match: Match; title: string }
     if (!send || barWhy !== null || barBusy) return;
     setBarBusy(true);
     setBarError(null);
+    const pressed = bar.opening;
     void runCommand(send).then((out) => {
       setBarBusy(false);
-      if (out === 'none' || out.kind === 'done') closeBar(true);
+      // Its answer finishes only the opening that pressed it, and sends nothing: its reading already set the bar's
+      // try-on to none (review 2, M1). A later opening is new work, left alone.
+      if (!finishes(pressed, studio.get().bar)) return;
+      if (out === 'none' || out.kind === 'done') closeBar(true, false);
       else if (out.kind === 'refused') setBarError(out.fix ? `${out.text} ${out.fix}` : out.text);
       else if (out.kind === 'unconfirmed') setBarError(WORDS.barUnconfirmed);
       else setBarError(WORDS.restartedPending);
@@ -406,7 +413,7 @@ export default function Studio({ match, title }: { match: Match; title: string }
               words={barWords}
               why={barWhy}
               warm={barAct === 'put'}
-              busy={barBusy || (barPut.current && (put.kind === 'putting' || put.kind === 'checking'))}
+              busy={barBusy || (barPut.current === bar.opening && barPut.current !== 0 && (put.kind === 'putting' || put.kind === 'checking'))}
               quiet={barQuiet}
               error={barError}
               notes={barNotes}

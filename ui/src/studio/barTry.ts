@@ -32,6 +32,15 @@ export function desired(result: Result, now: Date): TryOnBar {
   return out;
 }
 
+/**
+ * finishes says whether an answer to a press made in opening `pressed` of the bar may finish the bar now (close it,
+ * or say why there): only while that same opening is still the one open (review 2, M1). A later opening is someone's
+ * new work, and an old answer leaves it alone; nothing is ever sent because of an answer.
+ */
+export function finishes(pressed: number, bar: { open: boolean; opening: number }): boolean {
+  return bar.open && bar.opening === pressed;
+}
+
 /** What the gate reads: the bar, its sender, the try-on as shown, and the screen. */
 export interface GateIn {
   /** The reading is resolved, and is a look to put on. */
