@@ -60,7 +60,7 @@ test('a light by its number along a strip, either way round', () => {
 });
 
 test('the line under a place', () => {
-  assert.equal(aboutPlace({ lights: 1041, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,041 lights · part of Porch');
+  assert.equal(aboutPlace({ lights: 1290, strips: ['Arch', 'Window loop'], zone: 'Porch' }), 'Arch and Window loop · 1,290 lights · part of Porch');
   assert.equal(aboutPlace({ lights: 5, strips: ['a', 'b', 'c'], zone: null }), '3 strips · 5 lights');
 });
 
