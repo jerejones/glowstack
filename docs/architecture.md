@@ -2870,9 +2870,15 @@ Numbered by slice, so slices built side by side never collide.
   keeps the phone shell at any rotation.
 - **WP8.8. The first load.** The studio's code is lazy from the desktop
   shell down, and three.js and the show editor stay out of the phone's
-  first load. The first load is watched, not a limit (decision 23): the
-  phone's sheet frame and try-on bar, once loaded after first paint to
-  hold it under 200 kB, are in it again (252.7 kB at WP8's tip).
+  first load. The first load is watched, not a limit (decision 23):
+  253.2 kB at WP8's tip. The phone's try-on bar is in it (a static
+  import in `phone/PhoneShell.tsx`). The phone's sheet frame
+  (`kit/Sheet.tsx`) is not: it is `later()`'s, fetched when a sheet is
+  first shown or when the page is idle, as `main` had it; while it is on
+  its way its Suspense boundary counts as loading (`Waiting`, WP8.12),
+  so a sheet's route is not ready, and is not recorded, before its sheet
+  is there (review 2, R1). Loading it with the shell would close that
+  one gap only; counting every boundary closes it for every lazy part.
 - **WP8.9. The settings panel** (`studio/Panel.tsx`). The sentence and
   the settings scroll together; the foot never scrolls: the amber line's
   consequence ("… at 0% now, so this won't show.") and its one-press
@@ -2897,11 +2903,14 @@ Numbered by slice, so slices built side by side never collide.
   draws no title, but shows where the keyboard is when navigation or
   "Skip to the screen" gives it focus (review 1, S2).
 - **WP8.12. Ready means the route's own screen** (`app/ready.ts`,
-  `window.glowstack.ready()`): its shell has drawn, no loading shape is
-  on screen (every `Shape` that is not a still picture counts itself),
-  its gates are live and its house is drawn with a server frame or
-  absent. The sweep's `atRest`, which the shots also wait on, takes the
-  app's word for it (review 1, S5).
+  `window.glowstack.ready()`): its fonts are loaded, its shell has
+  drawn, nothing on the way to it is still loading (every Suspense
+  boundary's fallback counts while shown, whatever it draws: a loading
+  `Shape` counts itself, `Waiting` draws nothing and counts;
+  `ui/tools/suspense.test.ts` holds every boundary to one of them), its
+  gates are live and its house is drawn with a server frame or absent.
+  The sweep's `atRest`, which the shots also wait on, takes the app's
+  word alone on the app's pages (review 1, S5; review 2, R1).
 
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
