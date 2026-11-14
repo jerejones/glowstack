@@ -1884,6 +1884,22 @@ describe('the try-on', { concurrency: 16 }, () => {
       const wrong = posts.filter((p) => (p.when === 'fresh' ? p.look !== lb : p.when === 'old gone' ? true : p.look !== la));
       assert.deepEqual(wrong, [], `while the first look was shown its press named it; once its control was gone nothing of it was sent; the fresh press named the other: ${JSON.stringify(posts)}`);
       assert.ok(posts.some((p) => p.when === 'fresh' && p.look === lb), `the fresh press reached the other look: ${JSON.stringify(posts)}`);
+
+      // K2b, item 3 (review 2, M4: phone-escape.json): on Adjust, a brightness drag, a native Escape, then the drag's move
+      // and lift: the owner ended the press at the Escape, and nothing more is sent.
+      const dragged = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      dragged.catch(() => {});
+      await strip('pointerdown', 0.3, 9);
+      await strip('pointermove', 0.35, 9);
+      await (await dragged).finished();
+      const atEscape = (await page.evaluate(() => window.__k2posts)).length;
+      await page.keyboard.press('Escape');
+      await strip('pointermove', 0.7, 9);
+      await strip('pointerup', 0.7, 9);
+      const escMark = page.waitForRequest((r) => r.url().endsWith('/api/ui/v1/site?k2b-escape'));
+      await page.evaluate(() => fetch('/api/ui/v1/site?k2b-escape'));
+      await escMark;
+      assert.deepEqual((await page.evaluate(() => window.__k2posts)).slice(atEscape), [], 'nothing sent after the Escape');
       assert.deepEqual(seen.errors.filter((e) => !/status of 4\d\d|http 4\d\d/.test(e)), [], 'no error on the page');
     } finally {
       await ctx.close();
