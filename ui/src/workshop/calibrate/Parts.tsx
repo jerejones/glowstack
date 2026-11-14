@@ -35,7 +35,7 @@ import { store } from '../../api/store.ts';
 import { pointKey, targetOf, useCalActs, useSessionActs } from './acts.ts';
 import { useCalKeys } from './useCalKeys.ts';
 import {
-  answers, corner, cornerTile, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
+  answers, corner, cornerTile, markLine, returnsToList, doneLine, endSays, endTile, gapSays, gapStep, header, instruction, lengthText, mark, padLimits, padReason, padWords, photoRow, pipsOf, progressHead,
   progressRows, readLength, type Answer, ruler, SAY, saveSays, standLine, step, stopsLine, warmLine, type LengthUnit, type PadLimits, type Session,
 } from './cal.ts';
 import styles from './Calibrate.module.css';
@@ -234,6 +234,17 @@ export function Ruler({ s, end }: { s: Session; end: boolean }) {
   );
 }
 
+/** The mark's light, as the session holds it (WS11): a press that did not arrive does not move it. Said politely. */
+function MarkLine({ s }: { s: Session }) {
+  const line = markLine(s);
+  if (!line) return null;
+  return (
+    <p className={cx(text.m, styles.markLine)} aria-live="polite" data-mark-line>
+      {line}
+    </p>
+  );
+}
+
 /** One of the pad's four buttons: moves the mark by one light or by ten, holding repeats; disabled only at its stop, with the reason under the pad. */
 function PadButton({ dir, ten, value, lim, words, onStep, shell, describedBy }: { dir: 1 | -1; ten: boolean; value: number; lim: PadLimits; words: string; onStep?: (v: number) => void; shell: Shell; describedBy: string | undefined }) {
   const atStop = dir < 0 ? value <= lim.lo : value >= lim.hi;
@@ -344,11 +355,14 @@ export function PointControls({ s, practice, shell, problems, lead, onLight }: {
   return (
     <>
       {lead}
+      {/* What the decision needs is in view with its buttons (WS9, WS6): the instruction, the ruler with its key and the
+          mark's light are at the foot with the pad; the line with Undo, the locator and where to stand give way above. */}
+      <Foot shell={shell}>
       <h2 className={cx(shell === 'phone' && instruction(s).length <= 44 ? text.d2 : text.h, styles.instruction)} data-instruction>
         {instruction(s)}
       </h2>
       <Ruler s={s} end={end} />
-      <Foot shell={shell}>
+      <MarkLine s={s} />
       <Pad value={shown} lim={lim} s={s} onStep={(v) => live.setting.complete(v)} shell={shell} />
       {live.error && (
         <p className={cx(text.m, styles.error)} role="alert">
@@ -579,6 +593,7 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
   const steps = (dir: 1 | -1, big: boolean) => setLen((x) => Math.min(lim.hi, Math.max(lim.lo, gapStep(x, unit, dir, big))));
   return (
     <>
+      <Foot shell={shell}>
       <h2 className={cx(shell === 'phone' && instruction(s).length <= 44 ? text.d2 : text.h, styles.instruction)} data-instruction>
         {instruction(s)}
       </h2>
@@ -605,7 +620,6 @@ export function GapControls({ s, shell, problems }: { s: Session; shell: Shell; 
           </p>
         )}
       </div>
-      <Foot shell={shell}>
       <div className={cx(styles.padGroup)} role="group" aria-label="Change the length">
         <div className={cx(styles.padRow)}>
           <LengthButton words={unit === 'ft' ? 'one inch shorter' : 'one centimeter shorter'} n="1" dir={-1} onStep={() => steps(-1, false)} shell={shell} big />

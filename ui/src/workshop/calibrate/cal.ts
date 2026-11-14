@@ -645,6 +645,37 @@ export function lightsOut(s: Session): { key: string; says: string }[] {
   return out;
 }
 
+/**
+ * markLine is the mark's light under the ruler (WS11): its number and how far it is from where it started, the corner's
+ * estimate or its measured light (a strip's end: the config's or its measured end), as the session holds it, so it
+ * moves with each press and each repeat of a hold that arrived. Null on a gap, or with no mark.
+ */
+export function markLine(s: Session): string | null {
+  const m = mark(s);
+  const t = s.target;
+  if (!m || !t || t.kind === 'gap') return null;
+  let from: number | null = null;
+  let measured = false;
+  if (t.kind === 'end') {
+    const e = s.strips?.find((p) => p.run === t.run)?.end;
+    if (e) {
+      from = e.light;
+      measured = e.source === 'measured';
+    }
+  } else {
+    const c = corner(s);
+    if (c) {
+      from = c.light;
+      measured = c.source === 'measured';
+    }
+  }
+  const head = `Light ${n(m.light)}`;
+  if (from === null) return head;
+  const k = Math.abs(m.light - from);
+  const where = t.kind === 'end' ? (measured ? 'where it was measured' : 'the config’s end') : measured ? 'where it was measured' : 'the estimate';
+  return k === 0 ? `${head} · on ${where}` : `${head} · ${plural(k, 'light', 'lights')} from ${where}`;
+}
+
 /** A save on Calibrate's screens (acts.ts): what is being saved, for what a save that was not done says. */
 export type SaveKind = 'corner' | 'end' | 'gap' | 'out' | 'works' | 'config' | 'undo';
 

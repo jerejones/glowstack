@@ -786,6 +786,45 @@ describe('the Workshop', { concurrency: 1 }, () => {
       );
       assert.deepEqual(under, [], `every Calibrate button is 56 px or more (${what})`);
     };
+    /**
+     * fits reads a Calibrate step in its fullest state at 390x844, at 100% and 130% text, the page at its top (FX3b,
+     * WS9, WS6): the value the buttons change (value, a selector) is inside the screen and is what a tap at its center
+     * hits; the instruction and the ruler's key are not cut; and every button shown can be hit at its center (none is
+     * under another). The sweep reads each route as it loads, and a step with a line above it is not a state it
+     * reaches; its one server is shared by every route it reads at once, so a session lit for one read would change
+     * what every other Calibrate route shows. So the fullest states are read here, in the case that reaches them.
+     */
+    const fits = async (page, what, value) => {
+      for (const size of ['', '130%']) {
+        const at = size || '100%';
+        await page.evaluate((f) => { document.documentElement.style.fontSize = f; window.scrollTo(0, 0); }, size);
+        const bad = await page.evaluate((sel) => {
+          const out = [];
+          const hits = (e) => {
+            const b = e.getBoundingClientRect();
+            const p = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return p === e || e.contains(p);
+          };
+          const v = document.querySelector(sel);
+          if (!v) return [`no ${sel}`];
+          const b = v.getBoundingClientRect();
+          if (b.top < 0 || b.bottom > innerHeight) out.push(`${sel} is outside the screen (${Math.round(b.top)} to ${Math.round(b.bottom)} of ${innerHeight})`);
+          else if (!hits(v)) out.push(`${sel} is under something at its center`);
+          for (const e of document.querySelectorAll('[data-instruction], [data-ruler] p')) {
+            if (e.scrollHeight > e.clientHeight + 1) out.push(`${e.textContent.slice(0, 40)} is cut`);
+          }
+          for (const e of document.querySelectorAll('[data-calibrate] button')) {
+            const r = e.getBoundingClientRect();
+            if (r.height === 0 || r.bottom <= 0 || r.top >= innerHeight) continue;
+            if (r.top < 0 || r.bottom > innerHeight) continue; // part-way down the page: its own scroll shows it whole
+            if (!hits(e)) out.push(`${(e.getAttribute('aria-label') ?? e.innerText).slice(0, 30)} is under another`);
+          }
+          return out;
+        }, value);
+        assert.deepEqual(bad, [], `${what} at 390x844, ${at} text`);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; window.scrollTo(0, 0); });
+    };
     const bothSizes = async (page, what) => {
       await small(page, `${what}, 100%`);
       await page.evaluate(() => (document.documentElement.style.fontSize = '130%'));
@@ -907,6 +946,9 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(desk.page, 'the desk shows the phone\'s step', desk.page.locator('[data-done]', { hasText: st.done.text }).waitFor());
         m = st.cursors[0];
         await until(phone.page, 'the ruler on the next corner on the fake', async () => white(await px(m.controller, m.index)));
+        // A corner with the line of a step above it: the ruler, its key and the mark's light in view with the pad.
+        await fits(phone.page, 'a corner after a step', '[data-ruler]');
+        await within(phone.page, 'the mark\'s light under the ruler', phone.page.locator('[data-mark-line]', { hasText: /^Light \d/ }).waitFor());
 
         // The reverse: the desk confirms, the phone shows the desk's step.
         const second = st.target;
@@ -973,6 +1015,8 @@ describe('the Workshop', { concurrency: 1 }, () => {
         await within(phone.page, 'a gap in progress by strip', gapRow.waitFor());
         await gapRow.click();
         await within(phone.page, 'the gap step', phone.page.locator('[data-calibrate="gap"]').waitFor());
+        await within(phone.page, 'the gap step with a line above it', phone.page.locator('[data-done]').waitFor());
+        await fits(phone.page, 'a gap after a step', '[data-gap-number]');
         const setBefore = (await cal()).gap?.length;
         assert.ok(typeof setBefore === 'number', 'the session names the gap\'s length');
         await phone.page.getByRole('button', { name: /one (inch|centimeter) longer$/ }).click();

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Cursor, Site, StripProgress } from '../../api/types.gen.ts';
 import {
-  answers, boxOf, calibrateIt, lightsOut, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
+  answers, boxOf, calibrateIt, lightsOut, markLine, outsMore, othersOn, saveSays, returnsToList, standLine, doneLine, endSays, feet, gapStep, padLimits, padReason, progressRows, readLength, screenOf, startAim, step, stopsLine, workshopLine, type Session,
 } from './cal.ts';
 import { pointKey, targetOf } from './acts.ts';
 import { CAL_THINGS } from './cal.ts';
@@ -237,4 +237,30 @@ test('a save that was not done says what, that it was not saved, why, and what i
   for (const [args, want] of table) assert.equal(saveSays(...args), want, args.join(' · '));
   // Never the app's generic line about a change not confirmed.
   for (const [args] of table) assert.ok(!/shows what is set now/.test(saveSays(...args) ?? ''), args.join(' · '));
+});
+
+test('the mark\'s light under the ruler: its number and how far from where it started, as the session holds it (WS11)', () => {
+  const at = (light: number, node: string, extra: Partial<Session> = {}) =>
+    session({
+      lighting: true, side: 0, cursors: [{ light, index: light - 1, controller: 'shed', run: 'shed-eave', dead: false }] as never,
+      target: { kind: 'anchor', run: 'shed-eave', node },
+      strip: { run: 'shed-eave', name: 'Shed eave', corners: strip('shed-eave', 'Shed eave').corners } as never,
+      ...extra,
+    });
+  const est = strip('shed-eave', 'Shed eave').corners!.find((c) => c.source !== 'measured')!;
+  const meas = strip('shed-eave', 'Shed eave').corners!.find((c) => c.source === 'measured');
+  assert.equal(markLine(at(est.light, est.node)), `Light ${est.light} · on the estimate`);
+  assert.equal(markLine(at(est.light + 3, est.node)), `Light ${est.light + 3} · 3 lights from the estimate`);
+  assert.equal(markLine(at(est.light - 1, est.node)), `Light ${est.light - 1} · 1 light from the estimate`);
+  if (meas) assert.equal(markLine(at(meas.light + 2, meas.node)), `Light ${meas.light + 2} · 2 lights from where it was measured`);
+  // A strip's end: from the config's end.
+  const end = session({
+    lighting: true, side: 0, cursors: [{ light: 490, index: 489, controller: 'shed', run: 'shed-eave', dead: false }] as never,
+    target: { kind: 'end', run: 'shed-eave', end: 'last' },
+    strips: [strip('shed-eave', 'Shed eave')],
+  });
+  assert.equal(markLine(end), 'Light 490 · 10 lights from the config’s end');
+  // A gap, or no mark: nothing.
+  assert.equal(markLine(session({ lighting: true, target: { kind: 'gap', from: 'gate-w', to: 'gate-e' } })), null);
+  assert.equal(markLine(session()), null);
 });

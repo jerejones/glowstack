@@ -7,20 +7,20 @@
  * (--hit-cal), at every text size; when room is short the locator gives
  * way first, down to 104 px, then the second sentence of the stand line. */
 
+/* The screen is the window's height when its parts fit, and longer when they do not (130% text on a short phone): then
+   the page scrolls as a whole, so nothing a step needs is ever in a scroller under the buttons (FX3b, WS9). */
 .screen {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  min-height: 100dvh;
   padding: var(--space-12) var(--space-16) var(--space-16);
   gap: var(--space-10);
 }
 
-/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px), then this scrolls
-   inside itself; nothing else in it shrinks. */
+/* Between the header and the foot: the locator gives way first (its basis is 0, down to 104 px); nothing else in it
+   shrinks, and when even that does not fit, the page scrolls (.screen). */
 .scroll {
   flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
@@ -36,8 +36,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
-  max-height: 72dvh;
-  overflow-y: auto;
 }
 
 .foot:empty {
@@ -469,9 +467,21 @@
   gap: var(--space-8);
 }
 
+/* The mark's light under the ruler (WS11): quiet, and the first to go after where to stand's second sentence. */
+.markLine {
+  color: var(--t2);
+  text-align: center;
+}
+
+@media (max-height: 640px) {
+  .markLine {
+    display: none;
+  }
+}
+
 .done {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* one row: the words beside their Undo, so the line takes as little room as it can (WS6) */
   align-items: center;
   gap: var(--space-10);
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
@@ -485,6 +495,7 @@
 
 .done > :not(.doneText) {
   flex: none;
+  white-space: nowrap; /* "Undo" never breaks beside a long line */
   max-width: 100%;
   margin-left: auto;
 }
