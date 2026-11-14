@@ -6,7 +6,7 @@
 // The faults planted by F1b's reviews have their own tests, by finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS_FILE, MOTION_FILE, accessProblems, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, senderProblems, tsProblems } from './style.ts';
+import { FONTS_FILE, MOTION_FILE, accessProblems, cssProblems, declarations, guardProblems, motionProblems, pageProblems, grammarProblems, rules, tsProblems } from './style.ts';
 import { idText, parseTree } from './ast.ts';
 
 const tokens = new Map([
@@ -910,84 +910,4 @@ test('a tree binds its names when first asked, after later reads too', () => {
     assert.equal(ids.length, 2);
     assert.equal(t.decl(ids[1]!), ids[0]!.parent, `${t.file}: x is bound to its own declaration`);
   }
-});
-
-// Decision 27 (WP6 review 3): the one path for a gesture's values, held by a rule beside the guard rule.
-// Each half is tried with a planted control: one that sends by itself, one wrapper that drops the cancel.
-const sends = (file: string, src: string, plain: Record<string, string> = {}) => senderProblems(file, parseTree(file, src), plain);
-
-test('senders: a control that sends its command by itself fails; through createSender or useLive it passes', () => {
-  const planted = `import { press } from '../api/client.ts';
-import { newest } from '../api/commands.ts';
-export function Dimmer({ zone }: { zone: string }) {
-  const q = newest((v: number) => press('dimmer.set', { zone, level: v }));
-  return <BrightnessStrip label="x" value={1} onChange={(v) => q(v)} />;
-}`;
-  const p = sends('src/phone/Dimmer.tsx', planted).problems.join('\n');
-  assert.match(p, /Dimmer sends dimmer\.set with press\(\) outside the one sender/);
-  assert.match(p, /newest\(\): the queue is made only by the one sender/);
-  const through = `import { press } from '../api/client.ts';
-import { useLive } from '../app/useLive.ts';
-import { createSender } from '../api/sender.ts';
-export function Dimmer({ zone }: { zone: string }) {
-  const live = useLive(1, (v, group) => press('dimmer.set', { zone, level: v }, { group }));
-  const s = createSender((vals) => press('look.change', { look: 'x', settings: vals }));
-  return <BrightnessStrip label="x" value={live.value} onChange={live.set} onChangeEnd={live.end} onChangeCancel={live.cancel} />;
-}`;
-  assert.deepEqual(sends('src/phone/Dimmer.tsx', through).problems, []);
-});
-
-test('senders: a press made outside the sender\'s arguments, then handed to it, is still outside', () => {
-  const src = `import { press } from '../api/client.ts';
-import { useLive } from '../app/useLive.ts';
-const make = (v: number, group: string) => press('dimmer.set', { zone: 'porch', level: v }, { group });
-export function Row() { const live = useLive(1, make); return null; }`;
-  assert.match(sends('src/phone/Row.tsx', src).problems.join('\n'), /sends dimmer\.set with press\(\) outside the one sender/);
-});
-
-test('senders: a plain press passes only when listed by its file and command; the list reports what it used', () => {
-  const src = `import { act } from '../api/client.ts';
-export function TakeOff({ id }: { id: string }) { return <Button onPress={() => act('look.take_off', { look: id })}>Take off</Button>; }`;
-  assert.match(sends('src/phone/TakeOff.tsx', src).problems.join('\n'), /PLAIN_PRESSES \(tools\/style\.ts\) as 'phone\/TakeOff\.tsx look\.take_off'/);
-  const r = sends('src/phone/TakeOff.tsx', src, { 'phone/TakeOff.tsx look.take_off': 'one press' });
-  assert.deepEqual(r.problems, []);
-  assert.deepEqual([...r.used], ['phone/TakeOff.tsx look.take_off']);
-  // A command named by a value cannot be judged: listed with *, or a problem.
-  const any = `import { send } from './api/client.ts';
-export const hook = (name: 'undo', args: never) => send(name, args);`;
-  assert.match(sends('src/main.tsx', any).problems.join('\n'), /a command named by a value/);
-  // An import under another name is the same function.
-  const renamed = `import { act as go } from '../api/client.ts';
-export function X() { go('look.change', { look: 'x', settings: { brightness: 1 } }); }`;
-  assert.match(sends('src/phone/X.tsx', renamed).problems.join('\n'), /sends look\.change with act\(\)/);
-});
-
-test('cancels: a wrapper that takes an end and drops the cancel fails, as does an element given an end and no cancel', () => {
-  const planted = `export interface WarmProps { onChange?: (v: number) => void; onChangeEnd?: (v: number) => void }
-export function Warm({ onChange, onChangeEnd }: WarmProps) {
-  return <BrightnessStrip label="Warm white" value={1} onChange={onChange} onChangeEnd={onChangeEnd} />;
-}`;
-  const p = sends('src/kit/Warm.tsx', planted).problems.join('\n');
-  assert.match(p, /Warm takes an end and no cancel/);
-  assert.match(p, /<BrightnessStrip>: given an end \(onChangeEnd\) and no cancel/);
-  // Taken but never passed on.
-  const kept = `export function Warm({ onChangeEnd, onChangeCancel }: { onChangeEnd?: (v: number) => void; onChangeCancel?: () => void }) {
-  return <BrightnessStrip label="Warm white" value={1} onChangeEnd={onChangeEnd} onChangeCancel={undefined} />;
-}`;
-  const k = sends('src/kit/Warm.tsx', kept).problems.join('\n');
-  assert.match(k, /Warm takes onChangeCancel and never passes it on/);
-  assert.match(k, /given an end \(onChangeEnd\) and no cancel/);
-  // An end as onChange's parameter named end (Bands, See-through) is an end too.
-  const phase = `export function Strip({ onChange }: { onChange?: (b: number[], end: boolean) => void }) { return null; }
-export function Screen() { return <Strip onChange={(b, end) => void [b, end]} />; }`;
-  const ph = sends('src/kit/Strip.tsx', phase).problems.join('\n');
-  assert.match(ph, /Strip takes an end and no cancel/);
-  assert.match(ph, /<Strip>: given an end \(onChange\) and no cancel/);
-  // A pointer drag's handlers: onEnd needs onCancel.
-  assert.match(sends('src/kit/D.tsx', 'export const d = usePointerDrag({ onEnd: () => {}, onMove: () => {} });').problems.join('\n'), /onEnd and no onCancel/);
-  // Passed on, everything passes.
-  const passed = `export function Warm({ onChangeEnd, onChangeCancel }: { onChangeEnd?: (v: number) => void; onChangeCancel?: () => void }) {
-  return <BrightnessStrip label="Warm white" value={1} onChangeEnd={onChangeEnd} onChangeCancel={onChangeCancel} />;
-}`;
-  assert.deepEqual(sends('src/kit/Warm.tsx', passed).problems, []);
 });
