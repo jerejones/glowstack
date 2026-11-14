@@ -36,6 +36,7 @@ import { placeLine } from '../app/placeLine.ts';
 import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import { SettingValue, type Phase } from '../kit/useSetting.ts';
 import { Button } from '../kit/Button.tsx';
+import { Reasoned } from '../kit/control.tsx';
 import { ChoiceList } from '../kit/ChoiceList.tsx';
 import { Icon } from '../kit/Icon.tsx';
 import { IconButton } from '../kit/IconButton.tsx';
@@ -230,6 +231,9 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
       {/* The sentence first, then the settings, in one scroll; the foot never scrolls (review 1, M4): Put on, and the
           amber line's consequence and raise beside it, stay in view in a panel of any height. */}
       <div className={styles.scroll}>
+        {/* The lock's reason, under the sentence, for its place and time tokens (K2b, item 8: they say it elsewhere). */}
+        <Reasoned reason={controlsWait} block>
+          {() => (
         <div className={styles.sentence} data-sentence>
           <span className={cx(text.b, styles.word)}>{isEdit ? 'Change' : WORDS.sPut}</span>
           <span className={cx(styles.lookToken)} data-part="look" data-look={look.look}>
@@ -250,6 +254,8 @@ export function Panel({ subject, site, tryon, onHouse, context, notDone, onClose
           )}
           {isEdit && !waiting && <IconButton icon="x" label={WORDS.close} className={styles.closeBtn} onPress={onClose} />}
         </div>
+          )}
+        </Reasoned>
         {(lines.errors.place || lines.errors.time) && (
           <p className={cx(text.m, styles.error)} role="alert">
             {lines.errors.place ?? lines.errors.time}

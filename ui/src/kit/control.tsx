@@ -256,6 +256,15 @@ export function Guarded({ guard, children }: { guard: GuardProps; children: Reac
  */
 const SharedReason = createContext<string | undefined>(undefined);
 
+/**
+ * ShareReason gives the controls inside it the reason line id (one drawn elsewhere on the screen, by Reasoned's
+ * lineId), so a control disabled for that reason and saying so elsewhere (reasonElsewhere) is described by it: the
+ * try-on's top bar and foot, under the line the sentences draw for the lock (K2b, item 8).
+ */
+export function ShareReason({ id, children }: { id: string | undefined; children: ReactNode }) {
+  return <SharedReason.Provider value={id}>{children}</SharedReason.Provider>;
+}
+
 /** useSharedReason is the id of the reason line drawn for the group around a control, if any. */
 export function useSharedReason(): string | undefined {
   return useContext(SharedReason);
@@ -275,6 +284,7 @@ export function Reasoned({
   disabled,
   guard,
   className,
+  lineId,
   children,
 }: {
   reason: string | null;
@@ -286,9 +296,12 @@ export function Reasoned({
   /** The control's guard (useGated), on this element. */
   guard?: GuardProps | undefined;
   className?: string | undefined;
+  /** The id its line is drawn with, when controls elsewhere share it (ShareReason). */
+  lineId?: string | undefined;
   children: (describedBy: string | undefined) => ReactNode;
 }) {
-  const id = useId();
+  const own = useId();
+  const id = lineId ?? own;
   const shared = useSharedReason();
   const line = error || reason;
   return (

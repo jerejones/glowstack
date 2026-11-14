@@ -31,10 +31,10 @@
 //     Tonight is entered once the store holds the state the reply names,
 //     and a raise or a change is shown done only then.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { act, pressAct } from '../api/client.ts';
-import { Reasoned } from '../kit/control.tsx';
+import { Reasoned, ShareReason } from '../kit/control.tsx';
 import { useLink } from '../api/connection.ts';
 import { useLostTryOn, useMine } from '../api/mine.ts';
 import { restColors } from '../api/thumbs.ts';
@@ -398,6 +398,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
   const tryon = useShownTryOn() ?? null;
   const looks = tryon?.looks ?? [];
   const lock = useLock();
+  // The lock's one line (drawn under the sentences): the top bar's Leave, the raise and Put on are described by it too,
+  // while it holds (K2b, item 8: they sit outside the sentences' block).
+  const lockLine = useId();
 
   const leave = () => {
     // The X drops the try-on: it is a task left, not a sheet closed. It leaves once the server has dropped it.
@@ -407,7 +410,9 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
 
   const top = (
     <div className={styles.top}>
-      <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
+      <ShareReason id={lock ? lockLine : undefined}>
+        <IconButton icon="x" label={WORDS.leaveTryOn} filled disabled={lock} reasonElsewhere onPress={leave} />
+      </ShareReason>
       <Heading className={cx(text.cap, styles.heading)}>{WORDS.notOnYet}</Heading>
       <span className={styles.topEnd} />
     </div>
@@ -469,7 +474,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
       </div>
 
       {/* One line says why the sentences cannot be changed now, for every part of them (each part is described by it). */}
-      <Reasoned reason={lock} block className={cx(styles.lockWrap)}>
+      <Reasoned reason={lock} block className={cx(styles.lockWrap)} lineId={lockLine}>
         {() => (
           <div className={styles.blocks} data-blocks>
             {looks.map((l, i) => (
@@ -486,6 +491,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
         )}
       </Reasoned>
 
+      <ShareReason id={lock ? lockLine : undefined}>
       <div className={styles.end}>
         {put.kind === 'checking' && (
           <Notice tone="bad" live>
@@ -566,6 +572,7 @@ export function TryOnScreen({ query }: { query: Record<string, string> }) {
           />
         </div>
       </div>
+      </ShareReason>
     </div>
   );
 }

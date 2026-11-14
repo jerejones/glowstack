@@ -485,7 +485,10 @@ describe('the try-on', { concurrency: 16 }, () => {
               const seen = await d.evaluate(() => {
                 const panel = document.querySelector('[data-panel="settings"]').getBoundingClientRect();
                 const inView = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= panel.top && r.bottom <= panel.bottom && r.bottom <= innerHeight; };
-                const scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                // The panel's scroller: the nearest ancestor of the sentence that scrolls (not its parent: the lock's
+                // reason wraps the sentence, K2b item 8).
+                let scroller = document.querySelector('[data-panel="settings"] [data-sentence]').parentElement;
+                while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
                 return { scrolled: scroller.scrollTop > 0, dark: inView('[data-panel="settings"] [data-dark]'), put: inView('[data-put-on]') };
               });
               assert.deepEqual(seen, { scrolled: true, dark: true, put: true }, 'the settings scrolled; the amber line and Put on in view');
@@ -1905,6 +1908,85 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.deepEqual(seen.errors.filter((e) => !/status of 4\d\d|http 4\d\d/.test(e)), [], 'no error on the page');
     } finally {
       await ctx.close();
+    }
+  });
+
+  // K2b, item 8 (E-private's finding): on a phone's try-on opened by a link, from the try-on's arrival on the socket
+  // until the seed's replacing tryon.start is answered, the lock holds (waiting for the end, app/lock.ts). Every
+  // control it disables says its reason: the top bar's Leave, the raise and Put on included, which sit outside the
+  // sentences' block (they share its line, ShareReason). The page is held in that window by the harness (the start's
+  // answer held, its clock stopped, live), and each control the lock disables is read for its description.
+  k2.test('K2b: every control the try-on lock disables says the lock\'s reason while a link\'s start is unanswered', { skip }, async () => {
+    const url = k2.gs.url;
+    execFileSync(glowctlBin(), ['--server', url, 'bri', '0'], { stdio: ['ignore', 'ignore', 'inherit'] }); // a dark house: the raise is drawn
+    const { ctx, page } = await phone();
+    await ctx.clock.install(); // the page's clock, so the window can be held (paused)
+    try {
+      const library = (await (await fetch(url + '/api/v1/presets')).json()).presets;
+      const siteDoc = await (await fetch(url + '/api/ui/v1/site')).json();
+      const place = siteDoc.places?.[0]?.id ?? siteDoc.strips[0].place;
+      await goto(page, `${url}/v2/`);
+      await live(page);
+      const start = await commandAnswer(page, 'tryon.start', { hold: true });
+      const read = await paused(page, async () => {
+        await page.evaluate((to) => {
+          history.pushState(null, '', to);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, `/v2/try?look=${library[0].id}&on=${place}`);
+        await start.arrived;
+        await page.waitForFunction(() => window.glowstack.mine()?.tryon?.looks?.length === 1);
+        await page.getByRole('button', { name: 'Leave, and drop the try-on' }).waitFor();
+        const out = await page.evaluate(() =>
+          [...document.querySelectorAll('main button, main [role="slider"], main input')]
+            .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
+            .map((e) => ({
+              name: e.getAttribute('aria-label') ?? e.textContent?.trim().slice(0, 40),
+              says: (e.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim(),
+            })),
+        );
+        await start.release();
+        return out;
+      }, { live: true });
+      const names = read.map((r) => r.name);
+      assert.ok(names.some((n) => /^Leave, and drop the try-on/.test(n)), `the Leave is disabled by the lock: ${JSON.stringify(read)}`);
+      assert.ok(names.some((n) => /^Raise/.test(n)), `the raise is disabled by the lock: ${JSON.stringify(read)}`);
+      assert.ok(names.some((n) => /^Put /.test(n)), `Put on is disabled by the lock: ${JSON.stringify(read)}`);
+      const silent = read.filter((r) => !r.says);
+      assert.deepEqual(silent, [], `every control disabled while the start is unanswered says why: ${JSON.stringify(read)}`);
+      for (const r of read.filter((x) => /^(Leave|Raise|Put )/.test(x.name))) assert.match(r.says, /Wait a moment: this screen's try-on is being started or discarded\./, `${r.name} says the lock's reason`);
+
+      // The desk, the same window: the panel's sentence tokens (its place) say it too.
+      const desk = await browser.newContext(VIEWPORTS[1]);
+      await desk.clock.install();
+      const dp = await desk.newPage();
+      try {
+        await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+        await goto(dp, `${url}/v2/`);
+        await live(dp);
+        const deskStart = await commandAnswer(dp, 'tryon.start', { hold: true });
+        const deskRead = await paused(dp, async () => {
+          await dp.evaluate((to) => {
+            history.pushState(null, '', to);
+            dispatchEvent(new PopStateEvent('popstate'));
+          }, `/v2/try?look=${library[0].id}&on=${place}`);
+          await deskStart.arrived;
+          await dp.locator('[data-panel="settings"] [data-part="place"]').waitFor();
+          const out = await dp.evaluate(() =>
+            [...document.querySelectorAll('[data-panel="settings"] button, [data-panel="settings"] [role="slider"], [data-panel="settings"] input')]
+              .filter((e) => e.disabled || e.getAttribute('aria-disabled') === 'true')
+              .map((e) => ({ name: e.getAttribute('aria-label') ?? e.textContent?.trim().slice(0, 40), says: (e.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim() })),
+          );
+          await deskStart.release();
+          return out;
+        }, { live: true });
+        assert.deepEqual(deskRead.filter((r) => !r.says), [], `at a desk, every control the lock disables says why: ${JSON.stringify(deskRead)}`);
+        assert.ok(deskRead.length > 0, `the panel's controls are disabled by the lock: ${JSON.stringify(deskRead)}`);
+      } finally {
+        await desk.close();
+      }
+    } finally {
+      await ctx.close();
+      execFileSync(glowctlBin(), ['--server', url, 'bri', '1'], { stdio: ['ignore', 'ignore', 'inherit'] });
     }
   });
 
