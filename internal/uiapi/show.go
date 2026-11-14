@@ -752,6 +752,16 @@ func showCueChange(x *run, a any) (CommandReply, *ErrorDetail) {
 			cue.Opacity = nil
 		}
 	}
+	if c.Brightness != nil && x.inOrder(obj+"brightness") {
+		if b := *c.Brightness; math.IsNaN(b) || b < 0 || b > 1 {
+			return CommandReply{}, &ErrorDetail{Code: "bad_request", Text: "A cue's brightness is 0 to 1."}
+		}
+		b := *c.Brightness
+		cue.Brightness, changed = &b, true
+		if b == 1 {
+			cue.Brightness = nil // full, as a cue without it: the file stays as it was
+		}
+	}
 	if c.Reverse != nil && x.inOrder(obj+"reverse") {
 		cue.Reverse, changed, other = *c.Reverse, true, true
 	}
