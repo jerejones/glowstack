@@ -693,7 +693,7 @@ export function fingerprint() {
  * working is never ended: only one whose test in flight waits, silent,
  * on something that never comes.
  */
-export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS, io = PROCESS_IO, closeMs = CLOSE_MS } = {}) {
+export async function lanes(files, jobs, envOf, results, print = (b) => process.stdout.write(b), { stall = STALL_MS, grace = GRACE_MS, io = PROCESS_IO, closeMs = CLOSE_MS, clock = WATCH_CLOCK } = {}) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`lanes: jobs must be a whole number of at least 1, not ${jobs}`);
   const queue = [...files];
   const launched = new Map();
@@ -714,29 +714,29 @@ export async function lanes(files, jobs, envOf, results, print = (b) => process.
     const closed = new Promise((ok) => child.on('close', (code, signal) => ok({ code, signal })));
     // Advancement is what counts, and nothing else (operations): a test taken up or finished, an operation finished
     // (progress.mjs), each name from each place once. Output is not progress: a stuck file that keeps logging is stuck.
-    let done = -1;
-    let moved = Date.now();
+    let done = 0; // nothing yet: a file that never advances is measured from its start
+    let moved = clock.now();
     let longest = 0;
     let stalled = null;
     let onStall;
     const stalls = new Promise((ok) => (onStall = ok));
-    const watch = setInterval(() => {
+    const watch = clock.every(() => {
       const now = operations(out, progress);
       if (now !== done) {
-        longest = Math.max(longest, Date.now() - moved);
+        longest = Math.max(longest, clock.now() - moved);
         done = now;
-        moved = Date.now();
+        moved = clock.now();
       }
-      if (stalled || Date.now() - moved < stall) return;
-      stalled = { seconds: Math.round((Date.now() - moved) / 1000), inFlight: inFlight(readOr(out)), ...progressOf(readOr(progress)) };
+      if (stalled || clock.now() - moved < stall) return;
+      stalled = { seconds: Math.round((clock.now() - moved) / 1000), inFlight: inFlight(readOr(out)), ...progressOf(readOr(progress)) };
       onStall();
     }, Math.max(10, Math.min(5000, stall / 4)));
     // The file's one cleanup (review 3, M3), awaited here whichever comes first, never left to a timer or to the
     // test runner's close: on a stall, its processes are ended and then its runner's close is waited for, bounded;
     // either way, then, every process carrying its token is ended, and what is still alive is named.
     let ran = await Promise.race([closed, stalls.then(() => null)]);
-    clearInterval(watch);
-    longest = Math.max(longest, Date.now() - moved);
+    watch.stop();
+    longest = Math.max(longest, clock.now() - moved);
     let unclosed = false;
     if (ran === null) {
       await end(token, child.pid, grace, io);
@@ -856,6 +856,19 @@ const isAlive = (pid) => {
   }
 };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/**
+ * WATCH_CLOCK is the watchdog's clock and its polling (review 4, M1): now, and every(fn, ms), whose stop ends it. A
+ * test hands in its own, which moves only when the test says, so progress and expiry come in an order it chooses and
+ * no assertion depends on how the machine schedules a process.
+ */
+export const WATCH_CLOCK = {
+  now: () => Date.now(),
+  every: (fn, ms) => {
+    const t = setInterval(fn, ms);
+    return { stop: () => clearInterval(t) };
+  },
+};
 
 /** KILL_MS is how long a file's processes have after SIGKILL before they are named as survivors. */
 export const KILL_MS = 2000;

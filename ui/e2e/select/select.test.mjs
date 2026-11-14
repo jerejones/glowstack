@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { buildDigestFrom, buildDigestOf, digest, goEnvNames, jsEnvNames, shEnvNames, topLevel, unscoped, viteRead } from './digest.mjs';
@@ -1091,60 +1091,137 @@ test('a file passes only if its tests ran: the real lanes and reporter, on scrat
   }
 });
 
-test('the watchdog is a ceiling: a file it ends is stalled, naming what was in flight, what was active and what last finished; advancement is what counts, not output or a repetition (review 2, M3 and M4; review 3, M2)', { timeout: 90_000 }, async () => {
-  // WP20: a browser case awaited a loop that never ended and held the machine's one end-to-end slot for 19 minutes.
+// A clock the test moves (review 4, M1): the watchdog polls and reads the time only when the test ticks it, so
+// progress and expiry come in the order the test chooses, whatever the machine's scheduling.
+function testClock() {
+  let t = 0;
+  const polls = new Set();
+  return {
+    now: () => t,
+    every: (fn) => {
+      polls.add(fn);
+      return { stop: () => polls.delete(fn) };
+    },
+    tick(ms) {
+      t += ms;
+      for (const fn of [...polls]) fn();
+    },
+    get watching() {
+      return polls.size;
+    },
+  };
+}
+// until polls a condition of files a fixture writes (its readiness, its checkpoints): no timing is asserted; the
+// test's own timeout is the only bound.
+const until = async (ok) => {
+  while (!ok()) await new Promise((r) => setTimeout(r, 20));
+};
+const lines = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
+
+test('the watchdog is a ceiling: a file it ends is stalled, naming what was in flight, what was active and what last finished; advancement is what counts, not output or a repetition (review 2, M3 and M4; review 3, M2; review 4, M1)', { timeout: 120_000 }, async () => {
   const repo = join(import.meta.dirname, '../../..');
   const dir = mkdtempSync(join(tmpdir(), 'select-stall-'));
-  const progress = JSON.stringify(join(import.meta.dirname, '../progress.mjs'));
+  const progressMjs = JSON.stringify(join(import.meta.dirname, '../progress.mjs'));
+  const STALL = 1000;
   let resistant = null;
   try {
+    // A fixture: ready(name) writes its readiness file; go(name) waits for the test's.
     const write = (name, body) => {
-      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { begin, checkpoint } from ${progress};\n` + body);
+      writeFileSync(join(dir, name), `import { test, describe } from 'node:test';\nimport { begin, checkpoint } from ${progressMjs};\nimport { existsSync, writeFileSync } from 'node:fs';\nconst ready = (n) => writeFileSync(${JSON.stringify(dir)} + '/' + n, '');\nconst go = async (n) => { while (!existsSync(${JSON.stringify(dir)} + '/' + n)) await new Promise((r) => setTimeout(r, 10)); };\n` + body);
       return relative(repo, join(dir, name));
     };
-    // Review 2's original case, unchanged: one correct operation of 2.2 s with no checkpoint inside it, against a
-    // 1.2 s ceiling. It cannot be told from a hang before the ceiling, so it is ended, and the result says stalled,
-    // not failed: the ruling (an operation with no checkpoint inside it relies on the ceiling).
-    const single = write('single.test.mjs', "test('finite correct silent work', async () => { await new Promise((ok) => setTimeout(ok, 2200)); });");
-    // The same silent work, divided into the operations it is made of (each a quarter second): left alone.
-    const divided = write('divided.test.mjs', "test('finite correct silent work, in steps', async () => {\n  for (let i = 0; i < 10; i++) { await new Promise((ok) => setTimeout(ok, 250)); checkpoint(`step ${i}`); }\n});");
-    // Stuck, and talking all the while: output is not progress.
-    const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 100);\n  await new Promise(() => {});\n});");
-    // Stuck in a loop that waits on what is already true: the same name from the same place is not advancement.
-    const loop = write('loop.test.mjs', "test('waits on the same true thing again and again', async () => {\n  for (;;) { await new Promise((ok) => setTimeout(ok, 100)); checkpoint('the same true prerequisite'); }\n});");
-    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { begin('the answer to a held change'); setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
-    // Stuck, with a descendant that ignores SIGTERM, detached into its own process group, its output ignored: it
-    // outlives its parent, and the lane is not done until it is gone.
-    const pidFile = join(dir, 'resistant.pid');
-    const leak = write('leak.test.mjs', `import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\ntest('silent with a child that ignores TERM', async () => {\n  const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });\n  p.unref();\n  writeFileSync(${JSON.stringify(pidFile)}, String(p.pid));\n  setInterval(() => {}, 1000);\n  await new Promise(() => {});\n});`);
-    const results = join(dir, 'results.jsonl');
     const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME });
-    const printed = [];
-    const t0 = Date.now();
-    const files = [single, divided, noisy, loop, stuck, leak];
-    const { worst, launched } = await lanes(files, 3, envOf, results, (b) => printed.push(String(b)), { stall: 1200, grace: 800 });
-    assert.ok(Date.now() - t0 < 40_000, 'the stalled files were ended, not waited out');
-    assert.equal(worst, 1, 'a stall is not an interruption');
-    assert.deepEqual(launched.get(single).stalled?.inFlight, ['finite correct silent work'], 'one operation with no checkpoint inside it: stalled at the ceiling, as the ruling says');
-    assert.equal(launched.get(single).stalled.active, null, 'no operation of the harness was active');
-    assert.deepEqual(launched.get(divided), { code: 0, signal: null, gap: launched.get(divided).gap }, 'divided into operations: left alone');
-    assert.deepEqual(launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
-    assert.deepEqual(launched.get(loop).stalled?.inFlight, ['waits on the same true thing again and again'], 'a repetition is not advancement');
-    assert.deepEqual(launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
-    assert.match(launched.get(stuck).stalled.active, /^the answer to a held change \(.*stuck\.test\.mjs:5\)$/, 'what was active, and where');
-    assert.match(launched.get(stuck).stalled.last, /^the page loaded \(.*stuck\.test\.mjs:4\)$/, 'and what last finished');
-    assert.ok(launched.get(leak).stalled, `the leaking file stalled: ${JSON.stringify(launched.get(leak))}`);
+    // One file, its own lanes and its own clock; drive(clock, progress) moves the clock as the scenario needs.
+    const run = async (name, f, drive) => {
+      const clock = testClock();
+      const results = join(dir, `${name}.jsonl`);
+      const printed = [];
+      const ran = lanes([f], 1, envOf, results, (b) => printed.push(String(b)), { stall: STALL, grace: 500, clock });
+      await until(() => clock.watching > 0);
+      await drive(clock, results + '.0.progress');
+      const out = await ran;
+      return { ...out, printed: printed.join(''), results };
+    };
+    const at = (name) => existsSync(join(dir, name));
+    // Expiry, in a known order: the test named is taken up on the reporter's record (its own advancement), the clock
+    // registers that, and only then passes the ceiling with nothing more done.
+    const expire = async (clock, progress, test) => {
+      const out = progress.replace(/\.progress$/, '');
+      await until(() => lines(out).some((l) => l.includes('"type":"test:dequeue"') && l.includes(JSON.stringify(test))));
+      clock.tick(1);
+      clock.tick(STALL + 1);
+    };
+
+    // Review 2's original case: one correct operation with no checkpoint inside it. In flight (it said it is ready),
+    // the clock passes the ceiling: stalled, as the ruling says, since it cannot be told from a hang before then.
+    const single = write('single.test.mjs', "test('finite correct silent work', async () => { ready('single.ready'); await go('single.go'); });");
+    const a = await run('single', single, async (clock, progress) => {
+      await until(() => at('single.ready'));
+      await expire(clock, progress, 'finite correct silent work');
+    });
+    assert.deepEqual(a.launched.get(single).stalled?.inFlight, ['finite correct silent work'], 'one operation with no checkpoint inside it: stalled at the ceiling');
+    assert.equal(a.launched.get(single).stalled.active, null, 'no operation of the harness was active');
+
+    // The same work, divided: each step's finish is on record before the clock moves on, by less than the ceiling.
+    const divided = write('divided.test.mjs', "test('finite correct silent work, in steps', async () => {\n  for (let i = 0; i < 5; i++) { await go(`step${i}.go`); checkpoint(`step ${i}`); }\n});");
+    const b = await run('divided', divided, async (clock, progress) => {
+      for (let i = 0; i < 5; i++) {
+        writeFileSync(join(dir, `step${i}.go`), '');
+        await until(() => lines(progress).length > i);
+        clock.tick(STALL * 0.9);
+      }
+    });
+    assert.deepEqual(b.launched.get(divided), { code: 0, signal: null, gap: b.launched.get(divided).gap }, 'divided into operations, each within the ceiling: left alone');
+
+    // Stuck and talking: output is not progress.
+    const noisy = write('noisy.test.mjs', "test('logs while it waits on nothing', async () => {\n  setInterval(() => console.log('still here'), 20);\n  ready('noisy.ready');\n  await new Promise(() => {});\n});");
+    const c = await run('noisy', noisy, async (clock, progress) => {
+      await until(() => at('noisy.ready'));
+      await expire(clock, progress, 'logs while it waits on nothing');
+    });
+    assert.deepEqual(c.launched.get(noisy).stalled?.inFlight, ['logs while it waits on nothing'], 'talking is not progress');
+
+    // A loop on what is already true: its first finish counts, its repetitions do not.
+    const loop = write('loop.test.mjs', "test('waits on the same true thing again and again', async () => {\n  while (!existsSync(" + JSON.stringify(join(dir, 'loop.go')) + ")) { await new Promise((r) => setTimeout(r, 10)); checkpoint('the same true prerequisite'); }\n});");
+    const d = await run('loop', loop, async (clock, progress) => {
+      const out = progress.replace(/\.progress$/, '');
+      await until(() => lines(progress).length >= 1 && lines(out).some((l) => l.includes('"type":"test:dequeue"') && l.includes('waits on the same true thing')));
+      clock.tick(1); // its first finish, and its test taken up: advancement
+      const seen = lines(progress).length;
+      await until(() => lines(progress).length >= seen + 3); // it goes on repeating it, between two polls
+      clock.tick(STALL + 1);
+      writeFileSync(join(dir, 'loop.go'), ''); // and may now end: by then a repetition must not have renewed it
+    });
+    assert.deepEqual(d.launched.get(loop).stalled?.inFlight, ['waits on the same true thing again and again'], 'a repetition is not advancement');
+
+    // A stuck suite: its active operation and its last finished one, each with its line.
+    const stuck = write('stuck.test.mjs', "describe('the editor', () => {\n  test('before', () => { checkpoint('the page loaded'); });\n  test('waits for an end', async () => { begin('the answer to a held change'); setInterval(() => {}, 60000); await new Promise(() => {}); });\n});");
+    const e = await run('stuck', stuck, async (clock, progress) => {
+      await until(() => lines(progress).some((l) => l.includes('"begin"')));
+      await expire(clock, progress, 'waits for an end');
+    });
+    assert.deepEqual(e.launched.get(stuck).stalled?.inFlight, ['the editor', 'waits for an end']);
+    assert.match(e.launched.get(stuck).stalled.active, /^the answer to a held change \(.*stuck\.test\.mjs:8\)$/, 'what was active, and where');
+    assert.match(e.launched.get(stuck).stalled.last, /^the page loaded \(.*stuck\.test\.mjs:7\)$/, 'and what last finished');
+    assert.match(e.printed, /stuck\.test\.mjs stalled: no advancement for \d+ s \(the watchdog's ceiling\) with "the editor" › "waits for an end" in flight; active: "the answer to a held change \(.*\)"; last finished: "the page loaded \(.*\)". Ended; diagnose it as a failure, never run it again blind/);
+    const acc = account(readFileSync(e.results, 'utf8'), [stuck], { launched: e.launched });
+    assert.deepEqual([acc.passed, acc.problems, acc.stalled.length], [[], [], 1], 'a stall is neither a pass nor a failure');
+
+    // The one real-process cleanup: a descendant that ignores SIGTERM, detached into its own group, its output
+    // ignored. Its readiness is its pid on file; its exit is checked once the lane has returned.
+    const pidFile = join(dir, 'resistant.pid');
+    const leak = write('leak.test.mjs', `import { spawn } from 'node:child_process';\ntest('silent with a child that ignores TERM', async () => {\n  const p = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });\n  p.unref();\n  writeFileSync(${JSON.stringify(pidFile)}, String(p.pid));\n  setInterval(() => {}, 1000);\n  await new Promise(() => {});\n});`);
+    const g = await run('leak', leak, async (clock, progress) => {
+      await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '');
+      await expire(clock, progress, 'silent with a child that ignores TERM');
+    });
     resistant = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(g.launched.get(leak).stalled, 'the leaking file stalled');
     let alive = true;
     try { process.kill(resistant, 0); } catch { alive = false; }
     assert.equal(alive, false, 'the child that ignored SIGTERM is gone when the lane returns');
-    assert.match(printed.join(''), /stuck\.test\.mjs stalled: no advancement for \d+ s \(the watchdog's ceiling\) with "the editor" › "waits for an end" in flight; active: "the answer to a held change \(.*\)"; last finished: "the page loaded \(.*\)". Ended; diagnose it as a failure, never run it again blind/);
-    const { passed: ok, problems, stalled } = account(readFileSync(results, 'utf8'), files, { launched });
-    assert.deepEqual(ok, [divided]);
-    assert.deepEqual(problems, [], 'a stall is not a failure');
-    assert.deepEqual(stalled.map((x) => x.split(':')[0]).sort(), [single, noisy, loop, stuck, leak].map((f) => f.replace(/^ui\/e2e\//, '').replace(/\.test\.mjs$/, '')).sort(), 'stalled, each on its own');
   } finally {
-    if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {}
+    if (resistant) try { process.kill(resistant, 'SIGKILL'); } catch {} // the one this test's fixture started, by its recorded pid
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(STALL_MS, 300_000);
@@ -1185,10 +1262,8 @@ test('a lane whose file left anything alive takes no further file, and says the 
     // nowhere), so its runner stays alive. The lane ends anyway, at its bounds, naming what is alive.
     const stuck = write('stuck.test.mjs', "test('waits', async () => { setInterval(() => {}, 1000); await new Promise(() => {}); });");
     const deaf = { ...PROCESS_IO, kill: () => {} };
-    const t0 = Date.now();
     const b = await lanes([stuck, second], 1, envOf, join(dir, 'r2.jsonl'), () => {}, { io: deaf, stall: 800, grace: 200, closeMs: 300 });
     real.push(...(b.unclean?.alive ?? []));
-    assert.ok(Date.now() - t0 < 20_000, 'bounded');
     assert.equal(b.launched.get(stuck).unclosed, true, 'its runner did not close');
     assert.ok(b.launched.get(stuck).stalled, 'it stalled first');
     assert.ok(b.unclean && b.unclean.file === stuck && b.unclean.alive.length >= 1, `what is alive, named: ${JSON.stringify(b.unclean)}`);
