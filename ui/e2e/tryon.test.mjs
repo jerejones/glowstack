@@ -3636,6 +3636,28 @@ describe('the try-on', { concurrency: 16 }, () => {
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press and the fresh one; no repeat after the keyboard came back');
         assert.equal((await view('almanac')).cues.find((x) => x.key === ka).at, Math.round((aAt + 2) * 10) / 10, 'A moved twice, not three times');
       }
+      // WP20b: a cue's own brightness, from its panel: a step of the strip is one change of that cue (its own sender),
+      // drawn in the view, and Ctrl Z takes it back on the one list.
+      {
+        from = sent.length;
+        const c0 = page.locator('[data-show-part=cue]').nth(1);
+        const k0 = await c0.getAttribute('data-cue');
+        await c0.click();
+        const strip = page.locator('[data-cue-brightness] input[type=range]');
+        await strip.waitFor();
+        v = (await editing()).version;
+        await strip.focus();
+        await page.keyboard.press('Shift+ArrowLeft');
+        await changedFrom(v);
+        assert.deepEqual(names(from), ['show.cue.change'], 'one change');
+        assert.deepEqual([sent.at(-1).body.cue, sent.at(-1).body.brightness], [k0, 0.9], 'of that cue, its brightness');
+        assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 0.9);
+        v = (await editing()).version;
+        await page.keyboard.press('Control+z');
+        await changedFrom(v);
+        assert.equal((await view('almanac')).cues.find((x) => x.key === k0).brightness, 1, 'undone on the one list');
+        await page.keyboard.press('Escape');
+      }
       // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a
       // drop outside every row, and a drop while the link is lost.
       {
@@ -3705,6 +3727,7 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.keyboard.press('ArrowRight'); // the outer show changed: its copy
       await changedFrom(v);
       await outerCue.click();
+      assert.equal(await page.locator('[data-cue-brightness]').count(), 1, 'a show\'s cue has its brightness too (WP20b)');
       // Its block made ten seconds shorter than the show inside (its end handle, Shift for ten seconds), so the show
       // around moves on before the show inside ends (review 2, S5).
       v = (await editing()).version;

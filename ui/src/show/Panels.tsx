@@ -21,13 +21,14 @@ import { TextField } from '../kit/TextField.tsx';
 import { choose, ROWS, type Reading, type Row } from '../kit/seeThrough.ts';
 import { SettingsColumn } from '../kit/SettingsColumn.tsx';
 import { sections } from '../kit/settings.ts';
-import type { Phase } from '../kit/useSetting.ts';
+import { useSetting, type Phase } from '../kit/useSetting.ts';
+import { BrightnessStrip } from '../kit/BrightnessStrip.tsx';
 import type { Sender } from '../api/sender.ts';
 import { SettingEditor } from '../app/SettingEditor.tsx';
 import { cueGaps, cueSeeThrough } from './cue.ts';
 import { cx } from '../styles/cx.ts';
 import text from '../styles/type.module.css';
-import { baseOf, useActPresses, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
+import { baseOf, useActPresses, useCueBrightnessSender, useCuePresses, useCueSettingsSender, useRootPresses, useShowPresses } from './send.ts';
 import { joinNames, type PutOnGate, type PutOnWhy } from './closure.ts';
 import type { Outcome } from '../api/commands.ts';
 import { clockText, parseClock } from './timeline.ts';
@@ -126,6 +127,26 @@ function CueSettings({ draft, cue, site, pattern, reason }: { draft: ShowView; c
   );
 }
 
+/**
+ * CueBrightness: the cue's own brightness (WP20b), a look's cue and a show's cue alike, 0 to 100%: the strip's steps
+ * are drawn and not sent, its end is one show.cue.change through the cue's own sender, one step of the one undo list.
+ * Keyed by its cue with the panel (decision 31).
+ */
+function CueBrightness({ draft, cue, reason }: { draft: ShowView; cue: ShowViewCue; reason: string | null }) {
+  const s = useCueBrightnessSender(baseOf(draft));
+  const shown = Math.round((cue.brightness ?? 1) * 100);
+  const setting = useSetting<number>(shown, {
+    release: true,
+    inert: reason !== null,
+    send: (v, phase: Phase) => s.set({ brightness: Math.round(v) / 100 }, phase),
+  });
+  return (
+    <div className={styles.block} data-cue-brightness>
+      <BrightnessStrip label={W.cueBrightness(cue.name)} heading={W.brightness} value={setting.value} disabled={reason} setting={setting} />
+    </div>
+  );
+}
+
 export interface CuePanelProps {
   draft: ShowView;
   cue: ShowViewCue;
@@ -202,6 +223,7 @@ export function CuePanel({ draft, cue, site, reason, act, onOpen, onRemoved }: C
             ))}
           </select>
         </Line>
+        <CueBrightness draft={draft} cue={cue} reason={reason} />
         {pattern && <CueSettings draft={draft} cue={cue} site={site} pattern={pattern} reason={reason} />}
         <div className={styles.layers} role="group" aria-label={W.layers}>
           <Button tone="gray" size="sm" icon="up" disabled={reason ?? (upBefore === null ? W.onTop : null)} reasonElsewhere onPress={() => upBefore !== null && void cp.move(upBefore)}>

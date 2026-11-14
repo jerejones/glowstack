@@ -353,6 +353,15 @@ export function useCueSettingsSender(base: string): Sender {
   return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, settings: v }), { outcome: heardOf })));
 }
 
+/** useCueBrightnessSender: a cue's own brightness from its panel's strip (WP20b), each gesture's end one show.cue.change, for the cue of its subject. */
+export function useCueBrightnessSender(base: string): Sender {
+  const subject = useSubjectOf(['show'], 'useCueBrightnessSender');
+  const part = useSubjectOf(['cue'], 'useCueBrightnessSender');
+  const show = subject.id;
+  const cue = part.id;
+  return useOwn(() => guard(createSender((v: Values): Pressed => pressAct('show.cue.change', { show, ...(base ? { base } : {}), cue, brightness: v.brightness as number }), { outcome: heardOf })));
+}
+
 /** useActSender: an act's times as a drag's end, for the act of its subject. */
 export function useActSender(base: string): Sender {
   const subject = useSubjectOf(['show'], 'useActSender');
