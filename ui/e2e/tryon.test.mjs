@@ -1237,6 +1237,65 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.match(await seeThrough.innerText(), /\bOn\b/, 'the panel\'s See-through is On for a look that leaves gaps');
       assert.doesNotMatch(await seeThrough.innerText(), /\bOff\b/);
       await page.evaluate(() => window.glowstack.send('tryon.clear', {}));
+      await page.waitForFunction(() => !window.glowstack.mine()?.tryon);
+
+      // WP10, D4: the command bar, from the keyboard alone. The reader and its table are studio/reader.test.ts's;
+      // bar.test.ts holds the list, the names Tab fixes and what Enter sends; keys.test.ts the bar's row of the key
+      // table. This reads that the studio wires them: Ctrl K puts the caret in the bar; a word that fits two names
+      // asks, and the button says why it cannot be pressed; Tab settles it; Ctrl Z there is the field's and sends
+      // nothing; typing sends nothing; Enter sends the reading once, and job E2 is done by typing.
+      await blur();
+      const was = (await layers()).map((l) => l.id);
+      const sentBefore = sent.length;
+      await page.keyboard.press('Control+k');
+      await page.waitForFunction(() => document.activeElement?.closest('[data-command-bar]') !== null);
+      await page.keyboard.type('hearth on eave');
+      await page.locator('[data-command-panel] [data-ask]').getByText('Which eave?').waitFor();
+      const barButton = page.locator('[data-command-panel] [data-bar-button] button');
+      assert.equal(await barButton.isDisabled(), true, 'asking: the button cannot be pressed');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => /^Put Hearth glow on (Shed|Loft) eave /.test(document.querySelector('[data-command-panel] [data-reads]')?.textContent ?? ''));
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') !== null), true, 'Tab wrote the name in; the caret stays in the bar');
+      await page.keyboard.press('Control+z');
+      assert.deepEqual(sent.slice(sentBefore), [], 'typing, Enter while asking, Tab and Ctrl Z in the bar sent nothing');
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type('porch white for 10 min');
+      await page.locator('[data-command-panel] [data-reads]').getByText('Put White on Porch for 10 minutes').waitFor();
+      assert.equal(await barButton.innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Put on the house Enter');
+      assert.deepEqual(sent.slice(sentBefore), [], 'still nothing sent');
+      await page.keyboard.press('Enter');
+      await until(async () => (await layers()).length === was.length + 1, 'Enter put the quick light on');
+      const white = (await layers())[0];
+      assert.deepEqual([white.name, white.target, white.lifetime?.for], ['White', 'porch', '600 s'], 'White on Porch for 10 minutes');
+      assert.deepEqual(sent.slice(sentBefore), ['quick_light'], 'one command, once');
+      await page.locator('[data-command-panel]').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-command-bar]') ?? null), null, 'the bar closed and gave the keyboard back');
+      await page.keyboard.press('Control+z');
+      await until(async () => JSON.stringify((await layers()).map((l) => l.id)) === JSON.stringify(was), 'Ctrl Z took it back');
+
+      // WP10, D5: walking the strips on the house (walk.ts's step and wider are walk.test.ts's; the table's house row
+      // keys.test.ts's): an arrow puts the keyboard on a strip, Enter chooses its place, Escape widens it one rung
+      // of the strip's ladder at a time, then lets go of it, then stops the walk.
+      await page.locator('[data-house] canvas').focus();
+      await page.keyboard.press('ArrowRight');
+      const walked = page.locator('[data-walk]');
+      await walked.waitFor();
+      const stripName = /^On (.*) · Enter chooses it/.exec(await walked.innerText())?.[1];
+      const walkedStrip = site.strips.find((x) => x.name === stripName);
+      assert.ok(walkedStrip, `the walk names a strip of the site: ${stripName}`);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[0].place);
+      await page.locator('#looks-title').getByText(`Looks for ${walkedStrip.name}`).waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder[1].place);
+      for (let i = 2; i < walkedStrip.ladder.length; i++) await page.keyboard.press('Escape');
+      await page.waitForFunction((p) => new URLSearchParams(location.search).get('for') === p, walkedStrip.ladder.at(-1).place);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !location.search.includes('for='));
+      assert.equal(await walked.count(), 1, 'the walk goes on after the place is let go');
+      await page.keyboard.press('Escape');
+      await walked.waitFor({ state: 'detached' });
       // The one refusal planted for M1, as the browser logs it, and nothing else.
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.(change|start|add)|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the page but the planted refusals');
     } finally {

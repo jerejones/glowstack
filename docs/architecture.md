@@ -2935,6 +2935,69 @@ Numbered by slice, so slices built side by side never collide.
   The sweep's `atRest`, which the shots also wait on, takes the app's
   word alone on the app's pages (review 1, S5; review 2, R1).
 
+- **WP10.1. The command bar's reader is a pure function** (D4,
+  `studio/reader.ts`, decision 4 in the build's records): typed text and
+  the site's names (the library and the quick lights White and Dark;
+  the places, zones and groups in the list's order; the looks on the
+  house; the chosen place) give one of four results, `resolved`,
+  `incomplete`, `ambiguous` or `invalid` (and `empty`). Nothing else
+  decides what the bar does. It never guesses between names: list order,
+  favorites and "a look before a place" settle nothing; only fewer pieces
+  and a name typed in full do, and a tie asks ("Which eave?"). Numbers
+  are taken out as a time or a level only in fixed forms (a number with
+  `%`; a number and a time unit; `until` and a clock; a bare number right
+  after `at` or `to`); any other number stays a word, so a name with a
+  number in it can be typed. "house" typed whole is Everything; "the" is
+  a small word. Its table is `reader.test.ts`, every sentence the mockup
+  reviews tried, put in the large fictional site's names, then this
+  slice's own collisions (93 rows). A strip cannot be typed.
+- **WP10.2. Typing sends nothing; Enter is one completed action**
+  (decision 27). The panel says the whole action before the button can
+  be pressed. `studio/actions.ts`'s `runCommand` is the only sender, each
+  of its commands listed in `tools/senders.ts`'s `COMPLETED_ACTIONS`: a
+  look is tried on (`tryon.start`, or `tryon.add` beside a try-on already
+  open) and then put on by `app/putting.ts`'s `putOn`, which names the
+  version the start answered with (decision 19), so one Undo takes it
+  off; a quick light is `quick_light` (an `until` becomes minutes from
+  the press); Take off is `look.take_off`, at one place when one is
+  typed; Dim is `dimmer.set`; Undo presses the top bar's Undo, which
+  asks when it must. **Departure:** the design shows the reading as a
+  try-on on the house while typing; that would send while typing, so the
+  bar instead lights the typed place as a chosen place is, and its panel
+  says what the look goes on top of. The rest of the bar's rules
+  (the list for the caret's word, a name fixed by Tab moving with edits,
+  the sentence, what Enter sends, the 0% line) are `studio/bar.ts`'s,
+  tested in `bar.test.ts`.
+- **WP10.3. The bar lives in the top bar, its reading in the studio.**
+  The shell gives the studio its slot element (`studio/barSlot.ts`) and
+  the studio draws the field there with a portal, so one component holds
+  the reading for the field and its panel. While open, the panel takes
+  Looks' place at the left and the settings panel steps aside, kept
+  mounted (its gesture's sender too); the band above the stack grows to
+  at least 440 px or 62% so the list has room for three rows. The panel
+  counts as an open list for the key table (`[data-command-panel]`), so
+  its keys are its own and Escape there closes the bar. Closing gives the
+  keyboard back to where it was, or to no control.
+- **WP10.4. The key table is a table** (`studio/keys.ts`, `TABLE`):
+  `Record<Where, Record<Key, Cell>>`, every cell written out, an action
+  or a rule over what the screen holds. A row or a key added without
+  every cell is a type error and fails `keys.test.ts`'s "no empty cell".
+  WP10 adds the bar's row, the keys Ctrl K (to the bar from everywhere but
+  an open menu), Delete (the focused control's everywhere; D3a's row adds
+  the one cell that takes a look off) and the arrows (the house's walk;
+  everyone else's own), and the house's Enter (choose the strip the
+  keyboard is on) and Escape (widen the chosen place, then stop the walk).
+- **WP10.5. The house from the keyboard** (D5, `studio/walk.ts`): with
+  the keyboard on the house an arrow moves to the nearest strip that way
+  on the picture as it is drawn now (each strip's middle light,
+  projected; `HouseStage`'s `stripPoints`), no more than 45° off the
+  arrow's way. The strip is lit and named under the house; Enter chooses
+  its own place (`/looks?for=…`, the chosen place Looks and the bar use),
+  Escape widens it one rung of the strip's ladder, then lets it go, then
+  ends the walk. At a desk Shift and an arrow move the picture, plus and
+  minus zoom and 0 puts it back; **turning the picture is by pointer only
+  there**, since the plain arrows walk.
+
 - **P4a.1. A card's controls are in Tonight's first load**
   (`phone/CardControls.tsx`): the strip and the menu draw with the card,
   never a still picture swapped for them a moment later. They were loaded
