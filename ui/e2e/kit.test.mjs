@@ -759,7 +759,7 @@ describe('the controls kit', () => {
       await r.click();
       if ((await r.getAttribute('aria-checked')) !== 'true') problems.push(`at ${width} px: the length's unit ${name} pressed, and not chosen`);
     };
-    await unit(/ ft$/);
+    await unit(/^ft$/);
     await length.getByRole('button', { name: 'Type it in feet' }).click();
     const feet = length.getByRole('textbox', { name: 'Palette repeats every, in feet' });
     await feet.fill('20');
@@ -768,16 +768,19 @@ describe('the controls kit', () => {
       await committed(page);
     }, { live: true });
     await leaves(page, feet, problems, `at ${width} px: Enter in feet`);
+    // The switch names units, never values (FX1, D15): what was typed is read from the slider's words, in feet first.
     const offered = await units.getByRole('radio').evaluateAll((rs) => rs.map((r) => r.textContent.trim()));
-    for (const want of ['20 ft', '6.1 m']) if (!offered.includes(want)) problems.push(`at ${width} px: 20 typed in feet: the length offers ${JSON.stringify(offered)}, not "${want}"`);
-    await unit(/ lights$/);
+    if (offered.join(' ') !== 'ft m lights') problems.push(`at ${width} px: the unit switch offers ${JSON.stringify(offered)}, not its units`);
+    const said = await page.getByRole('slider', { name: 'Palette repeats every', exact: true }).getAttribute('aria-valuetext');
+    if (!/^20 feet, 6\.1 meters, /.test(said ?? '')) problems.push(`at ${width} px: 20 typed in feet: the length says ${JSON.stringify(said)}`);
+    await unit(/^lights$/);
     await length.getByRole('button', { name: 'Type it in lights' }).click();
     const lights = length.getByRole('textbox', { name: 'Palette repeats every, in lights' });
     const keyboard = await lights.getAttribute('inputmode');
     if (keyboard !== 'numeric') problems.push(`at ${width} px: lights open the ${keyboard} keyboard, not the numeric one`);
     await lights.press('Escape');
     await leaves(page, lights, problems, `at ${width} px: Escape in lights`);
-    await unit(/ m$/);
+    await unit(/^m$/);
     return problems;
   }
 

@@ -11,6 +11,20 @@ export type Unit = 'm' | 'ft' | 'lights';
 
 export const UNITS: readonly Unit[] = ['m', 'ft', 'lights'];
 
+/**
+ * HOME_UNIT is the unit lengths and speeds read in first on the phone and at
+ * the desk (FX1, D15: feet, for a house in the US). This is the one place to
+ * change it: speedWords, spokenSpeed, a length's words and its unit switch's
+ * first choice all follow it. Stored values stay in meters.
+ */
+export const HOME_UNIT: Unit = 'ft';
+
+/** UNITS_SHOWN is the unit switch's order: the home unit first. */
+export const UNITS_SHOWN: readonly Unit[] = [HOME_UNIT, ...UNITS.filter((u) => u !== HOME_UNIT)];
+
+/** UNIT_LABEL is a unit's name on the unit switch: a unit, never a value (FX1, D15). */
+export const UNIT_LABEL: Record<Unit, string> = { m: 'm', ft: 'ft', lights: 'lights' };
+
 const FT = 0.3048;
 
 /** meters says a length in meters: centimeters under one meter, one decimal under ten, whole meters after. */
@@ -97,6 +111,7 @@ const IN = 0.0254;
 export function speedWords(mps: number): string {
   const v = Math.abs(mps);
   if (v === 0) return 'Stopped';
+  if (HOME_UNIT === 'm') return v >= 0.01 ? `${sig(v).toLocaleString('en-US')} m/s` : `1 cm every ${Math.max(2, Math.round(0.01 / v)).toLocaleString('en-US')} s`;
   const fps = v / FT;
   if (fps >= 0.05) return `${sig(fps).toLocaleString('en-US')} ft/s`;
   return `1 in every ${Math.max(2, Math.round(IN / v)).toLocaleString('en-US')} s`;
@@ -108,6 +123,13 @@ export function spokenSpeed(v: number, toward: readonly [string, string]): strin
   const a = Math.abs(v);
   const fps = a / FT;
   const way = v < 0 ? toward[0] : toward[1];
+  if (HOME_UNIT === 'm') {
+    if (a >= 0.01) {
+      const n = sig(a);
+      return `${n.toLocaleString('en-US')} ${n === 1 ? 'meter' : 'meters'} a second, ${way}`;
+    }
+    return `1 centimeter every ${Math.max(2, Math.round(0.01 / a)).toLocaleString('en-US')} seconds, ${way}`;
+  }
   if (fps >= 0.05) {
     const n = sig(fps);
     return `${n.toLocaleString('en-US')} ${n === 1 ? 'foot' : 'feet'} a second, ${way}`;

@@ -35,7 +35,7 @@ export type PlaceLine =
  * answer for the house as it is; nothing when all of it is lit; else the
  * server's sentence (Why.says), with the light path of a strip that is
  * dark (asked "Why is this dark?"), or of one whose light is not known
- * ("Why is this not known?").
+ * (asked why it is not showing).
  */
 export function placeLine(claim: Claim): PlaceLine {
   if (claim.kind !== 'ok') return { kind: 'checking' };

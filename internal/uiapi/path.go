@@ -650,7 +650,7 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 	if p.Lights > 0 {
 		p.Status, p.Cause = "blocking", "power"
 		p.Title = cmp.Or(pw.Title(), p.Title)
-		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or raise its limit in the config files.", AlsoLooks: []LookRef{}}
+		p.Fix = &WhyFix{Text: "Turn down other looks on the same power supply, or ask whoever set up the lights to raise its limit.", AlsoLooks: []LookRef{}}
 	} else if figs := h.u.power.figures(h.v, h.site); figs != nil && lookID != "" && len(h.use) > 0 {
 		// E3b's line, when it has one for the look: the brightness the
 		// house is sent, from the same sample.
@@ -715,13 +715,13 @@ func (h *pathHouse) steps(r pathResult, walked []int32, lit claim.Lights, lookSt
 		switch s.Cause {
 		case ConditionNotWired:
 			s.Title = "Strips: " + list + " " + map[bool]string{true: "isn't", false: "aren't"}[one] + " wired yet"
-			s.Fix = &WhyFix{Text: "Wire " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " connected.", AlsoLooks: []LookRef{}}
 		case ConditionRepair:
 			s.Title = "Strips: " + list + " " + map[bool]string{true: "needs", false: "need"}[one] + " repair"
-			s.Fix = &WhyFix{Text: "Repair " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " repaired.", AlsoLooks: []LookRef{}}
 		default:
 			s.Title = "Strips: " + list + " " + isAre(h.stripCount(r, s.Cause)) + " to be replaced"
-			s.Fix = &WhyFix{Text: "Replace " + list + ".", AlsoLooks: []LookRef{}}
+			s.Fix = &WhyFix{Text: "Have " + list + " replaced.", AlsoLooks: []LookRef{}}
 		}
 		s.Text = fmt.Sprintf("%s of %s working.", claim.Count(working), claim.Count(len(r.stripSeen)))
 	default:

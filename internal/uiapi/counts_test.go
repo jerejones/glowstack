@@ -42,3 +42,25 @@ func TestCountsAreWrittenOneWay(t *testing.T) {
 		}
 	}
 }
+
+// TestQuotedWordsAreGone holds FX1's D11 and D15 for the server's words on
+// a household screen: none the council quoted as wrong is in the files
+// that say what is lit.
+func TestQuotedWordsAreGone(t *testing.T) {
+	files, _ := filepath.Glob("claim/*.go")
+	files = append(files, "path.go", "why.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{"(above)", `"Wire `, "in the config files", "isn't working"} {
+			if strings.Contains(string(b), q) {
+				t.Errorf("%s still says %q", f, q)
+			}
+		}
+	}
+}

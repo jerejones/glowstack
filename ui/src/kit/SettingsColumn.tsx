@@ -43,7 +43,7 @@ import { lengthScale, OWN_PALETTE, read, releaseOnly, scale, sections, SPEED_STE
 import { rowOf, rowWords, type Reading } from './seeThrough.ts';
 import { writeAngle, writeDensity, writeDuration, writeLength, writeRate, writeSpeed } from './quantity.ts';
 import { onScreen, parseLed, type RGB, DARK } from './ledColor.ts';
-import { speedWords, spokenSpeed, type Unit } from './units.ts';
+import { HOME_UNIT, speedWords, spokenSpeed, type Unit } from './units.ts';
 import { defined, type Gated } from './control.tsx';
 import styles from './SettingsColumn.module.css';
 import text from '../styles/type.module.css';
@@ -232,7 +232,7 @@ function BrightnessRow({ row, v, set, g }: Omit<RowProps, 'release'>) {
 }
 
 function LengthRow({ row, v, perMeter, set, release, g }: RowProps & { perMeter: number }) {
-  const [unit, setUnit] = useState<Unit>('m');
+  const [unit, setUnit] = useState<Unit>(HOME_UNIT);
   const l = v.kind === 'length' ? v.value : { meters: 0, px: false, measure: '' as const };
   const gesture = useGesture(lengthScale(row, l.meters), l.meters, release, (m, end) => set(writeLength(m, perMeter, l), end), !!g.disabled);
   return (
