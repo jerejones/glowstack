@@ -203,8 +203,8 @@ func TestEShowAShowInsideAShow(t *testing.T) {
 	t.Parallel()
 	_, sc := eshow(t)
 	sc.do("show.set", "", sc.of("marigold", map[string]any{"length": 30.0})).must(t) // M1
-	sc.moveCue(t, "quarry", 0, 1)                                                     // Q1, from inside
-	sc.do("show.set", "", sc.of("marigold", map[string]any{"speed": 2.0})).must(t)  // M2
+	sc.moveCue(t, "quarry", 0, 1)                                                    // Q1, from inside
+	sc.do("show.set", "", sc.of("marigold", map[string]any{"speed": 2.0})).must(t)   // M2
 	sc.offered(t, "quarry", "quarry", "solid changed")
 	sc.offered(t, "marigold", "marigold", "Speed changed")
 	sc.undoIn(t, "marigold")
@@ -601,7 +601,9 @@ func TestEShowEachKindOfStepIsSaid(t *testing.T) {
 			sc.do("show.cue.move", "", ev(map[string]any{"cue": sc.cueOf("evening", 5), "before": sc.cueOf("evening", 0)})).must(t)
 		}, "lamp moved"},
 		{func() { sc.moveCue(t, "evening", 0, 4) }, "lamp changed"},
-		{func() { sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "name": "lantern"})).must(t) }, "lamp renamed lantern"},
+		{func() {
+			sc.do("show.cue.change", "", ev(map[string]any{"cue": sc.cueOf("evening", 0), "name": "lantern"})).must(t)
+		}, "lamp renamed lantern"},
 		{func() { sc.do("show.cue.remove", "", ev(map[string]any{"cue": sc.cueOf("evening", 0)})).must(t) }, "lantern taken out"},
 		{func() { sc.do("show.act.add", "", ev(map[string]any{"name": "Opening", "at": 0.0})).must(t) }, "Act Opening added"},
 		{func() { sc.do("show.act.add", "", ev(map[string]any{"name": "Act 2", "at": 20.0})).must(t) }, "Act 2 added"},
