@@ -3533,6 +3533,24 @@ describe('the try-on', { concurrency: 16 }, () => {
         await changedFrom(v);
         assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press on A and the fresh press on B; no repeat');
         assert.equal((await view('almanac')).cues.find((x) => x.key === kb).at, Math.round((bAt + 1) * 10) / 10, 'B moved once');
+        // Review 2, S3: a hold the keyboard left stays over even when it comes back. A held on A, the keyboard to B and
+        // back, a repeat: nothing. The fresh press after it is the second change, so a repeat sent would be the third.
+        from = sent.length;
+        const ka = await a.getAttribute('data-cue');
+        const aAt = (await view('almanac')).cues.find((x) => x.key === ka).at;
+        await a.focus();
+        v = (await editing()).version;
+        await page.keyboard.down('ArrowRight');
+        await changedFrom(v);
+        await bb.focus();
+        await a.focus();
+        await page.keyboard.down('ArrowRight'); // a repeat, back on A
+        await page.keyboard.up('ArrowRight');
+        v = (await editing()).version;
+        await page.keyboard.press('ArrowRight');
+        await changedFrom(v);
+        assert.deepEqual(names(from), ['show.cue.change', 'show.cue.change'], 'the first press and the fresh one; no repeat after the keyboard came back');
+        assert.equal((await view('almanac')).cues.find((x) => x.key === ka).at, Math.round((aAt + 2) * 10) / 10, 'A moved twice, not three times');
       }
       // Review 1, S2: a look's drag ended any way but a drop on a row sends nothing: Escape (a dragend with no drop), a
       // drop outside every row, and a drop while the link is lost.

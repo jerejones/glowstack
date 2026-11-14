@@ -18,7 +18,6 @@ import { useEffect, useRef } from 'react';
 import { showKeyFor, showWhereOf, type Key, type ShowAction, type ShowContext, type ShowFacts } from '../studio/keys.ts';
 import { factsOf } from '../studio/useKeys.ts';
 import { escapePress } from '../kit/press.ts';
-import { createHeldKeys } from '../kit/heldKey.ts';
 
 export type ShowDoers = Record<Exclude<ShowAction, 'native' | 'quiet'>, (e: KeyboardEvent) => void>;
 
@@ -50,16 +49,12 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void 
   const act = useRef(doers);
   act.current = doers;
   useEffect(() => {
-    const held = createHeldKeys<Element | null>();
+    // A held key belongs to the subject it went down on, and its sequence ends when the keyboard moves at all (the
+    // kit's rule on every shell: kit/heldKey.ts, listenHeld, which the editor's controls start as they first render,
+    // on the document's capture, registered before this effect; review 2, S3). A repeat it stops never reaches this dispatcher, so the editor keeps no
+    // record of its own.
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
-      // A held key belongs to the subject it went down on (kit/heldKey.ts; decision 31): a held arrow on one cue never
-      // walks on to the next, the control's own action included, until it is let go.
-      if (!held.down(e.key, e.repeat, document.activeElement)) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
       const key = keyOf(e);
       if (!key) return;
       // Escape's first rule (kit/press.ts, escapePress): a drag in progress ends, and this Escape does nothing else.
@@ -79,12 +74,7 @@ export function useShowKeys(context: () => ShowContext, doers: ShowDoers): void 
       e.stopPropagation();
       if (a !== 'quiet') act.current[a](e);
     };
-    const up = (e: KeyboardEvent) => held.up(e.key);
-    window.addEventListener('keydown', down, true);
-    window.addEventListener('keyup', up, true);
-    return () => {
-      window.removeEventListener('keydown', down, true);
-      window.removeEventListener('keyup', up, true);
-    };
+    document.addEventListener('keydown', down, true);
+    return () => document.removeEventListener('keydown', down, true);
   }, []);
 }

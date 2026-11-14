@@ -128,7 +128,7 @@ function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoos
   const ctx = (edge: CueEdge): CueCtx => ({ edge, from: setting.value, end: endOf(setting.value, cue.end > cue.at ? cue.end : span), limit: span, pps, place: cue.place, row, rowAt });
   // Moved to another row by a drag: drawn in that row's first lane until the change lands.
   const y = setting.active && t.place !== cue.place ? (laneTop(t.place) ?? box.y) : box.y;
-  const choose = report(() => onChoose(cue.key));
+  const choose = report('choose', () => onChoose(cue.key));
   // The keyboard's step of the cue or one of its handles: one completed change, through the same queue.
   useEffect(() => {
     register(cue.key, (el, e) => {
@@ -191,7 +191,7 @@ function CueBlock({ cue, box, base, pps, span, chosen, reason, register, onChoos
             claim(e, { adapter: cueAdapter, ctx: ctx('move'), settings: [setting] });
           }}
           onClick={() => choose()}
-          onDoubleClick={report(() => cue.is_show && onOpen(cue))}
+          onDoubleClick={report('open', () => cue.is_show && onOpen(cue))}
         >
           {label.text !== null && (
             <span className={cx(text.m, styles.plate)} data-plate>
@@ -253,7 +253,7 @@ function ActBlock({ act, box, base, pps, span, chosen, reason, register, onChoos
   const tEnd = setting.active ? (t.for > 0 ? t.at + t.for : end) : end;
   const x = setting.active ? Math.round(t.at * pps) : box.x;
   const w = setting.active ? Math.max(Math.round((tEnd - t.at) * pps), 1) : box.w;
-  const choose = report(() => onChoose(act.key));
+  const choose = report('choose', () => onChoose(act.key));
   const ctx = (edge: ActEdge) => ({ edge, from: setting.value, end, limit: span, pps });
   useEffect(() => {
     register(act.key, (el, e) => {
@@ -572,7 +572,7 @@ function Handle({ part, edge, label, value, span, className, reason, onDown, ctx
   setting: Setting<CueTimes> | Setting<ActTimes>;
 }) {
   const { claim, guard, report } = useGated({ disabled: reason });
-  const down = report(onDown);
+  const down = report('down', onDown);
   return (
     <Guarded guard={guard}>
       <span
