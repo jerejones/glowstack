@@ -91,7 +91,8 @@ export function UndoButton({ short = false, className, size = 'sm', onAsking, ar
     setBusy(true);
     setU(IDLE);
     // Settled: the button is busy until the state shows what the undo did.
-    const said = undo.text ?? '';
+    // "Undone: …" says the full form, with where (E-words): what the step did, said after it is taken back.
+    const said = undo.full ?? undo.text ?? '';
     void act('undo', sent.args, sent.opts).outcome.then((out) => {
       setBusy(false);
       setU(answered(sent.args.step, out, said, Date.now()));
@@ -219,7 +220,8 @@ type RowProps = {
 function UndoRow({ undo, busy, said, u, go, cancelAsk, armAfter, className }: RowProps) {
   const mine = useMine();
   const lights = useLights();
-  const redo = mine?.redo ?? null;
+  // What the redo will apply, in the server's words (E-words: redo_label), shown whole (fitLabel shortens only a name).
+  const redo = mine?.redo_label ?? null;
   const redoStep = mine?.redo_step ?? null;
   const [r, setR] = useState<Undoing>(IDLE);
   const [redoing, setRedoing] = useState(false);

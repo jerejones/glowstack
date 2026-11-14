@@ -30,7 +30,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { listRoutes, sources } from '../tools/routes.ts';
-import { busy, chrome, playwright, startGlowstack } from './harness.mjs';
+import { busy, chrome, paused, playwright, startGlowstack, within } from './harness.mjs';
 import { appExpect, notHeld, seedHeld } from './sweep/app.mjs';
 import { named, threeHome } from '../tools/chunks.ts';
 import { NO_BOOT, WIDTHS, filterRoutes, findings, markdown, report, sweep } from './sweep/sweep.mjs';
@@ -100,54 +100,121 @@ test('every route passes the sweep at every width and setting', { skip, timeout:
   for (const l of tonight) assert.deepEqual([l.landmarks?.navigation, l.landmarks?.['navigation:Tabs']], [1, 1], `Tonight loaded at ${l.width} px: [navigation landmarks, named Tabs] by Playwright's role and name, not one and one`);
 });
 
-// FX1b: every screen that shows Undo, read in the state after a change with the longest label the app can make: a
-// look named with the most a name may have (60 characters, an invented name) on the large site's longest-named
-// place, its brightness changed by the page's own session (through the server: window.glowstack.send) before the
-// screen is measured, so its Undo reads "Put … on … back as it was". On Eyes up, whose Undo comes only with a change
-// made there (FX1's D5), the change is one key on its surface. At 390 px, at 100% and 130% text with and without
-// reduced motion, every check of the sweep and reach's (sweep.mjs): no control past the screen's or its card's
-// edge, none under another at its center, the label's words not cut. The screens are the code's: Tonight, a place,
-// one light, Manage looks, Eyes up and the dashboard card (every phone screen that draws app/UndoButton.tsx).
-test('every screen that shows Undo, after a change with the longest label, at 390 px and 130% text', { skip, timeout: 10 * 60_000 }, async () => {
-  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
-  const place = site.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
+// FX1b: every screen that shows Undo, read at its words' worst (E-words review 2, N1): a look named with the most
+// a name may have (60 characters) on a place renamed to the most a place's name may have (40), both invented, and
+// read in three states, each made by the page's own session (through the server: window.glowstack.send) before the
+// screen is measured: after a change ("Undo: … changed: Brightness …"); after an undo that asked first, because
+// another source changed the look since, and was confirmed, so Redo says what it will apply; and after that redo,
+// so Undo says what the redo did. On Eyes up, whose Undo comes only with a change made there (FX1's D5), the change
+// is one key on its surface. At 390 px, at 100% and 130% text with and without reduced motion, every check of the
+// sweep and reach's (sweep.mjs): no control past the screen's or its card's edge, none under another at its center,
+// the words not cut. The screens are the code's: Tonight, a place, one light, Manage looks, Eyes up and the
+// dashboard card (every phone screen that draws app/UndoButton.tsx). A label has no fixed bound (E-words), so the
+// row copes by its own rule (UndoButton's Fitted and undoing.ts's fitLabel).
+test('every screen that shows Undo, its words at their longest, after a change, a confirmed inexact undo and its redo, at 390 px', { skip, timeout: 10 * 60_000 }, async () => {
+  const before = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const longest = before.places.filter((p) => !p.everything && p.lights > 0).sort((a, b) => b.name.length - a.name.length)[0];
   const NAME = 'Slow amber lanterns drifting along each fence after the rain';
-  assert.equal(NAME.length, 60, 'the longest name a look may have');
+  const PLACE = 'Lantern walk beside the old cedar hedges';
+  assert.deepEqual([NAME.length, PLACE.length], [60, 40], 'the longest names a look and a place may have');
   const put = (path, method, body) => fetch(gs.url + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
     const text = await r.text();
     assert.ok(r.ok, `${method} ${path}: ${r.status} ${text}`);
     return text ? JSON.parse(text) : {};
   });
+  // The rename is a screen's command: sent from a page of its own, closed after.
+  const rename = async (name) => {
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+      await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null, null, { timeout: 20_000 });
+      const out = await page.evaluate(([place, n]) => window.glowstack.send('place.rename', { place, name: n }), [longest.id, name]);
+      assert.equal(out.kind, 'done', `the place was renamed: ${JSON.stringify(out)}`);
+    } finally {
+      await ctx.close();
+    }
+  };
+  await rename(PLACE);
   await put('/api/v1/presets/fx1b-longest', 'PUT', { name: NAME, effect: 'solid', params: { color: '#ffb060' } });
-  const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: place.id })).id;
-  const pixel = place.spans[0][0];
-  const routes = ['/v2/', `/v2/place/${encodeURIComponent(place.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
+  const look = (await put('/api/v1/layers', 'POST', { preset: 'fx1b-longest', target: longest.id })).id;
+  const site = await (await fetch(gs.url + '/api/ui/v1/site')).json();
+  const pixel = longest.spans[0][0];
+  const routes = ['/v2/', `/v2/place/${encodeURIComponent(longest.id)}`, `/v2/light/${pixel}`, '/v2/looks/manage', `/v2/look/${look}/eyes-up`, '/v2/card'];
   // Each prepared load sets a brightness of its own: the same value again would change nothing and leave nothing to undo.
   let nth = 0;
-  const prepare = async (page, route) => {
-    const level = 0.4 + (nth++ % 50) / 100;
+  const prepare = (state) => async (page, route) => {
+    const level = 0.4 + (nth++ % 25) / 100;
     await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
+    const send = (name, args, opts) => page.evaluate(([n, a, o]) => window.glowstack.send(n, a, o), [name, args, opts]);
     if (route.endsWith('/eyes-up')) {
       await page.locator('[data-eyes-surface]').focus();
       await page.keyboard.press('ArrowDown');
       // The state is after a change, not the surface held by the keyboard: its focus ring is not part of it.
       await page.evaluate(() => document.activeElement?.blur());
+      await page.waitForFunction(() => window.glowstack.mine()?.undo_step, null, { timeout: 20_000 });
     } else {
-      const out = await page.evaluate(([id, b]) => window.glowstack.send('look.change', { look: id, settings: { brightness: b } }), [look, level]);
+      const out = await send('look.change', { look, settings: { brightness: level } });
       assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
     }
-    await page.locator('[data-undo] button').waitFor({ timeout: 20_000 });
+    if (state !== 'changed') {
+      // Another source changes the look since: the undo asks first, and is confirmed; Redo then applies that value.
+      await put(`/api/v1/layers/${look}`, 'PATCH', { params: { brightness: 0.93 - (nth % 25) / 100 } });
+      const step = await page.evaluate(() => window.glowstack.mine()?.undo_step);
+      const asked = await send('undo', { step });
+      assert.equal(asked.code, 'needs_confirm', `the undo asked first: ${JSON.stringify(asked)}`);
+      const undone = await send('undo', { step }, { confirm: true });
+      assert.equal(undone.kind, 'done', `the undo was confirmed: ${JSON.stringify(undone)}`);
+      await page.waitForFunction(() => window.glowstack.mine()?.redo_step, null, { timeout: 20_000 });
+      if (state === 'redone') {
+        const redo = await send('redo', { step: await page.evaluate(() => window.glowstack.mine()?.redo_step) });
+        assert.equal(redo.kind, 'done', `the redo was made: ${JSON.stringify(redo)}`);
+      }
+    }
+    await page.locator('[data-undo] button').first().waitFor({ timeout: 20_000 });
+    if (state === 'redo') await page.getByRole('button', { name: /^Redo: / }).waitFor({ timeout: 20_000 });
     // What the change set moving (a screen's own response to it) has finished before anything is measured.
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), null, { timeout: 20_000 });
   };
   try {
-    const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare });
-    const text = report(result);
-    console.log(text);
-    assert.equal(findings(result).length, 0, '\n' + text);
+    for (const state of ['changed', 'redo', 'redone']) {
+      const result = await sweep(browser, gs.url, routes, { widths: [WIDTHS[0]], edges: false, boots: NO_BOOT, expect: appExpect(site, '/v2/', (await sources(gs.url)).looks), prepare: prepare(state) });
+      const text = report(result);
+      console.log(`${state}:\n${text}`);
+      assert.equal(findings(result).length, 0, `${state}:\n` + text);
+    }
+    // "Undone: …" says the full form, with the place, for a few seconds after a press (FX1's D14): read with the
+    // page's clock stopped, at 390 px and 130% text, its words whole and its row the height Undo's was.
+    const ctx = await browser.newContext({ viewport: { width: WIDTHS[0].width, height: WIDTHS[0].height }, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(gs.url + '/v2/', { waitUntil: 'load' });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '130%'; });
+      await page.waitForFunction(() => window.glowstack?.session() && window.glowstack.stamp() !== null && window.glowstack.looksOn().length > 0, null, { timeout: 20_000 });
+      const out = await page.evaluate((id) => window.glowstack.send('look.change', { look: id, settings: { brightness: 0.37 } }), look);
+      assert.equal(out.kind, 'done', `the change was made: ${JSON.stringify(out)}`);
+      const full = await page.evaluate(() => window.glowstack.mine()?.undo_full);
+      assert.ok(full.includes(NAME) && full.includes(PLACE), `the full form names the look and the place: ${full}`);
+      const row = page.locator('[data-undo]');
+      await page.getByRole('button', { name: /^Undo: / }).waitFor({ timeout: 20_000 });
+      const whole = (b) => [...b.querySelectorAll('span')].every((w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1);
+      const height = await row.evaluate((e) => e.getBoundingClientRect().height);
+      const undone = await paused(page, async () => {
+        await page.getByRole('button', { name: /^Undo: / }).click();
+        const b = page.getByRole('button', { name: /^Undone: / });
+        await within(page, 'Undone said', b.waitFor({ timeout: 0 }));
+        return { words: await b.innerText(), whole: await b.evaluate(whole), height: await row.evaluate((e) => e.getBoundingClientRect().height), inside: await b.evaluate((e) => e.getBoundingClientRect().right <= innerWidth) };
+      }, { live: true });
+      console.log('Undone at 390 px, 130% text:', JSON.stringify(undone));
+      assert.deepEqual([undone.whole, undone.inside], [true, true], `"Undone" is whole and on the screen: ${JSON.stringify(undone)}`);
+      assert.ok(undone.height <= height + 1, `"Undone" keeps Undo's row height or less (${undone.height} > ${height})`);
+    } finally {
+      await ctx.close();
+    }
   } finally {
     await fetch(gs.url + `/api/v1/layers/${look}`, { method: 'DELETE' });
     await fetch(gs.url + '/api/v1/presets/fx1b-longest', { method: 'DELETE' });
+    await rename(longest.name);
   }
 });
 
