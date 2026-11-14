@@ -18,12 +18,19 @@
   padding: 0 var(--space-4);
 }
 
-/* "Workshop" breaks inside the word at 200% text and 320 px rather than leave the column (W1). */
+/* "Workshop" stays one word at 200% text and 320 px (W1, review 1 S3): in a column under 360 px the title
+ * is d2, where d1's "Workshop" at 200% is wider than the column; it is never split inside the word. */
 .title {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
-  hyphens: auto;
+}
+
+@media (max-width: 359px) {
+  .title {
+    font-size: var(--type-d2-size);
+    line-height: var(--type-d2-line);
+    letter-spacing: var(--type-d2-tracking);
+  }
 }
 
 .section {
