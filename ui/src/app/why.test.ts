@@ -58,3 +58,15 @@ test('a place\'s light path counts its strips by state and names each (FX1, D18)
   assert.deepEqual(mixed?.rows.map((r) => [r.name, r.state]), [['A', 'not_wired'], ['B', 'lit'], ['C', 'dark'], ['D', 'unknown']]);
   assert.equal(placeStrips([s('a')], why({})), null, 'a place of one strip is that strip');
 });
+
+test('the heading says dark when a confirmed cause stops every light, for a look, a place and a strip; not known only with nothing confirmed (FX1b, P3)', () => {
+  const step = (s: string, status = 'blocking') => ({ step: s, status, cause: '', title: '', text: '', lights: 1, fix: null });
+  const at = (shows: string, lit: number, first: number, steps: ReturnType<typeof step>[]) => ({ shows, lit, first, steps }) as never;
+  const path = (first: string) => [step('look', first === 'look' ? 'blocking' : 'fine'), step('dimmers', first === 'dimmers' ? 'blocking' : 'fine'), step('power', 'fine'), step('controllers', 'not_checked'), step('strips', first === 'strips' ? 'blocking' : 'fine'), step('house')];
+  for (const name of ['Ember glow', 'Porch', 'Gable east south']) {
+    assert.equal(whyHeading(name, at('unknown', 0, 1, path('dimmers'))), `Why is ${name} dark?`, `${name}: a dimmer at 0% stops every light, the rest not measured`);
+    assert.equal(whyHeading(name, at('none', 0, 0, path('look'))), `Why is ${name} dark?`, `${name}: no look`);
+    assert.equal(whyHeading(name, at('unknown', 0, 4, path('strips'))), `What ${name} shows is not known`, `${name}: nothing confirmed, only strips that cannot light`);
+    assert.equal(whyHeading(name, at('part', 3, 1, path('dimmers'))), `Why is part of ${name} dark?`, `${name}: a cause that stops some`);
+  }
+});

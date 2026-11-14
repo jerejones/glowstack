@@ -92,8 +92,9 @@ function Screen({ d, look }: { d: LookScreen; look: HouseLook }) {
     <div className={styles.screen}>
       <div className={styles.frame}>
         <Dimmer d={d} look={look} asking={asking} markChanged={() => setChanged(true)} />
+        {/* Undo its own row above Done, which keeps its full width and place (FX1b, P2). */}
+        {changed && <UndoButton layout="row" className={styles.undo} onAsking={setAsking} armAfter={ARM_MS} />}
         <div className={styles.buttons}>
-          {changed && <UndoButton short className={styles.button} onAsking={setAsking} armAfter={ARM_MS} />}
           <Done onPress={() => closeTo(pathTo('look', { look: look.id }))} />
         </div>
       </div>

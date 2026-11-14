@@ -174,3 +174,8 @@
   background: var(--s1);
   transform: scale(var(--press-scale));
 }
+
+/* Undo's row under the name and Open, inside the card's own gutter (FX1b, P1). */
+.undo {
+  padding: 0 0 var(--space-8);
+}

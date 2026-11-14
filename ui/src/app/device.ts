@@ -106,6 +106,38 @@ export function setDevice(change: Partial<DeviceSettings>): void {
   for (const fn of listeners) fn();
 }
 
+/**
+ * hideTools hides owner tools on this device, from the Workshop's "Hide owner tools on this phone" (FX1b, WS48): one
+ * tap, then Tonight says so, with the way back and an Undo (useJustHid). undoHideTools is that Undo. The mark lasts
+ * for that visit to Tonight: forgetHidden, as it goes, or the Undo, ends it.
+ */
+let hidNow = false;
+export function hideTools(): void {
+  hidNow = true;
+  setDevice({ tools: false });
+}
+export function undoHideTools(): void {
+  hidNow = false;
+  setDevice({ tools: true });
+}
+export function forgetHidden(): void {
+  if (!hidNow) return;
+  hidNow = false;
+  for (const fn of listeners) fn();
+}
+/** useJustHid is whether owner tools were just hidden here, for Tonight's notice. */
+export function useJustHid(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    () => hidNow,
+  );
+}
+
 /** useDevice is this device's settings, redrawn when they change (here or in another tab). */
 export function useDevice(): DeviceSettings {
   return useSyncExternalStore(

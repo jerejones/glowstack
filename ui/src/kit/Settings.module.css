@@ -343,3 +343,9 @@
 .hold {
   display: contents;
 }
+
+/* A length in its other two units, smaller and quieter under the chosen one (FX1b, P27). */
+.otherUnits {
+  margin: calc(var(--space-4) * -1) 0 0;
+  color: var(--t2);
+}

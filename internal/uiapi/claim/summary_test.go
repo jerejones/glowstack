@@ -16,7 +16,7 @@ import (
 // leads. Lights on strips that cannot light are said so, never "(above)".
 func TestAConfirmedCauseLeads(t *testing.T) {
 	l := Lights{known: true, n: 4, lit: []bool{false, false, false, false}, why: []Reason{NotAnswering, NotAnswering, NotAnswering, NotAnswering}}
-	if got := Summary(l, 1, "Dimmers: the whole house is at 0%", true, true); !strings.HasPrefix(got, "The light stops at one step: Dimmers") {
+	if got := Summary(l, 1, "Dimmers: the whole house is at 0%", true, true); !strings.HasPrefix(got, "It's dark because the whole house is at 0%.") || strings.Contains(got, "step") {
 		t.Errorf("a dimmer at 0%% does not lead: %q", got)
 	}
 	if got := Summary(l, 1, "Controllers: Shed isn't answering", true, false); !strings.HasPrefix(got, "What it shows is not known") {

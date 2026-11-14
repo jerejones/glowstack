@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardForm, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
+import { cardForm, fitStage, partDark, spansMeet, favoritesRow, fold, onTheHouse, percent, stack, timeLeft } from './tonight.ts';
 import type { LibraryLook } from '../api/types.gen.ts';
 
 test('up to three looks are full cards; beyond that the newest two, and the rest fold', () => {
@@ -74,7 +74,9 @@ test('Tonight says under the house what keeps part of a look dark, in decision 2
   assert.deepEqual(partDark([look('1', 'Ember glow', null), look('2', 'Meadow crawl', { step: 'strips', text: 'Gable east south isn\'t wired yet' })]), {
     look: '2',
     says: "Gable east south isn't wired yet, so part of Meadow crawl stays dark.",
+    mark: 'not_wired',
   });
+  assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.mark, 'unanswered', "the key's own mark for what it says (FX1b, P18)");
   assert.equal(partDark([look('3', 'Tide breath', { step: 'controllers', text: "Shed high isn't answering" })])?.says, "Shed high isn't answering, so what part of Tide breath shows is not known.", 'not known is never said dark');
 });
 
@@ -82,4 +84,10 @@ test('"on top of" joins a card to the one above only where their places meet (FX
   const l = (id: string, spans: [number, number][]) => ({ id, spans });
   const over = stack([l('a', [[0, 9]]), l('b', [[20, 29]]), l('c', [[0, 99]])], (x, y) => spansMeet(x.spans, y.spans)).map((r) => r.over);
   assert.deepEqual(over, [null, null, 'on top of'], 'apart: nothing joins them; the whole house is under the one above it');
+});
+
+test('the picture on Tonight gives up height so the newest card is whole above the tab bar, down to a floor (FX1b, P8)', () => {
+  assert.equal(fitStage({ stageTop: 100, below: 200, barTop: 760 }), 260, 'room enough: its full height');
+  assert.equal(fitStage({ stageTop: 100, below: 450, barTop: 760 }), 202, 'less room: the newest card ends 8 px above the bar');
+  assert.equal(fitStage({ stageTop: 100, below: 700, barTop: 760 }), 120, 'never under its floor');
 });
