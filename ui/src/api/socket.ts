@@ -101,6 +101,12 @@ export interface ConnectOptions {
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   onFrame?: (frame: Frame) => void;
   onWatching?: (w: WatchingMessage) => void;
+  /**
+   * onFloor is given the session's seq floor from each socket's first
+   * message (StateMessage.seq), before that message makes the screen live:
+   * the commands raise their counter to it (Commands.floor).
+   */
+  onFloor?: (seq: number) => void;
   // Stand-ins for tests.
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
   socket?: (url: string) => SocketLike;
@@ -401,6 +407,8 @@ export function connect(o: ConnectOptions): Connection {
         const st = msg as StateMessage;
         if (st.first) {
           tries = 0;
+          // First, before anything below can make a command possible.
+          o.onFloor?.(st.seq ?? 0);
           if (st.session && saved && st.session !== saved.session) {
             // A duplicated tab: the server gave this one its own session.
             saved = { session: st.session, boot: saved.boot };

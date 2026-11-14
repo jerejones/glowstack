@@ -63,6 +63,7 @@ type conn struct {
 	ui    *ui
 	sess  *session
 	epoch uint64
+	floor uint64 // the session's seq floor at attach (sessions.attach)
 
 	watch chan WatchMessage // the newest watch not yet acted on
 	acked atomic.Uint32     // the last frame the client acknowledged
@@ -388,7 +389,7 @@ func (c *conn) write(ctx context.Context) error {
 		defer done()
 		return c.ws.Write(wctx, typ, b)
 	}
-	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen})); err != nil {
+	if err := send(websocket.MessageText, u.hub.message(&st, topics, c.epoch, &firstInfo{c.sess.id, c.sess.screen, c.floor})); err != nil {
 		return err
 	}
 

@@ -55,6 +55,7 @@ export interface StateMessage {
   first?: boolean;
   session?: string;
   screen?: string;
+  seq?: number;
   topics: Topics;
   changes: Change[] | null;
 }

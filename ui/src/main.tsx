@@ -34,23 +34,9 @@ function storage(): Storage | null {
 }
 
 const base = pageAPIBase(document);
-const connection = connect({
-  base,
-  store,
-  device: bootShell(),
-  name: '',
-  storage: storage(),
-  // Frames go straight to the picture of the house (api/feed.ts), never through React.
-  onFrame: (f) => feed.frame(f),
-  onWatching: (w) => feed.watching(w),
-});
-feed.attach((w) => connection.watch(w));
-// The page's own events: hidden or shown (the frames), stopped and running
-// again (the link wakes), online (it tries again now): app/pageEvents.ts.
-followPage({ doc: document, win: window }, connection, feed);
-
 // The screen's commands (api/commands.ts): each stamped at its press and
-// sent once. The screens that change the lights come in later slices.
+// sent once. Made before the socket, which gives them the session's seq
+// floor (onFloor) before it makes the screen live.
 const commands = createCommands({
   base,
   storage: storage(),
@@ -60,6 +46,22 @@ const commands = createCommands({
     return { session: s.session, epoch: s.epoch, boot: s.topics.server?.boot ?? '' };
   },
 });
+
+const connection = connect({
+  base,
+  store,
+  device: bootShell(),
+  name: '',
+  storage: storage(),
+  // Frames go straight to the picture of the house (api/feed.ts), never through React.
+  onFrame: (f) => feed.frame(f),
+  onWatching: (w) => feed.watching(w),
+  onFloor: (n) => commands.floor(n),
+});
+feed.attach((w) => connection.watch(w));
+// The page's own events: hidden or shown (the frames), stopped and running
+// again (the link wakes), online (it tries again now): app/pageEvents.ts.
+followPage({ doc: document, win: window }, connection, feed);
 
 provideCommands(commands, () => connection.stamp());
 

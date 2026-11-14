@@ -360,6 +360,11 @@ func (u *ui) do(name string, cmd command, req CommandRequest, args any, digest s
 	if req.Session != "" && req.ID != "" && (req.Seq == 0 || idSeq(req.ID) != req.Seq) {
 		return nil, &ErrorDetail{Code: "bad_request", Text: "A screen's command id must begin with its seq (\"<seq>-…\")."}
 	}
+	if req.Session != "" && req.Seq > 0 {
+		// Before anything can refuse it: a seq brought is taken, so the
+		// session's next socket is told a floor at or above it (attach).
+		u.sessions.took(s, req.Seq)
+	}
 	if req.ID != "" {
 		switch rec, state := u.memory.recall(s, req.ID, req.Seq); state {
 		case recalled:

@@ -119,6 +119,12 @@ export interface CommandsOptions {
 }
 
 export interface Commands {
+  /**
+   * floor raises the seq counter to at least n, the session's floor from a
+   * socket's first message (StateMessage.seq); it never lowers it. The
+   * socket calls it before that message enables any command (socket.ts).
+   */
+  floor(n: number): void;
   /** send presses and sends at once. */
   send<N extends keyof CommandArgs>(name: N, args: CommandArgs[N], opts?: SendOptions): Sent;
   /**
@@ -159,6 +165,19 @@ export function createCommands(o: CommandsOptions): Commands {
   const dead = new Set<string>(); // ids sent under an earlier boot: never again
   const unanswered = new Map<string, (out: Outcome) => void>(); // settle, by id
   let hadUndo = false;
+
+  // floor raises the counter to the session's floor (the highest seq its
+  // commands have brought, StateMessage.seq): it only rises, so a counter
+  // copied with a tab, lower than the session's, never stamps below it.
+  const floor = (n: number) => {
+    if (!(n > seq)) return;
+    seq = n;
+    try {
+      o.storage?.setItem(SEQ_KEY, String(seq));
+    } catch {
+      // as above
+    }
+  };
 
   const nextSeq = () => {
     seq += 1;
@@ -249,6 +268,7 @@ export function createCommands(o: CommandsOptions): Commands {
   };
 
   return {
+    floor,
     press,
     send: (name, args, opts) => press(name, args, opts).fire(),
     booted(next) {

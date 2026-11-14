@@ -412,6 +412,10 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 		writeString(&b, first.session)
 		b.WriteString(`,"screen":`)
 		writeString(&b, first.screen)
+		if first.seq > 0 { // omitempty, as StateMessage.Seq
+			b.WriteString(`,"seq":`)
+			b.WriteString(strconv.FormatUint(first.seq, 10))
+		}
 	}
 	b.WriteString(`,"topics":{`)
 	for i, t := range names {
@@ -439,7 +443,10 @@ func (h *hub) message(s *sent, watched []string, epoch uint64, first *firstInfo)
 }
 
 // firstInfo is what only a socket's first message carries.
-type firstInfo struct{ session, screen string }
+type firstInfo struct {
+	session, screen string
+	seq             uint64 // the session's floor (session.taken at attach)
+}
 
 func writeString(b *bytes.Buffer, s string) {
 	raw, _ := json.Marshal(s)

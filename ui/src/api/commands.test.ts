@@ -62,6 +62,28 @@ function rig(stamp: () => Freshness | null = () => ({ n: 4, at: 1200, ago: 30 })
 
 const flush = () => new Promise((ok) => setTimeout(ok, 0));
 
+test('the floor only raises the counter, and the next press stamps above it (review 5, M2)', () => {
+  // A copied tab: its counter at 3, the session's floor at 41.
+  const r = rig(undefined, new Map([[SEQ_KEY, '3']]));
+  r.cmds.floor(41);
+  assert.equal(r.stored.get(SEQ_KEY), '41', 'kept, for a reload');
+  const p = r.cmds.press('tryon.clear', {});
+  assert.equal(p.id, '42-id1');
+  p.fire();
+  assert.equal(r.post(0).body.seq, 42);
+  // A lower floor (or none) never lowers it.
+  r.cmds.floor(5);
+  r.cmds.floor(0);
+  r.cmds.floor(Number.NaN);
+  assert.equal(r.stored.get(SEQ_KEY), '42');
+  r.cmds.send('tryon.clear', {});
+  assert.equal(r.post(1).body.seq, 43);
+  // A floor equal to the counter changes nothing; a higher one raises it again.
+  r.cmds.floor(43);
+  r.cmds.floor(60);
+  assert.equal(r.cmds.press('tryon.clear', {}).id, '61-id3');
+});
+
 test('a command carries the session, the epoch, the stamp read at the press, a seq and an id', async () => {
   const r = rig();
   const sent = r.cmds.send('dimmer.set', { zone: 'porch', level: 0.4 }, { group: 'g1' });

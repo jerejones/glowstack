@@ -455,7 +455,7 @@ func TestADragSendsDeliveredAtMostTwiceASecond(t *testing.T) {
 	h.update()
 	screens := []*sent{{topics: map[string]uint64{}}, {topics: map[string]uint64{}}}
 	for i, st := range screens {
-		h.message(st, allTopics, 1, &firstInfo{fmt.Sprint("x", i), fmt.Sprint("s", i)})
+		h.message(st, allTopics, 1, &firstInfo{fmt.Sprint("x", i), fmt.Sprint("s", i), 0})
 	}
 	const fps, seconds = 40, 3
 	frames := fps * seconds
