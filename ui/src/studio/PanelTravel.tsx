@@ -201,7 +201,7 @@ export function PanelTravel({ site, values, effective, tried, show, set, version
       {def && isPath(def) && house.el && house.stage && (
         // Under the panel's subject (another look is another panel, decision 31); another kind of travel is another
         // handle, remounted.
-        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} />
+        <Handles key={kind} el={house.el} stage={house.stage} def={def} nodes={site.nodes ?? []} set={set} disabled={disabled} speed={speed} gen={site.gen} />
       )}
     </div>
   );

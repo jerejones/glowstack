@@ -5149,6 +5149,15 @@ the house".
   `GET travels/path?def=…` answers each piece of strip the flow reaches,
   from the end the pattern reaches first (by the solve's node distances),
   and each gap it crosses (`TestARooflinesPathRunsTheWayThePatternMoves`).
+  It reads the layout once, solves on it and draws from it, and names
+  its generation (`gen`), so a reload in between changes neither
+  (review 4, S2: `TestARooflinesPathIsSolvedAndDrawnOnOneLayout`); a
+  definition over 4 kB is refused (413) before it is parsed (N1). The
+  handles draw an answer only for the definition and the generation
+  shown (`pathShown`), and end a request a newer definition superseded.
+  The upright arrow's switch stands where it is drawn whole: at the
+  head, back along the arrow, or just inside the edge beside it
+  (`switchAt`, review 4, S1).
   A sweep's wave fronts, an Around's curved arrow and where a piece's
   arrow goes are pure (`waveFronts`, `aroundArc`, `pieceArrow`). At a
   desk a tile chooses a travel that can be aimed (`deskTiles`; the

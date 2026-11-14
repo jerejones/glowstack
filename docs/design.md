@@ -2325,7 +2325,12 @@ pointer and a keyboard.
   lowest to the highest when up), at the ground corner of the lights'
   bounds that is furthest right on the screen, 1 m out from the house.
   It moves to another corner as the picture turns past it. Its turn
-  handle is a switch between Down and Up. Thousands of lights tie for
+  handle is a switch between Down and Up, drawn whole on the picture:
+  at the arrow's head, or further back along the arrow where the head is
+  too near the picture's edge, or, when the whole arrow is at the
+  picture's side (a house drawn to the edge as it loads), just inside
+  the edge beside it. While no part of the arrow is on the picture there
+  is no switch. Thousands of lights tie for
   "nearest" on such a path; its label goes on the first of them in the
   house's order.
 - **Keys**: Enter puts on what is waiting where it has no other job,

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -830,5 +831,63 @@ func TestARooflinesPathRunsTheWayThePatternMoves(t *testing.T) {
 	radial, _ := json.Marshal(map[string]any{"kind": "radial", "center": "gate-w"})
 	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(radial)), nil, nil); code != 400 {
 		t.Errorf("a radial travel's path: %d, want 400", code)
+	}
+}
+
+// Review 4, S2 and N1. GET /travels/path solves its travel and draws the
+// path from one layout, read once, and names that layout's generation: a
+// reload landing between the solve and the drawing (the plan's scale
+// changed, so every position moves) changes neither. A definition far
+// longer than any travel's is refused before it is parsed.
+func TestARooflinesPathIsSolvedAndDrawnOnOneLayout(t *testing.T) {
+	t.Parallel()
+	cfg := t.TempDir()
+	copyTree(t, "../../examples/fictional/config", cfg)
+	r := newRig(t, rigOptions{config: cfg})
+	def := map[string]any{"origin": "gate-w", "unreached": "dark"}
+	raw, _ := json.Marshal(def)
+	st, err := config.ParseTravel("path", def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := r.a.Current()
+	m, err := app.SolveTravelOn(before.Layout, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := flowPath(before.Layout, m)
+	want.Gen = before.Gen
+
+	file := filepath.Join(cfg, "layout.yaml")
+	b, _ := os.ReadFile(file)
+	moved := strings.Replace(string(b), "scale: 0.05 m", "scale: 0.06 m", 1)
+	if moved == string(b) {
+		t.Fatal("the layout has no plan scale to change")
+	}
+	reload := func() {
+		if err := os.WriteFile(file, []byte(moved), 0o644); err != nil {
+			t.Error(err)
+		}
+		if _, err := r.a.Reload(); err != nil {
+			t.Error(err)
+		}
+	}
+	r.uiOf().hooks.pathSolved.Store(&reload)
+	var got TravelPath
+	code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(raw)), nil, &got)
+	r.uiOf().hooks.pathSolved.Store(nil)
+	if code != 200 {
+		t.Fatalf("GET travels/path: %d", code)
+	}
+	if after := r.a.Current(); after.Gen == before.Gen || reflect.DeepEqual(flowPath(after.Layout, m).Pieces, want.Pieces) {
+		t.Fatal("the reload did not move the path: the test reads nothing")
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the path answered across a reload:\n got %+v\nwant %+v (generation %d, solved and drawn on it)", got, want, before.Gen)
+	}
+
+	long, _ := json.Marshal(map[string]any{"origin": "gate-w", "unreached": strings.Repeat("x", maxPathDef)})
+	if code := r.do("GET", r.url+APIPath+"travels/path?def="+url.QueryEscape(string(long)), nil, nil); code != 413 {
+		t.Errorf("a definition of %d bytes: %d, want 413", len(long), code)
 	}
 }

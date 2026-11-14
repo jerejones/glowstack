@@ -616,3 +616,52 @@ export function routeLabels(points: readonly (Screen | null)[]): { x: number; y:
 export function routeLine<T>(points: readonly T[], closed: boolean): T[] {
   return closed && points.length > 2 ? [...points, points[0] as T] : [...points];
 }
+
+/** A path GET /travels/path answered: the definition it was asked for (its JSON) and the answer. */
+export interface AskedPath {
+  key: string;
+  path: { gen: number };
+}
+
+/**
+ * pathShown is the answer to draw for the definition shown (key) in the site generation shown (gen), or null
+ * (review 4, S2): an answer for another definition, or solved in another generation (before a reload, or after one
+ * the screen has not read yet), is not drawn.
+ */
+export function pathShown<A extends AskedPath>(got: A | null, key: string, gen: number): A['path'] | null {
+  return got && got.key === key && got.path.gen === gen ? got.path : null;
+}
+
+/** How many steps along the upright arrow switchAt tries, from its head back to its tail. */
+export const SWITCH_STEPS = 32;
+
+/** Where the upright arrow's switch stands: the point of the arrow it belongs to, and the canvas point it is drawn at. */
+export interface SwitchPlace {
+  at: Vec;
+  x: number;
+  y: number;
+}
+
+/**
+ * switchAt is where the upright arrow's switch stands (review 4, S1). It is drawn whole, its middle at least `inset`
+ * inside the picture (`frame`), never cut by the edge: at the arrow's head when it fits there, else at the first
+ * point back along the arrow, toward its tail, where it does; and when no point of the arrow leaves it room (an
+ * upright arrow at the picture's side, as a house drawn to the edge as it loads has it), beside the arrow, moved in
+ * just far enough (no further than `inset`). It is drawn while any of its arrow is on the picture: null when none is.
+ */
+export function switchAt(tail: Vec, head: Vec, lens: Lens, frame: { w: number; h: number }, inset: { x: number; y: number }): SwitchPlace | null {
+  if (frame.w < 2 * inset.x || frame.h < 2 * inset.y) return null;
+  let best: (SwitchPlace & { d: number }) | null = null;
+  for (let i = 0; i <= SWITCH_STEPS; i++) {
+    const t = i / SWITCH_STEPS;
+    const at: Vec = [head[0] + (tail[0] - head[0]) * t, head[1] + (tail[1] - head[1]) * t, head[2] + (tail[2] - head[2]) * t];
+    const s = lens.project(at);
+    if (!s.visible || s.x < 0 || s.y < 0 || s.x > frame.w || s.y > frame.h) continue;
+    const x = Math.min(Math.max(s.x, inset.x), frame.w - inset.x);
+    const y = Math.min(Math.max(s.y, inset.y), frame.h - inset.y);
+    const d = Math.hypot(x - s.x, y - s.y);
+    if (d === 0) return { at, x, y };
+    if (!best || d < best.d) best = { at, x, y, d };
+  }
+  return best && { at: best.at, x: best.x, y: best.y };
+}

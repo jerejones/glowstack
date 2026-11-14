@@ -259,6 +259,7 @@ export interface TravelMove {
 export interface TravelPath {
   pieces: TravelPiece[] | null;
   gaps: TravelGap[] | null;
+  gen: number;
 }
 
 export interface TryOnLookSet {

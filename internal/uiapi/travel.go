@@ -986,8 +986,14 @@ func (x *run) travelSaid(kind, id string, before, after any) string {
 // crosses in step, from its nearer end. It is solved on the layout in use,
 // as the try-on's engine solves the same definition, and changes nothing.
 func (u *ui) travelPath(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("def")
+	// A definition is a few fields: one far longer is refused before it is parsed (review 4, N1).
+	if len(raw) > maxPathDef {
+		writeError(w, http.StatusRequestEntityTooLarge, ErrorDetail{Code: "too_large", Text: "A travel's definition is at most " + strconv.Itoa(maxPathDef) + " bytes."})
+		return
+	}
 	var def map[string]any
-	if err := json.Unmarshal([]byte(r.URL.Query().Get("def")), &def); err != nil || len(def) == 0 {
+	if err := json.Unmarshal([]byte(raw), &def); err != nil || len(def) == 0 {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "bad_request", Text: "Give the travel's definition as def, a JSON object."})
 		return
 	}
@@ -996,13 +1002,24 @@ func (u *ui) travelPath(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, ErrorDetail{Code: "not_a_flow", Text: "Only a path along the roofline has a path to draw."})
 		return
 	}
-	m, err := u.app.SolveTravel(st)
+	// One layout, read once, is solved on and drawn from, and its generation said (review 4, S2): a reload between
+	// the two changes neither.
+	v := u.app.Current()
+	m, err := app.SolveTravelOn(v.Layout, st)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, ErrorDetail{Code: "doesnt_fit", Text: "That travel doesn't fit the house: " + strings.TrimPrefix(err.Error(), app.ErrTravelFit.Error()+": ") + "."})
 		return
 	}
-	writeJSON(w, http.StatusOK, flowPath(u.app.Current().Layout, m))
+	if f := u.hooks.pathSolved.Load(); f != nil {
+		(*f)()
+	}
+	p := flowPath(v.Layout, m)
+	p.Gen = v.Gen
+	writeJSON(w, http.StatusOK, p)
 }
+
+// maxPathDef is the longest definition GET /travels/path reads, in bytes.
+const maxPathDef = 4 << 10
 
 // flowPath is a solved flow's pieces and gaps, oriented the way the pattern
 // moves (toward the larger distance). An edge with an end the path does not

@@ -47,7 +47,7 @@ import type { Point as ClientPoint } from '../kit/arbiter.ts';
 import { usePointerDrag } from '../kit/usePointerDrag.ts';
 import { SettingValue, type HeldSetting, type Phase } from '../kit/useSetting.ts';
 import {
-  addStrip, aroundArc, arrowAt, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
+  addStrip, aroundArc, arrowAt, pathShown, switchAt, type AskedPath, type SwitchPlace, boundsOf, directionWords, pieceArrow, routeLabels, routeLine, waveFronts, modelOf, nearestNode, NUDGE, NUDGE_BIG, nudge, pinTo, stepNode, stripEnds,
   TURN_BIG, TURN_STEP, turnBy, turnTo, withCenter, withOrigin, type Def, type Lens, type Lights, type Model, type NodeAt, type Point, type Vec,
 } from './handles.ts';
 import { WORDS } from './words.ts';
@@ -69,6 +69,8 @@ export interface HandlesProps {
   disabled: string | null;
   /** The look's speed in words ("2 m/s"), for the label beside the handle; null when it has none. */
   speed: string | null;
+  /** The site generation shown: a path solved in another is not drawn (review 4, S2). */
+  gen: number;
 }
 
 /** useMoves re-renders whenever the picture says what is drawn moved on the canvas. */
@@ -88,7 +90,7 @@ export function Handles({ el, ...props }: HandlesProps): ReactNode {
   return createPortal(<Layer el={el} {...props} />, el);
 }
 
-function Layer({ el, stage, def, nodes, set, disabled, speed }: HandlesProps) {
+function Layer({ el, stage, def, nodes, set, disabled, speed, gen }: HandlesProps) {
   useMoves(stage);
   // The picture's size, read with the projection (each move the renderer reports, its resize among them): a mark is
   // drawn only where it fits inside the picture whole, never cut by its edge.
@@ -100,7 +102,7 @@ function Layer({ el, stage, def, nodes, set, disabled, speed }: HandlesProps) {
   const lens: Lens = { project: (p) => stage.project(p), unproject: (x, y, onto) => stage.unproject(x, y, onto) };
   return (
     <SettingValue server={def} send={(v: Def, phase: Phase) => set({ mapping: v }, phase)} inert={disabled !== null}>
-      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} />}
+      {(h) => <Drawn h={h} model={modelOf(h.value, nodes, lights)} lens={lens} lights={lights} nodes={nodes} stage={stage} disabled={disabled} speed={speed} gen={gen} />}
     </SettingValue>
   );
 }
@@ -114,11 +116,12 @@ interface DrawnProps {
   stage: StageAPI;
   disabled: string | null;
   speed: string | null;
+  gen: number;
 }
 
 const xy = (s: { x: number; y: number }) => `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
 
-function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnProps) {
+function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed, gen }: DrawnProps) {
   const words = directionWords(model);
   const label = speed ? `${words.forward} · ${speed}` : words.forward;
   // A tap on a strip adds it to a route (the design's "click strips in order").
@@ -137,7 +140,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
       const start = model.start;
       return (
         <>
-          <RooflinePath def={h.value} lens={lens} />
+          <RooflinePath def={h.value} lens={lens} gen={gen} />
           <Grip
             h={h}
             at={start?.at ?? null}
@@ -183,7 +186,7 @@ function Drawn({ h, model, lens, lights, nodes, stage, disabled, speed }: DrawnP
             <circle cx={tail.x} cy={tail.y} r={6} className={styles.tail} />
           </svg>
           {model.upright ? (
-            <Flip h={h} at={a.head} lens={lens} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
+            <Flip h={h} place={switchAt(a.tail, a.head, lens, box, FLIP_INSET)} down={model.dir[2] < 0} disabled={disabled} flip={() => turnBy(model, 0)} />
           ) : (
             <Grip
               h={h}
@@ -281,16 +284,24 @@ const box = { w: Infinity, h: Infinity };
 /** How far inside the picture's edge a mark's point must be for the mark to be drawn whole: half the largest mark. */
 const EDGE = 20;
 
+/** fits says a canvas point is far enough inside the picture for a mark there to be drawn whole. */
+function fits(s: { x: number; y: number }): boolean {
+  return s.x >= EDGE && s.y >= EDGE && s.x <= box.w - EDGE && s.y <= box.h - EDGE;
+}
+
+/** How far inside the picture's edge the upright switch's middle stands: half the pill (32 px tall, "Down" in it) and its focus ring (5 px). */
+const FLIP_INSET = { x: 48, y: 24 };
+
 /** placedAt is a canvas point as placed would place it, with the same edge rule. */
 function placedAt(x: number, y: number): { x: string; y: string; shown: boolean } {
-  const inside = x >= EDGE && y >= EDGE && x <= box.w - EDGE && y <= box.h - EDGE;
+  const inside = fits({ x, y });
   return { x: `${x.toFixed(1)}px`, y: `${y.toFixed(1)}px`, shown: inside };
 }
 
 /** Where a world point is in the overlay, in its own pixels (its stylesheet places it by --x and --y); hidden when it is not in view, or so near the picture's edge that its mark would be cut. */
 function placed(at: Vec | null, lens: Lens): { x: string; y: string; shown: boolean } {
   const s = at ? lens.project(at) : null;
-  const inside = !!s && s.visible && s.x >= EDGE && s.y >= EDGE && s.x <= box.w - EDGE && s.y <= box.h - EDGE;
+  const inside = !!s && s.visible && fits(s);
   return { x: `${(s?.x ?? 0).toFixed(1)}px`, y: `${(s?.y ?? 0).toFixed(1)}px`, shown: inside };
 }
 
@@ -330,26 +341,26 @@ function Arc({ points, lens }: { points: Vec[] | null; lens: Lens }) {
  * each piece of strip it reaches, with an arrow where the piece is long enough (handles.ts, pieceArrow), and each gap
  * as a dashed bridge. An answer for a definition no longer shown is dropped.
  */
-function RooflinePath({ def, lens }: { def: Def; lens: Lens }) {
+function RooflinePath({ def, lens, gen }: { def: Def; lens: Lens; gen: number }) {
   const key = JSON.stringify(def);
-  const [got, setGot] = useState<{ key: string; path: TravelPath } | null>(null);
+  const [got, setGot] = useState<(AskedPath & { path: TravelPath }) | null>(null);
   useEffect(() => {
-    let live = true;
-    void fetch(apiURL(pageAPIBase(document), `travels/path?def=${encodeURIComponent(key)}`))
+    // A definition superseded, or a reload, ends the request still out (review 4, N1): only the newest is read.
+    const stop = new AbortController();
+    void fetch(apiURL(pageAPIBase(document), `travels/path?def=${encodeURIComponent(key)}`), { signal: stop.signal })
       .then((r) => (r.ok ? (r.json() as Promise<TravelPath>) : null))
       .then((path) => {
-        if (live && path) setGot({ key, path });
+        if (!stop.signal.aborted && path) setGot({ key, path });
       })
       .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [key]);
-  if (!got || got.key !== key) return null;
+    return () => stop.abort();
+  }, [key, gen]);
+  const path = pathShown(got, key, gen);
+  if (!path) return null;
   const v = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
   return (
     <svg className={styles.ink} aria-hidden="true">
-      {(got.path.pieces ?? []).map((pc, i) => {
+      {(path.pieces ?? []).map((pc, i) => {
         const a = lens.project(v(pc.from));
         const b = lens.project(v(pc.to));
         const arrow = pieceArrow(v(pc.from), v(pc.to), pc.rises, lens);
@@ -360,7 +371,7 @@ function RooflinePath({ def, lens }: { def: Def; lens: Lens }) {
           </g>
         );
       })}
-      {(got.path.gaps ?? []).map((gp, i) => {
+      {(path.gaps ?? []).map((gp, i) => {
         const a = lens.project(v(gp.from));
         const b = lens.project(v(gp.to));
         return <line key={`g${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={styles.bridge} data-gap />;
@@ -457,10 +468,9 @@ function Grip({ h, at, lens, label, valueText, kind, disabled, drag, keys }: Gri
 }
 
 /** The upright arrow's switch (the rule in handles.ts): down or up, a press flips it. */
-function Flip({ h, at, lens, down, disabled, flip }: { h: HeldSetting<Def>; at: Vec; lens: Lens; down: boolean; disabled: string | null; flip: () => Def }) {
+function Flip({ h, place, down, disabled, flip }: { h: HeldSetting<Def>; place: SwitchPlace | null; down: boolean; disabled: string | null; flip: () => Def }) {
   const { isDisabled, guard, report } = useGated({ disabled, changesLights: true, reasonElsewhere: true });
-  const p = placed(at, lens);
-  if (!p.shown) return null;
+  if (!place) return null;
   return (
     <Guarded guard={guard}>
     <button
@@ -470,9 +480,9 @@ function Flip({ h, at, lens, down, disabled, flip }: { h: HeldSetting<Def>; at: 
       aria-label={WORDS.handleDown}
       disabled={isDisabled}
       className={cx(styles.grip, styles.flip, text.m)}
-      style={vars({ '--x': p.x, '--y': p.y })}
+      style={vars({ '--x': `${place.x.toFixed(1)}px`, '--y': `${place.y.toFixed(1)}px` })}
       data-handle="flip"
-      data-at={at.map((v) => v.toFixed(3)).join(',')}
+      data-at={place.at.map((v) => v.toFixed(3)).join(',')}
       onClick={report(() => h.complete(flip()))}
     >
       {down ? WORDS.down : WORDS.up}

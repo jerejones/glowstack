@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addStrip, ARC_POINTS, aroundArc, arrowAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
+  addStrip, ARC_POINTS, aroundArc, arrowAt, pathShown, SWITCH_STEPS, switchAt, dropLast, ends, FRONTS, modelOf, nudge, pieceArrow, pinTo, stepNode, routeLabels, routeLine, stripEnds, travelOf, turnBy, turnTo, UPRIGHT_OUT, waveFronts,
   type Def, type Lens, type Lights, type Model, type NodeAt, type Vec,
 } from './handles.ts';
 
@@ -239,4 +239,43 @@ test('a route’s numbers: points at one place share one label, every step in or
   assert.deepEqual(routeLabels([at(0, 0), at(40, 0)]).map((g) => g.steps), [[1], [2]], 'apart: one label each');
   assert.deepEqual(routeLine(['a', 'b', 'c'], true), ['a', 'b', 'c', 'a']);
   assert.deepEqual(routeLine(['a', 'b', 'c'], false), ['a', 'b', 'c']);
+});
+
+test('review 4, S1: the upright switch stands whole in the picture, on its arrow or moved in beside it; never cut', () => {
+  // From the side: 10 px a meter, height up the screen; a 400 px picture; the switch's middle 48 px in from a side, 20 from the top and foot.
+  const side: Lens = { project: ([x, , z]) => ({ x: 200 + 10 * x, y: 200 - 10 * z, visible: true }), unproject: () => null };
+  const frame = { w: 400, h: 400 };
+  const inset = { x: 48, y: 20 };
+  const fits = (s: { x: number; y: number }) => s.x >= 48 && s.y >= 20 && s.x <= 352 && s.y <= 380;
+  const tail: Vec = [0, 0, 10];
+  // The head 0.3 px inside the picture's foot: the switch goes back along the arrow, to the first step where it fits.
+  const head: Vec = [0, 0, -19.97];
+  const up = switchAt(tail, head, side, frame, inset);
+  assert.ok(up, 'the switch is drawn');
+  assert.deepEqual([up.x, up.y], [side.project(up.at).x, side.project(up.at).y], 'on the arrow, not moved off it');
+  assert.ok(fits(up), `whole inside: ${up.y}`);
+  const step = (tail[2] - head[2]) / SWITCH_STEPS;
+  const k = Math.round((up.at[2] - head[2]) / step);
+  assert.ok(k > 0 && Math.abs(up.at[2] - (head[2] + k * step)) < 1e-9, `a step back along the arrow: ${up.at[2]}`);
+  assert.ok(!fits(side.project([0, 0, head[2] + (k - 1) * step])), 'the first step that fits');
+  // The house at the picture's side as it loads (the real house at 1024 px): the whole arrow 0.3 px inside the
+  // right edge, its tail above the top. No point of it leaves room: the switch is moved in beside its head.
+  const right = switchAt([19.97, 0, 30], [19.97, 0, 0], side, frame, inset);
+  assert.ok(right, 'the switch is drawn');
+  assert.deepEqual(right, { at: [19.97, 0, 0], x: 352, y: 200 }, 'beside the head, just inside');
+  assert.ok(Math.abs(side.project(right.at).x - right.x) <= inset.x, 'moved in no further than its inset');
+  // A head well inside: the switch at the head.
+  assert.deepEqual(switchAt(tail, [0, 0, 0], side, frame, inset), { at: [0, 0, 0], x: 200, y: 200 });
+  // An arrow off the picture, if only just: no switch, not one standing for an arrow nobody sees.
+  assert.equal(switchAt([20.01, 0, 10], [20.01, 0, 0], side, frame, inset), null);
+  assert.equal(switchAt(tail, head, side, { w: 80, h: 400 }, inset), null, 'a picture too narrow for it');
+});
+
+test('review 4, S2: a path is drawn only for the definition shown, in the generation shown', () => {
+  const got = { key: '{"origin":"a"}', path: { gen: 4, pieces: [] } };
+  assert.equal(pathShown(got, '{"origin":"a"}', 4), got.path);
+  assert.equal(pathShown(got, '{"origin":"a"}', 5), null, 'answered before a reload');
+  assert.equal(pathShown(got, '{"origin":"a"}', 3), null, 'answered after a reload the screen has not read');
+  assert.equal(pathShown(got, '{"origin":"b"}', 4), null, 'another definition');
+  assert.equal(pathShown(null, '{"origin":"a"}', 4), null);
 });

@@ -465,6 +465,8 @@ type TravelHandle struct {
 type TravelPath struct {
 	Pieces []TravelPiece `json:"pieces"`
 	Gaps   []TravelGap   `json:"gaps"`
+	// Gen is the site generation the path was solved and drawn in (Site.Gen).
+	Gen uint64 `json:"gen"`
 }
 
 // TravelPiece is a part of a strip between two nodes the path reaches,

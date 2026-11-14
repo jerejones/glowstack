@@ -2935,6 +2935,47 @@ describe('the try-on', { concurrency: 16 }, () => {
       const phonePage = await phoneCtx.newPage();
       await goto(phonePage, `${gs.url}/v2/look/${on.id}`, { waitUntil: 'load' });
       await phonePage.locator('[data-setting="mapping"]', { hasText: 'Ripple from the yard' }).waitFor();
+      // A narrower desk, as it loads (review 4, S1): a look chosen, then Sweep. The straight-down switch is on the
+      // picture, whole with its focus ring, and stands by its arrow: on it, or moved in beside it no further than its
+      // own inset. One reading, of the switch and its arrow's projection together.
+      const narrow = await browser.newContext({ viewport: { width: 1024, height: 900 } });
+      try {
+        const np = await narrow.newPage();
+        await goto(np, `${gs.url}/v2/`, { waitUntil: 'load' });
+        await np.locator('[data-house="drawn"]').waitFor();
+        await np.locator('[data-look]').first().click();
+        await np.getByRole('radio', { name: /Sweep/ }).click();
+        const sw = await (
+          await np.waitForFunction(() => {
+            const f = document.querySelector('[data-handle="flip"]');
+            if (!f) return null;
+            const o = document.querySelector('[data-house-overlay]').getBoundingClientRect();
+            const b = f.getBoundingClientRect();
+            const css = getComputedStyle(f);
+            const ring = parseFloat(css.getPropertyValue('--focus-width')) + parseFloat(css.getPropertyValue('--focus-offset'));
+            const at = f.getAttribute('data-at').split(',').map(Number);
+            const arrow = window.glowstack.house().project([at])[0];
+            return {
+              ring,
+              left: b.left - ring - o.left,
+              top: b.top - ring - o.top,
+              right: o.right - (b.right + ring),
+              bottom: o.bottom - (b.bottom + ring),
+              dx: b.left + b.width / 2 - o.left - arrow.x,
+              dy: b.top + b.height / 2 - o.top - arrow.y,
+              arrow,
+              frame: { w: o.width, h: o.height },
+            };
+          })
+        ).jsonValue();
+        const r = JSON.stringify(sw);
+        assert.ok(sw.ring > 0, `the focus ring is read: ${r}`);
+        assert.ok(sw.left >= 0 && sw.top >= 0 && sw.right >= 0 && sw.bottom >= 0, `the switch is whole inside the picture: ${r}`);
+        assert.ok(Math.abs(sw.dx) <= 48.5 && Math.abs(sw.dy) <= 24.5, `the switch stands by its arrow: ${r}`);
+        assert.equal(await np.locator('[data-handle="flip"]').innerText(), 'Down');
+      } finally {
+        await narrow.close();
+      }
       assert.deepEqual(seen.errors.filter((e) => !/^(http 409: .*\/do\/tryon\.change|console: Failed to load resource: the server responded with a status of 409 \(Conflict\))$/.test(e)), [], 'no error on the desk but the planted refusal');
     } finally {
       await ctx.close();
