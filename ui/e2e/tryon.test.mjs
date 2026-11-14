@@ -1356,6 +1356,32 @@ describe('the try-on', { concurrency: 16 }, () => {
       assert.equal(changes.length, 1, `only the fresh tap is sent: ${JSON.stringify(changes)}`);
       assert.ok(changes[0] > 0.6, `and it is the tap's value: ${changes[0]}`);
 
+      // Two fingers on the grip (review 5, M2): the first goes down, a second goes down, the first is decided and
+      // moves to 48%, the second lifts, then the first moves on and lifts at 30%. The press is the first
+      // finger's from its pointerdown (kit/press.ts): the second neither takes the grip nor ends the first, and
+      // the first's own end is sent (before decision 29 the second's lift ended it, and the end was lost).
+      changes.length = 0;
+      page.on('request', onChange);
+      // 30% of the input is 25% once its thumb is allowed for; a step the pacer still held is replaced by the end.
+      const ended = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/tryon.change') && JSON.parse(r.request().postData()).settings?.brightness < 0.35);
+      await page.evaluate(() => {
+        const input = document.querySelector('[data-part="bright"] input[type=range]');
+        const grip = input.parentElement;
+        const r = input.getBoundingClientRect();
+        const ev = (type, id, at) => new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 41, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 });
+        grip.dispatchEvent(ev('pointerdown', 41, 0.6));
+        grip.dispatchEvent(ev('pointerdown', 42, 0.9));
+        grip.dispatchEvent(new Event('touchmove')); // the browser has decided: not its scroll
+        grip.dispatchEvent(ev('pointermove', 41, 0.48));
+        grip.dispatchEvent(ev('pointerup', 42, 0.9));
+        grip.dispatchEvent(ev('pointermove', 41, 0.3));
+        grip.dispatchEvent(ev('pointerup', 41, 0.3));
+      });
+      await (await ended).finished();
+      page.off('request', onChange);
+      assert.ok(changes.at(-1) < 0.35, `the first finger's own end went last: ${JSON.stringify(changes)}`);
+      assert.ok(changes.every((v) => v < 0.85), `nothing of the second finger: ${JSON.stringify(changes)}`);
+
       // M1 and M3: 23:30 entered on a phone in another zone; what the server answered is what the sentence says and
       // what the field holds again; confirmed unchanged, the field sends the house's reading back as it is. Nothing is
       // compared with a clock, and no two answers are: each Until then is the server's next 23:30 as it answers, which
@@ -1401,6 +1427,39 @@ describe('the try-on', { concurrency: 16 }, () => {
       await page.getByText('Trying on · this screen only').waitFor();
       await page.locator('[data-try-strip="48"]').waitFor(); // the look playing, from the try-on's own frames (S2)
       await reach(page, () => page.getByRole('button', { name: /^Color\b/ }).first().click({ timeout: 2_000 }), /\/try\/setting$/);
+      // The wheel's mouse, on its press (review 5, M3 and S2): a press let go off the wheel inside its slack is
+      // no tap, and a later hover with no button down reaches nothing; the same pointer down again starts a new
+      // press from its own point, so 3 px from it is still a click. Neither changes the color or sends anything.
+      const thumb = page.getByRole('slider', { name: 'Color wheel' });
+      await thumb.waitFor();
+      const hue = () => thumb.getAttribute('aria-valuenow');
+      const wheelSent = [];
+      const onWheel = (r) => r.method() === 'POST' && r.url().endsWith('/do/tryon.change') && wheelSent.push(r.postData());
+      page.on('request', onWheel);
+      const before = await hue();
+      await page.evaluate(() => {
+        const disc = document.querySelector('[role="slider"][aria-label="Color wheel"]').parentElement;
+        const b = disc.getBoundingClientRect();
+        const ev = (type, x, y, buttons) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons, clientX: x, clientY: y });
+        const cx = b.left + b.width / 2;
+        const cy = b.top + b.height / 2;
+        disc.dispatchEvent(ev('pointerdown', cx + b.width * 0.3, cy, 1));
+        document.body.dispatchEvent(ev('pointerup', 2, 2, 0)); // let go off the wheel, inside its slack
+        disc.dispatchEvent(ev('pointermove', cx, cy - b.height * 0.4, 0)); // a hover over it, no button down
+        // The same pointer down again (its lift unseen), at the top, then 3 px from there: a click, not a drag.
+        disc.dispatchEvent(ev('pointerdown', cx + b.width * 0.3, cy, 1));
+        disc.dispatchEvent(ev('pointerdown', cx, cy - b.height * 0.4, 1));
+        disc.dispatchEvent(ev('pointermove', cx + 3, cy - b.height * 0.4, 1));
+      });
+      assert.equal(await hue(), before, 'neither the hover nor 3 px from the new press moved the wheel');
+      // The barrier: the new press's own lift on the wheel is a tap, whose change is sent and answered.
+      await answered(() => page.evaluate(() => {
+        const disc = document.querySelector('[role="slider"][aria-label="Color wheel"]').parentElement;
+        const b = disc.getBoundingClientRect();
+        disc.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, button: 0, buttons: 0, clientX: b.left + b.width / 2 + 3, clientY: b.top + b.height * 0.1 }));
+      }));
+      page.off('request', onWheel);
+      assert.equal(wheelSent.length, 1, `only the new press's tap was sent: ${JSON.stringify(wheelSent)}`);
       let release;
       const held = new Promise((ok) => (release = ok));
       await page.route(/\/do\/tryon\.change$/, async (r) => { await held; await r.continue(); }, { times: 1 });
@@ -1517,6 +1576,65 @@ describe('the try-on', { concurrency: 16 }, () => {
       // Left by its own Close (in the app, so nothing of the place's is cut off).
       await reach(page, () => page.getByRole('button', { name: 'Close' }).first().click({ timeout: 2_000 }), /\/v2\/$/);
       const card = page.locator('li[data-look]').first();
+      await card.getByText(/^(9|10) min left$/).waitFor();
+
+      // Review 5, M1, the reviewer's probe: on the card's live brightness, a mouse down at 30%, a move to 70% and
+      // the window's blur, all in one task, the first command's answer held, no pointer event after. The press
+      // ends at the blur with its setting (kit/press.ts), so the step waiting behind the one in flight is retired
+      // then, not left to go when the answer comes. The barrier: a fresh press at 50% is sent and answered, and
+      // the log is read after it.
+      const looked = [];
+      const onLook = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.change') && looked.push(JSON.parse(r.postData()).settings?.brightness);
+      page.on('request', onLook);
+      let letGo;
+      const answer = new Promise((ok) => (letGo = ok));
+      await page.route(/\/do\/look\.change$/, async (r) => { await answer; await r.continue(); }, { times: 1 });
+      const firstAnswer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change'));
+      const press = (type, at) => page.evaluate(([type, at]) => {
+        const input = document.querySelector('li[data-look] input[type=range]');
+        const r = input.getBoundingClientRect();
+        input.parentElement.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 }));
+      }, [type, at]);
+      await page.evaluate(() => {
+        const input = document.querySelector('li[data-look] input[type=range]');
+        const r = input.getBoundingClientRect();
+        const ev = (type, at) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: r.left + r.width * at, clientY: r.top + r.height / 2 });
+        input.parentElement.dispatchEvent(ev('pointerdown', 0.3));
+        input.parentElement.dispatchEvent(ev('pointermove', 0.7));
+        window.dispatchEvent(new Event('blur'));
+      });
+      letGo();
+      await (await firstAnswer).finished();
+      const control = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/do/look.change') && Math.abs(JSON.parse(r.request().postData()).settings?.brightness - 0.5) < 0.05);
+      await press('pointerdown', 0.52);
+      await press('pointerup', 0.52);
+      await (await control).finished();
+      page.off('request', onLook);
+      assert.equal(looked.length, 2, `the first step, then the fresh press; nothing the blur ended: ${JSON.stringify(looked)}`);
+      assert.ok(looked[0] < 0.4 && Math.abs(looked[1] - 0.5) < 0.05, `${JSON.stringify(looked)}`);
+
+      // Tonight's swipe, blurred before it began (WP7 review 3, M2, on the press since decision 29): a real touch
+      // goes down on the card's title, the window blurs, the same touch goes left past the take-off threshold and
+      // lifts. The press ended at the blur: nothing is taken off, and the look stays on.
+      const offs = [];
+      const onOff = (r) => r.method() === 'POST' && r.url().endsWith('/do/look.take_off') && offs.push(1);
+      page.on('request', onOff);
+      await card.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const cb = await card.boundingBox();
+      const tl = await card.locator('p').first().boundingBox();
+      const ty = tl.y + tl.height / 2;
+      const own = await card.locator('[data-own-touch] a, [data-own-touch] button').evaluateAll((els, y) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((r) => r.top <= y && r.bottom >= y).map((r) => r.left)), ty);
+      const tx = Math.min(cb.x + cb.width - 90, own - 16);
+      const cdp = await ctx.newCDPSession(page);
+      const finger = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: ty, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+      await finger('touchStart', tx);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      for (let i = 1; i <= 8; i++) await finger('touchMove', tx + (cb.x + 30 - tx) * (i / 8));
+      await finger('touchEnd');
+      await cdp.detach();
+      await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      page.off('request', onOff);
+      assert.equal(offs.length, 0, 'a swipe whose touch the blur ended takes nothing off');
       await card.getByText(/^(9|10) min left$/).waitFor();
       await card.getByRole('link', { name: /^Not showing: / }).click();
       await page.getByRole('button', { name: /^Raise / }).waitFor();
