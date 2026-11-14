@@ -261,6 +261,14 @@
   font-weight: var(--weight-semibold);
 }
 
+/* When the screen is taller than the window with the locator at 104 px (useRoom measures it): first the stand line's
+   second sentence goes, then the mark's light (FX3b, WS9; the design's room rule). */
+.screen[data-tight='1'] .standRest,
+.screen[data-tight='2'] .standRest,
+.screen[data-tight='2'] .markLine {
+  display: none;
+}
+
 /* When room is short, the stand line's second sentence goes after the locator has given way. */
 @media (max-height: 700px) {
   .standRest {

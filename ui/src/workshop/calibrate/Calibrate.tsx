@@ -18,7 +18,7 @@
 // the server's clock; and a server restart. A closed tab or a lost link
 // ends nothing: the next screen to arrive finds it lighting and says so.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { closeTo, navigate } from '../../app/router.ts';
 import { useDevice } from '../../app/device.ts';
@@ -115,10 +115,40 @@ function useWakeLock(on: boolean) {
  * Foot puts them there); between them the rest, whose locator gives way first, down to 104 px, and which scrolls
  * inside itself when there is still not room.
  */
+/**
+ * useRoom applies the design's room rule past what CSS can see (FX3b, WS9): when the screen is taller than the window
+ * once the locator has given way (to 104 px, by its flex basis), the second sentence of where to stand goes
+ * (data-tight 1), then the mark's light (2). It measures, from nothing hidden, whenever the screen's size changes (a
+ * step's line, a text size, the window), in an effect: nothing is written in a render.
+ */
+function useRoom(screen: HTMLDivElement | null): void {
+  useLayoutEffect(() => {
+    if (!screen) return;
+    const fit = () => {
+      let level = 0;
+      screen.dataset.tight = '0';
+      while (screen.scrollHeight > window.innerHeight + 1 && level < 2) {
+        level += 1;
+        screen.dataset.tight = String(level);
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(screen);
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [screen]);
+}
+
 function Frame({ head, children, kind }: { head: ReactNode; children: ReactNode; kind: string }) {
   const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+  const [screen, setScreen] = useState<HTMLDivElement | null>(null);
+  useRoom(screen);
   return (
-    <div className={styles.screen} data-calibrate={kind}>
+    <div ref={setScreen} className={styles.screen} data-calibrate={kind}>
       {head}
       <FootSlot.Provider value={foot}>
         <div className={cx(styles.scroll)} data-calibrate-scroll>
